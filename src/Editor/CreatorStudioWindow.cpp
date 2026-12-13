@@ -14,9 +14,11 @@ namespace
     constexpr int StartButtonId = 9201, StopButtonId = 9202, FrameRateComboId = 9203;
     constexpr int StatusLabelId = 9204, DetailsLabelId = 9205;
     constexpr int MicrophoneComboId = 9207, SystemAudioCheckId = 9208, MicrophoneCheckId = 9209, DisplayComboId = 9210;
+    constexpr int RegionXId = 9211, RegionYId = 9212, RegionWidthId = 9213, RegionHeightId = 9214;
     constexpr UINT_PTR RefreshTimerId = 9206;
     HWND g_window = nullptr, g_status = nullptr, g_details = nullptr, g_frameRate = nullptr;
     HWND g_microphoneCombo = nullptr, g_systemAudioCheck = nullptr, g_microphoneCheck = nullptr, g_displayCombo = nullptr;
+    HWND g_regionX = nullptr, g_regionY = nullptr, g_regionWidth = nullptr, g_regionHeight = nullptr;
     std::vector<Creator::AudioCaptureDevice> g_microphones;
     std::vector<Creator::DisplayCaptureDevice> g_displays;
     HINSTANCE g_instance = nullptr;
@@ -91,6 +93,28 @@ namespace
         config.sourceHeight = display.height;
         config.width = config.sourceWidth & ~1u;
         config.height = config.sourceHeight & ~1u;
+        const int regionFields[] = { RegionXId, RegionYId, RegionWidthId, RegionHeightId };
+        bool regionRequested = false;
+        for (const int fieldId : regionFields)
+            regionRequested = regionRequested || GetWindowTextLengthW(GetDlgItem(g_window, fieldId)) > 0;
+        if (regionRequested)
+        {
+            BOOL xValid = FALSE, yValid = FALSE, widthValid = FALSE, heightValid = FALSE;
+            const UINT x = GetDlgItemInt(g_window, RegionXId, &xValid, FALSE);
+            const UINT y = GetDlgItemInt(g_window, RegionYId, &yValid, FALSE);
+            const UINT width = GetDlgItemInt(g_window, RegionWidthId, &widthValid, FALSE);
+            const UINT height = GetDlgItemInt(g_window, RegionHeightId, &heightValid, FALSE);
+            if (!xValid || !yValid || !widthValid || !heightValid || width < 2 || height < 2)
+            {
+                MessageBoxW(g_window, L"Enter valid non-negative X/Y coordinates and a region width/height of at least 2 pixels. Leave all four fields empty to capture the full display.",
+                    L"GPlatform Creator Studio", MB_OK | MB_ICONWARNING);
+                return;
+            }
+            config.regionX = static_cast<std::int32_t>(x);
+            config.regionY = static_cast<std::int32_t>(y);
+            config.regionWidth = width;
+            config.regionHeight = height;
+        }
         config.framesPerSecond = SendMessageW(g_frameRate, CB_GETCURSEL, 0, 0) == 1 ? 60u : 30u;
         config.captureSystemAudio = SendMessageW(g_systemAudioCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
         config.captureMicrophone = SendMessageW(g_microphoneCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -124,6 +148,10 @@ namespace
         if (g_microphoneCheck) MoveWindow(g_microphoneCheck, 230, 132, 150, 28, TRUE);
         if (g_microphoneCombo) MoveWindow(g_microphoneCombo, 390, 128, width - 414, 220, TRUE);
         if (g_displayCombo) MoveWindow(g_displayCombo, 24, 184, width - 48, 220, TRUE);
+        if (g_regionX) MoveWindow(g_regionX, 80, 430, 90, 26, TRUE);
+        if (g_regionY) MoveWindow(g_regionY, 230, 430, 90, 26, TRUE);
+        if (g_regionWidth) MoveWindow(g_regionWidth, 380, 430, 90, 26, TRUE);
+        if (g_regionHeight) MoveWindow(g_regionHeight, 540, 430, 90, 26, TRUE);
     }
     LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
@@ -175,9 +203,21 @@ namespace
                 SendMessageW(g_microphoneCombo, CB_SETCURSEL, 0, 0);
                 SendMessageW(g_microphoneCheck, BM_SETCHECK, BST_UNCHECKED, 0);
             }
-            g_details = CreateWindowExW(0, L"STATIC", L"Primary display capture | H.264 MP4 | Audio: 48 kHz AAC tracks",
+            g_details = CreateWindowExW(0, L"STATIC", L"Selected DXGI display | H.264 MP4 | Audio: 48 kHz AAC tracks",
                 WS_CHILD | WS_VISIBLE, 24, 230, 650, 100, window,
                 reinterpret_cast<HMENU>(DetailsLabelId), g_instance, nullptr);
+            CreateWindowExW(0, L"STATIC", L"Region X", WS_CHILD | WS_VISIBLE, 24, 430, 52, 24, window, nullptr, g_instance, nullptr);
+            g_regionX = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER,
+                80, 430, 90, 26, window, reinterpret_cast<HMENU>(RegionXId), g_instance, nullptr);
+            CreateWindowExW(0, L"STATIC", L"Y", WS_CHILD | WS_VISIBLE, 190, 430, 32, 24, window, nullptr, g_instance, nullptr);
+            g_regionY = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER,
+                230, 430, 90, 26, window, reinterpret_cast<HMENU>(RegionYId), g_instance, nullptr);
+            CreateWindowExW(0, L"STATIC", L"Width", WS_CHILD | WS_VISIBLE, 330, 430, 44, 24, window, nullptr, g_instance, nullptr);
+            g_regionWidth = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER,
+                380, 430, 90, 26, window, reinterpret_cast<HMENU>(RegionWidthId), g_instance, nullptr);
+            CreateWindowExW(0, L"STATIC", L"Height", WS_CHILD | WS_VISIBLE, 480, 430, 52, 24, window, nullptr, g_instance, nullptr);
+            g_regionHeight = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER,
+                540, 430, 90, 26, window, reinterpret_cast<HMENU>(RegionHeightId), g_instance, nullptr);
             SetTimer(window, RefreshTimerId, 500, nullptr);
             UpdateStatus();
             return 0;
@@ -194,6 +234,7 @@ namespace
             KillTimer(window, RefreshTimerId);
             g_window = nullptr; g_status = nullptr; g_details = nullptr; g_frameRate = nullptr;
             g_microphoneCombo = nullptr; g_systemAudioCheck = nullptr; g_microphoneCheck = nullptr; g_displayCombo = nullptr;
+            g_regionX = nullptr; g_regionY = nullptr; g_regionWidth = nullptr; g_regionHeight = nullptr;
             g_microphones.clear(); g_displays.clear();
             return 0;
         default: break;
@@ -215,7 +256,7 @@ bool ShowCreatorStudioWindow(HWND owner, HINSTANCE instance)
     if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
     g_window = CreateWindowExW(WS_EX_TOOLWINDOW, WindowClassName,
         L"GPlatform Creator Studio — Screen Recording", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-        CW_USEDEFAULT, CW_USEDEFAULT, 820, 430, owner, nullptr, instance, nullptr);
+        CW_USEDEFAULT, CW_USEDEFAULT, 820, 520, owner, nullptr, instance, nullptr);
     if (!g_window) return false;
     ShowWindow(g_window, SW_SHOW); UpdateWindow(g_window);
     return true;
