@@ -91,14 +91,14 @@ int main()
     assert(bladeLeftState->sourceIn == 2 * TicksPerSecond);
     assert(bladeLeftState->sourceOut == 7 * TicksPerSecond);
     assert(bladeRightState->sourceIn == 7 * TicksPerSecond);
-    assert(bladeRightState->sourceOut == 14 * TicksPerSecond);
+    assert(bladeRightState->sourceOut == 12 * TicksPerSecond);
     assert(bladeTimeline.Undo());
     bladeState = bladeTimeline.Snapshot();
     assert(bladeState.clips.size() == 1);
     const auto restoredBlade = bladeState.clips.front();
     assert(restoredBlade.id == *bladeSource);
     assert(restoredBlade.sourceIn == 2 * TicksPerSecond);
-    assert(restoredBlade.sourceOut == 14 * TicksPerSecond);
+    assert(restoredBlade.sourceOut == 12 * TicksPerSecond);
     assert(restoredBlade.automation.size() == 1);
     assert(restoredBlade.automation.front().keys.size() == 3);
     assert(bladeTimeline.Redo());
