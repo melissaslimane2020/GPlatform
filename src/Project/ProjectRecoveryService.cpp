@@ -30,8 +30,7 @@ namespace GPlatform::Project
         {
             if (projectRoot.empty()) return false;
             const auto revision = timeline.Revision();
-            if (revision == m_lastRevision && ProjectRecoveryService::HasRecovery(projectRoot))
-                return true;
+            if (revision == m_lastRevision) return true;
             const auto destination = ProjectRecoveryService::RecoveryPath(projectRoot);
             if (!Timeline::TimelineSerializer::Save(timeline, destination)) return false;
             m_lastRevision = revision;
