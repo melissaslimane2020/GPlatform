@@ -204,6 +204,72 @@ namespace GPlatform::Project
         return nullptr;
     }
 
+    std::vector<AssetRecord> AssetRegistry::QueryAssets(const AssetQuery& query) const
+    {
+        const auto fold = [](std::string value)
+        {
+            std::transform(value.begin(), value.end(), value.begin(),
+                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            return value;
+        };
+        const std::string needle = fold(query.searchText);
+        std::vector<AssetRecord> result;
+        result.reserve(m_assets.size());
+        for (const auto& asset : m_assets)
+        {
+            if (query.type != AssetType::Unknown && asset.type != query.type) continue;
+            if (!needle.empty())
+            {
+                std::string searchable = PathToUtf8(asset.relativePath);
+                if (fold(std::move(searchable)).find(needle) == std::string::npos) continue;
+            }
+            result.push_back(asset);
+        }
+
+        const auto compare = [&](const AssetRecord& left, const AssetRecord& right)
+        {
+            bool less = false;
+            switch (query.sortBy)
+            {
+            case AssetSortField::Name:
+                less = fold(PathToUtf8(left.relativePath.filename())) <
+                    fold(PathToUtf8(right.relativePath.filename()));
+                break;
+            case AssetSortField::Type:
+                less = static_cast<unsigned>(left.type) < static_cast<unsigned>(right.type);
+                break;
+            case AssetSortField::Size:
+                less = left.sizeBytes < right.sizeBytes;
+                break;
+            case AssetSortField::ModifiedTime:
+                less = left.modifiedTime < right.modifiedTime;
+                break;
+            case AssetSortField::Duration:
+                less = left.metadata.duration100ns < right.metadata.duration100ns;
+                break;
+            }
+            const auto equivalent = [&]()
+            {
+                switch (query.sortBy)
+                {
+                case AssetSortField::Name:
+                    return fold(PathToUtf8(left.relativePath.filename())) ==
+                        fold(PathToUtf8(right.relativePath.filename()));
+                case AssetSortField::Type: return left.type == right.type;
+                case AssetSortField::Size: return left.sizeBytes == right.sizeBytes;
+                case AssetSortField::ModifiedTime: return left.modifiedTime == right.modifiedTime;
+                case AssetSortField::Duration:
+                    return left.metadata.duration100ns == right.metadata.duration100ns;
+                }
+                return false;
+            }();
+            if (equivalent) less = PathToUtf8(left.relativePath) < PathToUtf8(right.relativePath);
+            return query.descending ? !less && !equivalent : less;
+        };
+        std::stable_sort(result.begin(), result.end(), compare);
+        return result;
+    }
+
     std::shared_ptr<std::vector<std::byte>> AssetRegistry::LoadBytesById(
         const std::string& id, const std::filesystem::path& projectRoot,
         Core::ResourceManager& resources) const
