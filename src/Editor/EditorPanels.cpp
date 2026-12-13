@@ -337,7 +337,7 @@ namespace GPlatform::Editor
         m_assetMoveButton = MakeControl(0, L"BUTTON", L"Move", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetMoveId, instance);
         m_assetStatus = MakeLabel(parent, instance, L"Media library is not connected.");
         m_assetBrowser = MakeControl(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
             0, 0, 220, 200, parent, AssetBrowserId, instance);
         if (m_assetBrowser)
         {
