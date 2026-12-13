@@ -14,7 +14,7 @@ namespace GPlatform::Timeline
     namespace
     {
         constexpr std::array<char, 8> Magic{'G','P','L','T','L','N','0','1'};
-        constexpr std::uint32_t Version = 2;
+        constexpr std::uint32_t Version = 3;
         constexpr std::uint32_t MaxTracks = 256;
         constexpr std::uint32_t MaxClips = 100000;
         constexpr std::uint32_t MaxTransitions = 100000;
@@ -89,6 +89,57 @@ namespace GPlatform::Timeline
             return true;
         }
 
+
+        constexpr std::uint32_t MaxCurvePoints = 64;
+        bool WriteCurve(std::ostream& out, const ColorCurve& curve) {
+            if (curve.points.size() < 2 || curve.points.size() > MaxCurvePoints) return false;
+            const auto count = static_cast<std::uint32_t>(curve.points.size());
+            if (!Write(out, count)) return false;
+            for (const auto& point : curve.points)
+                if (!Write(out, point.x) || !Write(out, point.y)) return false;
+            return true;
+        }
+        bool ReadCurve(std::istream& in, ColorCurve& curve) {
+            std::uint32_t count = 0;
+            if (!Read(in, count) || count < 2 || count > MaxCurvePoints) return false;
+            curve.points.resize(count);
+            for (auto& point : curve.points)
+                if (!Read(in, point.x) || !Read(in, point.y)) return false;
+            return ColorGradingDetail::ValidCurve(curve);
+        }
+        bool WriteWheel(std::ostream& out, const ColorWheel& wheel) {
+            for (double value : wheel.offset) if (!Write(out, value)) return false;
+            return Write(out, wheel.strength);
+        }
+        bool ReadWheel(std::istream& in, ColorWheel& wheel) {
+            for (double& value : wheel.offset) if (!Read(in, value)) return false;
+            return Read(in, wheel.strength) && ColorGradingDetail::ValidWheel(wheel);
+        }
+        bool WriteColorGrading(std::ostream& out, const ColorGradingParameters& p) {
+            if (!ColorGradingDetail::Valid(p) || !WriteCurve(out, p.master) ||
+                !WriteCurve(out, p.red) || !WriteCurve(out, p.green) ||
+                !WriteCurve(out, p.blue) || !WriteCurve(out, p.luma) ||
+                !WriteWheel(out, p.shadows) || !WriteWheel(out, p.midtones) ||
+                !WriteWheel(out, p.highlights) || !WriteString(out, p.lutReference)) return false;
+            for (const auto& band : p.hueBands)
+                if (!Write(out, band.centerDegrees) || !Write(out, band.widthDegrees) ||
+                    !Write(out, band.hueShiftDegrees) || !Write(out, band.saturation) ||
+                    !Write(out, band.luma)) return false;
+            return true;
+        }
+        bool ReadColorGrading(std::istream& in, ColorGradingParameters& p) {
+            if (!ReadCurve(in, p.master) || !ReadCurve(in, p.red) ||
+                !ReadCurve(in, p.green) || !ReadCurve(in, p.blue) ||
+                !ReadCurve(in, p.luma) || !ReadWheel(in, p.shadows) ||
+                !ReadWheel(in, p.midtones) || !ReadWheel(in, p.highlights) ||
+                !ReadString(in, p.lutReference)) return false;
+            for (auto& band : p.hueBands)
+                if (!Read(in, band.centerDegrees) || !Read(in, band.widthDegrees) ||
+                    !Read(in, band.hueShiftDegrees) || !Read(in, band.saturation) ||
+                    !Read(in, band.luma)) return false;
+            return ColorGradingDetail::Valid(p);
+        }
+
         bool WriteState(std::ostream& out, const TimelineState& s)
         {
             if (s.tracks.size() > MaxTracks || s.clips.size() > MaxClips) return false;
@@ -134,6 +185,7 @@ namespace GPlatform::Timeline
                         if (!Write(out, key.position) || !Write(out, key.value) ||
                             !WriteEnum(out, key.interpolation)) return false;
                 }
+                if (!WriteColorGrading(out, c.colorGrading)) return false;
             }
             if (s.transitions.size() > MaxTransitions) return false;
             const auto transitionCount = static_cast<std::uint32_t>(s.transitions.size());
@@ -193,6 +245,7 @@ namespace GPlatform::Timeline
                     }
                     if (!lane.NormalizeAndValidate()) return false;
                 }
+                if (version >= 3 && !ReadColorGrading(in, c.colorGrading)) return false;
                 const auto clipDuration = c.Duration();
                 if (!clipDuration) return false;
                 for (const auto& lane : c.automation)
