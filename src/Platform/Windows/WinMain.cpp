@@ -283,6 +283,23 @@ namespace
         return hit;
     }
 
+    void SelectTimelineClipListItem(const std::string& clipId)
+    {
+        if (!g_timelineList || clipId.empty()) return;
+        const LRESULT count = SendMessageW(g_timelineList, LB_GETCOUNT, 0, 0);
+        for (LRESULT row = 0; row < count; ++row)
+        {
+            const LRESULT itemData = SendMessageW(g_timelineList, LB_GETITEMDATA,
+                static_cast<WPARAM>(row), 0);
+            if (itemData >= 0 && static_cast<std::size_t>(itemData) < g_timelineListClipIds.size() &&
+                g_timelineListClipIds[static_cast<std::size_t>(itemData)] == clipId)
+            {
+                (void)SendMessageW(g_timelineList, LB_SETCURSEL, static_cast<WPARAM>(row), 0);
+                return;
+            }
+        }
+    }
+
     void SeekTimelineCanvas(HWND canvas, int x)
     {
         if (!g_timeline) return;
@@ -472,6 +489,7 @@ namespace
             if (hit.clip)
             {
                 g_timelineCanvasSelectedClip = hit.clip->id;
+                SelectTimelineClipListItem(g_timelineCanvasSelectedClip);
                 if (g_timelineBladeMode)
                 {
                     const auto splitAt = TimelineTickAtCanvasX(window, x);
@@ -573,6 +591,7 @@ namespace
             if (hit.clip)
             {
                 g_timelineCanvasSelectedClip = hit.clip->id;
+                SelectTimelineClipListItem(g_timelineCanvasSelectedClip);
                 InvalidateRect(window, nullptr, FALSE);
                 HMENU menu = CreatePopupMenu();
                 if (menu)
@@ -663,8 +682,15 @@ namespace
                 SendMessageW(g_mainWindow, WM_COMMAND, LOWORD(wParam), 0);
                 return 0;
             }
-            if (HIWORD(wParam) == LBN_SELCHANGE && g_timelineCanvas)
+            if (HIWORD(wParam) == LBN_SELCHANGE && g_timelineCanvas && g_timelineList)
             {
+                const LRESULT row = SendMessageW(g_timelineList, LB_GETCURSEL, 0, 0);
+                const LRESULT itemData = row == LB_ERR ? LB_ERR :
+                    SendMessageW(g_timelineList, LB_GETITEMDATA, static_cast<WPARAM>(row), 0);
+                if (itemData >= 0 && static_cast<std::size_t>(itemData) < g_timelineListClipIds.size())
+                    g_timelineCanvasSelectedClip = g_timelineListClipIds[static_cast<std::size_t>(itemData)];
+                else
+                    g_timelineCanvasSelectedClip.clear();
                 InvalidateRect(g_timelineCanvas, nullptr, FALSE);
                 return 0;
             }
@@ -1176,6 +1202,7 @@ namespace
             MessageBoxW(window, L"The selected clip could not be ripple-deleted. Its track may be locked or the timeline state is invalid.", WindowTitle, MB_OK | MB_ICONWARNING);
             return;
         }
+        g_timelineCanvasSelectedClip.clear();
         (void)SaveTimeline(window);
         RefreshTimelinePanel();
     }
