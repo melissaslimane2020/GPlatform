@@ -118,6 +118,7 @@ namespace
         (std::numeric_limits<GPlatform::Timeline::Tick>::min)();
     std::vector<std::string> g_timelineListClipIds;
     std::string g_timelineCanvasSelectedClip;
+    std::string g_timelineCanvasSelectedMarker;
     std::vector<std::string> g_timelineCanvasSelectedClips;
     std::vector<GPlatform::Timeline::Clip> g_timelineClipboard;
     GPlatform::Timeline::Tick g_timelineClipboardOrigin = 0;
@@ -125,7 +126,7 @@ namespace
     double g_timelineZoom = 1.0;
     GPlatform::Timeline::Tick g_timelineViewStart = 0;
     int g_timelineVerticalScrollRows = 0;
-    enum class TimelineCanvasDragMode { None, Move, TrimLeading, TrimTrailing, Roll, Slip, Slide };
+    enum class TimelineCanvasDragMode { None, Move, TrimLeading, TrimTrailing, Roll, Slip, Slide, Marker };
     enum class TimelineCanvasEditTool { Standard, Roll, Slip, Slide };
     TimelineCanvasEditTool g_timelineCanvasEditTool = TimelineCanvasEditTool::Standard;
     struct TimelineCanvasDrag
@@ -134,6 +135,8 @@ namespace
         std::string clipId;
         std::string sourceTrackId;
         std::string companionClipId;
+        std::string markerId;
+        GPlatform::Timeline::TimelineMarker originalMarker;
         GPlatform::Timeline::Clip original;
         GPlatform::Timeline::Tick anchorTick = 0;
         int anchorX = 0;
@@ -490,13 +493,15 @@ namespace
         {
             if (marker.duration != 0 || marker.position < viewStart || marker.position > viewEnd) continue;
             const int markerX = xForTick(marker.position);
-            HPEN markerPen = CreatePen(PS_SOLID, 1, RGB(190, 130, 35));
+            const bool selectedMarker = marker.id == g_timelineCanvasSelectedMarker;
+            HPEN markerPen = CreatePen(PS_SOLID, selectedMarker ? 3 : 1,
+                selectedMarker ? RGB(40, 110, 210) : RGB(190, 130, 35));
             const auto previous = SelectObject(dc, markerPen);
             MoveToEx(dc, markerX, 0, nullptr);
             LineTo(dc, markerX, client.bottom);
             SelectObject(dc, previous);
             DeleteObject(markerPen);
-            SetTextColor(dc, RGB(120, 78, 18));
+            SetTextColor(dc, selectedMarker ? RGB(25, 75, 165) : RGB(120, 78, 18));
             const auto label = Utf8ToWide(marker.name);
             TextOutW(dc, markerX + 3, 22, label.c_str(), static_cast<int>(label.size()));
         }
@@ -685,6 +690,44 @@ namespace
                 return 0;
             }
             const auto state = g_timeline->Snapshot();
+            RECT markerClient{};
+            GetClientRect(window, &markerClient);
+            const auto [markerViewStart, markerViewEnd] = TimelineCanvasViewRange(state);
+            const int markerPlotWidth = (std::max)(1, markerClient.right - TimelineLabelWidth - 8);
+            const auto markerX = [&](GPlatform::Timeline::Tick tick)
+            {
+                const auto clamped = (std::clamp)(tick, markerViewStart, markerViewEnd);
+                const long double ratio = static_cast<long double>(clamped - markerViewStart) /
+                    static_cast<long double>((std::max)(GPlatform::Timeline::Tick{1}, markerViewEnd - markerViewStart));
+                return TimelineLabelWidth + static_cast<int>(ratio * markerPlotWidth);
+            };
+            const auto markerHit = std::find_if(state.markers.begin(), state.markers.end(),
+                [&](const auto& marker)
+                {
+                    if (marker.duration == 0)
+                        return marker.position >= markerViewStart && marker.position <= markerViewEnd &&
+                            std::abs(markerX(marker.position) - x) <= 8;
+                    const auto markerEnd = marker.position + marker.duration;
+                    return y >= TimelineRulerHeight && markerEnd >= markerViewStart &&
+                        marker.position <= markerViewEnd && x >= markerX(marker.position) &&
+                        x <= markerX(markerEnd);
+                });
+            if (markerHit != state.markers.end())
+            {
+                g_timelineCanvasSelectedMarker = markerHit->id;
+                g_timelineCanvasSelectedClip.clear();
+                g_timelineCanvasSelectedClips.clear();
+                g_timelineCanvasDrag = {};
+                g_timelineCanvasDrag.mode = TimelineCanvasDragMode::Marker;
+                g_timelineCanvasDrag.markerId = markerHit->id;
+                g_timelineCanvasDrag.originalMarker = *markerHit;
+                g_timelineCanvasDrag.anchorTick = TimelineTickAtCanvasX(window, x);
+                g_timelineCanvasDrag.anchorX = x;
+                SetCapture(window);
+                InvalidateRect(window, nullptr, FALSE);
+                return 0;
+            }
+            g_timelineCanvasSelectedMarker.clear();
             const auto hit = HitTestTimelineClip(window, state, x, y);
             if (hit.clip)
             {
@@ -763,7 +806,8 @@ namespace
             {
                 SetCursor(LoadCursorW(nullptr,
                     (g_timelineCanvasDrag.mode == TimelineCanvasDragMode::Move ||
-                     g_timelineCanvasDrag.mode == TimelineCanvasDragMode::Slide) ? IDC_SIZEALL : IDC_SIZEWE));
+                     g_timelineCanvasDrag.mode == TimelineCanvasDragMode::Slide ||
+                     g_timelineCanvasDrag.mode == TimelineCanvasDragMode::Marker) ? IDC_SIZEALL : IDC_SIZEWE));
             }
             else if (g_timelineBladeMode) SetCursor(LoadCursorW(nullptr, IDC_CROSS));
             return 0;
@@ -795,6 +839,19 @@ namespace
             }
             else if (drag.mode == TimelineCanvasDragMode::Slide)
                 changed = g_timeline->SlideClip(drag.clipId, delta);
+            else if (drag.mode == TimelineCanvasDragMode::Marker)
+            {
+                const long double requested = static_cast<long double>(drag.originalMarker.position) + delta;
+                if (std::isfinite(requested) && requested >= 0.0L &&
+                    requested <= static_cast<long double>((std::numeric_limits<GPlatform::Timeline::Tick>::max)()))
+                {
+                    auto newPosition = static_cast<GPlatform::Timeline::Tick>(std::llround(requested));
+                    if (const auto frame = state.frameRate.TicksToFrame(newPosition))
+                        newPosition = state.frameRate.FrameToTicks(*frame).value_or(newPosition);
+                    changed = g_timeline->UpdateMarker(drag.markerId, newPosition,
+                        drag.originalMarker.name, drag.originalMarker.duration);
+                }
+            }
             else if (drag.mode == TimelineCanvasDragMode::Move && targetTrack)
             {
                 using Tick = GPlatform::Timeline::Tick;
