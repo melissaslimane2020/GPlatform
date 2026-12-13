@@ -60,6 +60,10 @@ int main()
     const auto stopped = playback.Snapshot();
     assert(stopped.state == PlaybackState::Stopped);
     assert(stopped.position == 2 * TicksPerSecond);
+    assert(playback.Seek(4 * TicksPerSecond));
+    assert(playback.Play());
+    assert(playback.Snapshot().position == 4 * TicksPerSecond);
+    playback.Stop();
     assert(!playback.SetRate(0.0));
     assert(!playback.Seek(9 * TicksPerSecond));
 
