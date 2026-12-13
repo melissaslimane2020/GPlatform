@@ -465,9 +465,8 @@ namespace GPlatform::Timeline
             return changed ? result : std::nullopt;
         }
 
-        // Trim one edge of a clip and optionally close the resulting gap on its
-        // track. All time calculations remain in 100-ns ticks; source/timeline
-        // conversion is performed once and checked before the candidate is committed.
+        // Trim exactly one edge of a clip and optionally close the resulting gap
+        // on its track. Source and timeline values use the engine's 100-ns ticks.
         [[nodiscard]] bool RippleTrimClip(const std::string& clipId, Tick newSourceIn,
             Tick newSourceOut, bool rippleFollowing = true)
         {
@@ -478,57 +477,64 @@ namespace GPlatform::Timeline
                 if (found == state.clips.end()) return false;
                 const auto* track = FindTrack(state, found->trackId);
                 const auto oldEnd = found->TimelineEnd();
-                if (!track || track->locked || !oldEnd ||
-                    newSourceIn < found->sourceIn || newSourceOut > found->sourceOut ||
-                    newSourceOut <= newSourceIn ||
-                    (newSourceIn == found->sourceIn && newSourceOut == found->sourceOut))
+                if (!track || track->locked || !oldEnd) return false;
+
+                const Tick oldSourceIn = found->sourceIn;
+                const Tick oldSourceOut = found->sourceOut;
+                const Tick oldStart = found->timelineStart;
+                const double rate = found->playbackRate;
+                const bool trimLeading = newSourceIn > oldSourceIn && newSourceOut == oldSourceOut;
+                const bool trimTrailing = newSourceIn == oldSourceIn && newSourceOut < oldSourceOut;
+                if ((!trimLeading && !trimTrailing) || newSourceIn < oldSourceIn ||
+                    newSourceOut > oldSourceOut || newSourceOut <= newSourceIn)
                     return false;
 
-                const Tick oldDuration = *found->Duration();
-                const long double newDurationValue =
-                    static_cast<long double>(newSourceOut - newSourceIn) / found->playbackRate;
-                if (!std::isfinite(newDurationValue) || newDurationValue <= 0.0L ||
-                    newDurationValue > static_cast<long double>(std::numeric_limits<Tick>::max()))
+                const auto oldDurationValue = found->Duration();
+                const long double newDurationExact =
+                    static_cast<long double>(newSourceOut - newSourceIn) / rate;
+                if (!oldDurationValue || !std::isfinite(newDurationExact) ||
+                    newDurationExact <= 0.0L ||
+                    newDurationExact > static_cast<long double>(std::numeric_limits<Tick>::max()))
                     return false;
-                const Tick newDuration = static_cast<Tick>(std::llround(newDurationValue));
+                const Tick oldDuration = *oldDurationValue;
+                const Tick newDuration = static_cast<Tick>(std::llround(newDurationExact));
                 if (newDuration <= 0 || newDuration >= oldDuration) return false;
                 const Tick removedTimelineTicks = oldDuration - newDuration;
-                const Tick oldStart = found->timelineStart;
-                const Tick newEnd = oldStart + newDuration;
+                const Tick leadingOffset = trimLeading
+                    ? static_cast<Tick>(std::llround(
+                        static_cast<long double>(newSourceIn - oldSourceIn) / rate))
+                    : 0;
+                if (leadingOffset < 0 || leadingOffset > oldDuration) return false;
 
-                // A trim is intentionally limited to one edge. A two-sided trim
-                // is still available through TrimClip; this operation's ripple
-                // delta has an unambiguous meaning only for a shortened clip.
+                const std::string trackId = found->trackId;
                 found->sourceIn = newSourceIn;
                 found->sourceOut = newSourceOut;
 
-                // Automation is clip-local. Remove keys outside the retained
-                // duration and translate keys when the leading edge was removed.
-                const Tick removedSourceTicks = newSourceIn - (found->sourceIn - (newSourceIn - found->sourceIn));
-                (void)removedSourceTicks;
-                if (newSourceIn > 0)
-                {
-                    // Compute the removed local timeline duration from the source
-                    // delta, independently of the already-updated clip fields.
-                    const long double sourceDelta = static_cast<long double>(newSourceIn) -
-                        static_cast<long double>(newSourceIn); // replaced below by retained offset
-                    (void)sourceDelta;
-                }
                 for (auto& lane : found->automation)
                 {
-                    std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position > newDuration; });
+                    if (trimLeading)
+                    {
+                        std::erase_if(lane.keys, [&](const Keyframe& key)
+                            { return key.position < leadingOffset; });
+                        for (auto& key : lane.keys) key.position -= leadingOffset;
+                    }
+                    std::erase_if(lane.keys, [&](const Keyframe& key)
+                        { return key.position > newDuration; });
+                    if (!lane.NormalizeAndValidate()) return false;
                 }
 
                 if (rippleFollowing)
                 {
                     for (auto& clip : state.clips)
                     {
-                        if (clip.id == clipId || clip.trackId != found->trackId ||
+                        if (clip.id == clipId || clip.trackId != trackId ||
                             clip.timelineStart < *oldEnd) continue;
                         if (clip.timelineStart < removedTimelineTicks) return false;
                         clip.timelineStart -= removedTimelineTicks;
                     }
                 }
+
+                const Tick newEnd = oldStart + newDuration;
                 return newEnd >= oldStart &&
                     (state.duration == 0 || newEnd <= state.duration);
             });
