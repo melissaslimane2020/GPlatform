@@ -1,6 +1,7 @@
 #include "GPlatform/Timeline/TimelineOfflineRenderer.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace GPlatform::Timeline {
@@ -21,14 +22,21 @@ OfflineTimelineRenderStats TimelineOfflineRenderer::Render(const TimelineEngine&
             stats.framesFailed = 1;
             return stats;
         }
-        const auto firstFrame = state.frameRate.TicksToFrame(config.start);
-        const auto endFrame = state.frameRate.TicksToFrame(end);
-        if (!firstFrame || !endFrame || *endFrame <= *firstFrame ||
-            *endFrame - *firstFrame > 100000000ULL) {
+        const long double ticksPerFrameDenominator =
+            static_cast<long double>(TicksPerSecond) * state.frameRate.denominator;
+        const long double firstValue = std::ceil(
+            static_cast<long double>(config.start) * state.frameRate.numerator / ticksPerFrameDenominator);
+        const long double endValue = std::ceil(
+            static_cast<long double>(end) * state.frameRate.numerator / ticksPerFrameDenominator);
+        if (!std::isfinite(firstValue) || !std::isfinite(endValue) || firstValue < 0.0L ||
+            endValue <= firstValue || endValue > static_cast<long double>(std::numeric_limits<std::uint64_t>::max()) ||
+            endValue - firstValue > 100000000.0L) {
             stats.framesFailed = 1;
             return stats;
         }
-        for (std::uint64_t frameIndex = *firstFrame; frameIndex < *endFrame; ++frameIndex) {
+        const auto firstFrame = static_cast<std::uint64_t>(firstValue);
+        const auto endFrame = static_cast<std::uint64_t>(endValue);
+        for (std::uint64_t frameIndex = firstFrame; frameIndex < endFrame; ++frameIndex) {
             if (cancel && cancel()) return stats;
             const auto pts = state.frameRate.FrameToTicks(frameIndex);
             if (!pts || *pts < config.start || *pts >= end) continue;
