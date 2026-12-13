@@ -231,7 +231,7 @@ namespace
     constexpr wchar_t TimelineCanvasWindowClassName[] = L"GPlatform.Editor.TimelineCanvas";
     constexpr int TimelineStatusControlId = 7101;
     constexpr int TimelineCanvasControlId = 7102;
-    constexpr int TimelineLabelWidth = 150;
+    int TimelineLabelWidth() noexcept { return GPlatform::Editor::ThemeManager::Instance().Metrics().timelineLabelWidth; }
     int TimelineRulerHeight() noexcept { return GPlatform::Editor::ThemeManager::Instance().Metrics().timelineRulerHeight; }
     int TimelineTrackRowHeight() noexcept { return GPlatform::Editor::ThemeManager::Instance().Metrics().timelineTrackHeight; }
 
@@ -263,8 +263,8 @@ namespace
         if (!g_timeline) return 0;
         RECT client{};
         GetClientRect(canvas, &client);
-        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
-        const int relativeX = (std::clamp)(x - TimelineLabelWidth, 0, plotWidth);
+        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth() - 8);
+        const int relativeX = (std::clamp)(x - TimelineLabelWidth(), 0, plotWidth);
         const auto state = g_timeline->Snapshot();
         const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
         if (viewEnd <= viewStart) return viewStart;
@@ -288,7 +288,7 @@ namespace
             if (marker.duration <= 0) continue;
             const auto end = marker.position + marker.duration;
             if (end <= viewStart || marker.position >= viewEnd) continue;
-            RECT region{(std::max)(TimelineLabelWidth, xForTick(marker.position)), TimelineRulerHeight(),
+            RECT region{(std::max)(TimelineLabelWidth(), xForTick(marker.position)), TimelineRulerHeight(),
                 (std::min)(client.right, xForTick(end)), client.bottom};
             HBRUSH regionBrush = CreateSolidBrush(RGB(245, 238, 205));
             FillRect(dc, &region, regionBrush);
@@ -316,7 +316,7 @@ namespace
         if (!trackId) return hit;
         RECT client{};
         GetClientRect(canvas, &client);
-        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
+        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth() - 8);
         const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
         if (viewEnd <= viewStart) return hit;
         const auto xForTick = [&](GPlatform::Timeline::Tick tick)
@@ -324,7 +324,7 @@ namespace
             const auto clamped = (std::clamp)(tick, viewStart, viewEnd);
             const long double ratio = static_cast<long double>(clamped - viewStart) /
                 static_cast<long double>(viewEnd - viewStart);
-            return TimelineLabelWidth + static_cast<int>(ratio * plotWidth);
+            return TimelineLabelWidth() + static_cast<int>(ratio * plotWidth);
         };
         auto orderedTracks = state.tracks;
         std::stable_sort(orderedTracks.begin(), orderedTracks.end(),
@@ -402,7 +402,7 @@ namespace
 
         const auto state = g_timeline->Snapshot();
         const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
-        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
+        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth() - 8);
         const int rowCount = static_cast<int>(state.tracks.size());
         const int firstVisibleTrack = (std::clamp)(g_timelineVerticalScrollRows, 0, (std::max)(0, rowCount - 1));
         const int visibleTrackCount = (std::min)(rowCount - firstVisibleTrack,
@@ -412,7 +412,7 @@ namespace
             const auto clamped = (std::clamp)(tick, viewStart, viewEnd);
             const double ratio = static_cast<double>(clamped - viewStart) /
                 static_cast<double>((std::max)(GPlatform::Timeline::Tick{1}, viewEnd - viewStart));
-            return TimelineLabelWidth + static_cast<int>(ratio * plotWidth);
+            return TimelineLabelWidth() + static_cast<int>(ratio * plotWidth);
         };
 
         HBRUSH headerBrush = CreateSolidBrush(palette.panelHeader);
@@ -444,13 +444,13 @@ namespace
         {
             const auto& track = tracks[static_cast<std::size_t>(firstVisibleTrack + row)];
             const int y = TimelineRulerHeight() + row * TimelineTrackRowHeight();
-            RECT labelRect{0, y, TimelineLabelWidth - 2, y + TimelineTrackRowHeight() - 1};
+            RECT labelRect{0, y, TimelineLabelWidth() - 2, y + TimelineTrackRowHeight() - 1};
             HBRUSH labelBrush = CreateSolidBrush(palette.panelBackground);
             FillRect(dc, &labelRect, labelBrush);
             DeleteObject(labelBrush);
 
             const auto trackLabel = Utf8ToWide(track.name);
-            RECT trackTextRect{8, y + 4, TimelineLabelWidth - 8, y + TimelineTrackRowHeight() - 4};
+            RECT trackTextRect{8, y + 4, TimelineLabelWidth() - 8, y + TimelineTrackRowHeight() - 4};
             SetTextColor(dc, palette.textPrimary);
             DrawTextW(dc, trackLabel.c_str(), -1, &trackTextRect,
                 DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
@@ -567,7 +567,7 @@ namespace
         if (rowCount == 0)
         {
             const wchar_t* message = L"Add a video or audio track from the Timeline panel.";
-            TextOutW(dc, TimelineLabelWidth + 12, TimelineRulerHeight() + 12,
+            TextOutW(dc, TimelineLabelWidth() + 12, TimelineRulerHeight() + 12,
                 message, static_cast<int>(wcslen(message)));
         }
     }
@@ -614,7 +614,7 @@ namespace
                         });
                     RECT client{}; GetClientRect(window, &client);
                     const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
-                    const auto plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
+                    const auto plotWidth = (std::max)(1, client.right - TimelineLabelWidth() - 8);
                     const auto hitTolerance = (std::max)(GPlatform::Timeline::Tick{1},
                         static_cast<GPlatform::Timeline::Tick>(static_cast<long double>(viewEnd - viewStart) * 8.0L / plotWidth));
                     if (nearest != state.markers.end())
@@ -709,8 +709,8 @@ namespace
                 const double factor = std::pow(1.2, static_cast<double>(delta) / WHEEL_DELTA);
                 g_timelineZoom = (std::clamp)(g_timelineZoom * factor, 1.0, 64.0);
                 RECT client{}; GetClientRect(window, &client);
-                const int width = (std::max)(1, client.right - TimelineLabelWidth - 8);
-                const int relative = (std::clamp)(x - TimelineLabelWidth, 0, width);
+                const int width = (std::max)(1, client.right - TimelineLabelWidth() - 8);
+                const int relative = (std::clamp)(x - TimelineLabelWidth(), 0, width);
                 const auto state = g_timeline->Snapshot();
                 using Tick = GPlatform::Timeline::Tick;
                 const Tick total = (std::max)(Tick{1}, (state.outPoint > state.inPoint ? state.outPoint : TimelineDisplayEnd(state)) - state.inPoint);
@@ -751,13 +751,13 @@ namespace
             RECT markerClient{};
             GetClientRect(window, &markerClient);
             const auto [markerViewStart, markerViewEnd] = TimelineCanvasViewRange(state);
-            const int markerPlotWidth = (std::max)(1, markerClient.right - TimelineLabelWidth - 8);
+            const int markerPlotWidth = (std::max)(1, markerClient.right - TimelineLabelWidth() - 8);
             const auto markerX = [&](GPlatform::Timeline::Tick tick)
             {
                 const auto clamped = (std::clamp)(tick, markerViewStart, markerViewEnd);
                 const long double ratio = static_cast<long double>(clamped - markerViewStart) /
                     static_cast<long double>((std::max)(GPlatform::Timeline::Tick{1}, markerViewEnd - markerViewStart));
-                return TimelineLabelWidth + static_cast<int>(ratio * markerPlotWidth);
+                return TimelineLabelWidth() + static_cast<int>(ratio * markerPlotWidth);
             };
             const auto markerHit = std::find_if(state.markers.begin(), state.markers.end(),
                 [&](const auto& marker)
@@ -1556,7 +1556,7 @@ namespace
         if (!ScreenToClient(g_timelineCanvas, &canvasPoint)) return false;
         RECT canvasClient{};
         if (!GetClientRect(g_timelineCanvas, &canvasClient) ||
-            canvasPoint.x < TimelineLabelWidth || canvasPoint.y < TimelineRulerHeight() ||
+            canvasPoint.x < TimelineLabelWidth() || canvasPoint.y < TimelineRulerHeight() ||
             canvasPoint.x >= canvasClient.right || canvasPoint.y >= canvasClient.bottom)
             return false;
 
@@ -2542,8 +2542,11 @@ namespace
         case WM_GETMINMAXINFO:
         {
             auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
-            limits->ptMinTrackSize.x = 1200;
-            limits->ptMinTrackSize.y = 760;
+            const auto& metrics = GPlatform::Editor::ThemeManager::Instance().Metrics();
+            limits->ptMinTrackSize.x = metrics.hierarchyWidth + metrics.runtimeWidth +
+                metrics.inspectorWidth + 260 + metrics.margin * 5;
+            limits->ptMinTrackSize.y = (std::max)(760,
+                metrics.sponsorHeight + metrics.promptHeight + metrics.showcaseHeight + 240 + metrics.margin * 5);
             return 0;
         }
         case WM_TIMER:
