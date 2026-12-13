@@ -39,6 +39,61 @@ int main()
     mixer.Mix(silence.data(), 64, 48000, 100000);
     for (const float sample : silence) assert(sample == 0.0f);
 
+    // Signal-level regression: feed a known 1 kHz sine wave through the real
+    // mixer and validate its measured sample count, RMS, peak and frequency.
+    // Center pan uses equal-power gains, so each output channel is input * sqrt(0.5).
+    Audio::TimelineAudioMixer signalMixer;
+    const int signalSource = signalMixer.AcquireSource();
+    assert(signalSource >= 0);
+    constexpr std::uint32_t signalFrames = 480;
+    constexpr std::uint32_t signalRate = 48000;
+    constexpr double signalFrequency = 1000.0;
+    constexpr float signalAmplitude = 0.5f;
+    std::array<float, signalFrames * 2> sineInput{};
+    for (std::uint32_t frame = 0; frame < signalFrames; ++frame)
+    {
+        const float sample = signalAmplitude * static_cast<float>(
+            std::sin(2.0 * 3.14159265358979323846 * signalFrequency * frame / signalRate));
+        sineInput[frame * 2] = sample;
+        sineInput[frame * 2 + 1] = sample;
+    }
+    assert(signalMixer.Submit(signalSource, 0, sineInput.data(), signalFrames,
+        signalRate, 2, 1.0f, 0.0f));
+    std::array<float, signalFrames * 2> sineOutput{};
+    signalMixer.Mix(sineOutput.data(), signalFrames, signalRate, 0);
+
+    double leftSquareSum = 0.0;
+    double rightSquareSum = 0.0;
+    float leftPeak = 0.0f;
+    float rightPeak = 0.0f;
+    std::uint32_t positiveZeroCrossings = 0;
+    for (std::uint32_t frame = 0; frame < signalFrames; ++frame)
+    {
+        const float leftSample = sineOutput[frame * 2];
+        const float rightSample = sineOutput[frame * 2 + 1];
+        assert(std::isfinite(leftSample) && std::isfinite(rightSample));
+        leftSquareSum += static_cast<double>(leftSample) * leftSample;
+        rightSquareSum += static_cast<double>(rightSample) * rightSample;
+        leftPeak = (std::max)(leftPeak, std::abs(leftSample));
+        rightPeak = (std::max)(rightPeak, std::abs(rightSample));
+        if (frame > 0 && sineOutput[(frame - 1) * 2] <= 0.0f && leftSample > 0.0f)
+            ++positiveZeroCrossings;
+    }
+    const double leftRms = std::sqrt(leftSquareSum / signalFrames);
+    const double rightRms = std::sqrt(rightSquareSum / signalFrames);
+    const double expectedPeak = signalAmplitude * 0.7071067811865476;
+    const double expectedRms = expectedPeak / std::sqrt(2.0);
+    const double measuredFrequency =
+        static_cast<double>(positiveZeroCrossings) * signalRate / signalFrames;
+    assert(sineOutput.size() == signalFrames * 2);
+    assert(std::abs(leftPeak - expectedPeak) < 1.0e-4);
+    assert(std::abs(rightPeak - expectedPeak) < 1.0e-4);
+    assert(std::abs(leftRms - expectedRms) < 1.0e-4);
+    assert(std::abs(rightRms - expectedRms) < 1.0e-4);
+    assert(positiveZeroCrossings == 10);
+    assert(std::abs(measuredFrequency - signalFrequency) < 0.01);
+    signalMixer.ReleaseSource(signalSource);
+
     Audio::AudioDeviceClockSynchronizer clock;
     clock.Anchor(2 * Timeline::TicksPerSecond, 48000, 48000);
     assert(clock.TimelineAt(48000) == 2 * Timeline::TicksPerSecond);
