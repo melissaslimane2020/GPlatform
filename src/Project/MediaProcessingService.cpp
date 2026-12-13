@@ -358,6 +358,13 @@ namespace GPlatform::Project
         {
             std::scoped_lock lock(m_mutex);
             if (!m_accepting || m_stopping || m_jobs.size() >= 4096 || m_queue.size() >= 1024) return 0;
+            for (const auto& [existingId, existing] : m_jobs)
+            {
+                if (existing->result.assetId == asset.id &&
+                    (existing->result.state == MediaJobState::Queued ||
+                     existing->result.state == MediaJobState::Running))
+                    return existingId;
+            }
             job->result.jobId = m_nextJobId++;
             if (job->result.jobId == 0) job->result.jobId = m_nextJobId++;
             job->result.assetId = asset.id;
