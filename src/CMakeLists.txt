@@ -12,6 +12,7 @@ add_library(GPlatformRuntime STATIC
     Project/ProjectManager.cpp
     Project/AssetRegistry.cpp
     Project/MediaMetadataExtractor.cpp
+    Media/MediaFoundationDecoder.cpp
     Project/MediaLibraryService.cpp
     Project/MediaProcessingService.cpp
     Project/AssetPipeline.cpp
