@@ -242,7 +242,9 @@ inline bool Valid(const ColorGradingParameters& p) noexcept {
     if (!ValidCurve(p.master) || !ValidCurve(p.red) || !ValidCurve(p.green) ||
         !ValidCurve(p.blue) || !ValidCurve(p.luma) ||
         !ValidWheel(p.shadows) || !ValidWheel(p.midtones) || !ValidWheel(p.highlights) ||
-        p.lutReference.size() > 4096 || !std::isfinite(p.lutIntensity) ||\n        p.lutIntensity < 0.0 || p.lutIntensity > 1.0 ||\n        static_cast<unsigned>(p.lutInterpolation) > static_cast<unsigned>(CubeInterpolation::Tetrahedral)) return false;
+        p.lutReference.size() > 4096 || !std::isfinite(p.lutIntensity) ||
+        p.lutIntensity < 0.0 || p.lutIntensity > 1.0 ||
+        static_cast<unsigned>(p.lutInterpolation) > static_cast<unsigned>(CubeInterpolation::Tetrahedral)) return false;
     for (const auto& h : p.hueBands)
         if (!std::isfinite(h.centerDegrees) || !std::isfinite(h.widthDegrees) ||
             !std::isfinite(h.hueShiftDegrees) || !std::isfinite(h.saturation) || !std::isfinite(h.luma) ||
@@ -260,7 +262,7 @@ inline bool IsNeutral(const ColorGradingParameters& p) noexcept {
         return w.strength==0.0 && w.offset[0]==0.0 && w.offset[1]==0.0 && w.offset[2]==0.0;
     };
     if(!identity(p.master)||!identity(p.red)||!identity(p.green)||!identity(p.blue)||!identity(p.luma)||
-        !neutralWheel(p.shadows)||!neutralWheel(p.midtones)||!neutralWheel(p.highlights)||!p.lutReference.empty()||p.lutIntensity!=1.0) return false;
+        !neutralWheel(p.shadows)||!neutralWheel(p.midtones)||!neutralWheel(p.highlights)||!p.lutReference.empty()) return false;
     for(const auto& h:p.hueBands)
         if(h.hueShiftDegrees!=0.0||h.saturation!=1.0||h.luma!=1.0) return false;
     return true;
@@ -308,7 +310,6 @@ inline bool ApplyColorGrading(const Media::DecodedSample& input,
     output = {};
     if (!ColorGradingDetail::Valid(p) || !std::isfinite(lutIntensity) ||
         lutIntensity < 0.0 || lutIntensity > 1.0 ||
-        (!p.lutReference.empty() && (!lut || !lut->IsValid())) ||
         input.kind != Media::DecoderStreamKind::Video || input.width == 0 || input.height == 0 ||
         input.strideBytes <= 0 || static_cast<std::uint64_t>(input.strideBytes) <
             static_cast<std::uint64_t>(input.width)*4U ||
