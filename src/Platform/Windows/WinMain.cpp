@@ -88,7 +88,10 @@ namespace
         CommandTimelineRedo,
         CommandTimelineBlade,
         CommandTimelineInsertEdit,
-        CommandTimelineOverwriteEdit
+        CommandTimelineOverwriteEdit,
+        CommandTimelineRollTool,
+        CommandTimelineSlipTool,
+        CommandTimelineSlideTool
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -122,12 +125,15 @@ namespace
     double g_timelineZoom = 1.0;
     GPlatform::Timeline::Tick g_timelineViewStart = 0;
     int g_timelineVerticalScrollRows = 0;
-    enum class TimelineCanvasDragMode { None, Move, TrimLeading, TrimTrailing };
+    enum class TimelineCanvasDragMode { None, Move, TrimLeading, TrimTrailing, Roll, Slip, Slide };
+    enum class TimelineCanvasEditTool { Standard, Roll, Slip, Slide };
+    TimelineCanvasEditTool g_timelineCanvasEditTool = TimelineCanvasEditTool::Standard;
     struct TimelineCanvasDrag
     {
         TimelineCanvasDragMode mode = TimelineCanvasDragMode::None;
         std::string clipId;
         std::string sourceTrackId;
+        std::string companionClipId;
         GPlatform::Timeline::Clip original;
         GPlatform::Timeline::Tick anchorTick = 0;
         int anchorX = 0;
@@ -712,7 +718,33 @@ namespace
                 g_timelineCanvasDrag.mode = hit.mode;
                 g_timelineCanvasDrag.clipId = hit.clip->id;
                 g_timelineCanvasDrag.sourceTrackId = hit.clip->trackId;
+                g_timelineCanvasDrag.companionClipId.clear();
                 g_timelineCanvasDrag.original = *hit.clip;
+                if (g_timelineCanvasEditTool == TimelineCanvasEditTool::Slip)
+                    g_timelineCanvasDrag.mode = TimelineCanvasDragMode::Slip;
+                else if (g_timelineCanvasEditTool == TimelineCanvasEditTool::Slide)
+                    g_timelineCanvasDrag.mode = TimelineCanvasDragMode::Slide;
+                else if (g_timelineCanvasEditTool == TimelineCanvasEditTool::Roll)
+                {
+                    const auto leftEnd = hit.clip->TimelineEnd();
+                    if (!leftEnd || hit.mode != TimelineCanvasDragMode::TrimTrailing)
+                    {
+                        g_timelineCanvasDrag = {};
+                        InvalidateRect(window, nullptr, FALSE);
+                        return 0;
+                    }
+                    const auto right = std::find_if(state.clips.begin(), state.clips.end(),
+                        [&](const auto& candidate)
+                        { return candidate.trackId == hit.clip->trackId && candidate.timelineStart == *leftEnd; });
+                    if (right == state.clips.end())
+                    {
+                        g_timelineCanvasDrag = {};
+                        InvalidateRect(window, nullptr, FALSE);
+                        return 0;
+                    }
+                    g_timelineCanvasDrag.mode = TimelineCanvasDragMode::Roll;
+                    g_timelineCanvasDrag.companionClipId = right->id;
+                }
                 g_timelineCanvasDrag.anchorTick = TimelineTickAtCanvasX(window, x);
                 g_timelineCanvasDrag.anchorX = x;
                 SetCapture(window);
@@ -730,7 +762,8 @@ namespace
             if (GetCapture() == window && g_timelineCanvasDrag.mode != TimelineCanvasDragMode::None)
             {
                 SetCursor(LoadCursorW(nullptr,
-                    g_timelineCanvasDrag.mode == TimelineCanvasDragMode::Move ? IDC_SIZEALL : IDC_SIZEWE));
+                    (g_timelineCanvasDrag.mode == TimelineCanvasDragMode::Move ||
+                     g_timelineCanvasDrag.mode == TimelineCanvasDragMode::Slide) ? IDC_SIZEALL : IDC_SIZEWE));
             }
             else if (g_timelineBladeMode) SetCursor(LoadCursorW(nullptr, IDC_CROSS));
             return 0;
@@ -751,7 +784,18 @@ namespace
             const auto targetTick = TimelineTickAtCanvasX(window, x);
             auto delta = targetTick - drag.anchorTick;
             bool changed = false;
-            if (drag.mode == TimelineCanvasDragMode::Move && targetTrack)
+            if (drag.mode == TimelineCanvasDragMode::Roll)
+                changed = g_timeline->RollEdit(drag.clipId, drag.companionClipId, delta);
+            else if (drag.mode == TimelineCanvasDragMode::Slip)
+            {
+                const long double sourceDelta = static_cast<long double>(delta) * drag.original.playbackRate;
+                if (std::isfinite(sourceDelta) && sourceDelta >= static_cast<long double>((std::numeric_limits<GPlatform::Timeline::Tick>::min)()) &&
+                    sourceDelta <= static_cast<long double>((std::numeric_limits<GPlatform::Timeline::Tick>::max)()))
+                    changed = g_timeline->SlipClip(drag.clipId, static_cast<GPlatform::Timeline::Tick>(std::llround(sourceDelta)));
+            }
+            else if (drag.mode == TimelineCanvasDragMode::Slide)
+                changed = g_timeline->SlideClip(drag.clipId, delta);
+            else if (drag.mode == TimelineCanvasDragMode::Move && targetTrack)
             {
                 using Tick = GPlatform::Timeline::Tick;
                 std::vector<std::string> movingIds;
@@ -880,7 +924,10 @@ namespace
                 {CommandAddAudioTrack, L"+ Audio", 302, 78},
                 {CommandAddTimelineClip, L"+ Media", 386, 82},
                 {CommandTimelineBlade, L"Blade", 474, 72},
-                {CommandSaveTimeline, L"Save", 552, 72}
+                {CommandSaveTimeline, L"Save", 552, 72},
+                {CommandTimelineRollTool, L"Roll", 630, 58},
+                {CommandTimelineSlipTool, L"Slip", 692, 58},
+                {CommandTimelineSlideTool, L"Slide", 754, 58}
             };
             for (const auto& button : buttons)
                 CreateWindowExW(0, L"BUTTON", button.text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
@@ -903,7 +950,8 @@ namespace
             if (g_timelineList) MoveWindow(g_timelineList, 12, listTop, (std::max)(100, width - 24), listHeight, TRUE);
             const int buttonY = (std::max)(130, height - 38);
             for (const int id : {CommandTimelinePlay, CommandTimelinePause, CommandTimelineStop,
-                CommandAddVideoTrack, CommandAddAudioTrack, CommandAddTimelineClip, CommandTimelineBlade, CommandSaveTimeline})
+                CommandAddVideoTrack, CommandAddAudioTrack, CommandAddTimelineClip, CommandTimelineBlade, CommandSaveTimeline,
+                CommandTimelineRollTool, CommandTimelineSlipTool, CommandTimelineSlideTool})
             {
                 const HWND button = GetDlgItem(window, id);
                 if (button)
@@ -2306,6 +2354,24 @@ namespace
             case CommandTimelineBlade:
                 g_timelineBladeMode = !g_timelineBladeMode;
                 if (g_timelineCanvas) SetCursor(LoadCursorW(nullptr, g_timelineBladeMode ? IDC_CROSS : IDC_ARROW));
+                return 0;
+            case CommandTimelineRollTool:
+                g_timelineCanvasEditTool = g_timelineCanvasEditTool == TimelineCanvasEditTool::Roll
+                    ? TimelineCanvasEditTool::Standard : TimelineCanvasEditTool::Roll;
+                if (g_timelineWindow) SetWindowTextW(GetDlgItem(g_timelineWindow, CommandTimelineRollTool),
+                    g_timelineCanvasEditTool == TimelineCanvasEditTool::Roll ? L"Roll *" : L"Roll");
+                return 0;
+            case CommandTimelineSlipTool:
+                g_timelineCanvasEditTool = g_timelineCanvasEditTool == TimelineCanvasEditTool::Slip
+                    ? TimelineCanvasEditTool::Standard : TimelineCanvasEditTool::Slip;
+                if (g_timelineWindow) SetWindowTextW(GetDlgItem(g_timelineWindow, CommandTimelineSlipTool),
+                    g_timelineCanvasEditTool == TimelineCanvasEditTool::Slip ? L"Slip *" : L"Slip");
+                return 0;
+            case CommandTimelineSlideTool:
+                g_timelineCanvasEditTool = g_timelineCanvasEditTool == TimelineCanvasEditTool::Slide
+                    ? TimelineCanvasEditTool::Standard : TimelineCanvasEditTool::Slide;
+                if (g_timelineWindow) SetWindowTextW(GetDlgItem(g_timelineWindow, CommandTimelineSlideTool),
+                    g_timelineCanvasEditTool == TimelineCanvasEditTool::Slide ? L"Slide *" : L"Slide");
                 return 0;
             case CommandTimelinePlay:
                 if (g_gameRuntime.IsPlaying())
