@@ -109,7 +109,24 @@ namespace GPlatform::Timeline
             }
 
             auto& entry = *found->second;
+            if (entry.activeClip.clip.assetId != clip.clip.assetId)
+            {
+                if (entry.decoder) entry.decoder->Close();
+                if (m_mixer && entry.mixerSource >= 0) m_mixer->ReleaseSource(entry.mixerSource);
+                m_entries.erase(found);
+                if (!OpenEntry(clip, key)) allReady = false;
+                continue;
+            }
             if (entry.failed) { allReady = false; continue; }
+            const auto decoderStatus = entry.decoder->GetStatus();
+            if (decoderStatus.state == Media::DecoderState::Failed ||
+                decoderStatus.state == Media::DecoderState::Closed)
+            {
+                entry.failed = true;
+                ++m_failedDecoders;
+                allReady = false;
+                continue;
+            }
             const Tick timelineNow = snapshot.position;
             const long double expected = static_cast<long double>(entry.lastSourcePosition) +
                 static_cast<long double>(timelineNow - entry.lastTimelinePosition) * clip.clip.playbackRate;
