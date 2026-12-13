@@ -1,0 +1,161 @@
+#include "GPlatform/Input/InputSystem.hpp"
+#include "GPlatform/Renderer/D3D11RuntimeRenderer.hpp"
+#include "GPlatform/Runtime/GameRuntime.hpp"
+
+#include <Windows.h>
+#include <shellapi.h>
+#include <objbase.h>
+
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+
+namespace
+{
+    constexpr wchar_t PlayerClassName[] = L"GPlatform.Player.Window";
+    constexpr wchar_t PlayerTitle[] = L"GPlatform Player";
+
+    struct PlayerHost
+    {
+        GPlatform::Runtime::GameRuntime runtime;
+        GPlatform::Input::InputSystem input;
+        GPlatform::Renderer::D3D11RuntimeRenderer renderer;
+        HWND window = nullptr;
+        bool running = true;
+    };
+
+    LRESULT CALLBACK PlayerWindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        auto* player = reinterpret_cast<PlayerHost*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (message == WM_NCCREATE)
+        {
+            const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+            player = static_cast<PlayerHost*>(create->lpCreateParams);
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(player));
+            player->window = window;
+        }
+        if (player && (message == WM_KILLFOCUS || message == WM_ACTIVATEAPP))
+            player->input.ProcessWin32Message(message, wParam, lParam);
+
+        switch (message)
+        {
+        case WM_SIZE:
+            if (player && wParam != SIZE_MINIMIZED)
+                player->renderer.Resize(LOWORD(lParam), HIWORD(lParam));
+            return 0;
+        case WM_DESTROY:
+            if (player) player->running = false;
+            PostQuitMessage(0);
+            return 0;
+        default:
+            if (player) player->input.ProcessWin32Message(message, wParam, lParam);
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+    }
+
+    bool RegisterGameInput(GPlatform::Input::InputSystem& input)
+    {
+        using namespace GPlatform::Input;
+        return input.BindAction(InputContext::Game, "MoveForward", {InputDevice::Keyboard, 'W'}) &&
+            input.BindAction(InputContext::Game, "MoveBackward", {InputDevice::Keyboard, 'S'}) &&
+            input.BindAction(InputContext::Game, "MoveLeft", {InputDevice::Keyboard, 'A'}) &&
+            input.BindAction(InputContext::Game, "MoveRight", {InputDevice::Keyboard, 'D'}) &&
+            input.BindAction(InputContext::Game, "MoveUp", {InputDevice::Keyboard, VK_SPACE}) &&
+            input.BindAction(InputContext::Game, "MoveDown", {InputDevice::Keyboard, VK_CONTROL});
+    }
+
+    bool LoadGame(GPlatform::Runtime::GameRuntime& runtime, const std::filesystem::path& path)
+    {
+        if (path.extension() == L".gproj") return runtime.LoadProject(path);
+        if (path.extension() == L".gscene") return runtime.LoadScene(path);
+        return false;
+    }
+}
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
+{
+    int argumentCount = 0;
+    LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
+    if (!arguments || argumentCount < 2)
+    {
+        MessageBoxW(nullptr, L"Usage: GPlatformPlayer.exe <project.gproj | scene.gscene>",
+            PlayerTitle, MB_OK | MB_ICONINFORMATION);
+        if (arguments) LocalFree(arguments);
+        return EXIT_FAILURE;
+    }
+    const std::filesystem::path contentPath(arguments[1]);
+    LocalFree(arguments);
+
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    PlayerHost player;
+    if (!player.runtime.Initialize() || !LoadGame(player.runtime, contentPath) ||
+        !RegisterGameInput(player.input) || !player.runtime.Start(player.input))
+    {
+        const std::string error = player.runtime.GetLastError();
+        const std::wstring message = error.empty()
+            ? L"The selected project or scene could not be started."
+            : std::wstring(error.begin(), error.end());
+        MessageBoxW(nullptr, message.c_str(), PlayerTitle, MB_OK | MB_ICONERROR);
+        player.runtime.Shutdown();
+        CoUninitialize();
+        return EXIT_FAILURE;
+    }
+
+    WNDCLASSEXW windowClass{};
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.style = CS_HREDRAW | CS_VREDRAW;
+    windowClass.lpfnWndProc = PlayerWindowProcedure;
+    windowClass.hInstance = instance;
+    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    windowClass.lpszClassName = PlayerClassName;
+    if (!RegisterClassExW(&windowClass))
+    {
+        player.runtime.Shutdown();
+        CoUninitialize();
+        return EXIT_FAILURE;
+    }
+
+    HWND window = CreateWindowExW(0, PlayerClassName, PlayerTitle, WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720, nullptr, nullptr, instance, &player);
+    if (!window || !player.renderer.Initialize(window))
+    {
+        if (window) DestroyWindow(window);
+        UnregisterClassW(PlayerClassName, instance);
+        player.runtime.Shutdown();
+        CoUninitialize();
+        return EXIT_FAILURE;
+    }
+
+    ShowWindow(window, showCommand);
+    UpdateWindow(window);
+    auto previousFrame = std::chrono::steady_clock::now();
+    MSG message{};
+    while (player.running)
+    {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+        {
+            if (message.message == WM_QUIT) player.running = false;
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        if (!player.running) break;
+
+        const auto now = std::chrono::steady_clock::now();
+        const double delta = std::chrono::duration<double>(now - previousFrame).count();
+        previousFrame = now;
+        (void)player.runtime.Tick(delta, [&](double)
+        {
+            player.renderer.Render(player.runtime.GetRuntimeScene(), &player.runtime);
+        });
+        Sleep(1);
+    }
+
+    player.runtime.Stop();
+    player.renderer.Shutdown();
+    player.runtime.Shutdown();
+    UnregisterClassW(PlayerClassName, instance);
+    CoUninitialize();
+    return EXIT_SUCCESS;
+}

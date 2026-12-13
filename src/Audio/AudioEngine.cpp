@@ -1,0 +1,1313 @@
+#include "GPlatform/Audio/AudioHeapInstrumentation.hpp"
+#include "GPlatform/Audio/AudioCommandQueue.hpp"
+#include <atomic>
+#include <cstdlib>
+
+namespace GPlatform::Audio::Testing {
+namespace {
+std::atomic<bool> g_trackMiniaudioAllocators{false};
+std::atomic<std::uint64_t> g_miniaudioAllocations{0};
+std::atomic<std::uint64_t> g_miniaudioReallocations{0};
+std::atomic<std::uint64_t> g_miniaudioDeallocations{0};
+}
+void BeginMiniaudioAllocatorTracking() noexcept {
+    g_miniaudioAllocations.store(0, std::memory_order_relaxed);
+    g_miniaudioReallocations.store(0, std::memory_order_relaxed);
+    g_miniaudioDeallocations.store(0, std::memory_order_relaxed);
+    g_trackMiniaudioAllocators.store(true, std::memory_order_release);
+}
+void EndMiniaudioAllocatorTracking() noexcept {
+    g_trackMiniaudioAllocators.store(false, std::memory_order_release);
+}
+std::uint64_t MiniaudioAllocationCount() noexcept { return g_miniaudioAllocations.load(std::memory_order_relaxed); }
+std::uint64_t MiniaudioReallocationCount() noexcept { return g_miniaudioReallocations.load(std::memory_order_relaxed); }
+std::uint64_t MiniaudioDeallocationCount() noexcept { return g_miniaudioDeallocations.load(std::memory_order_relaxed); }
+void* MiniaudioTrackedMalloc(std::size_t size) noexcept {
+    if (g_trackMiniaudioAllocators.load(std::memory_order_relaxed)) g_miniaudioAllocations.fetch_add(1, std::memory_order_relaxed);
+    return std::malloc(size);
+}
+void* MiniaudioTrackedRealloc(void* pointer, std::size_t size) noexcept {
+    if (g_trackMiniaudioAllocators.load(std::memory_order_relaxed)) g_miniaudioReallocations.fetch_add(1, std::memory_order_relaxed);
+    return std::realloc(pointer, size);
+}
+void MiniaudioTrackedFree(void* pointer) noexcept {
+    if (g_trackMiniaudioAllocators.load(std::memory_order_relaxed) && pointer != nullptr) g_miniaudioDeallocations.fetch_add(1, std::memory_order_relaxed);
+    std::free(pointer);
+}
+} // namespace GPlatform::Audio::Testing
+
+#ifndef MA_MALLOC
+#define MA_MALLOC(sz) ::GPlatform::Audio::Testing::MiniaudioTrackedMalloc(sz)
+#endif
+#ifndef MA_REALLOC
+#define MA_REALLOC(p, sz) ::GPlatform::Audio::Testing::MiniaudioTrackedRealloc(p, sz)
+#endif
+#ifndef MA_FREE
+#define MA_FREE(p) ::GPlatform::Audio::Testing::MiniaudioTrackedFree(p)
+#endif
+
+#define MINIAUDIO_IMPLEMENTATION
+#include <miniaudio.h>
+#include "GPlatform/Audio/AudioEngine.hpp"
+#include "GPlatform/Audio/AudioDspChain.hpp"
+#include "GPlatform/Audio/FixedMemoryPool.hpp"
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <cmath>
+#include <system_error>
+#include <mutex>
+#include <vector>
+#include <unordered_map>
+#include <thread>
+#include <chrono>
+namespace GPlatform::Audio::Detail {
+struct AudioEngineState;
+enum class AudioCommandType : std::uint8_t { SetBusDspGain, SetBusDspEnabled };
+struct AudioCommand {
+    AudioCommandType type;
+    std::uint32_t targetSlot;
+    std::uint32_t targetId;
+    std::uint64_t targetGeneration;
+    float value;
+};
+static_assert(std::is_trivial_v<AudioCommand>);
+static_assert(std::is_standard_layout_v<AudioCommand>);
+static_assert(std::is_trivially_copyable_v<AudioCommand>);
+static void ProcessAudioCommands(AudioEngineState* state) noexcept;
+struct AudioDspTransition {
+    AudioDspChain* previous = nullptr;
+    AudioDspChain* current = nullptr;
+    std::uint32_t totalFrames = 0;
+    std::uint32_t remainingFrames = 0;
+};
+struct AudioBusDspNode {
+    ma_node_base base{};
+    std::atomic<AudioDspChain*> chain{nullptr};
+    AudioDspTransition transitionState{};
+    std::atomic<AudioDspTransition*> transition{nullptr};
+    std::atomic<std::uint32_t> activeReaders{0};
+    std::atomic<float> gainTarget{1.0f};
+    float gainCurrent = 1.0f;
+    float gainObservedTarget = 1.0f;
+    float gainRampStep = 0.0f;
+    std::uint32_t gainRampRemaining = 0;
+    std::uint32_t gainRampFrames = 480;
+    std::atomic<std::uint64_t> callbackCount{0}, callbackFrames{0}, callbackNanoseconds{0}, maxCallbackNanoseconds{0};
+    std::atomic<std::uint64_t> dspProcessingNanoseconds{0}, maxDspProcessingNanoseconds{0};
+    std::atomic<std::uint64_t> chainPublications{0}, chainsRetired{0}, chainsReclaimed{0}, retirementBackpressure{0};
+    std::atomic<std::uint64_t> crossfadeFrames{0}, gainRampFramesProcessed{0};
+    std::atomic<float> peakLevel{0.0f}, rmsLevel{0.0f};
+    std::atomic<std::uint32_t> maxActiveReaders{0};
+    std::uint32_t sampleRate = 48000;
+    std::atomic<bool> processingEnabled{true};
+    AudioEngineState* commandOwner = nullptr;
+    std::uint32_t commandSlot = 0;
+    std::uint64_t commandGeneration = 0;
+    bool consumesCommands = false;
+    float* scratchBuffer = nullptr;
+    bool initialized = false;
+};
+static_assert(std::atomic<AudioDspChain*>::is_always_lock_free);
+static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
+static_assert(std::atomic<float>::is_always_lock_free);
+static_assert(std::atomic<bool>::is_always_lock_free);
+
+static void AudioBusDspProcess(ma_node* node, const float** input, ma_uint32* inputFrames,
+    float** output, ma_uint32* outputFrames) {
+    auto* dsp = reinterpret_cast<AudioBusDspNode*>(node);
+    if (output == nullptr || output[0] == nullptr || outputFrames == nullptr || inputFrames == nullptr) return;
+
+    const auto callbackStart = std::chrono::steady_clock::now();
+    if (dsp->consumesCommands && dsp->commandOwner != nullptr)
+        ProcessAudioCommands(dsp->commandOwner);
+
+    const ma_uint32 channels = ma_node_get_output_channels(node, 0);
+    const bool hasInput = input != nullptr && input[0] != nullptr;
+    const ma_uint32 frames = hasInput ? std::min(*inputFrames, *outputFrames) : *outputFrames;
+    const std::size_t sampleCount = static_cast<std::size_t>(frames) * channels;
+    if (hasInput) std::memcpy(output[0], input[0], sampleCount * sizeof(float));
+    else std::memset(output[0], 0, sampleCount * sizeof(float));
+
+    const std::uint32_t activeReaders = dsp->activeReaders.fetch_add(1, std::memory_order_seq_cst) + 1;
+    auto maxReaders = dsp->maxActiveReaders.load(std::memory_order_relaxed);
+    while (activeReaders > maxReaders && !dsp->maxActiveReaders.compare_exchange_weak(
+        maxReaders, activeReaders, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+    AudioDspTransition* transition = dsp->transition.load(std::memory_order_seq_cst);
+    AudioDspChain* chain = transition != nullptr ? transition->current : dsp->chain.load(std::memory_order_seq_cst);
+    const bool processDsp = frames != 0 && dsp->processingEnabled.load(std::memory_order_relaxed);
+    const auto dspProcessingStart = processDsp ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    if (processDsp) {
+        if (transition != nullptr && transition->previous != nullptr && transition->totalFrames != 0) {
+            std::array<float, AudioDspChain::MaxChannels> oldFrame{}, newFrame{};
+            ma_uint32 frame = 0;
+            for (; frame < frames && transition->remainingFrames != 0; ++frame) {
+                float* destinationFrame = output[0] + static_cast<std::size_t>(frame) * channels;
+                for (ma_uint32 ch = 0; ch < channels; ++ch)
+                    oldFrame[ch] = newFrame[ch] = destinationFrame[ch];
+                transition->previous->ProcessFrame(oldFrame.data(), dsp->scratchBuffer);
+                transition->current->ProcessFrame(newFrame.data(), dsp->scratchBuffer);
+                const float blend = 1.0f - static_cast<float>(transition->remainingFrames - 1) /
+                    static_cast<float>(transition->totalFrames);
+                for (ma_uint32 ch = 0; ch < channels; ++ch)
+                    destinationFrame[ch] = oldFrame[ch] + (newFrame[ch] - oldFrame[ch]) * blend;
+                --transition->remainingFrames;
+            }
+            transition->previous->RecordProcessedBuffer();
+            transition->current->RecordProcessedBuffer();
+            dsp->crossfadeFrames.fetch_add(frame, std::memory_order_relaxed);
+            if (transition->remainingFrames == 0) {
+                dsp->chain.store(transition->current, std::memory_order_seq_cst);
+                dsp->transition.store(nullptr, std::memory_order_seq_cst);
+                transition = nullptr;
+            }
+            for (; frame < frames; ++frame)
+                chain->ProcessFrame(output[0] + static_cast<std::size_t>(frame) * channels, dsp->scratchBuffer);
+        } else if (chain != nullptr) {
+            chain->Process(output[0], frames, dsp->scratchBuffer);
+        }
+    } else if (frames != 0 && transition != nullptr) {
+        dsp->chain.store(transition->current, std::memory_order_seq_cst);
+        dsp->transition.store(nullptr, std::memory_order_seq_cst);
+    }
+    if (processDsp) {
+        const auto dspProcessingEnd = std::chrono::steady_clock::now();
+        const auto dspElapsed = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(dspProcessingEnd - dspProcessingStart).count());
+        dsp->dspProcessingNanoseconds.fetch_add(dspElapsed, std::memory_order_relaxed);
+        auto maxDspElapsed = dsp->maxDspProcessingNanoseconds.load(std::memory_order_relaxed);
+        while (dspElapsed > maxDspElapsed && !dsp->maxDspProcessingNanoseconds.compare_exchange_weak(
+            maxDspElapsed, dspElapsed, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+    }
+    const float targetGain = dsp->gainTarget.load(std::memory_order_relaxed);
+    if (targetGain != dsp->gainObservedTarget) {
+        dsp->gainObservedTarget = targetGain;
+        dsp->gainRampRemaining = std::max<std::uint32_t>(1, dsp->gainRampFrames);
+        dsp->gainRampStep = (targetGain - dsp->gainCurrent) / static_cast<float>(dsp->gainRampRemaining);
+    }
+    std::uint64_t gainRampFramesProcessed = 0;
+    for (ma_uint32 frame = 0; frame < frames; ++frame) {
+        if (dsp->gainRampRemaining != 0) {
+            ++gainRampFramesProcessed;
+            dsp->gainCurrent += dsp->gainRampStep;
+            if (--dsp->gainRampRemaining == 0) dsp->gainCurrent = dsp->gainObservedTarget;
+        }
+        if (dsp->gainCurrent != 1.0f) {
+            float* frameSamples = output[0] + static_cast<std::size_t>(frame) * channels;
+            for (ma_uint32 ch = 0; ch < channels; ++ch) frameSamples[ch] *= dsp->gainCurrent;
+        }
+    }
+    dsp->gainRampFramesProcessed.fetch_add(gainRampFramesProcessed, std::memory_order_relaxed);
+    float blockPeak = 0.0f;
+    double blockSquareSum = 0.0;
+    for (std::size_t sample = 0; sample < sampleCount; ++sample) {
+        const float value = std::isfinite(output[0][sample]) ? output[0][sample] : 0.0f;
+        blockPeak = (std::max)(blockPeak, std::abs(value));
+        blockSquareSum += static_cast<double>(value) * static_cast<double>(value);
+    }
+    dsp->peakLevel.store(blockPeak, std::memory_order_relaxed);
+    dsp->rmsLevel.store(sampleCount == 0 ? 0.0f : static_cast<float>(std::sqrt(blockSquareSum / static_cast<double>(sampleCount))), std::memory_order_relaxed);
+    dsp->activeReaders.fetch_sub(1, std::memory_order_seq_cst);
+    const auto callbackEnd = std::chrono::steady_clock::now();
+    const auto elapsed = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(callbackEnd - callbackStart).count());
+    dsp->callbackCount.fetch_add(1, std::memory_order_relaxed);
+    dsp->callbackFrames.fetch_add(frames, std::memory_order_relaxed);
+    dsp->callbackNanoseconds.fetch_add(elapsed, std::memory_order_relaxed);
+    auto maxElapsed = dsp->maxCallbackNanoseconds.load(std::memory_order_relaxed);
+    while (elapsed > maxElapsed && !dsp->maxCallbackNanoseconds.compare_exchange_weak(
+        maxElapsed, elapsed, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+    *inputFrames = hasInput ? frames : 0;
+    *outputFrames = frames;
+}
+static const ma_node_vtable gAudioBusDspVtable{
+    AudioBusDspProcess, nullptr, 1, 1,
+    MA_NODE_FLAG_CONTINUOUS_PROCESSING | MA_NODE_FLAG_ALLOW_NULL_INPUT
+};
+static ma_result InitializeBusDspNode(ma_engine* engine, AudioBusDspNode& dsp,
+    AudioDspChain& chain, float* scratchBuffer, ma_node* destination) {
+    const ma_uint32 channels = ma_engine_get_channels(engine);
+    ma_node_config config = ma_node_config_init();
+    config.vtable = &gAudioBusDspVtable;
+    config.pInputChannels = &channels;
+    config.pOutputChannels = &channels;
+    dsp.chain.store(&chain, std::memory_order_relaxed);
+    dsp.sampleRate = ma_engine_get_sample_rate(engine);
+    dsp.gainRampFrames = std::max<std::uint32_t>(1, dsp.sampleRate / 100);
+    dsp.scratchBuffer = scratchBuffer;
+    ma_result result = ma_node_init(ma_engine_get_node_graph(engine), &config, nullptr,
+        reinterpret_cast<ma_node*>(&dsp));
+    if (result != MA_SUCCESS) return result;
+    dsp.initialized = true;
+    result = ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&dsp), 0, destination, 0);
+    if (result != MA_SUCCESS) {
+        ma_node_uninit(reinterpret_cast<ma_node*>(&dsp), nullptr);
+        dsp.initialized = false;
+        return result;
+    }
+    return MA_SUCCESS;
+}
+struct AudioBusState {
+    explicit AudioBusState(std::uint32_t rate, std::uint32_t channelCount)
+        : sampleRate(rate), channels(channelCount), dspChain(std::make_unique<AudioDspChain>(rate, channelCount)) {}
+    ma_sound_group group{};
+    std::uint32_t sampleRate = 48000;
+    std::uint32_t channels = 2;
+    std::unique_ptr<AudioDspChain> dspChain;
+    // Retired chains are reclaimed only by control-thread maintenance. The
+    // fixed capacity turns prolonged readers into explicit backpressure.
+    static constexpr std::size_t RetiredChainCapacity = 8;
+    std::array<std::unique_ptr<AudioDspChain>, RetiredChainCapacity> retiredChains{};
+    std::size_t retiredChainCount = 0;
+    float* scratchBuffer = nullptr;
+    AudioBusDspNode dspNode{};
+    std::string name;
+    std::string parentName;
+    AudioBusId id = 0;
+    float baseVolume = 1.0f;
+    bool muted = false;
+    bool solo = false;
+    bool initialized = false;
+};
+
+// Called only from a control thread. A zero reader count is a safe
+// reclamation point because callback entry, pointer acquisition, publication,
+// and reader exit participate in the same sequentially-consistent order.
+void CollectRetiredBusDspChains(AudioBusState& bus) noexcept {
+    if (bus.dspNode.activeReaders.load(std::memory_order_seq_cst) != 0 ||
+        bus.dspNode.transition.load(std::memory_order_seq_cst) != nullptr) return;
+    for (std::size_t i = 0; i < bus.retiredChainCount; ++i)
+        bus.retiredChains[i].reset();
+    bus.dspNode.chainsReclaimed.fetch_add(bus.retiredChainCount, std::memory_order_relaxed);
+    bus.retiredChainCount = 0;
+}
+
+template <typename Mutation>
+bool ReplaceBusDspChain(AudioBusState& bus, Mutation&& mutation) {
+    if (!bus.dspChain || !bus.dspNode.initialized) return false;
+
+    CollectRetiredBusDspChains(bus);
+    if (bus.dspNode.transition.load(std::memory_order_seq_cst) != nullptr) {
+        bus.dspNode.retirementBackpressure.fetch_add(1, std::memory_order_relaxed);
+        return false; // Never overwrite a transition descriptor still owned by the callback.
+    }
+    if (bus.retiredChainCount == AudioBusState::RetiredChainCapacity) {
+        bus.dspNode.retirementBackpressure.fetch_add(1, std::memory_order_relaxed);
+        return false; // Backpressure: preserve the currently published chain.
+    }
+
+    std::unique_ptr<AudioDspChain> replacement;
+    try {
+        replacement = std::make_unique<AudioDspChain>(bus.sampleRate, bus.channels);
+        for (std::size_t i = 0; i < bus.dspChain->EffectCount(); ++i) {
+            AudioDspChain::EffectConfig config;
+            std::size_t newIndex = 0;
+            if (!bus.dspChain->GetEffectConfig(i, config) ||
+                !replacement->AddEffect(config, newIndex)) return false;
+        }
+        if (!mutation(*replacement)) return false;
+    } catch (...) {
+        return false;
+    }
+
+    // Reserve retirement capacity before publishing. From this point onward,
+    // ownership transfer is noexcept and the old chain cannot be destroyed
+    // until a later control-thread collection observes zero active readers.
+    AudioDspChain* previous = bus.dspChain.get();
+    AudioDspChain* next = replacement.get();
+    bus.dspNode.transitionState.previous = previous;
+    bus.dspNode.transitionState.current = next;
+    bus.dspNode.transitionState.totalFrames = std::max<std::uint32_t>(1, bus.sampleRate / 50);
+    bus.dspNode.transitionState.remainingFrames = bus.dspNode.transitionState.totalFrames;
+    bus.dspNode.transition.store(&bus.dspNode.transitionState, std::memory_order_seq_cst);
+    bus.retiredChains[bus.retiredChainCount++] = std::move(bus.dspChain);
+    bus.dspChain = std::move(replacement);
+    bus.dspNode.chainPublications.fetch_add(1, std::memory_order_relaxed);
+    bus.dspNode.chainsRetired.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
+struct AudioDuckingState { std::uint32_t id = 0; std::string sourceBus; std::string targetBus; float thresholdDb = -24.0f; float attenuationDb = -12.0f; float attackSeconds = 0.02f; float releaseSeconds = 0.25f; float gain = 1.0f; };
+struct AudioVoiceState {
+    ma_sound sound{};
+    ma_sound nonSpatialSound{};
+    std::weak_ptr<AudioEngineState> owner;
+    std::atomic_bool initialized{false};
+    bool nonSpatialInitialized = false;
+    bool paused = false;
+    float priority = 1.0f;
+    float volume = 1.0f;
+    float spatialBlend = 0.0f;
+    ma_uint64 pausedFrame = 0;
+    void DestroyLocked() noexcept {
+        if (initialized.exchange(false, std::memory_order_acq_rel)) ma_sound_uninit(&sound);
+        if (nonSpatialInitialized) { ma_sound_uninit(&nonSpatialSound); nonSpatialInitialized = false; }
+    }
+    ~AudioVoiceState();
+};
+struct AudioEngineState {
+    ma_engine engine{};
+    mutable std::mutex mutex;
+    FixedMemoryPool audioScratchPool;
+    BoundedMpscQueue<AudioCommand, 1024> commandQueue;
+    std::array<std::atomic<AudioBusDspNode*>, FixedMemoryPool::MaxBlocks> commandBusNodes{};
+    std::array<std::atomic<AudioBusId>, FixedMemoryPool::MaxBlocks> commandBusIds{};
+    std::array<std::atomic<std::uint64_t>, FixedMemoryPool::MaxBlocks> commandBusGenerations{};
+    std::atomic<bool> acceptingCommands{false};
+    std::atomic<std::uint32_t> activeCommandProducers{0};
+    std::atomic<std::uint64_t> commandsSubmitted{0};
+    std::atomic<std::uint64_t> commandsExecuted{0};
+    std::atomic<std::uint64_t> commandsRejected{0};
+    std::atomic<std::uint64_t> commandQueueFull{0};
+    std::atomic<std::uint64_t> commandProducerContention{0};
+    std::atomic<std::uint64_t> commandInvalidTarget{0};
+    std::atomic<std::uint64_t> commandDeferredCallbacks{0};
+    std::atomic<std::uint64_t> commandCancelledOnShutdown{0};
+    std::atomic<std::uint64_t> commandMaxOccupancy{0};
+    unsigned int maxCommandsPerCallback = 32;
+    unsigned int maxBusSlots = 64;
+    unsigned int maxVoices = 256;
+    unsigned int nextCommandSlot = 0;
+    std::uint64_t commandGeneration = 0;
+    std::vector<std::weak_ptr<AudioVoiceState>> voices;
+    std::unordered_map<std::string, std::unique_ptr<AudioBusState>> buses;
+    std::unordered_map<std::uint32_t, AudioDuckingState> duckingRules;
+    AudioBusId nextBusId = MasterAudioBus + 1;
+    std::uint32_t nextDuckingId = 1;
+    std::string lastError;
+    bool initialized = false;
+    bool noDevice = false;
+    void Shutdown() noexcept {
+        std::scoped_lock lock(mutex);
+        acceptingCommands.store(false, std::memory_order_seq_cst);
+        while (activeCommandProducers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+        if (initialized && !noDevice) (void)ma_engine_stop(&engine);
+        commandCancelledOnShutdown.fetch_add(commandQueue.ApproximateSize(), std::memory_order_relaxed);
+        commandQueue.Reset();
+        for (std::size_t i = 0; i < commandBusNodes.size(); ++i) {
+            commandBusNodes[i].store(nullptr, std::memory_order_release);
+            commandBusIds[i].store(0, std::memory_order_relaxed);
+            commandBusGenerations[i].store(0, std::memory_order_relaxed);
+        }
+        nextCommandSlot = 0;
+        for (auto& weakVoice : voices) if (auto voice = weakVoice.lock()) voice->DestroyLocked();
+        voices.clear();
+        while (!buses.empty()) {
+            auto leaf = buses.end();
+            for (auto candidate = buses.begin(); candidate != buses.end(); ++candidate) {
+                bool hasChild = false;
+                for (const auto& other : buses) if (other.second->parentName == candidate->first) { hasChild = true; break; }
+                if (!hasChild) { leaf = candidate; break; }
+            }
+            if (leaf == buses.end()) break;
+            if (leaf->second->initialized) ma_sound_group_uninit(&leaf->second->group);
+            if (leaf->second->dspNode.initialized) {
+                ma_node_uninit(reinterpret_cast<ma_node*>(&leaf->second->dspNode), nullptr);
+                leaf->second->dspNode.initialized = false;
+                while (leaf->second->dspNode.activeReaders.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+            }
+            if (leaf->second->scratchBuffer != nullptr) {
+                (void)audioScratchPool.Release(leaf->second->scratchBuffer);
+                leaf->second->scratchBuffer = nullptr;
+            }
+            buses.erase(leaf);
+        }
+        duckingRules.clear();
+        if (initialized) { ma_engine_uninit(&engine); initialized = false; }
+        (void)audioScratchPool.Reset();
+    }
+    ~AudioEngineState() { Shutdown(); }
+};
+
+static void UpdateCommandHighWater(AudioEngineState& state) noexcept {
+    const auto depth = static_cast<std::uint64_t>(state.commandQueue.ApproximateSize());
+    auto observed = state.commandMaxOccupancy.load(std::memory_order_relaxed);
+    for (unsigned int attempt = 0; attempt < 8 && depth > observed; ++attempt) {
+        if (state.commandMaxOccupancy.compare_exchange_weak(
+            observed, depth, std::memory_order_relaxed, std::memory_order_relaxed)) return;
+    }
+}
+
+static void ProcessAudioCommands(AudioEngineState* state) noexcept {
+    if (state == nullptr) return;
+    const std::size_t pendingAtBoundary = state->commandQueue.ApproximateSize();
+    const std::size_t processingLimit = std::min<std::size_t>(
+        state->maxCommandsPerCallback, pendingAtBoundary);
+    AudioCommand command;
+    std::size_t processed = 0;
+    while (processed < processingLimit && state->commandQueue.TryPop(command)) {
+        ++processed;
+        bool valid = command.targetSlot < state->maxBusSlots &&
+            command.targetSlot < state->commandBusNodes.size() &&
+            state->commandBusIds[command.targetSlot].load(std::memory_order_acquire) == command.targetId &&
+            state->commandBusGenerations[command.targetSlot].load(std::memory_order_acquire) == command.targetGeneration;
+        AudioBusDspNode* target = valid
+            ? state->commandBusNodes[command.targetSlot].load(std::memory_order_acquire) : nullptr;
+        if (target == nullptr) {
+            state->commandInvalidTarget.fetch_add(1, std::memory_order_relaxed);
+            state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+        switch (command.type) {
+        case AudioCommandType::SetBusDspGain:
+            target->gainTarget.store(command.value, std::memory_order_release);
+            state->commandsExecuted.fetch_add(1, std::memory_order_relaxed);
+            break;
+        case AudioCommandType::SetBusDspEnabled:
+            target->processingEnabled.store(command.value != 0.0f, std::memory_order_release);
+            state->commandsExecuted.fetch_add(1, std::memory_order_relaxed);
+            break;
+        default:
+            state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+            break;
+        }
+    }
+    if (pendingAtBoundary > state->maxCommandsPerCallback && processed == processingLimit)
+        state->commandDeferredCallbacks.fetch_add(1, std::memory_order_relaxed);
+}
+AudioVoiceState::~AudioVoiceState() {
+    if (!initialized.load(std::memory_order_acquire)) return;
+    if (auto engineState = owner.lock()) { std::scoped_lock lock(engineState->mutex); DestroyLocked(); }
+}
+}
+namespace GPlatform::Audio {
+namespace {
+bool IsFiniteVector(const std::array<float, 3>& v) noexcept {
+    return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+}
+void ApplySpatialBlendGains(Detail::AudioVoiceState& voice) noexcept {
+    constexpr float halfPi = 1.57079632679489661923f;
+    ma_sound_set_volume(&voice.sound, voice.volume * std::sin(voice.spatialBlend * halfPi));
+    if (voice.nonSpatialInitialized)
+        ma_sound_set_volume(&voice.nonSpatialSound, voice.volume * std::cos(voice.spatialBlend * halfPi));
+}
+}
+AudioEngine::AudioEngine() : m_state(std::make_shared<Detail::AudioEngineState>()) {}
+AudioEngine::~AudioEngine() { Shutdown(); }
+bool AudioEngine::Initialize(const AudioEngineConfig& config) {
+    if (!m_state || config.sampleRate < 8000 || config.sampleRate > 192000 ||
+        config.channels == 0 || config.channels > 8 || config.maxBuses == 0 ||
+        config.maxBuses > FixedMemoryPool::MaxBlocks || config.commandQueueCapacity < 2 ||
+        config.commandQueueCapacity > 1024 ||
+        (config.commandQueueCapacity & (config.commandQueueCapacity - 1)) != 0 ||
+        config.maxCommandsPerCallback == 0 || config.maxCommandsPerCallback > 256 ||
+        config.maxVoices == 0 || config.maxVoices > 4096) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (m_state->initialized || m_state->audioScratchPool.IsInitialized()) return false;
+    if (!m_state->commandQueue.Initialize(config.commandQueueCapacity)) return false;
+    m_state->maxCommandsPerCallback = config.maxCommandsPerCallback;
+    m_state->maxBusSlots = config.maxBuses;
+    m_state->maxVoices = config.maxVoices;
+    m_state->nextCommandSlot = 0;
+    ++m_state->commandGeneration;
+    if (m_state->commandGeneration == 0) ++m_state->commandGeneration;
+    m_state->commandsSubmitted.store(0, std::memory_order_relaxed);
+    m_state->commandsExecuted.store(0, std::memory_order_relaxed);
+    m_state->commandsRejected.store(0, std::memory_order_relaxed);
+    m_state->commandQueueFull.store(0, std::memory_order_relaxed);
+    m_state->commandProducerContention.store(0, std::memory_order_relaxed);
+    m_state->commandInvalidTarget.store(0, std::memory_order_relaxed);
+    m_state->commandDeferredCallbacks.store(0, std::memory_order_relaxed);
+    m_state->commandCancelledOnShutdown.store(0, std::memory_order_relaxed);
+    m_state->commandMaxOccupancy.store(0, std::memory_order_relaxed);
+    if (!m_state->audioScratchPool.Initialize(AudioDspChain::MaxChannels * sizeof(float), config.maxBuses, 64)) {
+        m_state->commandQueue.Reset();
+        m_state->lastError = "Unable to initialize the fixed audio scratch pool.";
+        return false;
+    }
+    ma_engine_config nativeConfig = ma_engine_config_init();
+    nativeConfig.sampleRate = config.sampleRate;
+    nativeConfig.channels = config.channels;
+    nativeConfig.noDevice = config.noDevice ? MA_TRUE : MA_FALSE;
+    const ma_result result = ma_engine_init(&nativeConfig, &m_state->engine);
+    if (result != MA_SUCCESS) { (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset(); m_state->lastError = ma_result_description(result); return false; }
+    m_state->lastError.clear(); m_state->initialized = true; m_state->noDevice = config.noDevice;
+    std::unique_ptr<Detail::AudioBusState> master;
+    try {
+        master = std::make_unique<Detail::AudioBusState>(config.sampleRate, config.channels);
+        master->name = "Master";
+    } catch (...) {
+        if (!m_state->noDevice) (void)ma_engine_stop(&m_state->engine);
+        ma_engine_uninit(&m_state->engine); m_state->initialized = false;
+        (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
+        return false;
+    }
+    master->scratchBuffer = static_cast<float*>(m_state->audioScratchPool.TryAcquire());
+    if (master->scratchBuffer == nullptr) {
+        if (!m_state->noDevice) (void)ma_engine_stop(&m_state->engine);
+        ma_engine_uninit(&m_state->engine); m_state->initialized = false;
+        (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
+        return false;
+    }
+    master->id = MasterAudioBus;
+    auto masterMapIt = m_state->buses.end();
+    try {
+        auto inserted = m_state->buses.try_emplace(master->name);
+        if (!inserted.second) {
+            (void)m_state->audioScratchPool.Release(master->scratchBuffer);
+            ma_engine_uninit(&m_state->engine); m_state->initialized = false;
+            (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
+            return false;
+        }
+        masterMapIt = inserted.first;
+    } catch (...) {
+        (void)m_state->audioScratchPool.Release(master->scratchBuffer);
+        ma_engine_uninit(&m_state->engine); m_state->initialized = false;
+        (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
+        return false;
+    }
+    master->dspNode.commandOwner = m_state.get();
+    master->dspNode.commandSlot = 0;
+    master->dspNode.commandGeneration = m_state->commandGeneration;
+    master->dspNode.consumesCommands = true;
+    ma_result busResult = ma_sound_group_init(&m_state->engine, 0, nullptr, &master->group);
+    if (busResult == MA_SUCCESS) {
+        master->initialized = true;
+        busResult = Detail::InitializeBusDspNode(&m_state->engine, master->dspNode, *master->dspChain,
+            master->scratchBuffer, ma_engine_get_endpoint(&m_state->engine));
+    }
+    if (busResult == MA_SUCCESS) {
+        m_state->commandBusIds[0].store(master->id, std::memory_order_relaxed);
+        m_state->commandBusGenerations[0].store(m_state->commandGeneration, std::memory_order_relaxed);
+        m_state->commandBusNodes[0].store(&master->dspNode, std::memory_order_release);
+        busResult = ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&master->group), 0,
+            reinterpret_cast<ma_node*>(&master->dspNode), 0);
+    }
+    if (busResult != MA_SUCCESS) {
+        if (!m_state->noDevice) (void)ma_engine_stop(&m_state->engine);
+        if (master->dspNode.initialized) {
+            ma_node_uninit(reinterpret_cast<ma_node*>(&master->dspNode), nullptr);
+            while (master->dspNode.activeReaders.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+        }
+        if (master->initialized) ma_sound_group_uninit(&master->group);
+        (void)m_state->audioScratchPool.Release(master->scratchBuffer);
+        master->scratchBuffer = nullptr;
+        ma_engine_uninit(&m_state->engine); m_state->initialized = false;
+        m_state->commandBusNodes[0].store(nullptr, std::memory_order_release);
+        m_state->buses.erase(masterMapIt);
+        (void)m_state->audioScratchPool.Reset();
+        m_state->commandQueue.Reset();
+        m_state->lastError = ma_result_description(busResult); return false;
+    }
+    masterMapIt->second = std::move(master);
+    m_state->nextCommandSlot = 1;
+    m_state->acceptingCommands.store(true, std::memory_order_release);
+    return true;
+}
+void AudioEngine::Shutdown() noexcept { if (m_state) m_state->Shutdown(); }
+bool AudioEngine::IsInitialized() const noexcept {
+    if (!m_state) return false; std::scoped_lock lock(m_state->mutex); return m_state->initialized;
+}
+AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options) {
+    if (!m_state || path.empty() || !std::isfinite(options.volume) || options.volume < 0.0f ||
+        !std::isfinite(options.pitch) || options.pitch <= 0.0f || !std::isfinite(options.minDistance) ||
+        !std::isfinite(options.maxDistance) || options.minDistance < 0.0f ||
+        options.maxDistance <= options.minDistance || !std::isfinite(options.dopplerFactor) ||
+        options.dopplerFactor < 0.0f || options.dopplerFactor > 10.0f ||
+        !std::isfinite(options.priority) || options.priority < 0.0f || options.priority > 1.0f ||
+        !std::isfinite(options.spatialBlend) || options.spatialBlend < -1.0f || options.spatialBlend > 1.0f ||
+        !IsFiniteVector(options.position)) return {};
+    std::error_code fileError;
+    if (!std::filesystem::is_regular_file(path, fileError) || fileError) {
+        std::scoped_lock lock(m_state->mutex); m_state->lastError = "Audio file does not exist or cannot be accessed."; return {};
+    }
+    const auto encodedPath = path.u8string();
+    const std::string utf8Path(reinterpret_cast<const char*>(encodedPath.data()), encodedPath.size());
+    auto voice = std::make_shared<Detail::AudioVoiceState>();
+    voice->owner = m_state;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) { m_state->lastError = "Audio engine is not initialized."; return {}; }
+    std::shared_ptr<Detail::AudioVoiceState> lowestPriorityVoice;
+    std::size_t activeVoiceCount = 0;
+    for (auto it = m_state->voices.begin(); it != m_state->voices.end();)
+    {
+        auto existing = it->lock();
+        if (!existing || !existing->initialized.load(std::memory_order_acquire))
+        {
+            it = m_state->voices.erase(it);
+            continue;
+        }
+        ++activeVoiceCount;
+        if (!lowestPriorityVoice || existing->priority < lowestPriorityVoice->priority)
+            lowestPriorityVoice = existing;
+        ++it;
+    }
+    if (activeVoiceCount >= m_state->maxVoices)
+    {
+        if (!lowestPriorityVoice || options.priority <= lowestPriorityVoice->priority)
+        {
+            m_state->lastError = "Audio voice budget is full; the requested source does not outrank an active voice.";
+            return {};
+        }
+        lowestPriorityVoice->DestroyLocked();
+    }
+    voice->priority = options.priority;
+    const ma_uint32 flags = options.stream ? MA_SOUND_FLAG_STREAM : 0;
+    const auto busIt = m_state->buses.find(options.bus);
+    if (busIt == m_state->buses.end() || !busIt->second->initialized) { m_state->lastError = "Requested audio bus does not exist."; return {}; }
+    ma_result result = ma_sound_init_from_file(&m_state->engine, utf8Path.c_str(), flags,
+        &busIt->second->group, nullptr, &voice->sound);
+    if (result != MA_SUCCESS) { m_state->lastError = ma_result_description(result); return {}; }
+    voice->initialized.store(true, std::memory_order_release);
+    result = ma_sound_init_from_file(&m_state->engine, utf8Path.c_str(),
+        flags | MA_SOUND_FLAG_NO_SPATIALIZATION, &busIt->second->group, nullptr, &voice->nonSpatialSound);
+    if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = ma_result_description(result); return {}; }
+    voice->nonSpatialInitialized = true;
+    voice->volume = options.volume;
+    voice->spatialBlend = options.spatialBlend < 0.0f ? (options.spatialized ? 1.0f : 0.0f) : options.spatialBlend;
+    voice->priority = options.priority;
+    ma_sound_set_pitch(&voice->sound, options.pitch);
+    ma_sound_set_pitch(&voice->nonSpatialSound, options.pitch);
+    ma_sound_set_looping(&voice->sound, options.looping ? MA_TRUE : MA_FALSE);
+    ma_sound_set_looping(&voice->nonSpatialSound, options.looping ? MA_TRUE : MA_FALSE);
+    ma_sound_set_position(&voice->sound, options.position[0], options.position[1], options.position[2]);
+    ma_sound_set_min_distance(&voice->sound, options.minDistance);
+    ma_sound_set_max_distance(&voice->sound, options.maxDistance);
+    ma_sound_set_doppler_factor(&voice->sound, options.dopplerFactor);
+    ApplySpatialBlendGains(*voice);
+    result = ma_sound_start(&voice->sound);
+    if (result == MA_SUCCESS) result = ma_sound_start(&voice->nonSpatialSound);
+    if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = ma_result_description(result); return {}; }
+    try { m_state->voices.emplace_back(voice); }
+    catch (...) { voice->DestroyLocked(); throw; }
+    m_state->lastError.clear();
+    return AudioVoice(std::move(voice));
+}
+
+std::vector<std::string> AudioEngine::GetBusNames() const {
+    std::vector<std::string> names;
+    if (!m_state) return names;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return names;
+    names.reserve(m_state->buses.size());
+    for (const auto& entry : m_state->buses) names.push_back(entry.first);
+    std::sort(names.begin(), names.end());
+    return names;
+}
+bool AudioEngine::GetBusDspEffectConfig(const std::string& name, std::size_t index,
+    AudioDspChain::EffectConfig& config) const noexcept {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    return m_state->initialized && it != m_state->buses.end() &&
+        it->second->dspChain && it->second->dspChain->GetEffectConfig(index, config);
+}
+
+namespace { void RefreshBusMix(Detail::AudioEngineState& state) noexcept; }
+
+AudioBusId AudioEngine::CreateBus(const AudioBusConfig& config) {
+    if (!m_state || config.name.empty() || config.name == "Master" || !std::isfinite(config.volume) || config.volume < 0.0f) return 0;
+    std::scoped_lock lock(m_state->mutex); if (!m_state->initialized || m_state->buses.contains(config.name)) return 0;
+    const auto parent = m_state->buses.find(config.parent); if (parent == m_state->buses.end() || m_state->nextBusId == 0) return 0;
+    auto bus = std::make_unique<Detail::AudioBusState>(ma_engine_get_sample_rate(&m_state->engine),
+        ma_engine_get_channels(&m_state->engine));
+    bus->name = config.name; bus->parentName = config.parent; bus->id = m_state->nextBusId++; bus->baseVolume = config.volume;
+    if (m_state->nextCommandSlot >= m_state->maxBusSlots ||
+        m_state->nextCommandSlot >= FixedMemoryPool::MaxBlocks) return 0;
+    bus->dspNode.commandSlot = m_state->nextCommandSlot;
+    bus->dspNode.commandGeneration = m_state->commandGeneration;
+    bus->scratchBuffer = static_cast<float*>(m_state->audioScratchPool.TryAcquire());
+    if (bus->scratchBuffer == nullptr) {
+        m_state->lastError = "Fixed audio scratch pool is exhausted; increase AudioEngineConfig::maxBuses.";
+        return 0;
+    }
+    ma_result result = ma_sound_group_init(&m_state->engine, 0, nullptr, &bus->group);
+    if (result == MA_SUCCESS) {
+        bus->initialized = true;
+        result = Detail::InitializeBusDspNode(&m_state->engine, bus->dspNode, *bus->dspChain,
+            bus->scratchBuffer, reinterpret_cast<ma_node*>(&parent->second->group));
+    }
+    if (result == MA_SUCCESS) {
+        result = ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&bus->group), 0,
+            reinterpret_cast<ma_node*>(&bus->dspNode), 0);
+    }
+    if (result != MA_SUCCESS) {
+        if (bus->dspNode.commandSlot < m_state->commandBusNodes.size())
+            m_state->commandBusNodes[bus->dspNode.commandSlot].store(nullptr, std::memory_order_release);
+        if (bus->dspNode.initialized) {
+            ma_node_uninit(reinterpret_cast<ma_node*>(&bus->dspNode), nullptr);
+            while (bus->dspNode.activeReaders.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+        }
+        if (bus->initialized) ma_sound_group_uninit(&bus->group);
+        (void)m_state->audioScratchPool.Release(bus->scratchBuffer);
+        bus->scratchBuffer = nullptr;
+        m_state->lastError = ma_result_description(result); return 0;
+    }
+    ma_sound_group_set_volume(&bus->group, config.volume);
+    const auto id = bus->id;
+    const std::string& busName = bus->name;
+    try {
+        auto inserted = m_state->buses.try_emplace(busName);
+        if (!inserted.second) {
+            const auto slot = bus->dspNode.commandSlot;
+            m_state->commandBusNodes[slot].store(nullptr, std::memory_order_release);
+            ma_node_uninit(reinterpret_cast<ma_node*>(&bus->dspNode), nullptr);
+            bus->dspNode.initialized = false;
+            while (bus->dspNode.activeReaders.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+            ma_sound_group_uninit(&bus->group);
+            (void)m_state->audioScratchPool.Release(bus->scratchBuffer);
+            bus->scratchBuffer = nullptr;
+            return 0;
+        }
+        inserted.first->second = std::move(bus);
+        auto* registeredBus = inserted.first->second.get();
+        const auto slot = registeredBus->dspNode.commandSlot;
+        m_state->commandBusIds[slot].store(registeredBus->id, std::memory_order_relaxed);
+        m_state->commandBusGenerations[slot].store(m_state->commandGeneration, std::memory_order_relaxed);
+        m_state->commandBusNodes[slot].store(&registeredBus->dspNode, std::memory_order_release);
+    } catch (...) {
+        const auto slot = bus->dspNode.commandSlot;
+        m_state->commandBusNodes[slot].store(nullptr, std::memory_order_release);
+        if (bus->dspNode.initialized) {
+            ma_node_uninit(reinterpret_cast<ma_node*>(&bus->dspNode), nullptr);
+            bus->dspNode.initialized = false;
+            while (bus->dspNode.activeReaders.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+        }
+        if (bus->initialized) ma_sound_group_uninit(&bus->group);
+        (void)m_state->audioScratchPool.Release(bus->scratchBuffer);
+        bus->scratchBuffer = nullptr;
+        return 0;
+    }
+    ++m_state->nextCommandSlot;
+    RefreshBusMix(*m_state);
+    m_state->lastError.clear();
+    return id;
+}
+bool AudioEngine::AddBusDspEffect(const std::string& name, const AudioDspChain::EffectConfig& config, std::size_t& index) {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return false;
+    try { return Detail::ReplaceBusDspChain(*it->second, [&](AudioDspChain& chain) { return chain.AddEffect(config, index); }); }
+    catch (...) { return false; }
+}
+bool AudioEngine::SetBusDspEffect(const std::string& name, std::size_t index, const AudioDspChain::EffectConfig& config) {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return false;
+    try { return Detail::ReplaceBusDspChain(*it->second, [&](AudioDspChain& chain) { return chain.SetEffect(index, config); }); }
+    catch (...) { return false; }
+}
+bool AudioEngine::SetBusDspEffectEnabled(const std::string& name, std::size_t index, bool enabled) {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return false;
+    try { return Detail::ReplaceBusDspChain(*it->second, [&](AudioDspChain& chain) { return chain.SetEnabled(index, enabled); }); }
+    catch (...) { return false; }
+}
+bool AudioEngine::RemoveBusDspEffect(const std::string& name, std::size_t index) {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return false;
+    try { return Detail::ReplaceBusDspChain(*it->second, [&](AudioDspChain& chain) { return chain.RemoveEffect(index); }); }
+    catch (...) { return false; }
+}
+bool AudioEngine::MoveBusDspEffect(const std::string& name, std::size_t from, std::size_t to) {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return false;
+    try { return Detail::ReplaceBusDspChain(*it->second, [&](AudioDspChain& chain) { return chain.MoveEffect(from, to); }); }
+    catch (...) { return false; }
+}
+std::size_t AudioEngine::GetBusDspEffectCount(const std::string& name) const noexcept {
+    if (!m_state) return 0;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    return !m_state->initialized || it == m_state->buses.end() || !it->second->dspChain ? 0 : it->second->dspChain->EffectCount();
+}
+AudioDspChain::ProcessingStats AudioEngine::GetBusDspProcessingStats(const std::string& name) const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    return !m_state->initialized || it == m_state->buses.end() || !it->second->dspChain
+        ? AudioDspChain::ProcessingStats{} : it->second->dspChain->GetProcessingStats();
+}
+AudioDspRuntimeStats AudioEngine::GetBusDspRuntimeStats(const std::string& name) const noexcept {
+    AudioDspRuntimeStats result{};
+    if (!m_state) return result;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return result;
+    const auto& node = it->second->dspNode;
+    result.callbackCount = node.callbackCount.load(std::memory_order_relaxed);
+    result.callbackFrames = node.callbackFrames.load(std::memory_order_relaxed);
+    result.callbackNanoseconds = node.callbackNanoseconds.load(std::memory_order_relaxed);
+    result.maxCallbackNanoseconds = node.maxCallbackNanoseconds.load(std::memory_order_relaxed);
+    result.dspProcessingNanoseconds = node.dspProcessingNanoseconds.load(std::memory_order_relaxed);
+    result.maxDspProcessingNanoseconds = node.maxDspProcessingNanoseconds.load(std::memory_order_relaxed);
+    result.chainPublications = node.chainPublications.load(std::memory_order_relaxed);
+    result.chainsRetired = node.chainsRetired.load(std::memory_order_relaxed);
+    result.chainsReclaimed = node.chainsReclaimed.load(std::memory_order_relaxed);
+    result.retirementBackpressure = node.retirementBackpressure.load(std::memory_order_relaxed);
+    result.crossfadeFrames = node.crossfadeFrames.load(std::memory_order_relaxed);
+    result.gainRampFrames = node.gainRampFramesProcessed.load(std::memory_order_relaxed);
+    result.activeReaders = node.activeReaders.load(std::memory_order_relaxed);
+    result.maxActiveReaders = node.maxActiveReaders.load(std::memory_order_relaxed);
+    result.retiredChainsPending = static_cast<std::uint32_t>(it->second->retiredChainCount);
+    result.transitionActive = node.transition.load(std::memory_order_seq_cst) != nullptr;
+    const auto lifetime = AudioDspChain::GetLifetimeStats();
+    result.chainsCreated = lifetime.chainsCreated;
+    result.chainsDestroyed = lifetime.chainsDestroyed;
+    result.effectSlotsCreated = lifetime.effectsCreated;
+    result.effectSlotsDestroyed = lifetime.effectsDestroyed;
+    result.averageCallbackNanoseconds = result.callbackCount == 0 ? 0.0 :
+        static_cast<double>(result.callbackNanoseconds) / static_cast<double>(result.callbackCount);
+    result.averageDspProcessingNanoseconds = result.callbackCount == 0 ? 0.0 :
+        static_cast<double>(result.dspProcessingNanoseconds) / static_cast<double>(result.callbackCount);
+    const double audioSeconds = node.sampleRate == 0 ? 0.0 :
+        static_cast<double>(result.callbackFrames) / static_cast<double>(node.sampleRate);
+    const double measuredSeconds = static_cast<double>(result.callbackNanoseconds) / 1.0e9;
+    result.estimatedCpuLoad = audioSeconds > 0.0 ? measuredSeconds / audioSeconds : 0.0;
+    const double measuredDspSeconds = static_cast<double>(result.dspProcessingNanoseconds) / 1.0e9;
+    result.estimatedDspCpuLoad = audioSeconds > 0.0 ? measuredDspSeconds / audioSeconds : 0.0;
+    result.peakLevel = node.peakLevel.load(std::memory_order_relaxed);
+    result.rmsLevel = node.rmsLevel.load(std::memory_order_relaxed);
+    return result;
+}
+
+bool AudioEngine::SetBusDspGain(const std::string& name, float gain) noexcept {
+    if (!m_state || !std::isfinite(gain) || gain < 0.0f || gain > 8.0f) return false;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end() || !it->second->dspNode.initialized) return false;
+    it->second->dspNode.gainTarget.store(gain, std::memory_order_release);
+    return true;
+}
+AudioBusCommandHandle AudioEngine::GetBusCommandHandle(const std::string& name) const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return {};
+    return {it->second->id, it->second->dspNode.commandGeneration};
+}
+
+AudioCommandSubmissionResult AudioEngine::SubmitBusDspGainCommand(AudioBusCommandHandle bus, float gain) noexcept {
+    if (!m_state || !bus || !std::isfinite(gain) || gain < 0.0f || gain > 8.0f) {
+        if (m_state) m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+        return AudioCommandSubmissionResult::InvalidCommand;
+    }
+    if (!m_state->acceptingCommands.load(std::memory_order_seq_cst)) {
+        m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+        return AudioCommandSubmissionResult::EngineNotInitialized;
+    }
+    m_state->activeCommandProducers.fetch_add(1, std::memory_order_seq_cst);
+    struct ProducerGuard {
+        std::atomic<std::uint32_t>& active;
+        ~ProducerGuard() { active.fetch_sub(1, std::memory_order_seq_cst); }
+    } producerGuard{m_state->activeCommandProducers};
+    if (!m_state->acceptingCommands.load(std::memory_order_seq_cst)) {
+        m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+        return AudioCommandSubmissionResult::EngineNotInitialized;
+    }
+    for (std::size_t slot = 0; slot < m_state->maxBusSlots; ++slot) {
+        if (m_state->commandBusNodes[slot].load(std::memory_order_acquire) == nullptr) continue;
+        if (m_state->commandBusIds[slot].load(std::memory_order_relaxed) != bus.id) continue;
+        const auto generation = m_state->commandBusGenerations[slot].load(std::memory_order_relaxed);
+        if (generation != bus.generation) {
+            m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+            m_state->commandInvalidTarget.fetch_add(1, std::memory_order_relaxed);
+            return AudioCommandSubmissionResult::InvalidTarget;
+        }
+        Detail::AudioCommand command{Detail::AudioCommandType::SetBusDspGain,
+            static_cast<std::uint32_t>(slot), bus.id, generation, gain};
+        const auto result = m_state->commandQueue.TryPush(command);
+        if (result == Detail::BoundedMpscQueue<Detail::AudioCommand, 1024>::PushResult::Accepted) {
+            m_state->commandsSubmitted.fetch_add(1, std::memory_order_relaxed);
+            Detail::UpdateCommandHighWater(*m_state);
+            return AudioCommandSubmissionResult::Accepted;
+        }
+        m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+        if (result == Detail::BoundedMpscQueue<Detail::AudioCommand, 1024>::PushResult::Full) {
+            m_state->commandQueueFull.fetch_add(1, std::memory_order_relaxed);
+            return AudioCommandSubmissionResult::QueueFull;
+        }
+        if (result == Detail::BoundedMpscQueue<Detail::AudioCommand, 1024>::PushResult::Contended) {
+            m_state->commandProducerContention.fetch_add(1, std::memory_order_relaxed);
+            return AudioCommandSubmissionResult::QueueContended;
+        }
+        return AudioCommandSubmissionResult::EngineNotInitialized;
+    }
+    m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+    m_state->commandInvalidTarget.fetch_add(1, std::memory_order_relaxed);
+    return AudioCommandSubmissionResult::InvalidTarget;
+}
+
+AudioCommandSubmissionResult AudioEngine::SubmitBusDspEnabledCommand(AudioBusCommandHandle bus, bool enabled) noexcept {
+    if (!m_state || !bus) {
+        if (m_state) m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+        return AudioCommandSubmissionResult::InvalidCommand;
+    }
+    if (!m_state->acceptingCommands.load(std::memory_order_seq_cst)) {
+        m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+        return AudioCommandSubmissionResult::EngineNotInitialized;
+    }
+    m_state->activeCommandProducers.fetch_add(1, std::memory_order_seq_cst);
+    struct ProducerGuard {
+        std::atomic<std::uint32_t>& active;
+        ~ProducerGuard() { active.fetch_sub(1, std::memory_order_seq_cst); }
+    } producerGuard{m_state->activeCommandProducers};
+    if (!m_state->acceptingCommands.load(std::memory_order_seq_cst)) {
+        m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+        return AudioCommandSubmissionResult::EngineNotInitialized;
+    }
+    for (std::size_t slot = 0; slot < m_state->maxBusSlots; ++slot) {
+        if (m_state->commandBusNodes[slot].load(std::memory_order_acquire) == nullptr) continue;
+        if (m_state->commandBusIds[slot].load(std::memory_order_relaxed) != bus.id) continue;
+        const auto generation = m_state->commandBusGenerations[slot].load(std::memory_order_relaxed);
+        if (generation != bus.generation) {
+            m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+            m_state->commandInvalidTarget.fetch_add(1, std::memory_order_relaxed);
+            return AudioCommandSubmissionResult::InvalidTarget;
+        }
+        Detail::AudioCommand command{Detail::AudioCommandType::SetBusDspEnabled,
+            static_cast<std::uint32_t>(slot), bus.id, generation, enabled ? 1.0f : 0.0f};
+        const auto result = m_state->commandQueue.TryPush(command);
+        if (result == Detail::BoundedMpscQueue<Detail::AudioCommand, 1024>::PushResult::Accepted) {
+            m_state->commandsSubmitted.fetch_add(1, std::memory_order_relaxed);
+            Detail::UpdateCommandHighWater(*m_state);
+            return AudioCommandSubmissionResult::Accepted;
+        }
+        m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+        if (result == Detail::BoundedMpscQueue<Detail::AudioCommand, 1024>::PushResult::Full) {
+            m_state->commandQueueFull.fetch_add(1, std::memory_order_relaxed);
+            return AudioCommandSubmissionResult::QueueFull;
+        }
+        if (result == Detail::BoundedMpscQueue<Detail::AudioCommand, 1024>::PushResult::Contended) {
+            m_state->commandProducerContention.fetch_add(1, std::memory_order_relaxed);
+            return AudioCommandSubmissionResult::QueueContended;
+        }
+        return AudioCommandSubmissionResult::EngineNotInitialized;
+    }
+    m_state->commandsRejected.fetch_add(1, std::memory_order_relaxed);
+    m_state->commandInvalidTarget.fetch_add(1, std::memory_order_relaxed);
+    return AudioCommandSubmissionResult::InvalidTarget;
+}
+
+AudioCommandQueueStats AudioEngine::GetCommandQueueStats() const noexcept {
+    AudioCommandQueueStats stats;
+    if (!m_state) return stats;
+    stats.submitted = m_state->commandsSubmitted.load(std::memory_order_relaxed);
+    stats.executed = m_state->commandsExecuted.load(std::memory_order_relaxed);
+    stats.rejected = m_state->commandsRejected.load(std::memory_order_relaxed);
+    stats.queueFull = m_state->commandQueueFull.load(std::memory_order_relaxed);
+    stats.producerContention = m_state->commandProducerContention.load(std::memory_order_relaxed);
+    stats.invalidTarget = m_state->commandInvalidTarget.load(std::memory_order_relaxed);
+    stats.deferredCallbacks = m_state->commandDeferredCallbacks.load(std::memory_order_relaxed);
+    stats.cancelledOnShutdown = m_state->commandCancelledOnShutdown.load(std::memory_order_relaxed);
+    stats.maxObservedOccupancy = m_state->commandMaxOccupancy.load(std::memory_order_relaxed);
+    stats.approximateDepth = m_state->commandQueue.ApproximateSize();
+    stats.capacity = m_state->commandQueue.Capacity();
+    return stats;
+}
+
+bool AudioEngine::ReadPcmFrames(float* output, std::uint64_t frameCount, std::uint64_t& framesRead) noexcept {
+    framesRead = 0;
+    if (!m_state || output == nullptr || frameCount == 0) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized || !m_state->noDevice) return false;
+    return ma_engine_read_pcm_frames(&m_state->engine, output, frameCount, &framesRead) == MA_SUCCESS;
+}
+namespace { void RefreshBusMix(Detail::AudioEngineState& state) noexcept; }
+
+bool AudioEngine::SetBusVolume(const std::string& name, float volume) noexcept {
+    if (!m_state || !std::isfinite(volume) || volume < 0.0f) return false;
+    std::scoped_lock lock(m_state->mutex); const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return false;
+    it->second->baseVolume = volume;
+    RefreshBusMix(*m_state);
+    return true;
+}
+namespace {
+void RefreshBusMix(Detail::AudioEngineState& state) noexcept {
+    bool hasSolo = false;
+    for (const auto& entry : state.buses) hasSolo = hasSolo || entry.second->solo;
+    auto isAncestor = [&](const std::string& ancestor, const std::string& child) {
+        std::string current = child;
+        for (std::size_t depth = 0; depth < state.buses.size() && !current.empty(); ++depth) {
+            if (current == ancestor) return true;
+            const auto found = state.buses.find(current);
+            if (found == state.buses.end()) break;
+            current = found->second->parentName;
+        }
+        return false;
+    };
+    for (auto& entry : state.buses) {
+        auto& bus = *entry.second;
+        bool audible = !hasSolo;
+        if (hasSolo) for (const auto& candidate : state.buses) {
+            if (candidate.second->solo &&
+                (isAncestor(bus.name, candidate.first) || isAncestor(candidate.first, bus.name))) {
+                audible = true; break;
+            }
+        }
+        float duckGain = 1.0f;
+        for (const auto& rule : state.duckingRules)
+            if (rule.second.targetBus == bus.name) duckGain *= rule.second.gain;
+        ma_sound_group_set_volume(&bus.group, (!bus.muted && audible) ? bus.baseVolume * duckGain : 0.0f);
+    }
+}
+}
+bool AudioEngine::SetBusMuted(const std::string& name, bool muted) noexcept {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return false;
+    it->second->muted = muted; RefreshBusMix(*m_state); return true;
+}
+bool AudioEngine::SetBusSolo(const std::string& name, bool solo) noexcept {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return false;
+    it->second->solo = solo; RefreshBusMix(*m_state); return true;
+}
+bool AudioEngine::IsBusMuted(const std::string& name) const noexcept {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex); const auto it = m_state->buses.find(name);
+    return m_state->initialized && it != m_state->buses.end() && it->second->muted;
+}
+bool AudioEngine::IsBusSolo(const std::string& name) const noexcept {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex); const auto it = m_state->buses.find(name);
+    return m_state->initialized && it != m_state->buses.end() && it->second->solo;
+}
+bool AudioEngine::SetBusParent(const std::string& name, const std::string& parent) noexcept {
+    if (!m_state || name.empty() || parent.empty() || name == "Master" || name == parent) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    const auto busIt = m_state->buses.find(name), parentIt = m_state->buses.find(parent);
+    if (busIt == m_state->buses.end() || parentIt == m_state->buses.end()) return false;
+    std::string current = parent;
+    for (std::size_t depth = 0; depth <= m_state->buses.size(); ++depth) {
+        if (current == name) return false;
+        const auto it = m_state->buses.find(current);
+        if (it == m_state->buses.end() || it->second->parentName.empty()) break;
+        current = it->second->parentName;
+    }
+    auto& bus = *busIt->second;
+    if (bus.parentName == parent) return true;
+    const std::string oldParentName = bus.parentName;
+    if (ma_node_detach_output_bus(reinterpret_cast<ma_node*>(&bus.dspNode), 0) != MA_SUCCESS) return false;
+    const ma_result result = ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&bus.dspNode), 0,
+        reinterpret_cast<ma_node*>(&parentIt->second->group), 0);
+    if (result != MA_SUCCESS) {
+        const auto oldParent = m_state->buses.find(oldParentName);
+        if (oldParent != m_state->buses.end())
+            (void)ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&bus.dspNode), 0,
+                reinterpret_cast<ma_node*>(&oldParent->second->group), 0);
+        return false;
+    }
+    bus.parentName = parent; RefreshBusMix(*m_state); return true;
+}
+std::string AudioEngine::GetBusParent(const std::string& name) const {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex); const auto it = m_state->buses.find(name);
+    return !m_state->initialized || it == m_state->buses.end() ? std::string{} : it->second->parentName;
+}
+
+float AudioEngine::GetBusVolume(const std::string& name) const noexcept {
+    if (!m_state) return -1.0f; std::scoped_lock lock(m_state->mutex); const auto it = m_state->buses.find(name);
+    return !m_state->initialized || it == m_state->buses.end() ? -1.0f : it->second->baseVolume;
+}
+bool AudioEngine::AddDuckingRule(const AudioDuckingConfig& config, std::uint32_t& ruleId) {
+    if (!m_state || config.sourceBus.empty() || config.targetBus.empty() || config.sourceBus == config.targetBus ||
+        !std::isfinite(config.thresholdDb) || !std::isfinite(config.attenuationDb) || config.attenuationDb > 0.0f ||
+        !std::isfinite(config.attackSeconds) || !std::isfinite(config.releaseSeconds) || config.attackSeconds <= 0.0f || config.releaseSeconds <= 0.0f) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized || !m_state->buses.contains(config.sourceBus) || !m_state->buses.contains(config.targetBus)) return false;
+    Detail::AudioDuckingState rule; rule.id = m_state->nextDuckingId++; rule.sourceBus = config.sourceBus; rule.targetBus = config.targetBus;
+    rule.thresholdDb = config.thresholdDb; rule.attenuationDb = config.attenuationDb; rule.attackSeconds = config.attackSeconds; rule.releaseSeconds = config.releaseSeconds;
+    ruleId = rule.id; m_state->duckingRules.emplace(rule.id, std::move(rule)); return true;
+}
+bool AudioEngine::UpdateDucking(std::uint32_t ruleId, float sourceLevelDb, float deltaSeconds) noexcept {
+    if (!m_state || !std::isfinite(sourceLevelDb) || !std::isfinite(deltaSeconds) || deltaSeconds <= 0.0f) return false;
+    std::scoped_lock lock(m_state->mutex); if (!m_state->initialized) return false;
+    auto ruleIt = m_state->duckingRules.find(ruleId); if (ruleIt == m_state->duckingRules.end()) return false;
+    auto& rule = ruleIt->second; const float target = sourceLevelDb >= rule.thresholdDb ? std::pow(10.0f, rule.attenuationDb / 20.0f) : 1.0f;
+    const float tau = target < rule.gain ? rule.attackSeconds : rule.releaseSeconds;
+    rule.gain += (target - rule.gain) * (1.0f - std::exp(-deltaSeconds / tau));
+    auto busIt = m_state->buses.find(rule.targetBus); if (busIt == m_state->buses.end()) return false;
+    RefreshBusMix(*m_state);
+    return true;
+}
+void AudioEngine::StopAll() noexcept {
+    if (!m_state) return; std::scoped_lock lock(m_state->mutex);
+    for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
+        if (auto voice = it->lock()) {
+            if (voice->initialized.load(std::memory_order_acquire)) (void)ma_sound_stop(&voice->sound);
+            voice->paused = false;
+            voice->pausedFrame = 0;
+            ++it;
+        } else it = m_state->voices.erase(it);
+    }
+}
+bool AudioEngine::SetMasterVolume(float volume) noexcept {
+    if (!m_state || !std::isfinite(volume) || volume < 0.0f) return false;
+    std::scoped_lock lock(m_state->mutex); if (!m_state->initialized) return false;
+    ma_engine_set_volume(&m_state->engine, volume); return true;
+}
+bool AudioEngine::SetListener(const std::array<float, 3>& p, const std::array<float, 3>& d,
+    const std::array<float, 3>& up) noexcept {
+    if (!m_state || !IsFiniteVector(p) || !IsFiniteVector(d) || !IsFiniteVector(up)) return false;
+    std::scoped_lock lock(m_state->mutex); if (!m_state->initialized) return false;
+    ma_engine_listener_set_position(&m_state->engine, 0, p[0], p[1], p[2]);
+    ma_engine_listener_set_direction(&m_state->engine, 0, d[0], d[1], d[2]);
+    ma_engine_listener_set_world_up(&m_state->engine, 0, up[0], up[1], up[2]); return true;
+}
+std::string AudioEngine::GetLastError() const {
+    if (!m_state) return "Audio engine state is unavailable.";
+    std::scoped_lock lock(m_state->mutex); return m_state->lastError;
+}
+AudioVoice::operator bool() const noexcept {
+    if (!m_state) return false; const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex); return owner->initialized && m_state->initialized.load(std::memory_order_acquire);
+}
+bool AudioVoice::IsPlaying() const noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    return owner->initialized && m_state->initialized.load(std::memory_order_acquire) &&
+        !m_state->paused && ma_sound_is_playing(&m_state->sound) == MA_TRUE;
+}
+bool AudioVoice::IsPaused() const noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    return owner->initialized && m_state->initialized.load(std::memory_order_acquire) && m_state->paused;
+}
+bool AudioVoice::Play() noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    if (m_state->paused) {
+        if (ma_sound_seek_to_pcm_frame(&m_state->sound, m_state->pausedFrame) != MA_SUCCESS ||
+            ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, m_state->pausedFrame) != MA_SUCCESS) return false;
+        if (ma_sound_start(&m_state->sound) != MA_SUCCESS ||
+            ma_sound_start(&m_state->nonSpatialSound) != MA_SUCCESS) return false;
+        m_state->paused = false;
+        return true;
+    }
+    return ma_sound_start(&m_state->sound) == MA_SUCCESS && ma_sound_start(&m_state->nonSpatialSound) == MA_SUCCESS;
+}
+bool AudioVoice::Pause() noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        m_state->paused || ma_sound_is_playing(&m_state->sound) != MA_TRUE) return false;
+    ma_uint64 cursor = 0;
+    if (ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &cursor) != MA_SUCCESS) return false;
+    if (ma_sound_stop(&m_state->sound) != MA_SUCCESS || ma_sound_stop(&m_state->nonSpatialSound) != MA_SUCCESS) return false;
+    m_state->pausedFrame = cursor;
+    m_state->paused = true;
+    return true;
+}
+bool AudioVoice::Stop() noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    if (ma_sound_stop(&m_state->sound) != MA_SUCCESS || ma_sound_stop(&m_state->nonSpatialSound) != MA_SUCCESS) return false;
+    m_state->paused = false;
+    m_state->pausedFrame = 0;
+    return ma_sound_seek_to_pcm_frame(&m_state->sound, 0) == MA_SUCCESS &&
+        ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, 0) == MA_SUCCESS;
+}
+bool AudioVoice::SeekToPcmFrame(std::uint64_t frame) noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    ma_uint64 length = 0;
+    if (ma_sound_get_length_in_pcm_frames(&m_state->sound, &length) == MA_SUCCESS && frame > length) return false;
+    if (m_state->paused) { m_state->pausedFrame = frame; return true; }
+    return ma_sound_seek_to_pcm_frame(&m_state->sound, frame) == MA_SUCCESS &&
+        ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, frame) == MA_SUCCESS;
+}
+bool AudioVoice::GetCursorInPcmFrames(std::uint64_t& frame) const noexcept {
+    frame = 0;
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    if (m_state->paused) { frame = m_state->pausedFrame; return true; }
+    ma_uint64 cursor = 0;
+    if (ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &cursor) != MA_SUCCESS) return false;
+    frame = cursor;
+    return true;
+}
+bool AudioVoice::GetLengthInPcmFrames(std::uint64_t& frames) const noexcept {
+    frames = 0;
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    ma_uint64 length = 0;
+    if (ma_sound_get_length_in_pcm_frames(&m_state->sound, &length) != MA_SUCCESS) return false;
+    frames = length;
+    return true;
+}
+bool AudioVoice::SetVolume(float volume) noexcept {
+    if (!m_state || !std::isfinite(volume) || volume < 0.0f) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    m_state->volume = volume; ApplySpatialBlendGains(*m_state); return true;
+}
+bool AudioVoice::SetPitch(float pitch) noexcept {
+    if (!m_state || !std::isfinite(pitch) || pitch <= 0.0f) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    ma_sound_set_pitch(&m_state->sound, pitch); ma_sound_set_pitch(&m_state->nonSpatialSound, pitch); return true;
+}
+bool AudioVoice::SetSpatialBlend(float blend) noexcept {
+    if (!m_state || !std::isfinite(blend) || blend < 0.0f || blend > 1.0f) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
+    m_state->spatialBlend = blend; ApplySpatialBlendGains(*m_state); return true;
+}
+bool AudioVoice::SetDopplerFactor(float factor) noexcept {
+    if (!m_state || !std::isfinite(factor) || factor < 0.0f || factor > 10.0f) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
+    ma_sound_set_doppler_factor(&m_state->sound, factor); return true;
+}
+bool AudioVoice::SetPriority(float priority) noexcept {
+    if (!m_state || !std::isfinite(priority) || priority < 0.0f || priority > 1.0f) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
+    m_state->priority = priority; return true;
+}
+bool AudioVoice::SetLooping(bool looping) noexcept {
+    if (!m_state) return false; const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
+    ma_sound_set_looping(&m_state->sound, looping ? MA_TRUE : MA_FALSE); ma_sound_set_looping(&m_state->nonSpatialSound, looping ? MA_TRUE : MA_FALSE); return true;
+}
+bool AudioVoice::SetPosition(const std::array<float, 3>& p) noexcept {
+    if (!m_state || !IsFiniteVector(p)) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
+    ma_sound_set_position(&m_state->sound, p[0], p[1], p[2]); return true;
+}
+bool AudioVoice::SetDirection(const std::array<float, 3>& direction) noexcept {
+    if (!m_state || !IsFiniteVector(direction)) return false;
+    const float lengthSquared = direction[0] * direction[0] +
+        direction[1] * direction[1] + direction[2] * direction[2];
+    if (!std::isfinite(lengthSquared) || lengthSquared <= 1.0e-12f) return false;
+    const float inverseLength = 1.0f / std::sqrt(lengthSquared);
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
+    ma_sound_set_direction(&m_state->sound, direction[0] * inverseLength,
+        direction[1] * inverseLength, direction[2] * inverseLength);
+    return true;
+}
+bool AudioVoice::SetVelocity(const std::array<float, 3>& velocity) noexcept {
+    if (!m_state || !IsFiniteVector(velocity)) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
+    ma_sound_set_velocity(&m_state->sound, velocity[0], velocity[1], velocity[2]);
+    return true;
+}
+}

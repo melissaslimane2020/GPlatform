@@ -1,0 +1,399 @@
+#include "GPlatform/Core/Configuration.hpp"
+#include "GPlatform/Core/EventBus.hpp"
+#include "GPlatform/Core/Memory.hpp"
+#include "GPlatform/Core/ResourceManager.hpp"
+#include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Project/AssetCooker.hpp"
+#include "GPlatform/Project/ProjectManifest.hpp"
+#include "GPlatform/Project/AssetPipeline.hpp"
+#include "GPlatform/Scene/World.hpp"
+#include "GPlatform/Scene/SceneManager.hpp"
+#include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Modeling/Geometry/Mesh.hpp"
+#include "GPlatform/Modeling/Geometry/MeshOperations.hpp"
+#include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
+
+#include <cstdlib>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <vector>
+#include <memory>
+#include <string>
+#include <Windows.h>
+#include <objbase.h>
+
+namespace { void Require(bool value) { if (!value) std::abort(); } }
+
+int main()
+{
+    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    Require(SUCCEEDED(comResult));
+
+    using namespace GPlatform::Modeling;
+    auto cube = PrimitiveFactory::Cube(2.0f);
+    Require(cube.vertices.size() == 8 && cube.faces.size() == 6 && cube.edges.size() == 12);
+    Require(cube.indices.size() == 36 && cube.Validate());
+    auto plane = PrimitiveFactory::Plane();
+    Require(plane.vertices.size() == 4 && plane.faces.size() == 1 && plane.Validate());
+    auto circle = PrimitiveFactory::Circle(20);
+    Require(circle.vertices.size() == 20 && circle.faces.empty() && circle.Validate());
+    auto sphere = PrimitiveFactory::UVSphere(16, 8);
+    auto cylinder = PrimitiveFactory::Cylinder(16);
+    auto cone = PrimitiveFactory::Cone(16);
+    auto torus = PrimitiveFactory::Torus(16, 8);
+    auto capsule = PrimitiveFactory::Capsule(16, 4);
+    Require(sphere.Validate() && cylinder.Validate() && cone.Validate() && torus.Validate() && capsule.Validate());
+    Require(!sphere.vertices.empty() && !cylinder.indices.empty() && !cone.indices.empty());
+    cube.SelectVertex(0);
+    const auto originalPosition = cube.vertices[0].position;
+    Mesh before = cube;
+    cube.TransformSelected({1,0,0},{0,0,0},{1,1,1},SelectionMode::Vertex);
+    Require(cube.vertices[0].position.x == originalPosition.x + 1.0f);
+    UndoRedoStack history(4);
+    history.Commit(before, cube);
+    Require(history.CanUndo() && history.Undo(cube));
+    Require(cube.vertices[0].position.x == originalPosition.x);
+    Require(history.CanRedo() && history.Redo(cube));
+    Require(cube.vertices[0].position.x == originalPosition.x + 1.0f);
+    cube.SelectAll(SelectionMode::Face);
+    Require(cube.selectedFaces.size() == cube.faces.size());
+    cube.SelectEdge(0);
+    Require(cube.selectedEdges.size() == 1);
+    auto extruded = PrimitiveFactory::Cube();
+    extruded.SelectFace(1);
+    Require(MeshOperations::ExtrudeFaces(extruded, 0.5f));
+    Require(extruded.Validate() && extruded.faces.size() == 10);
+    auto inset = PrimitiveFactory::Cube();
+    inset.SelectFace(1);
+    Require(MeshOperations::InsetFaces(inset, 0.2f));
+    Require(inset.Validate() && inset.faces.size() == 10);
+    auto loopCut = PrimitiveFactory::Cube();
+    loopCut.SelectFace(1);
+    Require(MeshOperations::LoopCut(loopCut));
+    Require(loopCut.Validate() && loopCut.faces.size() == 7);
+    const auto nativeMeshPath = std::filesystem::temp_directory_path() / "gplatform-native-mesh.gpmesh";
+    std::string meshError;
+    Require(MeshSerializer::Save(extruded, nativeMeshPath, &meshError));
+    Mesh reopenedMesh;
+    Require(MeshSerializer::Load(reopenedMesh, nativeMeshPath, &meshError));
+    Require(reopenedMesh.name == extruded.name && reopenedMesh.vertices.size() == extruded.vertices.size());
+    Require(reopenedMesh.faces.size() == extruded.faces.size() && reopenedMesh.Validate());
+    std::error_code meshFileError;
+    std::filesystem::remove(nativeMeshPath, meshFileError);
+    Mesh invalid;
+    invalid.vertices.push_back({});
+    invalid.faces.push_back({{0,1,2},{}});
+    Require(!invalid.Validate());
+    struct Ping { int value; };
+    GPlatform::Core::EventBus events;
+    int received = 0;
+    const auto token = events.Subscribe<Ping>([&](const Ping& event) { received += event.value; });
+    events.Publish(Ping{7});
+    Require(received == 7);
+    Require(events.Unsubscribe<Ping>(token));
+    events.Publish(Ping{9});
+    Require(received == 7);
+
+    std::uint64_t selfToken = 0;
+    selfToken = events.Subscribe<Ping>([&](const Ping&) { Require(events.Unsubscribe<Ping>(selfToken)); });
+    events.Publish(Ping{1});
+    events.Publish(Ping{1});
+
+    GPlatform::Core::LinearArena arena(256);
+    auto* value = arena.Create<int>(42);
+    Require(*value == 42 && arena.Used() >= sizeof(int));
+    arena.Reset();
+    Require(arena.Used() == 0);
+
+    GPlatform::Core::PoolAllocator pool(sizeof(int), 2);
+    void* first = pool.Allocate();
+    void* second = pool.Allocate();
+    Require(pool.InUse() == 2);
+    pool.Deallocate(first);
+    pool.Deallocate(first); // A duplicate free must not corrupt the free list.
+    Require(pool.InUse() == 1);
+    void* replacement = pool.Allocate();
+    Require(replacement != second);
+    pool.Deallocate(replacement);
+    pool.Deallocate(second);
+    Require(pool.InUse() == 0);
+
+    int resourceLoadedEvents = 0;
+    int resourceUnloadedEvents = 0;
+    events.Subscribe<GPlatform::Core::ResourceLoadedEvent>([&](const auto&) { ++resourceLoadedEvents; });
+    events.Subscribe<GPlatform::Core::ResourceUnloadedEvent>([&](const auto&) { ++resourceUnloadedEvents; });
+    GPlatform::Core::ResourceManager resources(&events);
+    int loadCount = 0;
+    auto resource = resources.Load<std::string>("Assets/example.txt",
+        [&](const std::filesystem::path&) { ++loadCount; return std::make_shared<std::string>("loaded"); });
+    auto cached = resources.Load<std::string>("Assets/example.txt",
+        [&](const std::filesystem::path&) { ++loadCount; return std::make_shared<std::string>("duplicate"); });
+    Require(cached == resource && loadCount == 1);
+    Require(resource && *resource == "loaded");
+    Require(resources.Find<std::string>("Assets/./example.txt") == resource);
+    Require(resources.Count() == 1);
+    auto byteResource = resources.Load<std::vector<std::byte>>("Assets/example.txt",
+        [&](const std::filesystem::path&) { return std::make_shared<std::vector<std::byte>>(3); });
+    Require(byteResource && resources.Find<std::vector<std::byte>>("Assets/example.txt") == byteResource);
+    Require(resources.Count() == 2);
+    Require(resources.Unload("Assets/example.txt"));
+    Require(resources.Count() == 0);
+    Require(resourceLoadedEvents == 2 && resourceUnloadedEvents == 1);
+
+    const auto projectRoot = std::filesystem::temp_directory_path() / "gplatform-asset-registry-test";
+    std::error_code ignored;
+    std::filesystem::remove_all(projectRoot, ignored);
+    std::filesystem::create_directories(projectRoot / "Assets");
+    { std::ofstream file(projectRoot / "Assets" / "sample.bin", std::ios::binary); file << "GPlatform"; }
+    Require(MeshSerializer::Save(plane, projectRoot / "Assets" / "native.gpmesh", &meshError));
+    { std::ofstream file(projectRoot / "Assets" / "quad.obj"); file << "mtllib quad.mtl\nusemtl TestMaterial\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n"; }
+    { std::ofstream file(projectRoot / "Assets" / "quad.mtl"); file << "newmtl TestMaterial\nKd 0.2 0.4 0.8\nd 0.75\nmap_Kd pixel.bmp\n"; }
+    {
+        BITMAPFILEHEADER fileHeader{};
+        BITMAPINFOHEADER infoHeader{};
+        fileHeader.bfType = 0x4D42;
+        fileHeader.bfOffBits = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
+        fileHeader.bfSize = fileHeader.bfOffBits + 4;
+        infoHeader.biSize = sizeof(BITMAPINFOHEADER);
+        infoHeader.biWidth = 1; infoHeader.biHeight = 1;
+        infoHeader.biPlanes = 1; infoHeader.biBitCount = 24;
+        infoHeader.biCompression = BI_RGB; infoHeader.biSizeImage = 4;
+        const unsigned char pixel[4]{0, 0, 255, 0};
+        std::ofstream file(projectRoot / "Assets" / "pixel.bmp", std::ios::binary);
+        file.write(reinterpret_cast<const char*>(&fileHeader), sizeof(fileHeader));
+        file.write(reinterpret_cast<const char*>(&infoHeader), sizeof(infoHeader));
+        file.write(reinterpret_cast<const char*>(pixel), sizeof(pixel));
+    }
+    GPlatform::Project::AssetRegistry registry;
+    Require(registry.Scan(projectRoot, "Assets"));
+    Require(registry.GetAssets().size() == 5);
+    const auto* modelRecord = registry.FindByPath(std::filesystem::path("Assets") / "quad.obj");
+    const auto* materialRecord = registry.FindByPath(std::filesystem::path("Assets") / "quad.mtl");
+    Require(modelRecord && modelRecord->type == GPlatform::Project::AssetType::Model && modelRecord->sizeBytes > 0);
+    Require(materialRecord && materialRecord->type == GPlatform::Project::AssetType::Material);
+    const auto* textureRecord = registry.FindByPath(std::filesystem::path("Assets") / "pixel.bmp");
+    Require(textureRecord && textureRecord->type == GPlatform::Project::AssetType::Texture);
+    const auto* nativeMeshRecord = registry.FindByPath(std::filesystem::path("Assets") / "native.gpmesh");
+    Require(nativeMeshRecord && nativeMeshRecord->type == GPlatform::Project::AssetType::NativeMesh);
+    const auto* binaryRecord = registry.FindByPath(std::filesystem::path("Assets") / "sample.bin");
+    Require(binaryRecord && binaryRecord->type == GPlatform::Project::AssetType::Unknown);
+    auto assetBytes = registry.LoadBytesById(binaryRecord->id, projectRoot, resources);
+    Require(assetBytes && assetBytes->size() == 9);
+    Require(registry.LoadBytesById(binaryRecord->id, projectRoot, resources) == assetBytes);
+    Require(resourceLoadedEvents == 3);
+    GPlatform::Project::AssetPipeline pipeline(registry, resources, projectRoot);
+    auto nativeRuntimeMesh = pipeline.LoadModel(nativeMeshRecord->id);
+    Require(nativeRuntimeMesh && nativeRuntimeMesh->vertices.size() == 4 && nativeRuntimeMesh->indices.size() == 6);
+    auto mesh = pipeline.LoadModel(modelRecord->id);
+    Require(mesh && mesh->vertices.size() == 6 && mesh->indices.size() == 6);
+    Require(mesh->materialRanges.size() == 1 && mesh->materialRanges[0].materialName == "TestMaterial");
+    Require(mesh->materials.size() == 1 && mesh->materials[0].name == "TestMaterial");
+    Require(resources.Find<GPlatform::Project::MaterialLibrary>(mesh->materials[0].sourcePath) != nullptr);
+    auto loadedMaterial = pipeline.LoadMaterial(std::filesystem::path("Assets") / "quad.mtl");
+    Require(loadedMaterial && loadedMaterial->name == "TestMaterial");
+    auto loadedMaterialByGuid = pipeline.LoadMaterialById(materialRecord->id);
+    Require(loadedMaterialByGuid && loadedMaterialByGuid->name == "TestMaterial");
+    Require(resources.Find<GPlatform::Project::TextureAsset>(projectRoot / "Assets" / "pixel.bmp") != nullptr);
+    Require(mesh->materials[0].diffuseColor[2] > 0.79f && mesh->materials[0].opacity > 0.74f);
+    auto texture = pipeline.LoadTexture(textureRecord->id);
+    Require(pipeline.LoadTexture(textureRecord->id) == texture);
+    Require(texture && texture->width == 1 && texture->height == 1 && texture->rgba8.size() == 4);
+    Require(texture->rgba8[0] > 250 && texture->rgba8[1] == 0 && texture->rgba8[2] == 0 && texture->rgba8[3] == 255);
+    GPlatform::Project::AssetRegistry rescanned;
+    Require(rescanned.Scan(projectRoot, "Assets"));
+    Require(rescanned.FindByPath(std::filesystem::path("Assets") / "quad.obj")->id == modelRecord->id);
+    Require(rescanned.FindByPath(std::filesystem::path("Assets") / "quad.obj")->sizeBytes == modelRecord->sizeBytes);
+    Require(rescanned.FindByPath(std::filesystem::path("Assets") / "native.gpmesh")->id == nativeMeshRecord->id);
+
+    GPlatform::Project::ProjectManifest cookManifest;
+    cookManifest.id = "cook-test-project";
+    cookManifest.name = L"Cook test project";
+    const auto manifestPath = projectRoot / "CookTest.gproj";
+    std::filesystem::create_directories(projectRoot / "Scenes");
+    Require(cookManifest.Save(manifestPath));
+    GPlatform::Scene::Scene cookScene;
+    cookScene.id = "cook-test-scene";
+    cookScene.name = L"Main";
+    const auto cookEntity = cookScene.world.CreateEntity("Packaged entity");
+    cookScene.world.AddComponent<GPlatform::Scene::ModelComponent>(cookEntity,
+        GPlatform::Scene::ModelComponent{modelRecord->id});
+    Require(GPlatform::Scene::SceneSerializer::Save(cookScene, projectRoot / "Scenes" / "Main.gscene"));
+    const auto packagePath = std::filesystem::temp_directory_path() / "gplatform-cook-test.gpack";
+    const auto extractedPath = std::filesystem::temp_directory_path() / "gplatform-cook-test-extracted";
+    std::filesystem::remove_all(extractedPath, ignored);
+    std::string packageError;
+    Require(GPlatform::Project::AssetCooker::CookProject(manifestPath, packagePath, &packageError));
+    Require(GPlatform::Project::AssetCooker::ExtractPackage(packagePath, extractedPath, &packageError));
+    Require(std::filesystem::is_regular_file(extractedPath / "CookTest.gproj"));
+    Require(std::filesystem::is_regular_file(extractedPath / ".gplatform-assets"));
+    Require(std::filesystem::is_regular_file(extractedPath / "Assets" / "native.gpmesh"));
+    Require(std::filesystem::is_regular_file(extractedPath / "Scenes" / "Main.gscene"));
+    GPlatform::Project::AssetRegistry packagedRegistry;
+    Require(packagedRegistry.Scan(extractedPath, "Assets"));
+    const auto* packagedModel = packagedRegistry.FindByPath(std::filesystem::path("Assets") / "quad.obj");
+    Require(packagedModel && packagedModel->id == modelRecord->id);
+    std::filesystem::remove(packagePath, ignored);
+    std::filesystem::remove_all(extractedPath, ignored);
+
+    int entitiesCreated = 0;
+    int entitiesDestroyed = 0;
+    int componentsChanged = 0;
+    events.Subscribe<GPlatform::Scene::EntityCreatedEvent>([&](const auto&) { ++entitiesCreated; });
+    events.Subscribe<GPlatform::Scene::EntityDestroyedEvent>([&](const auto&) { ++entitiesDestroyed; });
+    events.Subscribe<GPlatform::Scene::ComponentChangedEvent>([&](const auto&) { ++componentsChanged; });
+    GPlatform::Scene::World world;
+    world.SetEventBus(&events);
+    const auto entity = world.CreateEntity("Event entity");
+    Require(entitiesCreated == 1 && componentsChanged >= 1);
+    struct TestComponent { int value = 3; };
+    world.AddComponent<TestComponent>(entity);
+    Require(world.RemoveComponent<TestComponent>(entity));
+    Require(componentsChanged >= 3);
+    Require(world.DestroyEntity(entity));
+    Require(entitiesDestroyed == 1);
+
+    // Hierarchy and object-context operations must preserve real ECS relationships
+    // and copy serialized audio settings without sharing component storage.
+    GPlatform::Scene::World contextWorld;
+    const auto contextParent = contextWorld.CreateEntity("Context parent");
+    const auto contextChild = contextWorld.CreateEntity("Context child");
+    Require(contextWorld.SetParent(contextChild, contextParent));
+    Require(contextWorld.GetParent(contextChild) == contextParent);
+    Require(contextWorld.GetChildren(contextParent).size() == 1);
+    Require(!contextWorld.SetParent(contextParent, contextChild));
+    GPlatform::Scene::AudioSourceComponent contextAudio;
+    GPlatform::Scene::AudioSourceSettings contextSource;
+    contextSource.sourceId = "context_source";
+    contextSource.assetGuid = "audio-guid-context";
+    contextSource.bus = "Master";
+    contextSource.volume = 0.65f;
+    contextSource.spatialized = true;
+    contextAudio.sources.push_back(contextSource);
+    contextWorld.AddComponent<GPlatform::Scene::AudioSourceComponent>(contextChild, contextAudio);
+    struct SnapshotProbeComponent { int value = 0; };
+    contextWorld.AddComponent<SnapshotProbeComponent>(contextChild, SnapshotProbeComponent{37});
+    const auto contextDuplicate = contextWorld.CreateEntity("Context child Copy");
+    Require(contextWorld.CopyEntityComponentsTo(contextChild, contextWorld, contextDuplicate));
+    Require(contextWorld.SetParent(contextDuplicate, contextParent));
+    auto* duplicateAudio = contextWorld.GetComponent<GPlatform::Scene::AudioSourceComponent>(contextDuplicate);
+    Require(duplicateAudio && duplicateAudio->sources.size() == 1);
+    Require(duplicateAudio->sources.front().assetGuid == "audio-guid-context");
+    Require(contextWorld.GetComponent<SnapshotProbeComponent>(contextDuplicate)->value == 37);
+    duplicateAudio->sources.front().volume = 0.2f;
+    contextWorld.GetComponent<SnapshotProbeComponent>(contextDuplicate)->value = 99;
+    Require(contextWorld.GetComponent<GPlatform::Scene::AudioSourceComponent>(contextChild)->sources.front().volume == 0.65f);
+
+    GPlatform::Scene::World componentSnapshot;
+    const auto snapshotEntity = componentSnapshot.CreateEntity("Component snapshot", contextChild);
+    Require(contextWorld.CopyEntityComponentsTo(contextChild, componentSnapshot, snapshotEntity));
+    Require(contextWorld.ReplaceEntityComponentsFrom(contextDuplicate, componentSnapshot, snapshotEntity));
+    Require(contextWorld.GetComponent<GPlatform::Scene::AudioSourceComponent>(contextDuplicate)->sources.front().volume == 0.65f);
+    Require(contextWorld.GetComponent<SnapshotProbeComponent>(contextDuplicate)->value == 37);
+    Require(contextWorld.SetParent(contextDuplicate, 0));
+    Require(contextWorld.GetParent(contextDuplicate) == 0);
+
+    GPlatform::Scene::World hierarchySnapshot;
+    const auto savedParent = hierarchySnapshot.CreateEntity("Context parent", contextParent);
+    const auto savedChild = hierarchySnapshot.CreateEntity("Context child", contextChild);
+    Require(contextWorld.CopyEntityComponentsTo(contextParent, hierarchySnapshot, savedParent));
+    Require(contextWorld.CopyEntityComponentsTo(contextChild, hierarchySnapshot, savedChild));
+    Require(hierarchySnapshot.SetParent(savedChild, savedParent));
+    Require(contextWorld.DestroyEntity(contextParent));
+    Require(!contextWorld.FindEntity(contextChild));
+    Require(contextWorld.FindEntity(contextDuplicate) != nullptr);
+    const auto restoredParent = contextWorld.CreateEntity("Context parent", contextParent);
+    const auto restoredChild = contextWorld.CreateEntity("Context child", contextChild);
+    Require(hierarchySnapshot.CopyEntityComponentsTo(savedParent, contextWorld, restoredParent));
+    Require(hierarchySnapshot.CopyEntityComponentsTo(savedChild, contextWorld, restoredChild));
+    Require(contextWorld.SetParent(restoredChild, restoredParent));
+    Require(contextWorld.GetParent(restoredChild) == restoredParent);
+    Require(contextWorld.GetComponent<SnapshotProbeComponent>(restoredChild)->value == 37);
+
+    // Dense ECS regression: indexed lookup, sparse component membership, query iteration,
+    // and swap-removal must remain correct with thousands of live entities.
+    struct PositionTag { int value = 0; };
+    struct VelocityTag { int value = 0; };
+    GPlatform::Scene::World largeWorld;
+    largeWorld.ReserveEntities(4096);
+    std::vector<GPlatform::Scene::EntityId> largeIds;
+    largeIds.reserve(4096);
+    for (int i = 0; i < 4096; ++i)
+    {
+        const auto id = largeWorld.CreateEntity("Bulk entity");
+        largeIds.push_back(id);
+        if ((i % 2) == 0) largeWorld.AddComponent<PositionTag>(id, PositionTag{i});
+        if ((i % 4) == 0) largeWorld.AddComponent<VelocityTag>(id, VelocityTag{i * 2});
+    }
+    Require(largeWorld.EntityCount() == 4096);
+    for (const auto id : largeIds) Require(largeWorld.FindEntity(id) != nullptr);
+    std::size_t positionCount = 0;
+    largeWorld.ForEach<PositionTag>([&](const auto, PositionTag& position)
+    {
+        Require(position.value >= 0 && position.value < 4096);
+        ++positionCount;
+    });
+    Require(positionCount == 2048);
+    std::size_t joinedCount = 0;
+    largeWorld.ForEach<PositionTag, VelocityTag>([&](const auto, PositionTag& position, VelocityTag& velocity)
+    {
+        Require(velocity.value == position.value * 2);
+        ++joinedCount;
+    });
+    Require(joinedCount == 1024);
+    const auto removedId = largeIds[17];
+    Require(largeWorld.DestroyEntity(removedId));
+    Require(largeWorld.FindEntity(removedId) == nullptr);
+    Require(largeWorld.EntityCount() == 4095);
+    Require(!largeWorld.DestroyEntity(removedId));
+    for (std::size_t i = 0; i < largeIds.size(); ++i)
+        if (i != 17) Require(largeWorld.FindEntity(largeIds[i]) != nullptr);
+    std::filesystem::remove_all(projectRoot, ignored);
+
+    int scenesActivated = 0;
+    int scenesSaved = 0;
+    int scenesClosed = 0;
+    events.Subscribe<GPlatform::Scene::SceneActivatedEvent>([&](const auto&) { ++scenesActivated; });
+    events.Subscribe<GPlatform::Scene::SceneSavedEvent>([&](const auto&) { ++scenesSaved; });
+    events.Subscribe<GPlatform::Scene::SceneClosedEvent>([&](const auto&) { ++scenesClosed; });
+    GPlatform::Scene::SceneManager scenes;
+    scenes.SetEventBus(&events);
+    auto& activeScene = scenes.NewScene(L"Core integration test");
+    const auto persistedEntity = activeScene.world.CreateEntity("Persisted entity");
+    activeScene.world.AddComponent<GPlatform::Scene::ModelComponent>(persistedEntity,
+        GPlatform::Scene::ModelComponent{"asset-guid-123"});
+    activeScene.world.AddComponent<GPlatform::Scene::MaterialComponent>(persistedEntity,
+        GPlatform::Scene::MaterialComponent{"material-guid-456"});
+    activeScene.world.AddComponent<GPlatform::Scene::TextureComponent>(persistedEntity,
+        GPlatform::Scene::TextureComponent{"texture-guid-789"});
+    const auto scenePath = std::filesystem::temp_directory_path() / "gplatform-scene-manager-test.gscene";
+    Require(scenes.SaveCurrentSceneAs(scenePath));
+    Require(scenesActivated == 1 && scenesSaved == 1);
+    Require(scenes.OpenScene(scenePath));
+    Require(scenesActivated == 2 && scenes.GetCurrentScene()->world.GetEntities().size() == 1);
+    const auto loadedEntity = scenes.GetCurrentScene()->world.GetEntities().front().id;
+    const auto* loadedModel = scenes.GetCurrentScene()->world.GetComponent<GPlatform::Scene::ModelComponent>(loadedEntity);
+    Require(loadedModel && loadedModel->assetGuid == "asset-guid-123");
+    const auto* loadedMaterialComponent = scenes.GetCurrentScene()->world.GetComponent<GPlatform::Scene::MaterialComponent>(loadedEntity);
+    const auto* loadedTextureComponent = scenes.GetCurrentScene()->world.GetComponent<GPlatform::Scene::TextureComponent>(loadedEntity);
+    Require(loadedMaterialComponent && loadedMaterialComponent->assetGuid == "material-guid-456");
+    Require(loadedTextureComponent && loadedTextureComponent->assetGuid == "texture-guid-789");
+    scenes.Close();
+    Require(scenesClosed == 1 && scenes.GetCurrentScene() == nullptr);
+    std::filesystem::remove(scenePath, ignored);
+
+    const auto configPath = std::filesystem::temp_directory_path() / "gplatform-core-test.cfg";
+    GPlatform::Core::Configuration config;
+    config.Set("renderer.vsync", "true");
+    config.Set("workers", "4");
+    Require(config.Save(configPath));
+    GPlatform::Core::Configuration loaded;
+    loaded.Set("defaults.preserved", "yes");
+    Require(loaded.Load(configPath));
+    Require(loaded.GetBool("renderer.vsync", false));
+    Require(loaded.GetInt("workers", 0) == 4);
+    Require(loaded.GetBool("defaults.preserved", false));
+    std::filesystem::remove(configPath, ignored);
+    CoUninitialize();
+    return 0;
+}

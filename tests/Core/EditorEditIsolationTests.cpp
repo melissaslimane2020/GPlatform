@@ -1,0 +1,87 @@
+#include "GPlatform/Scene/World.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <string>
+
+namespace
+{
+    const GPlatform::Scene::AudioSourceSettings* ResolveUniqueSource(
+        const GPlatform::Scene::World& world,
+        GPlatform::Scene::EntityHandle object,
+        const std::string& sourceId)
+    {
+        using namespace GPlatform::Scene;
+        if (!world.IsAlive(object) || sourceId.empty()) return nullptr;
+        const auto* audio = world.GetComponent<AudioSourceComponent>(object.id);
+        if (!audio) return nullptr;
+        const auto first = std::find_if(audio->sources.begin(), audio->sources.end(),
+            [&](const AudioSourceSettings& source) { return source.sourceId == sourceId; });
+        if (first == audio->sources.end()) return nullptr;
+        if (std::count_if(audio->sources.begin(), audio->sources.end(),
+            [&](const AudioSourceSettings& source) { return source.sourceId == sourceId; }) != 1)
+            return nullptr;
+        return &*first;
+    }
+}
+
+int main()
+{
+    using namespace GPlatform::Scene;
+
+    World world;
+    const EntityId first = world.CreateEntity("Duplicate Name");
+    const EntityId second = world.CreateEntity("Duplicate Name");
+    const EntityHandle firstHandle = world.GetHandle(first);
+    const EntityHandle secondHandle = world.GetHandle(second);
+
+    assert(first != second);
+    assert(firstHandle && secondHandle && firstHandle != secondHandle);
+    assert(world.IsAlive(firstHandle) && world.IsAlive(secondHandle));
+
+    AudioSourceComponent firstAudio;
+    firstAudio.sources.push_back(AudioSourceSettings{.sourceId = "music", .assetGuid = "asset-a"});
+    firstAudio.sources.push_back(AudioSourceSettings{.sourceId = "ambience", .assetGuid = "asset-b"});
+    world.AddComponent<AudioSourceComponent>(first, firstAudio);
+
+    AudioSourceComponent secondAudio;
+    secondAudio.sources.push_back(AudioSourceSettings{.sourceId = "music", .assetGuid = "asset-c"});
+    world.AddComponent<AudioSourceComponent>(second, secondAudio);
+
+    const auto* firstMusic = ResolveUniqueSource(world, firstHandle, "music");
+    const auto* secondMusic = ResolveUniqueSource(world, secondHandle, "music");
+    assert(firstMusic && secondMusic);
+    assert(firstMusic->assetGuid == "asset-a");
+    assert(secondMusic->assetGuid == "asset-c");
+    assert(ResolveUniqueSource(world, firstHandle, "ambience")->assetGuid == "asset-b");
+    assert(ResolveUniqueSource(world, firstHandle, "missing") == nullptr);
+
+    // A display-name change must not change the identity of the edit target.
+    world.FindEntity(first)->name = "Renamed";
+    assert(world.IsAlive(firstHandle));
+    assert(ResolveUniqueSource(world, firstHandle, "music")->assetGuid == "asset-a");
+
+    // Reusing a serialized entity ID after deletion must not revive an old edit target.
+    assert(world.DestroyEntity(first));
+    assert(!world.IsAlive(firstHandle));
+    const EntityId replacement = world.CreateEntity("Duplicate Name", first);
+    assert(replacement == first);
+    const EntityHandle replacementHandle = world.GetHandle(replacement);
+    assert(replacementHandle && replacementHandle != firstHandle);
+    assert(!ResolveUniqueSource(world, firstHandle, "music"));
+    assert(world.IsAlive(secondHandle));
+    assert(ResolveUniqueSource(world, secondHandle, "music")->assetGuid == "asset-c");
+
+    // Ambiguous source IDs are rejected instead of resolving by list position.
+    AudioSourceComponent ambiguous;
+    ambiguous.sources.push_back(AudioSourceSettings{.sourceId = "duplicate", .assetGuid = "one"});
+    ambiguous.sources.push_back(AudioSourceSettings{.sourceId = "duplicate", .assetGuid = "two"});
+    world.AddComponent<AudioSourceComponent>(second, ambiguous);
+    assert(ResolveUniqueSource(world, secondHandle, "duplicate") == nullptr);
+
+    World otherWorld;
+    const EntityId otherEntity = otherWorld.CreateEntity("Duplicate Name", second);
+    (void)otherEntity;
+    assert(!otherWorld.IsAlive(secondHandle));
+    return 0;
+}

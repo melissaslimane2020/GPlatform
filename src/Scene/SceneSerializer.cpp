@@ -1,0 +1,256 @@
+#include "GPlatform/Scene/SceneSerializer.hpp"
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <utility>
+#include <unordered_set>
+#include <vector>
+#include <Windows.h>
+
+namespace
+{
+    std::string ToUtf8(const std::wstring& value)
+    {
+        if (value.empty()) return {};
+        const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+        if (size <= 0) throw std::runtime_error("Invalid scene name");
+        std::string result(static_cast<std::size_t>(size), '\0');
+        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), result.data(), size, nullptr, nullptr);
+        return result;
+    }
+
+    std::wstring FromUtf8(const std::string& value)
+    {
+        if (value.empty()) return {};
+        const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), nullptr, 0);
+        if (size <= 0) throw std::runtime_error("Invalid UTF-8 scene name");
+        std::wstring result(static_cast<std::size_t>(size), L'\0');
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), result.data(), size);
+        return result;
+    }
+
+    bool IsValidAudioSource(const GPlatform::Scene::AudioSourceSettings& source)
+    {
+        if (source.sourceId.empty() || source.assetGuid.empty() || source.bus.empty()) return false;
+        if (!std::isfinite(source.volume) || source.volume < 0.0f || source.volume > 8.0f) return false;
+        if (!std::isfinite(source.pitch) || source.pitch < 0.01f || source.pitch > 4.0f) return false;
+        if (!std::isfinite(source.minDistance) || !std::isfinite(source.maxDistance) ||
+            source.minDistance < 0.0f || source.maxDistance <= source.minDistance) return false;
+        if (!std::isfinite(source.dopplerFactor) || source.dopplerFactor < 0.0f || source.dopplerFactor > 10.0f) return false;
+        if (!std::isfinite(source.priority) || source.priority < 0.0f || source.priority > 1.0f) return false;
+        if (source.displayName.size() > 256) return false;
+        if (!std::isfinite(source.spatialBlend) || source.spatialBlend < 0.0f || source.spatialBlend > 1.0f) return false;
+        for (const float value : source.localPosition)
+            if (!std::isfinite(value)) return false;
+        return true;
+    }
+}
+
+namespace GPlatform::Scene
+{
+    bool SceneSerializer::Save(const Scene& scene, const std::filesystem::path& path)
+    {
+        try
+        {
+            std::filesystem::create_directories(path.parent_path());
+            const auto temporary = path.wstring() + L".tmp";
+            {
+                std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+                if (!file) return false;
+                file << "GPLATFORM_SCENE 8\n";
+                file << "SCENE " << std::quoted(scene.id) << ' ' << std::quoted(ToUtf8(scene.name)) << '\n';
+                file << std::setprecision(std::numeric_limits<float>::max_digits10);
+                for (const auto& entity : scene.world.GetEntities())
+                {
+                    file << "ENTITY " << entity.id << ' ' << (entity.enabled ? 1 : 0) << ' ' << std::quoted(entity.name) << '\n';
+                    if (const auto* actor = scene.world.GetComponent<ActorKindComponent>(entity.id))
+                        file << "ACTOR_KIND " << entity.id << ' ' << static_cast<unsigned>(actor->kind) << '\n';
+                    if (const auto* model = scene.world.GetComponent<ModelComponent>(entity.id))
+                        file << "MODEL " << entity.id << ' ' << std::quoted(model->assetGuid) << '\n';
+                    if (const auto* material = scene.world.GetComponent<MaterialComponent>(entity.id))
+                        file << "MATERIAL " << entity.id << ' ' << std::quoted(material->assetGuid) << '\n';
+                    if (const auto* texture = scene.world.GetComponent<TextureComponent>(entity.id))
+                        file << "TEXTURE " << entity.id << ' ' << std::quoted(texture->assetGuid) << '\n';
+                    if (const auto* audio = scene.world.GetComponent<AudioSourceComponent>(entity.id))
+                    {
+                        for (const auto& source : audio->sources)
+                        {
+                            if (!IsValidAudioSource(source)) return false;
+                            file << "AUDIO_SOURCE " << entity.id << ' '
+                                 << std::quoted(source.sourceId) << ' ' << std::quoted(source.assetGuid) << ' '
+                                 << std::quoted(source.bus) << ' ' << source.volume << ' ' << source.pitch << ' '
+                                 << (source.looping ? 1 : 0) << ' ' << (source.stream ? 1 : 0) << ' '
+                                 << (source.spatialized ? 1 : 0);
+                            for (const float value : source.localPosition) file << ' ' << value;
+                            file << ' ' << source.minDistance << ' ' << source.maxDistance << ' '
+                                 << std::quoted(source.displayName) << ' ' << source.dopplerFactor << ' '
+                                 << source.priority << ' ' << (source.playOnAwake ? 1 : 0) << ' '
+                                 << source.spatialBlend << '\n';
+                        }
+                    }
+                    if (const auto* transform = scene.world.GetComponent<TransformComponent>(entity.id))
+                    {
+                        file << "TRANSFORM " << entity.id;
+                        for (float value : transform->position) file << ' ' << value;
+                        for (float value : transform->rotation) file << ' ' << value;
+                        for (float value : transform->scale) file << ' ' << value;
+                        file << '\n';
+                    }
+                }
+                // Parent records are emitted after entities so loading never depends on
+                // whether a parent appeared before or after its child in entity order.
+                for (const auto& entity : scene.world.GetEntities())
+                {
+                    const EntityId parent = scene.world.GetParent(entity.id);
+                    if (parent != 0) file << "PARENT " << entity.id << ' ' << parent << '\n';
+                }
+                file.flush();
+                if (!file) return false;
+            }
+            std::error_code error;
+            std::filesystem::rename(temporary, path, error);
+            if (error)
+            {
+                std::filesystem::remove(path, error);
+                error.clear();
+                std::filesystem::rename(temporary, path, error);
+            }
+            return !error;
+        }
+        catch (...) { return false; }
+    }
+
+    bool SceneSerializer::Load(Scene& scene, const std::filesystem::path& path)
+    {
+        try
+        {
+            std::ifstream file(path, std::ios::binary);
+            std::string signature;
+            unsigned version = 0;
+            if (!(file >> signature >> version) || signature != "GPLATFORM_SCENE" ||
+                (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8))
+                return false;
+
+            Scene candidate;
+            std::string command, wideName;
+            if (!(file >> command >> std::quoted(candidate.id) >> std::quoted(wideName)) || command != "SCENE")
+                return false;
+            candidate.name = FromUtf8(wideName);
+
+            std::vector<std::pair<EntityId, EntityId>> parentRecords;
+            std::unordered_set<EntityId> parentedEntities;
+            std::unordered_set<std::string> audioSourceKeys;
+            std::string line;
+            std::getline(file, line);
+            while (std::getline(file, line))
+            {
+                if (line.empty()) continue;
+                std::istringstream row(line);
+                row >> command;
+                if (command == "ENTITY")
+                {
+                    EntityId id = 0;
+                    int enabled = 1;
+                    std::string name;
+                    if (!(row >> id >> enabled >> std::quoted(name)) || id == 0) return false;
+                    const EntityId created = candidate.world.CreateEntity(name, id);
+                    auto* entity = candidate.world.FindEntity(created);
+                    entity->enabled = enabled != 0;
+                }
+                else if (command == "ACTOR_KIND" && version >= 8)
+                {
+                    EntityId id = 0;
+                    unsigned kind = 0;
+                    if (!(row >> id >> kind) || !candidate.world.FindEntity(id) ||
+                        kind > static_cast<unsigned>(ActorKind::Vehicle) ||
+                        candidate.world.GetComponent<ActorKindComponent>(id))
+                        return false;
+                    candidate.world.AddComponent<ActorKindComponent>(id,
+                        ActorKindComponent{static_cast<ActorKind>(kind)});
+                }
+                else if (command == "MODEL")
+                {
+                    EntityId id = 0;
+                    std::string assetGuid;
+                    if (!(row >> id >> std::quoted(assetGuid)) || assetGuid.empty() || !candidate.world.FindEntity(id)) return false;
+                    candidate.world.AddComponent<ModelComponent>(id, ModelComponent{std::move(assetGuid)});
+                }
+                else if (command == "MATERIAL" && version >= 4)
+                {
+                    EntityId id = 0; std::string guid;
+                    if (!(row >> id >> std::quoted(guid)) || guid.empty() || !candidate.world.FindEntity(id)) return false;
+                    candidate.world.AddComponent<MaterialComponent>(id, MaterialComponent{std::move(guid)});
+                }
+                else if (command == "TEXTURE" && version >= 4)
+                {
+                    EntityId id = 0; std::string guid;
+                    if (!(row >> id >> std::quoted(guid)) || guid.empty() || !candidate.world.FindEntity(id)) return false;
+                    candidate.world.AddComponent<TextureComponent>(id, TextureComponent{std::move(guid)});
+                }
+                else if (command == "AUDIO_SOURCE" && version >= 5)
+                {
+                    EntityId id = 0;
+                    AudioSourceSettings source;
+                    int looping = 0, stream = 0, spatialized = 0;
+                    if (!(row >> id >> std::quoted(source.sourceId) >> std::quoted(source.assetGuid) >>
+                        std::quoted(source.bus) >> source.volume >> source.pitch >> looping >> stream >> spatialized))
+                        return false;
+                    for (float& value : source.localPosition) if (!(row >> value)) return false;
+                    if (!(row >> source.minDistance >> source.maxDistance) || !candidate.world.FindEntity(id))
+                        return false;
+                    if (version >= 6) {
+                        int playOnAwake = 1;
+                        if (!(row >> std::quoted(source.displayName) >> source.dopplerFactor >>
+                            source.priority >> playOnAwake)) return false;
+                        source.playOnAwake = playOnAwake != 0;
+                        if (version >= 7) {
+                            if (!(row >> source.spatialBlend)) return false;
+                        } else {
+                            source.spatialBlend = spatialized != 0 ? 1.0f : 0.0f;
+                        }
+                    } else {
+                        source.spatialBlend = spatialized != 0 ? 1.0f : 0.0f;
+                    }
+                    source.looping = looping != 0;
+                    source.stream = stream != 0;
+                    source.spatialized = spatialized != 0;
+                    if (!IsValidAudioSource(source)) return false;
+                    const std::string key = std::to_string(id) + ":" + source.sourceId;
+                    if (!audioSourceKeys.insert(key).second) return false;
+                    auto* component = candidate.world.GetComponent<AudioSourceComponent>(id);
+                    if (!component) component = &candidate.world.AddComponent<AudioSourceComponent>(id);
+                    component->sources.push_back(std::move(source));
+                }
+                else if (command == "TRANSFORM")
+                {
+                    EntityId id = 0;
+                    TransformComponent transform;
+                    if (!(row >> id)) return false;
+                    for (float& value : transform.position) if (!(row >> value)) return false;
+                    for (float& value : transform.rotation) if (!(row >> value)) return false;
+                    for (float& value : transform.scale) if (!(row >> value)) return false;
+                    if (!candidate.world.FindEntity(id)) return false;
+                    candidate.world.AddComponent<TransformComponent>(id, transform);
+                }
+                else if (command == "PARENT" && version >= 3)
+                {
+                    EntityId child = 0, parent = 0;
+                    if (!(row >> child >> parent) || child == 0 || parent == 0 ||
+                        !parentedEntities.insert(child).second)
+                        return false;
+                    parentRecords.emplace_back(child, parent);
+                }
+                else return false;
+            }
+            for (const auto& [child, parent] : parentRecords)
+                if (!candidate.world.SetParent(child, parent)) return false;
+            candidate.dirty = false;
+            scene = std::move(candidate);
+            return true;
+        }
+        catch (...) { return false; }
+    }
+}

@@ -1,0 +1,248 @@
+#include "GPlatform/Project/AssetCooker.hpp"
+#include "GPlatform/Project/ProjectManifest.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cwctype>
+#include <fstream>
+#include <limits>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace GPlatform::Project
+{
+    namespace
+    {
+        constexpr std::array<char, 8> PackageMagic{'G','P','A','C','K','0','1','\0'};
+        constexpr std::uint32_t PackageVersion = 1;
+        constexpr std::uint32_t MaximumEntries = 100000;
+        constexpr std::uint32_t MaximumPathBytes = 4096;
+        constexpr std::uint64_t MaximumEntryBytes = 8ULL * 1024ULL * 1024ULL * 1024ULL;
+
+        void SetError(std::string* error, const char* message) noexcept
+        {
+            if (error) *error = message;
+        }
+
+        template<class T>
+        bool WriteValue(std::ostream& stream, const T& value)
+        {
+            stream.write(reinterpret_cast<const char*>(&value), sizeof(T));
+            return stream.good();
+        }
+
+        template<class T>
+        bool ReadValue(std::istream& stream, T& value)
+        {
+            stream.read(reinterpret_cast<char*>(&value), sizeof(T));
+            return stream.good();
+        }
+
+        std::string ToUtf8(const std::filesystem::path& path)
+        {
+            const auto encoded = path.generic_u8string();
+            return {reinterpret_cast<const char*>(encoded.data()), encoded.size()};
+        }
+
+        std::filesystem::path FromUtf8(const std::string& value)
+        {
+            const std::u8string encoded(reinterpret_cast<const char8_t*>(value.data()), value.size());
+            return std::filesystem::path(encoded);
+        }
+
+        bool IsSafeRelative(const std::filesystem::path& path) noexcept
+        {
+            if (path.empty() || path.is_absolute() || path.has_root_name() || path.has_root_directory())
+                return false;
+            for (const auto& part : path)
+                if (part == L".." || part == L".") return false;
+            return true;
+        }
+
+        bool IsWithin(const std::filesystem::path& root, const std::filesystem::path& candidate)
+        {
+            const auto relative = candidate.lexically_relative(root);
+            if (relative.empty() || relative.is_absolute()) return false;
+            for (const auto& part : relative)
+                if (part == L"..") return false;
+            return true;
+        }
+
+        bool CollectTree(const std::filesystem::path& root, const std::filesystem::path& directory,
+            std::set<std::filesystem::path>& files)
+        {
+            if (!std::filesystem::exists(directory)) return true;
+            if (!std::filesystem::is_directory(directory)) return false;
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(directory))
+            {
+                if (!entry.is_regular_file()) continue;
+                const auto canonical = std::filesystem::weakly_canonical(entry.path());
+                if (!IsWithin(root, canonical)) return false;
+                files.insert(std::filesystem::relative(canonical, root).lexically_normal());
+                if (files.size() > MaximumEntries) return false;
+            }
+            return true;
+        }
+    }
+
+    bool AssetCooker::CookProject(const std::filesystem::path& manifestPath,
+        const std::filesystem::path& packagePath, std::string* error) noexcept
+    {
+        try
+        {
+            if (manifestPath.empty() || packagePath.empty())
+            { SetError(error, "Manifest and package paths are required"); return false; }
+            ProjectManifest manifest;
+            if (!ProjectManifest::Load(manifestPath, manifest))
+            { SetError(error, "Project manifest is invalid"); return false; }
+
+            const auto absoluteManifest = std::filesystem::weakly_canonical(std::filesystem::absolute(manifestPath));
+            const auto root = absoluteManifest.parent_path();
+            const std::filesystem::path assetDirectory(manifest.assetDirectory);
+            const std::filesystem::path startScene(manifest.startScene);
+            if (!IsSafeRelative(assetDirectory) || !IsSafeRelative(startScene))
+            { SetError(error, "Project manifest contains an unsafe relative path"); return false; }
+
+            std::set<std::filesystem::path> files;
+            files.insert(absoluteManifest.lexically_relative(root));
+            const auto assetDatabase = root / L".gplatform-assets";
+            if (std::filesystem::is_regular_file(assetDatabase)) files.insert(L".gplatform-assets");
+            if (!CollectTree(root, root / assetDirectory, files) ||
+                !CollectTree(root, root / L"Scenes", files))
+            { SetError(error, "Project asset or scene directory contains an invalid entry"); return false; }
+            const auto startupScene = root / startScene;
+            if (!std::filesystem::is_regular_file(startupScene))
+            { SetError(error, "Project startup scene is missing"); return false; }
+            files.insert(startScene.lexically_normal());
+            if (files.size() > MaximumEntries)
+            { SetError(error, "Project contains too many package entries"); return false; }
+
+            const auto temporary = std::filesystem::path(packagePath.wstring() + L".tmp");
+            if (!packagePath.parent_path().empty()) std::filesystem::create_directories(packagePath.parent_path());
+            std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+            if (!output) { SetError(error, "Could not create package file"); return false; }
+            output.write(PackageMagic.data(), static_cast<std::streamsize>(PackageMagic.size()));
+            const auto count = static_cast<std::uint32_t>(files.size());
+            if (!WriteValue(output, PackageVersion) || !WriteValue(output, count))
+            { SetError(error, "Could not write package header"); return false; }
+
+            std::vector<char> buffer(1024 * 1024);
+            for (const auto& relative : files)
+            {
+                if (!IsSafeRelative(relative)) { SetError(error, "Unsafe project entry path"); return false; }
+                const auto encodedPath = ToUtf8(relative);
+                if (encodedPath.empty() || encodedPath.size() > MaximumPathBytes)
+                { SetError(error, "Package entry path exceeds format limits"); return false; }
+                const auto absolute = std::filesystem::weakly_canonical(root / relative);
+                if (!IsWithin(root, absolute) || !std::filesystem::is_regular_file(absolute))
+                { SetError(error, "Package entry escapes the project root"); return false; }
+                const auto fileSize = std::filesystem::file_size(absolute);
+                if (fileSize > MaximumEntryBytes)
+                { SetError(error, "Package entry exceeds the supported size limit"); return false; }
+                const auto pathSize = static_cast<std::uint32_t>(encodedPath.size());
+                if (!WriteValue(output, pathSize) || !WriteValue(output, fileSize))
+                { SetError(error, "Could not write package entry header"); return false; }
+                output.write(encodedPath.data(), static_cast<std::streamsize>(encodedPath.size()));
+                std::ifstream input(absolute, std::ios::binary);
+                if (!input) { SetError(error, "Could not read a project file"); return false; }
+                std::uint64_t remaining = fileSize;
+                while (remaining > 0)
+                {
+                    const auto chunk = static_cast<std::streamsize>((std::min<std::uint64_t>)(remaining, buffer.size()));
+                    input.read(buffer.data(), chunk);
+                    if (input.gcount() != chunk) { SetError(error, "Project file changed or was truncated while cooking"); return false; }
+                    output.write(buffer.data(), chunk);
+                    if (!output) { SetError(error, "Could not write package data"); return false; }
+                    remaining -= static_cast<std::uint64_t>(chunk);
+                }
+            }
+            output.flush();
+            if (!output) { SetError(error, "Could not finalize package"); return false; }
+            output.close();
+            std::error_code ec;
+            std::filesystem::rename(temporary, packagePath, ec);
+            if (ec)
+            {
+                std::filesystem::remove(packagePath, ec);
+                ec.clear();
+                std::filesystem::rename(temporary, packagePath, ec);
+            }
+            if (ec) { SetError(error, "Could not publish package file"); return false; }
+            if (error) error->clear();
+            return true;
+        }
+        catch (...)
+        {
+            SetError(error, "Unexpected error while cooking project");
+            return false;
+        }
+    }
+
+    bool AssetCooker::ExtractPackage(const std::filesystem::path& packagePath,
+        const std::filesystem::path& outputDirectory, std::string* error) noexcept
+    {
+        try
+        {
+            if (packagePath.empty() || outputDirectory.empty())
+            { SetError(error, "Package and output directory are required"); return false; }
+            std::ifstream input(packagePath, std::ios::binary);
+            if (!input) { SetError(error, "Could not open package"); return false; }
+            std::array<char, 8> magic{};
+            input.read(magic.data(), static_cast<std::streamsize>(magic.size()));
+            std::uint32_t version = 0, count = 0;
+            if (!input.good() || magic != PackageMagic || !ReadValue(input, version) ||
+                version != PackageVersion || !ReadValue(input, count) || count > MaximumEntries)
+            { SetError(error, "Invalid or unsupported package header"); return false; }
+
+            std::filesystem::create_directories(outputDirectory);
+            const auto root = std::filesystem::weakly_canonical(outputDirectory);
+            std::set<std::filesystem::path> written;
+            std::vector<char> buffer(1024 * 1024);
+            for (std::uint32_t index = 0; index < count; ++index)
+            {
+                std::uint32_t pathSize = 0;
+                std::uint64_t fileSize = 0;
+                if (!ReadValue(input, pathSize) || !ReadValue(input, fileSize) ||
+                    pathSize == 0 || pathSize > MaximumPathBytes || fileSize > MaximumEntryBytes)
+                { SetError(error, "Invalid package entry header"); return false; }
+                std::string encodedPath(pathSize, '\0');
+                input.read(encodedPath.data(), static_cast<std::streamsize>(pathSize));
+                if (!input.good()) { SetError(error, "Truncated package entry path"); return false; }
+                const auto relative = FromUtf8(encodedPath).lexically_normal();
+                if (!IsSafeRelative(relative) || !written.insert(relative).second)
+                { SetError(error, "Package contains an unsafe or duplicate path"); return false; }
+                const auto destination = root / relative;
+                if (std::filesystem::is_symlink(destination))
+                { SetError(error, "Package extraction refuses to overwrite a symbolic link"); return false; }
+                std::filesystem::create_directories(destination.parent_path());
+                const auto canonicalParent = std::filesystem::weakly_canonical(destination.parent_path());
+                if (!IsWithin(root, canonicalParent))
+                { SetError(error, "Package extraction path escapes the output directory"); return false; }
+                std::ofstream output(destination, std::ios::binary | std::ios::trunc);
+                if (!output) { SetError(error, "Could not create extracted file"); return false; }
+                std::uint64_t remaining = fileSize;
+                while (remaining > 0)
+                {
+                    const auto chunk = static_cast<std::streamsize>((std::min<std::uint64_t>)(remaining, buffer.size()));
+                    input.read(buffer.data(), chunk);
+                    if (input.gcount() != chunk) { SetError(error, "Package data is truncated"); return false; }
+                    output.write(buffer.data(), chunk);
+                    if (!output) { SetError(error, "Could not write extracted file"); return false; }
+                    remaining -= static_cast<std::uint64_t>(chunk);
+                }
+            }
+            char trailing = 0;
+            if (input.read(&trailing, 1)) { SetError(error, "Package contains unexpected trailing data"); return false; }
+            if (!input.eof()) { SetError(error, "Could not validate package end"); return false; }
+            if (error) error->clear();
+            return true;
+        }
+        catch (...)
+        {
+            SetError(error, "Unexpected error while extracting package");
+            return false;
+        }
+    }
+}

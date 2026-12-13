@@ -1,0 +1,181 @@
+# Add the editor-independent runtime as a separately buildable and installable library.
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+add_library(GPlatformRuntime STATIC
+    Core/Configuration.cpp
+    Scene/World.cpp
+    Scene/SceneSerializer.cpp
+    Modeling/Geometry/Mesh.cpp
+    Modeling/Geometry/MeshSerializer.cpp
+    Project/ProjectManifest.cpp
+    Project/ProjectManager.cpp
+    Project/AssetRegistry.cpp
+    Project/AssetPipeline.cpp
+    Project/AssetCooker.cpp
+)
+add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
+set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
+
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformAudio ole32 windowscodecs)
+# Interchange import is a required engine capability. Fail configuration rather
+# than silently producing a build that cannot load FBX, glTF or GLB assets.
+find_package(assimp CONFIG REQUIRED)
+if(TARGET assimp::assimp)
+    target_link_libraries(GPlatformRuntime PUBLIC assimp::assimp)
+elseif(TARGET assimp)
+    target_link_libraries(GPlatformRuntime PUBLIC assimp)
+else()
+    message(FATAL_ERROR "Assimp was found but exported neither assimp::assimp nor assimp target.")
+endif()
+target_compile_definitions(GPlatformRuntime PRIVATE GPLATFORM_HAS_ASSIMP=1)
+
+target_include_directories(GPlatformRuntime
+    PUBLIC
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_compile_definitions(GPlatformRuntime PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_features(GPlatformRuntime PUBLIC cxx_std_20)
+
+if(MSVC)
+    set_property(TARGET GPlatformRuntime PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
+    target_compile_options(GPlatformRuntime PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+        target_compile_options(GPlatformRuntime PRIVATE /WX)
+    endif()
+else()
+    message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
+endif()
+
+# Export both independent audio and runtime targets as one relocatable package.
+install(TARGETS GPlatformAudio GPlatformRuntime
+    EXPORT GPlatformRuntimeTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
+)
+install(EXPORT GPlatformRuntimeTargets
+    FILE GPlatformRuntimeTargets.cmake
+    NAMESPACE GPlatform::
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformRuntime"
+)
+configure_package_config_file(
+    "${PROJECT_SOURCE_DIR}/cmake/GPlatformRuntimeConfig.cmake.in"
+    "${PROJECT_BINARY_DIR}/GPlatformRuntimeConfig.cmake"
+    INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformRuntime"
+)
+write_basic_package_version_file(
+    "${PROJECT_BINARY_DIR}/GPlatformRuntimeConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY SameMajorVersion
+)
+install(FILES
+    "${PROJECT_BINARY_DIR}/GPlatformRuntimeConfig.cmake"
+    "${PROJECT_BINARY_DIR}/GPlatformRuntimeConfigVersion.cmake"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformRuntime"
+)
+
+# D3D11 runtime rendering is hosted independently of EditorPanels and the editor viewport.
+add_library(GPlatformD3D11RenderCore STATIC Renderer/D3D11RenderCore.cpp)
+target_include_directories(GPlatformD3D11RenderCore PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(GPlatformD3D11RenderCore PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(GPlatformD3D11RenderCore PUBLIC d3d11 dxgi)
+if(MSVC)
+    target_compile_options(GPlatformD3D11RenderCore PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+        target_compile_options(GPlatformD3D11RenderCore PRIVATE /WX)
+    endif()
+endif()
+
+add_library(GPlatformD3D11SceneRenderer STATIC Renderer/D3D11SceneRenderer.cpp)
+target_include_directories(GPlatformD3D11SceneRenderer PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(GPlatformD3D11SceneRenderer PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(GPlatformD3D11SceneRenderer PUBLIC GPlatformRuntime GPlatformD3D11RenderCore d3dcompiler windowscodecs)
+if(MSVC)
+ target_compile_options(GPlatformD3D11SceneRenderer PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+ if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+  target_compile_options(GPlatformD3D11SceneRenderer PRIVATE /WX)
+ endif()
+endif()
+
+add_library(GPlatformD3D11RuntimeRenderer STATIC
+    Renderer/D3D11RuntimeRenderer.cpp
+    Renderer/RuntimeAssetResolver.cpp
+)
+target_include_directories(GPlatformD3D11RuntimeRenderer PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(GPlatformD3D11RuntimeRenderer PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(GPlatformD3D11RuntimeRenderer PUBLIC GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer d3dcompiler)
+if(MSVC)
+    target_compile_options(GPlatformD3D11RuntimeRenderer PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+        target_compile_options(GPlatformD3D11RuntimeRenderer PRIVATE /WX)
+    endif()
+endif()
+
+# Project package tool. Cooked packages can be extracted into a portable Player project folder.
+add_executable(GPlatformCooker Platform/Windows/CookerMain.cpp)
+target_include_directories(GPlatformCooker PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(GPlatformCooker PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(GPlatformCooker PRIVATE GPlatformRuntime ole32 windowscodecs)
+if(MSVC)
+    set_property(TARGET GPlatformCooker PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
+    target_compile_options(GPlatformCooker PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+        target_compile_options(GPlatformCooker PRIVATE /WX)
+    endif()
+endif()
+
+# Standalone game host. It has no Editor or EditorPanels dependency.
+add_executable(GPlatformPlayer WIN32 Platform/Windows/PlayerMain.cpp)
+target_include_directories(GPlatformPlayer PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(GPlatformPlayer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(GPlatformPlayer PRIVATE GPlatformD3D11RuntimeRenderer shell32 user32 ole32)
+if(MSVC)
+    set_property(TARGET GPlatformPlayer PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
+    target_compile_options(GPlatformPlayer PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+        target_compile_options(GPlatformPlayer PRIVATE /WX)
+    endif()
+endif()
+
+# The editor consumes the runtime library; runtime implementation sources are
+# intentionally not compiled a second time into the editor executable.
+add_executable(GPlatform WIN32
+    Core/Logger.cpp
+    Modeling/Geometry/MeshOperations.cpp
+    Core/JobSystem.cpp
+    Core/EngineRuntime.cpp
+    Scene/SceneManager.cpp
+    Scene/SceneCommandProcessor.cpp
+    Editor/EditorPanels.cpp
+    Editor/AudioEditorWindow.cpp
+    Renderer/D3D11Viewport.cpp
+    Platform/Windows/WinMain.cpp
+)
+
+target_include_directories(GPlatform PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(GPlatform PRIVATE
+    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
+    GPLATFORM_VERSION=L"${PROJECT_VERSION}"
+)
+
+if(MSVC)
+    set_property(TARGET GPlatform PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
+endif()
+
+target_link_libraries(GPlatform PRIVATE
+    GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer shell32 user32 gdi32 comctl32 comdlg32 ole32
+    d3d11 dxgi d3dcompiler windowscodecs
+)
+
+if(MSVC)
+    target_compile_options(GPlatform PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+        target_compile_options(GPlatform PRIVATE /WX)
+    endif()
+else()
+    message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
+endif()

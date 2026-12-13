@@ -1,0 +1,165 @@
+#pragma once
+#include "GPlatform/Audio/AudioDspChain.hpp"
+#include <cstddef>
+#include <array>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+#include <cstdint>
+#include <vector>
+namespace GPlatform::Audio {
+namespace Detail { struct AudioEngineState; struct AudioVoiceState; }
+using AudioBusId = std::uint32_t;
+inline constexpr AudioBusId MasterAudioBus = 1;
+struct AudioBusConfig { std::string name; std::string parent = "Master"; float volume = 1.0f; };
+struct AudioDuckingConfig { std::string sourceBus; std::string targetBus; float thresholdDb = -24.0f; float attenuationDb = -12.0f; float attackSeconds = 0.02f; float releaseSeconds = 0.25f; };
+struct AudioDspRuntimeStats {
+    std::uint64_t callbackCount = 0;
+    std::uint64_t callbackFrames = 0;
+    std::uint64_t callbackNanoseconds = 0;
+    std::uint64_t maxCallbackNanoseconds = 0;
+    std::uint64_t dspProcessingNanoseconds = 0;
+    std::uint64_t maxDspProcessingNanoseconds = 0;
+    double averageDspProcessingNanoseconds = 0.0;
+    std::uint64_t chainPublications = 0;
+    std::uint64_t chainsRetired = 0;
+    std::uint64_t chainsReclaimed = 0;
+    std::uint64_t retirementBackpressure = 0;
+    std::uint64_t crossfadeFrames = 0;
+    std::uint64_t gainRampFrames = 0;
+    std::uint32_t activeReaders = 0, maxActiveReaders = 0, retiredChainsPending = 0;
+    bool transitionActive = false;
+    std::uint64_t chainsCreated = 0, chainsDestroyed = 0;
+    std::uint64_t effectSlotsCreated = 0, effectSlotsDestroyed = 0;
+    double averageCallbackNanoseconds = 0.0;
+    double estimatedCpuLoad = 0.0;
+    double estimatedDspCpuLoad = 0.0;
+    float peakLevel = 0.0f;
+    float rmsLevel = 0.0f;
+};
+struct AudioEngineConfig {
+    unsigned int sampleRate = 48000;
+    unsigned int channels = 2;
+    bool noDevice = false;
+    unsigned int maxBuses = 64;
+    unsigned int commandQueueCapacity = 256; // Power of two, range 2..1024.
+    unsigned int maxCommandsPerCallback = 32;
+    unsigned int maxVoices = 256;
+};
+
+struct AudioBusCommandHandle {
+    AudioBusId id = 0;
+    std::uint64_t generation = 0;
+    [[nodiscard]] explicit operator bool() const noexcept { return id != 0 && generation != 0; }
+};
+
+enum class AudioCommandSubmissionResult : std::uint8_t {
+    Accepted,
+    QueueFull,
+    QueueContended,
+    InvalidCommand,
+    EngineNotInitialized,
+    InvalidTarget
+};
+
+struct AudioCommandQueueStats {
+    std::uint64_t submitted = 0;
+    std::uint64_t executed = 0;
+    std::uint64_t rejected = 0;
+    std::uint64_t queueFull = 0;
+    std::uint64_t producerContention = 0;
+    std::uint64_t invalidTarget = 0;
+    std::uint64_t deferredCallbacks = 0;
+    std::uint64_t cancelledOnShutdown = 0;
+    std::uint64_t maxObservedOccupancy = 0;
+    std::size_t approximateDepth = 0;
+    std::size_t capacity = 0;
+};
+struct AudioPlaybackOptions {
+    bool stream = false; bool looping = false; bool spatialized = false;
+    std::string bus = "Master";
+    float volume = 1.0f; float pitch = 1.0f;
+    std::array<float, 3> position{0.0f, 0.0f, 0.0f};
+    float minDistance = 1.0f; float maxDistance = 100.0f;
+    float dopplerFactor = 1.0f; float priority = 1.0f; float spatialBlend = -1.0f;
+};
+class AudioVoice final {
+public:
+    AudioVoice() = default;
+    [[nodiscard]] explicit operator bool() const noexcept;
+    [[nodiscard]] bool IsPlaying() const noexcept;
+    [[nodiscard]] bool IsPaused() const noexcept;
+    [[nodiscard]] bool Play() noexcept;
+    [[nodiscard]] bool Pause() noexcept;
+    [[nodiscard]] bool Stop() noexcept;
+    [[nodiscard]] bool SeekToPcmFrame(std::uint64_t frame) noexcept;
+    [[nodiscard]] bool GetCursorInPcmFrames(std::uint64_t& frame) const noexcept;
+    [[nodiscard]] bool GetLengthInPcmFrames(std::uint64_t& frames) const noexcept;
+    [[nodiscard]] bool SetVolume(float volume) noexcept;
+    [[nodiscard]] bool SetPitch(float pitch) noexcept;
+    [[nodiscard]] bool SetDopplerFactor(float factor) noexcept;
+    [[nodiscard]] bool SetSpatialBlend(float blend) noexcept;
+    [[nodiscard]] bool SetPriority(float priority) noexcept;
+    [[nodiscard]] bool SetLooping(bool looping) noexcept;
+    [[nodiscard]] bool SetPosition(const std::array<float, 3>& position) noexcept;
+    [[nodiscard]] bool SetDirection(const std::array<float, 3>& direction) noexcept;
+    [[nodiscard]] bool SetVelocity(const std::array<float, 3>& velocity) noexcept;
+private:
+    friend class AudioEngine;
+    explicit AudioVoice(std::shared_ptr<Detail::AudioVoiceState> state) noexcept : m_state(std::move(state)) {}
+    std::shared_ptr<Detail::AudioVoiceState> m_state;
+};
+class AudioEngine final {
+public:
+    AudioEngine();
+    ~AudioEngine();
+    AudioEngine(const AudioEngine&) = delete;
+    AudioEngine& operator=(const AudioEngine&) = delete;
+    AudioEngine(AudioEngine&&) = delete;
+    AudioEngine& operator=(AudioEngine&&) = delete;
+    [[nodiscard]] bool Initialize(const AudioEngineConfig& config = {});
+    void Shutdown() noexcept;
+    [[nodiscard]] bool IsInitialized() const noexcept;
+    [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
+    void StopAll() noexcept;
+    [[nodiscard]] AudioBusId CreateBus(const AudioBusConfig& config);
+    [[nodiscard]] std::vector<std::string> GetBusNames() const;
+    [[nodiscard]] bool GetBusDspEffectConfig(const std::string& name, std::size_t index,
+        AudioDspChain::EffectConfig& config) const noexcept;
+    [[nodiscard]] bool SetBusVolume(const std::string& name, float volume) noexcept;
+    [[nodiscard]] bool SetBusMuted(const std::string& name, bool muted) noexcept;
+    [[nodiscard]] bool SetBusSolo(const std::string& name, bool solo) noexcept;
+    [[nodiscard]] bool IsBusMuted(const std::string& name) const noexcept;
+    [[nodiscard]] bool IsBusSolo(const std::string& name) const noexcept;
+    [[nodiscard]] bool SetBusParent(const std::string& name, const std::string& parent) noexcept;
+    [[nodiscard]] std::string GetBusParent(const std::string& name) const;
+    [[nodiscard]] bool SetBusDspGain(const std::string& name, float gain) noexcept;
+    // Asynchronous commands are accepted on control threads and applied by the
+    // single Master DSP callback. Accepted means queued, not yet executed.
+    [[nodiscard]] AudioBusCommandHandle GetBusCommandHandle(const std::string& name) const noexcept;
+    [[nodiscard]] AudioCommandSubmissionResult SubmitBusDspGainCommand(
+        AudioBusCommandHandle bus, float gain) noexcept;
+    [[nodiscard]] AudioCommandSubmissionResult SubmitBusDspEnabledCommand(
+        AudioBusCommandHandle bus, bool enabled) noexcept;
+    [[nodiscard]] AudioCommandQueueStats GetCommandQueueStats() const noexcept;
+    [[nodiscard]] bool AddBusDspEffect(const std::string& name, const AudioDspChain::EffectConfig& config, std::size_t& index);
+    [[nodiscard]] bool SetBusDspEffect(const std::string& name, std::size_t index, const AudioDspChain::EffectConfig& config);
+    [[nodiscard]] bool SetBusDspEffectEnabled(const std::string& name, std::size_t index, bool enabled);
+    [[nodiscard]] bool RemoveBusDspEffect(const std::string& name, std::size_t index);
+    [[nodiscard]] bool MoveBusDspEffect(const std::string& name, std::size_t from, std::size_t to);
+    [[nodiscard]] std::size_t GetBusDspEffectCount(const std::string& name) const noexcept;
+    [[nodiscard]] AudioDspChain::ProcessingStats GetBusDspProcessingStats(const std::string& name) const noexcept;
+    [[nodiscard]] AudioDspRuntimeStats GetBusDspRuntimeStats(const std::string& name) const noexcept;
+    [[nodiscard]] bool ReadPcmFrames(float* output, std::uint64_t frameCount, std::uint64_t& framesRead) noexcept;
+    [[nodiscard]] float GetBusVolume(const std::string& name) const noexcept;
+    [[nodiscard]] bool AddDuckingRule(const AudioDuckingConfig& config, std::uint32_t& ruleId);
+    [[nodiscard]] bool UpdateDucking(std::uint32_t ruleId, float sourceLevelDb, float deltaSeconds) noexcept;
+    [[nodiscard]] bool SetMasterVolume(float volume) noexcept;
+    [[nodiscard]] bool SetListener(const std::array<float, 3>& position,
+        const std::array<float, 3>& direction, const std::array<float, 3>& worldUp) noexcept;
+    [[nodiscard]] std::string GetLastError() const;
+private:
+    std::shared_ptr<Detail::AudioEngineState> m_state;
+};
+}

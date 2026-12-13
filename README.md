@@ -1,0 +1,21 @@
+# GPlatform
+
+GPlatform is a native Windows x64 game-studio foundation built with C++20, Win32, and CMake.
+
+## Implemented editor foundation
+
+- Create and open projects using a versioned `.gproj` manifest.
+- Persist project identity, project name, start scene, and asset directory.
+- Scan the project's Assets directory and persist stable GUIDs in `.gplatform-assets`.
+- Create, open, and save scenes using the versioned `.gscene` format.
+- Entity/component world with stable entity IDs, typed component pools, and Transform components.
+- Native Win32 Hierarchy tree and editable Inspector for entity name and transform position.
+- File and Entity menus for project, scene, and entity operations.
+
+## Build
+
+See [docs/BUILDING.md](docs/BUILDING.md). Requires Windows 10/11 x64, Visual Studio 2022 C++ workload, Windows SDK, and CMake 3.25+.
+
+## Scope
+
+This is an actively developing editor foundation, not yet a complete game engine. Rendering, viewport, physics, audio, scripting, asset importers, and game packaging remain future work. No Windows build or runtime test is claimed until verified with MSVC on Windows.

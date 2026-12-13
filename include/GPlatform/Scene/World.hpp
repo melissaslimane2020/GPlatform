@@ -1,0 +1,301 @@
+#pragma once
+#include "GPlatform/Core/EventBus.hpp"
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <typeindex>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace GPlatform::Scene
+{
+    using EntityId = std::uint64_t;
+
+    struct EntityHandle
+    {
+        EntityId id = 0;
+        std::uint32_t generation = 0;
+        std::uint64_t world = 0;
+        [[nodiscard]] explicit operator bool() const noexcept { return id != 0 && generation != 0 && world != 0; }
+        friend bool operator==(const EntityHandle&, const EntityHandle&) = default;
+    };
+
+    struct TransformComponent
+    {
+        // Local-space Euler rotation in radians (X, then Y, then Z composition).
+        float position[3]{0.0f, 0.0f, 0.0f};
+        float rotation[3]{0.0f, 0.0f, 0.0f};
+        float scale[3]{1.0f, 1.0f, 1.0f};
+    };
+
+    struct WorldTransform
+    {
+        // Row-major 4x4 matrix; points are treated as column vectors.
+        std::array<float, 16> matrix{1.0f, 0.0f, 0.0f, 0.0f,
+                                     0.0f, 1.0f, 0.0f, 0.0f,
+                                     0.0f, 0.0f, 1.0f, 0.0f,
+                                     0.0f, 0.0f, 0.0f, 1.0f};
+    };
+
+    struct ModelComponent { std::string assetGuid; };
+    struct MaterialComponent { std::string assetGuid; };
+    struct TextureComponent { std::string assetGuid; };
+
+    // Serialized per-entity audio source settings. sourceId is stable within its
+    // owning entity; assetGuid identifies the imported Audio asset independently
+    // of its filename or display name.
+    struct AudioSourceSettings
+    {
+        std::string sourceId;
+        std::string displayName;
+        std::string assetGuid;
+        std::string bus = "Master";
+        float volume = 1.0f;
+        float pitch = 1.0f;
+        bool looping = false;
+        bool stream = false;
+        bool spatialized = false; // Retained for loading older scene versions.
+        float spatialBlend = 0.65f;
+        std::array<float, 3> localPosition{0.0f, 0.0f, 0.0f};
+        float minDistance = 1.0f;
+        float maxDistance = 100.0f;
+        float dopplerFactor = 1.0f;
+        float priority = 1.0f;
+        bool playOnAwake = true;
+    };
+
+    struct AudioSourceComponent
+    {
+        std::vector<AudioSourceSettings> sources;
+    };
+
+    struct Entity
+    {
+        EntityId id = 0;
+        std::string name;
+        bool enabled = true;
+    };
+
+    enum class ActorKind : std::uint8_t { Character, Animal, Vehicle };
+
+    // Classification is explicit: generic scene entities are not implicitly actors.
+    struct ActorKindComponent { ActorKind kind = ActorKind::Character; };
+    struct ActorClassifiedEvent { EntityId entity; ActorKind kind; };
+    struct ActorUnclassifiedEvent { EntityId entity; ActorKind kind; };
+    struct ActorDestroyedEvent { EntityId entity; ActorKind kind; };
+    struct ActorMovementStartedEvent { EntityId entity; ActorKind kind; };
+    struct ActorMovementStoppedEvent { EntityId entity; ActorKind kind; };
+    struct ActorPositionChangedEvent
+    {
+        EntityId entity;
+        ActorKind kind;
+        std::array<float, 3> previousPosition{};
+        std::array<float, 3> position{};
+    };
+
+    struct EntityCreatedEvent { EntityId id; std::string name; };
+    struct EntityDestroyedEvent { EntityId id; };
+    struct EntityUpdatedEvent { EntityId id; };
+    struct ComponentChangedEvent { EntityId entity; std::type_index component; bool added; };
+
+    class World final
+    {
+        struct PoolBase
+        {
+            virtual ~PoolBase() = default;
+            virtual void Erase(EntityId id) noexcept = 0;
+            [[nodiscard]] virtual bool Contains(EntityId id) const noexcept = 0;
+            [[nodiscard]] virtual bool CanCopy(EntityId id) const noexcept = 0;
+            [[nodiscard]] virtual std::type_index Type() const noexcept = 0;
+            [[nodiscard]] virtual bool CopyTo(EntityId sourceId, World& destination, EntityId destinationId) const = 0;
+        };
+
+        template<class T>
+        struct ComponentPool final : PoolBase
+        {
+            std::unordered_map<EntityId, T> values;
+            void Erase(EntityId id) noexcept override { values.erase(id); }
+            [[nodiscard]] bool Contains(EntityId id) const noexcept override { return values.contains(id); }
+            [[nodiscard]] std::type_index Type() const noexcept override { return std::type_index(typeid(T)); }
+            [[nodiscard]] bool CanCopy(EntityId id) const noexcept override
+            {
+                return !Contains(id) || (std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>);
+            }
+            [[nodiscard]] bool CopyTo(EntityId sourceId, World& destination, EntityId destinationId) const override
+            {
+                const auto found = values.find(sourceId);
+                if (found == values.end()) return true;
+                if constexpr (std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>)
+                {
+                    const T componentCopy(found->second);
+                    destination.AddComponent<T>(destinationId, componentCopy);
+                    return true;
+                }
+                return false;
+            }
+        };
+
+    public:
+        World();
+        World(const World&) = delete;
+        World& operator=(const World&) = delete;
+        World(World&& other);
+        World& operator=(World&& other);
+
+        void SetEventBus(Core::EventBus* events) noexcept { m_events = events; }
+        template<class Event> void PublishEvent(const Event& event) const { if (m_events) m_events->Publish(event); }
+        [[nodiscard]] EntityId CreateEntity(std::string name = "Entity", EntityId requestedId = 0);
+        [[nodiscard]] bool DestroyEntity(EntityId id);
+        [[nodiscard]] Entity* FindEntity(EntityId id) noexcept;
+        [[nodiscard]] EntityHandle GetHandle(EntityId id) const noexcept;
+        [[nodiscard]] bool IsAlive(EntityHandle handle) const noexcept;
+        // parentId == 0 detaches the child and makes it a root entity.
+        [[nodiscard]] bool SetParent(EntityId childId, EntityId parentId);
+        [[nodiscard]] EntityId GetParent(EntityId childId) const noexcept;
+        [[nodiscard]] const std::vector<EntityId>& GetChildren(EntityId parentId) const noexcept;
+        [[nodiscard]] bool GetWorldTransform(EntityId id, WorldTransform& result) const;
+        [[nodiscard]] const Entity* FindEntity(EntityId id) const noexcept;
+        [[nodiscard]] const std::vector<Entity>& GetEntities() const noexcept { return m_entities; }
+        [[nodiscard]] std::size_t EntityCount() const noexcept { return m_entities.size(); }
+        [[nodiscard]] std::uint64_t GetWorldId() const noexcept { return m_worldId; }
+        // Copies every registered component for one entity. Returns false if a
+        // component type is not copy-constructible or either entity is invalid.
+        [[nodiscard]] bool CopyEntityComponentsTo(EntityId sourceId, World& destination, EntityId destinationId) const;
+        // Replaces all components on an existing entity without changing its
+        // entity ID or generation; component lifecycle events are published.
+        [[nodiscard]] bool ReplaceEntityComponentsFrom(EntityId destinationId, const World& source, EntityId sourceId);
+        void ReserveEntities(std::size_t count) { m_entities.reserve(count); m_entityIndices.reserve(count); }
+
+        // Iterates entities containing every requested component. The first component's
+        // pool drives iteration; callbacks must not add/remove that component or destroy
+        // the current entity while the query is running.
+        template<class First, class... Rest, class Function>
+        void ForEach(Function&& function)
+        {
+            auto* pool = FindPool<First>();
+            if (!pool) return;
+            for (auto& [id, first] : pool->values)
+            {
+                if (!FindEntity(id)) continue;
+                if constexpr (sizeof...(Rest) == 0)
+                    function(id, first);
+                else if ((GetComponent<Rest>(id) && ...))
+                    function(id, first, *GetComponent<Rest>(id)...);
+            }
+        }
+        void NotifyEntityChanged(EntityId id) const
+        {
+            if (m_events && FindEntity(id)) m_events->Publish(EntityUpdatedEvent{id});
+        }
+        template<class T> void NotifyComponentChanged(EntityId id) const
+        {
+            if (m_events && GetComponent<T>(id))
+                m_events->Publish(ComponentChangedEvent{id, std::type_index(typeid(T)), true});
+        }
+
+        template<class T, class... Args>
+        T& AddComponent(EntityId id, Args&&... args)
+        {
+            if (!FindEntity(id)) throw std::invalid_argument("Entity does not exist");
+            auto& pool = GetPool<T>();
+            auto& component = pool.values.insert_or_assign(id, T(std::forward<Args>(args)...)).first->second;
+            if constexpr (std::is_same_v<T, ActorKindComponent>)
+            {
+                const ActorKind assignedKind = component.kind;
+                if (m_events)
+                {
+                    m_events->Publish(ComponentChangedEvent{id, std::type_index(typeid(T)), true});
+                    const auto* current = GetComponent<ActorKindComponent>(id);
+                    if (current && current->kind == assignedKind)
+                        m_events->Publish(ActorClassifiedEvent{id, assignedKind});
+                }
+            }
+            else if (m_events)
+                m_events->Publish(ComponentChangedEvent{id, std::type_index(typeid(T)), true});
+            return component;
+        }
+
+        template<class T> T* GetComponent(EntityId id) noexcept
+        {
+            auto* pool = FindPool<T>();
+            if (!pool) return nullptr;
+            const auto it = pool->values.find(id);
+            return it == pool->values.end() ? nullptr : &it->second;
+        }
+
+        template<class T> const T* GetComponent(EntityId id) const noexcept
+        {
+            const auto* pool = FindPool<T>();
+            if (!pool) return nullptr;
+            const auto it = pool->values.find(id);
+            return it == pool->values.end() ? nullptr : &it->second;
+        }
+
+        template<class T> bool RemoveComponent(EntityId id)
+        {
+            auto* pool = FindPool<T>();
+            if (!pool) return false;
+            ActorKind removedActorKind = ActorKind::Character;
+            bool removedActorClassification = false;
+            if constexpr (std::is_same_v<T, ActorKindComponent>)
+            {
+                const auto found = pool->values.find(id);
+                if (found != pool->values.end())
+                {
+                    removedActorKind = found->second.kind;
+                    removedActorClassification = true;
+                }
+            }
+            if (pool->values.erase(id) == 0) return false;
+            if (m_events)
+            {
+                m_events->Publish(ComponentChangedEvent{id, std::type_index(typeid(T)), false});
+                if constexpr (std::is_same_v<T, ActorKindComponent>)
+                    if (removedActorClassification && FindEntity(id) && !GetComponent<ActorKindComponent>(id))
+                        m_events->Publish(ActorUnclassifiedEvent{id, removedActorKind});
+            }
+            return true;
+        }
+
+    private:
+        std::vector<Entity> m_entities;
+        std::unordered_map<EntityId, std::size_t> m_entityIndices;
+        // Generations survive destruction so a later reuse of a serialized ID cannot
+        // make an old runtime handle valid again.
+        std::unordered_map<EntityId, std::uint32_t> m_generations;
+        std::unordered_map<EntityId, EntityId> m_parents;
+        std::unordered_map<EntityId, std::vector<EntityId>> m_children;
+        std::uint64_t m_worldId;
+        EntityId m_nextId = 1;
+        std::unordered_map<std::type_index, std::shared_ptr<PoolBase>> m_pools;
+        Core::EventBus* m_events = nullptr;
+
+        template<class T> ComponentPool<T>& GetPool()
+        {
+            const std::type_index key(typeid(T));
+            auto it = m_pools.find(key);
+            if (it == m_pools.end())
+                it = m_pools.emplace(key, std::make_shared<ComponentPool<T>>()).first;
+            return *static_cast<ComponentPool<T>*>(it->second.get());
+        }
+
+        template<class T> ComponentPool<T>* FindPool() noexcept
+        {
+            const auto it = m_pools.find(std::type_index(typeid(T)));
+            return it == m_pools.end() ? nullptr : static_cast<ComponentPool<T>*>(it->second.get());
+        }
+
+        template<class T> const ComponentPool<T>* FindPool() const noexcept
+        {
+            const auto it = m_pools.find(std::type_index(typeid(T)));
+            return it == m_pools.end() ? nullptr : static_cast<const ComponentPool<T>*>(it->second.get());
+        }
+    };
+}

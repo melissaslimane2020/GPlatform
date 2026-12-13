@@ -1,0 +1,179 @@
+cmake_minimum_required(VERSION 3.25)
+
+# Enable modern MSVC runtime selection before the first project() call.
+cmake_policy(SET CMP0091 NEW)
+
+project(GPlatform VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(GPLATFORM_AUDIO_ONLY_BUILD "Configure only the platform-independent GPlatform audio library" OFF)
+option(GPLATFORM_AUDIO_BUILD_TESTS "Build standalone, device-independent audio tests" OFF)
+
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "GPlatform requires a 64-bit (x64/arm64) toolchain.")
+endif()
+
+# Audio is deliberately buildable without the Windows editor, renderer, or runtime.
+# This mode is suitable for independent desktop/mobile toolchain builds.
+if(GPLATFORM_AUDIO_ONLY_BUILD)
+    add_subdirectory(audio)
+    install(TARGETS GPlatformAudio ARCHIVE DESTINATION lib)
+    install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/GPlatform/Audio/"
+        DESTINATION include/GPlatform/Audio)
+    return()
+endif()
+
+if(NOT WIN32)
+    message(FATAL_ERROR "The GPlatform editor/player application currently requires Windows 10/11 x64. Use -DGPLATFORM_AUDIO_ONLY_BUILD=ON to build the cross-platform audio library independently.")
+endif()
+
+# Keep every engine, tool, and test target on the same CRT as static vcpkg libraries.
+if(MSVC)
+    set(GPLATFORM_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
+endif()
+
+option(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(GPLATFORM_BUILD_STRESS_TESTS "Build opt-in runtime stress and lifecycle tests" OFF)
+set(GPLATFORM_SANITIZER "NONE" CACHE STRING "Sanitizer profile: NONE or ADDRESS")
+set_property(CACHE GPLATFORM_SANITIZER PROPERTY STRINGS NONE ADDRESS)
+string(TOUPPER "${GPLATFORM_SANITIZER}" GPLATFORM_SANITIZER)
+
+if(NOT GPLATFORM_SANITIZER STREQUAL "NONE" AND NOT GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+    message(FATAL_ERROR "Unsupported GPLATFORM_SANITIZER='${GPLATFORM_SANITIZER}'. Supported values: NONE, ADDRESS.")
+endif()
+
+if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+    if(NOT MSVC)
+        message(FATAL_ERROR "The ADDRESS profile currently requires the supported MSVC toolchain.")
+    endif()
+    # MSVC AddressSanitizer requires the dynamic CRT; the default build remains /MT.
+    set(GPLATFORM_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
+endif()
+
+# The audio library is a first-class target, not a private source file of Runtime.
+add_subdirectory(audio)
+add_subdirectory(src)
+
+if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+    foreach(target IN ITEMS GPlatformAudio GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer GPlatformD3D11RuntimeRenderer GPlatform GPlatformPlayer GPlatformCooker)
+        if(TARGET ${target})
+            target_compile_options(${target} PRIVATE /fsanitize=address)
+            get_target_property(target_type ${target} TYPE)
+            if(target_type STREQUAL "EXECUTABLE")
+                target_link_options(${target} PRIVATE /fsanitize=address)
+            endif()
+        endif()
+    endforeach()
+endif()
+
+option(GPLATFORM_BUILD_TESTS "Build GPlatform core tests" OFF)
+
+if(GPLATFORM_BUILD_TESTS)
+    enable_testing()
+
+    add_executable(GPlatformCoreTests
+        tests/Core/JobSystemTests.cpp
+        src/Core/JobSystem.cpp
+    )
+    target_include_directories(GPlatformCoreTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformCoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    add_test(NAME GPlatform.JobSystem COMMAND GPlatformCoreTests)
+
+    add_executable(GPlatformCoreSystemsTests
+        tests/Core/CoreSystemsTests.cpp
+        src/Modeling/Geometry/MeshOperations.cpp
+        src/Scene/SceneManager.cpp
+    )
+    target_include_directories(GPlatformCoreSystemsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformCoreSystemsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformCoreSystemsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_link_libraries(GPlatformCoreSystemsTests PRIVATE GPlatformRuntime ole32 windowscodecs)
+    add_test(NAME GPlatform.CoreSystems COMMAND GPlatformCoreSystemsTests)
+
+    add_executable(GPlatformRuntimeSystemsTests tests/Core/RuntimeSystemsTests.cpp)
+    target_include_directories(GPlatformRuntimeSystemsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformRuntimeSystemsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRuntimeSystemsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_link_libraries(GPlatformRuntimeSystemsTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.RuntimeSystems COMMAND GPlatformRuntimeSystemsTests)
+
+    add_executable(GPlatformAudioTests tests/Core/AudioTests.cpp)
+    target_compile_definitions(GPlatformAudioTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAudioTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAudioTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.Audio COMMAND GPlatformAudioTests)
+
+    add_executable(GPlatformAudioSceneTests tests/Core/AudioSceneTests.cpp)
+    target_include_directories(GPlatformAudioSceneTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformAudioSceneTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAudioSceneTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAudioSceneTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.AudioScene COMMAND GPlatformAudioSceneTests)
+
+    add_executable(GPlatformRuntimeAudioSourceTests tests/Core/RuntimeAudioSourceTests.cpp)
+    target_include_directories(GPlatformRuntimeAudioSourceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformRuntimeAudioSourceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRuntimeAudioSourceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformRuntimeAudioSourceTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.RuntimeAudioSources COMMAND GPlatformRuntimeAudioSourceTests)
+
+    add_executable(GPlatformScenePickingTests tests/Core/ScenePickingTests.cpp)
+    target_include_directories(GPlatformScenePickingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformScenePickingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.ScenePicking COMMAND GPlatformScenePickingTests)
+
+    add_executable(GPlatformEditorEditIsolationTests tests/Core/EditorEditIsolationTests.cpp)
+    target_include_directories(GPlatformEditorEditIsolationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformEditorEditIsolationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformEditorEditIsolationTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformEditorEditIsolationTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.EditorEditIsolation COMMAND GPlatformEditorEditIsolationTests)
+
+    add_executable(GPlatformEditTransactionTests tests/Core/EditTransactionTests.cpp)
+    target_include_directories(GPlatformEditTransactionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformEditTransactionTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.EditTransactions COMMAND GPlatformEditTransactionTests)
+
+    add_executable(GPlatformRuntimeApiTests tests/Core/RuntimeApiTests.cpp)
+    target_include_directories(GPlatformRuntimeApiTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformRuntimeApiTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRuntimeApiTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_link_libraries(GPlatformRuntimeApiTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.RuntimeApi COMMAND GPlatformRuntimeApiTests)
+endif()
+
+if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
+    foreach(target IN ITEMS GPlatformCoreTests GPlatformCoreSystemsTests GPlatformRuntimeSystemsTests GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformEditTransactionTests GPlatformRuntimeApiTests)
+        if(TARGET ${target})
+            target_compile_options(${target} PRIVATE /fsanitize=address)
+            target_link_options(${target} PRIVATE /fsanitize=address)
+        endif()
+    endforeach()
+endif()
+
+if(GPLATFORM_BUILD_STRESS_TESTS)
+    enable_testing()
+
+    add_executable(GPlatformStressTests
+        tests/Core/StressSanitizerTests.cpp
+        src/Core/JobSystem.cpp
+        src/Core/EngineRuntime.cpp
+        src/Core/Logger.cpp
+        src/Scene/SceneManager.cpp
+    )
+    target_include_directories(GPlatformStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_link_libraries(GPlatformStressTests PRIVATE GPlatformRuntime ole32 psapi)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformStressTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformStressTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.StressSanitizer COMMAND GPlatformStressTests --profile smoke)
+    set_tests_properties(GPlatform.StressSanitizer PROPERTIES LABELS "stress;sanitizer-ready" TIMEOUT 180)
+endif()

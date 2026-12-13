@@ -1,0 +1,685 @@
+#include "GPlatform/Core/Logger.hpp"
+#include "GPlatform/Core/EngineRuntime.hpp"
+#include "GPlatform/Editor/EditorPanels.hpp"
+#include "GPlatform/Editor/AudioEditorWindow.hpp"
+#include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Project/AssetPipeline.hpp"
+#include "GPlatform/Project/ProjectManager.hpp"
+#include "GPlatform/Scene/SceneManager.hpp"
+#include "GPlatform/Input/InputSystem.hpp"
+#include "GPlatform/Runtime/GameRuntime.hpp"
+
+#include <chrono>
+#include <cwchar>
+#include <iterator>
+
+#include <Windows.h>
+#include <algorithm>
+#include <array>
+#include <commdlg.h>
+#include <filesystem>
+#include <objbase.h>
+#include <iterator>
+#include <memory>
+#include <string>
+
+#ifndef GPLATFORM_VERSION
+#define GPLATFORM_VERSION L"0.1.0"
+#endif
+
+namespace
+{
+    constexpr wchar_t WindowClassName[] = L"GPlatform.Editor.Window";
+    constexpr wchar_t WindowTitle[] = L"GPlatform Windows Game Studio";
+
+    enum CommandId
+    {
+        CommandNewProject = 1001,
+        CommandOpenProject,
+        CommandSaveProject,
+        CommandNewScene,
+        CommandOpenScene,
+        CommandSaveScene,
+        CommandAddEntity,
+        CommandDeleteEntity,
+        CommandResetLayout = 1010,
+        CommandAbout = 1011,
+        CommandImportAsset = 1012,
+        CommandAudioEditor = 1013,
+        CommandUndo = 1014,
+        CommandRedo = 1015,
+        CommandPlayGame = 4403,
+        CommandStopGame = 4404
+    };
+
+    GPlatform::Core::EngineRuntime g_runtime;
+    GPlatform::Project::ProjectManager g_project;
+    GPlatform::Project::AssetRegistry g_assets;
+    std::unique_ptr<GPlatform::Project::AssetPipeline> g_assetPipeline;
+    GPlatform::Scene::SceneManager g_scenes;
+    GPlatform::Editor::EditorPanels g_panels;
+    GPlatform::Input::InputSystem g_input;
+    GPlatform::Runtime::GameRuntime g_gameRuntime;
+    std::chrono::steady_clock::time_point g_lastFrameTime{};
+    HWND g_mainWindow = nullptr;
+    ULONGLONG g_lastAutoSaveTick = 0;
+
+    std::filesystem::path ChooseFile(HWND owner, bool save, const wchar_t* filter, const wchar_t* extension)
+    {
+        wchar_t path[MAX_PATH]{};
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = owner;
+        dialog.lpstrFilter = filter;
+        dialog.lpstrFile = path;
+        dialog.nMaxFile = static_cast<DWORD>(std::size(path));
+        dialog.lpstrDefExt = extension;
+        dialog.Flags = OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+        const BOOL accepted = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
+        return accepted ? std::filesystem::path(path) : std::filesystem::path{};
+    }
+
+    void RefreshEditor(HWND window)
+    {
+        auto* scene = g_scenes.GetCurrentScene();
+        g_panels.RefreshHierarchy(scene);
+        g_panels.SetAssetCatalog(g_assets.GetAssets());
+        GPlatform::Editor::SetAudioEditorSelection(scene ? &scene->world : nullptr,
+            g_panels.GetSelectedEntity(), g_panels.GetSelectedAudioSourceId(),
+            [](GPlatform::Scene::EntityId entity, const std::string& sourceId)
+            {
+                if (g_panels.SelectAudioSource(g_scenes.GetCurrentScene(), entity, sourceId))
+                    RefreshEditor(g_mainWindow);
+            });
+        if (window) InvalidateRect(window, nullptr, TRUE);
+    }
+
+    std::filesystem::path GetEngineConfigPath()
+    {
+        std::array<wchar_t, MAX_PATH> localAppData{};
+        const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData.data(),
+            static_cast<DWORD>(localAppData.size()));
+        if (length == 0 || length >= localAppData.size()) return {};
+        return std::filesystem::path(localAppData.data()) / L"GPlatform" / L"editor.cfg";
+    }
+
+    void UpdateWindowTitle(HWND window);
+
+    void ResetAssetPipeline()
+    {
+        g_panels.SetPreviewMesh({});
+        // GPU resources are released with the viewport when the project changes.
+        g_assetPipeline.reset();
+    }
+
+    void RefreshAssetPipeline()
+    {
+        ResetAssetPipeline();
+        g_panels.ClearModelAssets();
+        const auto* manifest = g_project.GetManifest();
+        if (manifest)
+        {
+            g_panels.SetProjectAssetContext(g_project.GetRootDirectory(), manifest->assetDirectory, &g_assets);
+            g_assetPipeline = std::make_unique<GPlatform::Project::AssetPipeline>(
+                g_assets, g_runtime.Resources(), g_project.GetRootDirectory());
+            for (const auto& asset : g_assets.GetAssets())
+            {
+                if (asset.type != GPlatform::Project::AssetType::Model) continue;
+                auto mesh = g_assetPipeline->LoadModel(asset.id);
+                if (mesh) (void)g_panels.SetModelAsset(asset.id, std::move(mesh));
+            }
+        }
+        else g_panels.SetProjectAssetContext({}, {}, nullptr);
+        (void)g_panels.SetPreviewMesh({});
+        g_panels.SetAssetCatalog(g_assets.GetAssets());
+    }
+
+    void ConnectEngineEvents()
+    {
+        auto& events = g_runtime.Events();
+        events.Subscribe<GPlatform::Scene::SceneActivatedEvent>([](const auto&)
+        {
+            RefreshEditor(g_mainWindow);
+            if (g_mainWindow) UpdateWindowTitle(g_mainWindow);
+        });
+        events.Subscribe<GPlatform::Scene::EntityCreatedEvent>([](const auto& event)
+        {
+            if (auto* scene = g_scenes.GetCurrentScene()) scene->dirty = true;
+            (void)event;
+            RefreshEditor(g_mainWindow);
+        });
+        events.Subscribe<GPlatform::Scene::EntityDestroyedEvent>([](const auto&)
+        {
+            if (auto* scene = g_scenes.GetCurrentScene()) scene->dirty = true;
+            RefreshEditor(g_mainWindow);
+        });
+        events.Subscribe<GPlatform::Scene::EntityUpdatedEvent>([](const auto&)
+        {
+            if (auto* scene = g_scenes.GetCurrentScene()) scene->dirty = true;
+        });
+        events.Subscribe<GPlatform::Scene::ComponentChangedEvent>([](const auto&)
+        {
+            if (auto* scene = g_scenes.GetCurrentScene()) scene->dirty = true;
+        });
+    }
+
+    void UpdateWindowTitle(HWND window)
+    {
+        const auto* manifest = g_project.GetManifest();
+        if (!manifest)
+        {
+            SetWindowTextW(window, WindowTitle);
+            return;
+        }
+        const std::wstring title = manifest->name + L" - GPlatform";
+        SetWindowTextW(window, title.c_str());
+    }
+
+    void NewProject(HWND window)
+    {
+        GPlatform::Editor::CloseAudioEditorWindow();
+        constexpr wchar_t filter[] = L"GPlatform Project (*.gproj)\0*.gproj\0All Files (*.*)\0*.*\0\0";
+        const auto path = ChooseFile(window, true, filter, L"gproj");
+        if (path.empty()) return;
+
+        if (!g_project.Create(path, path.stem().wstring()))
+        {
+            MessageBoxW(window, L"Could not create the project. Check the selected folder permissions.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+        (void)g_gameRuntime.LoadProject(g_project.GetManifestPath());
+        ResetAssetPipeline();
+        g_runtime.Resources().Clear();
+        g_assets.Clear();
+        const auto* manifest = g_project.GetManifest();
+        (void)g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory);
+        RefreshAssetPipeline();
+        (void)g_scenes.OpenScene(g_project.GetRootDirectory() / manifest->startScene);
+        RefreshEditor(window);
+        UpdateWindowTitle(window);
+    }
+
+    void OpenProject(HWND window)
+    {
+        GPlatform::Editor::CloseAudioEditorWindow();
+        constexpr wchar_t filter[] = L"GPlatform Project (*.gproj)\0*.gproj\0All Files (*.*)\0*.*\0\0";
+        const auto path = ChooseFile(window, false, filter, L"gproj");
+        if (path.empty()) return;
+
+        if (!g_project.Open(path))
+        {
+            MessageBoxW(window, L"The selected project manifest is invalid or unsupported.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+        ResetAssetPipeline();
+        g_runtime.Resources().Clear();
+        g_assets.Clear();
+        const auto* manifest = g_project.GetManifest();
+        (void)g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory);
+        RefreshAssetPipeline();
+        const auto startScene = g_project.GetRootDirectory() / manifest->startScene;
+        if (!g_scenes.OpenScene(startScene))
+            (void)g_scenes.NewScene(L"Main");
+        RefreshEditor(window);
+        UpdateWindowTitle(window);
+    }
+
+    void SaveProject(HWND window)
+    {
+        if (!g_project.IsOpen())
+        {
+            MessageBoxW(window, L"Create or open a project first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        const auto* manifest = g_project.GetManifest();
+        const bool saved = g_project.Save() &&
+            g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory);
+        if (saved)
+        {
+            if (!g_gameRuntime.IsPlaying())
+                (void)g_gameRuntime.LoadProject(g_project.GetManifestPath());
+            g_runtime.Resources().Clear();
+            RefreshAssetPipeline();
+        }
+        if (!saved)
+            MessageBoxW(window, L"Project or asset registry could not be saved.", WindowTitle, MB_OK | MB_ICONERROR);
+    }
+
+    void ImportAsset(HWND window)
+    {
+        if (!g_project.IsOpen())
+        {
+            MessageBoxW(window, L"Open a project before importing assets.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        constexpr wchar_t filter[] = L"Supported Assets (*.*)\0*.*\0\0";
+        const auto source = ChooseFile(window, false, filter, nullptr);
+        if (source.empty()) return;
+        const auto* manifest = g_project.GetManifest();
+        if (!manifest) return;
+        const auto destinationDirectory = g_project.GetRootDirectory() / manifest->assetDirectory;
+        std::error_code error;
+        std::filesystem::create_directories(destinationDirectory, error);
+        if (error) return;
+        const auto destination = destinationDirectory / source.filename();
+        if (std::filesystem::exists(destination))
+        {
+            MessageBoxW(window, L"An asset with this filename already exists in the project Assets folder.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
+        if (!CopyFileW(source.c_str(), destination.c_str(), TRUE))
+        {
+            MessageBoxW(window, L"The selected asset could not be copied into the project.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+        if (!g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory))
+        {
+            MessageBoxW(window, L"The asset was copied, but the asset registry could not be refreshed.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+        if (!g_gameRuntime.IsPlaying())
+            (void)g_gameRuntime.LoadProject(g_project.GetManifestPath());
+        g_runtime.Resources().Clear();
+        RefreshAssetPipeline();
+        RefreshEditor(window);
+    }
+
+    void SaveScene(HWND window)
+    {
+        if (!g_project.IsOpen())
+        {
+            MessageBoxW(window, L"Create or open a project before saving scenes.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        if (g_scenes.SaveCurrentScene()) return;
+
+        constexpr wchar_t filter[] = L"GPlatform Scene (*.gscene)\0*.gscene\0All Files (*.*)\0*.*\0\0";
+        const auto path = ChooseFile(window, true, filter, L"gscene");
+        if (path.empty()) return;
+        if (!g_scenes.SaveCurrentSceneAs(path))
+            MessageBoxW(window, L"Scene could not be saved.", WindowTitle, MB_OK | MB_ICONERROR);
+    }
+
+    HMENU CreateEditorMenu()
+    {
+        HMENU menu = CreateMenu();
+        HMENU file = CreatePopupMenu();
+        AppendMenuW(file, MF_STRING, CommandNewProject, L"New Project...");
+        AppendMenuW(file, MF_STRING, CommandOpenProject, L"Open Project...");
+        AppendMenuW(file, MF_STRING, CommandSaveProject, L"Save Project");
+        AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(file, MF_STRING, CommandNewScene, L"New Scene");
+        AppendMenuW(file, MF_STRING, CommandOpenScene, L"Open Scene...");
+        AppendMenuW(file, MF_STRING, CommandSaveScene, L"Save Scene");
+        AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(file, MF_STRING, CommandImportAsset, L"Import Asset...");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"File");
+
+        HMENU edit = CreatePopupMenu();
+        AppendMenuW(edit, MF_STRING, CommandUndo, L"Undo\tCtrl+Z");
+        AppendMenuW(edit, MF_STRING, CommandRedo, L"Redo\tCtrl+Y");
+        AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(edit, MF_STRING, CommandSaveProject, L"Save Project");
+        AppendMenuW(edit, MF_STRING, CommandSaveScene, L"Save Scene");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(edit), L"Edit");
+
+        HMENU create = CreatePopupMenu();
+        AppendMenuW(create, MF_STRING, CommandAddEntity, L"Create Entity");
+        AppendMenuW(create, MF_STRING, CommandDeleteEntity, L"Delete Selected Entity");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(create), L"Create");
+
+        HMENU game = CreatePopupMenu();
+        AppendMenuW(game, MF_STRING, 4401, L"Apply Game Description");
+        AppendMenuW(game, MF_STRING, 4402, L"Clear Game Description");
+        AppendMenuW(game, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(game, MF_STRING, CommandPlayGame, L"Play");
+        AppendMenuW(game, MF_STRING, CommandStopGame, L"Stop");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(game), L"Game");
+
+        HMENU window = CreatePopupMenu();
+        AppendMenuW(window, MF_STRING, CommandAudioEditor, L"Audio Editor");
+        AppendMenuW(window, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(window, MF_STRING, CommandResetLayout, L"Reset Workspace Layout");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"Window");
+
+        HMENU help = CreatePopupMenu();
+        AppendMenuW(help, MF_STRING, CommandAbout, L"About GPlatform");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(help), L"Help");
+        return menu;
+    }
+
+    LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        // These focus/activation notifications are sent synchronously rather
+        // than queued, so handle them at the window procedure boundary.
+        if (message == WM_KILLFOCUS || message == WM_ACTIVATEAPP)
+            g_input.ProcessWin32Message(message, wParam, lParam);
+
+        switch (message)
+        {
+        case WM_CREATE:
+        {
+            const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
+            if (!g_panels.Create(window, instance))
+            {
+                MessageBoxW(window, L"Editor panels could not be initialized.", WindowTitle, MB_OK | MB_ICONERROR);
+                return -1;
+            }
+            g_mainWindow = window;
+            g_panels.SetRuntime(&g_gameRuntime);
+            g_input.SetActiveContext(GPlatform::Input::InputContext::Editor);
+            g_lastFrameTime = std::chrono::steady_clock::now();
+            g_panels.SetVSync(g_runtime.Config().GetBool("renderer.vsync", true));
+            g_lastAutoSaveTick = GetTickCount64();
+            g_panels.RefreshHierarchy(g_scenes.GetCurrentScene());
+            SetTimer(window, 1, 35, nullptr);
+            return 0;
+        }
+        case WM_GETMINMAXINFO:
+        {
+            auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
+            limits->ptMinTrackSize.x = 1200;
+            limits->ptMinTrackSize.y = 760;
+            return 0;
+        }
+        case WM_TIMER:
+            if (wParam == 1)
+            {
+                g_runtime.BeginFrame();
+                const auto frameTime = std::chrono::steady_clock::now();
+                const double frameDelta = std::chrono::duration<double>(frameTime - g_lastFrameTime).count();
+                g_lastFrameTime = frameTime;
+                RECT client{};
+                GetClientRect(window, &client);
+                g_panels.AdvanceSponsorTicker(client.right - client.left);
+                if (g_gameRuntime.IsPlaying())
+                {
+                    (void)g_gameRuntime.Tick(frameDelta, [&](double)
+                    {
+                        g_panels.RenderViewport(g_gameRuntime.GetRuntimeScene());
+                    });
+                }
+                else
+                {
+                    g_panels.RenderViewport(g_scenes.GetCurrentScene());
+                    g_input.EndFrame();
+                }
+                const ULONGLONG now = GetTickCount64();
+                const auto interval = static_cast<ULONGLONG>((std::max)(1,
+                    g_runtime.Config().GetInt("editor.auto_save_interval_seconds", 120))) * 1000ULL;
+                auto* activeScene = g_scenes.GetCurrentScene();
+                if (g_runtime.Config().GetBool("editor.auto_save", false) && g_project.IsOpen() &&
+                    activeScene && activeScene->dirty && now - g_lastAutoSaveTick >= interval)
+                {
+                    if (g_scenes.SaveCurrentScene())
+                        GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"Scene auto-saved.");
+                    g_lastAutoSaveTick = now;
+                }
+                return 0;
+            }
+            break;
+        case WM_SIZE:
+        {
+            RECT client{};
+            GetClientRect(window, &client);
+            g_panels.Layout(client);
+            return 0;
+        }
+        case WM_KEYDOWN:
+            if ((GetKeyState(VK_CONTROL) & 0x8000) != 0)
+            {
+                wchar_t focusClass[32]{};
+                const HWND focus = GetFocus();
+                if (focus && GetClassNameW(focus, focusClass, static_cast<int>(std::size(focusClass))) > 0 &&
+                    _wcsicmp(focusClass, L"Edit") == 0) break;
+                if (wParam == 'Z') { (void)g_panels.Undo(g_scenes.GetCurrentScene()); return 0; }
+                if (wParam == 'Y') { (void)g_panels.Redo(g_scenes.GetCurrentScene()); return 0; }
+            }
+            break;
+        case WM_COMMAND:
+        {
+            switch (LOWORD(wParam))
+            {
+            case CommandNewProject:
+                if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
+                NewProject(window); return 0;
+            case CommandOpenProject:
+                if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
+                OpenProject(window); return 0;
+            case CommandSaveProject: SaveProject(window); return 0;
+            case CommandUndo: (void)g_panels.Undo(g_scenes.GetCurrentScene()); return 0;
+            case CommandRedo: (void)g_panels.Redo(g_scenes.GetCurrentScene()); return 0;
+            case CommandAudioEditor:
+            {
+                const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
+                (void)GPlatform::Editor::ShowAudioEditorWindow(window, instance, g_gameRuntime, g_assets, g_project.GetRootDirectory());
+                return 0;
+            }
+            case CommandResetLayout:
+            {
+                RECT client{};
+                GetClientRect(window, &client);
+                g_panels.Layout(client);
+                return 0;
+            }
+            case CommandAbout:
+                MessageBoxW(window, L"GPlatform\nProfessional 3D Game Development Environment\nVersion " GPLATFORM_VERSION,
+                    L"About GPlatform", MB_OK | MB_ICONINFORMATION);
+                return 0;
+            case CommandNewScene:
+                if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
+                (void)g_scenes.NewScene();
+                RefreshEditor(window);
+                return 0;
+            case CommandOpenScene:
+            {
+                if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
+                constexpr wchar_t filter[] = L"GPlatform Scene (*.gscene)\0*.gscene\0All Files (*.*)\0*.*\0\0";
+                const auto path = ChooseFile(window, false, filter, L"gscene");
+                if (!path.empty() && !g_scenes.OpenScene(path))
+                    MessageBoxW(window, L"Scene file is invalid or unsupported.", WindowTitle, MB_OK | MB_ICONERROR);
+                RefreshEditor(window);
+                return 0;
+            }
+            case CommandSaveScene:
+                if (g_gameRuntime.IsPlaying()) return 0;
+                SaveScene(window); return 0;
+            case CommandImportAsset: ImportAsset(window); return 0;
+            case CommandPlayGame:
+            {
+                GPlatform::Editor::StopAudioEditorPreview();
+                g_panels.StopAudioPreview();
+                if (g_gameRuntime.IsPlaying()) return 0;
+                if (!g_scenes.GetCurrentScene())
+                {
+                    MessageBoxW(window, L"Create or open a scene before starting Play mode.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+                    return 0;
+                }
+                if (!g_gameRuntime.Start(g_scenes.GetCurrentScene(), g_input))
+                    MessageBoxW(window, L"The runtime scene could not be created from the editor scene.", WindowTitle, MB_OK | MB_ICONERROR);
+                else
+                {
+                    SetWindowTextW(window, L"Play - GPlatform");
+                    InvalidateRect(window, nullptr, TRUE);
+                }
+                return 0;
+            }
+            case CommandStopGame:
+                if (g_gameRuntime.IsPlaying())
+                {
+                    g_gameRuntime.Stop();
+                    UpdateWindowTitle(window);
+                    RefreshEditor(window);
+                }
+                return 0;
+            case CommandAddEntity:
+            {
+                if (g_gameRuntime.IsPlaying()) return 0;
+                auto* scene = g_scenes.GetCurrentScene();
+                if (scene)
+                {
+                    (void)scene->world.CreateEntity("Entity");
+                    scene->dirty = true;
+                    RefreshEditor(window);
+                }
+                return 0;
+            }
+            case CommandDeleteEntity:
+            {
+                if (g_gameRuntime.IsPlaying()) return 0;
+                auto* scene = g_scenes.GetCurrentScene();
+                if (scene && g_panels.GetSelectedEntity() != 0)
+                {
+                    (void)scene->world.DestroyEntity(g_panels.GetSelectedEntity());
+                    scene->dirty = true;
+                    RefreshEditor(window);
+                }
+                return 0;
+            }
+            default:
+                if (g_gameRuntime.IsPlaying())
+                {
+                    (void)g_panels.HandleCommand(wParam, lParam, g_gameRuntime.GetRuntimeScene(), nullptr);
+                    return 0;
+                }
+                if (g_panels.HandleCommand(wParam, lParam, g_scenes.GetCurrentScene(), &g_runtime.FrameMemory()))
+                    RefreshEditor(window);
+                return 0;
+            }
+        }
+        case WM_NOTIFY:
+            if (g_panels.HandleNotify(reinterpret_cast<const NMHDR*>(lParam),
+                g_gameRuntime.IsPlaying() ? g_gameRuntime.GetRuntimeScene() : g_scenes.GetCurrentScene()))
+            {
+                RefreshEditor(window);
+                return 0;
+            }
+            break;
+        case WM_DESTROY:
+            GPlatform::Editor::CloseAudioEditorWindow();
+            if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
+            KillTimer(window, 1);
+            g_mainWindow = nullptr;
+            g_panels.Shutdown();
+            if (g_project.IsOpen())
+            {
+                (void)g_scenes.SaveCurrentScene();
+                (void)g_project.Save();
+            }
+            GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"Editor shutdown requested.");
+            PostQuitMessage(0);
+            return 0;
+        default:
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
+
+    int RunEditor(HINSTANCE instance, int showCommand)
+    {
+        WNDCLASSEXW windowClass{};
+        windowClass.cbSize = sizeof(windowClass);
+        windowClass.style = CS_HREDRAW | CS_VREDRAW;
+        windowClass.lpfnWndProc = WindowProcedure;
+        windowClass.hInstance = instance;
+        windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        windowClass.hbrBackground = CreateSolidBrush(RGB(25, 29, 36));
+        windowClass.lpszClassName = WindowClassName;
+
+        if (!windowClass.hbrBackground || RegisterClassExW(&windowClass) == 0)
+        {
+            if (windowClass.hbrBackground) DeleteObject(windowClass.hbrBackground);
+            return static_cast<int>(GetLastError());
+        }
+
+        const HWND window = CreateWindowExW(0, WindowClassName, WindowTitle,
+            WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1440, 900,
+            nullptr, CreateEditorMenu(), instance, nullptr);
+        if (!window)
+        {
+            UnregisterClassW(WindowClassName, instance);
+            DeleteObject(windowClass.hbrBackground);
+            return static_cast<int>(GetLastError());
+        }
+
+        ShowWindow(window, showCommand);
+        UpdateWindow(window);
+        MSG message{};
+        while (GetMessageW(&message, nullptr, 0, 0) > 0)
+        {
+            if (message.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000) != 0)
+            {
+                wchar_t focusClass[32]{};
+                const HWND focus = GetFocus();
+                const bool textEditing = focus &&
+                    GetClassNameW(focus, focusClass, static_cast<int>(std::size(focusClass))) > 0 &&
+                    _wcsicmp(focusClass, L"Edit") == 0;
+                if (!textEditing && message.wParam == 'Z')
+                {
+                    (void)g_panels.Undo(g_scenes.GetCurrentScene());
+                    continue;
+                }
+                if (!textEditing && message.wParam == 'Y')
+                {
+                    (void)g_panels.Redo(g_scenes.GetCurrentScene());
+                    continue;
+                }
+            }
+            // Observe the thread's message queue before dispatch so keyboard and
+            // mouse input also works while a child editor control has focus.
+            LPARAM inputLParam = message.lParam;
+            if (message.message == WM_MOUSEMOVE && message.hwnd && message.hwnd != g_mainWindow)
+            {
+                POINT cursor{static_cast<short>(LOWORD(message.lParam)),
+                             static_cast<short>(HIWORD(message.lParam))};
+                MapWindowPoints(message.hwnd, g_mainWindow, &cursor, 1);
+                inputLParam = MAKELPARAM(static_cast<short>(cursor.x), static_cast<short>(cursor.y));
+            }
+            g_input.ProcessWin32Message(message.message, message.wParam, inputLParam);
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        DeleteObject(windowClass.hbrBackground);
+        UnregisterClassW(WindowClassName, instance);
+        return static_cast<int>(message.wParam);
+    }
+}
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
+{
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (!g_runtime.Initialize(GetEngineConfigPath()))
+    {
+        MessageBoxW(nullptr, L"Core engine services could not be initialized.", WindowTitle, MB_OK | MB_ICONERROR);
+        CoUninitialize();
+        return EXIT_FAILURE;
+    }
+    if (!g_gameRuntime.Initialize())
+    {
+        MessageBoxW(nullptr, L"Game Runtime could not be initialized.", WindowTitle, MB_OK | MB_ICONERROR);
+        g_runtime.Shutdown();
+        CoUninitialize();
+        return EXIT_FAILURE;
+    }
+    g_scenes.SetEventBus(&g_runtime.Events());
+    ConnectEngineEvents();
+    (void)g_scenes.NewScene();
+    GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"GPlatform startup. Version " GPLATFORM_VERSION);
+
+    int result = EXIT_FAILURE;
+    try { result = RunEditor(instance, showCommand); }
+    catch (...)
+    {
+        GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Error, L"Unhandled exception in editor startup.");
+        MessageBoxW(nullptr, L"An unexpected error occurred.", WindowTitle, MB_OK | MB_ICONERROR);
+    }
+
+    g_scenes.Close();
+    ResetAssetPipeline();
+    g_assets.Clear();
+    g_project.Close();
+    g_gameRuntime.Shutdown();
+    g_runtime.Shutdown();
+    CoUninitialize();
+    return result;
+}

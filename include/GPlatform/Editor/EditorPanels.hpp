@@ -1,0 +1,158 @@
+#pragma once
+#include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Editor/AudioPreviewController.hpp"
+#include "GPlatform/Core/Memory.hpp"
+#include "GPlatform/Project/AssetPipeline.hpp"
+#include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Scene/World.hpp"
+#include <vector>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include "GPlatform/Renderer/D3D11Viewport.hpp"
+#include "GPlatform/Modeling/Geometry/Mesh.hpp"
+#include "GPlatform/Modeling/Geometry/MeshOperations.hpp"
+#include <Windows.h>
+#include <utility>
+#include <commctrl.h>
+
+namespace GPlatform::Editor
+{
+    class EditorPanels final
+    {
+    public:
+        [[nodiscard]] bool Create(HWND parent, HINSTANCE instance);
+        void Layout(const RECT& client);
+        void AdvanceSponsorTicker(int clientWidth) noexcept;
+        void RenderViewport(Scene::Scene* scene) noexcept;
+        void Shutdown() noexcept;
+        void SetVSync(bool enabled) noexcept { m_d3dViewport.SetVSync(enabled); }
+        [[nodiscard]] bool SetModelAsset(const std::string& guid, std::shared_ptr<const Project::MeshAsset> mesh) noexcept
+        { return m_d3dViewport.SetModelAsset(guid, std::move(mesh)); }
+        void ClearModelAssets() noexcept { m_d3dViewport.ClearModelAssets(); }
+        [[nodiscard]] bool SetPreviewMesh(std::shared_ptr<const Project::MeshAsset> mesh) noexcept
+        {
+            return m_d3dViewport.SetPreviewMesh(std::move(mesh));
+        }
+        void RefreshHierarchy(const Scene::Scene* scene);
+        void SetRuntime(Runtime::GameRuntime* runtime) noexcept { m_runtime = runtime; }
+        void StopAudioPreview() noexcept { (void)m_audioPreview.Stop(); }
+        void SetAssetCatalog(const std::vector<Project::AssetRecord>& assets);
+        void SetProjectAssetContext(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory, Project::AssetRegistry* registry) noexcept;
+        [[nodiscard]] bool HandleNotify(const NMHDR* notification, Scene::Scene* scene);
+        [[nodiscard]] bool HandleCommand(WPARAM wParam, LPARAM lParam, Scene::Scene* scene, Core::LinearArena* scratchMemory = nullptr);
+        [[nodiscard]] Scene::EntityId GetSelectedEntity() const noexcept { return m_selectedEntity; }
+        [[nodiscard]] std::string GetSelectedAudioSourceId() const;
+        [[nodiscard]] bool SelectAudioSource(const Scene::Scene* scene, Scene::EntityId entity, const std::string& sourceId);
+        [[nodiscard]] bool Undo(Scene::Scene* scene);
+        [[nodiscard]] bool Redo(Scene::Scene* scene);
+
+    private:
+        static LRESULT CALLBACK InspectorPanelSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR subclassId, DWORD_PTR referenceData);
+        HWND m_parent = nullptr;
+        HWND m_hierarchy = nullptr;
+        HWND m_assetBrowser = nullptr;
+        std::vector<Project::AssetRecord> m_assetRecords;
+        std::filesystem::path m_projectRoot;
+        std::filesystem::path m_assetDirectory;
+        Project::AssetRegistry* m_assetRegistry = nullptr;
+        HWND m_inspector = nullptr;
+        HWND m_nameLabel = nullptr;
+        HWND m_nameEdit = nullptr;
+        HWND m_positionLabels[3]{};
+        HWND m_positionEdits[3]{};
+        HWND m_rotationLabels[3]{};
+        HWND m_rotationEdits[3]{};
+        HWND m_scaleLabels[3]{};
+        HWND m_scaleEdits[3]{};
+        HWND m_applyButton = nullptr;
+        HWND m_audioStatus = nullptr;
+        HWND m_audioDisplayNameEdit = nullptr;
+        HWND m_audioMinDistanceEdit = nullptr;
+        HWND m_audioMaxDistanceEdit = nullptr;
+        HWND m_audioDopplerEdit = nullptr;
+        HWND m_audioPriorityEdit = nullptr;
+        HWND m_audioSpatialBlendEdit = nullptr;
+        HWND m_audioPlayOnAwakeCheck = nullptr;
+        HWND m_audioVolumeEdit = nullptr;
+        HWND m_audioPitchEdit = nullptr;
+        HWND m_audioLoopCheck = nullptr;
+        HWND m_audioSpatialCheck = nullptr;
+        HWND m_audioApplyButton = nullptr;
+        HWND m_audioPreviewButton = nullptr;
+        HWND m_audioStopButton = nullptr;
+        HWND m_audioSourceList = nullptr;
+        HWND m_audioPlaybackStatus = nullptr;
+        HWND m_audioSeekEdit = nullptr;
+        HWND m_audioSeekButton = nullptr;
+        HWND m_audioBusCombo = nullptr;
+        HWND m_audioPlayButton = nullptr;
+        HWND m_audioPauseButton = nullptr;
+        HWND m_audioResumeButton = nullptr;
+        HWND m_audioRestartButton = nullptr;
+        std::size_t m_selectedAudioSourceIndex = 0;
+        std::uint64_t m_audioSourceSerial = 1;
+        std::optional<Scene::TransformComponent> m_transformClipboard;
+        bool m_refreshingAudioSourceList = false;
+        bool m_refreshingHierarchy = false;
+        struct InspectorEditTarget
+        {
+            Scene::EntityHandle entity;
+            std::string sceneId;
+            std::string audioSourceId;
+            std::uint64_t selectionRevision = 0;
+            bool valid = false;
+        };
+        InspectorEditTarget m_inspectorEditTarget;
+        std::uint64_t m_selectionRevision = 0;
+
+        struct UndoCommand
+        {
+            std::wstring label;
+            std::function<bool(Scene::Scene&)> undo;
+            std::function<bool(Scene::Scene&)> redo;
+        };
+        std::vector<UndoCommand> m_undoHistory;
+        std::vector<UndoCommand> m_redoHistory;
+        void RecordUndo(Scene::Scene& scene, UndoCommand command);
+        std::string m_historySceneId;
+        std::uint64_t m_historyWorldId = 0;
+
+        HWND m_sponsorPanel = nullptr;
+        HWND m_sponsorTitle = nullptr;
+        HWND m_sponsorLinks[3]{};
+        HWND m_promptPanel = nullptr;
+        HWND m_promptTitle = nullptr;
+        HWND m_promptEdit = nullptr;
+        HWND m_promptApply = nullptr;
+        HWND m_promptClear = nullptr;
+        HWND m_promptStatus = nullptr;
+        HWND m_showcasePanel = nullptr;
+        HWND m_gameCards[3]{};
+        HWND m_viewportPanel = nullptr;
+        HWND m_viewportTitle = nullptr;
+        HWND m_viewportStatus = nullptr;
+        HWND m_modelingTools[13]{};
+        Modeling::Mesh m_modelingMesh;
+        HWND m_runtimePanel = nullptr;
+        HWND m_runtimeTitle = nullptr;
+        HWND m_runtimeStatus = nullptr;
+        HWND m_runtimeStart = nullptr;
+        HWND m_runtimeStop = nullptr;
+
+        int m_sponsorOffset = 0;
+        Renderer::D3D11Viewport m_d3dViewport;
+        Scene::EntityId m_selectedEntity = 0;
+        std::uint64_t m_selectedWorldId = 0;
+        Runtime::GameRuntime* m_runtime = nullptr;
+        Scene::Scene* m_currentScene = nullptr;
+        AudioPreviewController m_audioPreview;
+        std::vector<std::string> m_contextAudioAssetGuids;
+        void RefreshInspector(const Scene::Scene* scene);
+        [[nodiscard]] bool PreviewSelectedAudio(const Scene::Scene* scene);
+        [[nodiscard]] bool ControlSelectedAudio(const Scene::Scene* scene, Runtime::RuntimeAudioTransportCommand command);
+        [[nodiscard]] bool SeekSelectedAudio(const Scene::Scene* scene, std::uint64_t frame);
+        void RefreshAudioPlaybackState(const Scene::Scene* scene);
+        void ShowObjectContextMenu(Scene::Scene* scene, Scene::EntityId entity, POINT screenPoint);
+    };
+}

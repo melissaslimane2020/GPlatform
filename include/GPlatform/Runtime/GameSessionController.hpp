@@ -1,0 +1,94 @@
+#pragma once
+
+#include "GPlatform/Input/InputSystem.hpp"
+#include "GPlatform/Core/EventBus.hpp"
+#include "GPlatform/Runtime/FixedTimestepLoop.hpp"
+#include "GPlatform/Runtime/GameplaySystems.hpp"
+#include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/SceneSerializer.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+
+namespace GPlatform::Runtime
+{
+    // Owns a disposable runtime copy. The editor-authored Scene remains untouched
+    // while Play is active and is never used as the simulation World.
+    class GameSessionController final
+    {
+    public:
+        explicit GameSessionController(FixedTimestepConfig config = {})
+            : m_loop(config)
+        {
+            RegisterCoreGameplaySystems(m_scheduler);
+        }
+
+        [[nodiscard]] bool Start(const Scene::Scene* editorScene, Input::InputSystem& input, Core::EventBus* events = nullptr)
+        {
+            if (IsPlaying() || !editorScene) return false;
+
+            const auto snapshotPath = MakeSnapshotPath();
+            if (!Scene::SceneSerializer::Save(*editorScene, snapshotPath)) return false;
+
+            auto candidate = std::make_unique<Scene::Scene>();
+            const bool loaded = Scene::SceneSerializer::Load(*candidate, snapshotPath);
+            std::error_code ignored;
+            std::filesystem::remove(snapshotPath, ignored);
+            if (!loaded) return false;
+
+            candidate->dirty = false;
+            candidate->world.SetEventBus(events);
+            m_runtimeScene = std::move(candidate);
+            m_loop.Reset();
+            m_lastInterpolationAlpha = 0.0;
+            input.SetActiveContext(Input::InputContext::Game);
+            return true;
+        }
+
+        void Stop(Input::InputSystem& input) noexcept
+        {
+            m_runtimeScene.reset();
+            m_loop.Reset();
+            m_lastInterpolationAlpha = 0.0;
+            input.SetActiveContext(Input::InputContext::Editor);
+        }
+
+        template<class Render>
+        [[nodiscard]] FixedTimestepResult Advance(double frameDeltaSeconds,
+            Input::InputSystem& input, Render&& render)
+        {
+            if (!m_runtimeScene) return {};
+            auto result = m_loop.Advance(frameDeltaSeconds, m_runtimeScene->world,
+                m_scheduler, input, std::forward<Render>(render));
+            m_lastInterpolationAlpha = result.interpolationAlpha;
+            return result;
+        }
+
+        [[nodiscard]] bool IsPlaying() const noexcept { return static_cast<bool>(m_runtimeScene); }
+        [[nodiscard]] Scene::Scene* GetRuntimeScene() noexcept { return m_runtimeScene.get(); }
+        [[nodiscard]] const Scene::Scene* GetRuntimeScene() const noexcept { return m_runtimeScene.get(); }
+        [[nodiscard]] Scene::SystemScheduler& Systems() noexcept { return m_scheduler; }
+        [[nodiscard]] const Scene::SystemScheduler& Systems() const noexcept { return m_scheduler; }
+        [[nodiscard]] double GetInterpolationAlpha() const noexcept { return m_lastInterpolationAlpha; }
+
+    private:
+        static std::filesystem::path MakeSnapshotPath()
+        {
+            static std::atomic<std::uint64_t> sequence{0};
+            const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+            return std::filesystem::temp_directory_path() /
+                (std::string("gplatform-play-") + std::to_string(stamp) + "-" +
+                 std::to_string(sequence.fetch_add(1, std::memory_order_relaxed)) + ".gscene");
+        }
+
+        FixedTimestepLoop m_loop;
+        Scene::SystemScheduler m_scheduler;
+        std::unique_ptr<Scene::Scene> m_runtimeScene;
+        double m_lastInterpolationAlpha = 0.0;
+    };
+}

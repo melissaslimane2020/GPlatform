@@ -1,0 +1,472 @@
+#include "GPlatform/Audio/AudioEngine.hpp"
+#include "GPlatform/Audio/AudioDspChain.hpp"
+#include "GPlatform/Audio/AudioWaveform.hpp"
+#include "GPlatform/Audio/AudioWaveformEditor.hpp"
+#include "GPlatform/Audio/AudioAutomation.hpp"
+#include "GPlatform/Audio/AudioUndoRedo.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <vector>
+#include <system_error>
+
+
+namespace
+{
+    void WriteU16(std::ofstream& out, std::uint16_t value)
+    {
+        out.put(static_cast<char>(value & 0xff));
+        out.put(static_cast<char>((value >> 8) & 0xff));
+    }
+    void WriteU32(std::ofstream& out, std::uint32_t value)
+    {
+        out.put(static_cast<char>(value & 0xff));
+        out.put(static_cast<char>((value >> 8) & 0xff));
+        out.put(static_cast<char>((value >> 16) & 0xff));
+        out.put(static_cast<char>((value >> 24) & 0xff));
+    }
+    void WriteTestWave(const std::filesystem::path& path)
+    {
+        constexpr std::uint32_t sampleRate = 48000;
+        constexpr std::uint32_t frames = 4800;
+        constexpr std::uint32_t dataBytes = frames * 2;
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        assert(out);
+        out.write("RIFF", 4); WriteU32(out, 36 + dataBytes);
+        out.write("WAVEfmt ", 8); WriteU32(out, 16);
+        WriteU16(out, 1); WriteU16(out, 1);
+        WriteU32(out, sampleRate); WriteU32(out, sampleRate * 2);
+        WriteU16(out, 2); WriteU16(out, 16);
+        out.write("data", 4); WriteU32(out, dataBytes);
+        for (std::uint32_t i = 0; i < frames; ++i)
+            WriteU16(out, static_cast<std::uint16_t>(static_cast<std::int16_t>((i % 100) * 200 - 10000)));
+        out.flush();
+        assert(out);
+    }
+}
+
+int main()
+{
+    using namespace GPlatform::Audio;
+
+    // Waveform data is measured from actual interleaved PCM and kept per channel.
+    {
+        constexpr std::size_t frames = 1024;
+        std::vector<float> pcm(frames * 2);
+        for (std::size_t frame = 0; frame < frames; ++frame) {
+            pcm[frame * 2] = (frame & 1u) ? -0.5f : 0.5f;
+            pcm[frame * 2 + 1] = 0.25f;
+        }
+        AudioWaveformData waveform;
+        assert(waveform.Build(pcm, 48000, 2, 64));
+        assert(!waveform.Empty());
+        assert(waveform.FrameCount() == frames);
+        assert(waveform.ChannelCount() == 2);
+        assert(waveform.SampleRate() == 48000);
+        assert(std::abs(waveform.DurationSeconds() - (1024.0 / 48000.0)) < 1e-9);
+        assert(waveform.LevelCount() == 5);
+        const auto* left = waveform.GetBucket(0, 0, 0);
+        const auto* right = waveform.GetBucket(0, 1, 0);
+        assert(left && right);
+        assert(std::abs(left->peak - 0.5f) < 1e-6f);
+        assert(std::abs(left->rms - 0.5f) < 1e-6f);
+        assert(std::abs(right->peak - 0.25f) < 1e-6f);
+        assert(std::abs(right->rms - 0.25f) < 1e-6f);
+        const auto* coarseLeft = waveform.GetBucket(4, 0, 0);
+        assert(coarseLeft && coarseLeft->frameCount == frames);
+        assert(std::abs(coarseLeft->rms - 0.5f) < 1e-6f);
+        assert(waveform.SelectLevelForPixelWidth(256.0) == 2);
+        assert(waveform.GetBucket(99, 0, 0) == nullptr);
+        assert(waveform.GetBucket(0, 2, 0) == nullptr);
+
+        pcm[17] = std::numeric_limits<float>::quiet_NaN();
+        assert(!waveform.Build(pcm, 48000, 2, 64));
+        assert(waveform.Empty());
+        assert(!waveform.Build({}, 48000, 2));
+    }
+
+    // Destructive waveform edits operate on real interleaved PCM and support bounded undo/redo.
+    {
+        const std::array<float, 12> source{ -0.8f, 0.8f, -0.4f, 0.4f, -0.2f, 0.2f,
+            0.1f, -0.1f, 0.3f, -0.3f, 0.5f, -0.5f };
+        AudioWaveformEditor editor;
+        assert(editor.Load(source, 48000, 2));
+        assert(editor.FrameCount() == 6 && !editor.IsDirty());
+        editor.SetSelection({1, 5});
+        assert(editor.ReverseSelection());
+        assert(editor.IsDirty() && editor.FrameCount() == 6);
+        assert(editor.Samples()[2] == 0.3f && editor.Samples()[3] == -0.3f);
+        assert(editor.UndoAvailable() && editor.Undo());
+        assert(editor.Samples()[2] == -0.4f && editor.Samples()[3] == 0.4f);
+        assert(editor.Redo() && editor.Samples()[2] == 0.3f);
+        assert(editor.CopySelection());
+        assert(editor.PasteAtSelectionStart());
+        assert(editor.FrameCount() == 10);
+        assert(editor.Undo() && editor.FrameCount() == 6);
+        assert(editor.CutSelection() && editor.FrameCount() == 2);
+        assert(editor.Undo() && editor.FrameCount() == 6);
+        editor.SetSelection({0, 6});
+        assert(editor.FadeSelection(true));
+        assert(std::abs(editor.Samples()[0]) < 1e-7f);
+        assert(std::abs(editor.Samples()[10] - 0.5f) < 1e-6f);
+        assert(editor.Undo());
+        assert(editor.NormalizeSelection(0.5f));
+        float peak = 0.0f;
+        for (float value : editor.Samples()) peak = (std::max)(peak, std::abs(value));
+        assert(std::abs(peak - 0.5f) < 1e-6f);
+        assert(editor.Undo());
+        std::vector<float> split;
+        editor.SetSelection({2, 4});
+        assert(editor.SplitSelection(split) && split.size() == 4);
+        assert(!editor.TrimToSelection() == false);
+        assert(editor.FrameCount() == 2);
+
+        const auto savePath = std::filesystem::temp_directory_path() / "gplatform-waveform-edit-export.wav";
+        std::error_code ignored;
+        std::filesystem::remove(savePath, ignored);
+        std::string saveError;
+        assert(editor.SaveWavNew(savePath, &saveError));
+        assert(!editor.IsDirty() && std::filesystem::file_size(savePath) == 44 + editor.Samples().size() * 2);
+        assert(!editor.SaveWavNew(savePath, &saveError)); // Existing files are never overwritten.
+        std::filesystem::remove(savePath, ignored);
+        assert(!editor.Load(std::array<float, 2>{0.0f, std::numeric_limits<float>::infinity()}, 48000, 1));
+    }
+
+
+    // Shared project history restores the actual edited PCM samples, not waveform peaks.
+    {
+        const std::array<float, 8> original{0.1f,-0.1f,0.2f,-0.2f,0.3f,-0.3f,0.4f,-0.4f};
+        AudioWaveformEditor editor;
+        assert(editor.Load(original, 44100, 2));
+        editor.SetSelection({0,4});
+        const std::vector<float> before(editor.Samples().begin(),editor.Samples().end());
+        const auto beforeSelection=editor.Selection();
+        assert(editor.ReverseSelection());
+        const std::vector<float> after(editor.Samples().begin(),editor.Samples().end());
+        const auto afterSelection=editor.Selection();
+        AudioUndoRedoManager history;
+        AudioUndoRedoManager::Command edit;
+        edit.type="Waveform Reverse";edit.target="audio-guid";edit.memoryBytes=(before.size()+after.size())*sizeof(float);
+        edit.undo=[&]{return editor.RestoreSnapshot(before,beforeSelection,false);};
+        edit.redo=[&]{return editor.RestoreSnapshot(after,afterSelection,false);};
+        assert(history.RecordApplied(std::move(edit)));
+        assert(history.Undo());
+        assert(std::equal(editor.Samples().begin(),editor.Samples().end(),original.begin()));
+        assert(!editor.IsDirty());
+        assert(history.Redo());
+        assert(std::equal(editor.Samples().begin(),editor.Samples().end(),after.begin()));
+        assert(editor.IsDirty());
+    }
+
+    // Frame-accurate bus automation interpolates real values and validates persisted keys.
+    {
+        AudioAutomationLane lane;
+        assert(lane.Insert(0, 1.0f));
+        assert(lane.Insert(48000, 0.0f));
+        assert(lane.Insert(96000, 0.5f));
+        assert(lane.Size() == 3);
+        assert(std::abs(lane.Evaluate(24000) - 0.5f) < 1e-6f);
+        assert(std::abs(lane.Evaluate(72000) - 0.25f) < 1e-6f);
+        assert(std::abs(lane.Evaluate(120000) - 0.5f) < 1e-6f);
+        assert(lane.Insert(48000, 0.25f));
+        assert(lane.Size() == 3 && std::abs(lane.Evaluate(48000) - 0.25f) < 1e-6f);
+        assert(!lane.Insert(120000, 5.0f));
+        assert(lane.Erase(48000) && lane.Size() == 2);
+        const std::array<AudioAutomationKey, 2> valid{{{10,0.5f},{20,1.0f}}};
+        AudioAutomationLane restored;
+        assert(restored.Assign(valid));
+        assert(std::abs(restored.Evaluate(15)-0.75f)<1e-6f);
+        const std::array<AudioAutomationKey, 2> invalid{{{20,0.5f},{10,1.0f}}};
+        assert(!restored.Assign(invalid));
+    }
+
+
+    // Automation bindings distinguish buses, individual DSP slots and stable Audio Source IDs.
+    {
+        AudioAutomationBinding busBinding{AudioAutomationTargetKind::Bus, "Music", 0,
+            AudioAutomationParameter::Volume};
+        AudioAutomationBinding dspBinding{AudioAutomationTargetKind::DspEffect, "Music", 2,
+            AudioAutomationParameter::Wet};
+        AudioAutomationBinding sourceBinding{AudioAutomationTargetKind::AudioSource,
+            "source-guid-001", 0, AudioAutomationParameter::Pitch};
+        assert(busBinding.IsValid() && dspBinding.IsValid() && sourceBinding.IsValid());
+        assert((!AudioAutomationBinding{AudioAutomationTargetKind::Bus, "Music", 0,
+            AudioAutomationParameter::Pitch}.IsValid()));
+        assert((!AudioAutomationBinding{AudioAutomationTargetKind::DspEffect, "Music", 2,
+            AudioAutomationParameter::Volume}.IsValid()));
+        AudioAutomationTrack track{dspBinding, {}};
+        assert(track.binding.effectIndex == 2 && !track.IsValid());
+        assert(track.lane.Insert(0, 0.25f) && track.lane.Insert(48000, 0.75f));
+        assert(track.IsValid() && std::abs(track.lane.Evaluate(24000) - 0.5f) < 1e-6f);
+    }
+
+    AudioDspChain chain(48000, 2);
+    std::array<float, 512> samples{};
+    samples.fill(0.125f);
+    chain.Process(samples.data(), 256);
+    for (const float sample : samples)
+        assert(std::isfinite(sample));
+
+    // Newly exposed DSP nodes process samples rather than acting as UI-only labels.
+    {
+        AudioDspChain pan(48000, 2);
+        AudioDspChain::EffectConfig panConfig{};
+        panConfig.type = AudioDspChain::EffectType::StereoPan;
+        panConfig.pan = 1.0f;
+        std::size_t index = 0;
+        assert(pan.AddEffect(panConfig, index));
+        std::array<float, 2> stereo{0.25f, 0.25f};
+        pan.Process(stereo.data(), 1);
+        assert(std::abs(stereo[0]) < 1e-5f);
+        assert(std::abs(stereo[1] - 0.353553f) < 1e-4f);
+
+        AudioDspChain tremolo(48000, 2);
+        AudioDspChain::EffectConfig tremoloConfig{};
+        tremoloConfig.type = AudioDspChain::EffectType::Tremolo;
+        tremoloConfig.modulationRateHz = 5.0f;
+        tremoloConfig.modulationDepth = 1.0f;
+        assert(tremolo.AddEffect(tremoloConfig, index));
+        std::array<float, 2> modulated{0.4f, -0.4f};
+        tremolo.Process(modulated.data(), 1);
+        assert(std::abs(modulated[0] - 0.2f) < 1e-5f);
+
+        AudioDspChain crusher(48000, 2);
+        AudioDspChain::EffectConfig crusherConfig{};
+        crusherConfig.type = AudioDspChain::EffectType::BitCrusher;
+        crusherConfig.bitDepth = 2.0f;
+        assert(crusher.AddEffect(crusherConfig, index));
+        std::array<float, 2> crushed{0.3f, -0.3f};
+        crusher.Process(crushed.data(), 1);
+        assert(std::abs(crushed[0] - 0.5f) < 1e-5f);
+        assert(std::abs(crushed[1] + 0.5f) < 1e-5f);
+    }
+
+
+    // Shared audio command history: ordering, branch invalidation, failed commands,
+    // bounded memory, and atomic multi-command transactions.
+    {
+        AudioUndoRedoManager history(8, 4096);
+        int liveValue = 0;
+        AudioUndoRedoManager::Command first;
+        first.type = "Set Audio Volume"; first.target = "Music"; first.memoryBytes = sizeof(int);
+        first.undo = [&] { if (liveValue != 10) return false; liveValue = 0; return true; };
+        first.redo = [&] { if (liveValue != 0) return false; liveValue = 10; return true; };
+        assert(history.Execute(first) && liveValue == 10 && history.CanUndo());
+        AudioUndoRedoManager::Command second;
+        second.type = "Set DSP Wet"; second.target = "Music/Effect0"; second.memoryBytes = sizeof(int);
+        second.undo = [&] { if (liveValue != 20) return false; liveValue = 10; return true; };
+        second.redo = [&] { if (liveValue != 10) return false; liveValue = 20; return true; };
+        assert(history.Execute(second) && liveValue == 20);
+        assert(history.Undo() && liveValue == 10);
+        assert(history.Undo() && liveValue == 0);
+        assert(history.Redo() && liveValue == 10);
+        AudioUndoRedoManager::Command branch;
+        branch.type = "Set Audio Priority"; branch.target = "source-guid"; branch.memoryBytes = sizeof(int);
+        branch.undo = [&] { if (liveValue != 30) return false; liveValue = 10; return true; };
+        branch.redo = [&] { if (liveValue != 10) return false; liveValue = 30; return true; };
+        assert(history.Execute(branch) && liveValue == 30 && !history.CanRedo());
+        const auto info = history.GetHistoryInfo();
+        assert(info.undoCount == 2 && info.redoCount == 0 && info.memoryLimitBytes == 4096);
+
+        AudioUndoRedoManager::Command invalid;
+        invalid.type = "Invalid"; invalid.undo = [] { return true; };
+        invalid.redo = [] { return false; };
+        const auto beforeFailed = history.GetHistoryInfo().undoCount;
+        assert(!history.Execute(invalid));
+        assert(history.GetHistoryInfo().undoCount == beforeFailed);
+
+        assert(history.BeginTransaction("Edit Mixer Group"));
+        AudioUndoRedoManager::Command txA;
+        txA.type = "Set Bus A"; txA.undo = [&] { if (liveValue != 31) return false; liveValue = 30; return true; };
+        txA.redo = [&] { if (liveValue != 30) return false; liveValue = 31; return true; };
+        AudioUndoRedoManager::Command txB;
+        txB.type = "Set Bus B"; txB.undo = [&] { if (liveValue != 32) return false; liveValue = 31; return true; };
+        txB.redo = [&] { if (liveValue != 31) return false; liveValue = 32; return true; };
+        assert(history.AddToTransaction(txA) && liveValue == 31);
+        assert(history.AddToTransaction(txB) && liveValue == 32);
+        assert(history.CommitTransaction() && history.UndoLabel() == "Edit Mixer Group");
+        assert(history.Undo() && liveValue == 30);
+        assert(history.Redo() && liveValue == 32);
+
+        AudioUndoRedoManager::Command stale;
+        stale.type="Stale Audio Source Edit";stale.target="deleted-source";
+        bool targetExists=true;
+        stale.isValid=[&]{return targetExists;};
+        stale.undo=[&]{liveValue=31;return true;};
+        stale.redo=[&]{liveValue=32;return true;};
+        assert(history.RecordApplied(std::move(stale)));
+        targetExists=false;
+        assert(!history.Undo()); // stale target is discarded without touching live state
+        assert(liveValue==32);
+    }
+    {
+        AudioUndoRedoManager rollbackHistory;
+        int value=0;
+        assert(rollbackHistory.BeginTransaction("Rollback Failed Transaction"));
+        AudioUndoRedoManager::Command a;
+        a.type="A";a.redo=[&]{value=1;return true;};a.undo=[&]{if(value!=1)return false;value=0;return true;};
+        AudioUndoRedoManager::Command b;
+        b.type="B";b.redo=[&]{value=2;return true;};b.undo=[] { return false; };
+        AudioUndoRedoManager::Command d;
+        d.type="C";d.redo=[&]{value=3;return true;};d.undo=[&]{if(value!=3)return false;value=2;return true;};
+        assert(rollbackHistory.AddToTransaction(a));
+        assert(rollbackHistory.AddToTransaction(b));
+        assert(rollbackHistory.AddToTransaction(d));
+        assert(value==3&&rollbackHistory.CommitTransaction());
+        assert(!rollbackHistory.Undo());
+        assert(value==3); // successful partial undo was rolled forward after the later failure
+        assert(rollbackHistory.CanUndo());
+    }
+
+    AudioEngine engine;
+    AudioEngineConfig config;
+    config.noDevice = true;
+    config.sampleRate = 48000;
+    config.channels = 2;
+    assert(engine.Initialize(config));
+    assert(engine.IsInitialized());
+
+    const AudioBusId effects = engine.CreateBus(AudioBusConfig{"Effects", "Master", 1.0f});
+    assert(effects != 0);
+    assert(engine.SetBusVolume("Effects", 0.75f));
+    assert(std::abs(engine.GetBusVolume("Effects") - 0.75f) < 0.001f);
+    {
+        AudioUndoRedoManager liveHistory;
+        const float before=engine.GetBusVolume("Effects");
+        const float after=0.33f;
+        assert(engine.SetBusVolume("Effects",after));
+        AudioUndoRedoManager::Command liveCommand;
+        liveCommand.type="Live Engine Bus Volume";liveCommand.target="Effects";
+        liveCommand.undo=[&]{return engine.SetBusVolume("Effects",before);};
+        liveCommand.redo=[&]{return engine.SetBusVolume("Effects",after);};
+        assert(liveHistory.RecordApplied(std::move(liveCommand)));
+        assert(liveHistory.Undo()&&std::abs(engine.GetBusVolume("Effects")-before)<0.001f);
+        assert(liveHistory.Redo()&&std::abs(engine.GetBusVolume("Effects")-after)<0.001f);
+        assert(engine.SetBusVolume("Effects",0.75f));
+    }
+    {
+        AudioUndoRedoManager bounded(2, sizeof(int));
+        int value=0;
+        for(int next=1;next<=3;++next){
+            const int previous=value;
+            AudioUndoRedoManager::Command command;
+            command.type="Bounded Edit";command.memoryBytes=sizeof(int);
+            command.undo=[&value,previous,next]{if(value!=next)return false;value=previous;return true;};
+            command.redo=[&value,previous,next]{if(value!=previous)return false;value=next;return true;};
+            assert(bounded.Execute(std::move(command)));
+        }
+        const auto info=bounded.GetHistoryInfo();
+        assert(info.undoCount==1&&info.memoryBytes<=info.memoryLimitBytes);
+        assert(bounded.Undo()&&value==2);
+    }
+    assert(engine.SetBusMuted("Effects", true));
+    assert(engine.IsBusMuted("Effects"));
+    assert(engine.SetBusVolume("Effects", 0.6f));
+    assert(engine.IsBusMuted("Effects"));
+    assert(engine.SetBusMuted("Effects", false));
+    assert(!engine.IsBusMuted("Effects"));
+    assert(engine.SetBusSolo("Effects", true));
+    assert(engine.IsBusSolo("Effects"));
+    assert(engine.SetBusSolo("Effects", false));
+    assert(!engine.IsBusSolo("Effects"));
+    assert(engine.CreateBus(AudioBusConfig{"SFX Parent", "Master", 1.0f}) != 0);
+    assert(engine.SetBusParent("Effects", "SFX Parent"));
+    assert(engine.GetBusParent("Effects") == "SFX Parent");
+    assert(!engine.SetBusParent("SFX Parent", "Effects"));
+    const auto busNames = engine.GetBusNames();
+    assert(std::find(busNames.begin(), busNames.end(), "Effects") != busNames.end());
+
+    AudioDspChain::EffectConfig reverb{};
+    reverb.type = AudioDspChain::EffectType::Reverb;
+    std::size_t effectIndex = 0;
+    assert(engine.AddBusDspEffect("Effects", reverb, effectIndex));
+    assert(effectIndex == 0);
+    AudioDspChain::EffectConfig compressor{};
+    compressor.type = AudioDspChain::EffectType::Compressor;
+    std::size_t secondEffectIndex = 0;
+    assert(engine.AddBusDspEffect("Effects", compressor, secondEffectIndex));
+    assert(secondEffectIndex == 1);
+    assert(engine.MoveBusDspEffect("Effects", 1, 0));
+    AudioDspChain::EffectConfig reordered{};
+    assert(engine.GetBusDspEffectConfig("Effects", 0, reordered));
+    assert(reordered.type == AudioDspChain::EffectType::Compressor);
+    assert(engine.MoveBusDspEffect("Effects", 0, 1));
+    AudioDspChain::EffectConfig loadedEffect{};
+    assert(engine.GetBusDspEffectConfig("Effects", 0, loadedEffect));
+    assert(loadedEffect.type == AudioDspChain::EffectType::Reverb);
+    loadedEffect.wet = 0.65f;
+    loadedEffect.dry = 1.0f;
+    assert(engine.SetBusDspEffect("Effects", 0, loadedEffect));
+    assert(engine.GetBusDspEffectConfig("Effects", 0, loadedEffect));
+    assert(std::abs(loadedEffect.wet - 0.65f) < 0.001f);
+    {
+        AudioUndoRedoManager dspHistory;
+        const auto before=loadedEffect;
+        auto after=before;after.wet=0.2f;
+        assert(engine.SetBusDspEffect("Effects",0,after));
+        AudioUndoRedoManager::Command command;
+        command.type="Live DSP Wet Parameter";command.target="Effects/DSP/0";
+        command.undo=[&]{return engine.SetBusDspEffect("Effects",0,before);};
+        command.redo=[&]{return engine.SetBusDspEffect("Effects",0,after);};
+        assert(dspHistory.RecordApplied(std::move(command)));
+        assert(dspHistory.Undo());
+        AudioDspChain::EffectConfig restored{};
+        assert(engine.GetBusDspEffectConfig("Effects",0,restored));
+        assert(std::abs(restored.wet-before.wet)<0.001f);
+        assert(dspHistory.Redo());
+        assert(engine.GetBusDspEffectConfig("Effects",0,restored));
+        assert(std::abs(restored.wet-after.wet)<0.001f);
+        assert(engine.SetBusDspEffect("Effects",0,before));
+        loadedEffect=before;
+    }
+    assert(engine.SetBusDspEffectEnabled("Effects", 0, false));
+    assert(engine.GetBusDspEffectConfig("Effects", 0, loadedEffect) && !loadedEffect.enabled);
+    assert(engine.RemoveBusDspEffect("Effects", 0));
+
+    const auto wavePath = std::filesystem::temp_directory_path() / "gplatform-audio-voice-transport.wav";
+    WriteTestWave(wavePath);
+    AudioPlaybackOptions playback{};
+    playback.bus = "Effects";
+    AudioVoice voice = engine.PlayFile(wavePath, playback);
+    assert(voice);
+    std::array<float, 256> meterOutput{};
+    std::uint64_t meterFramesRead = 0;
+    assert(engine.ReadPcmFrames(meterOutput.data(), 128, meterFramesRead));
+    const auto meterStats = engine.GetBusDspRuntimeStats("Effects");
+    assert(meterStats.callbackCount > 0);
+    assert(meterStats.peakLevel > 0.0f);
+    assert(meterStats.rmsLevel > 0.0f);
+    std::uint64_t durationFrames = 0;
+    assert(voice.GetLengthInPcmFrames(durationFrames));
+    assert(durationFrames == 4800);
+    assert(!voice.SeekToPcmFrame(durationFrames + 1));
+    assert(voice.IsPlaying());
+    assert(voice.Pause());
+    assert(voice.IsPaused());
+    std::uint64_t pausedFrame = 0;
+    assert(voice.GetCursorInPcmFrames(pausedFrame));
+    assert(voice.SeekToPcmFrame(2400));
+    assert(voice.GetCursorInPcmFrames(pausedFrame) && pausedFrame == 2400);
+    assert(voice.Play());
+    assert(voice.IsPlaying() && !voice.IsPaused());
+    assert(voice.Stop());
+    assert(voice.GetCursorInPcmFrames(pausedFrame) && pausedFrame == 0);
+    voice = {};
+    std::error_code ignored;
+    std::filesystem::remove(wavePath, ignored);
+
+    std::array<float, 256> output{};
+    std::uint64_t framesRead = 0;
+    assert(engine.ReadPcmFrames(output.data(), 128, framesRead));
+    assert(framesRead <= 128);
+
+    engine.Shutdown();
+    assert(!engine.IsInitialized());
+    return 0;
+}

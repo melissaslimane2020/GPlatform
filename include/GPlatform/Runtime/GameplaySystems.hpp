@@ -1,0 +1,219 @@
+#pragma once
+
+#include "GPlatform/Scene/SystemScheduler.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string>
+#include <limits>
+
+namespace GPlatform::Runtime
+{
+    struct MovementComponent
+    {
+        float velocity[3]{0.0f, 0.0f, 0.0f};
+        float speed = 5.0f;
+        bool useGameInput = true;
+    };
+
+    struct ActorMovementStateComponent { bool moving = false; };
+
+    struct RuntimeTransformComponent
+    {
+        Scene::WorldTransform world;
+        bool valid = false;
+    };
+
+    struct CameraComponent
+    {
+        float verticalFovRadians = 1.0471975512f;
+        float aspectRatio = 16.0f / 9.0f;
+        float nearPlane = 0.1f;
+        float farPlane = 1000.0f;
+        bool active = true;
+        bool isPrimary = false;
+        int priority = 0;
+        std::array<float, 16> view{};
+        std::array<float, 16> projection{};
+        bool matricesValid = false;
+    };
+
+    class TransformSystem final
+    {
+    public:
+        void Update(Scene::World& world, float)
+        {
+            world.ForEach<Scene::TransformComponent>([&](Scene::EntityId id, Scene::TransformComponent&)
+            {
+                Scene::WorldTransform composed;
+                if (!world.GetWorldTransform(id, composed)) return;
+                auto* cached = world.GetComponent<RuntimeTransformComponent>(id);
+                if (!cached) cached = &world.AddComponent<RuntimeTransformComponent>(id);
+                cached->world = composed;
+                cached->valid = true;
+            });
+        }
+    };
+
+    class MovementSystem final
+    {
+    public:
+        void Update(Scene::World& world, float deltaSeconds, const Input::InputSystem* input)
+        {
+            if (!(deltaSeconds > 0.0f) || !std::isfinite(deltaSeconds)) return;
+            world.ForEach<MovementComponent, Scene::TransformComponent>(
+                [&](Scene::EntityId entityId, MovementComponent& movement, Scene::TransformComponent& transform)
+            {
+                const std::array<float, 3> previousPosition{
+                    transform.position[0], transform.position[1], transform.position[2]};
+                float direction[3]{};
+                if (movement.useGameInput && input &&
+                    input->GetActiveContext() == Input::InputContext::Game)
+                {
+                    const auto down = [&](const char* action)
+                    {
+                        return input->GetActionState(Input::InputContext::Game, action).down;
+                    };
+                    direction[0] = static_cast<float>(down("MoveRight")) - static_cast<float>(down("MoveLeft"));
+                    direction[1] = static_cast<float>(down("MoveUp")) - static_cast<float>(down("MoveDown"));
+                    direction[2] = static_cast<float>(down("MoveBackward")) - static_cast<float>(down("MoveForward"));
+                }
+
+                const float lengthSquared = direction[0] * direction[0] +
+                    direction[1] * direction[1] + direction[2] * direction[2];
+                if (lengthSquared > 1.0f)
+                {
+                    const float inverseLength = 1.0f / std::sqrt(lengthSquared);
+                    for (float& axis : direction) axis *= inverseLength;
+                }
+
+                bool moving = false;
+                for (std::size_t axis = 0; axis < 3; ++axis)
+                {
+                    const float inputVelocity = direction[axis] * movement.speed;
+                    const float effectiveVelocity = movement.velocity[axis] + inputVelocity;
+                    moving = moving || std::fabs(effectiveVelocity) > 1.0e-5f;
+                    transform.position[axis] += effectiveVelocity * deltaSeconds;
+                }
+
+                if (const auto* actor = world.GetComponent<Scene::ActorKindComponent>(entityId))
+                {
+                    auto* state = world.GetComponent<ActorMovementStateComponent>(entityId);
+                    if (!state) state = &world.AddComponent<ActorMovementStateComponent>(entityId);
+                    if (!state->moving && moving)
+                        world.PublishEvent(Scene::ActorMovementStartedEvent{entityId, actor->kind});
+                    else if (state->moving && !moving)
+                        world.PublishEvent(Scene::ActorMovementStoppedEvent{entityId, actor->kind});
+                    state->moving = moving;
+
+                    const std::array<float, 3> currentPosition{
+                        transform.position[0], transform.position[1], transform.position[2]};
+                    const float dx = currentPosition[0] - previousPosition[0];
+                    const float dy = currentPosition[1] - previousPosition[1];
+                    const float dz = currentPosition[2] - previousPosition[2];
+                    constexpr float positionEventThresholdSquared = 1.0e-8f;
+                    if (dx * dx + dy * dy + dz * dz > positionEventThresholdSquared)
+                        world.PublishEvent(Scene::ActorPositionChangedEvent{
+                            entityId, actor->kind, previousPosition, currentPosition});
+                }
+            });
+        }
+    };
+
+    class CameraSystem final
+    {
+    public:
+        void Update(Scene::World& world, float)
+        {
+            // TransformSystem runs before this system and publishes composed world matrices.
+            world.ForEach<CameraComponent, Scene::TransformComponent>(
+                [&](Scene::EntityId id, CameraComponent& camera, Scene::TransformComponent&)
+            {
+                camera.matricesValid = false;
+                if (!camera.active || !(camera.aspectRatio > 0.0f) ||
+                    !(camera.nearPlane > 0.0f) || !(camera.farPlane > camera.nearPlane) ||
+                    !(camera.verticalFovRadians > 0.0f) ||
+                    !(camera.verticalFovRadians < 3.1415926535f)) return;
+
+                Scene::WorldTransform composed;
+                if (!world.GetWorldTransform(id, composed)) return;
+                const auto& m = composed.matrix;
+                const std::array<float, 3> position{m[3], m[7], m[11]};
+                // The world matrix transforms local basis vectors. Normalize its +Z
+                // and +X columns to remove scale before constructing an orthonormal view.
+                std::array<float, 3> forward{m[2], m[6], m[10]};
+                const auto normalize = [](std::array<float, 3>& v)
+                {
+                    const float length = std::sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+                    if (!(length > 1.0e-6f) || !std::isfinite(length)) return false;
+                    for (float& value : v) value /= length;
+                    return true;
+                };
+                if (!normalize(forward)) return;
+                std::array<float, 3> right{m[0], m[4], m[8]};
+                const float projection = right[0]*forward[0] + right[1]*forward[1] + right[2]*forward[2];
+                for (std::size_t i = 0; i < 3; ++i) right[i] -= projection * forward[i];
+                if (!normalize(right)) return;
+                std::array<float, 3> up{
+                    forward[1]*right[2] - forward[2]*right[1],
+                    forward[2]*right[0] - forward[0]*right[2],
+                    forward[0]*right[1] - forward[1]*right[0]};
+                if (!normalize(up)) return;
+                const auto dotPosition = [&](const std::array<float, 3>& axis)
+                {
+                    return -(axis[0]*position[0] + axis[1]*position[1] + axis[2]*position[2]);
+                };
+
+                camera.view = {
+                    right[0], right[1], right[2], dotPosition(right),
+                    up[0], up[1], up[2], dotPosition(up),
+                    forward[0], forward[1], forward[2], dotPosition(forward),
+                    0.0f, 0.0f, 0.0f, 1.0f};
+                const float yScale = 1.0f / std::tan(camera.verticalFovRadians * 0.5f);
+                const float xScale = yScale / camera.aspectRatio;
+                const float depth = camera.farPlane / (camera.farPlane - camera.nearPlane);
+                camera.projection = {
+                    xScale, 0.0f, 0.0f, 0.0f,
+                    0.0f, yScale, 0.0f, 0.0f,
+                    0.0f, 0.0f, depth, -camera.nearPlane * depth,
+                    0.0f, 0.0f, 1.0f, 0.0f};
+                camera.matricesValid = true;
+            });
+        }
+    };
+
+    // Only explicitly primary, enabled cameras participate. Highest priority wins;
+    // equal priorities resolve to the smallest stable EntityId.
+    inline Scene::EntityId SelectPrimaryCamera(const Scene::World& world) noexcept
+    {
+        Scene::EntityId selected = 0;
+        int selectedPriority = (std::numeric_limits<int>::min)();
+        for (const auto& entity : world.GetEntities())
+        {
+            if (!entity.enabled) continue;
+            const auto* camera = world.GetComponent<CameraComponent>(entity.id);
+            if (!camera || !camera->active || !camera->isPrimary) continue;
+            if (selected == 0 || camera->priority > selectedPriority ||
+                (camera->priority == selectedPriority && entity.id < selected))
+            {
+                selected = entity.id;
+                selectedPriority = camera->priority;
+            }
+        }
+        return selected;
+    }
+
+    inline void RegisterCoreGameplaySystems(Scene::SystemScheduler& scheduler)
+    {
+        (void)scheduler.RegisterSystem("Gameplay.Transform", 200,
+            [](Scene::World& world, float dt) { TransformSystem{}.Update(world, dt); });
+        (void)scheduler.RegisterSystem("Gameplay.Movement", 100,
+            [&scheduler](Scene::World& world, float dt)
+            {
+                MovementSystem{}.Update(world, dt, scheduler.GetInputSystem());
+            });
+        (void)scheduler.RegisterSystem("Gameplay.Camera", 300,
+            [](Scene::World& world, float dt) { CameraSystem{}.Update(world, dt); });
+    }
+}

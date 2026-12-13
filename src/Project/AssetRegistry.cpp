@@ -1,0 +1,150 @@
+#include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Core/Guid.hpp"
+#include <algorithm>
+#include <cctype>
+#include <fstream>
+#include <iomanip>
+#include <iterator>
+#include <sstream>
+#include <unordered_map>
+#include <utility>
+
+namespace GPlatform::Project
+{
+    AssetType DetectAssetType(const std::filesystem::path& path)
+    {
+        std::string extension = path.extension().string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+            [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+        if (extension == ".obj" || extension == ".fbx" || extension == ".gltf" || extension == ".glb") return AssetType::Model;
+        if (extension == ".gpmesh") return AssetType::NativeMesh;
+        if (extension == ".mtl") return AssetType::Material;
+        if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tif" || extension == ".tiff" || extension == ".gif" || extension == ".ico") return AssetType::Texture;
+        if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac") return AssetType::Audio;
+        if (extension == ".hlsl" || extension == ".hlsli" || extension == ".fx") return AssetType::Shader;
+        return AssetType::Unknown;
+    }
+
+    namespace
+    {
+        std::wstring PathFromUtf8(const std::string& value)
+        {
+            const std::u8string encoded(
+                reinterpret_cast<const char8_t*>(value.data()), value.size());
+            return std::filesystem::path(encoded).generic_wstring();
+        }
+
+        std::string PathToUtf8(const std::filesystem::path& value)
+        {
+            const std::u8string encoded = value.generic_u8string();
+            return std::string(reinterpret_cast<const char*>(encoded.data()), encoded.size());
+        }
+    }
+
+    bool AssetRegistry::Scan(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory)
+    {
+        try
+        {
+            const auto root = projectRoot / assetDirectory;
+            std::filesystem::create_directories(root);
+            const auto database = projectRoot / L".gplatform-assets";
+
+            struct KnownAsset { std::string id; AssetType type = AssetType::Unknown; std::uintmax_t sizeBytes = 0; std::int64_t modifiedTime = 0; };
+            std::unordered_map<std::wstring, KnownAsset> known;
+            {
+                std::ifstream file(database, std::ios::binary);
+                std::string recordLine;
+                while (std::getline(file, recordLine))
+                {
+                    std::istringstream record(recordLine);
+                    std::string path;
+                    std::string id;
+                    if (record >> std::quoted(path) >> std::quoted(id))
+                    {
+                        KnownAsset metadata{};
+                        metadata.id = id;
+                        unsigned storedType = 0;
+                        if (record >> storedType >> metadata.sizeBytes >> metadata.modifiedTime)
+                            metadata.type = storedType <= static_cast<unsigned>(AssetType::NativeMesh)
+                                ? static_cast<AssetType>(storedType) : AssetType::Unknown;
+                        known.insert_or_assign(PathFromUtf8(path), std::move(metadata));
+                    }
+                }
+            }
+
+            std::vector<AssetRecord> discovered;
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
+            {
+                if (!entry.is_regular_file()) continue;
+                const auto relative = std::filesystem::relative(entry.path(), projectRoot);
+                const auto key = relative.generic_wstring();
+                const auto it = known.find(key);
+                std::error_code metadataError;
+                const auto size = entry.file_size(metadataError);
+                const auto safeSize = metadataError ? (it == known.end() ? 0 : it->second.sizeBytes) : size;
+                metadataError.clear();
+                const auto modified = entry.last_write_time(metadataError);
+                const auto timestamp = metadataError
+                    ? (it == known.end() ? 0 : it->second.modifiedTime)
+                    : static_cast<std::int64_t>(modified.time_since_epoch().count());
+                const auto detectedType = DetectAssetType(relative);
+                const auto assetType = detectedType != AssetType::Unknown ? detectedType
+                    : (it == known.end() ? AssetType::Unknown : it->second.type);
+                discovered.push_back({it == known.end() ? Core::NewGuid() : it->second.id,
+                    relative, assetType, safeSize, timestamp});
+            }
+
+            std::ofstream file(database, std::ios::binary | std::ios::trunc);
+            if (!file) return false;
+            for (const auto& asset : discovered)
+            {
+                const std::string encodedPath = PathToUtf8(asset.relativePath);
+                file << std::quoted(encodedPath) << ' ' << std::quoted(asset.id) << ' '
+                    << static_cast<unsigned>(asset.type) << ' ' << asset.sizeBytes << ' '
+                    << asset.modifiedTime << '\n';
+            }
+            file.flush();
+            if (!file) return false;
+            m_assets = std::move(discovered);
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    const AssetRecord* AssetRegistry::FindById(const std::string& id) const noexcept
+    {
+        for (const auto& asset : m_assets) if (asset.id == id) return &asset;
+        return nullptr;
+    }
+
+    const AssetRecord* AssetRegistry::FindByPath(const std::filesystem::path& path) const
+    {
+        const auto normalized = path.lexically_normal();
+        for (const auto& asset : m_assets)
+            if (asset.relativePath.lexically_normal() == normalized) return &asset;
+        return nullptr;
+    }
+
+    std::shared_ptr<std::vector<std::byte>> AssetRegistry::LoadBytesById(
+        const std::string& id, const std::filesystem::path& projectRoot,
+        Core::ResourceManager& resources) const
+    {
+        const auto* asset = FindById(id);
+        if (!asset || projectRoot.empty()) return {};
+        const auto absolutePath = projectRoot / asset->relativePath;
+        return resources.Load<std::vector<std::byte>>(absolutePath,
+            [](const std::filesystem::path& path)
+            {
+                std::ifstream input(path, std::ios::binary | std::ios::ate);
+                if (!input) return std::shared_ptr<std::vector<std::byte>>{};
+                const auto end = input.tellg();
+                if (end < 0) return std::shared_ptr<std::vector<std::byte>>{};
+                auto bytes = std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(end));
+                input.seekg(0, std::ios::beg);
+                if (!bytes->empty())
+                    input.read(reinterpret_cast<char*>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
+                if (!input && !bytes->empty()) return std::shared_ptr<std::vector<std::byte>>{};
+                return bytes;
+            });
+    }
+}
