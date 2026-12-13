@@ -93,6 +93,8 @@ namespace GPlatform::Timeline
             return true;
         }
 
+        const bool resumed = snapshot.state == PlaybackState::Playing && !m_playing;
+        m_playing = snapshot.state == PlaybackState::Playing;
         std::vector<std::string> activeKeys;
         activeKeys.reserve(snapshot.activeClips.size());
         bool allReady = true;
@@ -128,6 +130,14 @@ namespace GPlatform::Timeline
                 continue;
             }
             const Tick timelineNow = snapshot.position;
+            if (resumed)
+            {
+                if (!entry.decoder->Seek(clip.sourcePosition)) allReady = false;
+                entry.activeClip = clip;
+                entry.lastTimelinePosition = timelineNow;
+                entry.lastSourcePosition = clip.sourcePosition;
+                continue;
+            }
             const long double expected = static_cast<long double>(entry.lastSourcePosition) +
                 static_cast<long double>(timelineNow - entry.lastTimelinePosition) * clip.clip.playbackRate;
             const long double difference = std::abs(expected - static_cast<long double>(clip.sourcePosition));
@@ -172,6 +182,7 @@ namespace GPlatform::Timeline
     std::size_t TimelinePlaybackScheduler::PumpAudio(Audio::TimelineAudioMixer& mixer,
         std::size_t maxBlocksPerClip)
     {
+        if (!m_playing) return 0;
         m_mixer = &mixer;
         std::size_t submitted = 0;
         for (auto& pair : m_entries)
@@ -291,6 +302,7 @@ namespace GPlatform::Timeline
                 if (pair.second->mixerSource >= 0) m_mixer->ReleaseSource(pair.second->mixerSource);
         m_entries.clear();
         m_mixer = nullptr;
+        m_playing = false;
     }
 
     std::size_t TimelinePlaybackScheduler::ActiveDecoderCount() const noexcept
