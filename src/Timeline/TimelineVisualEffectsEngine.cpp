@@ -155,6 +155,64 @@ bool TimelineVisualEffectsEngine::ApplyEffects(const Media::DecodedSample& input
     }
 }
 
+bool TimelineVisualEffectsEngine::EvaluateTimelineFrame(const TimelineEngine& timeline,
+    Tick timelinePts, const FrameProvider& frameProvider,
+    const std::vector<TimelineVisualEffect>& effects, Media::DecodedSample& output) const noexcept {
+    output = {};
+    if (!frameProvider || timelinePts < 0) return false;
+    try {
+        const auto active = timeline.Evaluate(timelinePts);
+        if (active.empty()) return false;
+        const auto transitions = timeline.EvaluateTransitions(timelinePts);
+        const ActiveTransition* selected = transitions.empty() ? nullptr : &transitions.front();
+        Media::DecodedSample composed;
+        std::vector<TimelineVideoCompositionLayer> layers;
+        std::vector<Media::DecodedSample> decoded;
+        decoded.reserve(active.size());
+        layers.reserve(active.size() + (selected ? 1U : 0U));
+        if (selected) {
+            Media::DecodedSample outgoing, incoming;
+            if (!frameProvider(selected->outgoing, outgoing) ||
+                !frameProvider(selected->incoming, incoming)) return false;
+            if (!m_composition.ComposeTransition(timelinePts, outgoing, incoming,
+                static_cast<TimelineTransitionType>(selected->transition.type),
+                selected->progress, composed)) return false;
+            const auto order = (std::max)(selected->outgoing.track.order, selected->incoming.track.order);
+            layers.push_back({&composed, order, 1.0f});
+        }
+        for (const auto& clip : active) {
+            if (clip.track.type != TrackType::Video || !clip.track.visible ||
+                !clip.track.enabled) continue;
+            if (selected && (clip.clip.id == selected->outgoing.clip.id ||
+                clip.clip.id == selected->incoming.clip.id)) continue;
+            Media::DecodedSample frame;
+            if (!frameProvider(clip, frame)) continue;
+            float opacity = 1.0f;
+            for (const auto& lane : clip.clip.automation) {
+                if (lane.property != ClipProperty::Opacity) continue;
+                const auto value = lane.Evaluate(clip.clipLocalPosition);
+                if (value && std::isfinite(*value))
+                    opacity = static_cast<float>((std::clamp)(*value, 0.0, 1.0));
+                break;
+            }
+            decoded.push_back(std::move(frame));
+            layers.push_back({&decoded.back(), clip.track.order, opacity});
+        }
+        if (!selected && layers.empty()) return false;
+        if (!selected) {
+            if (!m_composition.Compose(timelinePts, layers, composed)) return false;
+        } else if (layers.size() > 1) {
+            Media::DecodedSample overlayComposite;
+            if (!m_composition.Compose(timelinePts, layers, overlayComposite)) return false;
+            composed = std::move(overlayComposite);
+        }
+        return ApplyEffects(composed, effects, output);
+    } catch (...) {
+        output = {};
+        return false;
+    }
+}
+
 bool TimelineVisualEffectsEngine::EvaluateLayers(Tick timelinePts,
     const std::vector<TimelineVideoCompositionLayer>& layers,
     const std::vector<TimelineVisualEffect>& effects,
