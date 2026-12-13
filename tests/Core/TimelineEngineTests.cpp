@@ -1,6 +1,7 @@
 #include "GPlatform/Timeline/TimelineEngine.hpp"
 
 #include <cassert>
+#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 
@@ -67,6 +68,10 @@ int main()
     assert(!timeline.AddClip(*audioTrack, "invalid", 10, 10, 0));
     assert(!timeline.SetPlayhead(-1));
     assert(!timeline.SetDuration(-1));
+    assert(timeline.SetTrackState(*overlayTrack, true, true, false, false, 1.0f, 0.0f, true));
+    assert(!timeline.RenameTrack(*overlayTrack, "locked"));
+    assert(timeline.SetTrackState(*overlayTrack, true, true, false, false, 1.0f, 0.0f, false));
+    assert(timeline.RenameTrack(*overlayTrack, "Overlay"));
 
     const auto snapshot = timeline.Snapshot();
     assert(snapshot.tracks.size() == 3);
