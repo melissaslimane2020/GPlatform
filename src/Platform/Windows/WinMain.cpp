@@ -141,7 +141,7 @@ namespace
         g_timelinePath.clear();
     }
 
-    bool CreateTimelineSession(HWND window, bool loadExisting)
+    bool CreateTimelineSession(HWND window, bool loadExisting, const std::filesystem::path& requestedPath = {})
     {
         if (!g_project.IsOpen())
         {
@@ -151,12 +151,26 @@ namespace
         DestroyTimelineSession();
         auto timeline = std::make_unique<GPlatform::Timeline::TimelineEngine>();
         const auto defaultPath = g_project.GetRootDirectory() / L"Timelines" / L"Main.gtimeline";
+        const auto selectedPath = requestedPath.empty() ? defaultPath : requestedPath;
+        const bool fileExists = std::filesystem::is_regular_file(selectedPath);
         bool loaded = false;
-        if (loadExisting && std::filesystem::is_regular_file(defaultPath))
-            loaded = GPlatform::Timeline::TimelineSerializer::Load(*timeline, defaultPath);
+        if (loadExisting && fileExists)
+        {
+            loaded = GPlatform::Timeline::TimelineSerializer::Load(*timeline, selectedPath);
+            if (!loaded)
+            {
+                MessageBoxW(window, L"The selected Timeline file is invalid or unsupported. The existing file was not overwritten.", WindowTitle, MB_OK | MB_ICONERROR);
+                return false;
+            }
+        }
+        else if (loadExisting && !requestedPath.empty())
+        {
+            MessageBoxW(window, L"The selected Timeline file does not exist.", WindowTitle, MB_OK | MB_ICONERROR);
+            return false;
+        }
         if (!loaded)
         {
-            (void)timeline->SetName("Main");
+            (void)timeline->SetName(selectedPath.stem().string().empty() ? "Main" : selectedPath.stem().string());
             (void)timeline->SetDuration(60 * GPlatform::Timeline::TicksPerSecond);
             if (!timeline->AddTrack(GPlatform::Timeline::TrackType::Video, "Video 1") ||
                 !timeline->AddTrack(GPlatform::Timeline::TrackType::Audio, "Audio 1"))
@@ -168,8 +182,9 @@ namespace
 
         if (!g_gameRuntime.Audio().IsInitialized() && !g_gameRuntime.InitializeAudio())
         {
-            MessageBoxW(window, L"Timeline audio could not initialize: " + std::wstring(
-                g_gameRuntime.Audio().GetLastError().begin(), g_gameRuntime.Audio().GetLastError().end()),
+            const auto audioError = g_gameRuntime.Audio().GetLastError();
+            const std::wstring audioErrorWide(audioError.begin(), audioError.end());
+            MessageBoxW(window, (L"Timeline audio could not initialize: " + audioErrorWide).c_str(),
                 WindowTitle, MB_OK | MB_ICONERROR);
             return false;
         }
@@ -190,10 +205,37 @@ namespace
         g_timeline = std::move(timeline);
         g_timelineMixer = std::move(mixer);
         g_timelinePlayback = std::move(playback);
-        g_timelinePath = defaultPath;
+        g_timelinePath = selectedPath;
         if (!loaded && !GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath))
             MessageBoxW(window, L"Timeline was created in memory, but its project file could not be saved.", WindowTitle, MB_OK | MB_ICONWARNING);
         return true;
+    }
+
+    void OpenTimeline(HWND window)
+    {
+        if (!g_project.IsOpen())
+        {
+            MessageBoxW(window, L"Open a project before opening a Timeline.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        constexpr wchar_t filter[] = L"GPlatform Timeline (*.gtimeline)\0*.gtimeline\0All Files (*.*)\0*.*\0\0";
+        const auto path = ChooseFile(window, false, filter, L"gtimeline");
+        if (path.empty()) return;
+        std::error_code error;
+        const auto root = std::filesystem::weakly_canonical(g_project.GetRootDirectory(), error);
+        if (error) return;
+        const auto candidate = std::filesystem::weakly_canonical(path, error);
+        if (error) return;
+        const auto relative = candidate.lexically_relative(root);
+        if (relative.empty() || relative.is_absolute() ||
+            (relative.begin() != relative.end() && *relative.begin() == L".."))
+        {
+            MessageBoxW(window, L"Timeline files must be stored inside the active project folder so their asset references remain portable.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
+        if (g_timeline && !g_timelinePath.empty())
+            (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
+        (void)CreateTimelineSession(window, true, candidate);
     }
 
     bool SaveTimeline(HWND window)
