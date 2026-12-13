@@ -649,20 +649,54 @@ namespace GPlatform::Timeline
 
         static bool Validate(const TimelineState& state)
         {
-            if (state.id.empty() || state.name.empty() || !state.frameRate.IsValid() ||
-                state.duration < 0 || state.playhead < 0 ||
-                (state.duration > 0 && state.playhead > state.duration)) return false;
+            if (state.id.empty() || state.name.empty() || state.name.size() > 256 ||
+                !state.frameRate.IsValid() || state.duration < 0 || state.playhead < 0 ||
+                (state.duration > 0 && state.playhead > state.duration) ||
+                state.inPoint < 0 || state.outPoint < 0 ||
+                (state.outPoint == 0 && state.inPoint != 0) ||
+                (state.outPoint != 0 && state.outPoint <= state.inPoint) ||
+                (state.duration > 0 && state.outPoint > state.duration))
+                return false;
+
             std::unordered_set<std::string> trackIds, clipIds;
             for (const auto& track : state.tracks)
-                if (track.id.empty() || !trackIds.insert(track.id).second || track.name.empty() ||
+            {
+                if (track.id.empty() || !trackIds.insert(track.id).second ||
+                    track.name.empty() || track.name.size() > 128 ||
+                    static_cast<std::uint8_t>(track.type) > static_cast<std::uint8_t>(TrackType::Adjustment) ||
                     !std::isfinite(track.volume) || track.volume < 0.0f || track.volume > 4.0f ||
-                    !std::isfinite(track.pan) || track.pan < -1.0f || track.pan > 1.0f) return false;
+                    !std::isfinite(track.pan) || track.pan < -1.0f || track.pan > 1.0f)
+                    return false;
+            }
             for (const auto& clip : state.clips)
             {
                 const auto end = clip.TimelineEnd();
-                if (clip.id.empty() || !clipIds.insert(clip.id).second || clip.assetId.empty() ||
-                    !trackIds.contains(clip.trackId) || !end ||
-                    (state.duration > 0 && *end > state.duration)) return false;
+                const auto duration = clip.Duration();
+                if (clip.id.empty() || !clipIds.insert(clip.id).second ||
+                    clip.assetId.empty() || clip.assetId.size() > 1024 ||
+                    !trackIds.contains(clip.trackId) || !end || !duration ||
+                    (state.duration > 0 && *end > state.duration) ||
+                    clip.automation.size() > 8)
+                    return false;
+
+                std::unordered_set<std::uint8_t> properties;
+                for (const auto& lane : clip.automation)
+                {
+                    const auto property = static_cast<std::uint8_t>(lane.property);
+                    if (property > static_cast<std::uint8_t>(ClipProperty::Rotation) ||
+                        !properties.insert(property).second)
+                        return false;
+                    Tick previousPosition = -1;
+                    for (const auto& key : lane.keys)
+                    {
+                        if (key.position < 0 || key.position > *duration ||
+                            key.position <= previousPosition || !std::isfinite(key.value) ||
+                            static_cast<std::uint8_t>(key.interpolation) >
+                                static_cast<std::uint8_t>(Interpolation::EaseInOut))
+                            return false;
+                        previousPosition = key.position;
+                    }
+                }
             }
             return true;
         }
