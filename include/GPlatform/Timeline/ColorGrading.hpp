@@ -52,9 +52,9 @@ struct ColorGradingParameters {
         {240.0, 45.0, 0.0, 1.0, 1.0}, {300.0, 45.0, 0.0, 1.0, 1.0}
     }};
     std::string lutReference;
+    double lutIntensity = 1.0;
+    CubeInterpolation lutInterpolation = CubeInterpolation::Tetrahedral;
 };
-
-enum class CubeInterpolation : std::uint8_t { Trilinear, Tetrahedral };
 
 class CubeLut final {
 public:
