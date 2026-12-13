@@ -998,19 +998,16 @@ namespace
                 GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
             if (recover == IDYES)
             {
-                const bool sceneRestored =
-                    GPlatform::Project::ProjectRecoveryService::RestoreSceneSnapshot(
-                        g_project.GetRootDirectory(), g_scenes);
-                const bool timelineRestored =
-                    GPlatform::Project::ProjectRecoveryService::Restore(
-                        g_project.GetRootDirectory(), *g_timeline);
                 const auto* recoveryManifest = g_project.GetManifest();
-                const bool assetsRestored = recoveryManifest &&
-                    GPlatform::Project::ProjectRecoveryService::RefreshAssetIndex(
-                        g_project.GetRootDirectory(), recoveryManifest->assetDirectory, g_assets);
-                if ((sceneRestored || timelineRestored) && assetsRestored)
+                const bool recovered = recoveryManifest &&
+                    GPlatform::Project::ProjectRecoveryService::RestoreProjectState(
+                        g_project.GetRootDirectory(), *g_timeline, g_scenes, g_assets,
+                        recoveryManifest->assetDirectory);
+                if (recovered)
                 {
-                    const bool sceneSaved = !sceneRestored || g_scenes.SaveCurrentScene();
+                    const auto* activeScene = g_scenes.GetCurrentScene();
+                    const bool sceneSaved = !activeScene || !activeScene->dirty ||
+                        g_scenes.SaveCurrentScene();
                     const bool documentSaved = sceneSaved &&
                         GPlatform::Project::ProjectDocument::Save(
                             g_project, *g_timeline, g_assets, g_timelinePath);
@@ -1429,19 +1426,16 @@ namespace
                 GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
             if (recover == IDYES)
             {
-                const bool sceneRestored =
-                    GPlatform::Project::ProjectRecoveryService::RestoreSceneSnapshot(
-                        g_project.GetRootDirectory(), g_scenes);
-                const bool timelineRestored =
-                    GPlatform::Project::ProjectRecoveryService::Restore(
-                        g_project.GetRootDirectory(), *g_timeline);
                 const auto* recoveryManifest = g_project.GetManifest();
-                const bool assetsRestored = recoveryManifest &&
-                    GPlatform::Project::ProjectRecoveryService::RefreshAssetIndex(
-                        g_project.GetRootDirectory(), recoveryManifest->assetDirectory, g_assets);
-                if ((sceneRestored || timelineRestored) && assetsRestored)
+                const bool recovered = recoveryManifest &&
+                    GPlatform::Project::ProjectRecoveryService::RestoreProjectState(
+                        g_project.GetRootDirectory(), *g_timeline, g_scenes, g_assets,
+                        recoveryManifest->assetDirectory);
+                if (recovered)
                 {
-                    const bool sceneSaved = !sceneRestored || g_scenes.SaveCurrentScene();
+                    const auto* activeScene = g_scenes.GetCurrentScene();
+                    const bool sceneSaved = !activeScene || !activeScene->dirty ||
+                        g_scenes.SaveCurrentScene();
                     const bool documentSaved = sceneSaved &&
                         GPlatform::Project::ProjectDocument::Save(
                             g_project, *g_timeline, g_assets, g_timelinePath);
