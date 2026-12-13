@@ -6,7 +6,8 @@
 #include <array>
 #include <atomic>
 #include <cmath>
-#include <cstddef>\n#include <limits>
+#include <cstddef>
+#include <limits>
 #include <cstdint>
 
 namespace GPlatform::Audio
@@ -123,7 +124,8 @@ namespace GPlatform::Audio
             source.current = nullptr;
             source.currentOffset = 0;
             source.read.store(source.write.load(std::memory_order_acquire), std::memory_order_release);
-            // Slots are intentionally not recycled while the device callback may be entering.\n            // A mixer instance has a bounded lifetime source budget.
+            // Slots are intentionally not recycled while the device callback may be entering.
+            // A mixer instance has a bounded lifetime source budget.
         }
 
         // Samples must already be interleaved float32 stereo at outputSampleRate.
@@ -168,7 +170,13 @@ namespace GPlatform::Audio
             if (output == nullptr || sampleRate == 0 || frames == 0) return;
             const std::size_t sampleCount = static_cast<std::size_t>(frames) * OutputChannels;
             std::fill_n(output, sampleCount, 0.0f);
-            if (frames > MaxFramesPerBlock) {\n                m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);\n                m_underrunFrames.fetch_add(frames, std::memory_order_relaxed);\n                return;\n            }\n            std::array<std::uint8_t, MaxFramesPerBlock> coverage{};\n            for (std::size_t sourceIndex = 0; sourceIndex < MaxSources; ++sourceIndex)
+            if (frames > MaxFramesPerBlock) {
+                m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);
+                m_underrunFrames.fetch_add(frames, std::memory_order_relaxed);
+                return;
+            }
+            std::array<std::uint8_t, MaxFramesPerBlock> coverage{};
+            for (std::size_t sourceIndex = 0; sourceIndex < MaxSources; ++sourceIndex)
             {
                 auto& source = m_sources[sourceIndex];
                 if (!source.enabled.load(std::memory_order_acquire)) continue;
@@ -212,7 +220,10 @@ namespace GPlatform::Audio
             for (std::size_t i = 0; i < sampleCount; ++i)
                 if (!std::isfinite(output[i])) output[i] = 0.0f;
             m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);
-            std::uint64_t uncovered = 0;\n            for (std::uint32_t frame = 0; frame < frames; ++frame)\n                if (coverage[frame] == 0) ++uncovered;\n            m_underrunFrames.fetch_add(uncovered, std::memory_order_relaxed);
+            std::uint64_t uncovered = 0;
+            for (std::uint32_t frame = 0; frame < frames; ++frame)
+                if (coverage[frame] == 0) ++uncovered;
+            m_underrunFrames.fetch_add(uncovered, std::memory_order_relaxed);
         }
 
         // Use this as AudioEngine::SetTimelinePcmCallback's callback and pass
@@ -289,7 +300,8 @@ namespace GPlatform::Audio
             source.read.fetch_add(1, std::memory_order_release);
         }
 
-        AudioDeviceClockSynchronizer m_clock{};\n        std::array<Source, MaxSources> m_sources{};
+        AudioDeviceClockSynchronizer m_clock{};
+        std::array<Source, MaxSources> m_sources{};
         std::atomic<std::uint64_t> m_mixedFrames{0};
         std::atomic<std::uint64_t> m_underrunFrames{0};
         std::atomic<std::uint64_t> m_rejectedBlocks{0};
