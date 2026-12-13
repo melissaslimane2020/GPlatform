@@ -63,7 +63,8 @@ namespace
         CommandUndo = 1014,
         CommandRedo = 1015,
         CommandCreatorStudio = 1016,
-        CommandImportFolder = 1017,\n        CommandExportProject = 1018,
+        CommandImportFolder = 1017,
+        CommandExportProject = 1018,
         CommandPlayGame = 4403,
         CommandStopGame = 4404,
         CommandNewTimeline = 1020,
@@ -1454,12 +1455,12 @@ namespace
         UpdateWindowTitle(window);
     }
 
-    void SaveProject(HWND window)
+    bool SaveProject(HWND window)
     {
         if (!g_project.IsOpen() || !g_timeline || g_timelinePath.empty())
         {
             MessageBoxW(window, L"Create or open a project and Timeline first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
-            return;
+            return false;
         }
         const bool sceneSaved = !g_scenes.GetCurrentScene() ||
             !g_scenes.GetCurrentScene()->dirty || g_scenes.SaveCurrentScene();
@@ -1473,9 +1474,44 @@ namespace
                 (void)g_gameRuntime.LoadProject(g_project.GetManifestPath());
             g_runtime.Resources().Clear();
             RefreshAssetPipeline();
+            return true;
         }
-        else
-            MessageBoxW(window, L"ProjectDocument could not commit the Timeline, asset index and project manifest.", WindowTitle, MB_OK | MB_ICONERROR);
+        MessageBoxW(window, L"ProjectDocument could not commit the Scene, Timeline, asset index and project manifest.", WindowTitle, MB_OK | MB_ICONERROR);
+        return false;
+    }
+
+    void ExportProjectPackage(HWND window)
+    {
+        if (!g_project.IsOpen())
+        {
+            MessageBoxW(window, L"Create or open a project before exporting it.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        // Export only a coherent, committed project state. A failed save must never
+        // produce a package that mixes current editor memory with stale disk files.
+        if (!SaveProject(window)) return;
+
+        constexpr wchar_t filter[] = L"GPlatform Project Package (*.gpack)\0*.gpack\0All Files (*.*)\0*.*\0\0";
+        const auto output = ChooseFile(window, true, filter, L"gpack");
+        if (output.empty()) return;
+
+        std::string error;
+        if (!GPlatform::Project::AssetCooker::CookProject(
+            g_project.GetManifestPath(), output, &error))
+        {
+            const auto detail = Utf8ToWide(error);
+            MessageBoxW(window, (L"Project export failed.\r\n\r\n" + detail).c_str(),
+                L"GPlatform Export", MB_OK | MB_ICONERROR);
+            return;
+        }
+
+        std::error_code sizeError;
+        const auto bytes = std::filesystem::file_size(output, sizeError);
+        const auto summary = sizeError
+            ? L"Project package was created and published successfully.\r\n" + output.wstring()
+            : L"Project package was created and published successfully.\r\nSize: " +
+                std::to_wstring(bytes) + L" bytes\r\n" + output.wstring();
+        MessageBoxW(window, summary.c_str(), L"GPlatform Export", MB_OK | MB_ICONINFORMATION);
     }
 
     bool IsPathWithin(const std::filesystem::path& child, const std::filesystem::path& parent)
@@ -1799,6 +1835,7 @@ namespace
         AppendMenuW(file, MF_STRING, CommandNewProject, L"New Project...");
         AppendMenuW(file, MF_STRING, CommandOpenProject, L"Open Project...");
         AppendMenuW(file, MF_STRING, CommandSaveProject, L"Save Project");
+        AppendMenuW(file, MF_STRING, CommandExportProject, L"Export Project Package...");
         AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(file, MF_STRING, CommandNewScene, L"New Scene");
         AppendMenuW(file, MF_STRING, CommandOpenScene, L"Open Scene...");
@@ -1982,7 +2019,8 @@ namespace
             case CommandOpenProject:
                 if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
                 OpenProject(window); return 0;
-            case CommandSaveProject: (void)SaveProject(window); return 0;\n            case CommandExportProject: ExportProjectPackage(window); return 0;
+            case CommandSaveProject: SaveProject(window); return 0;
+            case CommandExportProject: ExportProjectPackage(window); return 0;
             case CommandNewTimeline:
                 if (g_timeline && !g_timelinePath.empty())
                     (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
