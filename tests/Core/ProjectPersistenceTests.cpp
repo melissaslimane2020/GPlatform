@@ -120,7 +120,7 @@ int main()
     const auto traversalModel = root / L"Assets" / L"traversal.obj";
     {
         std::ofstream traversal(traversalModel, std::ios::binary | std::ios::trunc);
-        traversal << "mtllib ../../outside.mtl\\n";
+        traversal << "mtllib ../../outside.mtl\n";
         Require(static_cast<bool>(traversal), "Could not create traversal fixture.");
     }
     Require(!extractorRegistry.Extract(AssetType::Model, root, traversalModel,
