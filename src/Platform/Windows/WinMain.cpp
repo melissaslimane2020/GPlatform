@@ -555,8 +555,10 @@ namespace
                 {
                     const auto sourceIn = drag.original.sourceIn +
                         static_cast<GPlatform::Timeline::Tick>(std::llround(sourceDelta));
-                    if (delta <= (std::numeric_limits<GPlatform::Timeline::Tick>::max)() -
-                        drag.original.timelineStart)
+                    if (sourceIn > drag.original.sourceIn &&
+                        sourceIn < drag.original.sourceOut &&
+                        delta <= (std::numeric_limits<GPlatform::Timeline::Tick>::max)() -
+                            drag.original.timelineStart)
                     {
                         const auto newStart = drag.original.timelineStart + delta;
                         changed = g_timeline->TrimClip(drag.clipId, sourceIn,
@@ -572,8 +574,9 @@ namespace
                 {
                     const auto sourceOut = drag.original.sourceOut +
                         static_cast<GPlatform::Timeline::Tick>(std::llround(sourceDelta));
-                    changed = g_timeline->TrimClip(drag.clipId, drag.original.sourceIn,
-                        sourceOut, drag.original.timelineStart);
+                    if (sourceOut > drag.original.sourceIn && sourceOut < drag.original.sourceOut)
+                        changed = g_timeline->TrimClip(drag.clipId, drag.original.sourceIn,
+                            sourceOut, drag.original.timelineStart);
                 }
             }
             if (changed)
