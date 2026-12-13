@@ -1168,6 +1168,8 @@ namespace
             case CommandTimelinePlay:
                 if (g_gameRuntime.IsPlaying())
                     MessageBoxW(window, L"Stop Game Play mode before starting Timeline playback.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+                else if (!g_timeline)
+                    MessageBoxW(window, L"Create or open a Timeline first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
                 else if (InitializeTimelinePlayback(window) && !g_timelinePlayback->Play())
                     MessageBoxW(window, L"Timeline playback could not start. Check the Timeline range.", WindowTitle, MB_OK | MB_ICONERROR);
                 return 0;
