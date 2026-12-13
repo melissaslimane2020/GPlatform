@@ -164,6 +164,17 @@ namespace GPlatform::Timeline
             entry.lastTimelinePosition = timelineNow;
             entry.lastSourcePosition = clip.sourcePosition;
         }
+        // A transition is schedulable only when both referenced video clips
+        // have live decoder entries. The compositor consumes these same entries
+        // through TryGetVideoFrame, so preview never substitutes unrelated frames.
+        for (const auto& transition : snapshot.activeTransitions)
+        {
+            const auto outgoing = m_entries.find(Key(transition.outgoing));
+            const auto incoming = m_entries.find(Key(transition.incoming));
+            if (outgoing == m_entries.end() || incoming == m_entries.end() ||
+                outgoing->second->failed || incoming->second->failed)
+                allReady = false;
+        }
         RemoveInactive(activeKeys);
         return allReady;
     }
