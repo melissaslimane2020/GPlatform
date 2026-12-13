@@ -124,6 +124,8 @@ public:
     [[nodiscard]] bool Initialize(const AudioEngineConfig& config = {});
     void Shutdown() noexcept;
     [[nodiscard]] bool IsInitialized() const noexcept;
+    [[nodiscard]] std::uint32_t GetSampleRate() const noexcept;
+    [[nodiscard]] std::uint32_t GetChannels() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
     void StopAll() noexcept;
     [[nodiscard]] AudioBusId CreateBus(const AudioBusConfig& config);
