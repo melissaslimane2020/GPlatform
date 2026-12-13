@@ -21,7 +21,7 @@ namespace GPlatform::Project
     namespace
     {
         constexpr std::array<char, 8> PackageMagic{'G','P','A','C','K','0','1','\0'};
-        constexpr std::uint32_t PackageVersion = 2;
+        constexpr std::uint32_t PackageVersion = 3;
         constexpr std::uint32_t LegacyPackageVersion = 1;
         constexpr std::uint32_t Sha256HexBytes = 64;
         constexpr std::uint32_t MaximumEntries = 100000;
@@ -132,6 +132,22 @@ namespace GPlatform::Project
             return result;
         }
 
+        std::string ComputeSha256Bytes(const std::string& bytes)
+        {
+            BCRYPT_ALG_HANDLE algorithm = nullptr; BCRYPT_HASH_HANDLE hash = nullptr;
+            DWORD objectLength = 0, returned = 0; std::vector<UCHAR> object; std::array<UCHAR, 32> digest{};
+            if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0) return {};
+            const auto close = [&] { if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0); };
+            if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &returned, 0) < 0 || objectLength == 0) { close(); return {}; }
+            object.resize(objectLength);
+            if (BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) < 0) { close(); return {}; }
+            if (!bytes.empty() && BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(bytes.data())), static_cast<ULONG>(bytes.size()), 0) < 0) { BCryptDestroyHash(hash); close(); return {}; }
+            if (BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) < 0) { BCryptDestroyHash(hash); close(); return {}; }
+            BCryptDestroyHash(hash); close(); constexpr char digits[] = "0123456789abcdef"; std::string result(64, '0');
+            for (std::size_t i = 0; i < digest.size(); ++i) { result[i * 2] = digits[digest[i] >> 4]; result[i * 2 + 1] = digits[digest[i] & 15]; }
+            return result;
+        }
+
         bool CollectTree(const std::filesystem::path& root, const std::filesystem::path& directory,
             std::set<std::filesystem::path>& files)
         {
@@ -151,6 +167,12 @@ namespace GPlatform::Project
 
     bool AssetCooker::CookProject(const std::filesystem::path& manifestPath,
         const std::filesystem::path& packagePath, std::string* error) noexcept
+    {
+        return CookProject(manifestPath, packagePath, AssetCookOptions{}, error);
+    }
+
+    bool AssetCooker::CookProject(const std::filesystem::path& manifestPath,
+        const std::filesystem::path& packagePath, const AssetCookOptions& options, std::string* error) noexcept
     {
         try
         {
@@ -205,6 +227,15 @@ namespace GPlatform::Project
             if (!WriteValue(output, PackageVersion) || !WriteValue(output, count))
             { SetError(error, "Could not write package header"); return false; }
 
+            std::uint64_t totalBytes = options.embeddedManifestJson.size();
+            for (const auto& relative : files)
+            {
+                const auto size = std::filesystem::file_size(root / relative);
+                if (size > MaximumEntryBytes || totalBytes > UINT64_MAX - size) { SetError(error, "Project export size exceeds supported limits"); return false; }
+                totalBytes += size;
+            }
+            std::uint64_t completedBytes = 0;
+            if (options.onProgress && !options.onProgress(completedBytes, totalBytes)) { SetError(error, "Export cancelled"); return false; }
             std::vector<char> buffer(1024 * 1024);
             for (const auto& relative : files)
             {
@@ -237,7 +268,21 @@ namespace GPlatform::Project
                     output.write(buffer.data(), chunk);
                     if (!output) { SetError(error, "Could not write package data"); return false; }
                     remaining -= static_cast<std::uint64_t>(chunk);
+                    completedBytes += static_cast<std::uint64_t>(chunk);
+                    if (options.onProgress && !options.onProgress(completedBytes, totalBytes)) { SetError(error, "Export cancelled"); return false; }
                 }
+            }
+            if (!options.embeddedManifestJson.empty())
+            {
+                const std::array<char, 4> marker{'G','P','M','F'};
+                const auto manifestSize = static_cast<std::uint64_t>(options.embeddedManifestJson.size());
+                const auto digest = ComputeSha256Bytes(options.embeddedManifestJson);
+                if (digest.size() != Sha256HexBytes || !WriteValue(output, marker) || !WriteValue(output, manifestSize)) { SetError(error, "Could not write embedded manifest header"); return false; }
+                output.write(digest.data(), static_cast<std::streamsize>(digest.size()));
+                output.write(options.embeddedManifestJson.data(), static_cast<std::streamsize>(options.embeddedManifestJson.size()));
+                if (!output) { SetError(error, "Could not write embedded export manifest"); return false; }
+                completedBytes += manifestSize;
+                if (options.onProgress && !options.onProgress(completedBytes, totalBytes)) { SetError(error, "Export cancelled"); return false; }
             }
             output.flush();
             if (!output) { SetError(error, "Could not finalize package"); return false; }
@@ -269,7 +314,7 @@ namespace GPlatform::Project
             input.read(magic.data(), static_cast<std::streamsize>(magic.size()));
             std::uint32_t version = 0, count = 0;
             if (!input.good() || magic != PackageMagic || !ReadValue(input, version) ||
-                (version != PackageVersion && version != LegacyPackageVersion) ||
+                (version < LegacyPackageVersion || version > PackageVersion) ||
                 !ReadValue(input, count) || count > MaximumEntries)
             { SetError(error, "Invalid or unsupported package header"); return false; }
 
@@ -331,6 +376,24 @@ namespace GPlatform::Project
                 output.close();
                 if (!expectedDigest.empty() && ComputeSha256(destination) != expectedDigest)
                 { SetError(error, "Extracted package entry failed SHA-256 integrity verification"); return false; }
+            }
+            if (version >= 3)
+            {
+                std::array<char, 4> marker{}; std::uint64_t manifestSize = 0;
+                std::string expectedDigest(Sha256HexBytes, '\0');
+                if (!ReadValue(input, marker) || marker != std::array<char, 4>{'G','P','M','F'} || !ReadValue(input, manifestSize) || manifestSize > 16ULL * 1024ULL * 1024ULL)
+                { SetError(error, "Embedded export manifest header is invalid"); return false; }
+                input.read(expectedDigest.data(), static_cast<std::streamsize>(expectedDigest.size()));
+                if (!input.good()) { SetError(error, "Embedded export manifest digest is truncated"); return false; }
+                std::string manifest(static_cast<std::size_t>(manifestSize), '\0');
+                if (manifestSize) input.read(manifest.data(), static_cast<std::streamsize>(manifestSize));
+                if (!input.good() || ComputeSha256Bytes(manifest) != expectedDigest) { SetError(error, "Embedded export manifest failed SHA-256 verification"); return false; }
+                const std::filesystem::path reservedPath(L"GPlatformExportManifest.json");
+                if (written.contains(reservedPath)) { SetError(error, "Package collides with reserved embedded manifest path"); return false; }
+                std::ofstream manifestFile(root / reservedPath, std::ios::binary | std::ios::trunc);
+                if (!manifestFile) { SetError(error, "Could not materialize embedded export manifest"); return false; }
+                manifestFile.write(manifest.data(), static_cast<std::streamsize>(manifest.size())); manifestFile.flush();
+                if (!manifestFile) { SetError(error, "Could not flush embedded export manifest"); return false; }
             }
             char trailing = 0;
             if (input.read(&trailing, 1)) { SetError(error, "Package contains unexpected trailing data"); return false; }
