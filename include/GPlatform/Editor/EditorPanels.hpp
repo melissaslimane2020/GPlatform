@@ -54,6 +54,9 @@ namespace GPlatform::Editor
         HWND m_parent = nullptr;
         HWND m_hierarchy = nullptr;
         HWND m_assetBrowser = nullptr;
+        HWND m_assetSearch = nullptr;
+        HWND m_assetTypeFilter = nullptr;
+        HWND m_assetSort = nullptr;
         HWND m_assetImportButton = nullptr;
         HWND m_assetRenameButton = nullptr;
         HWND m_assetCopyButton = nullptr;
