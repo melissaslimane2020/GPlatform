@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <iterator>
 #include <string_view>
 
 namespace GPlatform::Editor
@@ -285,7 +286,6 @@ namespace GPlatform::Editor
     void ThemeManager::ApplyToWindow(HWND root) noexcept
     {
         if (!root || !IsWindow(root)) return;
-        RebuildResources();
         EnumChildWindows(root, ApplyChildTheme, reinterpret_cast<LPARAM>(this));
         InvalidateRect(root, nullptr, TRUE);
         RedrawWindow(root, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
