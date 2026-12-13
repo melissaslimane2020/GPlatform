@@ -100,6 +100,21 @@ int main()
     Require(reopenedState.name == "Second committed timeline" && reopenedState.tracks.size() == 1,
         "Timeline state did not survive a new ProjectDocument session.");
 
+    const auto badProjectRoot = root / L"InvalidDocument";
+    const auto badManifestPath = badProjectRoot / L"InvalidDocument.gproj";
+    ProjectManager badProject;
+    Require(badProject.Create(badManifestPath, L"Invalid document fixture"),
+        "Could not create invalid-document fixture.");
+    Require(badProject.SetStartTimeline(L"Timelines/Missing.gtimeline") && badProject.Save(),
+        "Could not configure missing Timeline fixture.");
+    const auto activeProjectPath = reopenedDocument.GetManifestPath();
+    Require(!ProjectDocument::Load(reopenedDocument, reopenedTimeline, reopenedAssets,
+        badManifestPath, reopenedTimelinePath),
+        "ProjectDocument accepted a project with a missing Timeline.");
+    Require(reopenedDocument.GetManifestPath() == activeProjectPath &&
+        reopenedTimeline.Snapshot().name == "Second committed timeline",
+        "Failed ProjectDocument load changed the active session.");
+
     // Recovery is a separate snapshot and must restore without damaging the saved Timeline.
     Require(reopenedTimeline.SetName("Unsaved recovery state"),
         "Could not mutate Timeline for recovery test.");
