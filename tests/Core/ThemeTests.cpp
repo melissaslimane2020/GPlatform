@@ -23,6 +23,8 @@ int main()
         output << "inspector_width=340\n";
         output << "timeline_ruler_height=36\n";
         output << "timeline_track_height=48\n";
+        output << "button_corner_radius=9\n";
+        output << "border_thickness=2\n";
     }
 
     auto& theme = GPlatform::Editor::ThemeManager::Instance();
@@ -32,13 +34,15 @@ int main()
     if (theme.Palette().accent != static_cast<COLORREF>(0x0000A0FF)) return 6;
     if (theme.Metrics().margin != 14 || theme.Metrics().hierarchyWidth != 310 ||
         theme.Metrics().inspectorWidth != 340 || theme.Metrics().timelineRulerHeight != 36 ||
-        theme.Metrics().timelineTrackHeight != 48) return 7;
+        theme.Metrics().timelineTrackHeight != 48 || theme.Metrics().buttonCornerRadius != 9 ||
+        theme.Metrics().borderThickness != 2) return 7;
     if (!theme.Save(path)) return 8;
 
     theme.Reset();
     if (!theme.Load(path)) return 9;
     if (theme.Palette().windowBackground != static_cast<COLORREF>(0x00112233) ||
-        theme.Metrics().margin != 14 || theme.Metrics().timelineTrackHeight != 48) return 10;
+        theme.Metrics().margin != 14 || theme.Metrics().timelineTrackHeight != 48 ||
+        theme.Metrics().buttonCornerRadius != 9 || theme.Metrics().borderThickness != 2) return 10;
 
     {
         std::ofstream output(path, std::ios::trunc);
