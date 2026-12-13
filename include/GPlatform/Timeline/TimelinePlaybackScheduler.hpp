@@ -8,7 +8,8 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
-#include <string>\n#include <vector>
+#include <string>
+#include <vector>
 #include <unordered_map>
 
 namespace GPlatform::Timeline
@@ -41,7 +42,8 @@ namespace GPlatform::Timeline
         [[nodiscard]] static float AutomationValue(const Clip& clip, ClipProperty property,
             Tick localPosition, float fallback) noexcept;
         [[nodiscard]] bool OpenEntry(const ActiveClip& clip, const std::string& key);
-        void RemoveInactive(const std::vector<std::string>& activeKeys);\n        Audio::TimelineAudioMixer* m_mixer = nullptr;
+        void RemoveInactive(const std::vector<std::string>& activeKeys);
+        Audio::TimelineAudioMixer* m_mixer = nullptr;
 
         AssetPathResolver m_resolver;
         std::uint32_t m_audioSampleRate = 48000;
