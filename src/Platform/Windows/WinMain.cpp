@@ -115,6 +115,7 @@ namespace
         (std::numeric_limits<GPlatform::Timeline::Tick>::min)();
     std::vector<std::string> g_timelineListClipIds;
     std::string g_timelineCanvasSelectedClip;
+    std::vector<std::string> g_timelineCanvasSelectedClips;
     bool g_timelineBladeMode = false;
     double g_timelineZoom = 1.0;
     GPlatform::Timeline::Tick g_timelineViewStart = 0;
@@ -550,6 +551,15 @@ namespace
             const auto hit = HitTestTimelineClip(window, state, x, y);
             if (hit.clip)
             {
+                const bool extendSelection = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+                if (!extendSelection)
+                    g_timelineCanvasSelectedClips.clear();
+                const auto selected = std::find(g_timelineCanvasSelectedClips.begin(),
+                    g_timelineCanvasSelectedClips.end(), hit.clip->id);
+                if (extendSelection && selected != g_timelineCanvasSelectedClips.end())
+                    g_timelineCanvasSelectedClips.erase(selected);
+                else if (selected == g_timelineCanvasSelectedClips.end())
+                    g_timelineCanvasSelectedClips.push_back(hit.clip->id);
                 g_timelineCanvasSelectedClip = hit.clip->id;
                 SelectTimelineClipListItem(g_timelineCanvasSelectedClip);
                 if (g_timelineBladeMode)
@@ -613,7 +623,18 @@ namespace
                     (delta < 0 && drag.original.timelineStart >= -delta))
                 {
                     const Tick newStart = drag.original.timelineStart + delta;
-                    changed = g_timeline->MoveClip(drag.clipId, *targetTrack, newStart);
+                    if (g_timelineCanvasSelectedClips.size() > 1)
+                    {
+                        const auto sourceTrack = std::find_if(state.tracks.begin(), state.tracks.end(),
+                            [&](const auto& track) { return track.id == drag.sourceTrackId; });
+                        const auto destinationTrack = std::find_if(state.tracks.begin(), state.tracks.end(),
+                            [&](const auto& track) { return track.id == *targetTrack; });
+                        if (sourceTrack != state.tracks.end() && destinationTrack != state.tracks.end())
+                            changed = g_timeline->MoveClips(g_timelineCanvasSelectedClips, delta,
+                                static_cast<std::int32_t>(destinationTrack->order) -
+                                static_cast<std::int32_t>(sourceTrack->order));
+                    }
+                    else changed = g_timeline->MoveClip(drag.clipId, *targetTrack, newStart);
                 }
             }
             else if (drag.mode == TimelineCanvasDragMode::TrimLeading && delta > 0)
