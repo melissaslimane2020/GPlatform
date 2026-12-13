@@ -1010,6 +1010,8 @@ namespace
             MessageBoxW(window, L"Timeline was created in memory, but its project file could not be saved.", WindowTitle, MB_OK | MB_ICONWARNING);
         if (!PersistTimelineFileAndProjectReference() || !g_project.Save())
             MessageBoxW(window, L"Timeline is open, but its active project reference could not be saved.", WindowTitle, MB_OK | MB_ICONWARNING);
+        else
+            g_projectAutoSave.MarkSaved(*g_timeline);
         // Editing and persistence remain available if no audio device is present.
         (void)InitializeTimelinePlayback(window);
         return true;
@@ -1367,6 +1369,7 @@ namespace
         g_assets = std::move(candidateAssets);
         g_timeline = std::move(candidateTimeline);
         g_timelinePath = std::move(candidateTimelinePath);
+        g_projectAutoSave.MarkSaved(*g_timeline);
         g_runtime.Resources().Clear();
         RefreshAssetPipeline();
 
