@@ -88,7 +88,10 @@ namespace GPlatform::Project
     {
         try
         {
-            if (!HasRecovery(projectRoot)) return false;
+            std::error_code error;
+            if (projectRoot.empty() ||
+                !std::filesystem::is_regular_file(RecoveryPath(projectRoot), error) || error)
+                return false;
             Timeline::TimelineEngine candidate;
             if (!Timeline::TimelineSerializer::Load(candidate, RecoveryPath(projectRoot)))
                 return false;
