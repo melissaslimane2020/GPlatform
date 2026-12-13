@@ -48,6 +48,7 @@ namespace GPlatform::Project
             // and parent traversal so project assets cannot escape the project directory.
             const std::filesystem::path startScenePath(manifest.startScene);
             const std::filesystem::path assetDirectoryPath(manifest.assetDirectory);
+            const std::filesystem::path startTimelinePath(manifest.startTimeline);
             const auto isSafeRelativePath = [](const std::filesystem::path& value)
             {
                 if (value.empty() || value.is_absolute() || value.has_root_name() || value.has_root_directory())
@@ -56,7 +57,8 @@ namespace GPlatform::Project
                     if (part == L"..") return false;
                 return true;
             };
-            if (!isSafeRelativePath(startScenePath) || !isSafeRelativePath(assetDirectoryPath))
+            if (!isSafeRelativePath(startScenePath) || !isSafeRelativePath(assetDirectoryPath) ||
+                !isSafeRelativePath(startTimelinePath))
                 return false;
 
             m_manifest = std::move(manifest);
@@ -69,6 +71,19 @@ namespace GPlatform::Project
     bool ProjectManager::Save() const
     {
         return m_manifest && m_manifest->Save(m_manifestPath);
+    }
+
+    bool ProjectManager::SetStartTimeline(const std::filesystem::path& relativePath)
+    {
+        if (!m_manifest || relativePath.empty() || relativePath.is_absolute() ||
+            relativePath.has_root_name() || relativePath.has_root_directory())
+            return false;
+        const auto normalized = relativePath.lexically_normal();
+        if (normalized.empty()) return false;
+        for (const auto& component : normalized)
+            if (component == L"..") return false;
+        m_manifest->startTimeline = normalized.wstring();
+        return true;
     }
 
     void ProjectManager::Close() noexcept
