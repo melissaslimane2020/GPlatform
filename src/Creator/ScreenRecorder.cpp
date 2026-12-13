@@ -1,4 +1,5 @@
 #include "GPlatform/Creator/ScreenRecorder.hpp"
+#include "Mp4Validator.hpp"
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
@@ -622,13 +623,41 @@ namespace GPlatform::Creator
         }
         if (systemAudioTrack.active) (void)systemAudioTrack.client->Stop();
         if (microphoneTrack.active) (void)microphoneTrack.client->Stop();
+        HRESULT finalizeResult = S_OK;
         if (writer)
         {
-            const HRESULT finalizeResult = writer->Finalize();
+            finalizeResult = writer->Finalize();
             if (FAILED(finalizeResult) && started)
                 SetError(HResultMessage(L"Finalizing the MP4 recording", finalizeResult));
         }
+        // Release the sink writer before reopening the completed file for validation.
         writer.Reset();
+        if (started && SUCCEEDED(finalizeResult))
+        {
+            Detail::Mp4ValidationReport validation{};
+            const std::uint32_t expectedAudioStreams =
+                static_cast<std::uint32_t>(config.captureSystemAudio) +
+                static_cast<std::uint32_t>(config.captureMicrophone);
+            const HRESULT validationResult = Detail::ValidateFinalizedMp4(
+                config.outputPath, config.width, config.height, config.framesPerSecond,
+                frameIndex, expectedAudioStreams, validation);
+            if (FAILED(validationResult))
+            {
+                SetError(validation.error.empty()
+                    ? HResultMessage(L"Validating the finalized MP4 recording", validationResult)
+                    : validation.error);
+            }
+            else
+            {
+                std::lock_guard validationLock(m_mutex);
+                m_stats.mp4Validated = true;
+                m_stats.mp4ValidationSummary =
+                    L"MP4 validated: 1 H.264 video stream, " +
+                    std::to_wstring(validation.audioStreams) + L" AAC audio stream(s), " +
+                    std::to_wstring(validation.videoSamples) + L" video samples and " +
+                    std::to_wstring(validation.audioSamples) + L" audio samples.";
+            }
+        }
         if (mediaFoundationStarted) MFShutdown();
         if (uninitializeCom) CoUninitialize();
         std::lock_guard lock(m_mutex);
