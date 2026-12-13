@@ -255,15 +255,19 @@ namespace
         if (viewEnd <= state.inPoint) return hit;
         const auto xForTick = [&](GPlatform::Timeline::Tick tick)
         {
-            const long double ratio = static_cast<long double>(tick - state.inPoint) /
+            const auto clamped = (std::clamp)(tick, state.inPoint, viewEnd);
+            const long double ratio = static_cast<long double>(clamped - state.inPoint) /
                 static_cast<long double>(viewEnd - state.inPoint);
             return TimelineLabelWidth + static_cast<int>(ratio * plotWidth);
         };
+        auto orderedTracks = state.tracks;
+        std::stable_sort(orderedTracks.begin(), orderedTracks.end(),
+            [](const auto& left, const auto& right) { return left.order < right.order; });
+        const auto rowTrack = std::find_if(orderedTracks.begin(), orderedTracks.end(),
+            [&](const auto& track) { return track.id == *trackId; });
+        if (rowTrack == orderedTracks.end()) return hit;
         const int rowTop = TimelineRulerHeight +
-            static_cast<int>(std::count_if(state.tracks.begin(), state.tracks.end(),
-                [&](const auto& track) { return track.id == *trackId || track.order <
-                    std::find_if(state.tracks.begin(), state.tracks.end(),
-                        [&](const auto& value) { return value.id == *trackId; })->order; })) * TimelineTrackRowHeight;
+            static_cast<int>(std::distance(orderedTracks.begin(), rowTrack)) * TimelineTrackRowHeight;
         if (y < rowTop + 5 || y >= rowTop + TimelineTrackRowHeight - 5) return hit;
         for (const auto& clip : state.clips)
         {
