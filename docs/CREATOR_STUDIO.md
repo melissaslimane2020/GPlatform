@@ -135,3 +135,47 @@ resampling/channel mapping and a real-time PCM mixer feeding the audio device,
 D3D11 decoded-frame texture upload/compositing, and end-to-end tests with two video
 clips and two audio tracks. The decoder milestone alone does not constitute a
 complete synchronized playback engine.
+
+
+## Timeline playback scheduler, audio mixer and video preview
+
+The timeline playback path now has a control-thread `TimelinePlaybackScheduler` that
+resolves each active audio/video clip to its asset path, opens a dedicated Media
+Foundation decoder, seeks on source discontinuities, and closes decoder instances
+when clips leave the active snapshot. Audio PCM is mapped from source PTS back to
+timeline PTS and linearly resampled for clip playback-rate changes before being
+published to the mixer.
+
+`TimelineAudioMixer` owns fixed-capacity per-source SPSC queues and fixed PCM
+blocks. Its render path performs no heap allocation and takes no mutex; it applies
+per-block equal-power pan and gain, sums concurrent sources, sanitizes non-finite
+samples, and reports uncovered/underrun frames and rejected/dropped blocks.
+The mixer exposes a device-frame-to-timeline clock mapper with explicit re-anchoring
+and bounded drift correction. Connect it to the audio engine with
+`AudioEngine::SetTimelinePcmCallback(&TimelineAudioMixer::AudioEngineCallback, &mixer)`;
+the callback receives the monotonically increasing device-frame position.
+
+The miniaudio graph now contains a dedicated external PCM source node routed into
+the Master bus. Callback replacement/clearing is performed on a control thread and
+waits for in-flight readers before the caller may release its context. Device-frame
+position is available through `GetTimelineDeviceFramePosition()`.
+
+`D3D11VideoFramePresenter` uploads decoded RGB32 frames into a D3D11 shader
+resource and draws a full-screen preview pass. `D3D11Viewport::SetVideoPreviewFrame`
+accepts a shared decoded frame; the upload is deferred to the viewport render thread,
+then composited before editor overlays. The preview presenter currently expects
+positive RGB32 row stride and a two-channel 48 kHz audio mixer is the default
+scheduler configuration; callers must configure the scheduler to match the actual
+AudioEngine device format.
+
+The registered `GPlatform.TimelineAudioMixer` test exercises simultaneous sources,
+pan separation, device-clock mapping and underrun accounting. The
+`GPlatform.TimelinePlaybackIntegration` test generates two audio fixtures and an
+H.264 MP4 fixture, opens two video clip decoders plus two audio track decoders,
+checks video frame delivery, pumps both audio tracks into the mixer, and verifies
+audible mixed output. It returns CTest skip code 77 only when the host cannot
+provide an H.264 Media Foundation sink-writer encoder.
+
+A Windows/MSVC build and CTest run are still required to verify the new graph node,
+Media Foundation fixture generation, D3D11 shader creation, and runtime rendering
+on the target machine. No workflow is run by this change.
