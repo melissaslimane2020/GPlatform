@@ -270,6 +270,46 @@ namespace GPlatform::Project
             };
             for (const auto& [id, edges] : graph)
                 if (!visit(id)) return fail("Embedded manifest dependency graph contains a cycle");
+
+            const auto requirePackagedAsset = [&](const std::string& id)
+            {
+                return id.empty() || graph.contains(id);
+            };
+            const auto scenesDirectory = root / L"Scenes";
+            if (!std::filesystem::is_directory(scenesDirectory))
+                return fail("Packaged project is missing its Scenes directory");
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(scenesDirectory))
+            {
+                if (!entry.is_regular_file() || entry.path().extension() != L".gscene") continue;
+                Scene::Scene packagedScene;
+                if (!Scene::SceneSerializer::Load(packagedScene, entry.path()))
+                    return fail("Player could not validate a packaged scene: " + Utf8Path(entry.path()));
+                bool validReferences = true;
+                packagedScene.world.ForEach<Scene::ModelComponent>([&](Scene::EntityId, const Scene::ModelComponent& c)
+                    { if (!requirePackagedAsset(c.assetGuid)) validReferences = false; });
+                packagedScene.world.ForEach<Scene::MaterialComponent>([&](Scene::EntityId, const Scene::MaterialComponent& c)
+                    { if (!requirePackagedAsset(c.assetGuid)) validReferences = false; });
+                packagedScene.world.ForEach<Scene::TextureComponent>([&](Scene::EntityId, const Scene::TextureComponent& c)
+                    { if (!requirePackagedAsset(c.assetGuid)) validReferences = false; });
+                packagedScene.world.ForEach<Scene::AudioSourceComponent>([&](Scene::EntityId, const Scene::AudioSourceComponent& c)
+                    { for (const auto& source : c.sources) if (!requirePackagedAsset(source.assetGuid)) validReferences = false; });
+                if (!validReferences)
+                    return fail("A packaged scene references an asset absent from the verified export manifest");
+            }
+            const auto timelinesDirectory = root / L"Timelines";
+            if (!std::filesystem::is_directory(timelinesDirectory))
+                return fail("Packaged project is missing its Timelines directory");
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(timelinesDirectory))
+            {
+                if (!entry.is_regular_file() || entry.path().extension() != L".gtimeline") continue;
+                Timeline::TimelineEngine packagedTimeline;
+                if (!Timeline::TimelineSerializer::Load(packagedTimeline, entry.path()))
+                    return fail("Player could not validate a packaged Timeline: " + Utf8Path(entry.path()));
+                const auto state = packagedTimeline.Snapshot();
+                for (const auto& clip : state.clips)
+                    if (clip.enabled && !requirePackagedAsset(clip.assetId))
+                        return fail("A packaged Timeline references an asset absent from the verified export manifest");
+            }
             return true;
         }
         catch (const std::exception& exception) { return fail(std::string("Embedded manifest verification failed: ") + exception.what()); }
