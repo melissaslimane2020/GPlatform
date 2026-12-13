@@ -619,7 +619,11 @@ namespace
                     g_timelineCanvasSelectedClips.erase(selected);
                 else if (selected == g_timelineCanvasSelectedClips.end())
                     g_timelineCanvasSelectedClips.push_back(hit.clip->id);
-                g_timelineCanvasSelectedClip = hit.clip->id;
+                const bool clickedClipSelected = std::find(g_timelineCanvasSelectedClips.begin(),
+                    g_timelineCanvasSelectedClips.end(), hit.clip->id) != g_timelineCanvasSelectedClips.end();
+                g_timelineCanvasSelectedClip = clickedClipSelected
+                    ? hit.clip->id
+                    : (g_timelineCanvasSelectedClips.empty() ? std::string{} : g_timelineCanvasSelectedClips.back());
                 SelectTimelineClipListItem(g_timelineCanvasSelectedClip);
                 if (g_timelineBladeMode)
                 {
