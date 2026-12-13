@@ -1782,13 +1782,19 @@ namespace
             MessageBoxW(window, L"Create or open a project before saving scenes.", WindowTitle, MB_OK | MB_ICONINFORMATION);
             return;
         }
-        if (g_scenes.SaveCurrentScene()) return;
+        if (g_scenes.SaveCurrentScene())
+        {
+            GPlatform::Project::ProjectRecoveryService::DiscardScene(g_project.GetRootDirectory());
+            return;
+        }
 
         constexpr wchar_t filter[] = L"GPlatform Scene (*.gscene)\0*.gscene\0All Files (*.*)\0*.*\0\0";
         const auto path = ChooseFile(window, true, filter, L"gscene");
         if (path.empty()) return;
         if (!g_scenes.SaveCurrentSceneAs(path))
             MessageBoxW(window, L"Scene could not be saved.", WindowTitle, MB_OK | MB_ICONERROR);
+        else
+            GPlatform::Project::ProjectRecoveryService::DiscardScene(g_project.GetRootDirectory());
     }
 
     HMENU CreateEditorMenu()
