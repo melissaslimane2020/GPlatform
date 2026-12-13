@@ -21,7 +21,8 @@ namespace GPlatform::Project
         if (extension == ".gpmesh") return AssetType::NativeMesh;
         if (extension == ".mtl") return AssetType::Material;
         if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tif" || extension == ".tiff" || extension == ".gif" || extension == ".ico" || extension == ".webp") return AssetType::Texture;
-        if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac" || extension == ".aac" || extension == ".m4a" || extension == ".wma" || extension == ".aiff") return AssetType::Audio;\n        if (extension == ".mp4" || extension == ".mov" || extension == ".mkv" || extension == ".avi" || extension == ".wmv" || extension == ".webm" || extension == ".m4v") return AssetType::Video;
+        if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac" || extension == ".aac" || extension == ".m4a" || extension == ".wma" || extension == ".aiff") return AssetType::Audio;
+        if (extension == ".mp4" || extension == ".mov" || extension == ".mkv" || extension == ".avi" || extension == ".wmv" || extension == ".webm" || extension == ".m4v") return AssetType::Video;
         if (extension == ".hlsl" || extension == ".hlsli" || extension == ".fx") return AssetType::Shader;
         return AssetType::Unknown;
     }
