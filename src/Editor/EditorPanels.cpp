@@ -1,5 +1,6 @@
 #include "GPlatform/Editor/EditorPanels.hpp"
 #include "GPlatform/Editor/Theme.hpp"
+#include "GPlatform/Editor/ThemeLayout.hpp"
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 #include <commdlg.h>
@@ -522,12 +523,43 @@ namespace GPlatform::Editor
         const int sponsorH = themeMetrics.sponsorHeight;
         const int promptH = themeMetrics.promptHeight;
         const int showcaseH = themeMetrics.showcaseHeight;
-        const int hierarchyW = themeMetrics.hierarchyWidth;
-        const int runtimeW = themeMetrics.runtimeWidth;
-        const int inspectorW = themeMetrics.inspectorWidth;
+        int hierarchyW = themeMetrics.hierarchyWidth;
+        int runtimeW = themeMetrics.runtimeWidth;
+        int inspectorW = themeMetrics.inspectorWidth;
         const int contentTop = sponsorH + promptH + showcaseH + margin * 3;
         const int contentH = (height - contentTop - margin * 2) > 160 ? height - contentTop - margin * 2 : 160;
-        const int viewportW = (std::max)(260, width - hierarchyW - runtimeW - inspectorW - margin * 5);
+
+        // Resolve the four primary editor columns through the same stable-ID
+        // layout model used by persisted workspaces. Dock order is deterministic.
+        LayoutWorkspace editorWorkspace;
+        editorWorkspace.id = "editor.main";
+        ThemeLayoutItem hierarchyLayout;
+        hierarchyLayout.id = "editor.hierarchy";
+        hierarchyLayout.dock = LayoutDock::Left;
+        hierarchyLayout.bounds.width = hierarchyW + panelGap;
+        hierarchyLayout.margins.right = panelGap;
+        ThemeLayoutItem inspectorLayout;
+        inspectorLayout.id = "editor.inspector";
+        inspectorLayout.dock = LayoutDock::Right;
+        inspectorLayout.bounds.width = inspectorW;
+        ThemeLayoutItem runtimeLayout;
+        runtimeLayout.id = "editor.runtime";
+        runtimeLayout.dock = LayoutDock::Right;
+        runtimeLayout.bounds.width = runtimeW + panelGap;
+        runtimeLayout.margins.left = panelGap;
+        ThemeLayoutItem viewportLayout;
+        viewportLayout.id = "editor.viewport";
+        viewportLayout.dock = LayoutDock::Fill;
+        editorWorkspace.items = { hierarchyLayout, inspectorLayout, runtimeLayout, viewportLayout };
+        const auto resolvedColumns = ResolveWorkspaceLayout(editorWorkspace, { 0, contentTop, width, contentH });
+        if (resolvedColumns.size() != 4) return;
+        hierarchyW = resolvedColumns[0].bounds.width;
+        inspectorW = resolvedColumns[1].bounds.width;
+        runtimeW = resolvedColumns[2].bounds.width;
+        const int viewportX = resolvedColumns[3].bounds.x;
+        const int viewportW = resolvedColumns[3].bounds.width;
+        const int runtimeX = resolvedColumns[2].bounds.x;
+        const int inspectorX = resolvedColumns[1].bounds.x;
 
         MoveWindow(m_sponsorPanel, 0, 0, width, sponsorH, TRUE);
         MoveWindow(m_sponsorTitle, margin, 10, 170, 22, TRUE);
@@ -565,7 +597,6 @@ namespace GPlatform::Editor
         MoveWindow(m_assetViewTrashButton, contentX + assetButtonWidth * 6, assetButtonsTop, hierarchyW - assetButtonWidth * 6, buttonHeight, TRUE);
         MoveWindow(m_assetStatus, contentX + 2, assetButtonsTop + 26, hierarchyW - 4, 32, TRUE);
         MoveWindow(m_assetBrowser, contentX, assetButtonsTop + 58, hierarchyW, contentH - hierarchyHeight - 110, TRUE);
-        const int viewportX = hierarchyW + panelGap;
         for(int i=0;i<ModelingToolCount;++i) MoveWindow(m_modelingTools[i],viewportX+i*78,contentTop,76,26,TRUE);
         const int viewportBodyHeight = (std::max)(120, contentH - 30);
         const int sceneHeight = (std::max)(80, viewportBodyHeight * 58 / 100);
@@ -579,14 +610,12 @@ namespace GPlatform::Editor
         MoveWindow(m_videoPreviewPanel, viewportX, previewTop + 24, viewportW, previewHeight, TRUE);
         MoveWindow(m_videoPreviewStatus, viewportX + margin, previewTop + 26, viewportW - margin * 4, 18, TRUE);
         m_videoPreviewViewport.Resize(viewportW, previewHeight);
-        const int runtimeX = hierarchyW + margin * 2 + viewportW;
         MoveWindow(m_runtimePanel, runtimeX, contentTop, runtimeW, contentH, TRUE);
         MoveWindow(m_runtimeTitle, runtimeX + margin, contentTop + 12, runtimeW - margin * 2, 24, TRUE);
         MoveWindow(m_runtimeStatus, runtimeX + margin, contentTop + 48, runtimeW - margin * 2, 110, TRUE);
         MoveWindow(m_runtimeStart, runtimeX + margin, contentTop + 170, 95, 28, TRUE);
         MoveWindow(m_runtimeStop, runtimeX + margin + 100, contentTop + 170, 95, 28, TRUE);
 
-        const int inspectorX = runtimeX + runtimeW + margin;
         MoveWindow(m_inspector, inspectorX, contentTop, inspectorW, contentH, TRUE);
         MoveWindow(m_nameLabel, 12, 12, 100, 22, TRUE);
         MoveWindow(m_nameEdit, 12, 36, inspectorW - 24, 25, TRUE);
