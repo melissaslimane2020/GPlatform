@@ -6,19 +6,20 @@
 - Creates a D3D11 device on the first DXGI adapter and duplicates the requested output index.
 - Copies acquired frames to a D3D11 staging texture and reads rows using the mapped RowPitch, avoiding assumptions about tightly packed GPU rows. The recorder crops the bottom/right edge when an odd display dimension must be reduced to an even H.264 frame size.
 - Exposes outputIndex in ScreenRecordingConfig and adds a Creator Studio display selector populated from attached outputs on the first DXGI adapter. The selected output's dimensions and index are passed into the recorder.
-- Enables Media Foundation hardware transforms on the Sink Writer. This asks Media Foundation to prefer available hardware transforms.
+- Creates a Media Foundation DXGI device manager from the D3D11 capture device and supplies it to the Sink Writer, while enabling hardware transforms.
+- After `BeginWriting`, queries `IMFSinkWriterEx::GetTransformForStream` for the video stream and accepts startup only when the selected video encoder exposes `MFT_ENUM_HARDWARE_URL_Attribute`. The selected MFT friendly name is shown in Creator Studio; a software encoder or an uninspectable encoder causes startup to fail rather than silently falling back.
 
 ## Not yet complete or verified
 
 - The current path performs a D3D11 staging-texture CPU readback before supplying RGB32 frames to the Sink Writer. It is GPU-assisted capture, not zero-copy GPU encoding.
-- Enabling hardware transforms does not prove that the selected H.264 encoder is hardware-backed. The Sink Writer can select a software transform; actual encoder identity and hardware-only selection remain unimplemented.
+- The Sink Writer still chooses the matching encoder; this implementation does not pin a vendor-specific encoder CLSID. It verifies the actual selected H.264 MFT and refuses to start if that MFT does not expose the hardware URL attribute. A hardware MFT's presence is verified at runtime on the target machine, not by source inspection alone.
 - The display picker currently enumerates outputs on DXGI adapter 0 only. It does not yet cover all adapters or refresh automatically after hot-plug.
 - DXGI_ERROR_ACCESS_LOST now triggers a one-shot duplication/device reinitialization attempt; if it fails, recording stops with the returned HRESULT. Output hot-plug recovery, re-enumeration while the window is open, multi-adapter output enumeration, scaling/cropping, and long-session audio/video drift correction remain outstanding.
-- The current code has not been built with MSVC or tested against real DXGI displays, AAC/H.264 muxing, or playback.
+- The current code has not been built with MSVC or tested against real DXGI displays, hardware encoder selection, AAC/H.264 muxing, or playback.
 
 ## Required next validation
 
 1. Build the GPlatform target with Visual Studio 2022 on Windows.
 2. Test Desktop Duplication on multiple display configurations and handle DXGI access loss.
-3. Add an explicit hardware H.264 MFT selection/verification path so the application can report the actual encoder or fail clearly when hardware encoding is required. The current Sink Writer setting is only an enable/preference flag, not proof of hardware encoder selection.
+3. Build and run on Windows systems with supported hardware H.264 encoders; verify the displayed encoder identity, startup failure on systems without a hardware H.264 encoder, MP4 playback, and audio/video synchronization.
 4. Validate MP4 output, audio/video timestamps and playback on supported Windows hardware.
