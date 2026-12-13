@@ -271,7 +271,7 @@ int main()
         const auto runtimeAudioTrack = runtimeTimeline.AddTrack(TrackType::Audio, "Runtime audio");
         const bool clipsAdded = runtimeVideoAsset && runtimeAudioAsset &&
             runtimeVideoTrack && runtimeAudioTrack &&
-            runtimeTimeline.SetDuration(2 * TicksPerSecond) &&
+            runtimeTimeline.SetDuration(10 * TicksPerSecond) &&
             runtimeTimeline.AddClip(*runtimeVideoTrack, runtimeVideoAsset->id, 0, 2 * TicksPerSecond, 0).has_value() &&
             runtimeTimeline.AddClip(*runtimeAudioTrack, runtimeAudioAsset->id, 0, 2 * TicksPerSecond, 0).has_value();
         if (indexed && clipsAdded && runtimeAudio.Initialize(runtimeAudioConfig))
