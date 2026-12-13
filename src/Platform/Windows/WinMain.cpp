@@ -99,7 +99,9 @@ namespace
     HWND g_timelineCanvas = nullptr;
     HWND g_timelineList = nullptr;
     HWND g_timelineStatus = nullptr;
-    std::string g_timelinePanelSignature;
+    std::uint64_t g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
+    GPlatform::Timeline::Tick g_timelineCanvasPlayhead =
+        (std::numeric_limits<GPlatform::Timeline::Tick>::min)();
     std::vector<std::string> g_timelineListClipIds;
     std::string g_timelineCanvasSelectedClip;
     bool g_timelineBladeMode = false;
@@ -555,7 +557,7 @@ namespace
             if (changed)
             {
                 (void)SaveTimeline(g_mainWindow);
-                g_timelinePanelSignature.clear();
+                g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
             }
             InvalidateRect(window, nullptr, FALSE);
             return 0;
@@ -673,8 +675,12 @@ namespace
             g_timelineCanvas = nullptr;
             g_timelineList = nullptr;
             g_timelineStatus = nullptr;
-            g_timelinePanelSignature.clear();
+            g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
+            g_timelineCanvasPlayhead = (std::numeric_limits<GPlatform::Timeline::Tick>::min)();
             g_timelineListClipIds.clear();
+            g_timelineCanvasSelectedClip.clear();
+            g_timelineBladeMode = false;
+            g_timelineCanvasDrag = {};
             return 0;
         }
         return DefWindowProcW(window, message, wParam, lParam);
@@ -728,16 +734,8 @@ namespace
     {
         if (!g_timelineWindow || !g_timelineCanvas || !g_timelineList || !g_timelineStatus || !g_timeline) return;
         const auto state = g_timeline->Snapshot();
-        std::string signature = state.id + ":" + std::to_string(state.tracks.size()) + ":" +
-            std::to_string(state.clips.size());
-        for (const auto& track : state.tracks)
-            signature += "|" + track.id + ":" + track.name + ":" + std::to_string(track.order) +
-                ":" + std::to_string(static_cast<unsigned>(track.type));
-        for (const auto& clip : state.clips)
-            signature += "|" + clip.id + ":" + clip.assetId + ":" + clip.trackId + ":" +
-                std::to_string(clip.timelineStart) + ":" + std::to_string(clip.sourceIn) + ":" +
-                std::to_string(clip.sourceOut) + ":" + std::to_string(clip.playbackRate);
-        if (signature != g_timelinePanelSignature)
+        const auto revision = g_timeline->Revision();
+        if (revision != g_timelinePanelRevision)
         {
             SendMessageW(g_timelineList, LB_RESETCONTENT, 0, 0);
             g_timelineListClipIds.clear();
@@ -765,15 +763,23 @@ namespace
                         g_timelineListClipIds.push_back(clip.id);
                         (void)SendMessageW(g_timelineList, LB_SETITEMDATA,
                             static_cast<WPARAM>(clipRow), clipIndex);
+                        if (clip.id == g_timelineCanvasSelectedClip)
+                            (void)SendMessageW(g_timelineList, LB_SETCURSEL,
+                                static_cast<WPARAM>(clipRow), 0);
                     }
                 }
             }
-            g_timelinePanelSignature = std::move(signature);
+            g_timelinePanelRevision = revision;
+            InvalidateRect(g_timelineCanvas, nullptr, FALSE);
         }
-        InvalidateRect(g_timelineCanvas, nullptr, FALSE);
         if (g_timelinePlayback)
         {
             const auto snapshot = g_timelinePlayback->Snapshot();
+            if (snapshot.position != g_timelineCanvasPlayhead)
+            {
+                g_timelineCanvasPlayhead = snapshot.position;
+                InvalidateRect(g_timelineCanvas, nullptr, FALSE);
+            }
             const double seconds = static_cast<double>(snapshot.position) /
                 static_cast<double>(GPlatform::Timeline::TicksPerSecond);
             const wchar_t* stateText = snapshot.state == GPlatform::Timeline::PlaybackState::Playing ? L"Playing" :
@@ -787,6 +793,11 @@ namespace
         }
         else
         {
+            if (state.playhead != g_timelineCanvasPlayhead)
+            {
+                g_timelineCanvasPlayhead = state.playhead;
+                InvalidateRect(g_timelineCanvas, nullptr, FALSE);
+            }
             const auto text = Utf8ToWide(state.name) +
                 L" | Timeline ready | Playback unavailable (initialize a stereo audio device)";
             SetWindowTextW(g_timelineStatus, text.c_str());
@@ -855,6 +866,11 @@ namespace
         g_timelineMixer.reset();
         g_timeline.reset();
         g_timelinePath.clear();
+        g_timelineCanvasSelectedClip.clear();
+        g_timelineBladeMode = false;
+        g_timelineCanvasDrag = {};
+        g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
+        g_timelineCanvasPlayhead = (std::numeric_limits<GPlatform::Timeline::Tick>::min)();
     }
 
     bool CreateTimelineSession(HWND window, bool loadExisting, const std::filesystem::path& requestedPath = {})
@@ -1053,6 +1069,15 @@ namespace
 
     std::optional<std::string> SelectedTimelineClipId()
     {
+        if (!g_timeline) return std::nullopt;
+        if (!g_timelineCanvasSelectedClip.empty())
+        {
+            const auto state = g_timeline->Snapshot();
+            const auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                [](const auto& clip) { return clip.id == g_timelineCanvasSelectedClip; });
+            if (found != state.clips.end()) return g_timelineCanvasSelectedClip;
+            g_timelineCanvasSelectedClip.clear();
+        }
         if (!g_timelineList) return std::nullopt;
         const LRESULT row = SendMessageW(g_timelineList, LB_GETCURSEL, 0, 0);
         if (row == LB_ERR) return std::nullopt;
@@ -1060,7 +1085,8 @@ namespace
         if (itemData == LB_ERR || itemData < 0 ||
             static_cast<std::size_t>(itemData) >= g_timelineListClipIds.size())
             return std::nullopt;
-        return g_timelineListClipIds[static_cast<std::size_t>(itemData)];
+        g_timelineCanvasSelectedClip = g_timelineListClipIds[static_cast<std::size_t>(itemData)];
+        return g_timelineCanvasSelectedClip;
     }
 
     void SplitSelectedTimelineClip(HWND window)
