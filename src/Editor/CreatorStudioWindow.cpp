@@ -86,6 +86,7 @@ namespace
             SendMessageW(g_microphoneCheck, BM_SETCHECK, BST_UNCHECKED, 0);
         }
         else if (!oldMicrophone.id.empty() && g_status) SetWindowTextW(g_status, L"Previously selected microphone is unavailable. Choose a microphone explicitly.");
+        g_sourcesInitialized = true;
     }
     std::filesystem::path ChooseRecordingPath(HWND owner)
     {
