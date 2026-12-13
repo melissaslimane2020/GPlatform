@@ -939,7 +939,6 @@ namespace GPlatform::Renderer
         m_pickView = view;
         m_pickProjection = projection;
         m_hasPickMatrices = scene != nullptr;
-        m_sceneRenderer.RenderScene(scene, view, projection, m_modelingMesh != nullptr, m_rotation);
         std::shared_ptr<const Media::DecodedSample> pendingFrame;
         {
             std::scoped_lock lock(m_videoFrameMutex);
@@ -947,6 +946,7 @@ namespace GPlatform::Renderer
         }
         if (pendingFrame) (void)m_videoPresenter.Upload(*pendingFrame);
         if (m_videoPresenter.HasFrame()) (void)m_videoPresenter.Render();
+        m_sceneRenderer.RenderScene(scene, view, projection, m_modelingMesh != nullptr, m_rotation);
         RenderEditorOverlay(view, projection);
         (void)m_core.Present(m_vsync);
         m_rotation += 0.008f;
