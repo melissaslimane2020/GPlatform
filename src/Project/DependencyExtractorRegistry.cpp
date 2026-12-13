@@ -67,10 +67,10 @@ namespace GPlatform::Project
             const std::filesystem::path relative(decoded);
             if (relative.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
             { error = "Unsafe absolute dependency reference: " + value; return false; }
-            for (const auto& part : relative)
-                if (part == L".." || part == L".")
-                { error = "Dependency reference escapes its owning asset directory: " + value; return false; }
-            output.push_back({(owner.parent_path() / relative).lexically_normal(), value});
+            const auto resolved = (owner.parent_path() / relative).lexically_normal();
+            if (resolved.empty() || resolved.is_absolute() || resolved.has_root_name() || resolved.has_root_directory())
+            { error = "Dependency reference resolves outside the project root: " + value; return false; }
+            output.push_back({resolved, value});
             return true;
         }
 
