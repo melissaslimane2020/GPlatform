@@ -267,9 +267,31 @@ namespace GPlatform::Project
                 std::lock_guard lock(m_mutex);
                 m_snapshot.dependencies = local.dependencies;
             }
+            {
+                std::lock_guard lock(m_mutex);
+                local = m_snapshot;
+            }
+            if (!WriteJson(local.manifestPath, local, manifest))
+                throw std::runtime_error("Could not prepare export manifest for package embedding");
+            std::ifstream manifestInput(local.manifestPath, std::ios::binary);
+            if (!manifestInput) throw std::runtime_error("Could not read prepared export manifest");
+            std::string embeddedManifest((std::istreambuf_iterator<char>(manifestInput)), std::istreambuf_iterator<char>());
+            if (!manifestInput.eof() || embeddedManifest.empty())
+                throw std::runtime_error("Prepared export manifest is incomplete");
+
             update(ExportJobStatus::Cooking, 0.55, "Cooking validated project package");
+            AssetCookOptions cookOptions;
+            cookOptions.embeddedManifestJson = std::move(embeddedManifest);
+            cookOptions.onProgress = [&](std::uint64_t completed, std::uint64_t total)
+            {
+                if (cancelled()) return false;
+                const double fraction = total == 0 ? 1.0 : static_cast<double>(completed) / static_cast<double>(total);
+                update(ExportJobStatus::Cooking, 0.55 + 0.40 * fraction,
+                    "Cooking package data: " + std::to_string(completed) + " / " + std::to_string(total) + " bytes");
+                return !cancelled();
+            };
             std::string error;
-            if (!AssetCooker::CookProject(manifestPath, packagePath, &error))
+            if (!AssetCooker::CookProject(manifestPath, packagePath, cookOptions, &error))
                 throw std::runtime_error(error.empty() ? "AssetCooker failed" : error);
             if (cancelled()) throw std::runtime_error("Export cancelled after package publication; completed package retained");
             if (options.verifyHashesAfterCook)
@@ -285,8 +307,6 @@ namespace GPlatform::Project
                 std::lock_guard lock(m_mutex);
                 local = m_snapshot;
             }
-            if (!WriteJson(local.manifestPath, local, manifest))
-                throw std::runtime_error("Could not atomically write export manifest");
             if (!WriteReport(local.reportPath, local))
                 throw std::runtime_error("Could not atomically write export report");
             std::lock_guard lock(m_mutex);
