@@ -27,15 +27,29 @@ jobs:
         id: checkout
         uses: actions/checkout@v4
         env:
-          # GPlatform uses SHA-256 object IDs; scope this to its checkout only.
-          # The upstream vcpkg registry uses standard SHA-1 commit IDs.
-          GIT_DEFAULT_HASH: sha256
+          # GitHub stores this repository with SHA-1 object IDs. The local
+          # checkout must use the same object format to fetch successfully.
+          GIT_DEFAULT_HASH: sha1
         with:
           ref: ${{ github.ref }}
 
+      - name: Verify repository Git object format
+        id: verify_git_format
+        if: steps.checkout.outcome == 'success'
+        shell: pwsh
+        run: |
+          $format = (git rev-parse --show-object-format).Trim()
+          if ($LASTEXITCODE -ne 0) {
+            throw "Unable to determine the checked-out repository object format."
+          }
+          if ($format -ne "sha1") {
+            throw "GPlatform remote uses SHA-1 object IDs, but the local checkout uses '$format'."
+          }
+          Write-Output "Verified GPlatform repository object format: $format"
+
       - name: Locate Visual Studio MSBuild
         id: setup_msbuild
-        if: steps.checkout.outcome == 'success'
+        if: steps.checkout.outcome == 'success' && steps.verify_git_format.outcome == 'success'
         uses: microsoft/setup-msbuild@v2
         with:
           vs-version: '[17.0,18.0)'
@@ -43,10 +57,10 @@ jobs:
 
       - name: Install vcpkg and required native dependencies
         id: setup_vcpkg
-        if: steps.checkout.outcome == 'success'
+        if: steps.checkout.outcome == 'success' && steps.verify_git_format.outcome == 'success'
         shell: pwsh
         env:
-          # The vcpkg registry uses SHA-1; do not inherit GPlatform's SHA-256 format.
+          # The vcpkg registry also uses SHA-1; keep its checkout explicit.
           GIT_DEFAULT_HASH: sha1
         run: |
           New-Item -ItemType Directory -Force diagnostics | Out-Null
@@ -307,7 +321,7 @@ jobs:
           compression-level: 6
 
       - name: Fail visibly if checkout, configure, build, packaging, or upload failed
-        if: always() && (steps.checkout.outcome != 'success' || steps.setup_msbuild.outcome == 'failure' || steps.configure.outcome != 'success' || steps.build.outcome != 'success' || steps.tests.outcome != 'success' || steps.package.outcome == 'failure' || steps.upload.outcome == 'failure')
+        if: always() && (steps.checkout.outcome != 'success' || steps.verify_git_format.outcome != 'success' || steps.setup_msbuild.outcome == 'failure' || steps.configure.outcome != 'success' || steps.build.outcome != 'success' || steps.tests.outcome != 'success' || steps.package.outcome == 'failure' || steps.upload.outcome == 'failure')
         shell: pwsh
         run: |
           Write-Error "Build pipeline failed. Checkout: ${{ steps.checkout.outcome }}; Visual Studio setup: ${{ steps.setup_msbuild.outcome }}; Configure: ${{ steps.configure.outcome }}; Build: ${{ steps.build.outcome }}; Tests: ${{ steps.tests.outcome }}; Package: ${{ steps.package.outcome }}; Upload: ${{ steps.upload.outcome }}. Download GPlatform-build-diagnostics."
