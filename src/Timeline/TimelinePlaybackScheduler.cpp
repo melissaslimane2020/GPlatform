@@ -197,8 +197,8 @@ namespace GPlatform::Timeline
                 sourceFrames = static_cast<std::uint32_t>((std::min<std::uint64_t>)(
                     sourceFrames - trimStart, clipRemainingFrames));
                 if (sourceFrames == 0) continue;
-                const Tick adjustedSourcePts = block.presentationTime + static_cast<Tick>(
-                    (trimStart * static_cast<std::uint64_t>(TicksPerSecond)) / m_audioSampleRate);
+                const Tick adjustedSourcePts = (std::max)(clipSourceIn, block.presentationTime + static_cast<Tick>(
+                    (trimStart * static_cast<std::uint64_t>(TicksPerSecond)) / m_audioSampleRate));
                 const long double timelineStartValue =
                     static_cast<long double>(entry.activeClip.clip.timelineStart) +
                     (static_cast<long double>(adjustedSourcePts) - clipSourceIn) /
