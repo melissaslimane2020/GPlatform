@@ -535,11 +535,12 @@ namespace GPlatform::Timeline
                     return false;
                 const Tick overwriteEnd = timelinePosition + *duration;
                 std::vector<Clip> rightSegments;
+                bool valid = true;
                 std::erase_if(state.clips, [&](Clip& clip)
                 {
                     if (clip.trackId != trackId) return false;
                     const auto oldEnd = clip.TimelineEnd();
-                    if (!oldEnd) return true;
+                    if (!oldEnd) { valid = false; return false; }
                     if (*oldEnd <= timelinePosition || clip.timelineStart >= overwriteEnd) return false;
                     const Tick oldStart = clip.timelineStart;
                     const Tick oldSourceIn = clip.sourceIn;
@@ -554,7 +555,7 @@ namespace GPlatform::Timeline
                         const Tick leftSourceOut = sourceAt(timelinePosition);
                         const Tick rightSourceIn = sourceAt(overwriteEnd);
                         if (leftSourceOut <= oldSourceIn || rightSourceIn >= clip.sourceOut ||
-                            rightSourceIn <= leftSourceOut) return true;
+                            rightSourceIn <= leftSourceOut) { valid = false; return false; }
                         Clip right = clip;
                         right.id = Core::NewGuid();
                         right.sourceIn = rightSourceIn;
@@ -568,7 +569,7 @@ namespace GPlatform::Timeline
                         {
                             std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position < rightLocal; });
                             for (auto& key : lane.keys) key.position -= rightLocal;
-                            if (!lane.NormalizeAndValidate()) return true;
+                            if (!lane.NormalizeAndValidate()) { valid = false; return false; }
                         }
                         rightSegments.push_back(std::move(right));
                         return false;
@@ -576,7 +577,7 @@ namespace GPlatform::Timeline
                     if (oldStart < timelinePosition)
                     {
                         const Tick leftSourceOut = sourceAt(timelinePosition);
-                        if (leftSourceOut <= oldSourceIn) return true;
+                        if (leftSourceOut <= oldSourceIn) { valid = false; return false; }
                         clip.sourceOut = leftSourceOut;
                         const Tick localEnd = timelinePosition - oldStart;
                         for (auto& lane : clip.automation)
@@ -586,7 +587,7 @@ namespace GPlatform::Timeline
                     if (*oldEnd > overwriteEnd)
                     {
                         const Tick rightSourceIn = sourceAt(overwriteEnd);
-                        if (rightSourceIn >= clip.sourceOut) return true;
+                        if (rightSourceIn >= clip.sourceOut) { valid = false; return false; }
                         const Tick localOffset = overwriteEnd - oldStart;
                         clip.sourceIn = rightSourceIn;
                         clip.timelineStart = overwriteEnd;
@@ -594,12 +595,13 @@ namespace GPlatform::Timeline
                         {
                             std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position < localOffset; });
                             for (auto& key : lane.keys) key.position -= localOffset;
-                            if (!lane.NormalizeAndValidate()) return true;
+                            if (!lane.NormalizeAndValidate()) { valid = false; return false; }
                         }
                         return false;
                     }
                     return true;
                 });
+                if (!valid) return false;
                 for (auto& right : rightSegments) state.clips.push_back(std::move(right));
                 state.clips.push_back(std::move(inserted));
                 if (state.duration > 0) state.duration = (std::max)(state.duration, overwriteEnd);
