@@ -380,9 +380,13 @@ namespace GPlatform::Audio
 
         [[nodiscard]] bool Attach(const Timeline::PlaybackSnapshot& snapshot) noexcept
         {
-            if (m_attached || m_sampleRate == 0 ||
-                !m_engine.SetTimelinePcmCallback(&TimelineAudioMixer::AudioEngineCallback, &m_mixer))
+            if (m_attached || m_sampleRate == 0) return false;
+            m_mixer.SetPlaybackEnabled(false);
+            if (!m_engine.SetTimelinePcmCallback(&TimelineAudioMixer::AudioEngineCallback, &m_mixer))
+            {
+                m_mixer.SetPlaybackEnabled(true);
                 return false;
+            }
             m_attached = true;
             Synchronize(snapshot);
             return true;
