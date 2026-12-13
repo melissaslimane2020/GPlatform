@@ -103,7 +103,8 @@ int main() {
     assert(state.clips[0].colorGrading.shadows.strength == 0.5);
     assert(state.clips[0].colorGrading.hueBands[0].hueShiftDegrees == 12.0);
     assert(state.clips[0].colorGrading.lutIntensity == 0.65);
-    assert(state.clips[0].colorGrading.lutInterpolation == CubeInterpolation::Trilinear);\n    assert(state.clips[0].colorGrading.lutReference == lutFile.string());
+    assert(state.clips[0].colorGrading.lutInterpolation == CubeInterpolation::Trilinear);
+    assert(state.clips[0].colorGrading.lutReference == lutFile.string());
     std::error_code ec;
     std::filesystem::remove(file, ec);
     std::filesystem::remove(lutFile, ec);
