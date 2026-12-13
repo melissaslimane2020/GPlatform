@@ -1,0 +1,312 @@
+#include "GPlatform/Project/ProjectExportService.hpp"
+
+#include "GPlatform/Project/AssetCooker.hpp"
+#include "GPlatform/Project/ProjectManifest.hpp"
+#include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Timeline/TimelineSerializer.hpp"
+
+#include <Windows.h>
+#include <bcrypt.h>
+
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <iomanip>
+#include <map>
+#include <set>
+#include <sstream>
+#include <unordered_map>
+
+namespace GPlatform::Project
+{
+    namespace
+    {
+        void SetSnapshot(ProjectExportSnapshot& snapshot, ExportJobStatus status,
+            double progress, std::string message)
+        {
+            snapshot.status = status;
+            snapshot.progress = std::clamp(progress, 0.0, 1.0);
+            snapshot.message = std::move(message);
+        }
+
+        std::string Utf8Path(const std::filesystem::path& path)
+        {
+            const auto value = path.generic_u8string();
+            return {reinterpret_cast<const char*>(value.data()), value.size()};
+        }
+
+        std::string JsonEscape(const std::string& value)
+        {
+            std::string out;
+            out.reserve(value.size() + 8);
+            for (unsigned char c : value)
+            {
+                switch (c)
+                {
+                case '"': out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                default:
+                    if (c < 0x20) { constexpr char hex[] = "0123456789abcdef"; out += "\\u00"; out += hex[c >> 4]; out += hex[c & 15]; }
+                    else out += static_cast<char>(c);
+                }
+            }
+            return out;
+        }
+
+        std::string Sha256(const std::filesystem::path& path)
+        {
+            BCRYPT_ALG_HANDLE algorithm = nullptr;
+            BCRYPT_HASH_HANDLE hash = nullptr;
+            DWORD objectLength = 0, returned = 0;
+            std::vector<UCHAR> object;
+            std::array<UCHAR, 32> digest{};
+            if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0) return {};
+            const auto close = [&] { if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0); };
+            if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectLength),
+                sizeof(objectLength), &returned, 0) < 0 || objectLength == 0) { close(); return {}; }
+            object.resize(objectLength);
+            if (BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) < 0) { close(); return {}; }
+            std::ifstream input(path, std::ios::binary);
+            if (!input) { BCryptDestroyHash(hash); close(); return {}; }
+            std::array<char, 1024 * 1024> buffer{};
+            while (input)
+            {
+                input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                const auto count = input.gcount();
+                if (count > 0 && BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()),
+                    static_cast<ULONG>(count), 0) < 0) { BCryptDestroyHash(hash); close(); return {}; }
+            }
+            if (!input.eof() || BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) < 0)
+            { BCryptDestroyHash(hash); close(); return {}; }
+            BCryptDestroyHash(hash); close();
+            constexpr char digits[] = "0123456789abcdef";
+            std::string result(64, '0');
+            for (std::size_t i = 0; i < digest.size(); ++i)
+            { result[i * 2] = digits[digest[i] >> 4]; result[i * 2 + 1] = digits[digest[i] & 15]; }
+            return result;
+        }
+
+        bool WriteJson(const std::filesystem::path& path, const ProjectExportSnapshot& snapshot,
+            const ProjectManifest& project, const std::filesystem::path& root)
+        {
+            const auto temporary = std::filesystem::path(path.wstring() + L".tmp");
+            {
+                std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+                if (!out) return false;
+                out << "{\n  \"schema\": \"gplatform.export-manifest.v1\",\n"
+                    << "  \"projectId\": \"" << JsonEscape(project.id) << "\",\n"
+                    << "  \"projectName\": \"" << JsonEscape(Utf8Path(project.name)) << "\",\n"
+                    << "  \"package\": \"" << JsonEscape(snapshot.packagePath.filename().string()) << "\",\n"
+                    << "  \"dependencies\": [\n";
+                for (std::size_t i = 0; i < snapshot.dependencies.size(); ++i)
+                {
+                    const auto& item = snapshot.dependencies[i];
+                    out << "    {\"assetId\":\"" << JsonEscape(item.assetId) << "\",\"path\":\""
+                        << JsonEscape(Utf8Path(item.relativePath)) << "\",\"sizeBytes\":" << item.sizeBytes
+                        << ",\"sha256\":\"" << item.sha256 << "\",\"dependencies\":[";
+                    for (std::size_t j = 0; j < item.dependencies.size(); ++j)
+                    { if (j) out << ','; out << '\"' << JsonEscape(item.dependencies[j]) << '\"'; }
+                    out << "]}" << (i + 1 == snapshot.dependencies.size() ? "\n" : ",\n");
+                }
+                out << "  ]\n}\n";
+                out.flush();
+                if (!out) { out.close(); std::error_code ec; std::filesystem::remove(temporary, ec); return false; }
+            }
+            return MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+        }
+
+        bool WriteReport(const std::filesystem::path& path, const ProjectExportSnapshot& snapshot)
+        {
+            const auto temporary = std::filesystem::path(path.wstring() + L".tmp");
+            {
+                std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+                if (!out) return false;
+                out << "{\n  \"schema\": \"gplatform.export-report.v1\",\n"
+                    << "  \"jobId\": \"" << JsonEscape(snapshot.jobId) << "\",\n"
+                    << "  \"status\": \"completed\",\n"
+                    << "  \"package\": \"" << JsonEscape(Utf8Path(snapshot.packagePath)) << "\",\n"
+                    << "  \"dependencyCount\": " << snapshot.dependencies.size() << ",\n"
+                    << "  \"manifest\": \"" << JsonEscape(Utf8Path(snapshot.manifestPath)) << "\"\n}\n";
+                out.flush();
+                if (!out) { out.close(); std::error_code ec; std::filesystem::remove(temporary, ec); return false; }
+            }
+            return MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+        }
+    }
+
+    ProjectExportService::~ProjectExportService() { Cancel(); Wait(); }
+
+    bool ProjectExportService::StartExport(const std::filesystem::path& manifestPath,
+        const std::filesystem::path& packagePath, ProjectExportOptions options)
+    {
+        std::lock_guard lock(m_mutex);
+        if (manifestPath.empty() || packagePath.empty()) return false;
+        if (m_worker.joinable())
+        {
+            if (m_snapshot.status == ExportJobStatus::Queued ||
+                m_snapshot.status == ExportJobStatus::Validating ||
+                m_snapshot.status == ExportJobStatus::ResolvingDependencies ||
+                m_snapshot.status == ExportJobStatus::Cooking) return false;
+            m_worker.join();
+        }
+        m_cancelRequested.store(false);
+        m_snapshot = {};
+        m_snapshot.jobId = std::to_string(GetTickCount64());
+        m_snapshot.packagePath = packagePath;
+        m_snapshot.manifestPath = std::filesystem::path(packagePath.wstring() + L".manifest.json");
+        m_snapshot.reportPath = std::filesystem::path(packagePath.wstring() + L".report.json");
+        m_snapshot.startedAt = std::chrono::system_clock::now();
+        SetSnapshot(m_snapshot, ExportJobStatus::Queued, 0.0, "Export queued");
+        m_worker = std::jthread([this, manifestPath, packagePath, options](std::stop_token stop)
+            { Run(manifestPath, packagePath, options, stop); });
+        return true;
+    }
+
+    ProjectExportSnapshot ProjectExportService::Snapshot() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_snapshot;
+    }
+
+    void ProjectExportService::Cancel() noexcept
+    {
+        m_cancelRequested.store(true);
+        if (m_worker.joinable()) m_worker.request_stop();
+    }
+
+    void ProjectExportService::Wait() noexcept
+    {
+        if (m_worker.joinable()) m_worker.join();
+    }
+
+    void ProjectExportService::Run(std::filesystem::path manifestPath,
+        std::filesystem::path packagePath, ProjectExportOptions options, std::stop_token stop) noexcept
+    {
+        const auto cancelled = [&] { return stop.stop_requested() || m_cancelRequested.load(); };
+        const auto update = [&](ExportJobStatus status, double progress, std::string message)
+        { std::lock_guard lock(m_mutex); SetSnapshot(m_snapshot, status, progress, std::move(message)); };
+        try
+        {
+            update(ExportJobStatus::Validating, 0.05, "Validating project manifest and startup content");
+            ProjectManifest manifest;
+            if (!ProjectManifest::Load(manifestPath, manifest)) throw std::runtime_error("Project manifest is invalid");
+            const auto root = std::filesystem::weakly_canonical(std::filesystem::absolute(manifestPath)).parent_path();
+            const std::filesystem::path sceneRelative(manifest.startScene), timelineRelative(manifest.startTimeline);
+            if (sceneRelative.empty() || sceneRelative.is_absolute() || sceneRelative.has_root_name() ||
+                timelineRelative.empty() || timelineRelative.is_absolute() || timelineRelative.has_root_name())
+                throw std::runtime_error("Manifest contains an unsafe startup path");
+            Scene::Scene scene;
+            if (!Scene::SceneSerializer::Load(scene, root / sceneRelative))
+                throw std::runtime_error("Startup scene could not be deserialized");
+            Timeline::TimelineEngine timeline;
+            if (!Timeline::TimelineSerializer::Load(timeline, root / timelineRelative))
+                throw std::runtime_error("Startup Timeline could not be deserialized");
+            if (cancelled()) throw std::runtime_error("Export cancelled");
+
+            update(ExportJobStatus::ResolvingDependencies, 0.20, "Building scene and Timeline dependency graph");
+            AssetRegistry registry;
+            if (!registry.Scan(root, manifest.assetDirectory))
+                throw std::runtime_error("Asset registry scan failed; dependency graph cannot be trusted");
+            std::unordered_map<std::string, const AssetRecord*> byId;
+            for (const auto& asset : registry.GetAssets()) byId.emplace(asset.id, &asset);
+            std::map<std::string, std::set<std::string>> graph;
+            const auto addReference = [&](const std::string& owner, const std::string& id)
+            {
+                if (id.empty()) return;
+                const auto found = byId.find(id);
+                if (found == byId.end()) throw std::runtime_error("Unresolved asset GUID referenced by project content: " + id);
+                graph[owner].insert(id);
+                graph.try_emplace(id);
+            };
+            scene.world.ForEach<Scene::ModelComponent>([&](Scene::EntityId, const Scene::ModelComponent& c)
+                { addReference("scene:" + scene.id, c.assetGuid); });
+            scene.world.ForEach<Scene::MaterialComponent>([&](Scene::EntityId, const Scene::MaterialComponent& c)
+                { addReference("scene:" + scene.id, c.assetGuid); });
+            scene.world.ForEach<Scene::TextureComponent>([&](Scene::EntityId, const Scene::TextureComponent& c)
+                { addReference("scene:" + scene.id, c.assetGuid); });
+            scene.world.ForEach<Scene::AudioSourceComponent>([&](Scene::EntityId, const Scene::AudioSourceComponent& c)
+                { for (const auto& source : c.sources) addReference("scene:" + scene.id, source.assetGuid); });
+            const auto timelineState = timeline.Snapshot();
+            for (const auto& clip : timelineState.clips)
+                if (clip.enabled) addReference("timeline:" + timelineState.id, clip.assetId);
+            if (cancelled()) throw std::runtime_error("Export cancelled");
+
+            ProjectExportSnapshot local;
+            {
+                std::lock_guard lock(m_mutex);
+                local = m_snapshot;
+            }
+            std::set<std::string> selected;
+            for (const auto& [owner, dependencies] : graph)
+                for (const auto& id : dependencies) selected.insert(id);
+            // The cooker currently preserves the complete Assets tree. Record that
+            // conservative closure explicitly so no unknown plugin/runtime reference is dropped.
+            if (options.includeAllProjectAssets)
+                for (const auto& asset : registry.GetAssets()) selected.insert(asset.id);
+            for (const auto& id : selected)
+            {
+                if (cancelled()) throw std::runtime_error("Export cancelled");
+                const auto found = byId.find(id);
+                if (found == byId.end()) throw std::runtime_error("Dependency graph contains an unknown asset");
+                const auto* asset = found->second;
+                ExportDependency item;
+                item.assetId = id;
+                item.relativePath = asset->relativePath;
+                item.sizeBytes = asset->sizeBytes;
+                item.sha256 = Sha256(root / asset->relativePath);
+                if (item.sha256.empty()) throw std::runtime_error("SHA-256 computation failed for " + Utf8Path(asset->relativePath));
+                const auto edges = graph.find(id);
+                if (edges != graph.end()) item.dependencies.assign(edges->second.begin(), edges->second.end());
+                local.dependencies.push_back(std::move(item));
+            }
+            {
+                std::lock_guard lock(m_mutex);
+                m_snapshot.dependencies = local.dependencies;
+            }
+            update(ExportJobStatus::Cooking, 0.55, "Cooking validated project package");
+            std::string error;
+            if (!AssetCooker::CookProject(manifestPath, packagePath, &error))
+                throw std::runtime_error(error.empty() ? "AssetCooker failed" : error);
+            if (cancelled()) throw std::runtime_error("Export cancelled after package publication; completed package retained");
+            if (options.verifyHashesAfterCook)
+            {
+                for (const auto& item : local.dependencies)
+                {
+                    if (cancelled()) throw std::runtime_error("Export cancelled during integrity verification");
+                    if (Sha256(root / item.relativePath) != item.sha256)
+                        throw std::runtime_error("Source asset changed during export: " + Utf8Path(item.relativePath));
+                }
+            }
+            {
+                std::lock_guard lock(m_mutex);
+                local = m_snapshot;
+            }
+            if (!WriteJson(local.manifestPath, local, manifest, root))
+                throw std::runtime_error("Could not atomically write export manifest");
+            if (!WriteReport(local.reportPath, local))
+                throw std::runtime_error("Could not atomically write export report");
+            std::lock_guard lock(m_mutex);
+            SetSnapshot(m_snapshot, ExportJobStatus::Completed, 1.0, "Project package and export reports completed");
+            m_snapshot.finishedAt = std::chrono::system_clock::now();
+        }
+        catch (const std::exception& e)
+        {
+            std::lock_guard lock(m_mutex);
+            m_snapshot.error = e.what();
+            const bool wasCancelled = cancelled() || m_snapshot.error == "Export cancelled";
+            SetSnapshot(m_snapshot, wasCancelled ? ExportJobStatus::Cancelled : ExportJobStatus::Failed,
+                m_snapshot.progress, wasCancelled ? "Export cancelled" : "Export failed");
+            m_snapshot.finishedAt = std::chrono::system_clock::now();
+        }
+        catch (...)
+        {
+            std::lock_guard lock(m_mutex);
+            m_snapshot.error = "Unknown export failure";
+            SetSnapshot(m_snapshot, ExportJobStatus::Failed, m_snapshot.progress, "Export failed");
+            m_snapshot.finishedAt = std::chrono::system_clock::now();
+        }
+    }
+}
