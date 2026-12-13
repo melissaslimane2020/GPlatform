@@ -55,6 +55,11 @@ namespace GPlatform::Project
 
     bool MediaLibraryService::Refresh(std::string& error)
     {
+        if (!IsWithin(m_assetRoot, m_projectRoot))
+        {
+            error = "Configured asset directory escapes the project root.";
+            return false;
+        }
         if (!m_registry.Scan(m_projectRoot, m_assetRoot.lexically_relative(m_projectRoot)))
         {
             error = "Asset registry refresh failed after filesystem operation.";
@@ -70,7 +75,8 @@ namespace GPlatform::Project
         if (!record) return false;
         relative = record->relativePath.lexically_normal();
         absolute = (m_projectRoot / relative).lexically_normal();
-        return IsWithin(absolute, m_assetRoot) && std::filesystem::is_regular_file(absolute);
+        return IsWithin(m_assetRoot, m_projectRoot) && IsWithin(absolute, m_assetRoot) &&
+            std::filesystem::is_regular_file(absolute);
     }
 
     std::filesystem::path MediaLibraryService::UniquePath(
@@ -97,6 +103,8 @@ namespace GPlatform::Project
     MediaOperationResult MediaLibraryService::Import(const std::filesystem::path& source)
     {
         std::error_code error;
+        if (!IsWithin(m_assetRoot, m_projectRoot))
+            return {false, {}, "Configured asset directory escapes the project root."};
         if (!std::filesystem::is_regular_file(source, error) || error)
             return {false, {}, "Import source is not a readable regular file."};
         std::filesystem::create_directories(m_assetRoot, error);
@@ -224,6 +232,10 @@ namespace GPlatform::Project
 
     MediaOperationResult MediaLibraryService::Restore(const std::string& assetId)
     {
+        if (!IsSafeLeaf(std::filesystem::path(assetId)))
+            return {false, {}, "Invalid trash entry identifier."};
+        if (!IsWithin(m_assetRoot, m_projectRoot))
+            return {false, {}, "Configured asset directory escapes the project root."};
         const auto entryDirectory = m_trashRoot / assetId;
         const auto originFile = entryDirectory / L".origin";
         std::ifstream origin(originFile, std::ios::binary);
