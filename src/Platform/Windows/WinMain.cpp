@@ -232,8 +232,8 @@ namespace
     constexpr int TimelineStatusControlId = 7101;
     constexpr int TimelineCanvasControlId = 7102;
     constexpr int TimelineLabelWidth = 150;
-    constexpr int TimelineRulerHeight = 28;
-    constexpr int TimelineTrackRowHeight = 42;
+    int TimelineRulerHeight() noexcept { return GPlatform::Editor::ThemeManager::Instance().Metrics().timelineRulerHeight; }
+    int TimelineTrackRowHeight() noexcept { return GPlatform::Editor::ThemeManager::Instance().Metrics().timelineTrackHeight; }
 
     GPlatform::Timeline::Tick TimelineDisplayEnd(const GPlatform::Timeline::TimelineState& state)
     {
@@ -387,9 +387,10 @@ namespace
 
     void DrawTimelineCanvas(HWND canvas, HDC dc)
     {
+        const auto& palette = GPlatform::Editor::ThemeManager::Instance().Palette();
         RECT client{};
         GetClientRect(canvas, &client);
-        FillRect(dc, &client, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1));
+        HBRUSH canvasBrush = CreateSolidBrush(palette.timelineBackground);\n        FillRect(dc, &client, canvasBrush);\n        DeleteObject(canvasBrush);
         SetBkMode(dc, TRANSPARENT);
 
         if (!g_timeline)
@@ -414,7 +415,7 @@ namespace
             return TimelineLabelWidth + static_cast<int>(ratio * plotWidth);
         };
 
-        HBRUSH headerBrush = CreateSolidBrush(RGB(232, 235, 240));
+        HBRUSH headerBrush = CreateSolidBrush(palette.panelHeader);
         RECT header{0, 0, client.right, TimelineRulerHeight};
         FillRect(dc, &header, headerBrush);
         DeleteObject(headerBrush);
@@ -422,7 +423,7 @@ namespace
         const double viewSeconds = static_cast<double>(viewEnd - viewStart) /
             static_cast<double>(GPlatform::Timeline::TicksPerSecond);
         const int tickSeconds = (std::max)(1, static_cast<int>(std::ceil(viewSeconds / 12.0)));
-        HPEN gridPen = CreatePen(PS_SOLID, 1, RGB(215, 220, 228));
+        HPEN gridPen = CreatePen(PS_SOLID, 1, palette.timelineGrid);
         const auto oldPen = SelectObject(dc, gridPen);
         for (int second = 0; second <= static_cast<int>(std::ceil(viewSeconds)); second += tickSeconds)
         {
@@ -444,17 +445,17 @@ namespace
             const auto& track = tracks[static_cast<std::size_t>(firstVisibleTrack + row)];
             const int y = TimelineRulerHeight + row * TimelineTrackRowHeight;
             RECT labelRect{0, y, TimelineLabelWidth - 2, y + TimelineTrackRowHeight - 1};
-            HBRUSH labelBrush = CreateSolidBrush(RGB(242, 244, 247));
+            HBRUSH labelBrush = CreateSolidBrush(palette.panelBackground);
             FillRect(dc, &labelRect, labelBrush);
             DeleteObject(labelBrush);
 
             const auto trackLabel = Utf8ToWide(track.name);
             RECT trackTextRect{8, y + 4, TimelineLabelWidth - 8, y + TimelineTrackRowHeight - 4};
-            SetTextColor(dc, RGB(35, 43, 55));
+            SetTextColor(dc, palette.textPrimary);
             DrawTextW(dc, trackLabel.c_str(), -1, &trackTextRect,
                 DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 
-            HPEN separator = CreatePen(PS_SOLID, 1, RGB(220, 224, 230));
+            HPEN separator = CreatePen(PS_SOLID, 1, palette.border);
             const auto previousPen = SelectObject(dc, separator);
             MoveToEx(dc, 0, y + TimelineTrackRowHeight - 1, nullptr);
             LineTo(dc, client.right, y + TimelineTrackRowHeight - 1);
@@ -473,18 +474,18 @@ namespace
                 RECT regionRect{regionLeft, y + 2, (std::min)(regionRight, client.right - 2),
                     y + TimelineTrackRowHeight - 2};
                 HBRUSH regionBrush = CreateSolidBrush(selectedRegion
-                    ? RGB(190, 215, 248) : RGB(232, 239, 248));
+                    ? palette.selectionBackground : palette.panelHeader);
                 FillRect(dc, &regionRect, regionBrush);
                 DeleteObject(regionBrush);
                 HPEN regionPen = CreatePen(PS_SOLID, selectedRegion ? 2 : 1,
-                    selectedRegion ? RGB(35, 100, 190) : RGB(155, 177, 204));
+                    selectedRegion ? palette.accent : palette.border);
                 const auto previousRegionPen = SelectObject(dc, regionPen);
                 const auto previousRegionBrush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
                 Rectangle(dc, regionRect.left, regionRect.top, regionRect.right, regionRect.bottom);
                 SelectObject(dc, previousRegionBrush);
                 SelectObject(dc, previousRegionPen);
                 DeleteObject(regionPen);
-                SetTextColor(dc, RGB(45, 65, 90));
+                SetTextColor(dc, palette.textPrimary);
                 RECT regionText{regionRect.left + 4, regionRect.top, regionRect.right - 3, regionRect.bottom};
                 const auto regionLabel = Utf8ToWide(marker.name);
                 DrawTextW(dc, regionLabel.c_str(), -1, &regionText,
@@ -504,13 +505,13 @@ namespace
                     g_timelineCanvasSelectedClips.end(), clip.id) != g_timelineCanvasSelectedClips.end() ||
                     clip.id == g_timelineCanvasSelectedClip;
                 const COLORREF color = track.type == GPlatform::Timeline::TrackType::Audio
-                    ? RGB(54, 112, 174) : RGB(48, 137, 104);
+                    ? palette.audioClip : palette.videoClip;
                 HBRUSH clipBrush = CreateSolidBrush(color);
                 FillRect(dc, &clipRect, clipBrush);
                 DeleteObject(clipBrush);
                 if (selected)
                 {
-                    HPEN selectionPen = CreatePen(PS_SOLID, 2, RGB(255, 205, 70));
+                    HPEN selectionPen = CreatePen(PS_SOLID, 2, palette.accent);
                     const auto previous = SelectObject(dc, selectionPen);
                     const auto oldBrush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
                     Rectangle(dc, clipRect.left, clipRect.top, clipRect.right, clipRect.bottom);
@@ -519,13 +520,13 @@ namespace
                     DeleteObject(selectionPen);
                 }
                 // Visible trim handles are interactive hit targets at both clip edges.
-                HBRUSH handleBrush = CreateSolidBrush(RGB(235, 240, 245));
+                HBRUSH handleBrush = CreateSolidBrush(palette.textSecondary);
                 RECT leftHandle{clipRect.left, clipRect.top, (std::min)(clipRect.left + 4, clipRect.right), clipRect.bottom};
                 RECT rightHandle{(std::max)(clipRect.left, clipRect.right - 4), clipRect.top, clipRect.right, clipRect.bottom};
                 FillRect(dc, &leftHandle, handleBrush);
                 FillRect(dc, &rightHandle, handleBrush);
                 DeleteObject(handleBrush);
-                SetTextColor(dc, RGB(255, 255, 255));
+                SetTextColor(dc, palette.selectionText);
                 RECT clipTextRect{clipRect.left + 5, clipRect.top, clipRect.right - 3, clipRect.bottom};
                 const auto clipLabel = Utf8ToWide(clip.assetId);
                 DrawTextW(dc, clipLabel.c_str(), -1, &clipTextRect,
@@ -540,20 +541,20 @@ namespace
             const int markerX = xForTick(marker.position);
             const bool selectedMarker = marker.id == g_timelineCanvasSelectedMarker;
             HPEN markerPen = CreatePen(PS_SOLID, selectedMarker ? 3 : 1,
-                selectedMarker ? RGB(40, 110, 210) : RGB(190, 130, 35));
+                selectedMarker ? palette.accent : palette.warning);
             const auto previous = SelectObject(dc, markerPen);
             MoveToEx(dc, markerX, 0, nullptr);
             LineTo(dc, markerX, client.bottom);
             SelectObject(dc, previous);
             DeleteObject(markerPen);
-            SetTextColor(dc, selectedMarker ? RGB(25, 75, 165) : RGB(120, 78, 18));
+            SetTextColor(dc, palette.textPrimary);
             const auto label = Utf8ToWide(marker.name);
             TextOutW(dc, markerX + 3, 22, label.c_str(), static_cast<int>(label.size()));
         }
 
         const auto playhead = g_timelinePlayback
             ? g_timelinePlayback->Snapshot().position : state.playhead;
-        HPEN playheadPen = CreatePen(PS_SOLID, 2, RGB(210, 48, 48));
+        HPEN playheadPen = CreatePen(PS_SOLID, 2, palette.error);
         SelectObject(dc, playheadPen);
         const int playheadX = xForTick(playhead);
         MoveToEx(dc, playheadX, 0, nullptr);
@@ -1026,6 +1027,14 @@ namespace
     {
         switch (message)
         {
+        case WM_ERASEBKGND:
+        {
+            RECT client{};
+            GetClientRect(window, &client);
+            FillRect(reinterpret_cast<HDC>(wParam), &client,
+                GPlatform::Editor::ThemeManager::Instance().WindowBrush());
+            return TRUE;
+        }
         case WM_CREATE:
         {
             const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
@@ -2378,6 +2387,20 @@ namespace
             GPlatform::Project::ProjectRecoveryService::DiscardScene(g_project.GetRootDirectory());
     }
 
+    void ApplyMenuTheme(HWND window)
+    {
+        HMENU menu = GetMenu(window);
+        if (!menu) return;
+        MENUINFO info{};
+        info.cbSize = sizeof(info);
+        info.fMask = MIM_BACKGROUND;
+        info.hbrBack = GPlatform::Editor::ThemeManager::Instance().MenuBrush();
+        SetMenuInfo(menu, &info);
+        for (int index = 0; index < GetMenuItemCount(menu); ++index)
+            if (HMENU popup = GetSubMenu(menu, index)) SetMenuInfo(popup, &info);
+        DrawMenuBar(window);
+    }
+
     HMENU CreateEditorMenu()
     {
         HMENU menu = CreateMenu();
@@ -2478,6 +2501,14 @@ namespace
 
         switch (message)
         {
+        case WM_ERASEBKGND:
+        {
+            RECT client{};
+            GetClientRect(window, &client);
+            FillRect(reinterpret_cast<HDC>(wParam), &client,
+                GPlatform::Editor::ThemeManager::Instance().WindowBrush());
+            return TRUE;
+        }
         case WM_CREATE:
         {
             const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
@@ -2651,7 +2682,7 @@ namespace
                 {
                     theme.ApplyToWindow(window);
                     if (g_timelineWindow) theme.ApplyToWindow(g_timelineWindow);
-                    DrawMenuBar(window);
+                    ApplyMenuTheme(window);
                 }
                 return 0;
             }
@@ -2662,7 +2693,7 @@ namespace
                 (void)theme.Save(GetThemeConfigPath());
                 theme.ApplyToWindow(window);
                 if (g_timelineWindow) theme.ApplyToWindow(g_timelineWindow);
-                DrawMenuBar(window);
+                ApplyMenuTheme(window);
                 return 0;
             }
             case CommandNewProject:
