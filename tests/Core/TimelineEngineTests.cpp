@@ -391,6 +391,14 @@ int main()
         [&](const TimelineMarker& marker) { return marker.id == *regionMarker; });
     assert(restoredRegion != markerState.markers.end() && restoredRegion->name == "Dialogue" &&
         restoredRegion->position == 5 * TicksPerSecond && restoredRegion->duration == 4 * TicksPerSecond);
+    assert(markerTimeline.Redo());
+    markerState = markerTimeline.Snapshot();
+    const auto movedRegion = std::find_if(markerState.markers.begin(), markerState.markers.end(),
+        [&](const TimelineMarker& marker) { return marker.id == *regionMarker; });
+    assert(movedRegion != markerState.markers.end() && movedRegion->name == "Interview" &&
+        movedRegion->position == 6 * TicksPerSecond && movedRegion->duration == 3 * TicksPerSecond);
+    assert(!markerTimeline.UpdateMarker(*regionMarker, -TicksPerSecond, "Invalid", 0));
+    assert(!markerTimeline.UpdateMarker(*regionMarker, 19 * TicksPerSecond, "Overflow", 2 * TicksPerSecond));
     assert(!markerTimeline.AddMarker(19 * TicksPerSecond, "Out of range", 2 * TicksPerSecond));
     assert(markerTimeline.RemoveMarker(*pointMarker));
     assert(markerTimeline.Undo());
