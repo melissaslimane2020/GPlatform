@@ -144,6 +144,7 @@ int main()
     using namespace GPlatform::Timeline;
     const auto root = std::filesystem::temp_directory_path() /
         (L"GPlatformTimelinePlayback_" + std::to_wstring(GetCurrentProcessId()));
+    std::filesystem::remove_all(root);
     std::filesystem::create_directories(root);
     const auto videoPath = root / L"two_clips.mp4";
     const auto audioOne = root / L"audio_one.wav";
