@@ -114,7 +114,7 @@ namespace GPlatform::Project
                         }
                     }
                     std::size_t streamCount = 0;
-                    if (record >> streamCount && streamCount <= 256) {
+                    if (record >> streamCount && streamCount <= 4096) {
                         for (std::size_t i = 0; i < streamCount; ++i) {
                             MediaStreamMetadata stream{};
                             if (!(record >> stream.streamIndex >> std::quoted(stream.majorType) >> std::quoted(stream.codec)
@@ -199,14 +199,13 @@ namespace GPlatform::Project
                 AssetMetadata assetMetadata{};
                 const bool unchanged = it != known.end() &&
                     it->second.sizeBytes == safeSize && it->second.modifiedTime == timestamp;
-                if (unchanged && !it->second.metadata.sha256.empty())
-                    assetMetadata = it->second.metadata;
-                else if (unchanged && (it->second.metadata.imageMetadataAvailable || it->second.metadata.mediaMetadataAvailable))
+                if (unchanged && (it->second.metadata.imageMetadataAvailable || it->second.metadata.mediaMetadataAvailable))
                     assetMetadata = it->second.metadata;
                 else if (assetType == AssetType::Texture || assetType == AssetType::Audio ||
                     assetType == AssetType::Video)
                     (void)ExtractAssetMetadata(entry.path(), assetType, assetMetadata);
-                if (assetMetadata.sha256.empty()) assetMetadata.sha256 = ComputeSha256(entry.path());
+                // Always hash current bytes; size and timestamp cannot prove content identity.
+                assetMetadata.sha256 = ComputeSha256(entry.path());
 
                 discovered.push_back({it == known.end() ? Core::NewGuid() : it->second.id,
                     relative, assetType, safeSize, timestamp, std::move(assetMetadata)});
