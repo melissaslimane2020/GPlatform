@@ -205,11 +205,11 @@ int main() {
             for(const auto b:composed.data)if(b!=std::byte{0}){videoSignal=true;break;}
             std::size_t submittedBlocks=0;
             const auto audioDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-            while(submittedBlocks<2 && std::chrono::steady_clock::now()<audioDeadline) {
+            while(submittedBlocks<1 && std::chrono::steady_clock::now()<audioDeadline) {
                 submittedBlocks+=scheduler.PumpAudio(mixer,8);
-                if(submittedBlocks<2)std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                if(submittedBlocks<1)std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
-            if(submittedBlocks<2){scheduler.Shutdown();goto cleanup;}
+            if(submittedBlocks<1){scheduler.Shutdown();goto cleanup;}
             const Tick audioPts=static_cast<Tick>(mixedAudioFrames)*TicksPerSecond/kAudioRate;
             mixer.Mix(pcm.data(),1600,kAudioRate,audioPts);
             for(float v:pcm)if(std::isfinite(v)&&std::abs(v)>0.0005f){audioSignal=true;break;}
@@ -238,8 +238,15 @@ int main() {
            !Check(MFGetAttributeSize(actualVideo.Get(),MF_MT_FRAME_SIZE,&actualWidth,&actualHeight))||
            !Check(MFGetAttributeRatio(actualVideo.Get(),MF_MT_FRAME_RATE,&rateNumerator,&rateDenominator))||
            actualWidth!=kWidth||actualHeight!=kHeight||rateNumerator!=kRate||rateDenominator!=1)goto cleanup;
-        UINT64 readFrames=0,readSamples=0; bool readVideo=false,readAudio=false;
+        UINT32 actualChannels=0,actualSampleRate=0;
+        if(!Check(reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM,&actualAudio))||
+           !Check(actualAudio->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS,&actualChannels))||
+           !Check(actualAudio->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,&actualSampleRate))||
+           actualChannels!=2||actualSampleRate!=kAudioRate)goto cleanup;
+        UINT64 readFrames=0,readSamples=0,audioValueCount=0; bool readVideo=false,readAudio=false;
+        double audioSquares=0.0; float audioPeak=0.0f;
         bool videoEos=false,audioEos=false; Tick videoEnd=0,audioEnd=0;
+        Tick firstVideoPts=(std::numeric_limits<Tick>::max)(),firstAudioPts=(std::numeric_limits<Tick>::max)();
         for(;;) {
             DWORD stream=0,flags=0; LONGLONG pts=0; ComPtr<IMFSample> sample;
             if(!Check(reader->ReadSample(MF_SOURCE_READER_ANY_STREAM,0,&stream,&flags,&pts,&sample)))goto cleanup;
@@ -258,6 +265,7 @@ int main() {
                 if(current<kWidth*kHeight*4) {buffer->Unlock();goto cleanup;}
                 LONGLONG samplePts=0,sampleDuration=0;
                 if(!Check(sample->GetSampleTime(&samplePts))||!Check(sample->GetSampleDuration(&sampleDuration))) {buffer->Unlock();goto cleanup;}
+                firstVideoPts=(std::min)(firstVideoPts,static_cast<Tick>(samplePts));
                 videoEnd=(std::max)(videoEnd,static_cast<Tick>(samplePts+sampleDuration));
                 ++readFrames; readVideo=true;
             } else if(stream==1) {
@@ -266,10 +274,14 @@ int main() {
                 const size_t count=current/sizeof(float);
                 for(size_t i=0;i<count;++i) {
                     if(!std::isfinite(samples[i])){buffer->Unlock();goto cleanup;}
+                    audioSquares+=static_cast<double>(samples[i])*samples[i];
+                    audioPeak=(std::max)(audioPeak,std::abs(samples[i]));
                     if(std::abs(samples[i])>0.0005f)readAudio=true;
+                    ++audioValueCount;
                 }
                 LONGLONG samplePts=0,sampleDuration=0;
                 if(!Check(sample->GetSampleTime(&samplePts))||!Check(sample->GetSampleDuration(&sampleDuration))) {buffer->Unlock();goto cleanup;}
+                firstAudioPts=(std::min)(firstAudioPts,static_cast<Tick>(samplePts));
                 audioEnd=(std::max)(audioEnd,static_cast<Tick>(samplePts+sampleDuration));
                 readSamples+=count/2;
             }
@@ -277,9 +289,12 @@ int main() {
         }
         const auto bytes=std::filesystem::file_size(output);
         const bool valid=bytes>0&&readVideo&&readAudio&&readFrames==kFrames&&
-            readSamples>=kAudioFrames-2048&&readSamples<=kAudioFrames+4096&&
+            readSamples>=kAudioFrames-2048&&readSamples<=kAudioFrames+4096&&audioValueCount>0&&
+            audioPeak>0.01f&&audioPeak<=1.01f&&
+            std::sqrt(audioSquares/static_cast<double>(audioValueCount))>0.001&&
             std::abs(videoEnd-kDuration)<=TicksPerSecond/10&&
-            std::abs(audioEnd-kDuration)<=TicksPerSecond/10;
+            std::abs(audioEnd-kDuration)<=TicksPerSecond/10&&
+            std::abs(firstVideoPts-firstAudioPts)<=TicksPerSecond/10;
         reader.Reset();
 
         result=valid?0:2;
