@@ -57,6 +57,44 @@ namespace GPlatform::Project
         catch (...) { return false; }
     }
 
+    bool ProjectRecoveryService::RestoreProjectState(const std::filesystem::path& projectRoot,
+        Timeline::TimelineEngine& timeline, Scene::SceneManager& scenes,
+        AssetRegistry& assets, const std::filesystem::path& assetDirectory) noexcept
+    {
+        try
+        {
+            if (projectRoot.empty()) return false;
+            std::error_code error;
+            const bool hasTimeline = std::filesystem::is_regular_file(
+                RecoveryPath(projectRoot), error) && !error;
+            error.clear();
+            const bool hasScene = std::filesystem::is_regular_file(
+                SceneRecoveryPath(projectRoot), error) && !error;
+            if (!hasTimeline && !hasScene) return false;
+            if (hasScene && !scenes.GetCurrentScene()) return false;
+
+            Timeline::TimelineEngine candidateTimeline;
+            if (!candidateTimeline.ReplaceState(timeline.Snapshot())) return false;
+            if (hasTimeline &&
+                !Timeline::TimelineSerializer::Load(candidateTimeline, RecoveryPath(projectRoot)))
+                return false;
+
+            Scene::Scene candidateScene;
+            if (hasScene && !Scene::SceneSerializer::Load(candidateScene, SceneRecoveryPath(projectRoot)))
+                return false;
+
+            AssetRegistry candidateAssets;
+            if (!candidateAssets.Scan(projectRoot, assetDirectory)) return false;
+
+            // All disk data is validated before publishing any recovered component.
+            if (hasTimeline && !timeline.ReplaceState(candidateTimeline.Snapshot())) return false;
+            if (hasScene && !scenes.ReplaceCurrentScene(std::move(candidateScene))) return false;
+            assets = std::move(candidateAssets);
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
     bool ProjectRecoveryService::RefreshAssetIndex(const std::filesystem::path& projectRoot,
         const std::filesystem::path& assetDirectory, AssetRegistry& assets) noexcept
     {
