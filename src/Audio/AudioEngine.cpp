@@ -644,12 +644,12 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
             reinterpret_cast<ma_node*>(&master->dspNode), 0);
     }
     if (busResult != MA_SUCCESS) {
+        if (!m_state->noDevice) (void)ma_engine_stop(&m_state->engine);
         if (m_state->timelineSourceNode.initialized) {
             ma_node_uninit(reinterpret_cast<ma_node*>(&m_state->timelineSourceNode), nullptr);
             m_state->timelineSourceNode.initialized = false;
             while (m_state->timelineSourceNode.activeReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
         }
-        if (!m_state->noDevice) (void)ma_engine_stop(&m_state->engine);
         if (master->dspNode.initialized) {
             ma_node_uninit(reinterpret_cast<ma_node*>(&master->dspNode), nullptr);
             while (master->dspNode.activeReaders.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
