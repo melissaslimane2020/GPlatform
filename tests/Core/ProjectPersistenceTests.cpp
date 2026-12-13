@@ -1,5 +1,6 @@
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
+#include "GPlatform/Project/ProjectExportService.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
 #include "GPlatform/Project/ProjectDocument.hpp"
 #include "GPlatform/Project/ProjectRecoveryService.hpp"
@@ -121,6 +122,45 @@ int main()
     Require(GPlatform::Timeline::TimelineSerializer::Load(extractedTimeline,
         extractedPath / L"Timelines" / L"Main.gtimeline"),
         "Extracted package startup Timeline could not be reopened.");
+
+    // Version-2 packages verify each entry with SHA-256 while extracting.
+    const auto tamperedPackage = root / L"Exports" / L"Tampered.gpack";
+    std::filesystem::copy_file(packagePath, tamperedPackage,
+        std::filesystem::copy_options::overwrite_existing, error);
+    Require(!error, "Could not copy package for integrity test.");
+    {
+        std::fstream file(tamperedPackage, std::ios::binary | std::ios::in | std::ios::out);
+        Require(static_cast<bool>(file), "Could not open package integrity fixture.");
+        file.seekg(-1, std::ios::end);
+        char value = 0;
+        file.read(&value, 1);
+        Require(static_cast<bool>(file), "Could not read package integrity fixture.");
+        value ^= 0x5a;
+        file.seekp(-1, std::ios::end);
+        file.write(&value, 1);
+        Require(static_cast<bool>(file), "Could not tamper package integrity fixture.");
+    }
+    const auto tamperedOutput = root / L"TamperedExtract";
+    Require(!AssetCooker::ExtractPackage(tamperedPackage, tamperedOutput, &packageError),
+        "Package extraction accepted an entry with a mismatched SHA-256 digest.");
+    Require(!std::filesystem::exists(tamperedOutput),
+        "Failed integrity verification published a partial extracted project.");
+
+    // Exercise the asynchronous export service and its durable manifest/report.
+    const auto asyncPackage = root / L"Exports" / L"AsyncProject.gpack";
+    ProjectExportService exportService;
+    Require(exportService.StartExport(manifestPath, asyncPackage),
+        "ProjectExportService refused a valid export job.");
+    exportService.Wait();
+    const auto exportSnapshot = exportService.Snapshot();
+    Require(exportSnapshot.status == ExportJobStatus::Completed &&
+        exportSnapshot.progress == 1.0 && std::filesystem::is_regular_file(asyncPackage),
+        "Asynchronous project export did not complete and publish its package.");
+    Require(std::filesystem::is_regular_file(exportSnapshot.manifestPath) &&
+        std::filesystem::is_regular_file(exportSnapshot.reportPath) &&
+        !exportSnapshot.dependencies.empty() &&
+        exportSnapshot.dependencies.front().sha256.size() == 64,
+        "Export service omitted dependency hashes, manifest, or report.");
 
     // Failed exports must not replace the last valid package.
     const auto validPackageSize = std::filesystem::file_size(packagePath);
