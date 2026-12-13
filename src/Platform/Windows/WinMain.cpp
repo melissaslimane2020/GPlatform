@@ -72,7 +72,9 @@ namespace
         CommandTimelineSplitSelected,
         CommandTimelineTrimStartAtPlayhead,
         CommandTimelineTrimEndAtPlayhead,
-        CommandTimelineDeleteSelected
+        CommandTimelineDeleteSelected,
+        CommandTimelineUndo,
+        CommandTimelineRedo
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -1177,6 +1179,9 @@ namespace
         AppendMenuW(timeline, MF_STRING, CommandTimelineTrimEndAtPlayhead, L"Ripple Trim End at Playhead");
         AppendMenuW(timeline, MF_STRING, CommandTimelineDeleteSelected, L"Delete Selected Clip");
         AppendMenuW(timeline, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(timeline, MF_STRING, CommandTimelineUndo, L"Undo Timeline Edit");
+        AppendMenuW(timeline, MF_STRING, CommandTimelineRedo, L"Redo Timeline Edit");
+        AppendMenuW(timeline, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(timeline, MF_STRING, CommandTimelinePlay, L"Play");
         AppendMenuW(timeline, MF_STRING, CommandTimelinePause, L"Pause");
         AppendMenuW(timeline, MF_STRING, CommandTimelineStop, L"Stop");
@@ -1291,6 +1296,13 @@ namespace
                 const HWND focus = GetFocus();
                 if (focus && GetClassNameW(focus, focusClass, static_cast<int>(std::size(focusClass))) > 0 &&
                     _wcsicmp(focusClass, L"Edit") == 0) break;
+                if (focus == g_timelineList)
+                {
+                    if (wParam == 'Z' && g_timeline && g_timeline->Undo())
+                    { (void)SaveTimeline(window); RefreshTimelinePanel(); return 0; }
+                    if (wParam == 'Y' && g_timeline && g_timeline->Redo())
+                    { (void)SaveTimeline(window); RefreshTimelinePanel(); return 0; }
+                }
                 if (wParam == 'Z') { (void)g_panels.Undo(g_scenes.GetCurrentScene()); return 0; }
                 if (wParam == 'Y') { (void)g_panels.Redo(g_scenes.GetCurrentScene()); return 0; }
             }
@@ -1320,6 +1332,12 @@ namespace
             case CommandTimelineTrimStartAtPlayhead: RippleTrimSelectedTimelineClip(window, true); return 0;
             case CommandTimelineTrimEndAtPlayhead: RippleTrimSelectedTimelineClip(window, false); return 0;
             case CommandTimelineDeleteSelected: DeleteSelectedTimelineClip(window); return 0;
+            case CommandTimelineUndo:
+                if (g_timeline && g_timeline->Undo()) { (void)SaveTimeline(window); RefreshTimelinePanel(); }
+                return 0;
+            case CommandTimelineRedo:
+                if (g_timeline && g_timeline->Redo()) { (void)SaveTimeline(window); RefreshTimelinePanel(); }
+                return 0;
             case CommandTimelinePlay:
                 if (g_gameRuntime.IsPlaying())
                     MessageBoxW(window, L"Stop Game Play mode before starting Timeline playback.", WindowTitle, MB_OK | MB_ICONINFORMATION);
