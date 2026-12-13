@@ -72,3 +72,12 @@ The asset index now writes the version marker `# GPLATFORM_ASSET_INDEX 2`. The r
 Known limits of this increment: WIC currently stores dimensions only (not ICC profile, EXIF, orientation or pixel format); Media Foundation stores the first native stream of each kind rather than enumerating every track or extracting all container tags; metadata extraction is synchronous during registry scans. The Content Browser still lacks a search box, sorting/filter controls, multi-selection batch actions, progress/cancellation, thumbnails/previews/waveforms, and a persistent trash/restore browser. Editor/Video Editor/Audio Mixer handoff APIs are not part of this increment.
 
 The migration regression test verifies that an old index preserves its existing GUID and is rewritten with the v2 header. Windows compilation, CTest, decoder integration tests against real media fixtures, and interactive UI validation have not been run in this environment.
+
+
+## Content Browser media library controls
+
+The Windows Content Browser now reads its visible asset rows from `AssetRegistry::QueryAssets`. The search edit applies case-insensitive path/name matching; the type selector filters the supported asset categories; the sort selector applies the query API's five sort keys in ascending or descending order. The list view supports multi-selection. Copy, move, and trash iterate the selected asset GUIDs and report the number completed plus the first failure; rename intentionally remains a single-selection operation because one destination filename cannot safely describe several source assets.
+
+The `View Trash` control switches the same list into a persistent trash view populated from `MediaLibraryService::ListTrash`, not from session-only state. Selecting one or more entries and pressing `Restore` invokes the service for each selected GUID. Asset-only controls are disabled while viewing trash. This UI integration is implemented in the Win32 editor source; Windows compilation and interactive verification have not yet been performed.
+
+The remaining media requirements are not claimed complete: EXIF/ICC and complete stream/container enumeration, actual image/video/audio preview and generated thumbnails/waveforms, asynchronous cancellable processing queues, SHA-256 duplicate detection, and explicit asset handoff APIs for Video Editor and Audio Mixer still require implementation and tests.
