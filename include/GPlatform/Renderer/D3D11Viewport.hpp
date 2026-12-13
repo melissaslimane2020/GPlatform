@@ -9,11 +9,13 @@
 #include "GPlatform/Modeling/Geometry/Mesh.hpp"
 #include "GPlatform/Renderer/D3D11RenderCore.hpp"
 #include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
+#include "GPlatform/Renderer/D3D11VideoFramePresenter.hpp"
 #include <Windows.h>
 #include <DirectXMath.h>
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <memory>
+#include <mutex>
 #include <array>
 #include <functional>
 #include <string>
@@ -26,7 +28,7 @@ namespace GPlatform::Renderer
     class D3D11Viewport final
     {
     public:
-        D3D11Viewport() noexcept : m_sceneRenderer(m_core) {}
+        D3D11Viewport() noexcept : m_sceneRenderer(m_core), m_videoPresenter(m_core) {}
         ~D3D11Viewport() = default;
         D3D11Viewport(const D3D11Viewport&) = delete;
         D3D11Viewport& operator=(const D3D11Viewport&) = delete;
@@ -35,6 +37,8 @@ namespace GPlatform::Renderer
         void Resize(int width, int height) noexcept;
         void SetVSync(bool enabled) noexcept { m_vsync = enabled; }
         [[nodiscard]] bool SetPreviewMesh(std::shared_ptr<const Project::MeshAsset> mesh) noexcept;
+        // The decoded frame is uploaded on the viewport/render thread, never by the decoder worker.
+        void SetVideoPreviewFrame(std::shared_ptr<const Media::DecodedSample> frame) noexcept;
         [[nodiscard]] bool SetModelAsset(const std::string& assetGuid, std::shared_ptr<const Project::MeshAsset> mesh) noexcept;
         void ClearModelAssets() noexcept;
         enum class TransformTool : std::uint8_t { Translate, Rotate, Scale };
@@ -60,6 +64,9 @@ namespace GPlatform::Renderer
         HWND m_window = nullptr;
         D3D11RenderCore m_core;
         D3D11SceneRenderer m_sceneRenderer;
+        D3D11VideoFramePresenter m_videoPresenter;
+        std::mutex m_videoFrameMutex;
+        std::shared_ptr<const Media::DecodedSample> m_pendingVideoFrame;
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_editorOverlayConstantBuffer;
         UINT m_width = 1;
         UINT m_height = 1;
