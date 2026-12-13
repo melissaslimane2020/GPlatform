@@ -168,7 +168,7 @@ namespace GPlatform::Project
                 projectIdMatch.size() < 2 || projectIdMatch[1].str() != project.id)
                 return fail("Embedded export manifest project identity does not match Project.gproj");
 
-            const auto arrayStart = json.find("\\"dependencies\\"");
+            const auto arrayStart = json.find("\"dependencies\"");
             const auto open = arrayStart == std::string::npos ? std::string::npos : json.find('[', arrayStart);
             if (open == std::string::npos) return fail("Embedded dependency manifest array is malformed");
             std::size_t close = std::string::npos;
