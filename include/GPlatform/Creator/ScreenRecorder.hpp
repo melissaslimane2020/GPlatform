@@ -23,6 +23,7 @@ namespace GPlatform::Creator
         std::uint32_t width = 0, height = 0, framesPerSecond = 30, bitrateBitsPerSecond = 12000000;
         int sourceX = 0, sourceY = 0;
         std::uint32_t sourceWidth = 0, sourceHeight = 0;
+        std::uint32_t outputIndex = 0;
         bool captureSystemAudio = true;
         bool captureMicrophone = true;
         std::wstring microphoneDeviceId;
