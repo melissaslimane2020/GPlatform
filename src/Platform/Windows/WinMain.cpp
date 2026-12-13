@@ -2954,7 +2954,12 @@ namespace
 
     int RunEditor(HINSTANCE instance, int showCommand)
     {
-        (void)GPlatform::Editor::ThemeManager::Instance().Load(GetThemeConfigPath());
+        auto& startupTheme = GPlatform::Editor::ThemeManager::Instance();
+        if (!startupTheme.Load(GetThemeConfigPath()))
+        {
+            startupTheme.Reset();
+            (void)startupTheme.Save(GetThemeConfigPath());
+        }
         WNDCLASSEXW windowClass{};
         windowClass.cbSize = sizeof(windowClass);
         windowClass.style = CS_HREDRAW | CS_VREDRAW;
