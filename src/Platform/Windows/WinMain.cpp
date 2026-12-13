@@ -562,7 +562,19 @@ namespace
         {
         case WM_KEYDOWN:
         {
-            if (!g_timeline || (GetKeyState(VK_CONTROL) & 0x8000) == 0) break;
+            if (!g_timeline) break;
+            if (wParam == VK_DELETE && !g_timelineCanvasSelectedMarker.empty())
+            {
+                if (g_timeline->RemoveMarker(g_timelineCanvasSelectedMarker))
+                {
+                    g_timelineCanvasSelectedMarker.clear();
+                    (void)SaveTimeline(g_mainWindow);
+                    g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
+                    InvalidateRect(window, nullptr, FALSE);
+                }
+                return 0;
+            }
+            if ((GetKeyState(VK_CONTROL) & 0x8000) == 0) break;
             if (wParam == 'M')
             {
                 const auto state = g_timeline->Snapshot();
