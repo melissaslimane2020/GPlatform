@@ -282,19 +282,6 @@ namespace
     {
         const int row = (y - TimelineRulerHeight()) / TimelineTrackRowHeight() + g_timelineVerticalScrollRows;
         if (row < 0) return std::nullopt;
-        // Region markers shade their actual time interval behind track content.
-        for (const auto& marker : state.markers)
-        {
-            if (marker.duration <= 0) continue;
-            const auto end = marker.position + marker.duration;
-            if (end <= viewStart || marker.position >= viewEnd) continue;
-            RECT region{(std::max)(TimelineLabelWidth(), xForTick(marker.position)), TimelineRulerHeight(),
-                (std::min)(client.right, xForTick(end)), client.bottom};
-            HBRUSH regionBrush = CreateSolidBrush(RGB(245, 238, 205));
-            FillRect(dc, &region, regionBrush);
-            DeleteObject(regionBrush);
-        }
-
         auto tracks = state.tracks;
         std::stable_sort(tracks.begin(), tracks.end(),
             [](const auto& left, const auto& right) { return left.order < right.order; });
