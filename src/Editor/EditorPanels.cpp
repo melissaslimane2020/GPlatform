@@ -1037,6 +1037,9 @@ namespace GPlatform::Editor
         m_assetRegistry = registry;
         m_mediaLibrary.reset();
         m_lastTrashedAssetId.clear();
+        m_showingTrash = false;
+        m_trashRecords.clear();
+        if (m_assetViewTrashButton) SetWindowTextW(m_assetViewTrashButton, L"View Trash");
         if (m_assetRegistry && !m_projectRoot.empty() && !m_assetDirectory.empty())
         {
             try { m_mediaLibrary = std::make_unique<Project::MediaLibraryService>(m_projectRoot, m_assetDirectory, *m_assetRegistry); }
@@ -1046,6 +1049,7 @@ namespace GPlatform::Editor
         for (HWND control : {m_assetImportButton, m_assetRenameButton, m_assetCopyButton, m_assetTrashButton, m_assetMoveButton})
             if (control) EnableWindow(control, connected ? TRUE : FALSE);
         if (m_assetRestoreButton) EnableWindow(m_assetRestoreButton, FALSE);
+        if (m_assetViewTrashButton) EnableWindow(m_assetViewTrashButton, connected ? TRUE : FALSE);
         if (m_assetStatus) SetWindowTextW(m_assetStatus, connected ? L"Ready — select assets for file operations." : L"Open a project to use the media library.");
     }
 
