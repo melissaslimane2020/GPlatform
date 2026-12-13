@@ -109,14 +109,26 @@ int main()
     DependencyExtractorRegistry extractorRegistry;
     std::vector<AssetDependencyReference> extractedReferences;
     std::string extractionError;
-    Require(extractorRegistry.Extract(AssetType::Model, assetPath, extractedReferences, extractionError) &&
+    Require(extractorRegistry.Extract(AssetType::Model, root, assetPath, extractedReferences, extractionError) &&
         extractedReferences.size() == 1 &&
         extractedReferences.front().relativePath == std::filesystem::path(L"Assets/soldier.mtl"),
         "OBJ dependency extractor did not resolve its material library.");
-    Require(extractorRegistry.Extract(AssetType::Material, materialPath, extractedReferences, extractionError) &&
+    Require(extractorRegistry.Extract(AssetType::Material, root, materialPath, extractedReferences, extractionError) &&
         extractedReferences.size() == 1 &&
         extractedReferences.front().relativePath == std::filesystem::path(L"Assets/textures/albedo.bin"),
         "MTL dependency extractor did not resolve its texture reference.");
+    const auto traversalModel = root / L"Assets" / L"traversal.obj";
+    {
+        std::ofstream traversal(traversalModel, std::ios::binary | std::ios::trunc);
+        traversal << "mtllib ../../outside.mtl\\n";
+        Require(static_cast<bool>(traversal), "Could not create traversal fixture.");
+    }
+    Require(!extractorRegistry.Extract(AssetType::Model, root, traversalModel,
+        extractedReferences, extractionError) &&
+        extractionError.find("escapes the project root") != std::string::npos,
+        "Dependency extractor accepted a path escaping the project root.");
+    std::filesystem::remove(traversalModel, error);
+    Require(!error, "Could not remove traversal fixture.");
     GPlatform::Scene::Scene dependencyScene;
     Require(GPlatform::Scene::SceneSerializer::Load(dependencyScene, root / L"Scenes" / L"Main.gscene"),
         "Could not load startup scene for dependency graph fixture.");
