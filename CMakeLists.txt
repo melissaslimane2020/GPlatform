@@ -192,6 +192,13 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformTimelineVideoCompositionTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.TimelineVideoComposition COMMAND GPlatformTimelineVideoCompositionTests)
 
+    add_executable(GPlatformTimelineOfflineRendererTests tests/Core/TimelineOfflineRendererTests.cpp)
+    target_include_directories(GPlatformTimelineOfflineRendererTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTimelineOfflineRendererTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTimelineOfflineRendererTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTimelineOfflineRendererTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
+    add_test(NAME GPlatform.TimelineOfflineRenderer COMMAND GPlatformTimelineOfflineRendererTests)
+
     add_executable(GPlatformTimelinePlaybackIntegrationTests
         tests/Core/TimelinePlaybackIntegrationTests.cpp
         src/Timeline/TimelinePlaybackRuntime.cpp
