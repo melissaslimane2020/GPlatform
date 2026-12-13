@@ -128,6 +128,7 @@ namespace GPlatform::Timeline
             m_lastUpdate = now;
             if (!std::isfinite(elapsed) || elapsed <= 0.0L) return;
             const long double delta = elapsed * static_cast<long double>(TicksPerSecond) * m_rate;
+            if (!std::isfinite(delta) || delta <= 0.0L) return;
             const auto state = m_timeline.Snapshot();
             const Tick in = EffectiveInPoint(state), out = EffectiveOutPoint(state);
             if (out <= in) { m_state = PlaybackState::Ended; return; }
