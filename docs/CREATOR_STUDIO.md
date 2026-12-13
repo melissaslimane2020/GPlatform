@@ -118,7 +118,10 @@ seam for `ActiveClip::sourcePosition` from `PlaybackController`. Audio samples
 remain in timestamp order through `TryPopSample`; an audio mixer must consume all
 PCM blocks and align/resample them against the device clock rather than dropping
 older blocks as a video renderer does. A complete per-clip decoder scheduler and
-device clock correction are still outstanding.
+device clock correction are still outstanding. `TryGetVideoFrameForClip` accepts
+an evaluated video `ActiveClip` and uses its `sourcePosition` as the clock target;
+`TryPopAudioBlockForClip` accepts an evaluated audio clip while preserving ordered
+PCM blocks and their PTS for the downstream mixer.
 
 `GPlatform.MediaFoundationDecoder` is registered as an integration test.
 It creates a real PCM WAV fixture, opens two independent decoder workers, verifies
