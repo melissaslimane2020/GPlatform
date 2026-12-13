@@ -59,7 +59,7 @@ struct ColorGradingParameters {
 class CubeLut final {
 public:
     [[nodiscard]] bool Parse(std::istream& input, std::string* error = nullptr) {
-        m_size1D = 0; m_size3D = 0; m_values1D.clear(); m_values3D.clear();
+        m_valid = false;\n        m_size1D = 0; m_size3D = 0; m_values1D.clear(); m_values3D.clear();
         m_domainMin = {0.0, 0.0, 0.0}; m_domainMax = {1.0, 1.0, 1.0};
         bool saw1D = false, saw3D = false;
         std::string line;
@@ -188,7 +188,7 @@ private:
         }
         return out;
     }
-    std::uint32_t m_size1D = 0, m_size3D = 0;
+    bool m_valid = false;\n    std::uint32_t m_size1D = 0, m_size3D = 0;
     std::array<double, 3> m_domainMin{0.0,0.0,0.0}, m_domainMax{1.0,1.0,1.0};
     std::vector<std::array<double, 3>> m_values1D, m_values3D;
 };
