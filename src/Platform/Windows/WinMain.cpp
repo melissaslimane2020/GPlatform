@@ -115,6 +115,9 @@ namespace
     std::vector<std::string> g_timelineListClipIds;
     std::string g_timelineCanvasSelectedClip;
     bool g_timelineBladeMode = false;
+    double g_timelineZoom = 1.0;
+    GPlatform::Timeline::Tick g_timelineViewStart = 0;
+    int g_timelineVerticalScrollRows = 0;
     enum class TimelineCanvasDragMode { None, Move, TrimLeading, TrimTrailing };
     struct TimelineCanvasDrag
     {
@@ -213,6 +216,20 @@ namespace
         return end > 0 ? end : 60 * GPlatform::Timeline::TicksPerSecond;
     }
 
+    std::pair<GPlatform::Timeline::Tick, GPlatform::Timeline::Tick> TimelineCanvasViewRange(
+        const GPlatform::Timeline::TimelineState& state)
+    {
+        using Tick = GPlatform::Timeline::Tick;
+        const Tick baseStart = state.inPoint;
+        const Tick baseEnd = state.outPoint > state.inPoint ? state.outPoint : TimelineDisplayEnd(state);
+        const Tick total = (std::max)(Tick{1}, baseEnd - baseStart);
+        const Tick visible = (std::max)(Tick{1}, static_cast<Tick>(std::llround(
+            static_cast<long double>(total) / (std::clamp)(g_timelineZoom, 1.0, 64.0))));
+        const Tick maxStart = (std::max)(baseStart, baseEnd - visible);
+        g_timelineViewStart = (std::clamp)(g_timelineViewStart, baseStart, maxStart);
+        return {g_timelineViewStart, g_timelineViewStart + visible};
+    }
+
     GPlatform::Timeline::Tick TimelineTickAtCanvasX(HWND canvas, int x)
     {
         if (!g_timeline) return 0;
@@ -221,22 +238,21 @@ namespace
         const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
         const int relativeX = (std::clamp)(x - TimelineLabelWidth, 0, plotWidth);
         const auto state = g_timeline->Snapshot();
-        const auto end = TimelineDisplayEnd(state);
-        const auto viewEnd = state.outPoint > state.inPoint ? state.outPoint : end;
-        if (viewEnd <= state.inPoint) return state.inPoint;
+        const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
+        if (viewEnd <= viewStart) return viewStart;
         const long double ratio = static_cast<long double>(relativeX) / plotWidth;
-        const auto raw = state.inPoint + static_cast<GPlatform::Timeline::Tick>(
-            ratio * static_cast<long double>(viewEnd - state.inPoint));
+        const auto raw = viewStart + static_cast<GPlatform::Timeline::Tick>(
+            ratio * static_cast<long double>(viewEnd - viewStart));
         const auto frame = state.frameRate.TicksToFrame(raw);
         if (!frame) return raw;
         const auto snapped = state.frameRate.FrameToTicks(*frame).value_or(raw);
-        return (std::clamp)(snapped, state.inPoint, viewEnd);
+        return (std::clamp)(snapped, viewStart, viewEnd);
     }
 
     std::optional<std::string> TimelineCanvasTrackAtY(
         const GPlatform::Timeline::TimelineState& state, int y)
     {
-        const int row = (y - TimelineRulerHeight) / TimelineTrackRowHeight;
+        const int row = (y - TimelineRulerHeight) / TimelineTrackRowHeight + g_timelineVerticalScrollRows;
         if (row < 0) return std::nullopt;
         auto tracks = state.tracks;
         std::stable_sort(tracks.begin(), tracks.end(),
@@ -260,13 +276,13 @@ namespace
         RECT client{};
         GetClientRect(canvas, &client);
         const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
-        const auto viewEnd = state.outPoint > state.inPoint ? state.outPoint : TimelineDisplayEnd(state);
-        if (viewEnd <= state.inPoint) return hit;
+        const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
+        if (viewEnd <= viewStart) return hit;
         const auto xForTick = [&](GPlatform::Timeline::Tick tick)
         {
-            const auto clamped = (std::clamp)(tick, state.inPoint, viewEnd);
-            const long double ratio = static_cast<long double>(clamped - state.inPoint) /
-                static_cast<long double>(viewEnd - state.inPoint);
+            const auto clamped = (std::clamp)(tick, viewStart, viewEnd);
+            const long double ratio = static_cast<long double>(clamped - viewStart) /
+                static_cast<long double>(viewEnd - viewStart);
             return TimelineLabelWidth + static_cast<int>(ratio * plotWidth);
         };
         auto orderedTracks = state.tracks;
@@ -344,10 +360,12 @@ namespace
 
         const auto state = g_timeline->Snapshot();
         const auto displayEnd = TimelineDisplayEnd(state);
-        const auto viewStart = state.inPoint;
-        const auto viewEnd = state.outPoint > viewStart ? state.outPoint : displayEnd;
+        const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
         const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
         const int rowCount = static_cast<int>(state.tracks.size());
+        const int firstVisibleTrack = (std::clamp)(g_timelineVerticalScrollRows, 0, (std::max)(0, rowCount - 1));
+        const int visibleTrackCount = (std::min)(rowCount - firstVisibleTrack,
+            (std::max)(0, (client.bottom - TimelineRulerHeight) / TimelineTrackRowHeight + 1));
         const auto xForTick = [&](GPlatform::Timeline::Tick tick)
         {
             const auto clamped = (std::clamp)(tick, viewStart, viewEnd);
@@ -381,9 +399,9 @@ namespace
         auto tracks = state.tracks;
         std::stable_sort(tracks.begin(), tracks.end(),
             [](const auto& left, const auto& right) { return left.order < right.order; });
-        for (int row = 0; row < rowCount; ++row)
+        for (int row = 0; row < visibleTrackCount; ++row)
         {
-            const auto& track = tracks[static_cast<std::size_t>(row)];
+            const auto& track = tracks[static_cast<std::size_t>(firstVisibleTrack + row)];
             const int y = TimelineRulerHeight + row * TimelineTrackRowHeight;
             RECT labelRect{0, y, TimelineLabelWidth - 2, y + TimelineTrackRowHeight - 1};
             HBRUSH labelBrush = CreateSolidBrush(RGB(242, 244, 247));
@@ -477,6 +495,43 @@ namespace
         }
         case WM_ERASEBKGND:
             return 1;
+        case WM_MOUSEWHEEL:
+        {
+            if (!g_timeline) return 0;
+            const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            if ((GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) != 0)
+            {
+                const int x = GET_X_LPARAM(lParam);
+                const auto anchor = TimelineTickAtCanvasX(window, x);
+                const double factor = std::pow(1.2, static_cast<double>(delta) / WHEEL_DELTA);
+                g_timelineZoom = (std::clamp)(g_timelineZoom * factor, 1.0, 64.0);
+                RECT client{}; GetClientRect(window, &client);
+                const int width = (std::max)(1, client.right - TimelineLabelWidth - 8);
+                const int relative = (std::clamp)(x - TimelineLabelWidth, 0, width);
+                const auto state = g_timeline->Snapshot();
+                const Tick total = (std::max)(Tick{1}, (state.outPoint > state.inPoint ? state.outPoint : TimelineDisplayEnd(state)) - state.inPoint);
+                const Tick span = (std::max)(Tick{1}, static_cast<Tick>(std::llround(static_cast<long double>(total) / g_timelineZoom)));
+                const Tick offset = static_cast<Tick>(static_cast<long double>(span) * relative / width);
+                g_timelineViewStart = (std::max)(state.inPoint, anchor - offset);
+            }
+            else if ((GET_KEYSTATE_WPARAM(wParam) & MK_SHIFT) != 0)
+            {
+                const auto state = g_timeline->Snapshot();
+                const auto [start, end] = TimelineCanvasViewRange(state);
+                const auto step = (std::max)(GPlatform::Timeline::Tick{1}, (end - start) / 10);
+                g_timelineViewStart = (std::max)(state.inPoint, g_timelineViewStart -
+                    static_cast<GPlatform::Timeline::Tick>(delta / WHEEL_DELTA) * step);
+            }
+            else
+            {
+                const int rowCount = static_cast<int>(g_timeline->Snapshot().tracks.size());
+                const int visible = (std::max)(1, (client.bottom - TimelineRulerHeight) / TimelineTrackRowHeight);
+                g_timelineVerticalScrollRows = (std::clamp)(g_timelineVerticalScrollRows - delta / WHEEL_DELTA,
+                    0, (std::max)(0, rowCount - visible));
+            }
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
         case WM_LBUTTONDOWN:
         {
             const int x = GET_X_LPARAM(lParam);
