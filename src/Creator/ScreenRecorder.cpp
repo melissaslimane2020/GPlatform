@@ -3,6 +3,8 @@
 #include <mferror.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <d3d11.h>
+#include <dxgi1_2.h>
 #include <audioclient.h>
 #include <mmdeviceapi.h>
 #include <functiondiscoverykeys_devpkey.h>
@@ -31,6 +33,44 @@ namespace GPlatform::Creator
 
     namespace
     {
+        // DXGI Desktop Duplication with a D3D11 staging-texture readback.
+        class DesktopDuplicationCapture final
+        {
+        public:
+            HRESULT Initialize(UINT outputIndex, UINT expectedWidth, UINT expectedHeight)
+            {
+                ComPtr<IDXGIFactory1> factory; HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
+                if (FAILED(hr)) return hr; ComPtr<IDXGIAdapter1> adapter; hr = factory->EnumAdapters1(0, &adapter);
+                if (FAILED(hr)) return hr; ComPtr<IDXGIOutput> output; hr = adapter->EnumOutputs(outputIndex, &output);
+                if (FAILED(hr)) return hr; DXGI_OUTPUT_DESC outputDesc{}; hr = output->GetDesc(&outputDesc);
+                if (FAILED(hr)) return hr; if (!outputDesc.AttachedToDesktop) return DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
+                width = static_cast<UINT>(outputDesc.DesktopCoordinates.right - outputDesc.DesktopCoordinates.left);
+                height = static_cast<UINT>(outputDesc.DesktopCoordinates.bottom - outputDesc.DesktopCoordinates.top);
+                if (!width || !height || (expectedWidth && expectedWidth != width) || (expectedHeight && expectedHeight != height)) return DXGI_ERROR_INVALID_CALL;
+                D3D_FEATURE_LEVEL obtained{}; constexpr D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
+                hr = D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &device, &obtained, &context);
+                if (FAILED(hr)) return hr; ComPtr<IDXGIOutput1> output1; hr = output.As(&output1); if (FAILED(hr)) return hr;
+                hr = output1->DuplicateOutput(device.Get(), &duplication); if (FAILED(hr)) return hr;
+                D3D11_TEXTURE2D_DESC desc{}; desc.Width = width; desc.Height = height; desc.MipLevels = 1; desc.ArraySize = 1;
+                desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM; desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_STAGING; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                return device->CreateTexture2D(&desc, nullptr, &staging);
+            }
+            HRESULT CopyLatestFrame(std::vector<BYTE>& pixels)
+            {
+                if (!duplication || !context || !staging) return E_UNEXPECTED;
+                DXGI_OUTDUPL_FRAME_INFO info{}; ComPtr<IDXGIResource> resource; HRESULT hr = duplication->AcquireNextFrame(100, &info, &resource);
+                if (hr == DXGI_ERROR_WAIT_TIMEOUT) return S_FALSE; if (FAILED(hr)) return hr;
+                ComPtr<ID3D11Texture2D> frame; hr = resource.As(&frame);
+                if (SUCCEEDED(hr)) { context->CopyResource(staging.Get(), frame.Get()); D3D11_MAPPED_SUBRESOURCE mapped{}; hr = context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped);
+                    if (SUCCEEDED(hr)) { const std::size_t rowBytes = static_cast<std::size_t>(width) * 4u; pixels.resize(rowBytes * height);
+                        for (UINT y = 0; y < height; ++y) std::memcpy(pixels.data() + static_cast<std::size_t>(y) * rowBytes, static_cast<const BYTE*>(mapped.pData) + static_cast<std::size_t>(y) * mapped.RowPitch, rowBytes);
+                        context->Unmap(staging.Get(), 0); } }
+                const HRESULT releaseResult = duplication->ReleaseFrame(); return FAILED(hr) ? hr : releaseResult;
+            }
+            UINT width = 0, height = 0;
+        private:
+            ComPtr<ID3D11Device> device; ComPtr<ID3D11DeviceContext> context; ComPtr<IDXGIOutputDuplication> duplication; ComPtr<ID3D11Texture2D> staging;
+        };
         constexpr UINT32 AudioSampleRate = 48000;
         constexpr UINT32 AudioChannels = 2;
         constexpr UINT32 AudioBlockAlign = AudioChannels * sizeof(float);
@@ -39,8 +79,6 @@ namespace GPlatform::Creator
             ComPtr<IAudioClient> client;
             ComPtr<IAudioCaptureClient> capture;
             DWORD streamIndex = 0;
-        WasapiTrack systemAudioTrack, microphoneTrack;
-        ComPtr<IMMDeviceEnumerator> audioEnumerator;
             bool active = false;
             LONGLONG lastEnd = 0;
         };
@@ -275,10 +313,10 @@ namespace GPlatform::Creator
         const bool mediaFoundationStarted = SUCCEEDED(result);
         ComPtr<IMFSinkWriter> writer;
         DWORD streamIndex = 0;
-        HDC screenDc = nullptr, memoryDc = nullptr;
-        HBITMAP bitmap = nullptr;
-        HGDIOBJ previousBitmap = nullptr;
-        void* pixelBits = nullptr;
+        WasapiTrack systemAudioTrack, microphoneTrack;
+        ComPtr<IMMDeviceEnumerator> audioEnumerator;
+        DesktopDuplicationCapture desktopCapture;
+        std::vector<BYTE> capturedPixels;
         bool started = false;
         auto signalStartup = [this](bool succeeded)
         {
@@ -291,7 +329,10 @@ namespace GPlatform::Creator
         if (SUCCEEDED(result))
         {
             const std::wstring outputPath = config.outputPath.wstring();
-            result = MFCreateSinkWriterFromURL(outputPath.c_str(), nullptr, nullptr, &writer);
+            ComPtr<IMFAttributes> writerAttributes;
+            result = MFCreateAttributes(&writerAttributes, 1);
+            if (SUCCEEDED(result)) result = writerAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+            if (SUCCEEDED(result)) result = MFCreateSinkWriterFromURL(outputPath.c_str(), nullptr, writerAttributes.Get(), &writer);
         }
         ComPtr<IMFMediaType> outputType;
         if (SUCCEEDED(result)) result = MFCreateMediaType(&outputType);
@@ -343,20 +384,8 @@ namespace GPlatform::Creator
         }
         if (SUCCEEDED(result))
         {
-            screenDc = GetDC(nullptr);
-            memoryDc = screenDc ? CreateCompatibleDC(screenDc) : nullptr;
-            BITMAPINFO bitmapInfo{};
-            bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bitmapInfo.bmiHeader.biWidth = static_cast<LONG>(config.width);
-            bitmapInfo.bmiHeader.biHeight = -static_cast<LONG>(config.height);
-            bitmapInfo.bmiHeader.biPlanes = 1;
-            bitmapInfo.bmiHeader.biBitCount = 32;
-            bitmapInfo.bmiHeader.biCompression = BI_RGB;
-            if (screenDc && memoryDc)
-                bitmap = CreateDIBSection(screenDc, &bitmapInfo, DIB_RGB_COLORS, &pixelBits, nullptr, 0);
-            if (memoryDc && bitmap && pixelBits) previousBitmap = SelectObject(memoryDc, bitmap);
-            if (!screenDc || !memoryDc || !bitmap || !pixelBits || !previousBitmap)
-                result = HRESULT_FROM_WIN32(GetLastError() == ERROR_SUCCESS ? ERROR_NOT_ENOUGH_MEMORY : GetLastError());
+            result = desktopCapture.Initialize(config.outputIndex, config.sourceWidth, config.sourceHeight);
+            if (SUCCEEDED(result)) capturedPixels.resize(static_cast<std::size_t>(desktopCapture.width) * desktopCapture.height * 4u);
         }
         if (FAILED(result))
         {
@@ -372,7 +401,6 @@ namespace GPlatform::Creator
             auto nextFrame = std::chrono::steady_clock::now();
             const std::size_t bufferBytes = static_cast<std::size_t>(config.width) * config.height * 4u;
             std::uint64_t frameIndex = 0;
-            SetStretchBltMode(memoryDc, HALFTONE);
             while (!m_stopRequested.load(std::memory_order_acquire))
             {
                 std::this_thread::sleep_until(nextFrame);
@@ -380,10 +408,9 @@ namespace GPlatform::Creator
                 HRESULT audioResult = WriteWasapiPackets(systemAudioTrack, writer.Get(), sessionQpc100ns);
                 if (SUCCEEDED(audioResult)) audioResult = WriteWasapiPackets(microphoneTrack, writer.Get(), sessionQpc100ns);
                 if (FAILED(audioResult)) { SetError(HResultMessage(L"Capturing or synchronizing audio", audioResult)); break; }
-                if (!StretchBlt(memoryDc, 0, 0, static_cast<int>(config.width), static_cast<int>(config.height),
-                    screenDc, config.sourceX, config.sourceY, static_cast<int>(config.sourceWidth),
-                    static_cast<int>(config.sourceHeight), SRCCOPY | CAPTUREBLT))
-                { SetError(L"Capturing the desktop pixels failed."); break; }
+                const HRESULT captureResult = desktopCapture.CopyLatestFrame(capturedPixels);
+                if (FAILED(captureResult)) { SetError(HResultMessage(L"DXGI Desktop Duplication frame acquisition", captureResult)); break; }
+                if (capturedPixels.size() != bufferBytes) { SetError(L"DXGI display dimensions do not match recording dimensions."); break; }
                 ComPtr<IMFMediaBuffer> mediaBuffer;
                 result = MFCreateMemoryBuffer(static_cast<DWORD>(bufferBytes), &mediaBuffer);
                 BYTE* destination = nullptr;
@@ -392,7 +419,7 @@ namespace GPlatform::Creator
                 if (SUCCEEDED(result))
                 {
                     if (maximumLength < bufferBytes) result = E_OUTOFMEMORY;
-                    else std::memcpy(destination, pixelBits, bufferBytes);
+                    else std::memcpy(destination, capturedPixels.data(), bufferBytes);
                     (void)mediaBuffer->Unlock();
                 }
                 if (SUCCEEDED(result)) result = mediaBuffer->SetCurrentLength(static_cast<DWORD>(bufferBytes));
@@ -421,10 +448,6 @@ namespace GPlatform::Creator
             if (FAILED(finalizeResult) && started)
                 SetError(HResultMessage(L"Finalizing the MP4 recording", finalizeResult));
         }
-        if (previousBitmap && memoryDc) SelectObject(memoryDc, previousBitmap);
-        if (bitmap) DeleteObject(bitmap);
-        if (memoryDc) DeleteDC(memoryDc);
-        if (screenDc) ReleaseDC(nullptr, screenDc);
         writer.Reset();
         if (mediaFoundationStarted) MFShutdown();
         if (uninitializeCom) CoUninitialize();
