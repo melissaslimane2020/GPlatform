@@ -55,6 +55,20 @@ namespace GPlatform::Timeline
             return stream.good();
         }
 
+        bool WriteBool(std::ostream& stream, bool value)
+        {
+            const std::uint8_t raw = value ? 1 : 0;
+            return Write(stream, raw);
+        }
+
+        bool ReadBool(std::istream& stream, bool& value)
+        {
+            std::uint8_t raw = 0;
+            if (!Read(stream, raw) || raw > 1) return false;
+            value = raw != 0;
+            return true;
+        }
+
         template<class Enum>
         bool WriteEnum(std::ostream& stream, Enum value)
         {
@@ -86,9 +100,9 @@ namespace GPlatform::Timeline
             {
                 if (!WriteString(out, t.id) || !WriteString(out, t.name) ||
                     !WriteEnum(out, t.type) || !Write(out, t.order) ||
-                    !Write(out, t.enabled) || !Write(out, t.visible) ||
-                    !Write(out, t.locked) || !Write(out, t.muted) ||
-                    !Write(out, t.solo) || !Write(out, t.volume) || !Write(out, t.pan))
+                    !WriteBool(out, t.enabled) || !WriteBool(out, t.visible) ||
+                    !WriteBool(out, t.locked) || !WriteBool(out, t.muted) ||
+                    !WriteBool(out, t.solo) || !Write(out, t.volume) || !Write(out, t.pan))
                     return false;
             }
 
@@ -100,7 +114,7 @@ namespace GPlatform::Timeline
                     !WriteString(out, c.id) || !WriteString(out, c.assetId) ||
                     !WriteString(out, c.trackId) || !Write(out, c.sourceIn) ||
                     !Write(out, c.sourceOut) || !Write(out, c.timelineStart) ||
-                    !Write(out, c.playbackRate) || !Write(out, c.enabled))
+                    !Write(out, c.playbackRate) || !WriteBool(out, c.enabled))
                     return false;
                 const auto laneCount = static_cast<std::uint32_t>(c.automation.size());
                 if (!Write(out, laneCount)) return false;
@@ -132,8 +146,8 @@ namespace GPlatform::Timeline
             {
                 if (!ReadString(in, t.id) || !ReadString(in, t.name) ||
                     !ReadEnum(in, t.type, static_cast<std::uint8_t>(TrackType::Adjustment)) ||
-                    !Read(in, t.order) || !Read(in, t.enabled) || !Read(in, t.visible) ||
-                    !Read(in, t.locked) || !Read(in, t.muted) || !Read(in, t.solo) ||
+                    !Read(in, t.order) || !ReadBool(in, t.enabled) || !ReadBool(in, t.visible) ||
+                    !ReadBool(in, t.locked) || !ReadBool(in, t.muted) || !ReadBool(in, t.solo) ||
                     !Read(in, t.volume) || !Read(in, t.pan)) return false;
             }
 
@@ -144,7 +158,7 @@ namespace GPlatform::Timeline
                 if (!ReadString(in, c.id) || !ReadString(in, c.assetId) ||
                     !ReadString(in, c.trackId) || !Read(in, c.sourceIn) ||
                     !Read(in, c.sourceOut) || !Read(in, c.timelineStart) ||
-                    !Read(in, c.playbackRate) || !Read(in, c.enabled)) return false;
+                    !Read(in, c.playbackRate) || !ReadBool(in, c.enabled)) return false;
                 std::uint32_t laneCount = 0;
                 if (!Read(in, laneCount) || laneCount > MaxLanesPerClip) return false;
                 c.automation.resize(laneCount);
