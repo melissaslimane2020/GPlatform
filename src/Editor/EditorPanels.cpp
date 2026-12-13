@@ -26,7 +26,7 @@ namespace GPlatform::Editor
         constexpr int PromptClearId = 4402;
         constexpr int AssetBrowserId = 4501;
         constexpr int AssetImportId = 4502, AssetRenameId = 4503, AssetCopyId = 4504, AssetTrashId = 4505, AssetRestoreId = 4506, AssetMoveId = 4507;
-        constexpr int AssetSearchId = 4508, AssetTypeFilterId = 4509, AssetSortId = 4510;
+        constexpr int AssetSearchId = 4508, AssetTypeFilterId = 4509, AssetSortId = 4510, AssetViewTrashId = 4511;
         constexpr int ModelingToolBaseId = 4601;
         constexpr int ModelingToolCount = 13;
         constexpr int ContextSelectId = 5101, ContextRenameId = 5102, ContextDuplicateId = 5103;
@@ -333,6 +333,7 @@ namespace GPlatform::Editor
         m_assetSearch = MakeControl(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 90, 22, parent, AssetSearchId, instance);
         m_assetTypeFilter = MakeControl(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 0, 0, 90, 180, parent, AssetTypeFilterId, instance);
         m_assetSort = MakeControl(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 0, 0, 90, 180, parent, AssetSortId, instance);
+        m_assetViewTrashButton = MakeControl(0, L"BUTTON", L"View Trash", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 60, 24, parent, AssetViewTrashId, instance);
         if (m_assetTypeFilter) { for (const wchar_t* label : {L"All types", L"Models", L"Materials", L"Textures", L"Audio", L"Shaders", L"Native meshes", L"Video"}) SendMessageW(m_assetTypeFilter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label)); SendMessageW(m_assetTypeFilter, CB_SETCURSEL, 0, 0); }
         if (m_assetSort) { for (const wchar_t* label : {L"Name ↑", L"Type ↑", L"Size ↑", L"Modified ↑", L"Duration ↑", L"Name ↓", L"Type ↓", L"Size ↓", L"Modified ↓", L"Duration ↓"}) SendMessageW(m_assetSort, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label)); SendMessageW(m_assetSort, CB_SETCURSEL, 0, 0); }
         m_assetImportButton = MakeControl(0, L"BUTTON", L"Import", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetImportId, instance);
@@ -543,13 +544,14 @@ namespace GPlatform::Editor
         MoveWindow(m_assetTypeFilter, contentX, assetTop + 24, (hierarchyW - 4) / 2, 180, TRUE);
         MoveWindow(m_assetSort, contentX + (hierarchyW - 4) / 2 + 4, assetTop + 24, (hierarchyW - 4) / 2, 180, TRUE);
         const int assetButtonsTop = assetTop + 48;
-        const int assetButtonWidth = (hierarchyW - 5) / 6;
+        const int assetButtonWidth = (hierarchyW - 6) / 7;
         MoveWindow(m_assetImportButton, contentX, assetButtonsTop, assetButtonWidth, 24, TRUE);
         MoveWindow(m_assetRenameButton, contentX + assetButtonWidth, assetButtonsTop, assetButtonWidth, 24, TRUE);
         MoveWindow(m_assetCopyButton, contentX + assetButtonWidth * 2, assetButtonsTop, assetButtonWidth, 24, TRUE);
         MoveWindow(m_assetTrashButton, contentX + assetButtonWidth * 3, assetButtonsTop, assetButtonWidth, 24, TRUE);
         MoveWindow(m_assetRestoreButton, contentX + assetButtonWidth * 4, assetButtonsTop, assetButtonWidth, 24, TRUE);
-        MoveWindow(m_assetMoveButton, contentX + assetButtonWidth * 5, assetButtonsTop, hierarchyW - assetButtonWidth * 5, 24, TRUE);
+        MoveWindow(m_assetMoveButton, contentX + assetButtonWidth * 5, assetButtonsTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetViewTrashButton, contentX + assetButtonWidth * 6, assetButtonsTop, hierarchyW - assetButtonWidth * 6, 24, TRUE);
         MoveWindow(m_assetStatus, contentX + 2, assetButtonsTop + 26, hierarchyW - 4, 32, TRUE);
         MoveWindow(m_assetBrowser, contentX, assetButtonsTop + 58, hierarchyW, contentH - hierarchyHeight - 110, TRUE);
         const int viewportX = hierarchyW + margin;
@@ -1050,7 +1052,15 @@ namespace GPlatform::Editor
     void EditorPanels::SetAssetCatalog(const std::vector<Project::AssetRecord>& assets)
     {
         m_assetRecords = assets;
-        if (m_assetRegistry) {
+        m_trashRecords.clear();
+        if (m_showingTrash && m_mediaLibrary) {
+            std::string trashError;
+            m_trashRecords = m_mediaLibrary->ListTrash(trashError);
+            m_assetRecords.clear();
+            for (const auto& trash : m_trashRecords)
+                m_assetRecords.push_back({trash.assetId, trash.originalRelativePath, Project::AssetType::Unknown, trash.sizeBytes, 0, {}});
+            if (m_assetStatus) SetWindowTextW(m_assetStatus, trashError.empty() ? L"Persistent project trash — select entries and Restore." : (L"Trash listing failed: " + FromUtf8(trashError)).c_str());
+        } else if (m_assetRegistry) {
             Project::AssetQuery query{};
             if (m_assetSearch) { wchar_t searchText[512]{}; GetWindowTextW(m_assetSearch, searchText, static_cast<int>(std::size(searchText))); query.searchText = ToUtf8(searchText); }
             const int typeIndex = m_assetTypeFilter ? static_cast<int>(SendMessageW(m_assetTypeFilter, CB_GETCURSEL, 0, 0)) : 0;
@@ -1074,7 +1084,7 @@ namespace GPlatform::Editor
             const int row = ListView_InsertItem(m_assetBrowser, &item);
             if (row >= 0)
             {
-                ListView_SetItemText(m_assetBrowser, row, 1, const_cast<wchar_t*>(AssetTypeName(asset.type)));
+                ListView_SetItemText(m_assetBrowser, row, 1, const_cast<wchar_t*>(m_showingTrash ? L"Trash" : AssetTypeName(asset.type)));
                 const std::wstring size = std::to_wstring(asset.sizeBytes);
                 ListView_SetItemText(m_assetBrowser, row, 2, const_cast<wchar_t*>(size.c_str()));
                 std::wstring duration = L"—";
@@ -1383,6 +1393,23 @@ namespace GPlatform::Editor
     {
         (void)lParam;
         const int command = LOWORD(wParam);
+        if (command == AssetViewTrashId) {
+            if (!m_mediaLibrary) { if (m_assetStatus) SetWindowTextW(m_assetStatus, L"Open a project before viewing its trash."); return true; }
+            m_showingTrash = !m_showingTrash;
+            if (m_assetViewTrashButton) SetWindowTextW(m_assetViewTrashButton, m_showingTrash ? L"View Assets" : L"View Trash");
+            if (m_assetImportButton) EnableWindow(m_assetImportButton, m_showingTrash ? FALSE : TRUE);
+            if (m_assetRenameButton) EnableWindow(m_assetRenameButton, m_showingTrash ? FALSE : TRUE);
+            if (m_assetCopyButton) EnableWindow(m_assetCopyButton, m_showingTrash ? FALSE : TRUE);
+            if (m_assetTrashButton) EnableWindow(m_assetTrashButton, m_showingTrash ? FALSE : TRUE);
+            if (m_assetMoveButton) EnableWindow(m_assetMoveButton, m_showingTrash ? FALSE : TRUE);
+            if (m_assetRestoreButton) EnableWindow(m_assetRestoreButton, m_showingTrash ? TRUE : !m_lastTrashedAssetId.empty());
+            if (m_assetSearch) EnableWindow(m_assetSearch, m_showingTrash ? FALSE : TRUE);
+            if (m_assetTypeFilter) EnableWindow(m_assetTypeFilter, m_showingTrash ? FALSE : TRUE);
+            if (m_assetSort) EnableWindow(m_assetSort, m_showingTrash ? FALSE : TRUE);
+            if (m_assetRegistry) SetAssetCatalog(m_assetRegistry->GetAssets());
+            else SetAssetCatalog({});
+            return true;
+        }
         if ((command == AssetSearchId && HIWORD(wParam) == EN_CHANGE) || (command == AssetTypeFilterId && HIWORD(wParam) == CBN_SELCHANGE) || (command == AssetSortId && HIWORD(wParam) == CBN_SELCHANGE)) {
             if (m_assetRegistry) SetAssetCatalog(m_assetRegistry->GetAssets());
             return true;
@@ -1418,6 +1445,15 @@ namespace GPlatform::Editor
             }
             if (command == AssetRestoreId)
             {
+                if (m_showingTrash) {
+                    if (selectedAssetIds.empty()) { SetWindowTextW(m_assetStatus, L"Select one or more trash entries to restore."); return true; }
+                    std::size_t restoredCount = 0; std::string firstError;
+                    for (const auto& id : selectedAssetIds) { const auto result = m_mediaLibrary->Restore(id); if (result.success) ++restoredCount; else if (firstError.empty()) firstError = result.error; }
+                    if (restoredCount) { if (m_assetRegistry) (void)m_assetRegistry->Scan(m_projectRoot, m_assetDirectory); SetAssetCatalog(m_assetRegistry ? m_assetRegistry->GetAssets() : std::vector<Project::AssetRecord>{}); }
+                    const auto message = L"Restored " + std::to_wstring(restoredCount) + L" of " + std::to_wstring(selectedAssetIds.size()) + L" selected trash entries." + (firstError.empty() ? std::wstring{} : L" First error: " + FromUtf8(firstError));
+                    SetWindowTextW(m_assetStatus, message.c_str());
+                    return true;
+                }
                 if (m_lastTrashedAssetId.empty()) {
                     SetWindowTextW(m_assetStatus, L"No recently trashed item is available to restore in this session.");
                     return true;
