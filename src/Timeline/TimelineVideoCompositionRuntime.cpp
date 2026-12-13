@@ -104,7 +104,7 @@ bool TimelineVideoCompositionRuntime::ComposeTransition(Tick timelinePts,
         for(std::uint32_t y=0;y<result.height;++y) for(std::uint32_t x=0;x<result.width;++x) {
                 const double dx=static_cast<double>(x)-cx,dy=static_cast<double>(y)-cy;
             double mix=p, sxOut=x,syOut=y,sxIn=x,syIn=y;
-            bool spatial=false, solid=false; double solidValue=0.0;
+            bool spatial=false, spatialBlend=false, solid=false; double solidValue=0.0;
             switch(type) {
             case TimelineTransitionType::CrossDissolve: break;
             case TimelineTransitionType::FadeIn: mix=p; solid=true; solidValue=0.0; break;
@@ -132,10 +132,14 @@ bool TimelineVideoCompositionRuntime::ComposeTransition(Tick timelinePts,
             case TimelineTransitionType::PushRight: spatial=true; sxOut=x-p*w; sxIn=x+(1.0-p)*w; break;
             case TimelineTransitionType::SlideLeft: spatial=true; sxIn=x-(1.0-p)*w; break;
             case TimelineTransitionType::SlideRight: spatial=true; sxIn=x+(1.0-p)*w; break;
-            case TimelineTransitionType::ZoomIn: spatial=true; {
-                const double scale=1.0+0.35*(1.0-p); sxIn=cx+(x-cx)*scale; syIn=cy+(y-cy)*scale; } break;
-            case TimelineTransitionType::ZoomOut: spatial=true; {
-                const double scale=0.65+0.35*p; sxIn=cx+(x-cx)/scale; syIn=cy+(y-cy)/scale; } break;
+            case TimelineTransitionType::ZoomIn: spatial=true; spatialBlend=true; {
+                const double outScale=1.0-0.2*p, inScale=1.35-0.35*p;
+                sxOut=cx+(x-cx)/outScale; syOut=cy+(y-cy)/outScale;
+                sxIn=cx+(x-cx)*inScale; syIn=cy+(y-cy)*inScale; } break;
+            case TimelineTransitionType::ZoomOut: spatial=true; spatialBlend=true; {
+                const double outScale=1.0+0.2*p, inScale=0.65+0.35*p;
+                sxOut=cx+(x-cx)/outScale; syOut=cy+(y-cy)/outScale;
+                sxIn=cx+(x-cx)/inScale; syIn=cy+(y-cy)/inScale; } break;
             case TimelineTransitionType::BlurDissolve: break;
             case TimelineTransitionType::LumaFade: {
                 const auto* ip=Pixel(incoming,x,y);
@@ -146,7 +150,12 @@ bool TimelineVideoCompositionRuntime::ComposeTransition(Tick timelinePts,
             }
             unsigned char a[4]{},b[4]{};
             if(spatial) {
-                Sample(outgoing,sxOut,syOut,a); Sample(incoming,sxIn,syIn,b); mix=1.0;
+                Sample(outgoing,sxOut,syOut,a); Sample(incoming,sxIn,syIn,b);
+                if(type==TimelineTransitionType::PushLeft) mix=(x+0.5)>=(1.0-p)*w?1.0:0.0;
+                else if(type==TimelineTransitionType::PushRight) mix=(x+0.5)<p*w?1.0:0.0;
+                else if(type==TimelineTransitionType::SlideLeft) mix=(x+0.5)>=(1.0-p)*w?1.0:0.0;
+                else if(type==TimelineTransitionType::SlideRight) mix=(x+0.5)<p*w?1.0:0.0;
+                else if(!spatialBlend) mix=1.0;
             } else {
                 const auto* op=Pixel(outgoing,x,y); const auto* ip=Pixel(incoming,x,y);
                 for(int c=0;c<4;++c){a[c]=op[c];b[c]=ip[c];}
