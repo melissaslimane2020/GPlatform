@@ -80,7 +80,8 @@ namespace GPlatform::Project
                 return false;
 
             Scene::Scene candidateScene;
-            if (hasScene && !Scene::SceneSerializer::Load(candidateScene, SceneRecoveryPath(projectRoot)))
+            if (hasScene && (!Scene::SceneSerializer::Load(candidateScene, SceneRecoveryPath(projectRoot)) ||
+                candidateScene.id.empty()))
                 return false;
 
             AssetRegistry candidateAssets;
