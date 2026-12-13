@@ -616,11 +616,16 @@ namespace
             const auto state = g_timeline->Snapshot();
             const auto targetTrack = TimelineCanvasTrackAtY(state, y);
             const auto targetTick = TimelineTickAtCanvasX(window, x);
-            const auto delta = targetTick - drag.anchorTick;
+            auto delta = targetTick - drag.anchorTick;
             bool changed = false;
             if (drag.mode == TimelineCanvasDragMode::Move && targetTrack)
             {
                 using Tick = GPlatform::Timeline::Tick;
+                std::vector<std::string> movingIds = g_timelineCanvasSelectedClips;
+                if (movingIds.empty()) movingIds.push_back(drag.clipId);
+                const auto snapTolerance = state.frameRate.FrameToTicks(2).value_or(666666);
+                if (const auto snapped = g_timeline->SnapMoveDelta(movingIds, delta, snapTolerance))
+                    delta = *snapped;
                 const auto maximum = (std::numeric_limits<Tick>::max)();
                 if ((delta >= 0 && drag.original.timelineStart <= maximum - delta) ||
                     (delta < 0 && drag.original.timelineStart >= -delta))
