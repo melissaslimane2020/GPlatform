@@ -50,5 +50,6 @@ namespace GPlatform::Timeline
         std::uint32_t m_audioChannels = 2;
         std::unordered_map<std::string, std::unique_ptr<Entry>> m_entries;
         std::size_t m_failedDecoders = 0;
+        bool m_playing = false;
     };
 }
