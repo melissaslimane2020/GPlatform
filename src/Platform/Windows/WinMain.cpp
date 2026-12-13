@@ -338,6 +338,51 @@ namespace
         RefreshEditor(window);
     }
 
+    void RegisterValidatedRecording(HWND window, const std::filesystem::path& recordingPath)
+    {
+        if (!g_project.IsOpen())
+        {
+            MessageBoxW(window,
+                L"The MP4 passed final validation, but no project is open. The recording remains at its output path and was not copied into a project library.",
+                L"Validated Recording", MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        const auto* manifest = g_project.GetManifest();
+        if (!manifest) return;
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(recordingPath, error) || error ||
+            std::filesystem::file_size(recordingPath, error) == 0 || error)
+        {
+            MessageBoxW(window, L"The validated recording is no longer available at its output path.",
+                L"Media Library Registration", MB_OK | MB_ICONERROR);
+            return;
+        }
+        const auto assetsRoot = g_project.GetRootDirectory() / manifest->assetDirectory;
+        const auto recordingCanonical = std::filesystem::weakly_canonical(recordingPath, error);
+        if (error) return;
+        const auto assetsCanonical = std::filesystem::weakly_canonical(assetsRoot, error);
+        if (error)
+        {
+            MessageBoxW(window, L"The project Assets directory could not be resolved.",
+                L"Media Library Registration", MB_OK | MB_ICONERROR);
+            return;
+        }
+
+        if (!IsPathWithin(recordingCanonical, assetsCanonical))
+        {
+            std::wstring copyError;
+            if (!CopyImportedAsset(recordingPath, assetsRoot, copyError))
+            {
+                MessageBoxW(window, copyError.c_str(), L"Media Library Registration", MB_OK | MB_ICONERROR);
+                return;
+            }
+        }
+        RefreshImportedAssets(window);
+        MessageBoxW(window,
+            L"The finalized and MP4-validated recording has been added to the project's asset library.",
+            L"Media Library", MB_OK | MB_ICONINFORMATION);
+    }
+
     void ImportAsset(HWND window)
     {
         if (!g_project.IsOpen())
@@ -665,7 +710,11 @@ namespace
             case CommandCreatorStudio:
             {
                 const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
-                if (!GPlatform::Editor::ShowCreatorStudioWindow(window, instance))
+                if (!GPlatform::Editor::ShowCreatorStudioWindow(window, instance,
+                    [window](const std::filesystem::path& recordingPath)
+                    {
+                        RegisterValidatedRecording(window, recordingPath);
+                    }))
                     MessageBoxW(window, L"Creator Studio could not be opened.", WindowTitle, MB_OK | MB_ICONERROR);
                 return 0;
             }
