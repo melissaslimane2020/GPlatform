@@ -366,17 +366,55 @@ namespace GPlatform::Project
                 graph[owner].insert(id);
                 graph.try_emplace(id);
             };
-            scene.world.ForEach<Scene::ModelComponent>([&](Scene::EntityId, const Scene::ModelComponent& c)
-                { addReference("scene:" + scene.id, c.assetGuid); });
-            scene.world.ForEach<Scene::MaterialComponent>([&](Scene::EntityId, const Scene::MaterialComponent& c)
-                { addReference("scene:" + scene.id, c.assetGuid); });
-            scene.world.ForEach<Scene::TextureComponent>([&](Scene::EntityId, const Scene::TextureComponent& c)
-                { addReference("scene:" + scene.id, c.assetGuid); });
-            scene.world.ForEach<Scene::AudioSourceComponent>([&](Scene::EntityId, const Scene::AudioSourceComponent& c)
-                { for (const auto& source : c.sources) addReference("scene:" + scene.id, source.assetGuid); });
-            const auto timelineState = timeline.Snapshot();
-            for (const auto& clip : timelineState.clips)
-                if (clip.enabled) addReference("timeline:" + timelineState.id, clip.assetId);
+            const auto collectSceneReferences = [&](const Scene::Scene& candidate)
+            {
+                const std::string owner = "scene:" + candidate.id;
+                const_cast<Scene::World&>(candidate.world).ForEach<Scene::ModelComponent>(
+                    [&](Scene::EntityId, const Scene::ModelComponent& c) { addReference(owner, c.assetGuid); });
+                const_cast<Scene::World&>(candidate.world).ForEach<Scene::MaterialComponent>(
+                    [&](Scene::EntityId, const Scene::MaterialComponent& c) { addReference(owner, c.assetGuid); });
+                const_cast<Scene::World&>(candidate.world).ForEach<Scene::TextureComponent>(
+                    [&](Scene::EntityId, const Scene::TextureComponent& c) { addReference(owner, c.assetGuid); });
+                const_cast<Scene::World&>(candidate.world).ForEach<Scene::AudioSourceComponent>(
+                    [&](Scene::EntityId, const Scene::AudioSourceComponent& c) {
+                        for (const auto& source : c.sources) addReference(owner, source.assetGuid);
+                    });
+            };
+            collectSceneReferences(scene);
+            const auto scenesDirectory = root / L"Scenes";
+            if (std::filesystem::is_directory(scenesDirectory))
+            {
+                for (const auto& entry : std::filesystem::recursive_directory_iterator(scenesDirectory))
+                {
+                    if (!entry.is_regular_file() || entry.path() == root / sceneRelative ||
+                        entry.path().extension() != L".gscene") continue;
+                    Scene::Scene additionalScene;
+                    if (!Scene::SceneSerializer::Load(additionalScene, entry.path()))
+                        throw std::runtime_error("A packaged scene could not be deserialized: " + Utf8Path(entry.path()));
+                    collectSceneReferences(additionalScene);
+                }
+            }
+            const auto collectTimelineReferences = [&](const Timeline::TimelineEngine& candidate)
+            {
+                const auto state = candidate.Snapshot();
+                const std::string owner = "timeline:" + state.id;
+                for (const auto& clip : state.clips)
+                    if (clip.enabled) addReference(owner, clip.assetId);
+            };
+            collectTimelineReferences(timeline);
+            const auto timelinesDirectory = root / L"Timelines";
+            if (std::filesystem::is_directory(timelinesDirectory))
+            {
+                for (const auto& entry : std::filesystem::recursive_directory_iterator(timelinesDirectory))
+                {
+                    if (!entry.is_regular_file() || entry.path() == root / timelineRelative ||
+                        entry.path().extension() != L".gtimeline") continue;
+                    Timeline::TimelineEngine additionalTimeline;
+                    if (!Timeline::TimelineSerializer::Load(additionalTimeline, entry.path()))
+                        throw std::runtime_error("A packaged Timeline could not be deserialized: " + Utf8Path(entry.path()));
+                    collectTimelineReferences(additionalTimeline);
+                }
+            }
 
             DependencyExtractorRegistry extractors;
             enum class Visit : unsigned char { Unvisited, Visiting, Visited };
