@@ -1346,10 +1346,12 @@ namespace
             MessageBoxW(window, L"The current Timeline could not be saved before switching projects.", WindowTitle, MB_OK | MB_ICONWARNING);
         if (g_project.IsOpen()) (void)g_project.Save();
 
+        GPlatform::Project::ProjectManager candidateProject;
+        GPlatform::Project::AssetRegistry candidateAssets;
         auto candidateTimeline = std::make_unique<GPlatform::Timeline::TimelineEngine>();
         std::filesystem::path candidateTimelinePath;
-        if (!GPlatform::Project::ProjectDocument::Load(g_project, *candidateTimeline,
-            g_assets, path, candidateTimelinePath))
+        if (!GPlatform::Project::ProjectDocument::Load(candidateProject, *candidateTimeline,
+            candidateAssets, path, candidateTimelinePath))
         {
             MessageBoxW(window,
                 L"The selected project, Timeline or asset index is invalid. The active project was left unchanged.",
@@ -1357,7 +1359,10 @@ namespace
             return;
         }
 
+        // Retire the old playback session before replacing the registry it references.
         DestroyTimelineSession();
+        g_project = std::move(candidateProject);
+        g_assets = std::move(candidateAssets);
         g_timeline = std::move(candidateTimeline);
         g_timelinePath = std::move(candidateTimelinePath);
         ResetAssetPipeline();
