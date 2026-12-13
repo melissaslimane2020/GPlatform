@@ -14,7 +14,7 @@ namespace
     constexpr int StartButtonId = 9201, StopButtonId = 9202, FrameRateComboId = 9203;
     constexpr int StatusLabelId = 9204, DetailsLabelId = 9205;
     constexpr int MicrophoneComboId = 9207, SystemAudioCheckId = 9208, MicrophoneCheckId = 9209, DisplayComboId = 9210;
-    constexpr int RegionXId = 9211, RegionYId = 9212, RegionWidthId = 9213, RegionHeightId = 9214;
+    constexpr int RegionXId = 9211, RegionYId = 9212, RegionWidthId = 9213, RegionHeightId = 9214, RefreshSourcesButtonId = 9215;
     constexpr UINT_PTR RefreshTimerId = 9206;
     HWND g_window = nullptr, g_status = nullptr, g_details = nullptr, g_frameRate = nullptr;
     HWND g_microphoneCombo = nullptr, g_systemAudioCheck = nullptr, g_microphoneCheck = nullptr, g_displayCombo = nullptr;
@@ -23,6 +23,49 @@ namespace
     std::vector<Creator::DisplayCaptureDevice> g_displays;
     HINSTANCE g_instance = nullptr;
     Creator::ScreenRecorder g_recorder;
+    void RefreshSources()
+    {
+        if (!g_displayCombo || !g_microphoneCombo || g_recorder.IsRecording()) return;
+        const LRESULT oldDisplayIndex = SendMessageW(g_displayCombo, CB_GETCURSEL, 0, 0);
+        const LRESULT oldMicrophoneIndex = SendMessageW(g_microphoneCombo, CB_GETCURSEL, 0, 0);
+        const Creator::DisplayCaptureDevice oldDisplay =
+            oldDisplayIndex >= 0 && static_cast<std::size_t>(oldDisplayIndex) < g_displays.size()
+                ? g_displays[static_cast<std::size_t>(oldDisplayIndex)] : Creator::DisplayCaptureDevice{};
+        const Creator::AudioCaptureDevice oldMicrophone =
+            oldMicrophoneIndex >= 0 && static_cast<std::size_t>(oldMicrophoneIndex) < g_microphones.size()
+                ? g_microphones[static_cast<std::size_t>(oldMicrophoneIndex)] : Creator::AudioCaptureDevice{};
+        g_displays = Creator::EnumerateDisplayCaptureDevices();
+        g_microphones = Creator::EnumerateMicrophoneDevices();
+        SendMessageW(g_displayCombo, CB_RESETCONTENT, 0, 0);
+        SendMessageW(g_microphoneCombo, CB_RESETCONTENT, 0, 0);
+        LRESULT selectedDisplay = CB_ERR, selectedMicrophone = CB_ERR;
+        for (std::size_t i = 0; i < g_displays.size(); ++i)
+        {
+            const auto& display = g_displays[i];
+            const std::wstring label = display.name + L" — " + std::to_wstring(display.width) + L" x " + std::to_wstring(display.height);
+            SendMessageW(g_displayCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+            if (display.adapterIndex == oldDisplay.adapterIndex && display.outputIndex == oldDisplay.outputIndex &&
+                display.deviceName == oldDisplay.deviceName) selectedDisplay = static_cast<LRESULT>(i);
+        }
+        for (std::size_t i = 0; i < g_microphones.size(); ++i)
+        {
+            const auto& microphone = g_microphones[i];
+            SendMessageW(g_microphoneCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(microphone.name.c_str()));
+            if (!oldMicrophone.id.empty() && microphone.id == oldMicrophone.id)
+                selectedMicrophone = static_cast<LRESULT>(i);
+        }
+        if (selectedDisplay == CB_ERR && !g_displays.empty()) selectedDisplay = 0;
+        if (selectedMicrophone == CB_ERR && !g_microphones.empty()) selectedMicrophone = 0;
+        if (selectedDisplay != CB_ERR) SendMessageW(g_displayCombo, CB_SETCURSEL, selectedDisplay, 0);
+        else SendMessageW(g_displayCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No display available for capture"));
+        if (selectedMicrophone != CB_ERR) SendMessageW(g_microphoneCombo, CB_SETCURSEL, selectedMicrophone, 0);
+        else
+        {
+            SendMessageW(g_microphoneCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No microphone detected"));
+            SendMessageW(g_microphoneCombo, CB_SETCURSEL, 0, 0);
+            SendMessageW(g_microphoneCheck, BM_SETCHECK, BST_UNCHECKED, 0);
+        }
+    }
     std::filesystem::path ChooseRecordingPath(HWND owner)
     {
         wchar_t path[MAX_PATH]{};
@@ -73,6 +116,11 @@ namespace
         EnableWindow(g_systemAudioCheck, g_recorder.IsRecording() ? FALSE : TRUE);
         EnableWindow(g_microphoneCheck, g_recorder.IsRecording() ? FALSE : TRUE);
         EnableWindow(g_displayCombo, g_recorder.IsRecording() ? FALSE : TRUE);
+        EnableWindow(GetDlgItem(g_window, RefreshSourcesButtonId), g_recorder.IsRecording() ? FALSE : TRUE);
+        EnableWindow(g_regionX, g_recorder.IsRecording() ? FALSE : TRUE);
+        EnableWindow(g_regionY, g_recorder.IsRecording() ? FALSE : TRUE);
+        EnableWindow(g_regionWidth, g_recorder.IsRecording() ? FALSE : TRUE);
+        EnableWindow(g_regionHeight, g_recorder.IsRecording() ? FALSE : TRUE);
     }
     void StartRecording()
     {
@@ -185,24 +233,9 @@ namespace
             g_displayCombo = CreateWindowExW(0, WC_COMBOBOXW, L"",
                 WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 24, 184, 650, 220, window,
                 reinterpret_cast<HMENU>(DisplayComboId), g_instance, nullptr);
-            g_displays = Creator::EnumerateDisplayCaptureDevices();
-            for (const auto& display : g_displays)
-            {
-                const std::wstring label = display.name + L" — " + std::to_wstring(display.width) + L" x " + std::to_wstring(display.height);
-                SendMessageW(g_displayCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
-            }
-            if (!g_displays.empty()) SendMessageW(g_displayCombo, CB_SETCURSEL, 0, 0);
-            else SendMessageW(g_displayCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No display available for capture"));
-            g_microphones = Creator::EnumerateMicrophoneDevices();
-            for (const auto& microphone : g_microphones)
-                SendMessageW(g_microphoneCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(microphone.name.c_str()));
-            if (!g_microphones.empty()) SendMessageW(g_microphoneCombo, CB_SETCURSEL, 0, 0);
-            else
-            {
-                SendMessageW(g_microphoneCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No microphone detected"));
-                SendMessageW(g_microphoneCombo, CB_SETCURSEL, 0, 0);
-                SendMessageW(g_microphoneCheck, BM_SETCHECK, BST_UNCHECKED, 0);
-            }
+            CreateWindowExW(0, L"BUTTON", L"Refresh sources", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                500, 80, 150, 32, window, reinterpret_cast<HMENU>(RefreshSourcesButtonId), g_instance, nullptr);
+            RefreshSources();
             g_details = CreateWindowExW(0, L"STATIC", L"Selected DXGI display | H.264 MP4 | Audio: 48 kHz AAC tracks",
                 WS_CHILD | WS_VISIBLE, 24, 230, 650, 100, window,
                 reinterpret_cast<HMENU>(DetailsLabelId), g_instance, nullptr);
@@ -225,7 +258,12 @@ namespace
         case WM_COMMAND:
             if (LOWORD(wParam) == StartButtonId) { StartRecording(); return 0; }
             if (LOWORD(wParam) == StopButtonId) { StopRecording(); return 0; }
+            if (LOWORD(wParam) == RefreshSourcesButtonId) { RefreshSources(); UpdateStatus(); return 0; }
             break;
+        case WM_DISPLAYCHANGE:
+        case WM_DEVICECHANGE:
+            if (!g_recorder.IsRecording()) { RefreshSources(); UpdateStatus(); }
+            return 0;
         case WM_TIMER:
             if (wParam == RefreshTimerId) { UpdateStatus(); return 0; }
             break;
