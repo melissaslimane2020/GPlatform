@@ -90,13 +90,13 @@ public:
             }
             if (token == "3DLUT") return Fail(error, "Unsupported directive");
             double first = 0.0, second = 0.0, third = 0.0;
-            try { first = std::stod(token); } catch (...) { return Fail(error, "Unknown .cube directive"); }
+            try { std::size_t parsed = 0; first = std::stod(token, &parsed); if (parsed != token.size()) return Fail(error, "Invalid LUT sample"); } catch (...) { return Fail(error, "Unknown .cube directive"); }
             if (!(row >> second >> third) || !std::isfinite(first) ||
                 !std::isfinite(second) || !std::isfinite(third))
                 return Fail(error, "Invalid LUT sample");
             const std::array<double, 3> sample{first, second, third};
             if (m_size1D != 0 && m_values1D.size() < m_size1D) m_values1D.push_back(sample);
-            else if (m_size3D != 0) m_values3D.push_back(sample);
+            else if (m_size3D != 0 && m_values3D.size() < static_cast<std::size_t>(m_size3D) * m_size3D * m_size3D) m_values3D.push_back(sample);
             else return Fail(error, "LUT sample appears before a size directive");
             std::string extra;
             if (row >> extra) return Fail(error, "Unexpected data after LUT sample");
