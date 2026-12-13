@@ -303,9 +303,12 @@ int main()
     // Cancellation is observed inside the actual byte-copy loop, not only between phases.
     const auto packageSizeBeforeCancel = std::filesystem::file_size(packagePath);
     AssetCookOptions cancelOptions;
-    cancelOptions.onProgress = [](std::uint64_t, std::uint64_t) { return false; };
+    std::size_t progressCallbacks = 0;
+    cancelOptions.onProgress = [&](std::uint64_t, std::uint64_t) { return ++progressCallbacks < 3; };
     Require(!AssetCooker::CookProject(manifestPath, packagePath, cancelOptions, &packageError),
-        "AssetCooker ignored an immediate progress-callback cancellation.");
+        "AssetCooker ignored cancellation during the byte-copy loop.");
+    Require(progressCallbacks >= 3,
+        "AssetCooker did not report progress after processing actual file bytes.");
     Require(std::filesystem::file_size(packagePath) == packageSizeBeforeCancel,
         "Cancelled cooking replaced the previously published package.");
 
