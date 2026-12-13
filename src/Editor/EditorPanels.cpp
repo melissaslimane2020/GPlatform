@@ -298,14 +298,14 @@ namespace GPlatform::Editor
         INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_TREEVIEW_CLASSES | ICC_LISTVIEW_CLASSES};
         if (!InitCommonControlsEx(&controls)) return false;
 
-        m_sponsorPanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_BLACKRECT,
+        m_sponsorPanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE,
             0, 0, 100, 44, parent, 4210, instance);
         m_sponsorTitle = MakeLabel(parent, instance, L"GPLATFORM PARTNERS");
         const wchar_t* sponsorNames[]{L"[ Sponsor One ]", L"[ Sponsor Two ]", L"[ Become a Sponsor ]"};
         for (int i = 0; i < 3; ++i)
             m_sponsorLinks[i] = MakeLabel(parent, instance, sponsorNames[i], SponsorLinkBaseId + i, SS_NOTIFY);
 
-        m_promptPanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_BLACKRECT,
+        m_promptPanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE,
             0, 0, 100, 130, parent, 4211, instance);
         m_promptTitle = MakeLabel(parent, instance, L"DESCRIBE YOUR GAME  /  NATURAL LANGUAGE WORKSPACE");
         m_promptEdit = MakeControl(WS_EX_CLIENTEDGE, L"EDIT", L"",
@@ -318,7 +318,7 @@ namespace GPlatform::Editor
         m_promptStatus = MakeLabel(parent, instance,
             L"AI provider is not configured. No AI-generated changes will be applied until a provider is connected.");
 
-        m_showcasePanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_BLACKRECT,
+        m_showcasePanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE,
             0, 0, 100, 94, parent, 4212, instance);
         const wchar_t* games[]{
             L"[ GOLD ]  #1  FEATURED GAME  -  Sample project",
