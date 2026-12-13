@@ -46,6 +46,14 @@ inline bool Valid(const ColorCorrectionParameters& p) noexcept {
             !std::isfinite(p.gain[i]) || p.gain[i] < 0.0 || p.gain[i] > 4.0) return false;
     return true;
 }
+inline bool IsNeutral(const ColorCorrectionParameters& p) noexcept {
+    if (p.exposureStops != 0.0 || p.contrast != 1.0 || p.pivot != 0.18 ||
+        p.saturation != 1.0 || p.temperature != 0.0 || p.tint != 0.0 ||
+        p.toneMap != ColorToneMap::None) return false;
+    for (std::size_t i = 0; i < 3; ++i)
+        if (p.lift[i] != 0.0 || p.gamma[i] != 1.0 || p.gain[i] != 1.0) return false;
+    return true;
+}
 inline double ToneMap(double x, ColorToneMap mode) noexcept {
     x = (std::max)(0.0, x);
     switch (mode) {
