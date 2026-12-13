@@ -5,6 +5,7 @@
 #include <mfreadwrite.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
+#include <iterator>
 #include <audioclient.h>
 #include <mmdeviceapi.h>
 #include <functiondiscoverykeys_devpkey.h>
