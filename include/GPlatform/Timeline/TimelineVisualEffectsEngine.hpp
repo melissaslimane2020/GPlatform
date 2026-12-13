@@ -1,13 +1,14 @@
 #pragma once
 
 #include "GPlatform/Timeline/TimelineVideoCompositionRuntime.hpp"
+#include "GPlatform/Timeline/ColorCorrection.hpp"
 #include <cstdint>
 #include <functional>
 #include <vector>
 
 namespace GPlatform::Timeline {
 enum class TimelineVisualEffectType : std::uint8_t {
-    Exposure, BrightnessContrast, Saturation, Gamma, GaussianBlur, Vignette, Sharpen
+    Exposure, BrightnessContrast, Saturation, Gamma, GaussianBlur, Vignette, Sharpen, ColorCorrection
 };
 
 struct TimelineVisualEffect {
@@ -18,6 +19,7 @@ struct TimelineVisualEffect {
     double intensity = 0.0;
     double secondary = 1.0;
     bool enabled = true;
+    ColorCorrectionParameters colorCorrection{};
 };
 
 // Deterministic CPU evaluation shared by Preview and offline rendering.
