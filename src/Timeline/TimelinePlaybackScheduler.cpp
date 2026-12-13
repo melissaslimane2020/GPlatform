@@ -51,7 +51,7 @@ namespace GPlatform::Timeline
 
     bool TimelinePlaybackScheduler::OpenEntry(const ActiveClip& clip, const std::string& key)
     {
-        if (!m_resolver || (clip.track.type != TrackType::Audio && clip.track.type != TrackType::Video))
+        if (!m_resolver || (clip.track.type != TrackType::Audio && clip.track.type != TrackType::Video) ||\n            (clip.track.type == TrackType::Audio && m_audioChannels != Audio::TimelineAudioMixer::OutputChannels))
             return false;
         std::filesystem::path path;
         try { path = m_resolver(clip.clip.assetId); }
@@ -177,15 +177,30 @@ namespace GPlatform::Timeline
                     ++m_failedDecoders;
                     break;
                 }
-                const auto sourceFrames = static_cast<std::uint32_t>(
+                auto sourceFrames = static_cast<std::uint32_t>(
                     block.data.size() / (m_audioChannels * sizeof(float)));
                 if (sourceFrames == 0 || !std::isfinite(entry.activeClip.clip.playbackRate) ||
                     entry.activeClip.clip.playbackRate <= 0.0) continue;
 
+                const Tick clipSourceIn = entry.activeClip.clip.sourceIn;
+                const Tick clipSourceOut = entry.activeClip.clip.sourceOut;
+                const Tick effectiveSourceStart = (std::max)(block.presentationTime, clipSourceIn);
+                if (block.presentationTime < 0 || effectiveSourceStart >= clipSourceOut) continue;
+                const auto trimStart = static_cast<std::uint64_t>(
+                    (static_cast<long double>(effectiveSourceStart - block.presentationTime) *
+                        m_audioSampleRate) / TicksPerSecond);
+                if (trimStart >= sourceFrames) continue;
+                const Tick availableSourceTicks = clipSourceOut - effectiveSourceStart;
+                const auto clipRemainingFrames = static_cast<std::uint64_t>(
+                    (static_cast<long double>(availableSourceTicks) * m_audioSampleRate) / TicksPerSecond);
+                sourceFrames = static_cast<std::uint32_t>((std::min<std::uint64_t>)(
+                    sourceFrames - trimStart, clipRemainingFrames));
+                if (sourceFrames == 0) continue;
+                const Tick adjustedSourcePts = block.presentationTime + static_cast<Tick>(
+                    (trimStart * static_cast<std::uint64_t>(TicksPerSecond)) / m_audioSampleRate);
                 const long double timelineStartValue =
                     static_cast<long double>(entry.activeClip.clip.timelineStart) +
-                    (static_cast<long double>(block.presentationTime) -
-                        static_cast<long double>(entry.activeClip.clip.sourceIn)) /
+                    (static_cast<long double>(adjustedSourcePts) - clipSourceIn) /
                         entry.activeClip.clip.playbackRate;
                 if (!std::isfinite(timelineStartValue) || timelineStartValue < 0.0L ||
                     timelineStartValue > static_cast<long double>((std::numeric_limits<Tick>::max)()))
@@ -196,7 +211,8 @@ namespace GPlatform::Timeline
                 if (!std::isfinite(outputFrameCountValue) || outputFrameCountValue <= 0.0L ||
                     outputFrameCountValue > 10000000.0L) continue;
                 const auto outputFrames = static_cast<std::uint64_t>(std::llround(outputFrameCountValue));
-                const auto* sourceSamples = reinterpret_cast<const float*>(block.data.data());
+                const auto* sourceSamples = reinterpret_cast<const float*>(block.data.data()) +
+                    static_cast<std::size_t>(trimStart) * m_audioChannels;
                 std::array<float, Audio::TimelineAudioMixer::MaxFramesPerBlock *
                     Audio::TimelineAudioMixer::OutputChannels> resampled{};
 
