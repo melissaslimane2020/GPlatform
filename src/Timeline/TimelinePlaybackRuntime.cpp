@@ -82,7 +82,9 @@ namespace GPlatform::Timeline
         }
         if (m_config.audioSampleRate == 0 ||
             m_config.audioChannels != Audio::TimelineAudioMixer::OutputChannels ||
-            m_config.maxAudioBlocksPerClipPerUpdate == 0)
+            m_config.maxAudioBlocksPerClipPerUpdate == 0 ||
+            m_audioEngine.GetSampleRate() != m_config.audioSampleRate ||
+            m_audioEngine.GetChannels() != m_config.audioChannels)
         {
             m_lastError = TimelinePlaybackRuntimeError::InvalidConfiguration;
             return false;
