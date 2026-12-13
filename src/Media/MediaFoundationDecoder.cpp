@@ -77,6 +77,7 @@ namespace GPlatform::Media
                     (void)MFSetAttributeRatio(outputType.Get(), MF_MT_FRAME_RATE, numerator, denominator);
                 format.width = width;
                 format.height = height;
+                format.strideBytes = static_cast<std::int32_t>(width * 4U);
                 format.bytesPerSample = 4;
             }
             else
@@ -147,8 +148,10 @@ namespace GPlatform::Media
             bool valid = currentLength > 0 && currentLength <= 512U * 1024U * 1024U;
             if (valid && format.kind == DecoderStreamKind::Video)
             {
-                const std::uint64_t expected = static_cast<std::uint64_t>(format.width) * format.height * 4U;
-                valid = expected <= std::numeric_limits<DWORD>::max() && currentLength >= expected;
+                const std::uint64_t rowBytes = static_cast<std::uint64_t>(format.width) * 4U;
+                const std::uint64_t expected = rowBytes * format.height;
+                valid = expected <= std::numeric_limits<DWORD>::max() && currentLength >= expected &&
+                    format.strideBytes != 0 && static_cast<std::uint64_t>(std::abs(format.strideBytes)) >= rowBytes;
             }
             if (valid && format.kind == DecoderStreamKind::Audio)
                 valid = currentLength % (format.channels * sizeof(float)) == 0;
