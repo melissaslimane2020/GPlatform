@@ -399,6 +399,8 @@ namespace GPlatform::Media
         std::lock_guard lock(m_impl->mutex);
         if (m_impl->state != DecoderState::Ready && m_impl->state != DecoderState::EndOfStream) return false;
         m_impl->requestedSeek = sourcePosition;
+        m_impl->queue.clear();
+        m_impl->pendingFutureSample.reset();
         m_impl->changed.notify_all();
         return true;
     }
