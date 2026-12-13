@@ -427,7 +427,11 @@ namespace GPlatform::Timeline
                 const std::string trackId = found->trackId;
                 const Tick start = found->timelineStart;
                 const Tick oldPlayhead = state.playhead;
+                const std::string removedClipId = found->id;
                 state.clips.erase(found);
+                std::erase_if(state.transitions, [&](const TimelineTransition& transition) {
+                    return transition.outgoingClipId == removedClipId || transition.incomingClipId == removedClipId;
+                });
                 for (auto& clip : state.clips)
                 {
                     if (clip.trackId != trackId || clip.timelineStart < *end) continue;
