@@ -122,20 +122,23 @@ namespace GPlatform::Timeline
             entry.lastTimelinePosition = timelineNow;
             entry.lastSourcePosition = clip.sourcePosition;
         }
-        RemoveInactive(snapshot);
+        RemoveInactive(activeKeys);
         return allReady;
     }
 
-    void TimelinePlaybackScheduler::RemoveInactive(const PlaybackSnapshot& snapshot)
+    void TimelinePlaybackScheduler::RemoveInactive(const std::vector<std::string>& activeKeys)
     {
-        (void)snapshot;
         for (auto it = m_entries.begin(); it != m_entries.end();)
         {
-            const auto& key = it->first;
-            const bool active = std::any_of(m_entries.begin(), m_entries.end(),
-                [&](const auto& candidate) { return candidate.first == key; });
-            (void)active;
-            ++it;
+            if (std::find(activeKeys.begin(), activeKeys.end(), it->first) != activeKeys.end())
+            {
+                ++it;
+                continue;
+            }
+            auto& entry = *it->second;
+            if (entry.decoder) entry.decoder->Close();
+            if (m_mixer && entry.mixerSource >= 0) m_mixer->ReleaseSource(entry.mixerSource);
+            it = m_entries.erase(it);
         }
     }
 
@@ -150,6 +153,7 @@ namespace GPlatform::Timeline
     std::size_t TimelinePlaybackScheduler::PumpAudio(Audio::TimelineAudioMixer& mixer,
         std::size_t maxBlocksPerClip)
     {
+        m_mixer = &mixer;
         std::size_t submitted = 0;
         for (auto& pair : m_entries)
         {
@@ -200,7 +204,11 @@ namespace GPlatform::Timeline
             if (entry.decoder) entry.decoder->Close();
             // Source slots are retired by the mixer owner after the callback is detached.
         }
+        if (m_mixer)
+            for (auto& pair : m_entries)
+                if (pair.second->mixerSource >= 0) m_mixer->ReleaseSource(pair.second->mixerSource);
         m_entries.clear();
+        m_mixer = nullptr;
     }
 
     std::size_t TimelinePlaybackScheduler::ActiveDecoderCount() const noexcept
