@@ -9,7 +9,7 @@
 
 namespace GPlatform::Project
 {
-    enum class AssetType : std::uint8_t { Unknown, Model, Material, Texture, Audio, Shader, NativeMesh };
+    enum class AssetType : std::uint8_t { Unknown, Model, Material, Texture, Audio, Shader, NativeMesh, Video };
 
     [[nodiscard]] AssetType DetectAssetType(const std::filesystem::path& path);
 
