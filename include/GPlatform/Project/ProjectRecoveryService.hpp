@@ -1,6 +1,9 @@
 #pragma once
 
 #include "GPlatform/Timeline/TimelineEngine.hpp"
+#include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/SceneManager.hpp"
+#include "GPlatform/Project/AssetRegistry.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -26,6 +29,13 @@ namespace GPlatform::Project
         [[nodiscard]] static std::filesystem::path RecoveryPath(
             const std::filesystem::path& projectRoot);
         [[nodiscard]] static bool HasRecovery(const std::filesystem::path& projectRoot) noexcept;
+        [[nodiscard]] static std::filesystem::path SceneRecoveryPath(const std::filesystem::path& projectRoot);
+        [[nodiscard]] static bool SaveSceneSnapshot(const std::filesystem::path& projectRoot,
+            const Scene::Scene& scene) noexcept;
+        [[nodiscard]] static bool RestoreSceneSnapshot(const std::filesystem::path& projectRoot,
+            Scene::SceneManager& scenes) noexcept;
+        [[nodiscard]] static bool RefreshAssetIndex(const std::filesystem::path& projectRoot,
+            const std::filesystem::path& assetDirectory, AssetRegistry& assets) noexcept;
         [[nodiscard]] static bool Restore(const std::filesystem::path& projectRoot,
             Timeline::TimelineEngine& timeline) noexcept;
         static void Discard(const std::filesystem::path& projectRoot) noexcept;
