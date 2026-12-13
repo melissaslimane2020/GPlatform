@@ -158,6 +158,13 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformMediaLibraryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformMediaLibraryTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.MediaLibrary COMMAND GPlatformMediaLibraryTests)
+
+    add_executable(GPlatformMediaProcessingTests tests/Core/MediaProcessingTests.cpp)
+    target_include_directories(GPlatformMediaProcessingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformMediaProcessingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformMediaProcessingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformMediaProcessingTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.MediaProcessing COMMAND GPlatformMediaProcessingTests)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
