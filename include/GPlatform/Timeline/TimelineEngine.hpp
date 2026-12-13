@@ -707,12 +707,14 @@ namespace GPlatform::Timeline
                     [&](const Clip& clip) { return clip.id == clipId; });
                 if (found == state.clips.end()) return false;
                 const auto* track = FindTrack(state, found->trackId);
-                if (!track || track->locked ||
-                    (sourceDelta < 0 && found->sourceIn < -sourceDelta) ||
-                    (sourceDelta > 0 && found->sourceOut > std::numeric_limits<Tick>::max() - sourceDelta)) return false;
-                found->sourceIn += sourceDelta;
-                found->sourceOut += sourceDelta;
-                return found->sourceIn >= 0 && found->sourceOut > found->sourceIn && found->TimelineEnd().has_value();
+                if (!track || track->locked) return false;
+                const long double shiftedIn = static_cast<long double>(found->sourceIn) + sourceDelta;
+                const long double shiftedOut = static_cast<long double>(found->sourceOut) + sourceDelta;
+                if (shiftedIn < 0.0L || shiftedOut <= shiftedIn ||
+                    shiftedOut > static_cast<long double>(std::numeric_limits<Tick>::max())) return false;
+                found->sourceIn = static_cast<Tick>(shiftedIn);
+                found->sourceOut = static_cast<Tick>(shiftedOut);
+                return found->TimelineEnd().has_value();
             });
         }
 
@@ -740,12 +742,16 @@ namespace GPlatform::Timeline
                     sourceDeltaValue > static_cast<long double>(std::numeric_limits<Tick>::max()) ||
                     sourceDeltaValue < static_cast<long double>(std::numeric_limits<Tick>::min())) return false;
                 const Tick sourceDelta = static_cast<Tick>(std::llround(sourceDeltaValue));
-                const Tick newLeftOut = left->sourceOut + sourceDelta;
-                const Tick newRightIn = right->sourceIn + sourceDelta;
-                const Tick newBoundary = right->timelineStart + boundaryDelta;
-                if (newLeftOut <= left->sourceIn || newRightIn < 0 || newRightIn >= right->sourceOut ||
-                    newBoundary <= left->timelineStart || newBoundary >= *rightEnd ||
-                    (state.duration > 0 && *rightEnd > state.duration)) return false;
+                const long double newLeftOutValue = static_cast<long double>(left->sourceOut) + sourceDelta;
+                const long double newRightInValue = static_cast<long double>(right->sourceIn) + sourceDelta;
+                const long double newBoundaryValue = static_cast<long double>(right->timelineStart) + boundaryDelta;
+                if (newLeftOutValue > static_cast<long double>(std::numeric_limits<Tick>::max()) ||
+                    newRightInValue < 0.0L || newRightInValue >= static_cast<long double>(right->sourceOut) ||
+                    newBoundaryValue <= static_cast<long double>(left->timelineStart) ||
+                    newBoundaryValue >= static_cast<long double>(*rightEnd)) return false;
+                const Tick newLeftOut = static_cast<Tick>(newLeftOutValue);
+                const Tick newRightIn = static_cast<Tick>(newRightInValue);
+                const Tick newBoundary = static_cast<Tick>(newBoundaryValue);
                 left->sourceOut = newLeftOut;
                 right->sourceIn = newRightIn;
                 right->timelineStart = newBoundary;
@@ -783,13 +789,20 @@ namespace GPlatform::Timeline
                     sourceDeltaValue > static_cast<long double>(std::numeric_limits<Tick>::max()) ||
                     sourceDeltaValue < static_cast<long double>(std::numeric_limits<Tick>::min())) return false;
                 const Tick sourceDelta = static_cast<Tick>(std::llround(sourceDeltaValue));
-                const Tick newPreviousOut = previous->sourceOut + sourceDelta;
-                const Tick newNextIn = next->sourceIn + sourceDelta;
-                const Tick newMiddleStart = middle->timelineStart + timelineDelta;
-                const Tick newNextStart = next->timelineStart + timelineDelta;
-                if (newPreviousOut <= previous->sourceIn || newNextIn < 0 || newNextIn >= next->sourceOut ||
-                    newMiddleStart <= previous->timelineStart || newNextStart < *middleEnd ||
-                    (state.duration > 0 && newNextStart > state.duration)) return false;
+                const long double newPreviousOutValue = static_cast<long double>(previous->sourceOut) + sourceDelta;
+                const long double newNextInValue = static_cast<long double>(next->sourceIn) + sourceDelta;
+                const long double newMiddleStartValue = static_cast<long double>(middle->timelineStart) + timelineDelta;
+                const long double newNextStartValue = static_cast<long double>(next->timelineStart) + timelineDelta;
+                if (newPreviousOutValue > static_cast<long double>(std::numeric_limits<Tick>::max()) ||
+                    newNextInValue < 0.0L || newNextInValue >= static_cast<long double>(next->sourceOut) ||
+                    newMiddleStartValue <= static_cast<long double>(previous->timelineStart) ||
+                    newMiddleStartValue < 0.0L || newNextStartValue < 0.0L ||
+                    newNextStartValue > static_cast<long double>(std::numeric_limits<Tick>::max()) ||
+                    (state.duration > 0 && newNextStartValue > static_cast<long double>(state.duration))) return false;
+                const Tick newPreviousOut = static_cast<Tick>(newPreviousOutValue);
+                const Tick newNextIn = static_cast<Tick>(newNextInValue);
+                const Tick newMiddleStart = static_cast<Tick>(newMiddleStartValue);
+                const Tick newNextStart = static_cast<Tick>(newNextStartValue);
                 previous->sourceOut = newPreviousOut;
                 middle->timelineStart = newMiddleStart;
                 next->sourceIn = newNextIn;
