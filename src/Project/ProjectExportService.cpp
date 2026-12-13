@@ -162,6 +162,14 @@ namespace GPlatform::Project
             ProjectManifest project;
             if (!ProjectManifest::Load(root / L"Project.gproj", project))
                 return fail("Packaged project manifest could not be loaded");
+            const std::filesystem::path assetDirectory(project.assetDirectory);
+            if (assetDirectory.empty() || assetDirectory.is_absolute() ||
+                assetDirectory.has_root_name() || assetDirectory.has_root_directory())
+                return fail("Packaged project declares an unsafe asset directory");
+            for (const auto& part : assetDirectory)
+                if (part == L".." || part == L".")
+                    return fail("Packaged project asset directory escapes the project root");
+            const auto absoluteAssetRoot = std::filesystem::weakly_canonical(root / assetDirectory);
             std::smatch projectIdMatch;
             if (!std::regex_search(json, projectIdMatch,
                 std::regex(R"re("projectId"\s*:\s*"((?:\\.|[^"\\])*)")re")) ||
@@ -233,10 +241,13 @@ namespace GPlatform::Project
                     return fail("Embedded manifest dependency path escapes the project root");
                 const auto absolute = std::filesystem::weakly_canonical(root / relative);
                 const auto within = absolute.lexically_relative(root);
+                const auto withinAssets = absolute.lexically_relative(absoluteAssetRoot);
                 if (within.empty() || within.is_absolute() ||
                     std::any_of(within.begin(), within.end(), [](const auto& part) { return part == L".."; }) ||
+                    withinAssets.empty() || withinAssets.is_absolute() ||
+                    std::any_of(withinAssets.begin(), withinAssets.end(), [](const auto& part) { return part == L".."; }) ||
                     !std::filesystem::is_regular_file(absolute))
-                    return fail("Packaged dependency is missing or escapes the project root: " + pathText);
+                    return fail("Packaged dependency is missing or escapes the configured asset directory: " + pathText);
                 if (!uniquePaths.insert(relative.lexically_normal().generic_wstring()).second)
                     return fail("Embedded manifest contains duplicate dependency paths");
                 if (std::filesystem::file_size(absolute) != size || Sha256(absolute) != digest)
