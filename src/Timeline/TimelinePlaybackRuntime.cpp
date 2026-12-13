@@ -1,0 +1,241 @@
+#include "GPlatform/Timeline/TimelinePlaybackRuntime.hpp"
+
+#include <system_error>
+#include <utility>
+
+namespace GPlatform::Timeline
+{
+    TimelinePlaybackRuntime::TimelinePlaybackRuntime(TimelineEngine& timeline,
+        const Project::AssetRegistry& assets, std::filesystem::path projectRoot,
+        Audio::AudioEngine& audioEngine, Audio::TimelineAudioMixer& mixer,
+        Renderer::D3D11Viewport& viewport, TimelinePlaybackRuntimeConfig config)
+        : m_timeline(timeline), m_assets(assets), m_projectRoot(std::move(projectRoot)),
+          m_audioEngine(audioEngine), m_mixer(mixer), m_viewport(&viewport),
+          m_config(config), m_controller(m_timeline),
+          m_scheduler([&assets, root = m_projectRoot](const std::string& assetId)
+          {
+              return ResolveAssetPath(assets, root, assetId);
+          }, config.audioSampleRate, config.audioChannels),
+          m_audioBridge(m_audioEngine, m_mixer, config.audioSampleRate),
+          m_ownerThread(std::this_thread::get_id())
+    {
+    }
+
+    TimelinePlaybackRuntime::~TimelinePlaybackRuntime()
+    {
+        Shutdown();
+    }
+
+    bool TimelinePlaybackRuntime::OnOwnerThread() const noexcept
+    {
+        return std::this_thread::get_id() == m_ownerThread;
+    }
+
+    std::filesystem::path TimelinePlaybackRuntime::ResolveAssetPath(
+        const Project::AssetRegistry& registry, const std::filesystem::path& projectRoot,
+        const std::string& assetId) noexcept
+    {
+        try
+        {
+            if (assetId.empty() || projectRoot.empty()) return {};
+            const auto* asset = registry.FindById(assetId);
+            if (!asset || (asset->type != Project::AssetType::Audio &&
+                asset->type != Project::AssetType::Video)) return {};
+
+            const auto relative = asset->relativePath.lexically_normal();
+            if (relative.empty() || relative.is_absolute() || relative.has_root_name()) return {};
+            for (const auto& component : relative)
+                if (component == L".." || component == L".") return {};
+
+            std::error_code error;
+            const auto canonicalRoot = std::filesystem::weakly_canonical(projectRoot, error);
+            if (error || canonicalRoot.empty()) return {};
+            const auto candidate = std::filesystem::weakly_canonical(canonicalRoot / relative, error);
+            if (error || candidate.empty() || !std::filesystem::is_regular_file(candidate, error) || error)
+                return {};
+
+            const auto within = candidate.lexically_relative(canonicalRoot);
+            if (within.empty() || within.is_absolute()) return {};
+            for (const auto& component : within)
+                if (component == L"..") return {};
+            return candidate;
+        }
+        catch (...)
+        {
+            return {};
+        }
+    }
+
+    bool TimelinePlaybackRuntime::Initialize() noexcept
+    {
+        if (!OnOwnerThread())
+        {
+            m_lastError = TimelinePlaybackRuntimeError::WrongThread;
+            return false;
+        }
+        if (m_initialized) return true;
+        if (!m_audioEngine.IsInitialized())
+        {
+            m_lastError = TimelinePlaybackRuntimeError::AudioEngineUnavailable;
+            return false;
+        }
+        if (m_config.audioSampleRate == 0 ||
+            m_config.audioChannels != Audio::TimelineAudioMixer::OutputChannels ||
+            m_config.maxAudioBlocksPerClipPerUpdate == 0)
+        {
+            m_lastError = TimelinePlaybackRuntimeError::InvalidConfiguration;
+            return false;
+        }
+
+        try
+        {
+            const auto snapshot = m_controller.Snapshot();
+            if (!m_audioBridge.Attach(snapshot))
+            {
+                m_lastError = TimelinePlaybackRuntimeError::AudioAttachFailed;
+                return false;
+            }
+            m_initialized = true;
+            m_lastError = TimelinePlaybackRuntimeError::None;
+            return true;
+        }
+        catch (...)
+        {
+            m_audioBridge.Detach();
+            m_lastError = TimelinePlaybackRuntimeError::AudioAttachFailed;
+            return false;
+        }
+    }
+
+    bool TimelinePlaybackRuntime::Play() noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
+        if (!m_initialized && !Initialize()) return false;
+        try { return m_controller.Play(); }
+        catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
+    }
+
+    void TimelinePlaybackRuntime::Pause() noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return; }
+        try { m_controller.Pause(); }
+        catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; }
+    }
+
+    void TimelinePlaybackRuntime::Stop() noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return; }
+        try { m_controller.Stop(); }
+        catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; }
+    }
+
+    bool TimelinePlaybackRuntime::Seek(Tick position) noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
+        try { return m_controller.Seek(position); }
+        catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
+    }
+
+    bool TimelinePlaybackRuntime::SetRate(double rate) noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
+        try { return m_controller.SetRate(rate); }
+        catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
+    }
+
+    void TimelinePlaybackRuntime::SetLooping(bool enabled) noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return; }
+        m_controller.SetLooping(enabled);
+    }
+
+    TimelinePlaybackRuntimeStatus TimelinePlaybackRuntime::Update() noexcept
+    {
+        TimelinePlaybackRuntimeStatus status;
+        status.initialized = m_initialized;
+        status.audioAttached = m_audioBridge.IsAttached();
+        if (!OnOwnerThread())
+        {
+            status.error = TimelinePlaybackRuntimeError::WrongThread;
+            return status;
+        }
+        if (!m_initialized)
+        {
+            status.error = m_lastError == TimelinePlaybackRuntimeError::None
+                ? TimelinePlaybackRuntimeError::AudioEngineUnavailable : m_lastError;
+            return status;
+        }
+
+        try
+        {
+            status.playback = m_controller.Update();
+
+            // Quiesce the audio callback before the scheduler retires mixer source
+            // handles on terminal states. The ordered update/synchronize/pump
+            // sequence below remains the single normal playback path.
+            if (status.playback.state == PlaybackState::Stopped ||
+                status.playback.state == PlaybackState::Ended)
+                m_audioBridge.Synchronize(status.playback);
+
+            status.schedulerReady = m_scheduler.Update(status.playback);
+            m_audioBridge.Synchronize(status.playback);
+
+            if (status.playback.state == PlaybackState::Playing)
+                status.audioBlocksSubmitted = m_scheduler.PumpAudio(
+                    m_mixer, m_config.maxAudioBlocksPerClipPerUpdate);
+
+            if (m_viewport != nullptr)
+            {
+                for (const auto& clip : status.playback.activeClips)
+                {
+                    if (clip.track.type != TrackType::Video) continue;
+                    Media::DecodedSample decoded;
+                    if (!m_scheduler.TryGetVideoFrame(clip, decoded)) continue;
+                    auto frame = std::make_shared<Media::DecodedSample>(std::move(decoded));
+                    m_viewport->SetVideoPreviewFrame(std::move(frame));
+                    ++status.videoFramesSubmitted;
+                }
+            }
+
+            status.activeDecoders = m_scheduler.ActiveDecoderCount();
+            status.failedDecoders = m_scheduler.FailedDecoderCount();
+            status.audioAttached = m_audioBridge.IsAttached();
+            status.initialized = m_initialized;
+            status.error = status.schedulerReady ? m_lastError :
+                TimelinePlaybackRuntimeError::AssetOrDecoderFailure;
+            if (!status.schedulerReady)
+                m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure;
+            return status;
+        }
+        catch (...)
+        {
+            m_audioBridge.Synchronize(PlaybackSnapshot{});
+            m_scheduler.Shutdown();
+            status.error = TimelinePlaybackRuntimeError::AssetOrDecoderFailure;
+            status.initialized = m_initialized;
+            status.audioAttached = m_audioBridge.IsAttached();
+            return status;
+        }
+    }
+
+    void TimelinePlaybackRuntime::DetachViewport() noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return; }
+        if (m_viewport)
+        {
+            m_viewport->SetVideoPreviewFrame(nullptr);
+            m_viewport = nullptr;
+        }
+    }
+
+    void TimelinePlaybackRuntime::Shutdown() noexcept
+    {
+        if (!OnOwnerThread()) return;
+        // Detach the callback first: no audio callback may retain a pointer to
+        // the mixer after this point. Decoder/source teardown follows the barrier.
+        m_audioBridge.Detach();
+        m_scheduler.Shutdown();
+        if (m_viewport) m_viewport->SetVideoPreviewFrame(nullptr);
+        m_initialized = false;
+    }
+}
