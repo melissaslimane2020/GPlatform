@@ -123,7 +123,7 @@ int main()
 
     // Drain the complete stream through the bounded queue. Backpressure must
     // pause the producer rather than dropping decoded audio samples.
-    Timeline::Tick previousPts = afterSeek.presentationTime;
+    GPlatform::Timeline::Tick previousPts = afterSeek.presentationTime;
     for (;;)
     {
         DecodedSample drained;
