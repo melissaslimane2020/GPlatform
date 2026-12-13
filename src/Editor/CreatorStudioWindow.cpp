@@ -26,6 +26,9 @@ namespace
     HINSTANCE g_instance = nullptr;
     Creator::ScreenRecorder g_recorder;
     bool g_sourcesInitialized = false;
+    std::function<void(const std::filesystem::path&)> g_onRecordingValidated;
+    std::filesystem::path g_lastRegisteredOutputPath;
+    std::uint64_t g_lastRegisteredFrameCount = 0;
     std::wstring g_sourceWarning;
     void RefreshSources()
     {
@@ -155,6 +158,17 @@ namespace
         EnableWindow(g_regionY, g_recorder.IsRecording() ? FALSE : TRUE);
         EnableWindow(g_regionWidth, g_recorder.IsRecording() ? FALSE : TRUE);
         EnableWindow(g_regionHeight, g_recorder.IsRecording() ? FALSE : TRUE);
+        // Register a recording only after ScreenRecorder has finalized and validated its MP4.
+        // UpdateStatus runs on the Creator Studio UI thread, so the callback may safely refresh editor UI.
+        if (stats.state == Creator::RecordingState::Idle && stats.mp4Validated &&
+            stats.framesWritten > 0 && !stats.outputPath.empty() && g_onRecordingValidated &&
+            (stats.outputPath != g_lastRegisteredOutputPath ||
+                stats.framesWritten != g_lastRegisteredFrameCount))
+        {
+            g_lastRegisteredOutputPath = stats.outputPath;
+            g_lastRegisteredFrameCount = stats.framesWritten;
+            g_onRecordingValidated(stats.outputPath);
+        }
     }
     void StartRecording()
     {
@@ -356,8 +370,10 @@ namespace
         return DefWindowProcW(window, message, wParam, lParam);
     }
 }
-bool ShowCreatorStudioWindow(HWND owner, HINSTANCE instance)
+bool ShowCreatorStudioWindow(HWND owner, HINSTANCE instance,
+    std::function<void(const std::filesystem::path&)> onRecordingValidated)
 {
+    g_onRecordingValidated = std::move(onRecordingValidated);
     if (g_window) { ShowWindow(g_window, SW_SHOW); SetForegroundWindow(g_window); return true; }
     g_instance = instance;
     WNDCLASSEXW windowClass{};
