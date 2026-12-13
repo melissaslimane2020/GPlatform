@@ -241,6 +241,11 @@ namespace GPlatform::Project
             const auto ext = Lower(path.extension().string());
             if (ext == ".obj") return ExtractObj(path, out, error);
             if (ext == ".gltf" || ext == ".glb") return ExtractGltf(path, out, error);
+            if (ext == ".fbx")
+            {
+                error = "FBX external media references are not yet decoded by the dependency extractor; export is stopped to avoid a package with missing textures.";
+                return false;
+            }
             return NoDependencies(path, out, error);
         });
         Register(AssetType::Material, ExtractMtl);
