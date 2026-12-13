@@ -1,4 +1,5 @@
 #include "GPlatform/Project/ProjectManager.hpp"
+#include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
 #include "GPlatform/Project/ProjectDocument.hpp"
 #include "GPlatform/Project/ProjectRecoveryService.hpp"
@@ -93,6 +94,34 @@ int main()
         "Could not create a second committed Timeline revision.");
     Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
         "Second coordinated ProjectDocument save failed.");
+
+    // The editor package must contain the startup Scene, startup Timeline, all
+    // project Assets, and the persistent asset identity index.
+    const auto packagePath = root / L"Exports" / L"Project.gpack";
+    std::string packageError;
+    Require(AssetCooker::CookProject(manifestPath, packagePath, &packageError),
+        packageError.empty() ? "Project package export failed." : packageError.c_str());
+    const auto extractedPath = root / L"Extracted";
+    Require(AssetCooker::ExtractPackage(packagePath, extractedPath, &packageError),
+        packageError.empty() ? "Project package extraction failed." : packageError.c_str());
+    Require(std::filesystem::is_regular_file(extractedPath / L"Project.gproj") &&
+        std::filesystem::is_regular_file(extractedPath / L"Scenes" / L"Main.gscene") &&
+        std::filesystem::is_regular_file(extractedPath / L"Timelines" / L"Main.gtimeline") &&
+        std::filesystem::is_regular_file(extractedPath / L"Assets" / L"source.media") &&
+        std::filesystem::is_regular_file(extractedPath / L".gplatform-assets"),
+        "Cooked package omitted project-critical files, Timeline, or asset index.");
+    ProjectManager extractedProject;
+    Require(extractedProject.Open(extractedPath / L"Project.gproj"),
+        "Extracted package manifest could not be reopened as a standalone project.");
+    GPlatform::Scene::Scene extractedScene;
+    Require(GPlatform::Scene::SceneSerializer::Load(extractedScene,
+        extractedPath / L"Scenes" / L"Main.gscene"),
+        "Extracted package startup Scene could not be reopened.");
+    GPlatform::Timeline::TimelineEngine extractedTimeline;
+    Require(GPlatform::Timeline::TimelineSerializer::Load(extractedTimeline,
+        extractedPath / L"Timelines" / L"Main.gtimeline"),
+        "Extracted package startup Timeline could not be reopened.");
+
     GPlatform::Timeline::TimelineEngine timelineBackup;
     Require(GPlatform::Timeline::TimelineSerializer::Load(timelineBackup,
         std::filesystem::path(timelinePath.wstring() + L".bak")),
