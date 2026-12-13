@@ -5,6 +5,7 @@
 #include "GPlatform/Renderer/D3D11Viewport.hpp"
 #include "GPlatform/Timeline/TimelinePlaybackScheduler.hpp"
 #include "GPlatform/Timeline/TimelineVideoCompositionRuntime.hpp"
+#include "GPlatform/Timeline/TimelineVisualEffectsEngine.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -68,6 +69,7 @@ namespace GPlatform::Timeline
         [[nodiscard]] bool Seek(Tick position) noexcept;
         [[nodiscard]] bool SetRate(double rate) noexcept;
         void SetLooping(bool enabled) noexcept;
+        [[nodiscard]] bool SetVisualEffects(std::vector<TimelineVisualEffect> effects) noexcept;
 
         // Call once per application/editor update tick on the construction thread.
         [[nodiscard]] TimelinePlaybackRuntimeStatus Update() noexcept;
@@ -97,6 +99,8 @@ namespace GPlatform::Timeline
         PlaybackController m_controller;
         TimelinePlaybackScheduler m_scheduler;
         TimelineVideoCompositionRuntime m_videoComposer;
+        TimelineVisualEffectsEngine m_visualEffects;
+        std::vector<TimelineVisualEffect> m_visualEffectStack;
         Audio::TimelineAudioOutputBridge m_audioBridge;
         std::thread::id m_ownerThread;
         bool m_initialized = false;
