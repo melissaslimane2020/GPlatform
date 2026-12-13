@@ -4,6 +4,7 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <mftransform.h>
+#include <mfobjects.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <iterator>
