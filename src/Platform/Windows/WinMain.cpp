@@ -258,17 +258,22 @@ namespace
 
     std::filesystem::path MakeNonConflictingAssetPath(
         const std::filesystem::path& destinationDirectory,
-        const std::filesystem::path& source)
+        const std::filesystem::path& source,
+        std::error_code& error)
     {
         auto destination = destinationDirectory / source.filename();
-        if (!std::filesystem::exists(destination)) return destination;
+        if (!std::filesystem::exists(destination, error)) return error ? std::filesystem::path{} : destination;
+        if (error) return {};
         const auto stem = source.stem().wstring();
         const auto extension = source.extension().wstring();
         for (std::uint32_t suffix = 2; suffix != 0; ++suffix)
         {
             destination = destinationDirectory /
                 (stem + L" (" + std::to_wstring(suffix) + L")" + extension);
-            if (!std::filesystem::exists(destination)) return destination;
+            error.clear();
+            if (!std::filesystem::exists(destination, error))
+                return error ? std::filesystem::path{} : destination;
+            if (error) return {};
         }
         return {};
     }
@@ -307,10 +312,11 @@ namespace
             return false;
         }
 
-        const auto destination = MakeNonConflictingAssetPath(destinationDirectory, source);
+        const auto destination = MakeNonConflictingAssetPath(destinationDirectory, source, error);
         if (destination.empty())
         {
-            errorMessage = L"Could not allocate a unique destination name for: " + source.wstring();
+            errorMessage = L"Could not allocate a unique destination name for: " + source.wstring() +
+                (error ? L" (filesystem error " + std::to_wstring(error.value()) + L")" : L"");
             return false;
         }
         if (!std::filesystem::copy_file(source, destination, std::filesystem::copy_options::none, error))
