@@ -306,6 +306,10 @@ namespace GPlatform::Timeline
                 if (found == state.tracks.end() || found->locked) return false;
                 state.tracks.erase(found);
                 std::erase_if(state.clips, [&](const Clip& clip) { return clip.trackId == trackId; });
+                std::erase_if(state.transitions, [&](const TimelineTransition& transition) {
+                    return std::none_of(state.clips.begin(), state.clips.end(), [&](const Clip& clip) { return clip.id == transition.outgoingClipId; }) ||
+                        std::none_of(state.clips.begin(), state.clips.end(), [&](const Clip& clip) { return clip.id == transition.incomingClipId; });
+                });
                 NormalizeTrackOrder(state);
                 return true;
             });
@@ -400,6 +404,9 @@ namespace GPlatform::Timeline
                 const auto* track = FindTrack(state, found->trackId);
                 if (!track || track->locked) return false;
                 state.clips.erase(found);
+                std::erase_if(state.transitions, [&](const TimelineTransition& transition) {
+                    return transition.outgoingClipId == clipId || transition.incomingClipId == clipId;
+                });
                 return true;
             });
         }
