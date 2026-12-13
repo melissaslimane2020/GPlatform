@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <deque>
@@ -66,7 +67,8 @@ namespace GPlatform::Media
                 }
                 if (FAILED(outputType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32)) ||
                     FAILED(outputType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive)) ||
-                    FAILED(MFSetAttributeSize(outputType.Get(), MF_MT_FRAME_SIZE, width, height)))
+                    FAILED(MFSetAttributeSize(outputType.Get(), MF_MT_FRAME_SIZE, width, height)) ||
+                    FAILED(outputType->SetUINT32(MF_MT_DEFAULT_STRIDE, width * 4U)))
                 {
                     error = "Could not configure RGB32 video output.";
                     return false;
@@ -179,6 +181,7 @@ namespace GPlatform::Media
         mutable std::mutex mutex;
         std::condition_variable changed;
         std::deque<DecodedSample> queue;
+        std::optional<DecodedSample> pendingFutureSample;
         std::thread worker;
         std::filesystem::path path;
         DecoderConfig config{};
@@ -246,7 +249,7 @@ namespace GPlatform::Media
                     if (stopRequested) break;
                     seek = requestedSeek;
                     requestedSeek.reset();
-                    if (seek) { queue.clear(); state = DecoderState::Ready; endOfStream = false; }
+                    if (seek) { queue.clear(); pendingFutureSample.reset(); state = DecoderState::Ready; endOfStream = false; }
                 }
 
                 if (seek)
@@ -351,6 +354,7 @@ namespace GPlatform::Media
             m_impl->path = path;
             m_impl->config = config;
             m_impl->queue.clear();
+            m_impl->pendingFutureSample.reset();
             m_impl->error.clear();
             m_impl->requestedSeek.reset();
             m_impl->decoded = m_impl->dropped = 0;
@@ -382,6 +386,7 @@ namespace GPlatform::Media
         if (m_impl->worker.joinable()) m_impl->worker.join();
         std::lock_guard lock(m_impl->mutex);
         m_impl->queue.clear();
+        m_impl->pendingFutureSample.reset();
         m_impl->requestedSeek.reset();
         m_impl->state = DecoderState::Closed;
         m_impl->openCompleted = false;
@@ -402,11 +407,50 @@ namespace GPlatform::Media
     {
         if (!m_impl) return false;
         std::lock_guard lock(m_impl->mutex);
+        if (m_impl->pendingFutureSample)
+        {
+            sample = std::move(*m_impl->pendingFutureSample);
+            m_impl->pendingFutureSample.reset();
+            m_impl->changed.notify_all();
+            return true;
+        }
         if (m_impl->queue.empty()) return false;
         sample = std::move(m_impl->queue.front());
         m_impl->queue.pop_front();
         m_impl->changed.notify_all();
         return true;
+    }
+
+    bool MediaFoundationDecoder::TryGetSampleForTime(const Timeline::Tick sourcePosition, DecodedSample& sample)
+    {
+        if (!m_impl || sourcePosition < 0) return false;
+        std::lock_guard lock(m_impl->mutex);
+        bool foundDueSample = false;
+        DecodedSample newestDue;
+        if (m_impl->pendingFutureSample)
+        {
+            if (m_impl->pendingFutureSample->presentationTime > sourcePosition)
+                return false;
+            newestDue = std::move(*m_impl->pendingFutureSample);
+            m_impl->pendingFutureSample.reset();
+            foundDueSample = true;
+        }
+        while (!m_impl->queue.empty())
+        {
+            if (m_impl->queue.front().presentationTime > sourcePosition)
+            {
+                m_impl->pendingFutureSample = std::move(m_impl->queue.front());
+                m_impl->queue.pop_front();
+                break;
+            }
+            newestDue = std::move(m_impl->queue.front());
+            m_impl->queue.pop_front();
+            foundDueSample = true;
+            if (!m_impl->queue.empty()) ++m_impl->dropped; // Superseded frame/sample was late for this clock tick.
+        }
+        if (foundDueSample) sample = std::move(newestDue);
+        m_impl->changed.notify_all();
+        return foundDueSample;
     }
 
     DecoderStatus MediaFoundationDecoder::GetStatus() const
