@@ -8,6 +8,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <istream>
+#include <fstream>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -30,6 +35,8 @@ struct HueBand {
     double saturation = 1.0;
     double luma = 1.0;
 };
+enum class CubeInterpolation : std::uint8_t { Trilinear, Tetrahedral };
+
 struct ColorGradingParameters {
     ColorCurve master;
     ColorCurve red;
@@ -235,7 +242,7 @@ inline bool Valid(const ColorGradingParameters& p) noexcept {
     if (!ValidCurve(p.master) || !ValidCurve(p.red) || !ValidCurve(p.green) ||
         !ValidCurve(p.blue) || !ValidCurve(p.luma) ||
         !ValidWheel(p.shadows) || !ValidWheel(p.midtones) || !ValidWheel(p.highlights) ||
-        p.lutReference.size() > 4096) return false;
+        p.lutReference.size() > 4096 || !std::isfinite(p.lutIntensity) ||\n        p.lutIntensity < 0.0 || p.lutIntensity > 1.0 ||\n        static_cast<unsigned>(p.lutInterpolation) > static_cast<unsigned>(CubeInterpolation::Tetrahedral)) return false;
     for (const auto& h : p.hueBands)
         if (!std::isfinite(h.centerDegrees) || !std::isfinite(h.widthDegrees) ||
             !std::isfinite(h.hueShiftDegrees) || !std::isfinite(h.saturation) || !std::isfinite(h.luma) ||
@@ -253,7 +260,7 @@ inline bool IsNeutral(const ColorGradingParameters& p) noexcept {
         return w.strength==0.0 && w.offset[0]==0.0 && w.offset[1]==0.0 && w.offset[2]==0.0;
     };
     if(!identity(p.master)||!identity(p.red)||!identity(p.green)||!identity(p.blue)||!identity(p.luma)||
-        !neutralWheel(p.shadows)||!neutralWheel(p.midtones)||!neutralWheel(p.highlights)||!p.lutReference.empty()) return false;
+        !neutralWheel(p.shadows)||!neutralWheel(p.midtones)||!neutralWheel(p.highlights)||!p.lutReference.empty()||p.lutIntensity!=1.0) return false;
     for(const auto& h:p.hueBands)
         if(h.hueShiftDegrees!=0.0||h.saturation!=1.0||h.luma!=1.0) return false;
     return true;
@@ -275,6 +282,25 @@ inline std::array<double,3> RotateHue(double r,double g,double b,double degrees)
 }
 }
 
+inline std::shared_ptr<const CubeLut> ResolveCubeLut(const std::string& reference) {
+    if (reference.empty()) return {};
+    struct Entry { std::filesystem::file_time_type modified{}; std::shared_ptr<const CubeLut> lut; };
+    static std::mutex mutex;
+    static std::unordered_map<std::string, Entry> cache;
+    std::error_code ec;
+    const auto modified = std::filesystem::last_write_time(std::filesystem::path(reference), ec);
+    if (ec) return {};
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = cache.find(reference);
+    if (found != cache.end() && found->second.modified == modified) return found->second.lut;
+    std::ifstream file(reference);
+    if (!file) { cache.erase(reference); return {}; }
+    auto lut = std::make_shared<CubeLut>();
+    if (!lut->Parse(file)) { cache.erase(reference); return {}; }
+    cache[reference] = Entry{modified, lut};
+    return lut;
+}
+
 inline bool ApplyColorGrading(const Media::DecodedSample& input,
     const ColorGradingParameters& p, Media::DecodedSample& output,
     const CubeLut* lut = nullptr, CubeInterpolation interpolation = CubeInterpolation::Tetrahedral,
@@ -288,6 +314,15 @@ inline bool ApplyColorGrading(const Media::DecodedSample& input,
             static_cast<std::uint64_t>(input.width)*4U ||
         static_cast<std::uint64_t>(input.strideBytes)*input.height > input.data.size()) return false;
     try {
+        std::shared_ptr<const CubeLut> resolved;
+        if (!p.lutReference.empty() && !lut) {
+            resolved = ResolveCubeLut(p.lutReference);
+            lut = resolved.get();
+        }
+        if (!p.lutReference.empty() && (!lut || !lut->IsValid())) return false;
+        if (p.lutReference.empty()) lut = nullptr;
+        lutIntensity = p.lutIntensity;
+        interpolation = p.lutInterpolation;
         output = input;
         for (std::uint32_t y=0;y<input.height;++y) for(std::uint32_t x=0;x<input.width;++x) {
             const auto offset=static_cast<std::size_t>(y)*input.strideBytes+static_cast<std::size_t>(x)*4U;
