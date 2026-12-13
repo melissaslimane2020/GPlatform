@@ -7,6 +7,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <array>
 #include <string>
 
 namespace GPlatform::Project
@@ -30,6 +31,29 @@ namespace GPlatform::Project
             bool m_uninitialize;
         };
 
+        std::string GuidName(REFGUID value)
+        {
+            wchar_t text[64]{};
+            if (!StringFromGUID2(value, text, static_cast<int>(std::size(text)))) return {};
+            const int required = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
+            if (required <= 1) return {};
+            std::string result(static_cast<std::size_t>(required), '\\0');
+            WideCharToMultiByte(CP_UTF8, 0, text, -1, result.data(), required, nullptr, nullptr);
+            result.pop_back();
+            return result;
+        }
+
+        std::string WideToUtf8(const wchar_t* value)
+        {
+            if (!value) return {};
+            const int required = WideCharToMultiByte(CP_UTF8, 0, value, -1, nullptr, 0, nullptr, nullptr);
+            if (required <= 1) return {};
+            std::string result(static_cast<std::size_t>(required), '\\0');
+            WideCharToMultiByte(CP_UTF8, 0, value, -1, result.data(), required, nullptr, nullptr);
+            result.pop_back();
+            return result;
+        }
+
         std::string CodecName(REFGUID subtype)
         {
             if (subtype == MFVideoFormat_H264) return "H.264";
@@ -41,7 +65,7 @@ namespace GPlatform::Project
             if (subtype == MFAudioFormat_PCM) return "PCM";
             if (subtype == MFAudioFormat_Float) return "IEEE Float";
             if (subtype == MFAudioFormat_WMAudioV9) return "WMA";
-            return "Unknown";
+            return GuidName(subtype);
         }
 
         void ReadImageMetadata(const std::filesystem::path& path, AssetMetadata& metadata)
@@ -58,6 +82,46 @@ namespace GPlatform::Project
             if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0) return;
             metadata.width = width;
             metadata.height = height;
+            ComPtr<IWICMetadataQueryReader> queryReader;
+            if (SUCCEEDED(frame->GetMetadataQueryReader(&queryReader))) {
+                IEnumString* enumerator = nullptr;
+                if (SUCCEEDED(queryReader->GetEnumerator(&enumerator)) && enumerator) {
+                    for (unsigned count = 0; count < 4096; ++count) {
+                        LPOLESTR query = nullptr; ULONG fetched = 0;
+                        if (enumerator->Next(1, &query, &fetched) != S_OK || fetched != 1) { if (query) CoTaskMemFree(query); break; }
+                        PROPVARIANT value; PropVariantInit(&value);
+                        if (SUCCEEDED(queryReader->GetMetadataByName(query, &value))) {
+                            PWSTR text = nullptr;
+                            if (SUCCEEDED(PropVariantToStringAlloc(value, &text)) && text) {
+                                const auto key = WideToUtf8(query);
+                                const auto encoded = WideToUtf8(text);
+                                if (!key.empty() && !encoded.empty() && encoded.size() <= 16384)
+                                    metadata.metadataTags.emplace_back(key, encoded);
+                                CoTaskMemFree(text);
+                            }
+                        }
+                        PropVariantClear(&value); CoTaskMemFree(query);
+                    }
+                    enumerator->Release();
+                }
+            }
+            ComPtr<IWICColorContext> colorContext;
+            if (SUCCEEDED(factory->CreateColorContext(&colorContext))) {
+                IWICColorContext* contexts[] = { colorContext.Get() }; UINT actual = 0;
+                if (SUCCEEDED(frame->GetColorContexts(1, contexts, &actual)) && actual == 1) {
+                    UINT profileBytes = 0;
+                    if (SUCCEEDED(colorContext->GetProfileBytes(&profileBytes, nullptr)) && profileBytes > 0 && profileBytes <= 4U * 1024U * 1024U) {
+                        std::vector<BYTE> profile(profileBytes);
+                        if (SUCCEEDED(colorContext->GetProfileBytes(&profileBytes, profile.data()))) {
+                            static constexpr char hex[] = "0123456789abcdef";
+                            std::string encodedProfile(static_cast<std::size_t>(profileBytes) * 2, '\\0');
+                            for (UINT i = 0; i < profileBytes; ++i) { encodedProfile[i * 2] = hex[profile[i] >> 4]; encodedProfile[i * 2 + 1] = hex[profile[i] & 0x0f]; }
+                            metadata.metadataTags.emplace_back("ICC.ProfileHex", std::move(encodedProfile));
+                            metadata.metadataTags.emplace_back("ICC.ProfileBytes", std::to_string(profileBytes));
+                        }
+                    }
+                }
+            }
             metadata.imageMetadataAvailable = true;
         }
 
@@ -67,6 +131,26 @@ namespace GPlatform::Project
             struct Shutdown final { ~Shutdown() { MFShutdown(); } } shutdown;
             ComPtr<IMFSourceReader> reader;
             if (FAILED(MFCreateSourceReaderFromURL(path.c_str(), nullptr, &reader))) return;
+
+            // Native stream indices are enumerated from the source, including additional audio/video tracks.
+            for (DWORD streamIndex = 0; streamIndex < 256; ++streamIndex) {
+                ComPtr<IMFMediaType> nativeType;
+                const HRESULT streamResult = reader->GetNativeMediaType(streamIndex, 0, &nativeType);
+                if (streamResult == MF_E_INVALIDSTREAMNUMBER) break;
+                if (FAILED(streamResult)) continue;
+                MediaStreamMetadata stream{}; stream.streamIndex = streamIndex;
+                GUID major{}, subtype{};
+                if (SUCCEEDED(nativeType->GetGUID(MF_MT_MAJOR_TYPE, &major)))
+                    stream.majorType = major == MFMediaType_Video ? "Video" : major == MFMediaType_Audio ? "Audio" : GuidName(major);
+                if (SUCCEEDED(nativeType->GetGUID(MF_MT_SUBTYPE, &subtype))) stream.codec = CodecName(subtype);
+                (void)MFGetAttributeSize(nativeType.Get(), MF_MT_FRAME_SIZE, &stream.width, &stream.height);
+                (void)MFGetAttributeRatio(nativeType.Get(), MF_MT_FRAME_RATE, &stream.frameRateNumerator, &stream.frameRateDenominator);
+                UINT32 value = 0;
+                if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &value))) stream.sampleRate = value;
+                if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &value))) stream.channels = value;
+                if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &value))) stream.bitsPerSample = value;
+                metadata.streams.push_back(std::move(stream));
+            }
 
             PROPVARIANT duration;
             PropVariantInit(&duration);
