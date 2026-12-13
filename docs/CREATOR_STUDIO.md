@@ -94,3 +94,38 @@ internal mutex; it is not a real-time multi-track mixer interface. The current
 submission API. Those interfaces must be implemented before claiming synchronized
 playback output. A new `GPlatform.PlaybackController` CTest target has been
 registered but has not yet been built or executed.
+
+
+## Media Foundation decoder pipeline (initial runtime milestone)
+
+`include/GPlatform/Media/MediaFoundationDecoder.hpp` and
+`src/Media/MediaFoundationDecoder.cpp` add an asynchronous source-reader
+pipeline. Each decoder instance owns a dedicated worker thread and source reader;
+separate instances can decode audio and video concurrently, including multiple
+instances of the same media file. The worker initializes COM in MTA mode,
+starts Media Foundation, selects and validates the requested stream, negotiates
+RGB32 output for video or interleaved float32 PCM for audio, and publishes
+bounded decoded-sample queues.
+
+Each `DecodedSample` carries its original Media Foundation presentation
+timestamp and duration in 100-nanosecond units. Video samples expose dimensions
+and row stride; audio samples expose sample rate, channel count and float sample
+width. `Seek` clears stale queued samples and schedules a source-reader seek.
+`TryGetSampleForTime` selects the newest decoded sample whose PTS is not later
+than a supplied source timestamp, retaining a future sample for a later clock
+update. This is the timestamp-selection seam for `ActiveClip::sourcePosition`
+from `PlaybackController`; a complete per-clip decoder scheduler and device
+clock correction are still outstanding.
+
+`GPlatform.MediaFoundationDecoder` is registered as an integration test.
+It creates a real PCM WAV fixture, opens two independent decoder workers, verifies
+float PCM output and timestamps, requests a seek, and checks clock-based sample
+selection. The test target is registered but has **not** been built or run in
+this environment. A real compressed-video fixture/codec test is not yet present.
+
+Remaining work: per-active-clip decoder ownership and lifecycle, buffering policy
+and underrun recovery, video frame scheduling/drop policy tied to the master clock,
+resampling/channel mapping and a real-time PCM mixer feeding the audio device,
+D3D11 decoded-frame texture upload/compositing, and end-to-end tests with two video
+clips and two audio tracks. The decoder milestone alone does not constitute a
+complete synchronized playback engine.
