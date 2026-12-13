@@ -313,6 +313,41 @@ namespace GPlatform::Creator
         return devices;
     }
 
+    std::vector<AudioCaptureDevice> EnumerateAudioOutputDevices()
+    {
+        std::vector<AudioCaptureDevice> devices;
+        ComPtr<IMMDeviceEnumerator> enumerator;
+        if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+            IID_PPV_ARGS(&enumerator)))) return devices;
+        ComPtr<IMMDeviceCollection> collection;
+        if (FAILED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection))) return devices;
+        UINT count = 0;
+        if (FAILED(collection->GetCount(&count))) return devices;
+        for (UINT index = 0; index < count; ++index)
+        {
+            ComPtr<IMMDevice> device;
+            if (FAILED(collection->Item(index, &device))) continue;
+            LPWSTR id = nullptr;
+            if (FAILED(device->GetId(&id)) || !id) continue;
+            AudioCaptureDevice entry;
+            entry.id = id;
+            CoTaskMemFree(id);
+            ComPtr<IPropertyStore> properties;
+            if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &properties)))
+            {
+                PROPVARIANT value;
+                PropVariantInit(&value);
+                if (SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &value)) &&
+                    value.vt == VT_LPWSTR && value.pwszVal)
+                    entry.name = value.pwszVal;
+                PropVariantClear(&value);
+            }
+            if (entry.name.empty()) entry.name = L"Audio output";
+            devices.push_back(std::move(entry));
+        }
+        return devices;
+    }
+
     ScreenRecorder::~ScreenRecorder() { Stop(); }
     bool ScreenRecorder::Start(const ScreenRecordingConfig& requested)
     {
@@ -459,7 +494,10 @@ namespace GPlatform::Creator
         if (SUCCEEDED(result) && config.captureSystemAudio)
         {
             ComPtr<IMMDevice> renderDevice;
-            result = audioEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &renderDevice);
+            if (config.systemAudioDeviceId.empty())
+                result = audioEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &renderDevice);
+            else
+                result = audioEnumerator->GetDevice(config.systemAudioDeviceId.c_str(), &renderDevice);
             if (SUCCEEDED(result)) result = ConfigureWasapiTrack(renderDevice.Get(), AUDCLNT_STREAMFLAGS_LOOPBACK, writer.Get(), systemAudioTrack);
         }
         if (SUCCEEDED(result) && config.captureMicrophone)
