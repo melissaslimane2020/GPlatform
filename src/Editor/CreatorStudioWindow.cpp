@@ -119,7 +119,6 @@ namespace
         if (g_microphoneCheck) MoveWindow(g_microphoneCheck, 230, 132, 150, 28, TRUE);
         if (g_microphoneCombo) MoveWindow(g_microphoneCombo, 390, 128, width - 414, 220, TRUE);
         if (g_displayCombo) MoveWindow(g_displayCombo, 24, 184, width - 48, 220, TRUE);
-        if (g_displayCombo) MoveWindow(g_displayCombo, 24, 184, width - 48, 220, TRUE);
     }
     LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
