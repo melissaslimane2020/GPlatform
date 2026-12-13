@@ -1,4 +1,5 @@
 #include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Project/MediaMetadataExtractor.hpp"
 #include "GPlatform/Core/Guid.hpp"
 #include <Windows.h>
 #include <algorithm>
@@ -29,10 +30,11 @@ namespace GPlatform::Project
 
     namespace
     {
+        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 2";
+
         std::wstring PathFromUtf8(const std::string& value)
         {
-            const std::u8string encoded(
-                reinterpret_cast<const char8_t*>(value.data()), value.size());
+            const std::u8string encoded(reinterpret_cast<const char8_t*>(value.data()), value.size());
             return std::filesystem::path(encoded).generic_wstring();
         }
 
@@ -40,6 +42,40 @@ namespace GPlatform::Project
         {
             const std::u8string encoded = value.generic_u8string();
             return std::string(reinterpret_cast<const char*>(encoded.data()), encoded.size());
+        }
+
+        struct KnownAsset
+        {
+            std::string id;
+            AssetType type = AssetType::Unknown;
+            std::uintmax_t sizeBytes = 0;
+            std::int64_t modifiedTime = 0;
+            AssetMetadata metadata;
+        };
+
+        void ReadMetadataTail(std::istringstream& record, AssetMetadata& metadata)
+        {
+            unsigned image = 0, media = 0;
+            record >> metadata.duration100ns >> metadata.width >> metadata.height
+                >> metadata.frameRateNumerator >> metadata.frameRateDenominator
+                >> metadata.audioSampleRate >> metadata.audioChannels >> metadata.audioBitsPerSample
+                >> std::quoted(metadata.videoCodec) >> std::quoted(metadata.audioCodec)
+                >> image >> media;
+            if (record) {
+                metadata.imageMetadataAvailable = image != 0;
+                metadata.mediaMetadataAvailable = media != 0;
+            }
+        }
+
+        void WriteMetadataTail(std::ostream& file, const AssetMetadata& metadata)
+        {
+            file << ' ' << metadata.duration100ns << ' ' << metadata.width << ' ' << metadata.height
+                << ' ' << metadata.frameRateNumerator << ' ' << metadata.frameRateDenominator
+                << ' ' << metadata.audioSampleRate << ' ' << metadata.audioChannels
+                << ' ' << metadata.audioBitsPerSample << ' ' << std::quoted(metadata.videoCodec)
+                << ' ' << std::quoted(metadata.audioCodec) << ' '
+                << (metadata.imageMetadataAvailable ? 1 : 0) << ' '
+                << (metadata.mediaMetadataAvailable ? 1 : 0);
         }
     }
 
@@ -50,27 +86,25 @@ namespace GPlatform::Project
             const auto root = projectRoot / assetDirectory;
             std::filesystem::create_directories(root);
             const auto database = projectRoot / L".gplatform-assets";
-
-            struct KnownAsset { std::string id; AssetType type = AssetType::Unknown; std::uintmax_t sizeBytes = 0; std::int64_t modifiedTime = 0; };
             std::unordered_map<std::wstring, KnownAsset> known;
             {
                 std::ifstream file(database, std::ios::binary);
                 std::string recordLine;
                 while (std::getline(file, recordLine))
                 {
+                    if (recordLine.empty() || recordLine[0] == '#') continue;
                     std::istringstream record(recordLine);
-                    std::string path;
-                    std::string id;
-                    if (record >> std::quoted(path) >> std::quoted(id))
-                    {
-                        KnownAsset metadata{};
-                        metadata.id = id;
-                        unsigned storedType = 0;
-                        if (record >> storedType >> metadata.sizeBytes >> metadata.modifiedTime)
-                            metadata.type = storedType <= static_cast<unsigned>(AssetType::Video)
-                                ? static_cast<AssetType>(storedType) : AssetType::Unknown;
-                        known.insert_or_assign(PathFromUtf8(path), std::move(metadata));
+                    std::string path, id;
+                    if (!(record >> std::quoted(path) >> std::quoted(id))) continue;
+                    KnownAsset metadata{};
+                    metadata.id = id;
+                    unsigned storedType = 0;
+                    if (record >> storedType >> metadata.sizeBytes >> metadata.modifiedTime) {
+                        metadata.type = storedType <= static_cast<unsigned>(AssetType::Video)
+                            ? static_cast<AssetType>(storedType) : AssetType::Unknown;
+                        ReadMetadataTail(record, metadata.metadata);
                     }
+                    known.insert_or_assign(PathFromUtf8(path), std::move(metadata));
                 }
             }
 
@@ -92,8 +126,19 @@ namespace GPlatform::Project
                 const auto detectedType = DetectAssetType(relative);
                 const auto assetType = detectedType != AssetType::Unknown ? detectedType
                     : (it == known.end() ? AssetType::Unknown : it->second.type);
+
+                AssetMetadata assetMetadata{};
+                const bool unchanged = it != known.end() &&
+                    it->second.sizeBytes == safeSize && it->second.modifiedTime == timestamp;
+                if (unchanged && (it->second.metadata.imageMetadataAvailable ||
+                    it->second.metadata.mediaMetadataAvailable))
+                    assetMetadata = it->second.metadata;
+                else if (assetType == AssetType::Texture || assetType == AssetType::Audio ||
+                    assetType == AssetType::Video)
+                    (void)ExtractAssetMetadata(entry.path(), assetType, assetMetadata);
+
                 discovered.push_back({it == known.end() ? Core::NewGuid() : it->second.id,
-                    relative, assetType, safeSize, timestamp});
+                    relative, assetType, safeSize, timestamp, std::move(assetMetadata)});
             }
 
             const auto temporary = projectRoot / (L".gplatform-assets." +
@@ -101,29 +146,32 @@ namespace GPlatform::Project
             {
                 std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
                 if (!file) return false;
+                file << IndexHeader << '\n';
                 std::unordered_map<std::wstring, bool> writtenPaths;
                 for (const auto& asset : discovered)
                 {
                     const std::string encodedPath = PathToUtf8(asset.relativePath);
                     file << std::quoted(encodedPath) << ' ' << std::quoted(asset.id) << ' '
                         << static_cast<unsigned>(asset.type) << ' ' << asset.sizeBytes << ' '
-                        << asset.modifiedTime << '\n';
+                        << asset.modifiedTime;
+                    WriteMetadataTail(file, asset.metadata);
+                    file << '\n';
                     writtenPaths.emplace(asset.relativePath.generic_wstring(), true);
                 }
-                // Keep path-to-GUID tombstones for files temporarily moved to the
-                // project trash. Restoring the original path reuses its prior GUID.
+                // Keep path-to-GUID tombstones so restoring a trashed file to its
+                // original location preserves its identifier and cached metadata.
                 for (const auto& [storedPath, metadata] : known)
                 {
                     if (writtenPaths.find(storedPath) != writtenPaths.end()) continue;
-                    const auto relative = std::filesystem::path(storedPath);
-                    const std::string encodedPath = PathToUtf8(relative);
+                    const std::string encodedPath = PathToUtf8(std::filesystem::path(storedPath));
                     file << std::quoted(encodedPath) << ' ' << std::quoted(metadata.id) << ' '
                         << static_cast<unsigned>(metadata.type) << ' ' << metadata.sizeBytes << ' '
-                        << metadata.modifiedTime << '\n';
+                        << metadata.modifiedTime;
+                    WriteMetadataTail(file, metadata.metadata);
+                    file << '\n';
                 }
                 file.flush();
-                if (!file)
-                {
+                if (!file) {
                     file.close();
                     std::error_code cleanup;
                     std::filesystem::remove(temporary, cleanup);
@@ -131,8 +179,7 @@ namespace GPlatform::Project
                 }
             }
             if (!MoveFileExW(temporary.c_str(), database.c_str(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            {
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
                 std::error_code cleanup;
                 std::filesystem::remove(temporary, cleanup);
                 return false;
