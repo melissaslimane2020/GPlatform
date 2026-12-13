@@ -25,7 +25,7 @@ namespace GPlatform::Editor
         constexpr int PromptApplyId = 4401;
         constexpr int PromptClearId = 4402;
         constexpr int AssetBrowserId = 4501;
-        constexpr int AssetImportId = 4502, AssetRenameId = 4503, AssetCopyId = 4504, AssetTrashId = 4505, AssetRestoreId = 4506;
+        constexpr int AssetImportId = 4502, AssetRenameId = 4503, AssetCopyId = 4504, AssetTrashId = 4505, AssetRestoreId = 4506, AssetMoveId = 4507;
         constexpr int ModelingToolBaseId = 4601;
         constexpr int ModelingToolCount = 13;
         constexpr int ContextSelectId = 5101, ContextRenameId = 5102, ContextDuplicateId = 5103;
@@ -334,6 +334,7 @@ namespace GPlatform::Editor
         m_assetCopyButton = MakeControl(0, L"BUTTON", L"Copy", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetCopyId, instance);
         m_assetTrashButton = MakeControl(0, L"BUTTON", L"Trash", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetTrashId, instance);
         m_assetRestoreButton = MakeControl(0, L"BUTTON", L"Restore", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetRestoreId, instance);
+        m_assetMoveButton = MakeControl(0, L"BUTTON", L"Move", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetMoveId, instance);
         m_assetStatus = MakeLabel(parent, instance, L"Media library is not connected.");
         m_assetBrowser = MakeControl(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS,
@@ -532,12 +533,13 @@ namespace GPlatform::Editor
         const int hierarchyHeight = (std::max)(120, contentH * 55 / 100);
         MoveWindow(m_hierarchy, contentX, contentTop, hierarchyW, hierarchyHeight, TRUE);
         const int assetTop = contentTop + hierarchyHeight + 4;
-        const int assetButtonWidth = (hierarchyW - 4) / 5;
+        const int assetButtonWidth = (hierarchyW - 5) / 6;
         MoveWindow(m_assetImportButton, contentX, assetTop, assetButtonWidth, 24, TRUE);
         MoveWindow(m_assetRenameButton, contentX + assetButtonWidth, assetTop, assetButtonWidth, 24, TRUE);
         MoveWindow(m_assetCopyButton, contentX + assetButtonWidth * 2, assetTop, assetButtonWidth, 24, TRUE);
         MoveWindow(m_assetTrashButton, contentX + assetButtonWidth * 3, assetTop, assetButtonWidth, 24, TRUE);
-        MoveWindow(m_assetRestoreButton, contentX + assetButtonWidth * 4, assetTop, hierarchyW - assetButtonWidth * 4, 24, TRUE);
+        MoveWindow(m_assetRestoreButton, contentX + assetButtonWidth * 4, assetTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetMoveButton, contentX + assetButtonWidth * 5, assetTop, hierarchyW - assetButtonWidth * 5, 24, TRUE);
         MoveWindow(m_assetStatus, contentX + 2, assetTop + 26, hierarchyW - 4, 32, TRUE);
         MoveWindow(m_assetBrowser, contentX, assetTop + 58, hierarchyW, contentH - hierarchyHeight - 62, TRUE);
         const int viewportX = hierarchyW + margin;
@@ -1029,7 +1031,7 @@ namespace GPlatform::Editor
             catch (...) { m_mediaLibrary.reset(); }
         }
         const bool connected = m_mediaLibrary != nullptr;
-        for (HWND control : {m_assetImportButton, m_assetRenameButton, m_assetCopyButton, m_assetTrashButton})
+        for (HWND control : {m_assetImportButton, m_assetRenameButton, m_assetCopyButton, m_assetTrashButton, m_assetMoveButton})
             if (control) EnableWindow(control, connected ? TRUE : FALSE);
         if (m_assetRestoreButton) EnableWindow(m_assetRestoreButton, FALSE);
         if (m_assetStatus) SetWindowTextW(m_assetStatus, connected ? L"Ready — select assets for file operations." : L"Open a project to use the media library.");
@@ -1361,7 +1363,7 @@ namespace GPlatform::Editor
     {
         (void)lParam;
         const int command = LOWORD(wParam);
-        if (command >= AssetImportId && command <= AssetRestoreId)
+        if (command >= AssetImportId && command <= AssetMoveId)
         {
             if (!m_mediaLibrary || !m_assetRegistry) {
                 if (m_assetStatus) SetWindowTextW(m_assetStatus, L"Open a project before managing media.");
@@ -1437,6 +1439,32 @@ namespace GPlatform::Editor
                     refreshAssets();
                     SetWindowTextW(m_assetStatus, L"Moved to project trash. Restore is available until another item is trashed.");
                 } else SetWindowTextW(m_assetStatus, (L"Trash failed: " + FromUtf8(result.error)).c_str());
+                return true;
+            }
+            if (command == AssetMoveId)
+            {
+                BROWSEINFOW browse{};
+                browse.hwndOwner = m_parent;
+                browse.lpszTitle = L"Choose a destination folder inside the project's Assets directory";
+                browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+                PIDLIST_ABSOLUTE selectedFolder = SHBrowseForFolderW(&browse);
+                if (!selectedFolder) return true;
+                wchar_t destination[MAX_PATH]{};
+                const bool resolved = SHGetPathFromIDListW(selectedFolder, destination) != FALSE;
+                CoTaskMemFree(selectedFolder);
+                if (!resolved) {
+                    SetWindowTextW(m_assetStatus, L"Move failed: destination folder could not be resolved.");
+                    return true;
+                }
+                std::error_code pathError;
+                const auto relativeDestination = std::filesystem::relative(std::filesystem::path(destination), m_projectRoot, pathError);
+                if (pathError) {
+                    SetWindowTextW(m_assetStatus, L"Move failed: destination is outside the project.");
+                    return true;
+                }
+                const auto result = m_mediaLibrary->Move(assetId, relativeDestination);
+                if (result.success) { refreshAssets(); SetWindowTextW(m_assetStatus, L"Move completed."); }
+                else SetWindowTextW(m_assetStatus, (L"Move failed: " + FromUtf8(result.error)).c_str());
                 return true;
             }
         }
