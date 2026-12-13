@@ -100,7 +100,19 @@ int main()
         first.Close(); second.Close(); std::filesystem::remove(path); return 5;
     }
     DecodedSample afterSeek;
-    if (!WaitForSample(first, afterSeek, std::chrono::seconds(3)) ||
+    const auto clockDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    bool clockSampleReady = false;
+    while (std::chrono::steady_clock::now() < clockDeadline)
+    {
+        if (first.TryGetSampleForTime(52 * GPlatform::Timeline::TicksPerSecond / 100, afterSeek))
+        {
+            clockSampleReady = true;
+            break;
+        }
+        if (first.GetStatus().state == DecoderState::Failed) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    if (!clockSampleReady ||
         afterSeek.presentationTime < 4 * GPlatform::Timeline::TicksPerSecond / 10)
     {
         first.Close(); second.Close(); std::filesystem::remove(path); return 6;
