@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -93,6 +94,22 @@ int main()
         a.data.size() % (a.channels * sizeof(float)) != 0)
     {
         first.Close(); second.Close(); std::filesystem::remove(path); return 4;
+    }
+    float decodedValues[16]{};
+    const auto inspectedBytes = (std::min)(a.data.size(), sizeof(decodedValues));
+    std::memcpy(decodedValues, a.data.data(), inspectedBytes);
+    bool hasSignal = false;
+    for (std::size_t i = 0; i < inspectedBytes / sizeof(float); ++i)
+    {
+        if (!std::isfinite(decodedValues[i]))
+        {
+            first.Close(); second.Close(); std::filesystem::remove(path); return 8;
+        }
+        hasSignal = hasSignal || std::abs(decodedValues[i]) > 0.001f;
+    }
+    if (!hasSignal)
+    {
+        first.Close(); second.Close(); std::filesystem::remove(path); return 9;
     }
 
     if (!first.Seek(5 * GPlatform::Timeline::TicksPerSecond / 10))
