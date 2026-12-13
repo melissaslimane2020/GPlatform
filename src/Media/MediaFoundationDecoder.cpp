@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstring>
+#include <optional>
 #include <deque>
 #include <limits>
 #include <mutex>
@@ -139,6 +141,7 @@ namespace GPlatform::Media
             BYTE* bytes = nullptr;
             DWORD maxLength = 0, currentLength = 0;
             hr = buffer->Lock(&bytes, &maxLength, &currentLength);
+            (void)maxLength;
             if (FAILED(hr) || !bytes) { error = "Could not lock the decoded sample buffer."; return false; }
 
             bool valid = currentLength > 0 && currentLength <= 512U * 1024U * 1024U;
@@ -189,6 +192,7 @@ namespace GPlatform::Media
         {
             WorkerComScope com;
             HRESULT mfResult = com.Usable() ? MFStartup(MF_VERSION, MFSTARTUP_FULL) : E_FAIL;
+            const bool mfStarted = SUCCEEDED(mfResult);
             ComPtr<IMFSourceReader> reader;
             DWORD stream = config.streamIndex;
             DecodedSample format{};
@@ -222,7 +226,7 @@ namespace GPlatform::Media
             if (FAILED(mfResult))
             {
                 reader.Reset();
-                if (SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_FULL))) (void)MFShutdown();
+                if (mfStarted) (void)MFShutdown();
                 return;
             }
 
@@ -266,6 +270,8 @@ namespace GPlatform::Media
                 LONGLONG timestamp = 0;
                 ComPtr<IMFSample> sample;
                 const HRESULT readResult = reader->ReadSample(stream, 0, &actualStream, &flags, &timestamp, &sample);
+                (void)actualStream;
+                (void)timestamp;
                 if (FAILED(readResult))
                 {
                     std::lock_guard lock(mutex);
