@@ -3,6 +3,7 @@
 #include "GPlatform/Project/ProjectDocument.hpp"
 #include "GPlatform/Project/ProjectRecoveryService.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
+#include "GPlatform/Scene/SceneSerializer.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -160,9 +161,32 @@ int main()
         "Timeline recovery snapshot could not be restored.");
     Require(recoveredTimeline.Snapshot().name == "Unsaved recovery state",
         "Recovery restored the wrong Timeline revision.");
+
+    GPlatform::Scene::Scene unsavedScene;
+    unsavedScene.id = "recovery-scene";
+    unsavedScene.name = L"Recovered Scene";
+    const auto entityId = unsavedScene.world.CreateEntity("Unsaved entity");
+    Require(entityId != 0, "Could not create recovery scene entity.");
+    Require(ProjectRecoveryService::SaveSceneSnapshot(root, unsavedScene),
+        "Scene recovery snapshot could not be written.");
+    GPlatform::Scene::Scene recoveredScene;
+    Require(GPlatform::Scene::SceneSerializer::Load(recoveredScene,
+        ProjectRecoveryService::SceneRecoveryPath(root)),
+        "Scene recovery snapshot could not be reopened.");
+    Require(recoveredScene.name == L"Recovered Scene" &&
+        recoveredScene.world.FindEntity(entityId) != nullptr,
+        "Scene recovery did not preserve its entities and identity.");
+
+    AssetRegistry recoveryAssets;
+    Require(ProjectRecoveryService::RefreshAssetIndex(root, L"Assets", recoveryAssets),
+        "Project asset index could not be refreshed during recovery.");
+    Require(recoveryAssets.GetAssets().size() == 1 &&
+        recoveryAssets.GetAssets().front().id == stableAssetId,
+        "Asset identity was not preserved during recovery.");
+
     ProjectRecoveryService::Discard(root);
     Require(!ProjectRecoveryService::HasRecovery(root),
-        "Recovery snapshot was not discarded after the test.");
+        "Recovery snapshots were not discarded after the test.");
 
     std::filesystem::remove_all(root, error);
     return 0;
