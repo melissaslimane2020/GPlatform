@@ -133,6 +133,7 @@ namespace GPlatform::Renderer
         ID3D11ShaderResourceView* view = m_shaderView.Get();
         ID3D11SamplerState* sampler = m_sampler.Get();
         context->OMSetDepthStencilState(nullptr, 0);
+        context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
         context->IASetInputLayout(m_inputLayout.Get());
         context->IASetVertexBuffers(0, 1, m_vertexBuffer.GetAddressOf(), &stride, &offset);
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
