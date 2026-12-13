@@ -43,7 +43,7 @@ int main() {
     assert(transitionId);
     const auto active = timeline.EvaluateTransitions(TicksPerSecond);
     assert(active.size() == 1 && active.front().progress > 0.49 && active.front().progress < 0.51);
-    assert(!timeline.AddTransition(*outgoing, *incoming, 0, 0, 0));
+    assert(!timeline.AddTransition(*outgoing, *incoming, 0, 0, TimelineTransitionType::CrossDissolve));
     assert(!timeline.AddTransition(*outgoing, *incoming, 0, TicksPerSecond, static_cast<TimelineTransitionType>(255)));
 
     const auto persistence = std::filesystem::temp_directory_path() / "gplatform-transition-roundtrip.gtimeline";
