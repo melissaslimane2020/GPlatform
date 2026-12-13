@@ -324,6 +324,17 @@ namespace
         return true;
     }
 
+    bool PersistTimelineFileAndProjectReference() noexcept
+    {
+        if (!g_timeline) return true;
+        if (g_timelinePath.empty() || !g_project.IsOpen() ||
+            !GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath))
+            return false;
+        std::error_code error;
+        const auto relative = std::filesystem::relative(g_timelinePath, g_project.GetRootDirectory(), error);
+        return !error && g_project.SetStartTimeline(relative);
+    }
+
     void DestroyTimelineSession() noexcept
     {
         if (g_timelinePlayback)
@@ -347,7 +358,9 @@ namespace
             return false;
         }
         auto timeline = std::make_unique<GPlatform::Timeline::TimelineEngine>();
-        const auto defaultPath = g_project.GetRootDirectory() / L"Timelines" / L"Main.gtimeline";
+        const auto* projectManifest = g_project.GetManifest();
+        if (!projectManifest) return false;
+        const auto defaultPath = g_project.GetRootDirectory() / projectManifest->startTimeline;
         auto selectedPath = requestedPath.empty() ? defaultPath : requestedPath;
         if (!loadExisting && requestedPath.empty() && std::filesystem::exists(selectedPath))
         {
@@ -391,12 +404,14 @@ namespace
         }
 
         if (g_timeline && !g_timelinePath.empty())
-            (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
+            (void)PersistTimelineFileAndProjectReference();
         DestroyTimelineSession();
         g_timeline = std::move(timeline);
         g_timelinePath = selectedPath;
         if (!loaded && !GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath))
             MessageBoxW(window, L"Timeline was created in memory, but its project file could not be saved.", WindowTitle, MB_OK | MB_ICONWARNING);
+        if (!PersistTimelineFileAndProjectReference() || !g_project.Save())
+            MessageBoxW(window, L"Timeline is open, but its active project reference could not be saved.", WindowTitle, MB_OK | MB_ICONWARNING);
         // Editing and persistence remain available if no audio device is present.
         (void)InitializeTimelinePlayback(window);
         return true;
@@ -436,9 +451,9 @@ namespace
             MessageBoxW(window, L"Create or open a Timeline first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
             return false;
         }
-        if (!GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath))
+        if (!PersistTimelineFileAndProjectReference() || !g_project.Save())
         {
-            MessageBoxW(window, L"Timeline could not be saved.", WindowTitle, MB_OK | MB_ICONERROR);
+            MessageBoxW(window, L"Timeline or its active project reference could not be saved.", WindowTitle, MB_OK | MB_ICONERROR);
             return false;
         }
         return true;
@@ -585,13 +600,17 @@ namespace
         const auto path = ChooseFile(window, true, filter, L"gproj");
         if (path.empty()) return;
 
+        if (g_timeline)
+        {
+            if (!PersistTimelineFileAndProjectReference())
+                MessageBoxW(window, L"The current Timeline could not be saved before switching projects.", WindowTitle, MB_OK | MB_ICONWARNING);
+            (void)g_project.Save();
+        }
         if (!g_project.Create(path, path.stem().wstring()))
         {
             MessageBoxW(window, L"Could not create the project. Check the selected folder permissions.", WindowTitle, MB_OK | MB_ICONERROR);
             return;
         }
-        if (g_timeline && !g_timelinePath.empty())
-            (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
         DestroyTimelineSession();
         (void)g_gameRuntime.LoadProject(g_project.GetManifestPath());
         ResetAssetPipeline();
@@ -613,13 +632,17 @@ namespace
         const auto path = ChooseFile(window, false, filter, L"gproj");
         if (path.empty()) return;
 
+        if (g_timeline)
+        {
+            if (!PersistTimelineFileAndProjectReference())
+                MessageBoxW(window, L"The current Timeline could not be saved before switching projects.", WindowTitle, MB_OK | MB_ICONWARNING);
+            (void)g_project.Save();
+        }
         if (!g_project.Open(path))
         {
             MessageBoxW(window, L"The selected project manifest is invalid or unsupported.", WindowTitle, MB_OK | MB_ICONERROR);
             return;
         }
-        if (g_timeline && !g_timelinePath.empty())
-            (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
         DestroyTimelineSession();
         ResetAssetPipeline();
         g_runtime.Resources().Clear();
@@ -643,8 +666,7 @@ namespace
             return;
         }
         const auto* manifest = g_project.GetManifest();
-        const bool timelineSaved = !g_timeline || (!g_timelinePath.empty() &&
-            GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath));
+        const bool timelineSaved = PersistTimelineFileAndProjectReference();
         const bool saved = timelineSaved && g_project.Save() &&
             g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory);
         if (saved)
@@ -1285,8 +1307,7 @@ namespace
             GPlatform::Editor::CloseCreatorStudioWindow();
             if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
             KillTimer(window, 1);
-            if (g_timeline && !g_timelinePath.empty())
-                (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
+            if (g_timeline) (void)PersistTimelineFileAndProjectReference();
             if (g_timelineWindow) DestroyWindow(g_timelineWindow);
             DestroyTimelineSession();
             g_mainWindow = nullptr;
