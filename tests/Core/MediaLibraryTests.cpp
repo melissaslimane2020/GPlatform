@@ -42,24 +42,30 @@ int main()
 
     const auto renamed = library.Rename(originalId, L"renamed.bin");
     Require(renamed.success && std::filesystem::is_regular_file(renamed.path));
-    Require(!library.Rename(originalId, L"renamed.bin").success);
+    const auto* renamedRecord = registry.FindByPath(std::filesystem::path(L"Assets") / L"renamed.bin");
+    Require(renamedRecord != nullptr);
+    const auto renamedId = renamedRecord->id;
+    Require(!library.Rename(renamedId, L"renamed.bin").success);
 
-    const auto copied = library.Copy(originalId, L"Assets");
+    const auto copied = library.Copy(renamedId, L"Assets");
     Require(copied.success && std::filesystem::is_regular_file(copied.path));
     Require(copied.path.filename() != renamed.path.filename());
 
     std::filesystem::create_directories(root / L"Assets" / L"Archive", error);
     Require(!error);
-    const auto moved = library.Move(originalId, std::filesystem::path(L"Assets") / L"Archive");
+    const auto moved = library.Move(renamedId, std::filesystem::path(L"Assets") / L"Archive");
     Require(moved.success && std::filesystem::is_regular_file(moved.path));
+    const auto* movedRecord = registry.FindByPath(std::filesystem::path(L"Assets") / L"Archive" / L"renamed.bin");
+    Require(movedRecord != nullptr);
+    const auto movedId = movedRecord->id;
 
-    const auto trashed = library.Trash(originalId);
+    const auto trashed = library.Trash(movedId);
     Require(trashed.success && !std::filesystem::exists(moved.path));
-    const auto restored = library.Restore(originalId);
+    const auto restored = library.Restore(movedId);
     Require(restored.success && std::filesystem::is_regular_file(restored.path));
 
     const auto* restoredRecord = registry.FindByPath(std::filesystem::path(L"Assets") / L"Archive" / L"renamed.bin");
-    Require(restoredRecord != nullptr && restoredRecord->id == originalId);
+    Require(restoredRecord != nullptr && restoredRecord->id == movedId);
 
     std::filesystem::remove_all(root, error);
     std::filesystem::remove(external, error);
