@@ -175,6 +175,22 @@ int main()
         char formatMagic[sizeof("GPLATFORM_WAVEFORM_2")]{};
         waveformFile.read(formatMagic, sizeof(formatMagic));
         Require(std::string(formatMagic) == "GPLATFORM_WAVEFORM_2");
+        std::uint32_t sampleRate = 0, count = 0;
+        std::uint16_t channels = 0;
+        std::uint64_t duration100ns = 0;
+        waveformFile.read(reinterpret_cast<char*>(&sampleRate), sizeof(sampleRate));
+        waveformFile.read(reinterpret_cast<char*>(&channels), sizeof(channels));
+        waveformFile.read(reinterpret_cast<char*>(&duration100ns), sizeof(duration100ns));
+        waveformFile.read(reinterpret_cast<char*>(&count), sizeof(count));
+        Require(sampleRate == 48000 && channels == 2 && duration100ns == 10000000 && count == 512);
+        std::vector<float> persistedPeaks(count), persistedRms(count);
+        waveformFile.read(reinterpret_cast<char*>(persistedPeaks.data()),
+            static_cast<std::streamsize>(persistedPeaks.size() * sizeof(float)));
+        waveformFile.read(reinterpret_cast<char*>(persistedRms.data()),
+            static_cast<std::streamsize>(persistedRms.size() * sizeof(float)));
+        Require(static_cast<bool>(waveformFile));
+        Require(persistedPeaks.front() == waveformResult.waveformPeaks.front());
+        Require(persistedRms.front() == waveformResult.waveformRms.front());
     }
     processing.Shutdown();
 
