@@ -4,6 +4,7 @@
 #include <Windows.h>
 #include <bcrypt.h>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <fstream>
 #include <iomanip>
@@ -56,12 +57,9 @@ namespace GPlatform::Project
             if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0) return {};
             const auto closeAlgorithm = [&] { if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0); };
             if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH,
-                reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &resultLength, 0) < 0 ||
-                BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) < 0)
+                reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &resultLength, 0) < 0 || objectLength == 0)
             { closeAlgorithm(); return {}; }
             object.resize(objectLength);
-            BCryptDestroyHash(hash);
-            hash = nullptr;
             if (BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) < 0)
             { closeAlgorithm(); return {}; }
             std::ifstream input(path, std::ios::binary);
