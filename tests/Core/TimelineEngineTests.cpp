@@ -229,6 +229,59 @@ int main()
     assert(overwriteTimeline.Undo());
     assert(overwriteTimeline.Snapshot().clips.size() == 1);
 
+    // Slip preserves timeline placement and duration while changing source range.
+    TimelineEngine slipTimeline;
+    assert(slipTimeline.SetDuration(20 * TicksPerSecond));
+    const auto slipTrack = slipTimeline.AddTrack(TrackType::Video, "Slip");
+    assert(slipTrack);
+    const auto slipped = slipTimeline.AddClip(*slipTrack, "slip-source", 2 * TicksPerSecond,
+        8 * TicksPerSecond, 3 * TicksPerSecond);
+    assert(slipped);
+    const auto slipBefore = slipTimeline.Snapshot().clips.front();
+    assert(slipTimeline.SlipClip(*slipped, TicksPerSecond));
+    const auto slipAfter = slipTimeline.Snapshot().clips.front();
+    assert(slipAfter.sourceIn == 3 * TicksPerSecond && slipAfter.sourceOut == 9 * TicksPerSecond);
+    assert(slipAfter.timelineStart == slipBefore.timelineStart && slipAfter.Duration() == slipBefore.Duration());
+    assert(slipTimeline.Undo());
+    assert(slipTimeline.Snapshot().clips.front().sourceIn == slipBefore.sourceIn);
+
+    // Roll moves a contiguous edit point while preserving the pair's total duration.
+    TimelineEngine rollTimeline;
+    assert(rollTimeline.SetDuration(20 * TicksPerSecond));
+    const auto rollTrack = rollTimeline.AddTrack(TrackType::Video, "Roll");
+    assert(rollTrack);
+    const auto rollLeft = rollTimeline.AddClip(*rollTrack, "roll-left", 0, 5 * TicksPerSecond, 0);
+    const auto rollRight = rollTimeline.AddClip(*rollTrack, "roll-right", 0, 5 * TicksPerSecond, 5 * TicksPerSecond);
+    assert(rollLeft && rollRight);
+    assert(rollTimeline.RollEdit(*rollLeft, *rollRight, TicksPerSecond));
+    auto rollState = rollTimeline.Snapshot();
+    auto rollLeftState = std::find_if(rollState.clips.begin(), rollState.clips.end(), [&](const Clip& c) { return c.id == *rollLeft; });
+    auto rollRightState = std::find_if(rollState.clips.begin(), rollState.clips.end(), [&](const Clip& c) { return c.id == *rollRight; });
+    assert(rollLeftState != rollState.clips.end() && rollRightState != rollState.clips.end());
+    assert(rollLeftState->TimelineEnd() == std::optional<Tick>(6 * TicksPerSecond));
+    assert(rollRightState->timelineStart == 6 * TicksPerSecond && rollRightState->sourceIn == TicksPerSecond);
+    assert(rollTimeline.Undo());
+
+    // Slide moves a middle clip while retaining the first and final sequence boundaries.
+    TimelineEngine slideTimeline;
+    assert(slideTimeline.SetDuration(20 * TicksPerSecond));
+    const auto slideTrack = slideTimeline.AddTrack(TrackType::Video, "Slide");
+    assert(slideTrack);
+    const auto slidePrevious = slideTimeline.AddClip(*slideTrack, "slide-a", 0, 5 * TicksPerSecond, 0);
+    const auto slideMiddle = slideTimeline.AddClip(*slideTrack, "slide-b", 0, 4 * TicksPerSecond, 5 * TicksPerSecond);
+    const auto slideNext = slideTimeline.AddClip(*slideTrack, "slide-c", 0, 6 * TicksPerSecond, 9 * TicksPerSecond);
+    assert(slidePrevious && slideMiddle && slideNext);
+    assert(slideTimeline.SlideClip(*slideMiddle, TicksPerSecond));
+    const auto slideState = slideTimeline.Snapshot();
+    const auto findSlide = [&](const std::string& id) -> const Clip& {
+        return *std::find_if(slideState.clips.begin(), slideState.clips.end(), [&](const Clip& c) { return c.id == id; });
+    };
+    assert(findSlide(*slidePrevious).TimelineEnd() == std::optional<Tick>(6 * TicksPerSecond));
+    assert(findSlide(*slideMiddle).timelineStart == 6 * TicksPerSecond);
+    assert(findSlide(*slideNext).timelineStart == 10 * TicksPerSecond);
+    assert(findSlide(*slideNext).sourceIn == TicksPerSecond);
+    assert(slideTimeline.Undo());
+
     const auto persistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, persistencePath));
     TimelineEngine restored;
