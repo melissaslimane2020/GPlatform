@@ -115,6 +115,28 @@ namespace GPlatform::Timeline
             for (double& value : wheel.offset) if (!Read(in, value)) return false;
             return Read(in, wheel.strength) && ColorGradingDetail::ValidWheel(wheel);
         }
+        bool WriteColorCorrection(std::ostream& out, const ColorCorrectionParameters& p) {
+            if (!ColorScience::Valid(p) || !Write(out, p.exposureStops) ||
+                !Write(out, p.contrast) || !Write(out, p.pivot) ||
+                !Write(out, p.saturation) || !Write(out, p.temperature) ||
+                !Write(out, p.tint)) return false;
+            for (double value : p.lift) if (!Write(out, value)) return false;
+            for (double value : p.gamma) if (!Write(out, value)) return false;
+            for (double value : p.gain) if (!Write(out, value)) return false;
+            return WriteEnum(out, p.toneMap);
+        }
+
+        bool ReadColorCorrection(std::istream& in, ColorCorrectionParameters& p) {
+            if (!Read(in, p.exposureStops) || !Read(in, p.contrast) ||
+                !Read(in, p.pivot) || !Read(in, p.saturation) ||
+                !Read(in, p.temperature) || !Read(in, p.tint)) return false;
+            for (double& value : p.lift) if (!Read(in, value)) return false;
+            for (double& value : p.gamma) if (!Read(in, value)) return false;
+            for (double& value : p.gain) if (!Read(in, value)) return false;
+            return ReadEnum(in, p.toneMap, static_cast<std::uint8_t>(ColorToneMap::Neutral)) &&
+                ColorScience::Valid(p);
+        }
+
         bool WriteColorGrading(std::ostream& out, const ColorGradingParameters& p) {
             if (!ColorGradingDetail::Valid(p) || !WriteCurve(out, p.master) ||
                 !WriteCurve(out, p.red) || !WriteCurve(out, p.green) ||
@@ -187,7 +209,8 @@ namespace GPlatform::Timeline
                         if (!Write(out, key.position) || !Write(out, key.value) ||
                             !WriteEnum(out, key.interpolation)) return false;
                 }
-                if (!WriteColorGrading(out, c.colorGrading)) return false;
+                if (!WriteColorCorrection(out, c.colorCorrection) ||
+                    !WriteColorGrading(out, c.colorGrading)) return false;
             }
             if (s.transitions.size() > MaxTransitions) return false;
             const auto transitionCount = static_cast<std::uint32_t>(s.transitions.size());
@@ -247,7 +270,8 @@ namespace GPlatform::Timeline
                     }
                     if (!lane.NormalizeAndValidate()) return false;
                 }
-                if (version >= 3 && !ReadColorGrading(in, c.colorGrading)) return false;
+                if (version >= 3 && (!ReadColorCorrection(in, c.colorCorrection) ||
+                    !ReadColorGrading(in, c.colorGrading))) return false;
                 const auto clipDuration = c.Duration();
                 if (!clipDuration) return false;
                 for (const auto& lane : c.automation)
