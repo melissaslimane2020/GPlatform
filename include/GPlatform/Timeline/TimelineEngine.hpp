@@ -428,6 +428,187 @@ namespace GPlatform::Timeline
             });
         }
 
+        [[nodiscard]] std::optional<std::string> InsertClipAt(const std::string& trackId,
+            std::string assetId, Tick sourceIn, Tick sourceOut, Tick timelinePosition,
+            double playbackRate = 1.0)
+        {
+            if (assetId.empty() || assetId.size() > 1024 || sourceIn < 0 ||
+                sourceOut <= sourceIn || timelinePosition < 0 ||
+                !std::isfinite(playbackRate) || playbackRate <= 0.0)
+                return std::nullopt;
+            std::optional<std::string> result;
+            const bool changed = Mutate([&](TimelineState& state)
+            {
+                auto* track = FindTrack(state, trackId);
+                if (!track || track->locked) return false;
+                Clip inserted;
+                inserted.id = Core::NewGuid();
+                inserted.assetId = assetId;
+                inserted.trackId = trackId;
+                inserted.sourceIn = sourceIn;
+                inserted.sourceOut = sourceOut;
+                inserted.timelineStart = timelinePosition;
+                inserted.playbackRate = playbackRate;
+                const auto duration = inserted.Duration();
+                if (!duration || *duration <= 0 ||
+                    *duration > std::numeric_limits<Tick>::max() - timelinePosition)
+                    return false;
+                const Tick insertedEnd = timelinePosition + *duration;
+
+                std::vector<Clip> rightSegments;
+                for (auto& clip : state.clips)
+                {
+                    if (clip.trackId != trackId) continue;
+                    const auto end = clip.TimelineEnd();
+                    if (!end) return false;
+                    if (clip.timelineStart >= timelinePosition)
+                    {
+                        if (clip.timelineStart > std::numeric_limits<Tick>::max() - *duration)
+                            return false;
+                        clip.timelineStart += *duration;
+                    }
+                    else if (*end > timelinePosition)
+                    {
+                        const Tick local = timelinePosition - clip.timelineStart;
+                        const Tick sourceSplit = clip.sourceIn + static_cast<Tick>(
+                            std::llround(static_cast<long double>(local) * clip.playbackRate));
+                        if (sourceSplit <= clip.sourceIn || sourceSplit >= clip.sourceOut)
+                            return false;
+                        Clip right = clip;
+                        right.id = Core::NewGuid();
+                        right.sourceIn = sourceSplit;
+                        right.timelineStart = insertedEnd;
+                        clip.sourceOut = sourceSplit;
+                        for (auto& lane : clip.automation)
+                            std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position > local; });
+                        for (auto& lane : right.automation)
+                        {
+                            std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position < local; });
+                            for (auto& key : lane.keys) key.position -= local;
+                            if (!lane.NormalizeAndValidate()) return false;
+                        }
+                        rightSegments.push_back(std::move(right));
+                    }
+                }
+                for (auto& right : rightSegments) state.clips.push_back(std::move(right));
+                state.clips.push_back(std::move(inserted));
+                if (state.duration > 0)
+                {
+                    if (state.duration > std::numeric_limits<Tick>::max() - *duration) return false;
+                    state.duration += *duration;
+                }
+                if (state.playhead >= timelinePosition)
+                {
+                    if (state.playhead > std::numeric_limits<Tick>::max() - *duration) return false;
+                    state.playhead += *duration;
+                }
+                result = state.clips.back().id;
+                return true;
+            });
+            return changed ? result : std::nullopt;
+        }
+
+        [[nodiscard]] std::optional<std::string> OverwriteClipAt(const std::string& trackId,
+            std::string assetId, Tick sourceIn, Tick sourceOut, Tick timelinePosition,
+            double playbackRate = 1.0)
+        {
+            if (assetId.empty() || assetId.size() > 1024 || sourceIn < 0 ||
+                sourceOut <= sourceIn || timelinePosition < 0 ||
+                !std::isfinite(playbackRate) || playbackRate <= 0.0)
+                return std::nullopt;
+            std::optional<std::string> result;
+            const bool changed = Mutate([&](TimelineState& state)
+            {
+                auto* track = FindTrack(state, trackId);
+                if (!track || track->locked) return false;
+                Clip inserted;
+                inserted.id = Core::NewGuid();
+                inserted.assetId = assetId;
+                inserted.trackId = trackId;
+                inserted.sourceIn = sourceIn;
+                inserted.sourceOut = sourceOut;
+                inserted.timelineStart = timelinePosition;
+                inserted.playbackRate = playbackRate;
+                const auto duration = inserted.Duration();
+                if (!duration || *duration <= 0 ||
+                    *duration > std::numeric_limits<Tick>::max() - timelinePosition)
+                    return false;
+                const Tick overwriteEnd = timelinePosition + *duration;
+                std::vector<Clip> rightSegments;
+                std::erase_if(state.clips, [&](Clip& clip)
+                {
+                    if (clip.trackId != trackId) return false;
+                    const auto oldEnd = clip.TimelineEnd();
+                    if (!oldEnd) return true;
+                    if (*oldEnd <= timelinePosition || clip.timelineStart >= overwriteEnd) return false;
+                    const Tick oldStart = clip.timelineStart;
+                    const Tick oldSourceIn = clip.sourceIn;
+                    const double rate = clip.playbackRate;
+                    const auto sourceAt = [&](Tick timeline)
+                    {
+                        return oldSourceIn + static_cast<Tick>(std::llround(
+                            static_cast<long double>(timeline - oldStart) * rate));
+                    };
+                    if (oldStart < timelinePosition && *oldEnd > overwriteEnd)
+                    {
+                        const Tick leftSourceOut = sourceAt(timelinePosition);
+                        const Tick rightSourceIn = sourceAt(overwriteEnd);
+                        if (leftSourceOut <= oldSourceIn || rightSourceIn >= clip.sourceOut ||
+                            rightSourceIn <= leftSourceOut) return true;
+                        Clip right = clip;
+                        right.id = Core::NewGuid();
+                        right.sourceIn = rightSourceIn;
+                        right.timelineStart = overwriteEnd;
+                        clip.sourceOut = leftSourceOut;
+                        const Tick leftLocal = timelinePosition - oldStart;
+                        const Tick rightLocal = overwriteEnd - oldStart;
+                        for (auto& lane : clip.automation)
+                            std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position > leftLocal; });
+                        for (auto& lane : right.automation)
+                        {
+                            std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position < rightLocal; });
+                            for (auto& key : lane.keys) key.position -= rightLocal;
+                            if (!lane.NormalizeAndValidate()) return true;
+                        }
+                        rightSegments.push_back(std::move(right));
+                        return false;
+                    }
+                    if (oldStart < timelinePosition)
+                    {
+                        const Tick leftSourceOut = sourceAt(timelinePosition);
+                        if (leftSourceOut <= oldSourceIn) return true;
+                        clip.sourceOut = leftSourceOut;
+                        const Tick localEnd = timelinePosition - oldStart;
+                        for (auto& lane : clip.automation)
+                            std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position > localEnd; });
+                        return false;
+                    }
+                    if (*oldEnd > overwriteEnd)
+                    {
+                        const Tick rightSourceIn = sourceAt(overwriteEnd);
+                        if (rightSourceIn >= clip.sourceOut) return true;
+                        const Tick localOffset = overwriteEnd - oldStart;
+                        clip.sourceIn = rightSourceIn;
+                        clip.timelineStart = overwriteEnd;
+                        for (auto& lane : clip.automation)
+                        {
+                            std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position < localOffset; });
+                            for (auto& key : lane.keys) key.position -= localOffset;
+                            if (!lane.NormalizeAndValidate()) return true;
+                        }
+                        return false;
+                    }
+                    return true;
+                });
+                for (auto& right : rightSegments) state.clips.push_back(std::move(right));
+                state.clips.push_back(std::move(inserted));
+                if (state.duration > 0) state.duration = (std::max)(state.duration, overwriteEnd);
+                result = state.clips.back().id;
+                return true;
+            });
+            return changed ? result : std::nullopt;
+        }
+
         [[nodiscard]] bool MoveClip(const std::string& clipId, const std::string& targetTrackId, Tick newStart)
         {
             return Mutate([&](TimelineState& state)
