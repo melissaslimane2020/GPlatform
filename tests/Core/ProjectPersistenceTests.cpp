@@ -184,9 +184,12 @@ int main()
         recoveryAssets.GetAssets().front().id == stableAssetId,
         "Asset identity was not preserved during recovery.");
 
-    ProjectRecoveryService::Discard(root);
+    ProjectRecoveryService::DiscardTimeline(root);
+    Require(ProjectRecoveryService::HasRecovery(root),
+        "Clearing Timeline recovery also removed the unsaved scene snapshot.");
+    ProjectRecoveryService::DiscardScene(root);
     Require(!ProjectRecoveryService::HasRecovery(root),
-        "Recovery snapshots were not discarded after the test.");
+        "Scene recovery snapshot was not discarded after the test.");
 
     std::filesystem::remove_all(root, error);
     return 0;
