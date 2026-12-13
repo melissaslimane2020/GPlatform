@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 
 int main()
 {
@@ -92,7 +93,18 @@ int main()
     assert(restoredState.tracks.size() == snapshot.tracks.size());
     assert(restoredState.clips.size() == snapshot.clips.size());
     assert(restoredState.clips[1].automation.size() == snapshot.clips[1].automation.size());
+    assert(restoredState.clips[1].automation[0].keys.size() == 2);
+    assert(restoredState.tracks[2].muted == snapshot.tracks[2].muted);
     assert(!restored.CanUndo()); // loading starts a fresh edit-history boundary
+
+    const auto stateBeforeCorruptLoad = restored.Snapshot();
+    {
+        std::ofstream corrupt(persistencePath, std::ios::binary | std::ios::trunc);
+        const char invalidHeader[] = "not-a-timeline";
+        corrupt.write(invalidHeader, sizeof(invalidHeader));
+    }
+    assert(!TimelineSerializer::Load(restored, persistencePath));
+    assert(restored.Snapshot().id == stateBeforeCorruptLoad.id);
     std::error_code removeError;
     std::filesystem::remove(persistencePath, removeError);
     return 0;
