@@ -111,11 +111,14 @@ Each `DecodedSample` carries its original Media Foundation presentation
 timestamp and duration in 100-nanosecond units. Video samples expose dimensions
 and row stride; audio samples expose sample rate, channel count and float sample
 width. `Seek` clears stale queued samples and schedules a source-reader seek.
-`TryGetSampleForTime` selects the newest decoded sample whose PTS is not later
-than a supplied source timestamp, retaining a future sample for a later clock
-update. This is the timestamp-selection seam for `ActiveClip::sourcePosition`
-from `PlaybackController`; a complete per-clip decoder scheduler and device
-clock correction are still outstanding.
+`TryGetSampleForTime` is deliberately restricted to video streams: it selects
+the newest decoded frame whose PTS is not later than a supplied source timestamp,
+retaining a future frame for a later clock update. This is the frame-selection
+seam for `ActiveClip::sourcePosition` from `PlaybackController`. Audio samples
+remain in timestamp order through `TryPopSample`; an audio mixer must consume all
+PCM blocks and align/resample them against the device clock rather than dropping
+older blocks as a video renderer does. A complete per-clip decoder scheduler and
+device clock correction are still outstanding.
 
 `GPlatform.MediaFoundationDecoder` is registered as an integration test.
 It creates a real PCM WAV fixture, opens two independent decoder workers, verifies
