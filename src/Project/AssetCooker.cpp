@@ -117,7 +117,9 @@ namespace GPlatform::Project
             const auto root = absoluteManifest.parent_path();
             const std::filesystem::path assetDirectory(manifest.assetDirectory);
             const std::filesystem::path startScene(manifest.startScene);
-            if (!IsSafeRelative(assetDirectory) || !IsSafeRelative(startScene))
+            const std::filesystem::path startTimeline(manifest.startTimeline);
+            if (!IsSafeRelative(assetDirectory) || !IsSafeRelative(startScene) ||
+                !IsSafeRelative(startTimeline))
             { SetError(error, "Project manifest contains an unsafe relative path"); return false; }
 
             std::set<std::filesystem::path> files;
@@ -125,16 +127,29 @@ namespace GPlatform::Project
             const auto assetDatabase = root / L".gplatform-assets";
             if (std::filesystem::is_regular_file(assetDatabase)) files.insert(L".gplatform-assets");
             if (!CollectTree(root, root / assetDirectory, files) ||
-                !CollectTree(root, root / L"Scenes", files))
-            { SetError(error, "Project asset or scene directory contains an invalid entry"); return false; }
+                !CollectTree(root, root / L"Scenes", files) ||
+                !CollectTree(root, root / L"Timelines", files))
+            { SetError(error, "Project asset, scene, or Timeline directory contains an invalid entry"); return false; }
             const auto startupScene = root / startScene;
             if (!std::filesystem::is_regular_file(startupScene))
             { SetError(error, "Project startup scene is missing"); return false; }
             files.insert(startScene.lexically_normal());
+            const auto startupTimeline = root / startTimeline;
+            if (!std::filesystem::is_regular_file(startupTimeline))
+            { SetError(error, "Project startup Timeline is missing"); return false; }
+            files.insert(startTimeline.lexically_normal());
+
+            Scene::Scene validatedScene;
+            if (!Scene::SceneSerializer::Load(validatedScene, startupScene))
+            { SetError(error, "Project startup scene is invalid or unreadable"); return false; }
+            Timeline::TimelineEngine validatedTimeline;
+            if (!Timeline::TimelineSerializer::Load(validatedTimeline, startupTimeline))
+            { SetError(error, "Project startup Timeline is invalid or unreadable"); return false; }
             if (files.size() > MaximumEntries)
             { SetError(error, "Project contains too many package entries"); return false; }
 
             const auto temporary = std::filesystem::path(packagePath.wstring() + L".tmp");
+            TemporaryFile temporaryGuard(temporary);
             if (!packagePath.parent_path().empty()) std::filesystem::create_directories(packagePath.parent_path());
             std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
             if (!output) { SetError(error, "Could not create package file"); return false; }
@@ -176,15 +191,10 @@ namespace GPlatform::Project
             output.flush();
             if (!output) { SetError(error, "Could not finalize package"); return false; }
             output.close();
-            std::error_code ec;
-            std::filesystem::rename(temporary, packagePath, ec);
-            if (ec)
-            {
-                std::filesystem::remove(packagePath, ec);
-                ec.clear();
-                std::filesystem::rename(temporary, packagePath, ec);
-            }
-            if (ec) { SetError(error, "Could not publish package file"); return false; }
+            if (!MoveFileExW(temporary.c_str(), packagePath.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            { SetError(error, "Could not atomically publish package file; the previous package was preserved"); return false; }
+            temporaryGuard.Release();
             if (error) error->clear();
             return true;
         }
