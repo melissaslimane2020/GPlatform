@@ -199,12 +199,19 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformTimelineColorCorrectionTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.TimelineColorCorrection COMMAND GPlatformTimelineColorCorrectionTests)
 
+    add_executable(GPlatformTimelineColorGradingTests tests/Core/TimelineColorGradingTests.cpp)
+    target_include_directories(GPlatformTimelineColorGradingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTimelineColorGradingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTimelineColorGradingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTimelineColorGradingTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.TimelineColorGrading COMMAND GPlatformTimelineColorGradingTests)
+
     add_executable(GPlatformTimelineOfflineRendererTests tests/Core/TimelineOfflineRendererTests.cpp)
     target_include_directories(GPlatformTimelineOfflineRendererTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineOfflineRendererTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineOfflineRendererTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineOfflineRendererTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
-    add_test(NAME GPlatform.TimelineOfflineRenderer COMMAND GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests)
+    add_test(NAME GPlatform.TimelineOfflineRenderer COMMAND GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests GPlatformTimelineColorGradingTests)
 
     add_executable(GPlatformTimelinePlaybackIntegrationTests
         tests/Core/TimelinePlaybackIntegrationTests.cpp
