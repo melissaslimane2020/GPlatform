@@ -48,15 +48,43 @@ namespace GPlatform::Project
                 file.flush();
                 if (!file) return false;
             }
-            std::error_code error;
-            std::filesystem::rename(temporary, path, error);
-            if (error)
+            // Validate the complete temporary document before replacing the last
+            // known-good manifest. Never delete the destination as a rename fallback.
+            ProjectManifest verified;
+            if (!Load(temporary, verified) || verified.id != id || verified.name != name)
             {
-                std::filesystem::remove(path, error);
-                error.clear();
-                std::filesystem::rename(temporary, path, error);
+                std::error_code cleanup;
+                std::filesystem::remove(temporary, cleanup);
+                return false;
             }
-            return !error;
+
+            const auto backup = path.wstring() + L".bak";
+            const DWORD attributes = GetFileAttributesW(path.c_str());
+            if (attributes != INVALID_FILE_ATTRIBUTES)
+            {
+                if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
+                    !CopyFileW(path.c_str(), backup.c_str(), FALSE))
+                {
+                    std::error_code cleanup;
+                    std::filesystem::remove(temporary, cleanup);
+                    return false;
+                }
+            }
+            else if (GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
+            {
+                std::error_code cleanup;
+                std::filesystem::remove(temporary, cleanup);
+                return false;
+            }
+
+            if (!MoveFileExW(temporary.c_str(), path.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            {
+                std::error_code cleanup;
+                std::filesystem::remove(temporary, cleanup);
+                return false;
+            }
+            return true;
         }
         catch (...) { return false; }
     }
