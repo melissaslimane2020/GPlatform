@@ -333,6 +333,10 @@ namespace GPlatform::Project
             update(ExportJobStatus::Cooking, 0.55, "Cooking validated project package");
             AssetCookOptions cookOptions;
             cookOptions.embeddedManifestJson = std::move(embeddedManifest);
+            cookOptions.useExplicitAssetList = true;
+            cookOptions.includedAssetPaths.reserve(local.dependencies.size());
+            for (const auto& dependency : local.dependencies)
+                cookOptions.includedAssetPaths.push_back(dependency.relativePath);
             cookOptions.onProgress = [&](std::uint64_t completed, std::uint64_t total)
             {
                 if (cancelled()) return false;
