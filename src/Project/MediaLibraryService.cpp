@@ -1,6 +1,7 @@
 #include "GPlatform/Project/MediaLibraryService.hpp"
 #include <algorithm>
 #include <cctype>
+#include <cwctype>
 #include <fstream>
 #include <system_error>
 
@@ -40,8 +41,8 @@ namespace GPlatform::Project
             if (childIt == candidate.end()) return false;
 #ifdef _WIN32
             auto left = childIt->wstring(), right = parentIt->wstring();
-            std::transform(left.begin(), left.end(), left.begin(), towlower);
-            std::transform(right.begin(), right.end(), right.begin(), towlower);
+            std::transform(left.begin(), left.end(), left.begin(), [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+            std::transform(right.begin(), right.end(), right.begin(), [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
             if (left != right) return false;
 #else
             if (*childIt != *parentIt) return false;
@@ -195,7 +196,13 @@ namespace GPlatform::Project
         if (error) return {false, {}, error.message()};
         const auto destination = entryDirectory / source.filename();
         std::filesystem::rename(source, destination, error);
-        if (error) { std::filesystem::remove_all(entryDirectory, error); return {false, {}, error.message()}; }
+        if (error)
+        {
+            const auto message = error.message();
+            std::error_code cleanup;
+            std::filesystem::remove_all(entryDirectory, cleanup);
+            return {false, {}, message};
+        }
         {
             std::ofstream origin(entryDirectory / L".origin", std::ios::binary | std::ios::trunc);
             const auto encoded = relative.generic_u8string();
