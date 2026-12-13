@@ -26,6 +26,7 @@ namespace GPlatform::Editor
         constexpr int PromptClearId = 4402;
         constexpr int AssetBrowserId = 4501;
         constexpr int AssetImportId = 4502, AssetRenameId = 4503, AssetCopyId = 4504, AssetTrashId = 4505, AssetRestoreId = 4506, AssetMoveId = 4507;
+        constexpr int AssetSearchId = 4508, AssetTypeFilterId = 4509, AssetSortId = 4510;
         constexpr int ModelingToolBaseId = 4601;
         constexpr int ModelingToolCount = 13;
         constexpr int ContextSelectId = 5101, ContextRenameId = 5102, ContextDuplicateId = 5103;
@@ -329,6 +330,11 @@ namespace GPlatform::Editor
         m_hierarchy = MakeControl(WS_EX_CLIENTEDGE, WC_TREEVIEWW, L"",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS | TVS_EDITLABELS,
             0, 0, 220, 400, parent, 4201, instance);
+        m_assetSearch = MakeControl(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 90, 22, parent, AssetSearchId, instance);
+        m_assetTypeFilter = MakeControl(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 0, 0, 90, 180, parent, AssetTypeFilterId, instance);
+        m_assetSort = MakeControl(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 0, 0, 90, 180, parent, AssetSortId, instance);
+        if (m_assetTypeFilter) { for (const wchar_t* label : {L"All types", L"Models", L"Materials", L"Textures", L"Audio", L"Shaders", L"Native meshes", L"Video"}) SendMessageW(m_assetTypeFilter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label)); SendMessageW(m_assetTypeFilter, CB_SETCURSEL, 0, 0); }
+        if (m_assetSort) { for (const wchar_t* label : {L"Name ↑", L"Type ↑", L"Size ↑", L"Modified ↑", L"Duration ↑", L"Name ↓", L"Type ↓", L"Size ↓", L"Modified ↓", L"Duration ↓"}) SendMessageW(m_assetSort, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label)); SendMessageW(m_assetSort, CB_SETCURSEL, 0, 0); }
         m_assetImportButton = MakeControl(0, L"BUTTON", L"Import", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetImportId, instance);
         m_assetRenameButton = MakeControl(0, L"BUTTON", L"Rename", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetRenameId, instance);
         m_assetCopyButton = MakeControl(0, L"BUTTON", L"Copy", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetCopyId, instance);
@@ -337,7 +343,7 @@ namespace GPlatform::Editor
         m_assetMoveButton = MakeControl(0, L"BUTTON", L"Move", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetMoveId, instance);
         m_assetStatus = MakeLabel(parent, instance, L"Media library is not connected.");
         m_assetBrowser = MakeControl(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS,
             0, 0, 220, 200, parent, AssetBrowserId, instance);
         if (m_assetBrowser)
         {
@@ -504,7 +510,7 @@ namespace GPlatform::Editor
         const int sponsorH = 42;
         const int promptH = 138;
         const int showcaseH = 76;
-        const int hierarchyW = 205;
+        const int hierarchyW = 270;
         const int runtimeW = 220;
         const int inspectorW = 280;
         const int contentTop = sponsorH + promptH + showcaseH + margin * 3;
@@ -533,15 +539,19 @@ namespace GPlatform::Editor
         const int hierarchyHeight = (std::max)(120, contentH * 55 / 100);
         MoveWindow(m_hierarchy, contentX, contentTop, hierarchyW, hierarchyHeight, TRUE);
         const int assetTop = contentTop + hierarchyHeight + 4;
+        MoveWindow(m_assetSearch, contentX, assetTop, hierarchyW - 4, 22, TRUE);
+        MoveWindow(m_assetTypeFilter, contentX, assetTop + 24, (hierarchyW - 4) / 2, 180, TRUE);
+        MoveWindow(m_assetSort, contentX + (hierarchyW - 4) / 2 + 4, assetTop + 24, (hierarchyW - 4) / 2, 180, TRUE);
+        const int assetButtonsTop = assetTop + 48;
         const int assetButtonWidth = (hierarchyW - 5) / 6;
-        MoveWindow(m_assetImportButton, contentX, assetTop, assetButtonWidth, 24, TRUE);
-        MoveWindow(m_assetRenameButton, contentX + assetButtonWidth, assetTop, assetButtonWidth, 24, TRUE);
-        MoveWindow(m_assetCopyButton, contentX + assetButtonWidth * 2, assetTop, assetButtonWidth, 24, TRUE);
-        MoveWindow(m_assetTrashButton, contentX + assetButtonWidth * 3, assetTop, assetButtonWidth, 24, TRUE);
-        MoveWindow(m_assetRestoreButton, contentX + assetButtonWidth * 4, assetTop, assetButtonWidth, 24, TRUE);
-        MoveWindow(m_assetMoveButton, contentX + assetButtonWidth * 5, assetTop, hierarchyW - assetButtonWidth * 5, 24, TRUE);
-        MoveWindow(m_assetStatus, contentX + 2, assetTop + 26, hierarchyW - 4, 32, TRUE);
-        MoveWindow(m_assetBrowser, contentX, assetTop + 58, hierarchyW, contentH - hierarchyHeight - 62, TRUE);
+        MoveWindow(m_assetImportButton, contentX, assetButtonsTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetRenameButton, contentX + assetButtonWidth, assetButtonsTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetCopyButton, contentX + assetButtonWidth * 2, assetButtonsTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetTrashButton, contentX + assetButtonWidth * 3, assetButtonsTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetRestoreButton, contentX + assetButtonWidth * 4, assetButtonsTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetMoveButton, contentX + assetButtonWidth * 5, assetButtonsTop, hierarchyW - assetButtonWidth * 5, 24, TRUE);
+        MoveWindow(m_assetStatus, contentX + 2, assetButtonsTop + 26, hierarchyW - 4, 32, TRUE);
+        MoveWindow(m_assetBrowser, contentX, assetButtonsTop + 58, hierarchyW, contentH - hierarchyHeight - 110, TRUE);
         const int viewportX = hierarchyW + margin;
         for(int i=0;i<ModelingToolCount;++i) MoveWindow(m_modelingTools[i],viewportX+i*78,contentTop,76,26,TRUE);
         MoveWindow(m_viewportPanel, viewportX, contentTop + 30, viewportW, contentH - 30, TRUE);
@@ -1040,6 +1050,16 @@ namespace GPlatform::Editor
     void EditorPanels::SetAssetCatalog(const std::vector<Project::AssetRecord>& assets)
     {
         m_assetRecords = assets;
+        if (m_assetRegistry) {
+            Project::AssetQuery query{};
+            if (m_assetSearch) { wchar_t searchText[512]{}; GetWindowTextW(m_assetSearch, searchText, static_cast<int>(std::size(searchText))); query.searchText = ToUtf8(searchText); }
+            const int typeIndex = m_assetTypeFilter ? static_cast<int>(SendMessageW(m_assetTypeFilter, CB_GETCURSEL, 0, 0)) : 0;
+            if (typeIndex > 0 && typeIndex <= 7) query.type = static_cast<Project::AssetType>(typeIndex);
+            const int sortIndex = m_assetSort ? static_cast<int>(SendMessageW(m_assetSort, CB_GETCURSEL, 0, 0)) : 0;
+            query.sortBy = static_cast<Project::AssetSortField>(sortIndex >= 0 ? sortIndex % 5 : 0);
+            query.descending = sortIndex >= 5;
+            m_assetRecords = m_assetRegistry->QueryAssets(query);
+        }
         if (!m_assetBrowser) return;
         ListView_DeleteAllItems(m_assetBrowser);
         for (std::size_t index = 0; index < m_assetRecords.size(); ++index)
@@ -1363,6 +1383,10 @@ namespace GPlatform::Editor
     {
         (void)lParam;
         const int command = LOWORD(wParam);
+        if ((command == AssetSearchId && HIWORD(wParam) == EN_CHANGE) || (command == AssetTypeFilterId && HIWORD(wParam) == CBN_SELCHANGE) || (command == AssetSortId && HIWORD(wParam) == CBN_SELCHANGE)) {
+            if (m_assetRegistry) SetAssetCatalog(m_assetRegistry->GetAssets());
+            return true;
+        }
         if (command >= AssetImportId && command <= AssetMoveId)
         {
             if (!m_mediaLibrary || !m_assetRegistry) {
