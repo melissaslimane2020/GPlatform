@@ -591,9 +591,29 @@ namespace GPlatform::Editor
 
     bool ThemeManager::DrawButton(const DRAWITEMSTRUCT* item) noexcept
     {
-        if (!item || item->CtlType != ODT_BUTTON) return false;
-        DrawRoundedButton(*item, m_palette, m_metrics);
-        return true;
+        if (!item) return false;
+        if (item->CtlType == ODT_BUTTON)
+        {
+            DrawRoundedButton(*item, m_palette, m_metrics);
+            return true;
+        }
+        if (item->CtlType == ODT_STATIC)
+        {
+            HBRUSH brush = CreateSolidBrush(m_palette.panelBackground);
+            HPEN pen = CreatePen(PS_SOLID, m_metrics.borderThickness, m_palette.border);
+            const auto oldBrush = SelectObject(item->hDC, brush);
+            const auto oldPen = SelectObject(item->hDC, pen);
+            RECT rect = item->rcItem;
+            InflateRect(&rect, -1, -1);
+            const int radius = m_metrics.buttonCornerRadius * 2;
+            RoundRect(item->hDC, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
+            SelectObject(item->hDC, oldBrush);
+            SelectObject(item->hDC, oldPen);
+            DeleteObject(brush);
+            DeleteObject(pen);
+            return true;
+        }
+        return false;
     }
 
     LRESULT ThemeManager::HandleCustomDraw(const NMHDR* notification) const noexcept
