@@ -26,6 +26,7 @@ namespace GPlatform::Scene
         [[nodiscard]] bool SaveCurrentScene();
         [[nodiscard]] bool SaveCurrentSceneAs(const std::filesystem::path& path);
         [[nodiscard]] bool RestoreCurrentSceneFrom(const std::filesystem::path& snapshotPath);
+        [[nodiscard]] bool ReplaceCurrentScene(Scene&& candidate);
         [[nodiscard]] const std::filesystem::path& GetCurrentPath() const noexcept { return m_currentPath; }
         void Close() noexcept;
         [[nodiscard]] Scene* GetCurrentScene() noexcept { return m_current.get(); }
