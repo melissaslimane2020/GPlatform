@@ -34,6 +34,10 @@ namespace GPlatform::Creator
         std::uint32_t sourceWidth = 0, sourceHeight = 0;
         std::uint32_t adapterIndex = 0;
         std::uint32_t outputIndex = 0;
+        // Optional crop rectangle in coordinates local to the selected DXGI output.
+        // A zero width/height pair means capture the complete display.
+        std::int32_t regionX = 0, regionY = 0;
+        std::uint32_t regionWidth = 0, regionHeight = 0;
         bool captureSystemAudio = true;
         bool captureMicrophone = true;
         std::wstring microphoneDeviceId;
