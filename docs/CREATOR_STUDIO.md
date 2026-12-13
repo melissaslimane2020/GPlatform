@@ -227,3 +227,14 @@ audioEngine.Shutdown();
 `Update()` performs the ordered scheduler update, audio-bridge synchronization, audio pumping, and video-frame handoff. On terminal playback states it first quiesces the audio callback before the scheduler retires mixer source handles; this extra teardown barrier prevents a callback from observing a released source. All runtime control/update calls are confined to the construction thread. The real-time audio callback remains owned by `AudioEngine` and consumes only the mixer's preallocated callback path.
 
 `GPlatform.TimelinePlaybackIntegration` additionally exercises the runtime against indexed WAV/MP4 fixtures and verifies that it submits both PCM blocks and decoded video frames to the viewport handoff. It requires a Windows Media Foundation H.264 encoder; CTest reports a skip (return code 77) when that encoder is unavailable.
+
+
+## Editor Timeline workflow
+
+The Windows editor exposes a top-level **Timeline** menu and a modeless **Show Timeline Panel** window. The panel lists video/audio tracks and their clips, displays playback state/frame/position, and provides Play, Pause, Stop, Add Video Track, Add Audio Track, Add Media, and Save controls. The same commands are also available from the Timeline menu.
+
+When a project is created or opened, the editor loads `Timelines/Main.gtimeline`; if it does not exist, a new 60-second timeline with one video track and one audio track is created and saved. New Timeline creates a separate `Main 2.gtimeline`, `Main 3.gtimeline`, etc. rather than overwriting the existing default timeline. Open Timeline accepts only files inside the active project directory. Add Media accepts registered audio/video files already imported into the project Assets folder and uses the Asset Registry's verified duration metadata to place the clip at the end of the matching track.
+
+Timeline files use a versioned binary format with bounded strings, track/clip/keyframe counts, enum validation, strict boolean decoding, and atomic replacement on save. The serializer preserves timeline identity, rational frame rate, duration/range/playhead, track state, clip source/timeline positions, playback rates, enabled state, and automation lanes/keyframes. Loading validates the candidate state before replacing the live timeline and clears undo/redo history at the load boundary. The editor saves the active timeline on Save Project, project switching, and editor shutdown.
+
+The editor's existing 35 ms `WM_TIMER` update loop drives `TimelinePlaybackRuntime::Update()` before rendering the editor viewport. The runtime is detached and destroyed before the viewport, mixer, or `GameRuntime` audio engine is destroyed. Timeline playback is blocked while Game Play mode is active; entering Game Play pauses Timeline playback.
