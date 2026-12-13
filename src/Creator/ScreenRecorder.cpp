@@ -257,21 +257,19 @@ namespace GPlatform::Creator
         {
             ComPtr<IDXGIAdapter1> adapter;
             const HRESULT adapterResult = factory->EnumAdapters1(adapterIndex, &adapter);
-            if (adapterResult == DXGI_ERROR_NOT_FOUND) break;
-            if (FAILED(adapterResult)) continue;
+            if (adapterResult == DXGI_ERROR_NOT_FOUND || FAILED(adapterResult)) break;
             for (UINT outputIndex = 0;; ++outputIndex)
             {
                 ComPtr<IDXGIOutput> output;
                 const HRESULT enumResult = adapter->EnumOutputs(outputIndex, &output);
-                if (enumResult == DXGI_ERROR_NOT_FOUND) break;
-                if (FAILED(enumResult)) continue;
+                if (enumResult == DXGI_ERROR_NOT_FOUND || FAILED(enumResult)) break;
                 DXGI_OUTPUT_DESC desc{};
                 if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
                 DisplayCaptureDevice item;
                 item.adapterIndex = adapterIndex;
                 item.outputIndex = outputIndex;
                 item.deviceName = desc.DeviceName;
-                item.name = desc.DeviceName;
+                item.name = L"GPU " + std::to_wstring(adapterIndex) + L" — " + desc.DeviceName;
                 item.width = static_cast<std::uint32_t>(desc.DesktopCoordinates.right - desc.DesktopCoordinates.left);
                 item.height = static_cast<std::uint32_t>(desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top);
                 if (item.width && item.height) displays.push_back(std::move(item));
