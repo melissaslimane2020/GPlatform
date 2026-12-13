@@ -196,6 +196,8 @@ namespace GPlatform::Project
 
     MediaOperationResult MediaLibraryService::Trash(const std::string& assetId)
     {
+        if (!IsWithin(m_assetRoot, m_projectRoot) || !IsWithin(m_trashRoot, m_projectRoot))
+            return {false, {}, "Asset or trash directory escapes the project root."};
         std::filesystem::path source, relative;
         if (!ResolveAsset(assetId, source, relative)) return {false, {}, "Asset was not found in the project library."};
         const auto entryDirectory = m_trashRoot / assetId;
@@ -237,6 +239,8 @@ namespace GPlatform::Project
         if (!IsWithin(m_assetRoot, m_projectRoot))
             return {false, {}, "Configured asset directory escapes the project root."};
         const auto entryDirectory = m_trashRoot / assetId;
+        if (!IsWithin(entryDirectory, m_trashRoot))
+            return {false, {}, "Trash entry path escapes the trash directory."};
         const auto originFile = entryDirectory / L".origin";
         std::ifstream origin(originFile, std::ios::binary);
         if (!origin) return {false, {}, "Trash entry or restore metadata was not found."};
