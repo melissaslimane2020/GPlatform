@@ -6,6 +6,14 @@
 
 namespace GPlatform::Project
 {
+    struct TrashRecord
+    {
+        std::string assetId;
+        std::filesystem::path originalRelativePath;
+        std::filesystem::path trashedPath;
+        std::uintmax_t sizeBytes = 0;
+    };
+
     struct MediaOperationResult
     {
         bool success = false;
@@ -30,6 +38,8 @@ namespace GPlatform::Project
         [[nodiscard]] MediaOperationResult Copy(const std::string& assetId,
             const std::filesystem::path& destinationDirectory);
         [[nodiscard]] MediaOperationResult Trash(const std::string& assetId);
+        // Reads the on-disk trash manifest. Results survive editor restarts.
+        [[nodiscard]] std::vector<TrashRecord> ListTrash(std::string& error) const;
         [[nodiscard]] MediaOperationResult Restore(const std::string& assetId);
 
     private:
