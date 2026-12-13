@@ -363,9 +363,8 @@ namespace GPlatform::Creator
             config.regionWidth = config.sourceWidth;
             config.regionHeight = config.sourceHeight;
         }
-        if (config.regionWidth == 0 || config.regionHeight == 0 || config.regionX < 0 || config.regionY < 0 ||
-            static_cast<std::uint64_t>(config.regionX) + config.regionWidth > config.sourceWidth ||
-            static_cast<std::uint64_t>(config.regionY) + config.regionHeight > config.sourceHeight)
+        if (!IsCaptureRegionWithinDisplay(config.sourceWidth, config.sourceHeight,
+            config.regionX, config.regionY, config.regionWidth, config.regionHeight))
         { SetError(L"The selected capture region is outside the selected display or has invalid dimensions."); return false; }
         config.width = config.regionWidth & ~1u;
         config.height = config.regionHeight & ~1u;
