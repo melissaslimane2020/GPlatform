@@ -253,6 +253,16 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformMediaProcessingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformMediaProcessingTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.MediaProcessing COMMAND GPlatformMediaProcessingTests)
+
+    add_executable(GPlatformThemeTests
+        tests/Core/ThemeTests.cpp
+        src/Editor/Theme.cpp
+    )
+    target_include_directories(GPlatformThemeTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformThemeTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformThemeTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformThemeTests PRIVATE comctl32 comdlg32 user32 gdi32)
+    add_test(NAME GPlatform.Theme COMMAND GPlatformThemeTests)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
