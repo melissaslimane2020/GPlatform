@@ -42,9 +42,19 @@ int main()
     assert(clock.TimelineAt(48000) == 2 * Timeline::TicksPerSecond);
     assert(clock.TimelineAt(96000) == 3 * Timeline::TicksPerSecond);
 
+    const int backpressure = mixer.AcquireSource();
+    assert(backpressure >= 0);
+    const std::array<float, 2> oneFrame{0.1f, 0.1f};
+    for (std::size_t i = 0; i < Audio::TimelineAudioMixer::QueueCapacity; ++i)
+        assert(mixer.Submit(backpressure, 200000 + static_cast<Timeline::Tick>(i * 300),
+            oneFrame.data(), 1, 48000, 2, 1.0f, 0.0f));
+    assert(!mixer.Submit(backpressure, 300000, oneFrame.data(), 1, 48000, 2, 1.0f, 0.0f));
+    mixer.ReleaseSource(backpressure);
+
     const auto stats = mixer.GetStats();
     assert(stats.mixedFrames == 544);
     assert(stats.underrunFrames == 64);
     assert(stats.rejectedBlocks == 0);
+    assert(stats.queueFullEvents == 1);
     return 0;
 }
