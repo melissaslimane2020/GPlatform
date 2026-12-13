@@ -4,6 +4,7 @@
 #include <commctrl.h>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 
 namespace GPlatform::Editor
 {
@@ -55,6 +56,25 @@ namespace GPlatform::Editor
         int borderThickness = 1;
     };
 
+    // Per-control overrides. CLR_INVALID means inherit the shared token.
+    struct ThemeWidgetStyle
+    {
+        COLORREF background = CLR_INVALID;
+        COLORREF foreground = CLR_INVALID;
+        COLORREF border = CLR_INVALID;
+        COLORREF hover = CLR_INVALID;
+        COLORREF pressed = CLR_INVALID;
+        int borderThickness = -1;
+        int cornerRadius = -1;
+        int fontPoints = -1;
+        int fontWeight = -1;
+        int width = -1;
+        int height = -1;
+        std::wstring fontFace;
+        bool enabled = true;
+        bool visible = true;
+    };
+
     class ThemeManager final
     {
     public:
@@ -67,6 +87,9 @@ namespace GPlatform::Editor
         [[nodiscard]] bool Load(const std::filesystem::path& path) noexcept;
         [[nodiscard]] bool Save(const std::filesystem::path& path) const noexcept;
         void Reset() noexcept;
+        [[nodiscard]] bool SetWidgetStyle(int controlId, const ThemeWidgetStyle& style) noexcept;
+        [[nodiscard]] bool RemoveWidgetStyle(int controlId) noexcept;
+        [[nodiscard]] const ThemeWidgetStyle* FindWidgetStyle(int controlId) const noexcept;
         [[nodiscard]] bool EditPalette(HWND owner, const std::filesystem::path& path) noexcept;
         void ApplyToWindow(HWND root) noexcept;
         [[nodiscard]] HBRUSH HandleColorMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept;
@@ -91,5 +114,7 @@ namespace GPlatform::Editor
         HBRUSH m_controlBrush = nullptr;
         HBRUSH m_buttonBrush = nullptr;
         HBRUSH m_menuBrush = nullptr;
+        std::unordered_map<int, ThemeWidgetStyle> m_widgetStyles;
+        std::unordered_map<int, HFONT> m_widgetFonts;
     };
 }
