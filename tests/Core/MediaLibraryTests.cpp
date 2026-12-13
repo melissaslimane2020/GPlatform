@@ -2,6 +2,7 @@
 #include "GPlatform/Project/MediaLibraryService.hpp"
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <stdexcept>
 
 namespace
@@ -27,8 +28,30 @@ int main()
         Require(static_cast<bool>(stream));
     }
 
+    // A pre-versioned registry must be read without losing its original GUID.
+    const auto legacyAsset = root / L"Assets" / L"legacy.bin";
+    {
+        std::ofstream asset(legacyAsset, std::ios::binary | std::ios::trunc);
+        asset << "legacy";
+        Require(static_cast<bool>(asset));
+    }
+    {
+        std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
+        index << std::quoted(std::string("Assets/legacy.bin")) << ' '
+            << std::quoted(std::string("legacy-guid-preserved")) << " 0 6 12345\\n";
+        Require(static_cast<bool>(index));
+    }
+
     AssetRegistry registry;
     Require(registry.Scan(root, L"Assets"));
+    const auto* migratedLegacy = registry.FindByPath(std::filesystem::path(L"Assets") / L"legacy.bin");
+    Require(migratedLegacy != nullptr && migratedLegacy->id == "legacy-guid-preserved");
+    {
+        std::ifstream index(root / L".gplatform-assets", std::ios::binary);
+        std::string header;
+        std::getline(index, header);
+        Require(header == "# GPLATFORM_ASSET_INDEX 2");
+    }
     MediaLibraryService library(root, L"Assets", registry);
 
     const auto imported = library.Import(external);
