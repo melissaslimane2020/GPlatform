@@ -1,6 +1,7 @@
 #include "GPlatform/Project/ProjectExportService.hpp"
 
 #include "GPlatform/Project/AssetCooker.hpp"
+#include "GPlatform/Project/DependencyExtractorRegistry.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
@@ -13,6 +14,9 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <regex>
+#include <functional>
+#include <unordered_set>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -212,13 +216,20 @@ namespace GPlatform::Project
             if (!registry.Scan(root, manifest.assetDirectory))
                 throw std::runtime_error("Asset registry scan failed; dependency graph cannot be trusted");
             std::unordered_map<std::string, const AssetRecord*> byId;
-            for (const auto& asset : registry.GetAssets()) byId.emplace(asset.id, &asset);
+            std::unordered_map<std::wstring, const AssetRecord*> byPath;
+            for (const auto& asset : registry.GetAssets())
+            {
+                if (asset.id.empty() || !byId.emplace(asset.id, &asset).second)
+                    throw std::runtime_error("Asset registry contains an empty or duplicate asset GUID");
+                byPath.emplace(asset.relativePath.lexically_normal().generic_wstring(), &asset);
+            }
             std::map<std::string, std::set<std::string>> graph;
             const auto addReference = [&](const std::string& owner, const std::string& id)
             {
                 if (id.empty()) return;
                 const auto found = byId.find(id);
-                if (found == byId.end()) throw std::runtime_error("Unresolved asset GUID referenced by project content: " + id);
+                if (found == byId.end())
+                    throw std::runtime_error("Unresolved asset GUID referenced by project content: " + id);
                 graph[owner].insert(id);
                 graph.try_emplace(id);
             };
@@ -233,6 +244,46 @@ namespace GPlatform::Project
             const auto timelineState = timeline.Snapshot();
             for (const auto& clip : timelineState.clips)
                 if (clip.enabled) addReference("timeline:" + timelineState.id, clip.assetId);
+
+            DependencyExtractorRegistry extractors;
+            enum class Visit : unsigned char { Unvisited, Visiting, Visited };
+            std::unordered_map<std::string, Visit> visits;
+            std::function<void(const std::string&)> resolve = [&](const std::string& id)
+            {
+                if (cancelled()) throw std::runtime_error("Export cancelled");
+                const auto state = visits[id];
+                if (state == Visit::Visiting)
+                    throw std::runtime_error("Dependency cycle detected at asset GUID: " + id);
+                if (state == Visit::Visited) return;
+                const auto assetIt = byId.find(id);
+                if (assetIt == byId.end())
+                    throw std::runtime_error("Dependency graph references a missing asset GUID: " + id);
+                visits[id] = Visit::Visiting;
+                std::vector<AssetDependencyReference> references;
+                std::string extractionError;
+                const auto assetPath = root / assetIt->second->relativePath;
+                if (!extractors.Extract(assetIt->second->type, assetPath, references, extractionError))
+                    throw std::runtime_error(extractionError.empty()
+                        ? "Dependency extraction failed for " + Utf8Path(assetIt->second->relativePath)
+                        : extractionError);
+                for (const auto& reference : references)
+                {
+                    const auto normalized = reference.relativePath.lexically_normal();
+                    const auto target = byPath.find(normalized.generic_wstring());
+                    if (target == byPath.end())
+                        throw std::runtime_error("Missing nested dependency '" + reference.source +
+                            "' referenced by " + Utf8Path(assetIt->second->relativePath));
+                    graph[id].insert(target->second->id);
+                    graph.try_emplace(target->second->id);
+                    resolve(target->second->id);
+                }
+                visits[id] = Visit::Visited;
+            };
+            std::vector<std::string> roots;
+            for (const auto& [owner, dependencies] : graph)
+                if (owner.starts_with("scene:") || owner.starts_with("timeline:"))
+                    roots.insert(roots.end(), dependencies.begin(), dependencies.end());
+            for (const auto& id : roots) resolve(id);
             if (cancelled()) throw std::runtime_error("Export cancelled");
 
             ProjectExportSnapshot local;
@@ -242,11 +293,11 @@ namespace GPlatform::Project
             }
             std::set<std::string> selected;
             for (const auto& [owner, dependencies] : graph)
-                for (const auto& id : dependencies) selected.insert(id);
-            // AssetCooker intentionally packages the complete Assets tree until every
-            // importer/runtime reference type has a registered dependency extractor.
-            // Keep the graph precise while retaining unknown references conservatively.
-            for (const auto& asset : registry.GetAssets()) selected.insert(asset.id);
+                if (!owner.starts_with("scene:") && !owner.starts_with("timeline:"))
+                    selected.insert(owner);
+            for (const auto& [owner, dependencies] : graph)
+                if (owner.starts_with("scene:") || owner.starts_with("timeline:"))
+                    selected.insert(dependencies.begin(), dependencies.end());
             for (const auto& id : selected)
             {
                 if (cancelled()) throw std::runtime_error("Export cancelled");
