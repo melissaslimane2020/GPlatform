@@ -499,9 +499,11 @@ namespace
         {
             if (!g_timeline) return 0;
             const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            ScreenToClient(window, &cursor);
             if ((GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) != 0)
             {
-                const int x = GET_X_LPARAM(lParam);
+                const int x = cursor.x;
                 const auto anchor = TimelineTickAtCanvasX(window, x);
                 const double factor = std::pow(1.2, static_cast<double>(delta) / WHEEL_DELTA);
                 g_timelineZoom = (std::clamp)(g_timelineZoom * factor, 1.0, 64.0);
@@ -536,6 +538,7 @@ namespace
         }
         case WM_LBUTTONDOWN:
         {
+            SetFocus(window);
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
             if (!g_timeline || y < TimelineRulerHeight)
