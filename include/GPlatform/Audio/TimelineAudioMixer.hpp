@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Timeline/TimelineEngine.hpp"
+#include "GPlatform/Audio/AudioEngine.hpp"
 
 #include <algorithm>
 #include <array>
@@ -9,6 +10,7 @@
 #include <cstddef>
 #include <limits>
 #include <cstdint>
+#include <thread>
 
 namespace GPlatform::Audio
 {
@@ -22,12 +24,13 @@ namespace GPlatform::Audio
     {
     public:
         void Anchor(Timeline::Tick timelinePts, std::uint64_t deviceFrame,
-            std::uint32_t sampleRate) noexcept
+            std::uint32_t sampleRate, double playbackRate = 1.0) noexcept
         {
-            if (timelinePts < 0 || sampleRate == 0) return;
+            if (timelinePts < 0 || sampleRate == 0 || !std::isfinite(playbackRate) || playbackRate < 0.05 || playbackRate > 8.0) return;
             m_anchorTick.store(timelinePts, std::memory_order_relaxed);
             m_anchorFrame.store(deviceFrame, std::memory_order_relaxed);
             m_correctionPpm.store(0, std::memory_order_relaxed);
+            m_playbackRateMillionths.store(static_cast<std::int32_t>(std::llround(playbackRate * 1000000.0)), std::memory_order_relaxed);
             m_sampleRate.store(sampleRate, std::memory_order_release);
         }
 
@@ -41,8 +44,9 @@ namespace GPlatform::Audio
             if (deviceFrame <= anchorFrame) return;
             const auto elapsedFrames = deviceFrame - anchorFrame;
             if (elapsedFrames < rate / 4) return;
+            const auto playbackRate = m_playbackRateMillionths.load(std::memory_order_relaxed);
             const long double ppm = static_cast<long double>(error) * rate * 1000000.0L /
-                (static_cast<long double>(elapsedFrames) * Timeline::TicksPerSecond);
+                (static_cast<long double>(elapsedFrames) * Timeline::TicksPerSecond * playbackRate / 1000000.0L);
             const auto bounded = static_cast<std::int32_t>(std::clamp<long double>(ppm, -1000.0L, 1000.0L));
             const auto previous = m_correctionPpm.load(std::memory_order_relaxed);
             m_correctionPpm.store((previous * 7 + bounded) / 8, std::memory_order_relaxed);
@@ -62,7 +66,8 @@ namespace GPlatform::Audio
             const long double correction = 1.0L +
                 static_cast<long double>(m_correctionPpm.load(std::memory_order_relaxed)) / 1000000.0L;
             const long double ticks = static_cast<long double>(anchorTick) +
-                deltaFrames * Timeline::TicksPerSecond / rate * correction;
+                deltaFrames * Timeline::TicksPerSecond / rate *
+                (static_cast<long double>(m_playbackRateMillionths.load(std::memory_order_relaxed)) / 1000000.0L) * correction;
             if (ticks <= 0.0L) return 0;
             if (ticks >= static_cast<long double>((std::numeric_limits<Timeline::Tick>::max)()))
                 return (std::numeric_limits<Timeline::Tick>::max)();
@@ -74,6 +79,7 @@ namespace GPlatform::Audio
         std::atomic<std::uint64_t> m_anchorFrame{0};
         std::atomic<std::uint32_t> m_sampleRate{0};
         std::atomic<std::int32_t> m_correctionPpm{0};
+        std::atomic<std::int32_t> m_playbackRateMillionths{1000000};
     };
 
     class TimelineAudioMixer final
@@ -171,6 +177,22 @@ namespace GPlatform::Audio
 
         // Device-clock driven mixer. The caller supplies the timeline PTS of
         // output frame zero. No mutexes, heap operations, or blocking calls occur.
+        void SetPlaybackEnabled(bool enabled) noexcept { m_playbackEnabled.store(enabled, std::memory_order_release); }
+
+        // Flush is a control-thread operation. Disable playback, wait for the
+        // current callback to leave, then discard stale PTS blocks after seek/loop.
+        void Flush() noexcept
+        {
+            m_playbackEnabled.store(false, std::memory_order_release);
+            while (m_mixReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
+            for (auto& source : m_sources)
+            {
+                source.current = nullptr;
+                source.currentOffset = 0;
+                source.read.store(source.write.load(std::memory_order_acquire), std::memory_order_release);
+            }
+        }
+
         void Mix(float* output, std::uint32_t frames, std::uint32_t sampleRate,
             Timeline::Tick firstTimelinePts) noexcept
         {
@@ -190,6 +212,13 @@ namespace GPlatform::Audio
                         chunk, sampleRate, chunkPts);
                     offset += chunk;
                 }
+                return;
+            }
+            m_mixReaders.fetch_add(1, std::memory_order_acq_rel);
+            if (!m_playbackEnabled.load(std::memory_order_acquire))
+            {
+                m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);
+                m_mixReaders.fetch_sub(1, std::memory_order_release);
                 return;
             }
             std::array<std::uint8_t, MaxFramesPerBlock> coverage{};
@@ -240,6 +269,7 @@ namespace GPlatform::Audio
             for (std::uint32_t frame = 0; frame < frames; ++frame)
                 if (coverage[frame] == 0) ++uncovered;
             if (anyActiveSource) m_underrunFrames.fetch_add(uncovered, std::memory_order_relaxed);
+            m_mixReaders.fetch_sub(1, std::memory_order_release);
         }
 
         // Use this as AudioEngine::SetTimelinePcmCallback's callback and pass
@@ -253,9 +283,9 @@ namespace GPlatform::Audio
         }
 
         void AnchorDeviceClock(Timeline::Tick masterTimelinePts, std::uint64_t deviceFrame,
-            std::uint32_t sampleRate) noexcept
+            std::uint32_t sampleRate, double playbackRate = 1.0) noexcept
         {
-            m_clock.Anchor(masterTimelinePts, deviceFrame, sampleRate);
+            m_clock.Anchor(masterTimelinePts, deviceFrame, sampleRate, playbackRate);
         }
 
         void CorrectDeviceClock(Timeline::Tick masterTimelinePts, std::uint64_t deviceFrame) noexcept
@@ -320,9 +350,101 @@ namespace GPlatform::Audio
 
         AudioDeviceClockSynchronizer m_clock{};
         std::array<Source, MaxSources> m_sources{};
+        std::atomic<bool> m_playbackEnabled{true};
+        std::atomic<std::uint32_t> m_mixReaders{0};
         std::atomic<std::uint64_t> m_mixedFrames{0};
         std::atomic<std::uint64_t> m_underrunFrames{0};
         std::atomic<std::uint64_t> m_rejectedBlocks{0};
         std::atomic<std::uint64_t> m_droppedBlocks{0};
+    };
+}
+
+
+namespace GPlatform::Audio
+{
+    // Couples PlaybackSnapshot to AudioEngine's device-frame clock. Call
+    // Synchronize once per playback update; on seeks/loops it flushes stale PCM,
+    // re-anchors the device clock, and then allows the callback to consume blocks.
+    class TimelineAudioOutputBridge final
+    {
+    public:
+        TimelineAudioOutputBridge(AudioEngine& engine, TimelineAudioMixer& mixer,
+            std::uint32_t sampleRate) noexcept
+            : m_engine(engine), m_mixer(mixer), m_sampleRate(sampleRate) {}
+        ~TimelineAudioOutputBridge() { Detach(); }
+        TimelineAudioOutputBridge(const TimelineAudioOutputBridge&) = delete;
+        TimelineAudioOutputBridge& operator=(const TimelineAudioOutputBridge&) = delete;
+
+        [[nodiscard]] bool Attach(const Timeline::PlaybackSnapshot& snapshot) noexcept
+        {
+            if (m_attached || m_sampleRate == 0 ||
+                !m_engine.SetTimelinePcmCallback(&TimelineAudioMixer::AudioEngineCallback, &m_mixer))
+                return false;
+            m_attached = true;
+            Synchronize(snapshot);
+            return true;
+        }
+
+        void Synchronize(const Timeline::PlaybackSnapshot& snapshot) noexcept
+        {
+            if (!m_attached) return;
+            const auto deviceFrame = m_engine.GetTimelineDeviceFramePosition();
+            if (snapshot.state != Timeline::PlaybackState::Playing)
+            {
+                m_mixer.SetPlaybackEnabled(false);
+                if (snapshot.state == Timeline::PlaybackState::Stopped ||
+                    snapshot.state == Timeline::PlaybackState::Ended)
+                    m_mixer.Flush();
+                m_wasPlaying = false;
+                m_lastPosition = snapshot.position;
+                m_lastDeviceFrame = deviceFrame;
+                m_lastRate = snapshot.rate;
+                return;
+            }
+
+            bool discontinuity = !m_wasPlaying || snapshot.position < m_lastPosition ||
+                std::abs(snapshot.rate - m_lastRate) > 1.0e-6;
+            if (!discontinuity && deviceFrame >= m_lastDeviceFrame)
+            {
+                const long double expected = static_cast<long double>(m_lastPosition) +
+                    static_cast<long double>(deviceFrame - m_lastDeviceFrame) *
+                    Timeline::TicksPerSecond * m_lastRate / m_sampleRate;
+                discontinuity = std::abs(expected - static_cast<long double>(snapshot.position)) >
+                    static_cast<long double>(Timeline::TicksPerSecond / 5);
+            }
+            if (discontinuity)
+            {
+                m_mixer.Flush();
+                m_mixer.AnchorDeviceClock(snapshot.position, deviceFrame, m_sampleRate, snapshot.rate);
+            }
+            else m_mixer.CorrectDeviceClock(snapshot.position, deviceFrame);
+            m_mixer.SetPlaybackEnabled(true);
+            m_wasPlaying = true;
+            m_lastPosition = snapshot.position;
+            m_lastDeviceFrame = deviceFrame;
+            m_lastRate = snapshot.rate;
+        }
+
+        void Detach() noexcept
+        {
+            if (!m_attached) return;
+            m_mixer.SetPlaybackEnabled(false);
+            (void)m_engine.SetTimelinePcmCallback(nullptr, nullptr);
+            m_mixer.Flush();
+            m_attached = false;
+            m_wasPlaying = false;
+        }
+
+        [[nodiscard]] bool IsAttached() const noexcept { return m_attached; }
+
+    private:
+        AudioEngine& m_engine;
+        TimelineAudioMixer& m_mixer;
+        std::uint32_t m_sampleRate = 48000;
+        Timeline::Tick m_lastPosition = 0;
+        std::uint64_t m_lastDeviceFrame = 0;
+        double m_lastRate = 1.0;
+        bool m_attached = false;
+        bool m_wasPlaying = false;
     };
 }
