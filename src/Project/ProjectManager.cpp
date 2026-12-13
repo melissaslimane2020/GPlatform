@@ -79,9 +79,9 @@ namespace GPlatform::Project
             relativePath.has_root_name() || relativePath.has_root_directory())
             return false;
         const auto normalized = relativePath.lexically_normal();
-        if (normalized.empty()) return false;
+        if (normalized.empty() || normalized == L".") return false;
         for (const auto& component : normalized)
-            if (component == L"..") return false;
+            if (component == L".." || component == L".") return false;
         m_manifest->startTimeline = normalized.wstring();
         return true;
     }
