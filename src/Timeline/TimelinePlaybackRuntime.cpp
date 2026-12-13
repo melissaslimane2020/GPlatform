@@ -235,36 +235,19 @@ namespace GPlatform::Timeline
                 }
                 else
                 {
-                    std::vector<Media::DecodedSample> decodedFrames;
-                    std::vector<TimelineVideoCompositionLayer> layers;
-                    decodedFrames.reserve(status.playback.activeClips.size());
-                    layers.reserve(status.playback.activeClips.size());
-                    for (const auto& clip : status.playback.activeClips)
-                    {
-                        if (clip.track.type != TrackType::Video || !clip.clip.enabled ||
-                            !clip.track.enabled || !clip.track.visible) continue;
-                        Media::DecodedSample decoded;
-                        if (!m_scheduler.TryGetVideoFrame(clip, decoded)) continue;
-                        float opacity = 1.0f;
-                        for (const auto& lane : clip.clip.automation)
-                        {
-                            if (lane.property != ClipProperty::Opacity) continue;
-                            const auto value = lane.Evaluate(clip.clipLocalPosition);
-                            if (value && std::isfinite(*value))
-                                opacity = static_cast<float>((std::clamp)(*value, 0.0, 1.0));
-                            break;
-                        }
-                        decodedFrames.push_back(std::move(decoded));
-                        layers.push_back({&decodedFrames.back(), clip.track.order, opacity});
-                    }
                     Media::DecodedSample composed;
-                    if (m_visualEffects.EvaluateLayers(status.playback.position, layers, m_visualEffectStack, composed))
+                    const bool evaluated = m_visualEffects.EvaluateTimelineFrame(
+                        m_timeline, status.playback.position,
+                        [this](const ActiveClip& clip, Media::DecodedSample& frame) {
+                            return m_scheduler.TryGetVideoFrame(clip, frame);
+                        }, m_visualEffectStack, composed);
+                    if (evaluated)
                     {
                         m_viewport->SetVideoPreviewFrame(
                             std::make_shared<Media::DecodedSample>(std::move(composed)));
                         status.videoFramesSubmitted = 1;
                     }
-                    else m_viewport->SetVideoPreviewFrame(nullptr);
+
                 }
             }
 
