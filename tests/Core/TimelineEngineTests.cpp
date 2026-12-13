@@ -350,6 +350,28 @@ int main()
     assert(clipboardTimeline.Snapshot().clips.size() == 2);
     assert(!clipboardTimeline.PasteClips(copiedClips, 2 * TicksPerSecond, 39 * TicksPerSecond));
 
+    // Point markers and duration regions are real editable model data.
+    TimelineEngine markerTimeline;
+    assert(markerTimeline.SetDuration(20 * TicksPerSecond));
+    const auto pointMarker = markerTimeline.AddMarker(3 * TicksPerSecond, "Scene change");
+    const auto regionMarker = markerTimeline.AddMarker(5 * TicksPerSecond, "Dialogue", 4 * TicksPerSecond);
+    assert(pointMarker && regionMarker);
+    auto markerState = markerTimeline.Snapshot();
+    assert(markerState.markers.size() == 2);
+    assert(markerState.markers[0].duration == 0);
+    assert(markerState.markers[1].duration == 4 * TicksPerSecond);
+    assert(markerTimeline.UpdateMarker(*regionMarker, 6 * TicksPerSecond, "Interview", 3 * TicksPerSecond));
+    assert(markerTimeline.Undo());
+    markerState = markerTimeline.Snapshot();
+    const auto restoredRegion = std::find_if(markerState.markers.begin(), markerState.markers.end(),
+        [&](const TimelineMarker& marker) { return marker.id == *regionMarker; });
+    assert(restoredRegion != markerState.markers.end() && restoredRegion->name == "Dialogue" &&
+        restoredRegion->position == 5 * TicksPerSecond && restoredRegion->duration == 4 * TicksPerSecond);
+    assert(!markerTimeline.AddMarker(19 * TicksPerSecond, "Out of range", 2 * TicksPerSecond));
+    assert(markerTimeline.RemoveMarker(*pointMarker));
+    assert(markerTimeline.Undo());
+    assert(markerTimeline.Snapshot().markers.size() == 2);
+
     const auto persistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, persistencePath));
     TimelineEngine restored;
@@ -376,5 +398,15 @@ int main()
     assert(restored.Snapshot().id == stateBeforeCorruptLoad.id);
     std::error_code removeError;
     std::filesystem::remove(persistencePath, removeError);
+
+    const auto markerPersistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-markers.gtimeline";
+    assert(TimelineSerializer::Save(markerTimeline, markerPersistencePath));
+    TimelineEngine restoredMarkers;
+    assert(TimelineSerializer::Load(restoredMarkers, markerPersistencePath));
+    const auto markerRoundTrip = restoredMarkers.Snapshot();
+    assert(markerRoundTrip.markers.size() == 2);
+    assert(markerRoundTrip.markers[0].id == markerState.markers[0].id);
+    assert(markerRoundTrip.markers[1].name == "Dialogue");
+    std::filesystem::remove(markerPersistencePath, removeError);
     return 0;
 }
