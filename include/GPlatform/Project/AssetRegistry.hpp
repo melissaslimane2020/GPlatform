@@ -31,6 +31,16 @@ namespace GPlatform::Project
         bool mediaMetadataAvailable = false;
     };
 
+    enum class AssetSortField : std::uint8_t { Name, Type, Size, ModifiedTime, Duration };
+
+    struct AssetQuery
+    {
+        std::string searchText;
+        AssetType type = AssetType::Unknown; // Unknown means no type filter.
+        AssetSortField sortBy = AssetSortField::Name;
+        bool descending = false;
+    };
+
     struct AssetRecord
     {
         std::string id;
@@ -49,6 +59,7 @@ namespace GPlatform::Project
         [[nodiscard]] const std::vector<AssetRecord>& GetAssets() const noexcept { return m_assets; }
         [[nodiscard]] const AssetRecord* FindById(const std::string& id) const noexcept;
         [[nodiscard]] const AssetRecord* FindByPath(const std::filesystem::path& path) const;
+        [[nodiscard]] std::vector<AssetRecord> QueryAssets(const AssetQuery& query) const;
         [[nodiscard]] std::shared_ptr<std::vector<std::byte>> LoadBytesById(
             const std::string& id, const std::filesystem::path& projectRoot,
             Core::ResourceManager& resources) const;
