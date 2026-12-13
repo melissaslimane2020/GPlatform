@@ -27,6 +27,7 @@ namespace GPlatform::Audio
             if (timelinePts < 0 || sampleRate == 0) return;
             m_anchorTick.store(timelinePts, std::memory_order_relaxed);
             m_anchorFrame.store(deviceFrame, std::memory_order_relaxed);
+            m_correctionPpm.store(0, std::memory_order_relaxed);
             m_sampleRate.store(sampleRate, std::memory_order_release);
         }
 
@@ -36,7 +37,9 @@ namespace GPlatform::Audio
             if (rate == 0 || masterPts < 0) return;
             const auto predicted = TimelineAt(deviceFrame);
             const auto error = masterPts - predicted;
-            const auto elapsedFrames = deviceFrame - m_anchorFrame.load(std::memory_order_relaxed);
+            const auto anchorFrame = m_anchorFrame.load(std::memory_order_relaxed);
+            if (deviceFrame <= anchorFrame) return;
+            const auto elapsedFrames = deviceFrame - anchorFrame;
             if (elapsedFrames < rate / 4) return;
             const long double ppm = static_cast<long double>(error) * rate * 1000000.0L /
                 (static_cast<long double>(elapsedFrames) * Timeline::TicksPerSecond);
