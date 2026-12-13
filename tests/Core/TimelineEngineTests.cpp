@@ -1,9 +1,11 @@
 #include "GPlatform/Timeline/TimelineEngine.hpp"
+#include "GPlatform/Timeline/TimelineSerializer.hpp"
 
 #include <cassert>
 #include <cstdlib>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 
 int main()
 {
@@ -77,5 +79,21 @@ int main()
     assert(snapshot.tracks.size() == 3);
     assert(snapshot.clips.size() == 4);
     assert(snapshot.frameRate.numerator == 30000 && snapshot.frameRate.denominator == 1001);
+
+    const auto persistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-roundtrip.gtimeline";
+    assert(TimelineSerializer::Save(timeline, persistencePath));
+    TimelineEngine restored;
+    assert(TimelineSerializer::Load(restored, persistencePath));
+    const auto restoredState = restored.Snapshot();
+    assert(restoredState.name == snapshot.name);
+    assert(restoredState.frameRate.numerator == snapshot.frameRate.numerator);
+    assert(restoredState.frameRate.denominator == snapshot.frameRate.denominator);
+    assert(restoredState.duration == snapshot.duration);
+    assert(restoredState.tracks.size() == snapshot.tracks.size());
+    assert(restoredState.clips.size() == snapshot.clips.size());
+    assert(restoredState.clips[1].automation.size() == snapshot.clips[1].automation.size());
+    assert(!restored.CanUndo()); // loading starts a fresh edit-history boundary
+    std::error_code removeError;
+    std::filesystem::remove(persistencePath, removeError);
     return 0;
 }
