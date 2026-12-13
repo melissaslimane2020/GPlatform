@@ -158,6 +158,10 @@ namespace GPlatform::Timeline
         float pan = 0.0f;
     };
 
+    struct TimelineTransition { std::string id; std::string outgoingClipId; std::string incomingClipId; Tick timelineStart = 0; Tick duration = 0; std::uint8_t type = 0; };
+
+    struct ActiveTransition { TimelineTransition transition; ActiveClip outgoing; ActiveClip incoming; double progress = 0.0; };
+
     struct TimelineState
     {
         std::string id;
@@ -169,6 +173,7 @@ namespace GPlatform::Timeline
         Tick outPoint = 0;
         std::vector<Track> tracks;
         std::vector<Clip> clips;
+        std::vector<TimelineTransition> transitions;
     };
 
     struct ActiveClip
@@ -779,6 +784,39 @@ namespace GPlatform::Timeline
             });
         }
 
+        [[nodiscard]] std::optional<std::string> AddTransition(const std::string& outgoingId, const std::string& incomingId, Tick start, Tick duration, std::uint8_t type)
+        {
+            if (outgoingId.empty() || incomingId.empty() || outgoingId == incomingId || start < 0 || duration <= 0 || type > 19 || duration > std::numeric_limits<Tick>::max() - start) return std::nullopt;
+            std::optional<std::string> result;
+            const bool changed = Mutate([&](TimelineState& state) {
+                const auto out = std::find_if(state.clips.begin(), state.clips.end(), [&](const Clip& c) { return c.id == outgoingId; });
+                const auto in = std::find_if(state.clips.begin(), state.clips.end(), [&](const Clip& c) { return c.id == incomingId; });
+                if (out == state.clips.end() || in == state.clips.end()) return false;
+                const auto* ot = FindTrack(state, out->trackId); const auto* it = FindTrack(state, in->trackId);
+                const auto oe = out->TimelineEnd(); const auto ie = in->TimelineEnd(); const Tick end = start + duration;
+                if (!ot || !it || ot->type != TrackType::Video || it->type != TrackType::Video || !oe || !ie || start < out->timelineStart || start < in->timelineStart || end > *oe || end > *ie || (state.duration > 0 && end > state.duration)) return false;
+                TimelineTransition t; t.id = Core::NewGuid(); t.outgoingClipId = outgoingId; t.incomingClipId = incomingId; t.timelineStart = start; t.duration = duration; t.type = type;
+                result = t.id; state.transitions.push_back(std::move(t)); return true;
+            });
+            return changed ? result : std::nullopt;
+        }
+
+        [[nodiscard]] bool RemoveTransition(const std::string& id) {
+            return Mutate([&](TimelineState& state) { const auto it = std::find_if(state.transitions.begin(), state.transitions.end(), [&](const TimelineTransition& t) { return t.id == id; }); if (it == state.transitions.end()) return false; state.transitions.erase(it); return true; });
+        }
+
+        [[nodiscard]] std::vector<ActiveTransition> EvaluateTransitions(Tick position) const {
+            std::vector<ActiveTransition> result; const auto active = Evaluate(position); const auto state = Snapshot();
+            for (const auto& t : state.transitions) {
+                if (position < t.timelineStart || position >= t.timelineStart + t.duration) continue;
+                const auto out = std::find_if(active.begin(), active.end(), [&](const ActiveClip& c) { return c.clip.id == t.outgoingClipId; });
+                const auto in = std::find_if(active.begin(), active.end(), [&](const ActiveClip& c) { return c.clip.id == t.incomingClipId; });
+                if (out == active.end() || in == active.end()) continue;
+                const double p = static_cast<double>(position - t.timelineStart) / static_cast<double>(t.duration);
+                result.push_back({t, *out, *in, (std::clamp)(p, 0.0, 1.0)});
+            }
+            return result;
+        }
         [[nodiscard]] bool SetAutomation(const std::string& clipId, AutomationLane lane)
         {
             if (!lane.NormalizeAndValidate()) return false;
