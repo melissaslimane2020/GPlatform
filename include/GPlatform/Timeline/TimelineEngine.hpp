@@ -195,6 +195,12 @@ namespace GPlatform::Timeline
             return m_state;
         }
 
+        [[nodiscard]] std::uint64_t Revision() const noexcept
+        {
+            std::lock_guard lock(m_mutex);
+            return m_revision;
+        }
+
         // Replace the complete serialized edit state atomically. Runtime history
         // is intentionally cleared so Undo cannot cross a project-load boundary.
         [[nodiscard]] bool ReplaceState(TimelineState state)
@@ -208,6 +214,7 @@ namespace GPlatform::Timeline
             m_state = std::move(state);
             m_undo.clear();
             m_redo.clear();
+            ++m_revision;
             return true;
         }
 
@@ -623,6 +630,7 @@ namespace GPlatform::Timeline
             m_redo.push_back(m_state);
             m_state = std::move(m_undo.back());
             m_undo.pop_back();
+            ++m_revision;
             return true;
         }
 
@@ -633,6 +641,7 @@ namespace GPlatform::Timeline
             m_undo.push_back(m_state);
             m_state = std::move(m_redo.back());
             m_redo.pop_back();
+            ++m_revision;
             return true;
         }
 
@@ -651,6 +660,7 @@ namespace GPlatform::Timeline
             if (m_undo.size() > 256) m_undo.erase(m_undo.begin());
             m_redo.clear();
             m_state = std::move(candidate);
+            ++m_revision;
             return true;
         }
 
@@ -732,6 +742,7 @@ namespace GPlatform::Timeline
 
         mutable std::mutex m_mutex;
         TimelineState m_state;
+        std::uint64_t m_revision = 0;
         std::vector<TimelineState> m_undo;
         std::vector<TimelineState> m_redo;
     };
