@@ -122,6 +122,36 @@ int main()
         extractedPath / L"Timelines" / L"Main.gtimeline"),
         "Extracted package startup Timeline could not be reopened.");
 
+    // Failed exports must not replace the last valid package.
+    const auto validPackageSize = std::filesystem::file_size(packagePath);
+    const auto invalidExportPath = root / L"InvalidExport";
+    std::filesystem::create_directories(invalidExportPath, error);
+    Require(!error, "Could not create invalid export fixture.");
+    const auto invalidManifestPath = invalidExportPath / L"Invalid.gproj";
+    {
+        std::ofstream invalidManifest(invalidManifestPath, std::ios::binary | std::ios::trunc);
+        invalidManifest << "not a project manifest";
+        Require(static_cast<bool>(invalidManifest), "Could not write invalid export fixture.");
+    }
+    Require(!AssetCooker::CookProject(invalidManifestPath, packagePath, &packageError),
+        "Cooker accepted an invalid project manifest.");
+    Require(std::filesystem::file_size(packagePath) == validPackageSize,
+        "Failed export changed the previously valid package.");
+
+    // Extraction refuses an existing destination and leaves its contents intact.
+    const auto protectedOutput = root / L"ProtectedOutput";
+    std::filesystem::create_directories(protectedOutput, error);
+    Require(!error, "Could not create protected extraction fixture.");
+    {
+        std::ofstream marker(protectedOutput / L"keep.txt", std::ios::binary | std::ios::trunc);
+        marker << "preserve";
+        Require(static_cast<bool>(marker), "Could not create protected extraction marker.");
+    }
+    Require(!AssetCooker::ExtractPackage(packagePath, protectedOutput, &packageError),
+        "Package extraction overwrote an existing destination.");
+    Require(std::filesystem::is_regular_file(protectedOutput / L"keep.txt"),
+        "Failed extraction modified pre-existing destination data.");
+
     GPlatform::Timeline::TimelineEngine timelineBackup;
     Require(GPlatform::Timeline::TimelineSerializer::Load(timelineBackup,
         std::filesystem::path(timelinePath.wstring() + L".bak")),
