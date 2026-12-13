@@ -527,6 +527,12 @@ namespace GPlatform::Creator
             result = microphoneTrack.client->Start();
             microphoneTrack.active = SUCCEEDED(result);
         }
+        if (SUCCEEDED(result))
+        {
+            std::lock_guard lock(m_mutex);
+            m_stats.systemAudioCaptured = systemAudioTrack.active;
+            m_stats.microphoneCaptured = microphoneTrack.active;
+        }
         if (FAILED(result))
         {
             if (result == MF_E_TOPO_CODEC_NOT_FOUND)
@@ -544,6 +550,7 @@ namespace GPlatform::Creator
             auto nextFrame = std::chrono::steady_clock::now();
             const std::size_t bufferBytes = static_cast<std::size_t>(config.width) * config.height * 4u;
             std::uint64_t frameIndex = 0;
+            LONGLONG lastVideoSampleEnd = 0;
             while (!m_stopRequested.load(std::memory_order_acquire))
             {
                 std::this_thread::sleep_until(nextFrame);
@@ -583,15 +590,32 @@ namespace GPlatform::Creator
                 ComPtr<IMFSample> sample;
                 if (SUCCEEDED(result)) result = MFCreateSample(&sample);
                 if (SUCCEEDED(result)) result = sample->AddBuffer(mediaBuffer.Get());
-                const LONGLONG sampleTime = static_cast<LONGLONG>(
-                    (frameIndex * static_cast<std::uint64_t>(TicksPerSecond)) / config.framesPerSecond);
+                // Use the same QPC-derived 100-ns timeline as WASAPI instead of
+                // synthesizing video time solely from the number of successfully written frames.
+                const LONGLONG qpcNow = QueryQpc100ns();
+                LONGLONG sampleTime = qpcNow > sessionQpc100ns ? qpcNow - sessionQpc100ns : 0;
+                if (sampleTime < lastVideoSampleEnd) sampleTime = lastVideoSampleEnd;
                 const LONGLONG sampleDuration = TicksPerSecond / config.framesPerSecond;
                 if (SUCCEEDED(result)) result = sample->SetSampleTime(sampleTime);
                 if (SUCCEEDED(result)) result = sample->SetSampleDuration(sampleDuration);
                 if (SUCCEEDED(result)) result = writer->WriteSample(streamIndex, sample.Get());
                 if (FAILED(result)) { SetError(HResultMessage(L"Writing an encoded video frame", result)); break; }
+                lastVideoSampleEnd = sampleTime + sampleDuration;
                 ++frameIndex;
-                { std::lock_guard lock(m_mutex); m_stats.framesWritten = frameIndex; }
+                // Count frame intervals elapsed on the monotonic timeline but not
+                // represented by a written frame. This includes capture timeouts
+                // and delays that make the configured cadence impossible to meet.
+                const std::uint64_t elapsedIntervals =
+                    static_cast<std::uint64_t>(sampleTime / TicksPerSecond) * config.framesPerSecond +
+                    (static_cast<std::uint64_t>(sampleTime % TicksPerSecond) * config.framesPerSecond) /
+                        static_cast<std::uint64_t>(TicksPerSecond);
+                const std::uint64_t missedIntervals = elapsedIntervals > frameIndex
+                    ? elapsedIntervals - frameIndex : 0;
+                {
+                    std::lock_guard lock(m_mutex);
+                    m_stats.framesWritten = frameIndex;
+                    m_stats.droppedFrames = (std::max)(m_stats.droppedFrames, missedIntervals);
+                }
                 nextFrame += framePeriod;
                 const auto now = std::chrono::steady_clock::now();
                 if (now > nextFrame + framePeriod * 2) nextFrame = now;
