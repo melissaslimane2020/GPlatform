@@ -27,6 +27,7 @@ namespace GPlatform::Project
         std::uint32_t audioBitsPerSample = 0;
         std::string videoCodec;
         std::string audioCodec;
+        std::string sha256;
         bool imageMetadataAvailable = false;
         bool mediaMetadataAvailable = false;
     };
@@ -60,6 +61,8 @@ namespace GPlatform::Project
         [[nodiscard]] const AssetRecord* FindById(const std::string& id) const noexcept;
         [[nodiscard]] const AssetRecord* FindByPath(const std::filesystem::path& path) const;
         [[nodiscard]] std::vector<AssetRecord> QueryAssets(const AssetQuery& query) const;
+        // Returns other indexed assets with the same verified SHA-256 digest.
+        [[nodiscard]] std::vector<AssetRecord> FindDuplicatesBySha256(const std::string& assetId) const;
         [[nodiscard]] std::shared_ptr<std::vector<std::byte>> LoadBytesById(
             const std::string& id, const std::filesystem::path& projectRoot,
             Core::ResourceManager& resources) const;
