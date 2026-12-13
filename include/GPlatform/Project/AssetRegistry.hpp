@@ -13,6 +13,24 @@ namespace GPlatform::Project
 
     [[nodiscard]] AssetType DetectAssetType(const std::filesystem::path& path);
 
+    // Values are populated only when the platform decoder reports them. A zero
+    // value means "not available", never an estimated/default media property.
+    struct AssetMetadata
+    {
+        std::uint64_t duration100ns = 0;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::uint32_t frameRateNumerator = 0;
+        std::uint32_t frameRateDenominator = 0;
+        std::uint32_t audioSampleRate = 0;
+        std::uint32_t audioChannels = 0;
+        std::uint32_t audioBitsPerSample = 0;
+        std::string videoCodec;
+        std::string audioCodec;
+        bool imageMetadataAvailable = false;
+        bool mediaMetadataAvailable = false;
+    };
+
     struct AssetRecord
     {
         std::string id;
@@ -20,6 +38,7 @@ namespace GPlatform::Project
         AssetType type = AssetType::Unknown;
         std::uintmax_t sizeBytes = 0;
         std::int64_t modifiedTime = 0;
+        AssetMetadata metadata;
     };
 
     class AssetRegistry final
