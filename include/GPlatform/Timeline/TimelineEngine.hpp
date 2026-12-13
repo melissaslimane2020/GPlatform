@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Core/Guid.hpp"
+#include "GPlatform/Timeline/ColorGrading.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -129,6 +130,7 @@ namespace GPlatform::Timeline
         double playbackRate = 1.0;
         bool enabled = true;
         std::vector<AutomationLane> automation;
+        ColorGradingParameters colorGrading;
 
         [[nodiscard]] std::optional<Tick> Duration() const noexcept
         {
