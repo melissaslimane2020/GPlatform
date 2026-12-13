@@ -22,6 +22,7 @@ namespace GPlatform::Media
         Timeline::Tick duration = 0;          // Media Foundation 100-ns units.
         std::uint32_t width = 0;
         std::uint32_t height = 0;
+        std::int32_t strideBytes = 0; // Signed RGB32 row stride; zero for audio.
         std::uint32_t sampleRate = 0;
         std::uint32_t channels = 0;
         std::uint32_t bytesPerSample = 0;
