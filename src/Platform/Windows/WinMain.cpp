@@ -66,6 +66,7 @@ namespace
         CommandCreatorStudio = 1016,
         CommandImportFolder = 1017,
         CommandExportProject = 1018,
+        CommandCancelExport = 1019,
         CommandPlayGame = 4403,
         CommandStopGame = 4404,
         CommandNewTimeline = 1020,
@@ -1832,6 +1833,7 @@ namespace
         AppendMenuW(file, MF_STRING, CommandOpenProject, L"Open Project...");
         AppendMenuW(file, MF_STRING, CommandSaveProject, L"Save Project");
         AppendMenuW(file, MF_STRING, CommandExportProject, L"Export Project Package...");
+        AppendMenuW(file, MF_STRING, CommandCancelExport, L"Cancel Active Export");
         AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(file, MF_STRING, CommandNewScene, L"New Scene");
         AppendMenuW(file, MF_STRING, CommandOpenScene, L"Open Scene...");
@@ -2041,6 +2043,9 @@ namespace
                 OpenProject(window); return 0;
             case CommandSaveProject: SaveProject(window); return 0;
             case CommandExportProject: ExportProjectPackage(window); return 0;
+            case CommandCancelExport:
+                g_projectExportService.Cancel();
+                return 0;
             case CommandNewTimeline:
                 if (g_timeline && !g_timelinePath.empty())
                     (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
