@@ -64,7 +64,7 @@ namespace GPlatform::Audio
             source.current = nullptr;
             source.currentOffset = 0;
             source.read.store(source.write.load(std::memory_order_acquire), std::memory_order_release);
-            source.allocated.store(false, std::memory_order_release);
+            // Slots are intentionally not recycled while the device callback may be entering.\n            // A mixer instance has a bounded lifetime source budget.
         }
 
         // Samples must already be interleaved float32 stereo at outputSampleRate.
