@@ -17,6 +17,14 @@ namespace GPlatform::Creator
         std::wstring name;
     };
     [[nodiscard]] std::vector<AudioCaptureDevice> EnumerateMicrophoneDevices();
+    struct DisplayCaptureDevice
+    {
+        std::uint32_t outputIndex = 0;
+        std::wstring name;
+        std::wstring deviceName;
+        std::uint32_t width = 0, height = 0;
+    };
+    [[nodiscard]] std::vector<DisplayCaptureDevice> EnumerateDisplayCaptureDevices();
     struct ScreenRecordingConfig
     {
         std::filesystem::path outputPath;
