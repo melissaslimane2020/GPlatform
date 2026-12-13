@@ -50,7 +50,7 @@ int main()
         std::ifstream index(root / L".gplatform-assets", std::ios::binary);
         std::string header;
         std::getline(index, header);
-        Require(header == "# GPLATFORM_ASSET_INDEX 2");
+        Require(header == "# GPLATFORM_ASSET_INDEX 3");
     }
     AssetQuery nameQuery;
     nameQuery.searchText = "LEGACY.BIN";
@@ -72,10 +72,17 @@ int main()
     Require(imported.success && std::filesystem::is_regular_file(imported.path));
     const auto* importedRecord = registry.FindByPath(std::filesystem::path(L"Assets") / external.filename());
     Require(importedRecord != nullptr);
+    Require(importedRecord->metadata.sha256 == "1f86ced87b54652734e7813f54f961a56d3ff2cf65aeece3166b256b9e5cde65");
     const auto originalId = importedRecord->id;
+    const auto importedDuplicates = registry.FindDuplicatesBySha256(originalId);
+    Require(importedDuplicates.size() == 1);
+    Require(importedDuplicates.front().relativePath.filename() == external.filename());
 
     const auto duplicateImport = library.Import(external);
     Require(duplicateImport.success && duplicateImport.path != imported.path);
+    const auto* duplicateRecord = registry.FindByPath(duplicateImport.path.lexically_relative(root));
+    Require(duplicateRecord != nullptr && duplicateRecord->metadata.sha256 == importedRecord->metadata.sha256);
+    Require(registry.FindDuplicatesBySha256(originalId).size() == 2);
 
     const auto renamed = library.Rename(originalId, L"renamed.bin");
     Require(renamed.success && std::filesystem::is_regular_file(renamed.path));
