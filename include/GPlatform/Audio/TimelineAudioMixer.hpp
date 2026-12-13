@@ -51,8 +51,6 @@ namespace GPlatform::Audio
             const auto bounded = static_cast<std::int32_t>(std::clamp<long double>(ppm, -1000.0L, 1000.0L));
             const auto previous = m_correctionPpm.load(std::memory_order_relaxed);
             m_correctionPpm.store((previous * 7 + bounded) / 8, std::memory_order_relaxed);
-            m_anchorTick.store(masterPts, std::memory_order_relaxed);
-            m_anchorFrame.store(deviceFrame, std::memory_order_relaxed);
         }
 
         [[nodiscard]] Timeline::Tick TimelineAt(std::uint64_t deviceFrame) const noexcept
@@ -185,7 +183,8 @@ namespace GPlatform::Audio
         void Flush() noexcept
         {
             m_playbackEnabled.store(false, std::memory_order_release);
-            while (m_mixReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
+            while (m_clockReaders.load(std::memory_order_acquire) != 0 ||
+                m_mixReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
             for (auto& source : m_sources)
             {
                 source.current = nullptr;
@@ -282,7 +281,10 @@ namespace GPlatform::Audio
         {
             auto* mixer = static_cast<TimelineAudioMixer*>(context);
             if (mixer == nullptr || channels != OutputChannels) return;
-            mixer->Mix(output, frames, sampleRate, mixer->m_clock.TimelineAt(deviceFrameStart));
+            mixer->m_clockReaders.fetch_add(1, std::memory_order_acq_rel);
+            if (mixer->m_playbackEnabled.load(std::memory_order_acquire))
+                mixer->Mix(output, frames, sampleRate, mixer->m_clock.TimelineAt(deviceFrameStart));
+            mixer->m_clockReaders.fetch_sub(1, std::memory_order_release);
         }
 
         void AnchorDeviceClock(Timeline::Tick masterTimelinePts, std::uint64_t deviceFrame,
@@ -355,6 +357,7 @@ namespace GPlatform::Audio
         std::array<Source, MaxSources> m_sources{};
         std::atomic<bool> m_playbackEnabled{true};
         std::atomic<std::uint32_t> m_mixReaders{0};
+        std::atomic<std::uint32_t> m_clockReaders{0};
         std::atomic<std::uint64_t> m_mixedFrames{0};
         std::atomic<std::uint64_t> m_underrunFrames{0};
         std::atomic<std::uint64_t> m_rejectedBlocks{0};
