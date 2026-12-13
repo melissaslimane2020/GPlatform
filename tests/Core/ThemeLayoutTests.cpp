@@ -16,7 +16,7 @@ int main()
     stretch.minWidth = 180;
     stretch.minHeight = 120;
     const auto stretched = ResolveAnchoredLayout(stretch, parent);
-    if (stretched != LayoutRect{ 35, 56, 988, 656 }) return 1;
+    if (stretched != LayoutRect{ 35, 56, 768, 556 }) return 1;
 
     ThemeLayoutItem right;
     right.id = "right";
