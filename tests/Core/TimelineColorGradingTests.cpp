@@ -2,6 +2,8 @@
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
 
 #include <cassert>
+#include <array>
+#include <cstdint>
 #include <cmath>
 #include <filesystem>
 #include <sstream>
@@ -37,8 +39,8 @@ int main() {
     const auto tetra = lut.Apply({0.25, 0.5, 0.75}, CubeInterpolation::Tetrahedral);
     const auto tri = lut.Apply({0.25, 0.5, 0.75}, CubeInterpolation::Trilinear);
     for (std::size_t c = 0; c < 3; ++c) {
-        assert(std::abs(tetra[c] - std::array<double,3>{0.25,0.5,0.75}[c]) < 1e-9);
-        assert(std::abs(tri[c] - std::array<double,3>{0.25,0.5,0.75}[c]) < 1e-9);
+        assert((std::abs(tetra[c] - std::array<double,3>{0.25,0.5,0.75}[c]) < 1e-9));
+        assert((std::abs(tri[c] - std::array<double,3>{0.25,0.5,0.75}[c]) < 1e-9));
     }
 
     std::istringstream invalidCube("LUT_3D_SIZE 2\n0 0 0\n");
@@ -50,6 +52,8 @@ int main() {
     grading.shadows.offset = {0.05,0.0,-0.05};
     grading.shadows.strength = 0.5;
     grading.hueBands[0].hueShiftDegrees = 12.0;
+    grading.lutIntensity = 0.65;
+    grading.lutInterpolation = CubeInterpolation::Trilinear;
     grading.hueBands[0].saturation = 1.2;
     assert(ColorGradingDetail::Valid(grading));
     auto input = Pixel(48, 96, 180);
@@ -82,6 +86,8 @@ int main() {
     assert(state.clips[0].colorGrading.master.points.size() == 3);
     assert(state.clips[0].colorGrading.shadows.strength == 0.5);
     assert(state.clips[0].colorGrading.hueBands[0].hueShiftDegrees == 12.0);
+    assert(state.clips[0].colorGrading.lutIntensity == 0.65);
+    assert(state.clips[0].colorGrading.lutInterpolation == CubeInterpolation::Trilinear);
     std::error_code ec;
     std::filesystem::remove(file, ec);
     return 0;
