@@ -431,6 +431,30 @@ int main()
     std::error_code removeError;
     std::filesystem::remove(persistencePath, removeError);
 
+    // Asset drops use the same real AddClip transaction as other Timeline edits:
+    // insertion must be undoable, redoable, and constrained by track lock and duration.
+    TimelineEngine droppedAssetTimeline;
+    assert(droppedAssetTimeline.SetDuration(20 * TicksPerSecond));
+    const auto droppedVideoTrack = droppedAssetTimeline.AddTrack(TrackType::Video, "Drop V1");
+    assert(droppedVideoTrack);
+    const auto droppedClip = droppedAssetTimeline.AddClip(*droppedVideoTrack,
+        "registered-video-guid", 0, 6 * TicksPerSecond, 3 * TicksPerSecond);
+    assert(droppedClip);
+    auto droppedState = droppedAssetTimeline.Snapshot();
+    assert(droppedState.clips.size() == 1);
+    assert(droppedState.clips.front().assetId == "registered-video-guid");
+    assert(droppedState.clips.front().timelineStart == 3 * TicksPerSecond);
+    assert(droppedAssetTimeline.Undo());
+    assert(droppedAssetTimeline.Snapshot().clips.empty());
+    assert(droppedAssetTimeline.Redo());
+    droppedState = droppedAssetTimeline.Snapshot();
+    assert(droppedState.clips.size() == 1 && droppedState.clips.front().id == *droppedClip);
+    assert(droppedAssetTimeline.SetTrackState(*droppedVideoTrack, true, true, false, false, 1.0f, 0.0f, true));
+    assert(!droppedAssetTimeline.AddClip(*droppedVideoTrack, "locked-drop", 0, TicksPerSecond, 8 * TicksPerSecond));
+    assert(!droppedAssetTimeline.AddClip(*droppedVideoTrack, "", 0, TicksPerSecond, 0));
+    assert(!droppedAssetTimeline.AddClip(*droppedVideoTrack, "invalid-duration", 4 * TicksPerSecond,
+        4 * TicksPerSecond, 0));
+
     const auto markerPersistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-markers.gtimeline";
     assert(TimelineSerializer::Save(markerTimeline, markerPersistencePath));
     TimelineEngine restoredMarkers;
