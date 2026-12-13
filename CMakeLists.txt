@@ -185,11 +185,18 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformTimelineAudioMixerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.TimelineAudioMixer COMMAND GPlatformTimelineAudioMixerTests)
 
-    add_executable(GPlatformTimelinePlaybackIntegrationTests tests/Core/TimelinePlaybackIntegrationTests.cpp)
+    add_executable(GPlatformTimelinePlaybackIntegrationTests
+        tests/Core/TimelinePlaybackIntegrationTests.cpp
+        src/Timeline/TimelinePlaybackRuntime.cpp
+        src/Renderer/D3D11Viewport.cpp
+    )
     target_include_directories(GPlatformTimelinePlaybackIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelinePlaybackIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelinePlaybackIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformTimelinePlaybackIntegrationTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
+    target_link_libraries(GPlatformTimelinePlaybackIntegrationTests PRIVATE
+        GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer
+        d3d11 dxgi d3dcompiler windowscodecs ole32 mfplat mfreadwrite mfuuid
+    )
     add_test(NAME GPlatform.TimelinePlaybackIntegration COMMAND GPlatformTimelinePlaybackIntegrationTests)
     set_tests_properties(GPlatform.TimelinePlaybackIntegration PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
