@@ -139,7 +139,7 @@ namespace GPlatform::Timeline
 
         bool ReadState(std::istream& in, TimelineState& s)
         {
-            if (!ReadString(in, s.id) || !ReadString(in, s.name) ||
+            if (!ReadString(in, s.id) || !ReadString(in, s.name) || s.name.size() > 256 ||
                 !Read(in, s.frameRate.numerator) || !Read(in, s.frameRate.denominator) ||
                 !Read(in, s.duration) || !Read(in, s.playhead) ||
                 !Read(in, s.inPoint) || !Read(in, s.outPoint)) return false;
@@ -149,7 +149,7 @@ namespace GPlatform::Timeline
             s.tracks.resize(count);
             for (auto& t : s.tracks)
             {
-                if (!ReadString(in, t.id) || !ReadString(in, t.name) ||
+                if (!ReadString(in, t.id) || !ReadString(in, t.name) || t.name.size() > 128 ||
                     !ReadEnum(in, t.type, static_cast<std::uint8_t>(TrackType::Adjustment)) ||
                     !Read(in, t.order) || !ReadBool(in, t.enabled) || !ReadBool(in, t.visible) ||
                     !ReadBool(in, t.locked) || !ReadBool(in, t.muted) || !ReadBool(in, t.solo) ||
@@ -161,7 +161,7 @@ namespace GPlatform::Timeline
             std::uint64_t totalKeys = 0;
             for (auto& c : s.clips)
             {
-                if (!ReadString(in, c.id) || !ReadString(in, c.assetId) ||
+                if (!ReadString(in, c.id) || !ReadString(in, c.assetId) || c.assetId.size() > 1024 ||
                     !ReadString(in, c.trackId) || !Read(in, c.sourceIn) ||
                     !Read(in, c.sourceOut) || !Read(in, c.timelineStart) ||
                     !Read(in, c.playbackRate) || !ReadBool(in, c.enabled)) return false;
