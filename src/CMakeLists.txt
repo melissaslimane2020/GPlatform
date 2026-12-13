@@ -84,10 +84,10 @@ install(FILES
 )
 
 # D3D11 runtime rendering is hosted independently of EditorPanels and the editor viewport.
-add_library(GPlatformD3D11RenderCore STATIC Renderer/D3D11RenderCore.cpp)
+add_library(GPlatformD3D11RenderCore STATIC\n    Renderer/D3D11RenderCore.cpp\n    Renderer/D3D11VideoFramePresenter.cpp\n)
 target_include_directories(GPlatformD3D11RenderCore PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(GPlatformD3D11RenderCore PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(GPlatformD3D11RenderCore PUBLIC d3d11 dxgi)
+target_link_libraries(GPlatformD3D11RenderCore PUBLIC d3d11 dxgi d3dcompiler)
 if(MSVC)
     target_compile_options(GPlatformD3D11RenderCore PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
