@@ -282,6 +282,27 @@ int main()
     assert(findSlide(*slideNext).sourceIn == TicksPerSecond);
     assert(slideTimeline.Undo());
 
+    // Multi-selection group move is atomic, preserves relative offsets, and is undoable.
+    TimelineEngine groupTimeline;
+    assert(groupTimeline.SetDuration(30 * TicksPerSecond));
+    const auto groupVideo = groupTimeline.AddTrack(TrackType::Video, "Group V1");
+    const auto groupOverlay = groupTimeline.AddTrack(TrackType::Overlay, "Group V2");
+    assert(groupVideo && groupOverlay);
+    const auto groupA = groupTimeline.AddClip(*groupVideo, "group-a", 0, 4 * TicksPerSecond, 2 * TicksPerSecond);
+    const auto groupB = groupTimeline.AddClip(*groupOverlay, "group-b", 0, 3 * TicksPerSecond, 7 * TicksPerSecond);
+    assert(groupA && groupB);
+    assert(groupTimeline.MoveClips({*groupA, *groupB}, 2 * TicksPerSecond, 0));
+    auto groupState = groupTimeline.Snapshot();
+    const auto groupAAfter = std::find_if(groupState.clips.begin(), groupState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *groupA; });
+    const auto groupBAfter = std::find_if(groupState.clips.begin(), groupState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *groupB; });
+    assert(groupAAfter != groupState.clips.end() && groupAAfter->timelineStart == 4 * TicksPerSecond);
+    assert(groupBAfter != groupState.clips.end() && groupBAfter->timelineStart == 9 * TicksPerSecond);
+    assert(groupTimeline.Undo());
+    assert(!groupTimeline.MoveClips({*groupA, *groupB}, -3 * TicksPerSecond, 0));
+    assert(groupTimeline.Snapshot().clips.size() == 2);
+
     const auto persistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, persistencePath));
     TimelineEngine restored;
