@@ -2,6 +2,7 @@
 #include "GPlatform/Project/MediaMetadataExtractor.hpp"
 #include "GPlatform/Core/Guid.hpp"
 #include <Windows.h>
+#include <bcrypt.h>
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -30,7 +31,7 @@ namespace GPlatform::Project
 
     namespace
     {
-        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 2";
+        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 3";
 
         std::wstring PathFromUtf8(const std::string& value)
         {
@@ -44,6 +45,47 @@ namespace GPlatform::Project
             return std::string(reinterpret_cast<const char*>(encoded.data()), encoded.size());
         }
 
+
+        std::string ComputeSha256(const std::filesystem::path& path)
+        {
+            BCRYPT_ALG_HANDLE algorithm = nullptr;
+            BCRYPT_HASH_HANDLE hash = nullptr;
+            DWORD objectLength = 0, resultLength = 0;
+            std::vector<UCHAR> object;
+            std::array<UCHAR, 32> digest{};
+            if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0) return {};
+            const auto closeAlgorithm = [&] { if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0); };
+            if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH,
+                reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &resultLength, 0) < 0 ||
+                BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) < 0)
+            { closeAlgorithm(); return {}; }
+            object.resize(objectLength);
+            BCryptDestroyHash(hash);
+            hash = nullptr;
+            if (BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) < 0)
+            { closeAlgorithm(); return {}; }
+            std::ifstream input(path, std::ios::binary);
+            if (!input) { BCryptDestroyHash(hash); closeAlgorithm(); return {}; }
+            std::array<char, 1024 * 1024> buffer{};
+            while (input)
+            {
+                input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                const auto count = input.gcount();
+                if (count > 0 && BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()),
+                    static_cast<ULONG>(count), 0) < 0)
+                { BCryptDestroyHash(hash); closeAlgorithm(); return {}; }
+            }
+            if (!input.eof() || BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) < 0)
+            { BCryptDestroyHash(hash); closeAlgorithm(); return {}; }
+            BCryptDestroyHash(hash);
+            closeAlgorithm();
+            static constexpr char digits[] = "0123456789abcdef";
+            std::string output; output.resize(digest.size() * 2);
+            for (std::size_t i = 0; i < digest.size(); ++i)
+            { output[i * 2] = digits[digest[i] >> 4]; output[i * 2 + 1] = digits[digest[i] & 0x0f]; }
+            return output;
+        }
+
         struct KnownAsset
         {
             std::string id;
@@ -51,6 +93,7 @@ namespace GPlatform::Project
             std::uintmax_t sizeBytes = 0;
             std::int64_t modifiedTime = 0;
             AssetMetadata metadata;
+            std::string sha256;
         };
 
         void ReadMetadataTail(std::istringstream& record, AssetMetadata& metadata)
@@ -64,6 +107,7 @@ namespace GPlatform::Project
             if (record) {
                 metadata.imageMetadataAvailable = image != 0;
                 metadata.mediaMetadataAvailable = media != 0;
+                record >> std::quoted(metadata.sha256);
             }
         }
 
@@ -75,7 +119,7 @@ namespace GPlatform::Project
                 << ' ' << metadata.audioBitsPerSample << ' ' << std::quoted(metadata.videoCodec)
                 << ' ' << std::quoted(metadata.audioCodec) << ' '
                 << (metadata.imageMetadataAvailable ? 1 : 0) << ' '
-                << (metadata.mediaMetadataAvailable ? 1 : 0);
+                << (metadata.mediaMetadataAvailable ? 1 : 0) << ' ' << std::quoted(metadata.sha256);
         }
     }
 
@@ -130,12 +174,16 @@ namespace GPlatform::Project
                 AssetMetadata assetMetadata{};
                 const bool unchanged = it != known.end() &&
                     it->second.sizeBytes == safeSize && it->second.modifiedTime == timestamp;
-                if (unchanged && (it->second.metadata.imageMetadataAvailable ||
-                    it->second.metadata.mediaMetadataAvailable))
+                if (unchanged && !it->second.sha256.empty()) {
+                    assetMetadata = it->second.metadata;
+                    assetMetadata.sha256 = it->second.sha256;
+                }
+                else if (unchanged && (it->second.metadata.imageMetadataAvailable || it->second.metadata.mediaMetadataAvailable))
                     assetMetadata = it->second.metadata;
                 else if (assetType == AssetType::Texture || assetType == AssetType::Audio ||
                     assetType == AssetType::Video)
                     (void)ExtractAssetMetadata(entry.path(), assetType, assetMetadata);
+                if (assetMetadata.sha256.empty()) assetMetadata.sha256 = ComputeSha256(entry.path());
 
                 discovered.push_back({it == known.end() ? Core::NewGuid() : it->second.id,
                     relative, assetType, safeSize, timestamp, std::move(assetMetadata)});
@@ -168,6 +216,7 @@ namespace GPlatform::Project
                         << static_cast<unsigned>(metadata.type) << ' ' << metadata.sizeBytes << ' '
                         << metadata.modifiedTime;
                     WriteMetadataTail(file, metadata.metadata);
+                    file << ' ' << std::quoted(metadata.sha256);
                     file << '\n';
                 }
                 file.flush();
@@ -264,6 +313,17 @@ namespace GPlatform::Project
         };
         std::stable_sort(result.begin(), result.end(), compare);
         return result;
+    }
+
+    std::vector<AssetRecord> AssetRegistry::FindDuplicatesBySha256(const std::string& assetId) const
+    {
+        const auto* selected = FindById(assetId);
+        if (!selected || selected->metadata.sha256.size() != 64) return {};
+        std::vector<AssetRecord> duplicates;
+        for (const auto& asset : m_assets)
+            if (asset.id != assetId && asset.metadata.sha256 == selected->metadata.sha256)
+                duplicates.push_back(asset);
+        return duplicates;
     }
 
     std::shared_ptr<std::vector<std::byte>> AssetRegistry::LoadBytesById(
