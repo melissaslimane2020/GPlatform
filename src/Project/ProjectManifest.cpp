@@ -44,6 +44,7 @@ namespace GPlatform::Project
                 file << "name " << std::quoted(ToUtf8(name)) << '\n';
                 file << "start_scene " << std::quoted(ToUtf8(startScene)) << '\n';
                 file << "asset_directory " << std::quoted(ToUtf8(assetDirectory)) << '\n';
+                file << "start_timeline " << std::quoted(ToUtf8(startTimeline)) << '\n';
                 file.flush();
                 if (!file) return false;
             }
@@ -67,11 +68,12 @@ namespace GPlatform::Project
             std::ifstream file(path, std::ios::binary);
             std::string signature;
             unsigned version = 0;
-            if (!(file >> signature >> version) || signature != "GPLATFORM_PROJECT" || version != CurrentVersion)
+            if (!(file >> signature >> version) || signature != "GPLATFORM_PROJECT" ||
+                (version != 1 && version != CurrentVersion))
                 return false;
 
             ProjectManifest candidate;
-            candidate.version = version;
+            candidate.version = CurrentVersion;
             std::string key, value;
             while (file >> key)
             {
@@ -80,8 +82,10 @@ namespace GPlatform::Project
                 else if (key == "name") candidate.name = FromUtf8(value);
                 else if (key == "start_scene") candidate.startScene = FromUtf8(value);
                 else if (key == "asset_directory") candidate.assetDirectory = FromUtf8(value);
+                else if (key == "start_timeline") candidate.startTimeline = FromUtf8(value);
             }
-            if (candidate.id.empty() || candidate.name.empty() || candidate.assetDirectory.empty())
+            if (candidate.id.empty() || candidate.name.empty() || candidate.assetDirectory.empty() ||
+                candidate.startTimeline.empty())
                 return false;
             output = std::move(candidate);
             return true;
