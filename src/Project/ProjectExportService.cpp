@@ -10,6 +10,7 @@
 #include <bcrypt.h>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <fstream>
 #include <iomanip>
@@ -366,16 +367,16 @@ namespace GPlatform::Project
                 graph[owner].insert(id);
                 graph.try_emplace(id);
             };
-            const auto collectSceneReferences = [&](const Scene::Scene& candidate)
+            const auto collectSceneReferences = [&](Scene::Scene& candidate)
             {
                 const std::string owner = "scene:" + candidate.id;
-                const_cast<Scene::World&>(candidate.world).ForEach<Scene::ModelComponent>(
+                candidate.world.ForEach<Scene::ModelComponent>(
                     [&](Scene::EntityId, const Scene::ModelComponent& c) { addReference(owner, c.assetGuid); });
-                const_cast<Scene::World&>(candidate.world).ForEach<Scene::MaterialComponent>(
+                candidate.world.ForEach<Scene::MaterialComponent>(
                     [&](Scene::EntityId, const Scene::MaterialComponent& c) { addReference(owner, c.assetGuid); });
-                const_cast<Scene::World&>(candidate.world).ForEach<Scene::TextureComponent>(
+                candidate.world.ForEach<Scene::TextureComponent>(
                     [&](Scene::EntityId, const Scene::TextureComponent& c) { addReference(owner, c.assetGuid); });
-                const_cast<Scene::World&>(candidate.world).ForEach<Scene::AudioSourceComponent>(
+                candidate.world.ForEach<Scene::AudioSourceComponent>(
                     [&](Scene::EntityId, const Scene::AudioSourceComponent& c) {
                         for (const auto& source : c.sources) addReference(owner, source.assetGuid);
                     });
@@ -394,7 +395,7 @@ namespace GPlatform::Project
                     collectSceneReferences(additionalScene);
                 }
             }
-            const auto collectTimelineReferences = [&](const Timeline::TimelineEngine& candidate)
+            const auto collectTimelineReferences = [&](Timeline::TimelineEngine& candidate)
             {
                 const auto state = candidate.Snapshot();
                 const std::string owner = "timeline:" + state.id;
