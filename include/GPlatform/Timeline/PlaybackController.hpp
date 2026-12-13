@@ -20,6 +20,7 @@ namespace GPlatform::Timeline
         std::uint64_t frame = 0;
         double rate = 1.0;
         std::vector<ActiveClip> activeClips;
+        std::vector<ActiveTransition> activeTransitions;
     };
 
     // A monotonic, deterministic master timeline clock. Decoder/audio/render
@@ -165,6 +166,8 @@ namespace GPlatform::Timeline
             result.frame = frame.value_or(0);
             if (m_state == PlaybackState::Playing || m_state == PlaybackState::Paused)
                 result.activeClips = m_timeline.Evaluate(m_position);
+            if (m_state == PlaybackState::Playing || m_state == PlaybackState::Paused)
+                result.activeTransitions = m_timeline.EvaluateTransitions(m_position);
             return result;
         }
 
