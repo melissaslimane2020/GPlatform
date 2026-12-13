@@ -156,7 +156,7 @@ public:
     [[nodiscard]] AudioDspRuntimeStats GetBusDspRuntimeStats(const std::string& name) const noexcept;
     [[nodiscard]] bool ReadPcmFrames(float* output, std::uint64_t frameCount, std::uint64_t& framesRead) noexcept;
     // External timeline PCM source. Replacing/clearing waits for in-flight callbacks on the control thread.
-    [[nodiscard]] bool SetTimelinePcmCallback(AudioPcmCallback callback, void* context) noexcept;
+    [[nodiscard]] bool SetTimelinePcmCallback(AudioPcmCallback callback, void* context) noexcept;\n    [[nodiscard]] std::uint64_t GetTimelineDeviceFramePosition() const noexcept;
     [[nodiscard]] float GetBusVolume(const std::string& name) const noexcept;
     [[nodiscard]] bool AddDuckingRule(const AudioDuckingConfig& config, std::uint32_t& ruleId);
     [[nodiscard]] bool UpdateDucking(std::uint32_t ruleId, float sourceLevelDb, float deltaSeconds) noexcept;
