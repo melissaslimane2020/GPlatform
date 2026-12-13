@@ -209,6 +209,15 @@ namespace GPlatform::Timeline
         if (!m_playing || (m_mixer != nullptr && m_mixer != &mixer)) return 0;
         m_mixer = &mixer;
         std::size_t submitted = 0;
+        // Solo is evaluated over the currently active audio entries. Track
+        // controls are re-read at submission time so edits made while decoding
+        // blocks are queued still affect blocks that have not reached the device.
+        const bool anyAudioSolo = std::any_of(m_entries.begin(), m_entries.end(),
+            [](const auto& pair) {
+                return pair.second && pair.second->kind == Media::DecoderStreamKind::Audio &&
+                    !pair.second->failed && pair.second->activeClip.track.enabled &&
+                    pair.second->activeClip.track.solo;
+            });
         for (auto& pair : m_entries)
         {
             auto& entry = *pair.second;
@@ -222,8 +231,21 @@ namespace GPlatform::Timeline
                 while (!entry.pendingAudio.empty())
                 {
                     const auto& pending = entry.pendingAudio.front();
+                    const Tick localPosition = (std::max<Tick>)(0,
+                        pending.pts - entry.activeClip.clip.timelineStart);
+                    const bool suppressed = !entry.activeClip.track.enabled ||
+                        entry.activeClip.track.muted ||
+                        (anyAudioSolo && !entry.activeClip.track.solo);
+                    const float volume = suppressed ? 0.0f : std::clamp(
+                        AutomationValue(entry.activeClip.clip, ClipProperty::Volume,
+                            localPosition, 1.0f) * entry.activeClip.track.volume,
+                        0.0f, 8.0f);
+                    const float pan = std::clamp(
+                        AutomationValue(entry.activeClip.clip, ClipProperty::Pan,
+                            localPosition, 0.0f) + entry.activeClip.track.pan,
+                        -1.0f, 1.0f);
                     if (!mixer.Submit(entry.mixerSource, pending.pts, pending.samples.data(),
-                        pending.frames, m_audioSampleRate, m_audioChannels, pending.volume, pending.pan))
+                        pending.frames, m_audioSampleRate, m_audioChannels, volume, pan))
                         break;
                     ++submitted;
                     entry.pendingAudio.pop_front();
