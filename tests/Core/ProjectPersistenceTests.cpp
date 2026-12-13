@@ -4,6 +4,7 @@
 #include "GPlatform/Project/ProjectRecoveryService.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Scene/SceneManager.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -176,6 +177,18 @@ int main()
     Require(recoveredScene.name == L"Recovered Scene" &&
         recoveredScene.world.FindEntity(entityId) != nullptr,
         "Scene recovery did not preserve its entities and identity.");
+
+    GPlatform::Scene::SceneManager recoveredSceneManager;
+    auto& activeScene = recoveredSceneManager.NewScene(L"Pre-crash scene");
+    const auto preservedEntity = activeScene.world.CreateEntity("Preserved entity");
+    Require(ProjectRecoveryService::SaveSceneSnapshot(root, activeScene),
+        "SceneManager recovery fixture could not be saved.");
+    (void)activeScene.world.CreateEntity("Uncommitted in-memory entity");
+    Require(ProjectRecoveryService::RestoreSceneSnapshot(root, recoveredSceneManager),
+        "SceneManager did not restore the project scene snapshot.");
+    Require(recoveredSceneManager.GetCurrentScene()->world.FindEntity(preservedEntity) != nullptr &&
+        recoveredSceneManager.GetCurrentScene()->world.GetEntities().size() == 1,
+        "SceneManager did not atomically replace the active scene from recovery.");
 
     AssetRegistry recoveryAssets;
     Require(ProjectRecoveryService::RefreshAssetIndex(root, L"Assets", recoveryAssets),
