@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <unordered_map>
 
 namespace GPlatform::Project
@@ -90,7 +91,7 @@ namespace GPlatform::Project
         }
 
         bool WriteJson(const std::filesystem::path& path, const ProjectExportSnapshot& snapshot,
-            const ProjectManifest& project, const std::filesystem::path& root)
+            const ProjectManifest& project)
         {
             const auto temporary = std::filesystem::path(path.wstring() + L".tmp");
             {
@@ -284,7 +285,7 @@ namespace GPlatform::Project
                 std::lock_guard lock(m_mutex);
                 local = m_snapshot;
             }
-            if (!WriteJson(local.manifestPath, local, manifest, root))
+            if (!WriteJson(local.manifestPath, local, manifest))
                 throw std::runtime_error("Could not atomically write export manifest");
             if (!WriteReport(local.reportPath, local))
                 throw std::runtime_error("Could not atomically write export report");
