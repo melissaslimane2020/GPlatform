@@ -64,13 +64,33 @@ fractional rates such as 30000/1001. The model currently provides:
 
 This is a foundational editing model only. It is **not yet an integrated
 production timeline editor**. It does not currently provide media decoder
-instances, a master playback clock, synchronized audio/video playback, a
-compositing preview, waveform/thumbnail rendering in timeline lanes, a native
-timeline UI, project serialization/migration, drag-and-drop integration with
-Content Browser, or timeline-driven export. Existing audio preview APIs are
+instances, synchronized audio/video output, a compositing preview, waveform/thumbnail
+rendering in timeline lanes, a native timeline UI, project serialization/migration,
+drag-and-drop integration with Content Browser, or timeline-driven export. Existing audio preview APIs are
 single-source preview controls and are not represented as multi-track timeline
 playback. These capabilities must not be reported as implemented until their
 runtime consumers and end-to-end tests exist.
 
 The new test target is registered in CMake but has not been built or executed
 as part of this change.
+
+
+## Master playback clock foundation
+
+`include/GPlatform/Timeline/PlaybackController.hpp` adds a monotonic
+`std::chrono::steady_clock` transport controller above `TimelineEngine`.
+It supports Play, Pause, Stop, Seek, playback-rate changes (0.05x–8x), loop
+playback, deterministic clock advancement for tests, frame-index calculation
+from the timeline's rational frame rate, and per-update active-clip evaluation.
+The transient playhead update path deliberately bypasses edit undo history.
+
+This is the shared timeline clock/scheduling foundation, not yet a complete
+media playback pipeline. It does not decode video or audio, drive the audio
+device clock, submit PCM to `AudioEngine`, schedule decoded video frames,
+compose D3D11 preview layers, or export media. Existing `AudioEngine`
+`ReadPcmFrames` is restricted to its no-device/offline mode and takes an
+internal mutex; it is not a real-time multi-track mixer interface. The current
+`D3D11Viewport` renders scene/model assets and exposes no decoded-frame
+submission API. Those interfaces must be implemented before claiming synchronized
+playback output. A new `GPlatform.PlaybackController` CTest target has been
+registered but has not yet been built or executed.
