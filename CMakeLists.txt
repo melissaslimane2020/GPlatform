@@ -151,6 +151,13 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_definitions(GPlatformScreenRecorderConfigTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformScreenRecorderConfigTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ScreenRecorderConfig COMMAND GPlatformScreenRecorderConfigTests)
+
+    add_executable(GPlatformMediaLibraryTests tests/Core/MediaLibraryTests.cpp)
+    target_include_directories(GPlatformMediaLibraryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformMediaLibraryTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformMediaLibraryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformMediaLibraryTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.MediaLibrary COMMAND GPlatformMediaLibraryTests)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
