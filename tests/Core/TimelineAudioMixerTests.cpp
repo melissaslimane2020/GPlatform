@@ -4,6 +4,8 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <atomic>
+#include <thread>
 
 int main()
 {
@@ -59,6 +61,26 @@ int main()
         assert(recycled >= 0);
         mixer.ReleaseSource(recycled);
     }
+
+    // Retire a source while the callback thread is actively entering Mix().
+    // ReleaseSource must wait for an in-flight mix section before recycling it.
+    const int concurrentSource = mixer.AcquireSource();
+    assert(concurrentSource >= 0);
+    std::atomic<bool> runMixer{true};
+    std::atomic<bool> mixerStarted{false};
+    std::thread callback([&] {
+        std::array<float, 128 * 2> callbackOutput{};
+        mixerStarted.store(true, std::memory_order_release);
+        while (runMixer.load(std::memory_order_acquire))
+        {
+            mixer.Mix(callbackOutput.data(), 128, 48000, 0);
+            std::this_thread::yield();
+        }
+    });
+    while (!mixerStarted.load(std::memory_order_acquire)) std::this_thread::yield();
+    mixer.ReleaseSource(concurrentSource);
+    runMixer.store(false, std::memory_order_release);
+    callback.join();
 
     const auto stats = mixer.GetStats();
     assert(stats.mixedFrames == 544);
