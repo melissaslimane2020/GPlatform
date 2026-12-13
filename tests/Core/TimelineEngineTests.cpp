@@ -320,6 +320,36 @@ int main()
     assert(unsnappedDelta && *unsnappedDelta == 34000000);
     assert(!snapTimeline.SnapMoveDelta({*snapMoving, *snapMoving}, 0, 2500000));
 
+    // Clipboard paste preserves complete clip data, relative offsets, and undoability.
+    TimelineEngine clipboardTimeline;
+    assert(clipboardTimeline.SetDuration(40 * TicksPerSecond));
+    const auto clipboardVideo = clipboardTimeline.AddTrack(TrackType::Video, "Clipboard V");
+    const auto clipboardAudio = clipboardTimeline.AddTrack(TrackType::Audio, "Clipboard A");
+    assert(clipboardVideo && clipboardAudio);
+    const auto clipboardA = clipboardTimeline.AddClip(*clipboardVideo, "clip-video", 0,
+        3 * TicksPerSecond, 2 * TicksPerSecond);
+    const auto clipboardB = clipboardTimeline.AddClip(*clipboardAudio, "clip-audio", 0,
+        2 * TicksPerSecond, 6 * TicksPerSecond);
+    assert(clipboardA && clipboardB);
+    const auto clipboardState = clipboardTimeline.Snapshot();
+    std::vector<Clip> copiedClips;
+    for (const auto& clip : clipboardState.clips)
+        if (clip.id == *clipboardA || clip.id == *clipboardB) copiedClips.push_back(clip);
+    const auto pastedIds = clipboardTimeline.PasteClips(copiedClips, 2 * TicksPerSecond,
+        12 * TicksPerSecond);
+    assert(pastedIds && pastedIds->size() == 2);
+    const auto pastedState = clipboardTimeline.Snapshot();
+    const auto pastedA = std::find_if(pastedState.clips.begin(), pastedState.clips.end(),
+        [&](const Clip& clip) { return clip.id == (*pastedIds)[0]; });
+    const auto pastedB = std::find_if(pastedState.clips.begin(), pastedState.clips.end(),
+        [&](const Clip& clip) { return clip.id == (*pastedIds)[1]; });
+    assert(pastedA != pastedState.clips.end() && pastedA->timelineStart == 12 * TicksPerSecond);
+    assert(pastedB != pastedState.clips.end() && pastedB->timelineStart == 16 * TicksPerSecond);
+    assert(pastedA->assetId == "clip-video" && pastedB->assetId == "clip-audio");
+    assert(clipboardTimeline.Undo());
+    assert(clipboardTimeline.Snapshot().clips.size() == 2);
+    assert(!clipboardTimeline.PasteClips(copiedClips, 2 * TicksPerSecond, 39 * TicksPerSecond));
+
     const auto persistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, persistencePath));
     TimelineEngine restored;
