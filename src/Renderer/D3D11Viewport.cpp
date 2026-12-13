@@ -498,12 +498,18 @@ namespace GPlatform::Renderer
         GetClientRect(m_window, &client);
         m_width = static_cast<UINT>((std::max)(1L, client.right - client.left));
         m_height = static_cast<UINT>((std::max)(1L, client.bottom - client.top));
-        if (!CreateDeviceAndSwapChain() || !m_sceneRenderer.Initialize()) return false;
+        if (!CreateDeviceAndSwapChain() || !m_sceneRenderer.Initialize() || !m_videoPresenter.Initialize()) return false;
         D3D11_BUFFER_DESC overlayDescription{};
         overlayDescription.ByteWidth = sizeof(MatrixConstants);
         overlayDescription.Usage = D3D11_USAGE_DEFAULT;
         overlayDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         return m_core.CreateBuffer(overlayDescription, nullptr, &m_editorOverlayConstantBuffer);
+    }
+
+    void D3D11Viewport::SetVideoPreviewFrame(std::shared_ptr<const Media::DecodedSample> frame) noexcept
+    {
+        std::scoped_lock lock(m_videoFrameMutex);
+        m_pendingVideoFrame = std::move(frame);
     }
 
     void D3D11Viewport::SetModelingMesh(Modeling::Mesh* mesh) noexcept
@@ -934,6 +940,13 @@ namespace GPlatform::Renderer
         m_pickProjection = projection;
         m_hasPickMatrices = scene != nullptr;
         m_sceneRenderer.RenderScene(scene, view, projection, m_modelingMesh != nullptr, m_rotation);
+        std::shared_ptr<const Media::DecodedSample> pendingFrame;
+        {
+            std::scoped_lock lock(m_videoFrameMutex);
+            pendingFrame.swap(m_pendingVideoFrame);
+        }
+        if (pendingFrame) (void)m_videoPresenter.Upload(*pendingFrame);
+        if (m_videoPresenter.HasFrame()) (void)m_videoPresenter.Render();
         RenderEditorOverlay(view, projection);
         (void)m_core.Present(m_vsync);
         m_rotation += 0.008f;
@@ -944,6 +957,11 @@ namespace GPlatform::Renderer
         m_sceneForPicking = nullptr;
         m_hasPickMatrices = false;
         m_sceneRenderer.Shutdown();
+        m_videoPresenter.Shutdown();
+        {
+            std::scoped_lock lock(m_videoFrameMutex);
+            m_pendingVideoFrame.reset();
+        }
         m_editorOverlayConstantBuffer.Reset();
         m_core.Shutdown();
         if (m_window)
