@@ -859,6 +859,21 @@ namespace GPlatform::Timeline
             });
         }
 
+        [[nodiscard]] bool SetColorGrading(const std::string& clipId, ColorGradingParameters grading)
+        {
+            if (!ColorGradingDetail::Valid(grading)) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                if (!track || track->locked) return false;
+                found->colorGrading = std::move(grading);
+                return true;
+            });
+        }
+
         [[nodiscard]] std::vector<ActiveClip> Evaluate(Tick position) const
         {
             std::lock_guard lock(m_mutex);
@@ -978,7 +993,8 @@ namespace GPlatform::Timeline
                     clip.assetId.empty() || clip.assetId.size() > 1024 ||
                     !trackIds.contains(clip.trackId) || !end || !duration ||
                     (state.duration > 0 && *end > state.duration) ||
-                    clip.automation.size() > 8)
+                    clip.automation.size() > 8 ||
+                    !ColorGradingDetail::Valid(clip.colorGrading))
                     return false;
 
                 std::unordered_set<std::uint8_t> properties;
