@@ -17,7 +17,8 @@ int main()
     assert(timeline.AddClip(*video, "video-asset", 0, 10 * TicksPerSecond, 0));
 
     PlaybackController playback(timeline);
-    assert(!playback.Play() == false);
+    assert(playback.SetRate(2.0));
+    assert(playback.Play());
     auto initial = playback.Snapshot();
     assert(initial.state == PlaybackState::Playing);
     assert(initial.position == 2 * TicksPerSecond);
@@ -26,12 +27,11 @@ int main()
     const auto start = PlaybackController::Clock::now();
     auto advanced = playback.AdvanceTo(start + 1500ms);
     assert(advanced.state == PlaybackState::Playing);
-    assert(std::llabs(advanced.position - (3 * TicksPerSecond + 5000000LL)) <= 2);
+    assert(std::llabs(advanced.position - (5 * TicksPerSecond)) <= 2);
     assert(timeline.Snapshot().playhead == advanced.position);
 
-    assert(playback.SetRate(2.0));
     advanced = playback.AdvanceTo(start + 1750ms);
-    assert(std::llabs(advanced.position - (4 * TicksPerSecond)) <= 2);
+    assert(std::llabs(advanced.position - (5 * TicksPerSecond + 5000000LL)) <= 2);
 
     playback.Pause();
     const auto paused = playback.Snapshot();
