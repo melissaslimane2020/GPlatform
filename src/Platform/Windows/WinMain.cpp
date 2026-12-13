@@ -431,7 +431,9 @@ namespace
                 const int right = (std::max)(left + 8, xForTick(*clipEnd));
                 RECT clipRect{left + 1, y + 5, (std::min)(right - 1, client.right - 2),
                     y + TimelineTrackRowHeight - 5};
-                const bool selected = clip.id == g_timelineCanvasSelectedClip;
+                const bool selected = std::find(g_timelineCanvasSelectedClips.begin(),
+                    g_timelineCanvasSelectedClips.end(), clip.id) != g_timelineCanvasSelectedClips.end() ||
+                    clip.id == g_timelineCanvasSelectedClip;
                 const COLORREF color = track.type == GPlatform::Timeline::TrackType::Audio
                     ? RGB(54, 112, 174) : RGB(48, 137, 104);
                 HBRUSH clipBrush = CreateSolidBrush(color);
@@ -585,6 +587,7 @@ namespace
             else
             {
                 g_timelineCanvasSelectedClip.clear();
+                g_timelineCanvasSelectedClips.clear();
                 SeekTimelineCanvas(window, x);
             }
             InvalidateRect(window, nullptr, FALSE);
@@ -686,6 +689,7 @@ namespace
             if (hit.clip)
             {
                 g_timelineCanvasSelectedClip = hit.clip->id;
+                g_timelineCanvasSelectedClips.assign(1, hit.clip->id);
                 SelectTimelineClipListItem(g_timelineCanvasSelectedClip);
                 InvalidateRect(window, nullptr, FALSE);
                 HMENU menu = CreatePopupMenu();
@@ -783,9 +787,15 @@ namespace
                 const LRESULT itemData = row == LB_ERR ? LB_ERR :
                     SendMessageW(g_timelineList, LB_GETITEMDATA, static_cast<WPARAM>(row), 0);
                 if (itemData >= 0 && static_cast<std::size_t>(itemData) < g_timelineListClipIds.size())
+                {
                     g_timelineCanvasSelectedClip = g_timelineListClipIds[static_cast<std::size_t>(itemData)];
+                    g_timelineCanvasSelectedClips.assign(1, g_timelineCanvasSelectedClip);
+                }
                 else
+                {
                     g_timelineCanvasSelectedClip.clear();
+                    g_timelineCanvasSelectedClips.clear();
+                }
                 InvalidateRect(g_timelineCanvas, nullptr, FALSE);
                 return 0;
             }
@@ -802,6 +812,7 @@ namespace
             g_timelineCanvasPlayhead = (std::numeric_limits<GPlatform::Timeline::Tick>::min)();
             g_timelineListClipIds.clear();
             g_timelineCanvasSelectedClip.clear();
+            g_timelineCanvasSelectedClips.clear();
             g_timelineBladeMode = false;
             g_timelineCanvasDrag = {};
             return 0;
@@ -991,6 +1002,7 @@ namespace
         g_timelinePath.clear();
         g_projectAutoSave.Reset();
         g_timelineCanvasSelectedClip.clear();
+        g_timelineCanvasSelectedClips.clear();
         g_timelineBladeMode = false;
         g_timelineCanvasDrag = {};
         g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
