@@ -30,7 +30,10 @@ namespace GPlatform::Timeline
         using Clock = std::chrono::steady_clock;
         using TimePoint = Clock::time_point;
 
-        explicit PlaybackController(TimelineEngine& timeline) noexcept : m_timeline(timeline) {}
+        explicit PlaybackController(TimelineEngine& timeline) : m_timeline(timeline)
+        {
+            m_position = m_timeline.Snapshot().playhead;
+        }
 
         [[nodiscard]] bool Play()
         {
