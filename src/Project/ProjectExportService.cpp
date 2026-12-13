@@ -142,6 +142,124 @@ namespace GPlatform::Project
         }
     }
 
+
+    bool ProjectExportService::VerifyEmbeddedManifest(const std::filesystem::path& projectRoot,
+        std::string* error) noexcept
+    {
+        const auto fail = [&](const std::string& message) { if (error) *error = message; return false; };
+        try
+        {
+            const auto root = std::filesystem::weakly_canonical(std::filesystem::absolute(projectRoot));
+            const auto manifestPath = root / L"GPlatformExportManifest.json";
+            std::ifstream input(manifestPath, std::ios::binary);
+            if (!input) return fail("Package is missing its embedded GPlatform export manifest");
+            const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            if (input.bad() || json.empty()) return fail("Embedded export manifest is unreadable");
+            if (!std::regex_search(json, std::regex(R"("schema"\\s*:\\s*"gplatform\\.export-manifest\\.v1")")))
+                return fail("Embedded export manifest schema is unsupported");
+
+            ProjectManifest project;
+            if (!ProjectManifest::Load(root / L"Project.gproj", project))
+                return fail("Packaged project manifest could not be loaded");
+            std::smatch projectIdMatch;
+            if (!std::regex_search(json, projectIdMatch,
+                std::regex(R"("projectId"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)")")) ||
+                projectIdMatch.size() < 2 || projectIdMatch[1].str() != project.id)
+                return fail("Embedded export manifest project identity does not match Project.gproj");
+
+            const auto arrayStart = json.find("\\"dependencies\\"");
+            const auto open = arrayStart == std::string::npos ? std::string::npos : json.find('[', arrayStart);
+            const auto close = open == std::string::npos ? std::string::npos : json.find(']', open);
+            if (open == std::string::npos || close == std::string::npos)
+                return fail("Embedded dependency manifest array is malformed");
+            const std::string array = json.substr(open + 1, close - open - 1);
+            const std::regex itemPattern(R"re(\\{\\s*"assetId"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"\\s*,\\s*"path"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"\\s*,\\s*"sizeBytes"\\s*:\\s*([0-9]+)\\s*,\\s*"sha256"\\s*:\\s*"([0-9a-f]{64})"\\s*,\\s*"dependencies"\\s*:\\s*\\[([^\\]]*)\\]\\s*\\})re");
+            const std::regex stringPattern(R"re("((?:\\\\.|[^"\\\\])*)")re");
+            const auto unescape = [](const std::string& value)
+            {
+                std::string result;
+                for (std::size_t i = 0; i < value.size(); ++i)
+                {
+                    if (value[i] != '\\\\' || i + 1 >= value.size()) { result.push_back(value[i]); continue; }
+                    const char c = value[++i];
+                    switch (c)
+                    {
+                    case '"': result.push_back('"'); break; case '\\\\': result.push_back('\\\\'); break;
+                    case '/': result.push_back('/'); break; case 'n': result.push_back('\\n'); break;
+                    case 'r': result.push_back('\\r'); break; case 't': result.push_back('\\t'); break;
+                    case 'b': result.push_back('\\b'); break; case 'f': result.push_back('\\f'); break;
+                    case 'u':
+                        if (i + 4 < value.size() && value.compare(i + 1, 2, "00") == 0)
+                        {
+                            const auto hex = [](char x) -> int { if (x >= '0' && x <= '9') return x - '0'; x = static_cast<char>(std::tolower(static_cast<unsigned char>(x))); return x >= 'a' && x <= 'f' ? x - 'a' + 10 : 0; };
+                            result.push_back(static_cast<char>((hex(value[i + 3]) << 4) | hex(value[i + 4]))); i += 4;
+                        }
+                        break;
+                    default: result.push_back(c); break;
+                    }
+                }
+                return result;
+            };
+            std::unordered_map<std::string, std::vector<std::string>> graph;
+            std::unordered_set<std::wstring> uniquePaths;
+            std::size_t parsed = 0;
+            for (std::sregex_iterator it(array.begin(), array.end(), itemPattern), end; it != end; ++it)
+            {
+                const auto id = unescape((*it)[1].str());
+                const auto pathText = unescape((*it)[2].str());
+                const auto size = std::stoull((*it)[3].str());
+                const auto digest = (*it)[4].str();
+                if (id.empty() || graph.contains(id)) return fail("Embedded manifest contains an empty or duplicate asset GUID");
+                const auto relative = std::filesystem::u8path(pathText);
+                if (relative.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
+                    return fail("Embedded manifest contains an unsafe dependency path");
+                for (const auto& part : relative) if (part == L".." || part == L".")
+                    return fail("Embedded manifest dependency path escapes the project root");
+                const auto absolute = std::filesystem::weakly_canonical(root / relative);
+                const auto within = absolute.lexically_relative(root);
+                if (within.empty() || within.is_absolute() ||
+                    std::any_of(within.begin(), within.end(), [](const auto& part) { return part == L".."; }) ||
+                    !std::filesystem::is_regular_file(absolute))
+                    return fail("Packaged dependency is missing or escapes the project root: " + pathText);
+                if (!uniquePaths.insert(relative.lexically_normal().generic_wstring()).second)
+                    return fail("Embedded manifest contains duplicate dependency paths");
+                if (std::filesystem::file_size(absolute) != size || Sha256(absolute) != digest)
+                    return fail("Packaged dependency failed size or SHA-256 verification: " + pathText);
+                auto& edges = graph[id];
+                const auto edgeText = (*it)[5].str();
+                for (std::sregex_iterator edge(edgeText.begin(), edgeText.end(), stringPattern), edgeEnd; edge != edgeEnd; ++edge)
+                    edges.push_back(unescape((*edge)[1].str()));
+                ++parsed;
+            }
+            if (parsed == 0 && array.find_first_not_of(" \\t\\r\\n") != std::string::npos)
+                return fail("Embedded dependency manifest contains malformed entries");
+            for (const auto& [id, edges] : graph)
+                for (const auto& edge : edges)
+                    if (!graph.contains(edge)) return fail("Embedded manifest references a missing dependency GUID: " + edge);
+            enum class Mark : unsigned char { Visiting, Visited };
+            std::unordered_map<std::string, Mark> marks;
+            std::function<bool(const std::string&)> visit = [&](const std::string& id)
+            {
+                const auto found = marks.find(id);
+                if (found != marks.end()) return found->second == Mark::Visited;
+                marks.emplace(id, Mark::Visiting);
+                for (const auto& edge : graph.at(id))
+                {
+                    const auto child = marks.find(edge);
+                    if (child != marks.end() && child->second == Mark::Visiting) return false;
+                    if (!visit(edge)) return false;
+                }
+                marks[id] = Mark::Visited;
+                return true;
+            };
+            for (const auto& [id, edges] : graph)
+                if (!visit(id)) return fail("Embedded manifest dependency graph contains a cycle");
+            return true;
+        }
+        catch (const std::exception& exception) { return fail(std::string("Embedded manifest verification failed: ") + exception.what()); }
+        catch (...) { return fail("Embedded manifest verification failed with an unknown error"); }
+    }
+
     ProjectExportService::~ProjectExportService() { Cancel(); Wait(); }
 
     bool ProjectExportService::StartExport(const std::filesystem::path& manifestPath,
