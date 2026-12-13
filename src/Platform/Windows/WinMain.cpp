@@ -538,9 +538,14 @@ namespace
             bool changed = false;
             if (drag.mode == TimelineCanvasDragMode::Move && targetTrack)
             {
-                const auto newStart = (std::max)(GPlatform::Timeline::Tick{0},
-                    drag.original.timelineStart + delta);
-                changed = g_timeline->MoveClip(drag.clipId, *targetTrack, newStart);
+                using Tick = GPlatform::Timeline::Tick;
+                const auto maximum = (std::numeric_limits<Tick>::max)();
+                if ((delta >= 0 && drag.original.timelineStart <= maximum - delta) ||
+                    (delta < 0 && drag.original.timelineStart >= -delta))
+                {
+                    const Tick newStart = drag.original.timelineStart + delta;
+                    changed = g_timeline->MoveClip(drag.clipId, *targetTrack, newStart);
+                }
             }
             else if (drag.mode == TimelineCanvasDragMode::TrimLeading && delta > 0)
             {
@@ -550,9 +555,13 @@ namespace
                 {
                     const auto sourceIn = drag.original.sourceIn +
                         static_cast<GPlatform::Timeline::Tick>(std::llround(sourceDelta));
-                    const auto newStart = drag.original.timelineStart + delta;
-                    changed = g_timeline->TrimClip(drag.clipId, sourceIn,
-                        drag.original.sourceOut, newStart);
+                    if (delta <= (std::numeric_limits<GPlatform::Timeline::Tick>::max)() -
+                        drag.original.timelineStart)
+                    {
+                        const auto newStart = drag.original.timelineStart + delta;
+                        changed = g_timeline->TrimClip(drag.clipId, sourceIn,
+                            drag.original.sourceOut, newStart);
+                    }
                 }
             }
             else if (drag.mode == TimelineCanvasDragMode::TrimTrailing && delta < 0)
