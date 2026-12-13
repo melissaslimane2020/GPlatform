@@ -3,6 +3,7 @@
 #include <mferror.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <mftransform.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <iterator>
@@ -29,6 +30,39 @@ namespace GPlatform::Creator
             wchar_t buffer[256]{};
             swprintf_s(buffer, L"%s failed (HRESULT 0x%08X).", operation, static_cast<unsigned int>(result));
             return buffer;
+        }
+        std::wstring ReadAttributeString(IMFAttributes* attributes, REFGUID key)
+        {
+            if (!attributes) return {};
+            UINT32 length = 0;
+            if (FAILED(attributes->GetStringLength(key, &length))) return {};
+            std::vector<wchar_t> value(static_cast<std::size_t>(length) + 1u, L'\\0');
+            if (FAILED(attributes->GetString(key, value.data(), static_cast<UINT32>(value.size()), nullptr))) return {};
+            return value.data();
+        }
+        HRESULT InspectHardwareH264Encoder(IMFSinkWriter* writer, DWORD streamIndex, std::wstring& encoderName)
+        {
+            if (!writer) return E_POINTER;
+            ComPtr<IMFSinkWriterEx> extended;
+            HRESULT hr = writer->QueryInterface(IID_PPV_ARGS(&extended));
+            if (FAILED(hr)) return hr;
+            for (DWORD transformIndex = 0; transformIndex < 8; ++transformIndex)
+            {
+                GUID category{};
+                ComPtr<IMFTransform> transform;
+                hr = extended->GetTransformForStream(streamIndex, transformIndex, &category, &transform);
+                if (FAILED(hr)) break;
+                if (category != MFT_CATEGORY_VIDEO_ENCODER) continue;
+                ComPtr<IMFAttributes> attributes;
+                hr = transform->GetAttributes(&attributes);
+                if (FAILED(hr)) return hr;
+                const std::wstring hardwareUrl = ReadAttributeString(attributes.Get(), MFT_ENUM_HARDWARE_URL_Attribute);
+                if (hardwareUrl.empty()) return MF_E_TOPO_CODEC_NOT_FOUND;
+                encoderName = ReadAttributeString(attributes.Get(), MFT_FRIENDLY_NAME_Attribute);
+                if (encoderName.empty()) encoderName = L"Hardware H.264 encoder";
+                return S_OK;
+            }
+            return MF_E_TOPO_CODEC_NOT_FOUND;
         }
     }
 
@@ -79,6 +113,7 @@ namespace GPlatform::Creator
                 const HRESULT releaseResult = duplication->ReleaseFrame(); return FAILED(hr) ? hr : releaseResult;
             }
             UINT width = 0, height = 0;
+            ID3D11Device* GetDevice() const noexcept { return device.Get(); }
         private:
             UINT m_outputIndex = 0, m_expectedWidth = 0, m_expectedHeight = 0;
             ComPtr<ID3D11Device> device; ComPtr<ID3D11DeviceContext> context; ComPtr<IDXGIOutputDuplication> duplication; ComPtr<ID3D11Texture2D> staging;
@@ -354,6 +389,8 @@ namespace GPlatform::Creator
         WasapiTrack systemAudioTrack, microphoneTrack;
         ComPtr<IMMDeviceEnumerator> audioEnumerator;
         DesktopDuplicationCapture desktopCapture;
+        ComPtr<IMFDXGIDeviceManager> dxgiDeviceManager;
+        UINT dxgiResetToken = 0;
         std::vector<BYTE> capturedPixels;
         bool started = false;
         auto signalStartup = [this](bool succeeded)
@@ -366,10 +403,18 @@ namespace GPlatform::Creator
         };
         if (SUCCEEDED(result))
         {
+            result = desktopCapture.Initialize(config.outputIndex, config.sourceWidth, config.sourceHeight);
+            if (SUCCEEDED(result)) capturedPixels.resize(static_cast<std::size_t>(desktopCapture.width) * desktopCapture.height * 4u);
+        }
+        if (SUCCEEDED(result)) result = MFCreateDXGIDeviceManager(&dxgiResetToken, &dxgiDeviceManager);
+        if (SUCCEEDED(result)) result = dxgiDeviceManager->ResetDevice(desktopCapture.GetDevice(), dxgiResetToken);
+        if (SUCCEEDED(result))
+        {
             const std::wstring outputPath = config.outputPath.wstring();
             ComPtr<IMFAttributes> writerAttributes;
-            result = MFCreateAttributes(&writerAttributes, 1);
+            result = MFCreateAttributes(&writerAttributes, 2);
             if (SUCCEEDED(result)) result = writerAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+            if (SUCCEEDED(result)) result = writerAttributes->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, dxgiDeviceManager.Get());
             if (SUCCEEDED(result)) result = MFCreateSinkWriterFromURL(outputPath.c_str(), nullptr, writerAttributes.Get(), &writer);
         }
         ComPtr<IMFMediaType> outputType;
@@ -410,6 +455,14 @@ namespace GPlatform::Creator
             if (SUCCEEDED(result)) result = ConfigureWasapiTrack(microphoneDevice.Get(), 0, writer.Get(), microphoneTrack);
         }
         if (SUCCEEDED(result)) result = writer->BeginWriting();
+        std::wstring selectedVideoEncoder;
+        if (SUCCEEDED(result)) result = InspectHardwareH264Encoder(writer.Get(), streamIndex, selectedVideoEncoder);
+        if (SUCCEEDED(result))
+        {
+            std::lock_guard lock(m_mutex);
+            m_stats.videoEncoderName = selectedVideoEncoder;
+            m_stats.hardwareVideoEncoder = true;
+        }
         if (SUCCEEDED(result) && config.captureSystemAudio)
         {
             result = systemAudioTrack.client->Start();
@@ -419,11 +472,6 @@ namespace GPlatform::Creator
         {
             result = microphoneTrack.client->Start();
             microphoneTrack.active = SUCCEEDED(result);
-        }
-        if (SUCCEEDED(result))
-        {
-            result = desktopCapture.Initialize(config.outputIndex, config.sourceWidth, config.sourceHeight);
-            if (SUCCEEDED(result)) capturedPixels.resize(static_cast<std::size_t>(desktopCapture.width) * desktopCapture.height * 4u);
         }
         if (FAILED(result))
         {
