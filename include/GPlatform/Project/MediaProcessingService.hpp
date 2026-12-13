@@ -42,6 +42,8 @@ namespace GPlatform::Project
         AssetMetadata metadata;
         std::filesystem::path thumbnailPath;
         std::filesystem::path waveformPath;
+        std::vector<float> waveformPeaks;
+        std::vector<float> waveformRms;
     };
 
     class MediaProcessingService final
