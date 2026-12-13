@@ -214,7 +214,6 @@ inline double EvaluateCurve(const ColorCurve& curve, double x) noexcept {
     const std::size_t i = static_cast<std::size_t>(upper - pts.begin() - 1);
     const auto& a = pts[i]; const auto& b = pts[i+1];
     const double h = b.x - a.x, t = (x - a.x) / h;
-    const double d = (b.y - a.y) / h;
     const auto slope = [&](std::size_t left, std::size_t right) {
         return (pts[right].y - pts[left].y) / (pts[right].x - pts[left].x);
     };
