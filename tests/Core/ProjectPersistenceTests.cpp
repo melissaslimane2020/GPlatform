@@ -76,8 +76,17 @@ int main()
     Require(timeline.AddTrack(GPlatform::Timeline::TrackType::Video, "Picture").has_value(),
         "Could not add Timeline track.");
     AssetRegistry assets;
+    const auto assetPath = root / L"Assets" / L"source.media";
+    {
+        std::ofstream asset(assetPath, std::ios::binary | std::ios::trunc);
+        asset << "asset identity fixture";
+        Require(static_cast<bool>(asset), "Could not create asset-index fixture.");
+    }
     Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
         "Coordinated ProjectDocument save failed.");
+    Require(assets.GetAssets().size() == 1,
+        "ProjectDocument did not refresh the project asset index.");
+    const auto stableAssetId = assets.GetAssets().front().id;
     Require(timeline.SetName("Second committed timeline"),
         "Could not create a second committed Timeline revision.");
     Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
@@ -99,6 +108,9 @@ int main()
     Require(reopenedTimelinePath == timelinePath, "ProjectDocument did not restore the Timeline path.");
     Require(reopenedState.name == "Second committed timeline" && reopenedState.tracks.size() == 1,
         "Timeline state did not survive a new ProjectDocument session.");
+    Require(reopenedAssets.GetAssets().size() == 1 &&
+        reopenedAssets.GetAssets().front().id == stableAssetId,
+        "Asset identity was not preserved across a new ProjectDocument session.");
 
     const auto badProjectRoot = root / L"InvalidDocument";
     const auto badManifestPath = badProjectRoot / L"InvalidDocument.gproj";
