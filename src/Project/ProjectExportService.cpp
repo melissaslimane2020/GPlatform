@@ -485,7 +485,7 @@ namespace GPlatform::Project
                 std::vector<AssetDependencyReference> references;
                 std::string extractionError;
                 const auto assetPath = root / assetIt->second->relativePath;
-                if (!extractors.Extract(assetIt->second->type, assetPath, references, extractionError))
+                if (!extractors.Extract(root, assetIt->second->type, assetPath, references, extractionError))
                     throw std::runtime_error(extractionError.empty()
                         ? "Dependency extraction failed for " + Utf8Path(assetIt->second->relativePath)
                         : extractionError);
