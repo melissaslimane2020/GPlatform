@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <Windows.h>
+#include <windowsx.h>
 #include <algorithm>
 #include <array>
 #include <commdlg.h>
