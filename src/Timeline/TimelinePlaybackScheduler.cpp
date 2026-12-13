@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -12,7 +13,17 @@ namespace GPlatform::Timeline
 {
     struct TimelinePlaybackScheduler::Entry
     {
+        struct PendingAudioBlock
+        {
+            Tick pts = 0;
+            std::uint32_t frames = 0;
+            float volume = 1.0f;
+            float pan = 0.0f;
+            std::array<float, Audio::TimelineAudioMixer::MaxFramesPerBlock *
+                Audio::TimelineAudioMixer::OutputChannels> samples{};
+        };
         ActiveClip activeClip;
+        std::deque<PendingAudioBlock> pendingAudio;
         std::unique_ptr<Media::MediaFoundationDecoder> decoder;
         std::filesystem::path path;
         Media::DecoderStreamKind kind = Media::DecoderStreamKind::Video;
@@ -132,6 +143,7 @@ namespace GPlatform::Timeline
             const Tick timelineNow = snapshot.position;
             if (resumed)
             {
+                entry.pendingAudio.clear();
                 if (!entry.decoder->Seek(clip.sourcePosition)) allReady = false;
                 entry.activeClip = clip;
                 entry.lastTimelinePosition = timelineNow;
@@ -145,6 +157,7 @@ namespace GPlatform::Timeline
             if (difference > static_cast<long double>(discontinuityTolerance) ||
                 clip.sourcePosition < entry.lastSourcePosition)
             {
+                entry.pendingAudio.clear();
                 if (!entry.decoder->Seek(clip.sourcePosition)) allReady = false;
             }
             entry.activeClip = clip;
@@ -194,6 +207,20 @@ namespace GPlatform::Timeline
                 entry.mixerSource = mixer.AcquireSource();
                 if (entry.mixerSource < 0) { entry.failed = true; ++m_failedDecoders; continue; }
             }
+            const auto submitPending = [&]() {
+                while (!entry.pendingAudio.empty())
+                {
+                    const auto& pending = entry.pendingAudio.front();
+                    if (!mixer.Submit(entry.mixerSource, pending.pts, pending.samples.data(),
+                        pending.frames, m_audioSampleRate, m_audioChannels, pending.volume, pending.pan))
+                        break;
+                    ++submitted;
+                    entry.pendingAudio.pop_front();
+                }
+            };
+            submitPending();
+            if (!entry.pendingAudio.empty()) continue;
+
             for (std::size_t blockIndex = 0; blockIndex < maxBlocksPerClip; ++blockIndex)
             {
                 Media::DecodedSample block;
@@ -203,6 +230,7 @@ namespace GPlatform::Timeline
                     block.data.empty() || block.data.size() % (m_audioChannels * sizeof(float)) != 0)
                 {
                     entry.failed = true;
+                    entry.pendingAudio.clear();
                     ++m_failedDecoders;
                     break;
                 }
@@ -242,13 +270,27 @@ namespace GPlatform::Timeline
                 const auto outputFrames = static_cast<std::uint64_t>(std::llround(outputFrameCountValue));
                 const auto* sourceSamples = reinterpret_cast<const float*>(block.data.data()) +
                     static_cast<std::size_t>(trimStart) * m_audioChannels;
-                std::array<float, Audio::TimelineAudioMixer::MaxFramesPerBlock *
-                    Audio::TimelineAudioMixer::OutputChannels> resampled{};
 
                 for (std::uint64_t outputOffset = 0; outputOffset < outputFrames;)
                 {
+                    entry.pendingAudio.emplace_back();
+                    auto& pending = entry.pendingAudio.back();
                     const auto chunkFrames = static_cast<std::uint32_t>((std::min<std::uint64_t>)(
                         Audio::TimelineAudioMixer::MaxFramesPerBlock, outputFrames - outputOffset));
+                    pending.frames = chunkFrames;
+                    pending.pts = timelineStart + static_cast<Tick>(
+                        (outputOffset * static_cast<std::uint64_t>(TicksPerSecond)) / m_audioSampleRate);
+                    const Tick localPosition = (std::max<Tick>)(0, pending.pts -
+                        entry.activeClip.clip.timelineStart);
+                    pending.volume = std::clamp(
+                        AutomationValue(entry.activeClip.clip, ClipProperty::Volume,
+                            localPosition, 1.0f) * entry.activeClip.track.volume,
+                        0.0f, 8.0f);
+                    pending.pan = std::clamp(
+                        AutomationValue(entry.activeClip.clip, ClipProperty::Pan,
+                            localPosition, 0.0f) + entry.activeClip.track.pan,
+                        -1.0f, 1.0f);
+
                     for (std::uint32_t frame = 0; frame < chunkFrames; ++frame)
                     {
                         const long double sourcePosition =
@@ -262,28 +304,15 @@ namespace GPlatform::Timeline
                         {
                             const auto base = static_cast<std::size_t>(sourceIndex) * m_audioChannels + channel;
                             const auto next = static_cast<std::size_t>(nextIndex) * m_audioChannels + channel;
-                            resampled[static_cast<std::size_t>(frame) * 2 + channel] =
+                            pending.samples[static_cast<std::size_t>(frame) * 2 + channel] =
                                 sourceSamples[base] + (sourceSamples[next] - sourceSamples[base]) * blend;
                         }
                     }
-
-                    const Tick chunkTimelinePts = timelineStart + static_cast<Tick>(
-                        (outputOffset * static_cast<std::uint64_t>(TicksPerSecond)) / m_audioSampleRate);
-                    const Tick localPosition = (std::max<Tick>)(0, chunkTimelinePts -
-                        entry.activeClip.clip.timelineStart);
-                    const float volume = std::clamp(
-                        AutomationValue(entry.activeClip.clip, ClipProperty::Volume,
-                            localPosition, 1.0f) * entry.activeClip.track.volume,
-                        0.0f, 8.0f);
-                    const float pan = std::clamp(
-                        AutomationValue(entry.activeClip.clip, ClipProperty::Pan,
-                            localPosition, 0.0f) + entry.activeClip.track.pan,
-                        -1.0f, 1.0f);
-                    if (mixer.Submit(entry.mixerSource, chunkTimelinePts, resampled.data(),
-                        chunkFrames, m_audioSampleRate, m_audioChannels, volume, pan))
-                        ++submitted;
                     outputOffset += chunkFrames;
+                    submitPending();
+                    if (!entry.pendingAudio.empty()) break;
                 }
+                if (!entry.pendingAudio.empty()) break;
             }
         }
         return submitted;
