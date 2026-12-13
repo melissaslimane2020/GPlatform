@@ -6,6 +6,7 @@ add_library(GPlatformRuntime STATIC
     Core/Configuration.cpp
     Scene/World.cpp
     Scene/SceneSerializer.cpp
+    Scene/SceneManager.cpp
     Modeling/Geometry/Mesh.cpp
     Modeling/Geometry/MeshSerializer.cpp
     Project/ProjectManifest.cpp
@@ -162,7 +163,6 @@ add_executable(GPlatform WIN32
     Modeling/Geometry/MeshOperations.cpp
     Core/JobSystem.cpp
     Core/EngineRuntime.cpp
-    Scene/SceneManager.cpp
     Scene/SceneCommandProcessor.cpp
     Editor/EditorPanels.cpp
     Editor/AudioEditorWindow.cpp
