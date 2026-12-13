@@ -3,6 +3,7 @@
 #include "GPlatform/Timeline/TimelineVisualEffectsEngine.hpp"
 
 #include <cassert>
+#include <cstddef>
 #include <array>
 #include <cstdint>
 #include <cmath>
@@ -68,7 +69,7 @@ int main() {
     assert(std::to_integer<unsigned char>(output.data[3]) == 255);
 
     ColorGradingParameters lutGrading;
-    lutGrading.lutReference = "identity.cube";
+    lutGrading.lutReference = (std::filesystem::temp_directory_path() / "gplatform-missing-lut.cube").string();
     assert(ApplyColorGrading(input, lutGrading, output, &lut,
         CubeInterpolation::Tetrahedral, 1.0));
     assert(!ApplyColorGrading(input, lutGrading, output, nullptr));
