@@ -1,12 +1,12 @@
 #pragma once
 
-#include "GPlatform/Media/MediaFoundationDecoder.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+
+namespace GPlatform::Media { struct DecodedSample; enum class DecoderStreamKind : std::uint8_t; }
 
 namespace GPlatform::Timeline {
 
@@ -64,62 +64,7 @@ inline double ToneMap(double x, ColorToneMap mode) noexcept {
 }
 } // namespace ColorScience
 
-// Reference CPU path for the current RGB32/BGRA8 decoder contract. Input and
-// output are sRGB encoded; all primary operations are evaluated in linear light.
-// This SDR path intentionally does not claim to preserve HDR values: BGRA8 input
-// has already quantized/clamped them before this function receives the frame.
-inline bool ApplyColorCorrection(const Media::DecodedSample& input,
-    const ColorCorrectionParameters& p, Media::DecodedSample& output) noexcept {
-    output = {};
-    if (!ColorScience::Valid(p) || input.kind != Media::DecoderStreamKind::Video ||
-        input.width == 0 || input.height == 0 || input.width > 16384 || input.height > 16384 ||
-        input.strideBytes <= 0 ||
-        static_cast<std::uint64_t>(input.strideBytes) < static_cast<std::uint64_t>(input.width) * 4U ||
-        static_cast<std::uint64_t>(input.strideBytes) * input.height > input.data.size()) return false;
-    try {
-        output = input;
-        const double exposure = std::exp2(p.exposureStops);
-        const std::array<double, 3> whiteBalance{
-            1.0 + 0.18 * p.temperature - 0.08 * p.tint,
-            1.0 + 0.04 * p.tint,
-            1.0 - 0.18 * p.temperature - 0.08 * p.tint
-        };
-        for (std::uint32_t y = 0; y < input.height; ++y) {
-            const auto row = static_cast<std::size_t>(y) * static_cast<std::size_t>(input.strideBytes);
-            for (std::uint32_t x = 0; x < input.width; ++x) {
-                const auto offset = row + static_cast<std::size_t>(x) * 4U;
-                const auto* src = reinterpret_cast<const std::uint8_t*>(input.data.data() + offset);
-                auto* dst = reinterpret_cast<std::uint8_t*>(output.data.data() + offset);
-                // RGB channel order in processing arrays; storage is BGRA.
-                std::array<double, 3> rgb{
-                    ColorScience::SrgbToLinear(src[2] / 255.0),
-                    ColorScience::SrgbToLinear(src[1] / 255.0),
-                    ColorScience::SrgbToLinear(src[0] / 255.0)
-                };
-                for (std::size_t c = 0; c < 3; ++c) {
-                    double v = rgb[c] * exposure * whiteBalance[c];
-                    v = (v - p.pivot) * p.contrast + p.pivot;
-                    v = (v + p.lift[c]) * p.gain[c];
-                    v = std::pow((std::max)(0.0, v), 1.0 / p.gamma[c]);
-                    rgb[c] = v;
-                }
-                const double luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-                for (double& channel : rgb) {
-                    channel = luma + (channel - luma) * p.saturation;
-                    channel = ColorScience::ToneMap(channel, p.toneMap);
-                    channel = (std::clamp)(ColorScience::LinearToSrgb(channel), 0.0, 1.0);
-                }
-                dst[2] = static_cast<std::uint8_t>(std::lround(rgb[0] * 255.0));
-                dst[1] = static_cast<std::uint8_t>(std::lround(rgb[1] * 255.0));
-                dst[0] = static_cast<std::uint8_t>(std::lround(rgb[2] * 255.0));
-                dst[3] = src[3];
-            }
-        }
-        return true;
-    } catch (...) {
-        output = {};
-        return false;
-    }
-}
+[[nodiscard]] bool ApplyColorCorrection(const Media::DecodedSample& input,
+    const ColorCorrectionParameters& parameters, Media::DecodedSample& output) noexcept;
 
 } // namespace GPlatform::Timeline
