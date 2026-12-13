@@ -5,12 +5,48 @@
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
+#include <algorithm>
+#include <limits>
 #include <string>
 #include <thread>
 #include <vector>
 namespace GPlatform::Creator
 {
     enum class RecordingState { Idle, Starting, Recording, Stopping, Failed };
+    inline constexpr std::uint64_t RecordingTimeUnitsPerSecond = 10'000'000ULL;
+    struct VideoFrameTiming
+    {
+        std::uint64_t sampleTime100ns = 0;
+        std::uint64_t sampleDuration100ns = 0;
+        std::uint64_t missedFrameIntervals = 0;
+    };
+    // Derive video PTS from the same monotonic QPC/100-ns timeline used by WASAPI.
+    // framesWritten includes the frame currently being timestamped.
+    [[nodiscard]] inline bool TryCalculateVideoFrameTiming(
+        std::uint64_t qpcNow100ns, std::uint64_t sessionStart100ns,
+        std::uint32_t framesPerSecond, std::uint64_t previousSampleEnd100ns,
+        std::uint64_t framesWritten, VideoFrameTiming& timing) noexcept
+    {
+        if (framesPerSecond == 0 || framesWritten == 0 || qpcNow100ns < sessionStart100ns)
+            return false;
+        const std::uint64_t duration = RecordingTimeUnitsPerSecond / framesPerSecond;
+        if (duration == 0) return false;
+        const std::uint64_t elapsed = qpcNow100ns - sessionStart100ns;
+        const std::uint64_t sampleTime = (std::max)(elapsed, previousSampleEnd100ns);
+        const std::uint64_t wholeSeconds = sampleTime / RecordingTimeUnitsPerSecond;
+        const std::uint64_t remainder = sampleTime % RecordingTimeUnitsPerSecond;
+        const std::uint64_t fractionalIntervals =
+            (remainder * framesPerSecond) / RecordingTimeUnitsPerSecond;
+        if (wholeSeconds > ((std::numeric_limits<std::uint64_t>::max)() - fractionalIntervals) /
+            framesPerSecond)
+            return false;
+        const std::uint64_t elapsedIntervals = wholeSeconds * framesPerSecond + fractionalIntervals;
+        timing.sampleTime100ns = sampleTime;
+        timing.sampleDuration100ns = duration;
+        timing.missedFrameIntervals = elapsedIntervals > framesWritten
+            ? elapsedIntervals - framesWritten : 0;
+        return true;
+    }
     struct AudioCaptureDevice
     {
         std::wstring id;
