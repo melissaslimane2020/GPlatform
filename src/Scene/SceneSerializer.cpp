@@ -110,15 +110,10 @@ namespace GPlatform::Scene
                 file.flush();
                 if (!file) return false;
             }
-            std::error_code error;
-            std::filesystem::rename(temporary, path, error);
-            if (error)
-            {
-                std::filesystem::remove(path, error);
-                error.clear();
-                std::filesystem::rename(temporary, path, error);
-            }
-            return !error;
+            // Replace the committed scene only after the complete temporary file
+            // has been flushed. Never delete the last good scene as a rename fallback.
+            return MoveFileExW(temporary.c_str(), path.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
         }
         catch (...) { return false; }
     }
