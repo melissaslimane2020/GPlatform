@@ -863,7 +863,7 @@ namespace
         config.audioChannels = channels;
         auto playback = std::make_unique<GPlatform::Timeline::TimelinePlaybackRuntime>(
             *g_timeline, g_assets, g_project.GetRootDirectory(), g_gameRuntime.Audio(),
-            *mixer, g_panels.GetD3D11Viewport(), config);
+            *mixer, g_panels.GetVideoPreviewViewport(), config);
         if (!playback->Initialize())
         {
             playback->Shutdown();

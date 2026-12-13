@@ -368,7 +368,9 @@ namespace GPlatform::Editor
             ListView_SetExtendedListViewStyle(m_assetBrowser, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         }
         const bool viewportCreated = m_d3dViewport.Create(parent, instance);
+        const bool videoPreviewCreated = m_videoPreviewViewport.Create(parent, instance);
         m_viewportPanel = m_d3dViewport.GetWindow();
+        m_videoPreviewPanel = m_videoPreviewViewport.GetWindow();
         if (!m_viewportPanel)
             m_viewportPanel = MakeControl(WS_EX_CLIENTEDGE, L"STATIC", L"",
                 WS_CHILD | WS_VISIBLE | SS_BLACKRECT, 0, 0, 600, 400, parent, 4220, instance);
@@ -376,6 +378,10 @@ namespace GPlatform::Editor
         m_viewportStatus = MakeLabel(parent, instance,
             viewportCreated ? L"Live scene - drag to orbit, mouse wheel to zoom" :
                 L"Direct3D 11 initialization failed. Check graphics driver support.");
+        m_videoPreviewTitle = MakeLabel(parent, instance, L"TIMELINE VIDEO PREVIEW  |  COMPOSITED OUTPUT");
+        m_videoPreviewStatus = MakeLabel(parent, instance,
+            videoPreviewCreated ? L"Independent D3D11 preview surface - waiting for timeline frames" :
+                L"Timeline preview surface initialization failed.");
         const wchar_t* modelingLabels[]{L"Vertex",L"Edge",L"Face",L"Move",L"Rotate",L"Scale",L"Add Cube",L"Extrude",L"Inset",L"Bevel",L"Loop Cut",L"Save Mesh",L"Load Mesh"};
         for (int i=0;i<ModelingToolCount;++i)
             m_modelingTools[i]=MakeControl(0,L"BUTTON",modelingLabels[i],
@@ -487,7 +493,7 @@ namespace GPlatform::Editor
             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 196, 514, 68, 26, m_inspector, InspectorAudioRestartId, instance);
         RefreshInspector(nullptr);
 
-        return m_viewportPanel && m_sponsorPanel && m_sponsorTitle && m_sponsorLinks[0] && m_sponsorLinks[1] &&
+        return m_viewportPanel && m_videoPreviewPanel && m_videoPreviewTitle && m_videoPreviewStatus && m_sponsorPanel && m_sponsorTitle && m_sponsorLinks[0] && m_sponsorLinks[1] &&
             m_sponsorLinks[2] && m_promptPanel && m_promptTitle && m_promptEdit && m_promptApply &&
             m_promptClear && m_promptStatus && m_showcasePanel && m_gameCards[0] && m_gameCards[1] &&
             m_gameCards[2] && m_hierarchy && m_viewportPanel && m_viewportTitle && m_viewportStatus &&
@@ -556,10 +562,18 @@ namespace GPlatform::Editor
         MoveWindow(m_assetBrowser, contentX, assetButtonsTop + 58, hierarchyW, contentH - hierarchyHeight - 110, TRUE);
         const int viewportX = hierarchyW + margin;
         for(int i=0;i<ModelingToolCount;++i) MoveWindow(m_modelingTools[i],viewportX+i*78,contentTop,76,26,TRUE);
-        MoveWindow(m_viewportPanel, viewportX, contentTop + 30, viewportW, contentH - 30, TRUE);
-        m_d3dViewport.Resize(viewportW, contentH - 30);
+        const int viewportBodyHeight = (std::max)(120, contentH - 30);
+        const int sceneHeight = (std::max)(80, viewportBodyHeight * 58 / 100);
+        const int previewHeight = (std::max)(60, viewportBodyHeight - sceneHeight - 28);
+        MoveWindow(m_viewportPanel, viewportX, contentTop + 30, viewportW, sceneHeight, TRUE);
+        m_d3dViewport.Resize(viewportW, sceneHeight);
         MoveWindow(m_viewportTitle, viewportX + margin, contentTop + 34, viewportW - margin * 2, 24, TRUE);
-        MoveWindow(m_viewportStatus, viewportX + margin, contentTop + 74, viewportW - margin * 4, 36, TRUE);
+        MoveWindow(m_viewportStatus, viewportX + margin, contentTop + 58, viewportW - margin * 4, 20, TRUE);
+        const int previewTop = contentTop + 30 + sceneHeight + 4;
+        MoveWindow(m_videoPreviewTitle, viewportX + margin, previewTop, viewportW - margin * 2, 24, TRUE);
+        MoveWindow(m_videoPreviewPanel, viewportX, previewTop + 24, viewportW, previewHeight, TRUE);
+        MoveWindow(m_videoPreviewStatus, viewportX + margin, previewTop + 26, viewportW - margin * 4, 18, TRUE);
+        m_videoPreviewViewport.Resize(viewportW, previewHeight);
         const int runtimeX = hierarchyW + margin * 2 + viewportW;
         MoveWindow(m_runtimePanel, runtimeX, contentTop, runtimeW, contentH, TRUE);
         MoveWindow(m_runtimeTitle, runtimeX + margin, contentTop + 12, runtimeW - margin * 2, 24, TRUE);
@@ -627,6 +641,7 @@ namespace GPlatform::Editor
     {
         m_currentScene = scene;
         m_d3dViewport.Render(scene);
+        m_videoPreviewViewport.Render(nullptr);
         RefreshAudioPlaybackState(scene);
     }
 
@@ -640,6 +655,7 @@ namespace GPlatform::Editor
         m_runtime = nullptr;
         m_currentScene = nullptr;
         m_d3dViewport.Destroy();
+        m_videoPreviewViewport.Destroy();
     }
 
     void EditorPanels::RefreshHierarchy(const Scene::Scene* scene)

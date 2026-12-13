@@ -4,6 +4,7 @@
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Renderer/D3D11Viewport.hpp"
 #include "GPlatform/Timeline/TimelinePlaybackScheduler.hpp"
+#include "GPlatform/Timeline/TimelineVideoCompositionRuntime.hpp"
 
 #include <cstddef>
 #include <cstdint>

@@ -28,8 +28,9 @@ namespace GPlatform::Editor
         void AdvanceSponsorTicker(int clientWidth) noexcept;
         void RenderViewport(Scene::Scene* scene) noexcept;
         [[nodiscard]] Renderer::D3D11Viewport& GetD3D11Viewport() noexcept { return m_d3dViewport; }
+        [[nodiscard]] Renderer::D3D11Viewport& GetVideoPreviewViewport() noexcept { return m_videoPreviewViewport; }
         void Shutdown() noexcept;
-        void SetVSync(bool enabled) noexcept { m_d3dViewport.SetVSync(enabled); }
+        void SetVSync(bool enabled) noexcept { m_d3dViewport.SetVSync(enabled); m_videoPreviewViewport.SetVSync(enabled); }
         [[nodiscard]] bool SetModelAsset(const std::string& guid, std::shared_ptr<const Project::MeshAsset> mesh) noexcept
         { return m_d3dViewport.SetModelAsset(guid, std::move(mesh)); }
         void ClearModelAssets() noexcept { m_d3dViewport.ClearModelAssets(); }
@@ -150,6 +151,9 @@ namespace GPlatform::Editor
         HWND m_viewportPanel = nullptr;
         HWND m_viewportTitle = nullptr;
         HWND m_viewportStatus = nullptr;
+        HWND m_videoPreviewTitle = nullptr;
+        HWND m_videoPreviewStatus = nullptr;
+        HWND m_videoPreviewPanel = nullptr;
         HWND m_modelingTools[13]{};
         Modeling::Mesh m_modelingMesh;
         HWND m_runtimePanel = nullptr;
@@ -160,6 +164,7 @@ namespace GPlatform::Editor
 
         int m_sponsorOffset = 0;
         Renderer::D3D11Viewport m_d3dViewport;
+        Renderer::D3D11Viewport m_videoPreviewViewport;
         Scene::EntityId m_selectedEntity = 0;
         std::uint64_t m_selectedWorldId = 0;
         Runtime::GameRuntime* m_runtime = nullptr;

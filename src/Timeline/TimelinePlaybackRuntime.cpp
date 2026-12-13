@@ -1,5 +1,7 @@
 #include "GPlatform/Timeline/TimelinePlaybackRuntime.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <system_error>
 #include <utility>
@@ -196,19 +198,36 @@ namespace GPlatform::Timeline
                 }
                 else
                 {
-                    bool hasActiveVideoClip = false;
+                    std::vector<Media::DecodedSample> decodedFrames;
+                    std::vector<TimelineVideoCompositionLayer> layers;
+                    decodedFrames.reserve(status.playback.activeClips.size());
+                    layers.reserve(status.playback.activeClips.size());
                     for (const auto& clip : status.playback.activeClips)
                     {
-                        if (clip.track.type != TrackType::Video) continue;
-                        hasActiveVideoClip = true;
+                        if (clip.track.type != TrackType::Video || !clip.clip.enabled ||
+                            !clip.track.enabled || !clip.track.visible) continue;
                         Media::DecodedSample decoded;
                         if (!m_scheduler.TryGetVideoFrame(clip, decoded)) continue;
-                        auto frame = std::make_shared<Media::DecodedSample>(std::move(decoded));
-                        m_viewport->SetVideoPreviewFrame(std::move(frame));
-                        ++status.videoFramesSubmitted;
+                        float opacity = 1.0f;
+                        for (const auto& lane : clip.clip.automation)
+                        {
+                            if (lane.property != ClipProperty::Opacity) continue;
+                            const auto value = lane.Evaluate(clip.clipLocalPosition);
+                            if (value && std::isfinite(*value))
+                                opacity = static_cast<float>((std::clamp)(*value, 0.0, 1.0));
+                            break;
+                        }
+                        decodedFrames.push_back(std::move(decoded));
+                        layers.push_back({&decodedFrames.back(), clip.track.order, opacity});
                     }
-                    if (!hasActiveVideoClip)
-                        m_viewport->SetVideoPreviewFrame(nullptr);
+                    Media::DecodedSample composed;
+                    if (m_videoComposer.Compose(status.playback.position, layers, composed))
+                    {
+                        m_viewport->SetVideoPreviewFrame(
+                            std::make_shared<Media::DecodedSample>(std::move(composed)));
+                        status.videoFramesSubmitted = 1;
+                    }
+                    else m_viewport->SetVideoPreviewFrame(nullptr);
                 }
             }
 
