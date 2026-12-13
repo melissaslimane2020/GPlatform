@@ -280,7 +280,7 @@ namespace
     std::optional<std::string> TimelineCanvasTrackAtY(
         const GPlatform::Timeline::TimelineState& state, int y)
     {
-        const int row = (y - TimelineRulerHeight) / TimelineTrackRowHeight + g_timelineVerticalScrollRows;
+        const int row = (y - TimelineRulerHeight()) / TimelineTrackRowHeight() + g_timelineVerticalScrollRows;
         if (row < 0) return std::nullopt;
         // Region markers shade their actual time interval behind track content.
         for (const auto& marker : state.markers)
@@ -288,7 +288,7 @@ namespace
             if (marker.duration <= 0) continue;
             const auto end = marker.position + marker.duration;
             if (end <= viewStart || marker.position >= viewEnd) continue;
-            RECT region{(std::max)(TimelineLabelWidth, xForTick(marker.position)), TimelineRulerHeight,
+            RECT region{(std::max)(TimelineLabelWidth, xForTick(marker.position)), TimelineRulerHeight(),
                 (std::min)(client.right, xForTick(end)), client.bottom};
             HBRUSH regionBrush = CreateSolidBrush(RGB(245, 238, 205));
             FillRect(dc, &region, regionBrush);
@@ -332,9 +332,9 @@ namespace
         const auto rowTrack = std::find_if(orderedTracks.begin(), orderedTracks.end(),
             [&](const auto& track) { return track.id == *trackId; });
         if (rowTrack == orderedTracks.end()) return hit;
-        const int rowTop = TimelineRulerHeight +
-            static_cast<int>(std::distance(orderedTracks.begin(), rowTrack)) * TimelineTrackRowHeight;
-        if (y < rowTop + 5 || y >= rowTop + TimelineTrackRowHeight - 5) return hit;
+        const int rowTop = TimelineRulerHeight() +
+            static_cast<int>(std::distance(orderedTracks.begin(), rowTrack)) * TimelineTrackRowHeight();
+        if (y < rowTop + 5 || y >= rowTop + TimelineTrackRowHeight() - 5) return hit;
         for (const auto& clip : state.clips)
         {
             if (clip.trackId != *trackId) continue;
@@ -406,7 +406,7 @@ namespace
         const int rowCount = static_cast<int>(state.tracks.size());
         const int firstVisibleTrack = (std::clamp)(g_timelineVerticalScrollRows, 0, (std::max)(0, rowCount - 1));
         const int visibleTrackCount = (std::min)(rowCount - firstVisibleTrack,
-            (std::max)(0, (client.bottom - TimelineRulerHeight) / TimelineTrackRowHeight + 1));
+            (std::max)(0, (client.bottom - TimelineRulerHeight()) / TimelineTrackRowHeight() + 1));
         const auto xForTick = [&](GPlatform::Timeline::Tick tick)
         {
             const auto clamped = (std::clamp)(tick, viewStart, viewEnd);
@@ -416,7 +416,7 @@ namespace
         };
 
         HBRUSH headerBrush = CreateSolidBrush(palette.panelHeader);
-        RECT header{0, 0, client.right, TimelineRulerHeight};
+        RECT header{0, 0, client.right, TimelineRulerHeight()};
         FillRect(dc, &header, headerBrush);
         DeleteObject(headerBrush);
 
@@ -430,7 +430,7 @@ namespace
             const auto tick = viewStart + static_cast<GPlatform::Timeline::Tick>(second) *
                 GPlatform::Timeline::TicksPerSecond;
             const int x = xForTick(tick);
-            MoveToEx(dc, x, TimelineRulerHeight, nullptr);
+            MoveToEx(dc, x, TimelineRulerHeight(), nullptr);
             LineTo(dc, x, client.bottom);
             const auto label = std::to_wstring(
                 static_cast<double>(tick) / GPlatform::Timeline::TicksPerSecond) + L"s";
@@ -443,22 +443,22 @@ namespace
         for (int row = 0; row < visibleTrackCount; ++row)
         {
             const auto& track = tracks[static_cast<std::size_t>(firstVisibleTrack + row)];
-            const int y = TimelineRulerHeight + row * TimelineTrackRowHeight;
-            RECT labelRect{0, y, TimelineLabelWidth - 2, y + TimelineTrackRowHeight - 1};
+            const int y = TimelineRulerHeight() + row * TimelineTrackRowHeight();
+            RECT labelRect{0, y, TimelineLabelWidth - 2, y + TimelineTrackRowHeight() - 1};
             HBRUSH labelBrush = CreateSolidBrush(palette.panelBackground);
             FillRect(dc, &labelRect, labelBrush);
             DeleteObject(labelBrush);
 
             const auto trackLabel = Utf8ToWide(track.name);
-            RECT trackTextRect{8, y + 4, TimelineLabelWidth - 8, y + TimelineTrackRowHeight - 4};
+            RECT trackTextRect{8, y + 4, TimelineLabelWidth - 8, y + TimelineTrackRowHeight() - 4};
             SetTextColor(dc, palette.textPrimary);
             DrawTextW(dc, trackLabel.c_str(), -1, &trackTextRect,
                 DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 
             HPEN separator = CreatePen(PS_SOLID, 1, palette.border);
             const auto previousPen = SelectObject(dc, separator);
-            MoveToEx(dc, 0, y + TimelineTrackRowHeight - 1, nullptr);
-            LineTo(dc, client.right, y + TimelineTrackRowHeight - 1);
+            MoveToEx(dc, 0, y + TimelineTrackRowHeight() - 1, nullptr);
+            LineTo(dc, client.right, y + TimelineTrackRowHeight() - 1);
             SelectObject(dc, previousPen);
             DeleteObject(separator);
 
@@ -472,7 +472,7 @@ namespace
                 const int regionRight = (std::max)(regionLeft + 2, xForTick(markerEnd));
                 const bool selectedRegion = marker.id == g_timelineCanvasSelectedMarker;
                 RECT regionRect{regionLeft, y + 2, (std::min)(regionRight, client.right - 2),
-                    y + TimelineTrackRowHeight - 2};
+                    y + TimelineTrackRowHeight() - 2};
                 HBRUSH regionBrush = CreateSolidBrush(selectedRegion
                     ? palette.selectionBackground : palette.panelHeader);
                 FillRect(dc, &regionRect, regionBrush);
@@ -500,7 +500,7 @@ namespace
                 const int left = xForTick(clip.timelineStart);
                 const int right = (std::max)(left + 8, xForTick(*clipEnd));
                 RECT clipRect{left + 1, y + 5, (std::min)(right - 1, client.right - 2),
-                    y + TimelineTrackRowHeight - 5};
+                    y + TimelineTrackRowHeight() - 5};
                 const bool selected = std::find(g_timelineCanvasSelectedClips.begin(),
                     g_timelineCanvasSelectedClips.end(), clip.id) != g_timelineCanvasSelectedClips.end() ||
                     clip.id == g_timelineCanvasSelectedClip;
@@ -567,7 +567,7 @@ namespace
         if (rowCount == 0)
         {
             const wchar_t* message = L"Add a video or audio track from the Timeline panel.";
-            TextOutW(dc, TimelineLabelWidth + 12, TimelineRulerHeight + 12,
+            TextOutW(dc, TimelineLabelWidth + 12, TimelineRulerHeight() + 12,
                 message, static_cast<int>(wcslen(message)));
         }
     }
@@ -730,7 +730,7 @@ namespace
             {
                 RECT client{}; GetClientRect(window, &client);
                 const int rowCount = static_cast<int>(g_timeline->Snapshot().tracks.size());
-                const int visible = (std::max)(1, (client.bottom - TimelineRulerHeight) / TimelineTrackRowHeight);
+                const int visible = (std::max)(1, (client.bottom - TimelineRulerHeight()) / TimelineTrackRowHeight());
                 g_timelineVerticalScrollRows = (std::clamp)(g_timelineVerticalScrollRows - delta / WHEEL_DELTA,
                     0, (std::max)(0, rowCount - visible));
             }
@@ -742,7 +742,7 @@ namespace
             SetFocus(window);
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
-            if (!g_timeline || y < TimelineRulerHeight)
+            if (!g_timeline || y < TimelineRulerHeight())
             {
                 SeekTimelineCanvas(window, x);
                 return 0;
@@ -766,7 +766,7 @@ namespace
                         return marker.position >= markerViewStart && marker.position <= markerViewEnd &&
                             std::abs(markerX(marker.position) - x) <= 8;
                     const auto markerEnd = marker.position + marker.duration;
-                    return y >= TimelineRulerHeight && markerEnd >= markerViewStart &&
+                    return y >= TimelineRulerHeight() && markerEnd >= markerViewStart &&
                         marker.position <= markerViewEnd && x >= markerX(marker.position) &&
                         x <= markerX(markerEnd);
                 });
@@ -1556,7 +1556,7 @@ namespace
         if (!ScreenToClient(g_timelineCanvas, &canvasPoint)) return false;
         RECT canvasClient{};
         if (!GetClientRect(g_timelineCanvas, &canvasClient) ||
-            canvasPoint.x < TimelineLabelWidth || canvasPoint.y < TimelineRulerHeight ||
+            canvasPoint.x < TimelineLabelWidth || canvasPoint.y < TimelineRulerHeight() ||
             canvasPoint.x >= canvasClient.right || canvasPoint.y >= canvasClient.bottom)
             return false;
 
