@@ -3,6 +3,9 @@
 #include "GPlatform/Core/Guid.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <numeric>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -309,7 +312,13 @@ namespace GPlatform::Timeline
             return Mutate([&](TimelineState& state)
             {
                 auto* track = FindTrack(state, trackId);
-                if (!track || track->locked) return false;
+                if (!track) return false;
+                if (track->locked)
+                {
+                    if (locked) return false;
+                    track->locked = false;
+                    return true;
+                }
                 track->enabled = enabled; track->visible = visible; track->muted = muted;
                 track->solo = solo; track->volume = volume; track->pan = pan; track->locked = locked;
                 return true;
