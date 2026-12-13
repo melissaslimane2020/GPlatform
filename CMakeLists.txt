@@ -163,7 +163,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_include_directories(GPlatformTimelineEngineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineEngineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineEngineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformTimelineEngineTests PRIVATE ole32)
+    target_link_libraries(GPlatformTimelineEngineTests PRIVATE GPlatformRuntime ole32)
     add_test(NAME GPlatform.TimelineEngine COMMAND GPlatformTimelineEngineTests)
 
     add_executable(GPlatformPlaybackControllerTests tests/Core/PlaybackControllerTests.cpp)
