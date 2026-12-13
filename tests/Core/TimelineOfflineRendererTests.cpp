@@ -45,6 +45,12 @@ int main() {
     assert(active.size() == 1 && active.front().progress > 0.49 && active.front().progress < 0.51);
     assert(!timeline.AddTransition(*outgoing, *incoming, 0, 0, TimelineTransitionType::CrossDissolve));
     assert(!timeline.AddTransition(*outgoing, *incoming, 0, TicksPerSecond, static_cast<TimelineTransitionType>(255)));
+    assert(!timeline.AddTransition(*outgoing, *incoming, 3 * TicksPerSecond / 4,
+        TicksPerSecond / 2, TimelineTransitionType::CrossDissolve));
+    assert(timeline.Undo());
+    assert(timeline.Snapshot().transitions.empty());
+    assert(timeline.Redo());
+    assert(timeline.EvaluateTransitions(TicksPerSecond).size() == 1);
 
     const auto persistence = std::filesystem::temp_directory_path() / "gplatform-transition-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, persistence));
