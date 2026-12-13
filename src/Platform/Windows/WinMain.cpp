@@ -117,6 +117,8 @@ namespace
     GPlatform::Timeline::Tick g_timelineCanvasPlayhead =
         (std::numeric_limits<GPlatform::Timeline::Tick>::min)();
     std::vector<std::string> g_timelineListClipIds;
+    std::string g_timelineAssetDragId;
+    bool g_timelineAssetDragActive = false;
     std::string g_timelineCanvasSelectedClip;
     std::string g_timelineCanvasSelectedMarker;
     std::vector<std::string> g_timelineCanvasSelectedClips;
@@ -1474,6 +1476,70 @@ namespace
         else (void)SaveTimeline(window);
     }
 
+
+    bool CommitTimelineAssetDrop(HWND owner, POINT screenPoint)
+    {
+        if (!g_timelineAssetDragActive || g_timelineAssetDragId.empty() ||
+            !g_timeline || !g_project.IsOpen() || !g_timelineCanvas) return false;
+
+        RECT canvasRect{};
+        if (!GetWindowRect(g_timelineCanvas, &canvasRect) || !PtInRect(&canvasRect, screenPoint))
+            return false;
+        POINT canvasPoint = screenPoint;
+        if (!ScreenToClient(g_timelineCanvas, &canvasPoint)) return false;
+        RECT canvasClient{};
+        if (!GetClientRect(g_timelineCanvas, &canvasClient) ||
+            canvasPoint.x < TimelineLabelWidth || canvasPoint.y < TimelineRulerHeight ||
+            canvasPoint.x >= canvasClient.right || canvasPoint.y >= canvasClient.bottom)
+            return false;
+
+        const auto* asset = g_assets.FindById(g_timelineAssetDragId);
+        if (!asset || (asset->type != GPlatform::Project::AssetType::Audio &&
+            asset->type != GPlatform::Project::AssetType::Video) ||
+            asset->metadata.duration100ns == 0 ||
+            asset->metadata.duration100ns > static_cast<std::uint64_t>(
+                (std::numeric_limits<GPlatform::Timeline::Tick>::max)()))
+            return false;
+
+        std::error_code fileError;
+        const auto assetPath = g_project.GetRootDirectory() / asset->relativePath;
+        if (!std::filesystem::is_regular_file(assetPath, fileError) || fileError) return false;
+
+        const auto state = g_timeline->Snapshot();
+        const auto trackId = TimelineCanvasTrackAtY(state, canvasPoint.y);
+        if (!trackId) return false;
+        const auto target = std::find_if(state.tracks.begin(), state.tracks.end(),
+            [&](const auto& track) { return track.id == *trackId; });
+        const auto requiredType = asset->type == GPlatform::Project::AssetType::Video
+            ? GPlatform::Timeline::TrackType::Video : GPlatform::Timeline::TrackType::Audio;
+        if (target == state.tracks.end() || target->type != requiredType ||
+            !target->enabled || target->locked) return false;
+
+        const auto start = TimelineTickAtCanvasX(g_timelineCanvas, canvasPoint.x);
+        const auto duration = static_cast<GPlatform::Timeline::Tick>(asset->metadata.duration100ns);
+        if (start < 0 || duration <= 0 ||
+            duration > (std::numeric_limits<GPlatform::Timeline::Tick>::max)() - start)
+            return false;
+        const auto end = start + duration;
+        if (end > state.duration && !g_timeline->SetDuration(end)) return false;
+
+        const auto clipId = g_timeline->AddClip(target->id, asset->id, 0, duration, start);
+        if (!clipId)
+        {
+            if (end > state.duration) (void)g_timeline->Undo();
+            return false;
+        }
+        g_timelineCanvasSelectedClip = *clipId;
+        g_timelineCanvasSelectedClips = {*clipId};
+        g_timelineCanvasSelectedMarker.clear();
+        (void)g_timeline->SetPlaybackPosition(start);
+        (void)SaveTimeline(owner);
+        g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
+        RefreshTimelinePanel();
+        if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
+        return true;
+    }
+
     void AddTimelineClip(HWND window, bool insertAtPlayhead = false, bool overwriteAtPlayhead = false)
     {
         if (!g_timeline || !g_project.IsOpen())
@@ -2388,6 +2454,36 @@ namespace
                 return 0;
             }
             break;
+        case WM_MOUSEMOVE:
+            if (g_timelineAssetDragActive && GetCapture() == window)
+            {
+                POINT cursor{}; GetCursorPos(&cursor);
+                RECT target{};
+                SetCursor(LoadCursorW(nullptr, g_timelineCanvas && GetWindowRect(g_timelineCanvas, &target) &&
+                    PtInRect(&target, cursor) ? IDC_CROSS : IDC_NO));
+                return 0;
+            }
+            break;
+        case WM_LBUTTONUP:
+            if (g_timelineAssetDragActive && GetCapture() == window)
+            {
+                POINT cursor{}; GetCursorPos(&cursor);
+                g_timelineAssetDragActive = false;
+                ReleaseCapture();
+                const bool inserted = CommitTimelineAssetDrop(window, cursor);
+                g_timelineAssetDragId.clear();
+                if (!inserted && g_timelineStatus)
+                    SetWindowTextW(g_timelineStatus, L"Drop rejected: choose a matching unlocked track and a registered media asset with valid duration metadata.");
+                return 0;
+            }
+            break;
+        case WM_CAPTURECHANGED:
+            if (g_timelineAssetDragActive && reinterpret_cast<HWND>(lParam) != window)
+            {
+                g_timelineAssetDragActive = false;
+                g_timelineAssetDragId.clear();
+            }
+            break;
         case WM_SIZE:
         {
             RECT client{};
@@ -2619,6 +2715,14 @@ namespace
             if (g_panels.HandleNotify(reinterpret_cast<const NMHDR*>(lParam),
                 g_gameRuntime.IsPlaying() ? g_gameRuntime.GetRuntimeScene() : g_scenes.GetCurrentScene()))
             {
+                if (auto dragAsset = g_panels.TakeTimelineDragAsset(); dragAsset &&
+                    !g_gameRuntime.IsPlaying() && g_timeline && g_timelineCanvas)
+                {
+                    g_timelineAssetDragId = std::move(*dragAsset);
+                    g_timelineAssetDragActive = true;
+                    SetCapture(window);
+                    SetCursor(LoadCursorW(nullptr, IDC_CROSS));
+                }
                 RefreshEditor(window);
                 return 0;
             }
