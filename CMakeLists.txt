@@ -204,7 +204,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_definitions(GPlatformTimelineOfflineRendererTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineOfflineRendererTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineOfflineRendererTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
-    add_test(NAME GPlatform.TimelineOfflineRenderer COMMAND GPlatformTimelineOfflineRendererTests)
+    add_test(NAME GPlatform.TimelineOfflineRenderer COMMAND GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests)
 
     add_executable(GPlatformTimelinePlaybackIntegrationTests
         tests/Core/TimelinePlaybackIntegrationTests.cpp
