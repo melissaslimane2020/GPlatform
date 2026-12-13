@@ -543,11 +543,22 @@ namespace
                                 { return item.position > position ? item.position - position : position - item.position; };
                             return distance(left) < distance(right);
                         });
+                    RECT client{}; GetClientRect(window, &client);
+                    const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
+                    const auto plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
+                    const auto hitTolerance = (std::max)(GPlatform::Timeline::Tick{1},
+                        static_cast<GPlatform::Timeline::Tick>(static_cast<long double>(viewEnd - viewStart) * 8.0L / plotWidth));
                     if (nearest != state.markers.end())
-                        (void)g_timeline->RemoveMarker(nearest->id);
+                    {
+                        const auto distance = nearest->position > position
+                            ? nearest->position - position : position - nearest->position;
+                        if (distance <= hitTolerance)
+                            marker = g_timeline->RemoveMarker(nearest->id)
+                                ? std::optional<std::string>(nearest->id) : std::nullopt;
+                    }
                 }
                 else marker = g_timeline->AddMarker(position, "Marker");
-                if (marker || ((GetKeyState(VK_MENU) & 0x8000) != 0 && !state.markers.empty()))
+                if (marker)
                 {
                     (void)SaveTimeline(g_mainWindow);
                     InvalidateRect(window, nullptr, FALSE);
