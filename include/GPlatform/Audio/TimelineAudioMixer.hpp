@@ -105,11 +105,12 @@ namespace GPlatform::Audio
                     expected, true, std::memory_order_acq_rel))
                 {
                     auto& source = m_sources[i];
-                    source.enabled.store(true, std::memory_order_release);
+                    source.enabled.store(false, std::memory_order_relaxed);
                     source.current = nullptr;
                     source.currentOffset = 0;
                     source.write.store(0, std::memory_order_relaxed);
                     source.read.store(0, std::memory_order_relaxed);
+                    source.enabled.store(true, std::memory_order_release);
                     return static_cast<int>(i);
                 }
             }
