@@ -53,8 +53,10 @@ namespace GPlatform::Project
             {
                 if (value.empty() || value.is_absolute() || value.has_root_name() || value.has_root_directory())
                     return false;
-                for (const auto& part : value)
-                    if (part == L"..") return false;
+                const auto normalized = value.lexically_normal();
+                if (normalized.empty() || normalized == L".") return false;
+                for (const auto& part : normalized)
+                    if (part == L".." || part == L".") return false;
                 return true;
             };
             if (!isSafeRelativePath(startScenePath) || !isSafeRelativePath(assetDirectoryPath) ||
