@@ -197,13 +197,15 @@ namespace GPlatform::Project
             if (std::filesystem::is_regular_file(assetDatabase)) files.insert(L".gplatform-assets");
             if (options.useExplicitAssetList)
             {
+                const auto absoluteAssetRoot = std::filesystem::weakly_canonical(root / assetDirectory);
                 for (const auto& relativeAsset : options.includedAssetPaths)
                 {
                     if (!IsSafeRelative(relativeAsset))
                     { SetError(error, "Resolved dependency contains an unsafe relative path"); return false; }
                     const auto absoluteAsset = std::filesystem::weakly_canonical(root / relativeAsset);
-                    if (!IsWithin(root, absoluteAsset) || !std::filesystem::is_regular_file(absoluteAsset))
-                    { SetError(error, "Resolved dependency is missing or escapes the project root"); return false; }
+                    if (!IsWithin(root, absoluteAsset) || !IsWithin(absoluteAssetRoot, absoluteAsset) ||
+                        !std::filesystem::is_regular_file(absoluteAsset))
+                    { SetError(error, "Resolved dependency is missing or escapes the configured asset directory"); return false; }
                     files.insert(std::filesystem::relative(absoluteAsset, root).lexically_normal());
                     if (files.size() > MaximumEntries)
                     { SetError(error, "Project contains too many package entries"); return false; }
