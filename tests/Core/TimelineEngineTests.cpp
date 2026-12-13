@@ -281,6 +281,30 @@ int main()
     assert(findSlide(*slideNext).timelineStart == 10 * TicksPerSecond);
     assert(findSlide(*slideNext).sourceIn == TicksPerSecond);
     assert(slideTimeline.Undo());
+    assert(slideTimeline.Redo());
+    assert(slideTimeline.Snapshot().clips.size() == 3);
+    assert(!slideTimeline.SlideClip(*slideMiddle, 20 * TicksPerSecond));
+
+    // Slip rejects source ranges before zero and leaves the timeline unchanged.
+    const auto invalidSlipBefore = slipTimeline.Snapshot();
+    assert(!slipTimeline.SlipClip(*slipped, -10 * TicksPerSecond));
+    const auto invalidSlipAfter = slipTimeline.Snapshot();
+    assert(invalidSlipAfter.clips.front().sourceIn == invalidSlipBefore.clips.front().sourceIn);
+    assert(invalidSlipAfter.clips.front().timelineStart == invalidSlipBefore.clips.front().timelineStart);
+
+    // Roll rejects non-contiguous pairs without partially mutating either clip.
+    TimelineEngine invalidRollTimeline;
+    assert(invalidRollTimeline.SetDuration(20 * TicksPerSecond));
+    const auto invalidRollTrack = invalidRollTimeline.AddTrack(TrackType::Video, "Invalid roll");
+    assert(invalidRollTrack);
+    const auto invalidRollLeft = invalidRollTimeline.AddClip(*invalidRollTrack, "left", 0, 4 * TicksPerSecond, 0);
+    const auto invalidRollRight = invalidRollTimeline.AddClip(*invalidRollTrack, "right", 0, 4 * TicksPerSecond, 5 * TicksPerSecond);
+    assert(invalidRollLeft && invalidRollRight);
+    const auto invalidRollBefore = invalidRollTimeline.Snapshot();
+    assert(!invalidRollTimeline.RollEdit(*invalidRollLeft, *invalidRollRight, TicksPerSecond));
+    const auto invalidRollAfter = invalidRollTimeline.Snapshot();
+    assert(invalidRollAfter.clips[0].sourceOut == invalidRollBefore.clips[0].sourceOut);
+    assert(invalidRollAfter.clips[1].timelineStart == invalidRollBefore.clips[1].timelineStart);
 
     // Multi-selection group move is atomic, preserves relative offsets, and is undoable.
     TimelineEngine groupTimeline;
