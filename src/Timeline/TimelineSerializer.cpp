@@ -14,10 +14,11 @@ namespace GPlatform::Timeline
     namespace
     {
         constexpr std::array<char, 8> Magic{'G','P','L','T','L','N','0','1'};
-        constexpr std::uint32_t Version = 3;
+        constexpr std::uint32_t Version = 4;
         constexpr std::uint32_t MaxTracks = 256;
         constexpr std::uint32_t MaxClips = 100000;
         constexpr std::uint32_t MaxTransitions = 100000;
+        constexpr std::uint32_t MaxMarkers = 100000;
         constexpr std::uint32_t MaxLanesPerClip = 8;
         constexpr std::uint32_t MaxKeysPerLane = 1000000;
         constexpr std::uint32_t MaxStringBytes = 4096;
@@ -219,6 +220,12 @@ namespace GPlatform::Timeline
                 if (!WriteString(out, transition.id) || !WriteString(out, transition.outgoingClipId) ||
                     !WriteString(out, transition.incomingClipId) || !Write(out, transition.timelineStart) ||
                     !Write(out, transition.duration) || !WriteEnum(out, transition.type)) return false;
+            if (s.markers.size() > MaxMarkers) return false;
+            const auto markerCount = static_cast<std::uint32_t>(s.markers.size());
+            if (!Write(out, markerCount)) return false;
+            for (const auto& marker : s.markers)
+                if (!WriteString(out, marker.id) || !WriteString(out, marker.name) ||
+                    !Write(out, marker.position) || !Write(out, marker.duration)) return false;
             return out.good();
         }
 
@@ -287,6 +294,14 @@ namespace GPlatform::Timeline
                         !ReadString(in, transition.incomingClipId) || !Read(in, transition.timelineStart) ||
                         !Read(in, transition.duration) || !ReadEnum(in, transition.type, static_cast<std::uint8_t>(TimelineTransitionType::LumaFade)))
                         return false;
+            }
+            if (version >= 4)
+            {
+                if (!Read(in, count) || count > MaxMarkers) return false;
+                s.markers.resize(count);
+                for (auto& marker : s.markers)
+                    if (!ReadString(in, marker.id) || !ReadString(in, marker.name) ||
+                        !Read(in, marker.position) || !Read(in, marker.duration)) return false;
             }
             return in.good();
         }
