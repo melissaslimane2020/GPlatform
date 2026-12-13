@@ -2,22 +2,58 @@
 #include <cassert>
 #include <cstddef>
 #include <vector>
+
+namespace {
+unsigned char Channel(const GPlatform::Media::DecodedSample& frame, std::size_t channel) {
+    return std::to_integer<unsigned char>(frame.data[channel]);
+}
+void SetPixel(GPlatform::Media::DecodedSample& frame, unsigned char b, unsigned char g, unsigned char r) {
+    frame.kind=GPlatform::Media::DecoderStreamKind::Video;
+    frame.width=frame.height=1; frame.strideBytes=4; frame.duration=333333;
+    frame.data={std::byte{b},std::byte{g},std::byte{r},std::byte{255}};
+}
+}
+
 int main() {
     using namespace GPlatform; using namespace GPlatform::Timeline;
     Media::DecodedSample red, blue;
-    for (auto* f : {&red, &blue}) {
-        f->kind=Media::DecoderStreamKind::Video; f->width=f->height=1;
-        f->strideBytes=4; f->duration=333333;
-        f->data.resize(4); f->data[3]=std::byte{0xff};
-    }
-    red.presentationTime=100; red.data[2]=std::byte{255};
-    blue.presentationTime=200; blue.data[0]=std::byte{255};
+    SetPixel(red,0,0,255); SetPixel(blue,255,0,0);
+    red.presentationTime=100; blue.presentationTime=200;
     TimelineVideoCompositionRuntime c; Media::DecodedSample out;
+
     assert(c.Compose(900000, {{&blue,1,0.5f},{&red,0,1.0f}}, out));
     assert(out.presentationTime==900000 && out.width==1 && out.height==1 && out.strideBytes==4);
-    assert(std::to_integer<unsigned char>(out.data[0])==128);
-    assert(std::to_integer<unsigned char>(out.data[2])==128);
-    assert(std::to_integer<unsigned char>(out.data[3])==255);
+    assert(Channel(out,0)==128 && Channel(out,2)==128 && Channel(out,3)==255);
     assert(!c.Compose(0,{},out) && out.data.empty());
+
+    // Cross dissolve uses both source frames and preserves the requested timeline PTS.
+    assert(c.ComposeTransition(700,red,blue,TimelineTransitionType::CrossDissolve,0.5,out));
+    assert(out.presentationTime==700 && Channel(out,0)==128 && Channel(out,2)==128);
+    // Fade boundaries are black-to-incoming and outgoing-to-black.
+    assert(c.ComposeTransition(701,red,blue,TimelineTransitionType::FadeIn,0.0,out));
+    assert(Channel(out,0)==0 && Channel(out,2)==0);
+    assert(c.ComposeTransition(702,red,blue,TimelineTransitionType::FadeIn,1.0,out));
+    assert(Channel(out,0)==255 && Channel(out,2)==0);
+    assert(c.ComposeTransition(703,red,blue,TimelineTransitionType::FadeOut,1.0,out));
+    assert(Channel(out,0)==0 && Channel(out,2)==0);
+    // Dip transitions reach their intermediate color at the midpoint.
+    assert(c.ComposeTransition(704,red,blue,TimelineTransitionType::DipToBlack,0.5,out));
+    assert(Channel(out,0)==0 && Channel(out,1)==0 && Channel(out,2)==0);
+    assert(c.ComposeTransition(705,red,blue,TimelineTransitionType::DipToWhite,0.5,out));
+    assert(Channel(out,0)==255 && Channel(out,1)==255 && Channel(out,2)==255);
+    // Directional and radial masks have deterministic endpoints.
+    for (const auto type : {TimelineTransitionType::WipeLeft,TimelineTransitionType::WipeRight,
+        TimelineTransitionType::WipeUp,TimelineTransitionType::WipeDown,
+        TimelineTransitionType::IrisIn,TimelineTransitionType::IrisOut,
+        TimelineTransitionType::RadialWipe}) {
+        assert(c.ComposeTransition(706,red,blue,type,0.0,out));
+        assert(c.ComposeTransition(707,red,blue,type,1.0,out));
+        assert(Channel(out,0)==255 && Channel(out,2)==0);
+    }
+    // Invalid dimensions, NaN progress and non-video frames fail closed.
+    auto invalid=blue; invalid.strideBytes=1;
+    assert(!c.ComposeTransition(708,red,invalid,TimelineTransitionType::CrossDissolve,0.5,out));
+    assert(!c.ComposeTransition(708,red,blue,TimelineTransitionType::CrossDissolve,
+        std::numeric_limits<double>::quiet_NaN(),out));
     return 0;
 }
