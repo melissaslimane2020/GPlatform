@@ -195,6 +195,21 @@ namespace GPlatform::Timeline
             return m_state;
         }
 
+        // Replace the complete serialized edit state atomically. Runtime history
+        // is intentionally cleared so Undo cannot cross a project-load boundary.
+        [[nodiscard]] bool ReplaceState(TimelineState state)
+        {
+            if (!Validate(state) || state.inPoint < 0 || state.outPoint < 0 ||
+                (state.outPoint != 0 && state.outPoint <= state.inPoint) ||
+                (state.duration > 0 && state.outPoint > state.duration))
+                return false;
+            std::lock_guard lock(m_mutex);
+            m_state = std::move(state);
+            m_undo.clear();
+            m_redo.clear();
+            return true;
+        }
+
         [[nodiscard]] bool SetName(std::string name)
         {
             if (name.empty() || name.size() > 256) return false;
