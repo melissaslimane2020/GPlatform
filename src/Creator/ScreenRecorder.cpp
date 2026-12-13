@@ -85,7 +85,7 @@ namespace GPlatform::Creator
                 height = static_cast<UINT>(outputDesc.DesktopCoordinates.bottom - outputDesc.DesktopCoordinates.top);
                 if (!width || !height || (expectedWidth && expectedWidth != width) || (expectedHeight && expectedHeight != height)) return DXGI_ERROR_INVALID_CALL;
                 D3D_FEATURE_LEVEL obtained{}; constexpr D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
-                hr = D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &device, &obtained, &context);
+                hr = D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &device, &obtained, &context);
                 if (hr == E_INVALIDARG)
                     hr = D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels + 1, static_cast<UINT>(std::size(levels) - 1), D3D11_SDK_VERSION, &device, &obtained, &context);
                 if (FAILED(hr)) return hr; ComPtr<IDXGIOutput1> output1; hr = output.As(&output1); if (FAILED(hr)) return hr;
@@ -477,7 +477,10 @@ namespace GPlatform::Creator
         }
         if (FAILED(result))
         {
-            SetError(HResultMessage(L"Media Foundation screen recorder initialization", result));
+            if (result == MF_E_TOPO_CODEC_NOT_FOUND)
+                SetError(L"A hardware H.264 encoder could not be verified. Recording was stopped instead of falling back to software encoding.");
+            else
+                SetError(HResultMessage(L"Media Foundation screen recorder initialization", result));
             signalStartup(false);
         }
         else
