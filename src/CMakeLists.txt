@@ -153,6 +153,7 @@ add_executable(GPlatform WIN32
     Editor/EditorPanels.cpp
     Editor/AudioEditorWindow.cpp
     Creator/ScreenRecorder.cpp
+    Creator/Mp4Validator.cpp
     Editor/CreatorStudioWindow.cpp
     Renderer/D3D11Viewport.cpp
     Platform/Windows/WinMain.cpp
