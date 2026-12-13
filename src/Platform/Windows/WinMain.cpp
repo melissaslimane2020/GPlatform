@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cwchar>
+#include <cmath>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -93,10 +94,8 @@ namespace
     std::unique_ptr<GPlatform::Timeline::TimelinePlaybackRuntime> g_timelinePlayback;
     std::filesystem::path g_timelinePath;
     HWND g_timelineWindow = nullptr;
-    HWND g_timelineList = nullptr;
+    HWND g_timelineCanvas = nullptr;
     HWND g_timelineStatus = nullptr;
-    std::string g_timelinePanelSignature;
-    std::vector<std::string> g_timelineListClipIds;
     std::chrono::steady_clock::time_point g_lastFrameTime{};
     HWND g_mainWindow = nullptr;
     ULONGLONG g_lastAutoSaveTick = 0;
@@ -167,8 +166,194 @@ namespace
     }
 
     constexpr wchar_t TimelineWindowClassName[] = L"GPlatform.Editor.TimelineWindow";
-    constexpr int TimelineListControlId = 7100;
+    constexpr wchar_t TimelineCanvasWindowClassName[] = L"GPlatform.Editor.TimelineCanvas";
     constexpr int TimelineStatusControlId = 7101;
+    constexpr int TimelineCanvasControlId = 7102;
+    constexpr int TimelineLabelWidth = 150;
+    constexpr int TimelineRulerHeight = 28;
+    constexpr int TimelineTrackRowHeight = 42;
+
+    GPlatform::Timeline::Tick TimelineDisplayEnd(const GPlatform::Timeline::TimelineState& state)
+    {
+        auto end = state.duration;
+        if (end <= 0)
+            for (const auto& clip : state.clips)
+                if (const auto clipEnd = clip.TimelineEnd()) end = (std::max)(end, *clipEnd);
+        return end > 0 ? end : 60 * GPlatform::Timeline::TicksPerSecond;
+    }
+
+    void SeekTimelineCanvas(HWND canvas, int x)
+    {
+        if (!g_timeline) return;
+        RECT client{};
+        GetClientRect(canvas, &client);
+        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
+        const int relativeX = (std::clamp)(x - TimelineLabelWidth, 0, plotWidth);
+        const auto state = g_timeline->Snapshot();
+        const auto displayEnd = TimelineDisplayEnd(state);
+        const auto viewStart = state.inPoint;
+        const auto viewEnd = state.outPoint > viewStart ? state.outPoint : displayEnd;
+        if (viewEnd <= viewStart) return;
+        const auto position = viewStart + static_cast<GPlatform::Timeline::Tick>(
+            (static_cast<long double>(relativeX) / plotWidth) * (viewEnd - viewStart));
+        if (g_timelinePlayback)
+        {
+            if (g_timelinePlayback->Seek(position))
+                (void)g_timelinePlayback->Update();
+        }
+        else
+        {
+            (void)g_timeline->SetPlaybackPosition(position);
+        }
+        InvalidateRect(canvas, nullptr, FALSE);
+    }
+
+    void DrawTimelineCanvas(HWND canvas, HDC dc)
+    {
+        RECT client{};
+        GetClientRect(canvas, &client);
+        FillRect(dc, &client, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1));
+        SetBkMode(dc, TRANSPARENT);
+
+        if (!g_timeline)
+        {
+            const wchar_t* message = L"Create or open a project Timeline to begin.";
+            TextOutW(dc, 12, 12, message, static_cast<int>(wcslen(message)));
+            return;
+        }
+
+        const auto state = g_timeline->Snapshot();
+        const auto displayEnd = TimelineDisplayEnd(state);
+        const auto viewStart = state.inPoint;
+        const auto viewEnd = state.outPoint > viewStart ? state.outPoint : displayEnd;
+        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
+        const int rowCount = static_cast<int>(state.tracks.size());
+        const auto xForTick = [&](GPlatform::Timeline::Tick tick)
+        {
+            const auto clamped = (std::clamp)(tick, viewStart, viewEnd);
+            const double ratio = static_cast<double>(clamped - viewStart) /
+                static_cast<double>((std::max)(GPlatform::Timeline::Tick{1}, viewEnd - viewStart));
+            return TimelineLabelWidth + static_cast<int>(ratio * plotWidth);
+        };
+
+        HBRUSH headerBrush = CreateSolidBrush(RGB(232, 235, 240));
+        RECT header{0, 0, client.right, TimelineRulerHeight};
+        FillRect(dc, &header, headerBrush);
+        DeleteObject(headerBrush);
+
+        const double viewSeconds = static_cast<double>(viewEnd - viewStart) /
+            static_cast<double>(GPlatform::Timeline::TicksPerSecond);
+        const int tickSeconds = (std::max)(1, static_cast<int>(std::ceil(viewSeconds / 12.0)));
+        HPEN gridPen = CreatePen(PS_SOLID, 1, RGB(215, 220, 228));
+        const auto oldPen = SelectObject(dc, gridPen);
+        for (int second = 0; second <= static_cast<int>(std::ceil(viewSeconds)); second += tickSeconds)
+        {
+            const auto tick = viewStart + static_cast<GPlatform::Timeline::Tick>(second) *
+                GPlatform::Timeline::TicksPerSecond;
+            const int x = xForTick(tick);
+            MoveToEx(dc, x, TimelineRulerHeight, nullptr);
+            LineTo(dc, x, client.bottom);
+            const auto label = std::to_wstring(
+                static_cast<double>(tick) / GPlatform::Timeline::TicksPerSecond) + L"s";
+            TextOutW(dc, x + 3, 7, label.c_str(), static_cast<int>(label.size()));
+        }
+
+        auto tracks = state.tracks;
+        std::stable_sort(tracks.begin(), tracks.end(),
+            [](const auto& left, const auto& right) { return left.order < right.order; });
+        for (int row = 0; row < rowCount; ++row)
+        {
+            const auto& track = tracks[static_cast<std::size_t>(row)];
+            const int y = TimelineRulerHeight + row * TimelineTrackRowHeight;
+            RECT labelRect{0, y, TimelineLabelWidth - 2, y + TimelineTrackRowHeight - 1};
+            HBRUSH labelBrush = CreateSolidBrush(RGB(242, 244, 247));
+            FillRect(dc, &labelRect, labelBrush);
+            DeleteObject(labelBrush);
+
+            const auto trackLabel = Utf8ToWide(track.name);
+            RECT trackTextRect{8, y + 4, TimelineLabelWidth - 8, y + TimelineTrackRowHeight - 4};
+            SetTextColor(dc, RGB(35, 43, 55));
+            DrawTextW(dc, trackLabel.c_str(), -1, &trackTextRect,
+                DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+
+            HPEN separator = CreatePen(PS_SOLID, 1, RGB(220, 224, 230));
+            const auto previousPen = SelectObject(dc, separator);
+            MoveToEx(dc, 0, y + TimelineTrackRowHeight - 1, nullptr);
+            LineTo(dc, client.right, y + TimelineTrackRowHeight - 1);
+            SelectObject(dc, previousPen);
+            DeleteObject(separator);
+
+            for (const auto& clip : state.clips)
+            {
+                if (clip.trackId != track.id) continue;
+                const auto clipEnd = clip.TimelineEnd();
+                if (!clipEnd || *clipEnd <= viewStart || clip.timelineStart >= viewEnd) continue;
+                const int left = xForTick(clip.timelineStart);
+                const int right = (std::max)(left + 8, xForTick(*clipEnd));
+                RECT clipRect{left + 1, y + 5, (std::min)(right - 1, client.right - 2),
+                    y + TimelineTrackRowHeight - 5};
+                const COLORREF color = track.type == GPlatform::Timeline::TrackType::Audio
+                    ? RGB(54, 112, 174) : RGB(48, 137, 104);
+                HBRUSH clipBrush = CreateSolidBrush(color);
+                FillRect(dc, &clipRect, clipBrush);
+                DeleteObject(clipBrush);
+                SetTextColor(dc, RGB(255, 255, 255));
+                RECT clipTextRect{clipRect.left + 5, clipRect.top, clipRect.right - 3, clipRect.bottom};
+                const auto clipLabel = Utf8ToWide(clip.assetId);
+                DrawTextW(dc, clipLabel.c_str(), -1, &clipTextRect,
+                    DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            }
+        }
+
+        const auto playhead = g_timelinePlayback
+            ? g_timelinePlayback->Snapshot().position : state.playhead;
+        HPEN playheadPen = CreatePen(PS_SOLID, 2, RGB(210, 48, 48));
+        SelectObject(dc, playheadPen);
+        const int playheadX = xForTick(playhead);
+        MoveToEx(dc, playheadX, 0, nullptr);
+        LineTo(dc, playheadX, client.bottom);
+        SelectObject(dc, oldPen);
+        DeleteObject(playheadPen);
+        SelectObject(dc, oldPen);
+        DeleteObject(gridPen);
+
+        if (rowCount == 0)
+        {
+            const wchar_t* message = L"Add a video or audio track from the Timeline panel.";
+            TextOutW(dc, TimelineLabelWidth + 12, TimelineRulerHeight + 12,
+                message, static_cast<int>(wcslen(message)));
+        }
+    }
+
+    LRESULT CALLBACK TimelineCanvasWindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        switch (message)
+        {
+        case WM_PAINT:
+        {
+            PAINTSTRUCT paint{};
+            HDC dc = BeginPaint(window, &paint);
+            DrawTimelineCanvas(window, dc);
+            EndPaint(window, &paint);
+            return 0;
+        }
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_LBUTTONDOWN:
+            SetCapture(window);
+            SeekTimelineCanvas(window, GET_X_LPARAM(lParam));
+            return 0;
+        case WM_MOUSEMOVE:
+            if ((wParam & MK_LBUTTON) != 0)
+                SeekTimelineCanvas(window, GET_X_LPARAM(lParam));
+            return 0;
+        case WM_LBUTTONUP:
+            if (GetCapture() == window) ReleaseCapture();
+            SeekTimelineCanvas(window, GET_X_LPARAM(lParam));
+            return 0;
+        }
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
 
     LRESULT CALLBACK TimelineWindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
@@ -177,12 +362,12 @@ namespace
         case WM_CREATE:
         {
             const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
-            g_timelineStatus = CreateWindowExW(0, L"STATIC", L"Stopped | Frame 0 | 00:00:00.000",
-                WS_CHILD | WS_VISIBLE | SS_LEFT, 12, 10, 620, 22, window,
+            g_timelineStatus = CreateWindowExW(0, L"STATIC", L"Stopped | Frame 0",
+                WS_CHILD | WS_VISIBLE | SS_LEFT, 12, 10, 680, 22, window,
                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(TimelineStatusControlId)), instance, nullptr);
-            g_timelineList = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
-                WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
-                12, 42, 620, 260, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(TimelineListControlId)), instance, nullptr);
+            g_timelineCanvas = CreateWindowExW(WS_EX_CLIENTEDGE, TimelineCanvasWindowClassName, L"",
+                WS_CHILD | WS_VISIBLE, 12, 42, 680, 300, window,
+                reinterpret_cast<HMENU>(static_cast<INT_PTR>(TimelineCanvasControlId)), instance, nullptr);
             const struct { int id; const wchar_t* text; int x; int width; } buttons[] = {
                 {CommandTimelinePlay, L"Play", 12, 62},
                 {CommandTimelinePause, L"Pause", 80, 62},
@@ -194,22 +379,29 @@ namespace
             };
             for (const auto& button : buttons)
                 CreateWindowExW(0, L"BUTTON", button.text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    button.x, 312, button.width, 28, window,
+                    button.x, 352, button.width, 28, window,
                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(button.id)), instance, nullptr);
-            if (!g_timelineStatus || !g_timelineList) return -1;
+            if (!g_timelineStatus || !g_timelineCanvas) return -1;
             return 0;
         }
         case WM_SIZE:
         {
             const int width = LOWORD(lParam), height = HIWORD(lParam);
             if (g_timelineStatus) MoveWindow(g_timelineStatus, 12, 10, (std::max)(100, width - 24), 22, TRUE);
-            if (g_timelineList) MoveWindow(g_timelineList, 12, 42, (std::max)(100, width - 24), (std::max)(80, height - 88), TRUE);
+            if (g_timelineCanvas) MoveWindow(g_timelineCanvas, 12, 42, (std::max)(100, width - 24), (std::max)(80, height - 88), TRUE);
             const int buttonY = (std::max)(130, height - 38);
             for (const int id : {CommandTimelinePlay, CommandTimelinePause, CommandTimelineStop,
                 CommandAddVideoTrack, CommandAddAudioTrack, CommandAddTimelineClip, CommandSaveTimeline})
             {
                 const HWND button = GetDlgItem(window, id);
-                if (button) { RECT r{}; GetWindowRect(button, &r); POINT p{r.left, r.top}; ScreenToClient(window, &p); MoveWindow(button, p.x, buttonY, r.right-r.left, 28, TRUE); }
+                if (button)
+                {
+                    RECT rect{};
+                    GetWindowRect(button, &rect);
+                    POINT point{rect.left, rect.top};
+                    ScreenToClient(window, &point);
+                    MoveWindow(button, point.x, buttonY, rect.right - rect.left, 28, TRUE);
+                }
             }
             return 0;
         }
@@ -225,9 +417,8 @@ namespace
             return 0;
         case WM_DESTROY:
             g_timelineWindow = nullptr;
-            g_timelineList = nullptr;
+            g_timelineCanvas = nullptr;
             g_timelineStatus = nullptr;
-            g_timelinePanelSignature.clear();
             return 0;
         }
         return DefWindowProcW(window, message, wParam, lParam);
@@ -239,14 +430,27 @@ namespace
         static bool registered = false;
         if (!registered)
         {
-            WNDCLASSEXW wc{};
-            wc.cbSize = sizeof(wc);
-            wc.lpfnWndProc = TimelineWindowProcedure;
-            wc.hInstance = instance;
-            wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-            wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
-            wc.lpszClassName = TimelineWindowClassName;
-            if (RegisterClassExW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+            WNDCLASSEXW canvasClass{};
+            canvasClass.cbSize = sizeof(canvasClass);
+            canvasClass.lpfnWndProc = TimelineCanvasWindowProcedure;
+            canvasClass.hInstance = instance;
+            canvasClass.hCursor = LoadCursorW(nullptr, IDC_CROSS);
+            canvasClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+            canvasClass.lpszClassName = TimelineCanvasWindowClassName;
+            if (RegisterClassExW(&canvasClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+            {
+                MessageBoxW(owner, L"Timeline canvas could not be registered.", WindowTitle, MB_OK | MB_ICONERROR);
+                return;
+            }
+
+            WNDCLASSEXW panelClass{};
+            panelClass.cbSize = sizeof(panelClass);
+            panelClass.lpfnWndProc = TimelineWindowProcedure;
+            panelClass.hInstance = instance;
+            panelClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            panelClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+            panelClass.lpszClassName = TimelineWindowClassName;
+            if (RegisterClassExW(&panelClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
             {
                 MessageBoxW(owner, L"Timeline panel window could not be registered.", WindowTitle, MB_OK | MB_ICONERROR);
                 return;
@@ -256,7 +460,7 @@ namespace
         if (!g_timelineWindow)
             g_timelineWindow = CreateWindowExW(WS_EX_TOOLWINDOW, TimelineWindowClassName,
                 L"GPlatform Timeline", WS_OVERLAPPEDWINDOW,
-                CW_USEDEFAULT, CW_USEDEFAULT, 720, 430, owner, nullptr, instance, nullptr);
+                CW_USEDEFAULT, CW_USEDEFAULT, 900, 470, owner, nullptr, instance, nullptr);
         if (g_timelineWindow)
         {
             ShowWindow(g_timelineWindow, SW_SHOW);
@@ -266,49 +470,9 @@ namespace
 
     void RefreshTimelinePanel()
     {
-        if (!g_timelineWindow || !g_timelineList || !g_timelineStatus || !g_timeline) return;
+        if (!g_timelineWindow || !g_timelineCanvas || !g_timelineStatus || !g_timeline) return;
         const auto state = g_timeline->Snapshot();
-        std::string signature = state.id + ":" + std::to_string(state.tracks.size()) + ":" +
-            std::to_string(state.clips.size());
-        for (const auto& track : state.tracks)
-            signature += "|" + track.id + ":" + track.name + ":" + std::to_string(track.order);
-        for (const auto& clip : state.clips)
-            signature += "|" + clip.id + ":" + clip.assetId + ":" + clip.trackId + ":" +
-                std::to_string(clip.timelineStart) + ":" + std::to_string(clip.sourceIn) + ":" +
-                std::to_string(clip.sourceOut) + ":" + std::to_string(clip.playbackRate);
-        if (signature != g_timelinePanelSignature)
-        {
-            SendMessageW(g_timelineList, LB_RESETCONTENT, 0, 0);
-            g_timelineListClipIds.clear();
-            for (const auto& track : state.tracks)
-            {
-                const std::wstring label = (track.type == GPlatform::Timeline::TrackType::Audio ? L"[A] " : L"[V] ") +
-                    Utf8ToWide(track.name);
-                const auto trackRow = SendMessageW(g_timelineList, LB_ADDSTRING, 0,
-                    reinterpret_cast<LPARAM>(label.c_str()));
-                if (trackRow != LB_ERR && trackRow != LB_ERRSPACE)
-                    (void)SendMessageW(g_timelineList, LB_SETITEMDATA,
-                        static_cast<WPARAM>(trackRow), static_cast<LPARAM>(-1));
-                for (const auto& clip : state.clips)
-                {
-                    if (clip.trackId != track.id) continue;
-                    const double seconds = static_cast<double>(clip.timelineStart) /
-                        static_cast<double>(GPlatform::Timeline::TicksPerSecond);
-                    const std::wstring clipLabel = L"    " + Utf8ToWide(clip.assetId) +
-                        L"  @ " + std::to_wstring(seconds) + L"s";
-                    const auto clipRow = SendMessageW(g_timelineList, LB_ADDSTRING, 0,
-                        reinterpret_cast<LPARAM>(clipLabel.c_str()));
-                    if (clipRow != LB_ERR && clipRow != LB_ERRSPACE)
-                    {
-                        const auto clipIndex = static_cast<LPARAM>(g_timelineListClipIds.size());
-                        g_timelineListClipIds.push_back(clip.id);
-                        (void)SendMessageW(g_timelineList, LB_SETITEMDATA,
-                            static_cast<WPARAM>(clipRow), clipIndex);
-                    }
-                }
-            }
-            g_timelinePanelSignature = std::move(signature);
-        }
+        InvalidateRect(g_timelineCanvas, nullptr, FALSE);
         if (g_timelinePlayback)
         {
             const auto snapshot = g_timelinePlayback->Snapshot();
@@ -317,15 +481,17 @@ namespace
             const wchar_t* stateText = snapshot.state == GPlatform::Timeline::PlaybackState::Playing ? L"Playing" :
                 snapshot.state == GPlatform::Timeline::PlaybackState::Paused ? L"Paused" :
                 snapshot.state == GPlatform::Timeline::PlaybackState::Ended ? L"Ended" : L"Stopped";
-            const auto text = Utf8ToWide(state.name) + L" | " + std::wstring(stateText) + L" | Frame " + std::to_wstring(snapshot.frame) +
-                L" | " + std::to_wstring(seconds) + L"s | " +
-                std::to_wstring(state.tracks.size()) + L" tracks / " +
-                std::to_wstring(state.clips.size()) + L" clips";
+            const auto text = Utf8ToWide(state.name) + L" | " + std::wstring(stateText) +
+                L" | Frame " + std::to_wstring(snapshot.frame) + L" | " +
+                std::to_wstring(seconds) + L"s | " + std::to_wstring(state.tracks.size()) +
+                L" tracks / " + std::to_wstring(state.clips.size()) + L" clips";
             SetWindowTextW(g_timelineStatus, text.c_str());
         }
         else
         {
-            SetWindowTextW(g_timelineStatus, L"Timeline ready | Playback unavailable (initialize an audio device)");
+            const auto text = Utf8ToWide(state.name) +
+                L" | Timeline ready | Playback unavailable (initialize a stereo audio device)";
+            SetWindowTextW(g_timelineStatus, text.c_str());
         }
     }
 
