@@ -9,6 +9,7 @@
 #include <cwchar>
 #include <iterator>
 #include <string_view>
+#include <charconv>
 
 namespace GPlatform::Editor
 {
@@ -61,6 +62,19 @@ namespace GPlatform::Editor
             return nullptr;
         }
 
+        bool ParseWidgetKey(std::string_view key, int& id, std::string_view& field) noexcept
+        {
+            constexpr std::string_view prefix = "widget.";
+            if (!key.starts_with(prefix)) return false;
+            key.remove_prefix(prefix.size());
+            const auto separator = key.find('.');
+            if (separator == std::string_view::npos) return false;
+            const auto parsed = std::from_chars(key.data(), key.data() + separator, id);
+            if (parsed.ec != std::errc{} || parsed.ptr != key.data() + separator || id <= 0) return false;
+            field = key.substr(separator + 1);
+            return !field.empty();
+        }
+
         bool IsButtonControl(HWND window) noexcept
         {
             wchar_t className[32]{};
@@ -80,23 +94,32 @@ namespace GPlatform::Editor
         }
 
         void DrawRoundedButton(const DRAWITEMSTRUCT& item, const ThemePalette& palette,
-            const ThemeMetrics& metrics) noexcept
+            const ThemeMetrics& metrics, const ThemeWidgetStyle* style) noexcept
         {
             const bool disabled = (item.itemState & ODS_DISABLED) != 0;
             const bool pressed = (item.itemState & ODS_SELECTED) != 0;
             const bool hot = (item.itemState & ODS_HOTLIGHT) != 0;
-            const COLORREF fill = disabled ? palette.panelHeader :
+            const COLORREF inheritedFill = disabled ? palette.panelHeader :
                 pressed ? palette.buttonPressed : hot ? palette.buttonHover : palette.buttonBackground;
+            const COLORREF stateFill = pressed && style && style->pressed != CLR_INVALID ? style->pressed :
+                hot && style && style->hover != CLR_INVALID ? style->hover : inheritedFill;
+            const COLORREF fill = style && style->background != CLR_INVALID && !hot && !pressed
+                ? style->background : stateFill;
+            const COLORREF border = style && style->border != CLR_INVALID ? style->border : palette.border;
+            const COLORREF foreground = style && style->foreground != CLR_INVALID ? style->foreground :
+                (disabled ? palette.textSecondary : palette.textPrimary);
+            const int thickness = style && style->borderThickness >= 0 ? style->borderThickness : metrics.borderThickness;
+            const int corner = style && style->cornerRadius >= 0 ? style->cornerRadius : metrics.buttonCornerRadius;
             HBRUSH brush = CreateSolidBrush(fill);
-            HPEN pen = CreatePen(PS_SOLID, metrics.borderThickness, palette.border);
+            HPEN pen = CreatePen(PS_SOLID, (std::max)(1, thickness), border);
             const auto oldBrush = SelectObject(item.hDC, brush);
             const auto oldPen = SelectObject(item.hDC, pen);
             RECT rect = item.rcItem;
             InflateRect(&rect, -1, -1);
-            const int radius = metrics.buttonCornerRadius * 2;
+            const int radius = corner * 2;
             RoundRect(item.hDC, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
             SetBkMode(item.hDC, TRANSPARENT);
-            SetTextColor(item.hDC, disabled ? palette.textSecondary : palette.textPrimary);
+            SetTextColor(item.hDC, foreground);
             wchar_t text[256]{};
             GetWindowTextW(item.hwndItem, text, static_cast<int>(std::size(text)));
             DrawTextW(item.hDC, text, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -359,7 +382,32 @@ namespace GPlatform::Editor
     {
         m_palette = ThemePalette{};
         m_metrics = ThemeMetrics{};
+        m_widgetStyles.clear();
         RebuildResources();
+    }
+
+    bool ThemeManager::SetWidgetStyle(int controlId, const ThemeWidgetStyle& style) noexcept
+    {
+        if (controlId <= 0 || style.borderThickness < -1 || style.borderThickness > 8 ||
+            style.cornerRadius < -1 || style.cornerRadius > 32 || style.fontPoints < -1 || style.fontPoints > 72 ||
+            style.fontWeight < -1 || style.fontWeight > 1000 || style.width < -1 || style.width > 8192 ||
+            style.height < -1 || style.height > 8192 || style.fontFace.find_first_of(L"\\r\\n=") != std::wstring::npos)
+            return false;
+        try { m_widgetStyles[controlId] = style; RebuildResources(); return true; }
+        catch (...) { return false; }
+    }
+
+    bool ThemeManager::RemoveWidgetStyle(int controlId) noexcept
+    {
+        const auto removed = m_widgetStyles.erase(controlId) != 0;
+        if (removed) RebuildResources();
+        return removed;
+    }
+
+    const ThemeWidgetStyle* ThemeManager::FindWidgetStyle(int controlId) const noexcept
+    {
+        const auto found = m_widgetStyles.find(controlId);
+        return found == m_widgetStyles.end() ? nullptr : &found->second;
     }
 
     bool ThemeManager::Load(const std::filesystem::path& path) noexcept
@@ -382,6 +430,27 @@ namespace GPlatform::Editor
                     *color = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
                 else if (auto* metric = MetricValue(metrics, key))
                     *metric = std::stoi(std::string(value));
+                else
+                {
+                    int id = 0; std::string_view field;
+                    if (ParseWidgetKey(key, id, field))
+                    {
+                        auto& style = m_widgetStyles[id];
+                        if (field == "background") style.background = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
+                        else if (field == "foreground") style.foreground = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
+                        else if (field == "border") style.border = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
+                        else if (field == "hover") style.hover = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
+                        else if (field == "pressed") style.pressed = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
+                        else if (field == "border_thickness") style.borderThickness = std::stoi(std::string(value));
+                        else if (field == "corner_radius") style.cornerRadius = std::stoi(std::string(value));
+                        else if (field == "font_points") style.fontPoints = std::stoi(std::string(value));
+                        else if (field == "font_weight") style.fontWeight = std::stoi(std::string(value));
+                        else if (field == "width") style.width = std::stoi(std::string(value));
+                        else if (field == "height") style.height = std::stoi(std::string(value));
+                        else if (field == "enabled") style.enabled = value == "1";
+                        else if (field == "visible") style.visible = value == "1";
+                    }
+                }
             }
             catch (...) { /* Invalid individual tokens retain their safe defaults. */ }
         }
@@ -396,6 +465,16 @@ namespace GPlatform::Editor
             !validMetric(metrics.timelineLabelWidth, 90, 300) ||
             !validMetric(metrics.buttonCornerRadius, 1, 24) || !validMetric(metrics.borderThickness, 1, 4))
             return false;
+        for (const auto& [id, style] : m_widgetStyles)
+        {
+            (void)id;
+            if (style.borderThickness < -1 || style.borderThickness > 8 ||
+                style.cornerRadius < -1 || style.cornerRadius > 32 ||
+                style.fontPoints < -1 || style.fontPoints > 72 ||
+                style.fontWeight < -1 || style.fontWeight > 1000 ||
+                style.width < -1 || style.width > 8192 || style.height < -1 || style.height > 8192 ||
+                style.fontFace.find_first_of(L"\\r\\n=") != std::wstring::npos) return false;
+        }
         m_palette = palette;
         m_metrics = metrics;
         RebuildResources();
@@ -438,6 +517,21 @@ namespace GPlatform::Editor
             metric("timeline_label_width", m_metrics.timelineLabelWidth);
             metric("button_corner_radius", m_metrics.buttonCornerRadius);
             metric("border_thickness", m_metrics.borderThickness);
+            for (const auto& [id, style] : m_widgetStyles)
+            {
+                const auto prefix = "widget." + std::to_string(id) + ".";
+                const auto widgetColor = [&](const char* field, COLORREF value)
+                { if (value != CLR_INVALID) output << prefix << field << '=' << std::hex << static_cast<unsigned long>(value) << std::dec << '\\n'; };
+                const auto widgetMetric = [&](const char* field, int value)
+                { if (value >= 0) output << prefix << field << '=' << value << '\\n'; };
+                widgetColor("background", style.background); widgetColor("foreground", style.foreground);
+                widgetColor("border", style.border); widgetColor("hover", style.hover); widgetColor("pressed", style.pressed);
+                widgetMetric("border_thickness", style.borderThickness); widgetMetric("corner_radius", style.cornerRadius);
+                widgetMetric("font_points", style.fontPoints); widgetMetric("font_weight", style.fontWeight);
+                widgetMetric("width", style.width); widgetMetric("height", style.height);
+                output << prefix << "enabled=" << (style.enabled ? 1 : 0) << '\\n';
+                output << prefix << "visible=" << (style.visible ? 1 : 0) << '\\n';
+            }
             output.close();
             if (!output) { DeleteFileW(temporary.c_str()); return false; }
             return MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
@@ -525,6 +619,8 @@ namespace GPlatform::Editor
         if (m_controlBrush) DeleteObject(m_controlBrush);
         if (m_buttonBrush) DeleteObject(m_buttonBrush);
         if (m_menuBrush) DeleteObject(m_menuBrush);
+        for (auto& [id, font] : m_widgetFonts) { (void)id; if (font) DeleteObject(font); }
+        m_widgetFonts.clear();
         m_bodyFont = CreateFontW(-MulDiv(m_metrics.bodyFontPoints, 96, 72), 0, 0, 0,
             FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -536,14 +632,47 @@ namespace GPlatform::Editor
         m_controlBrush = CreateSolidBrush(m_palette.controlBackground);
         m_buttonBrush = CreateSolidBrush(m_palette.buttonBackground);
         m_menuBrush = CreateSolidBrush(m_palette.menuBackground);
+        for (const auto& [id, style] : m_widgetStyles)
+        {
+            if (style.fontPoints < 0 && style.fontFace.empty() && style.fontWeight < 0) continue;
+            const int points = style.fontPoints >= 0 ? style.fontPoints : m_metrics.bodyFontPoints;
+            const int weight = style.fontWeight >= 0 ? style.fontWeight : FW_NORMAL;
+            const wchar_t* face = style.fontFace.empty() ? L"Segoe UI" : style.fontFace.c_str();
+            HFONT font = CreateFontW(-MulDiv(points, 96, 72), 0, 0, 0, weight, FALSE, FALSE, FALSE,
+                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                DEFAULT_PITCH | FF_DONTCARE, face);
+            if (font) m_widgetFonts.emplace(id, font);
+        }
     }
 
     BOOL CALLBACK ThemeManager::ApplyChildTheme(HWND child, LPARAM context) noexcept
     {
         auto* self = reinterpret_cast<ThemeManager*>(context);
         if (!self || !IsWindow(child)) return TRUE;
-        const HFONT font = IsTitleControl(child) ? self->m_titleFont : self->m_bodyFont;
+        const int controlId = GetDlgCtrlID(child);
+        const auto* style = self->FindWidgetStyle(controlId);
+        const HFONT font = style && self->m_widgetFonts.contains(controlId) ? self->m_widgetFonts.at(controlId) :
+            (IsTitleControl(child) ? self->m_titleFont : self->m_bodyFont);
         SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        if (style)
+        {
+            EnableWindow(child, style->enabled ? TRUE : FALSE);
+            ShowWindow(child, style->visible ? SW_SHOWNA : SW_HIDE);
+            if (style->width > 0 || style->height > 0)
+            {
+                RECT bounds{};
+                if (GetWindowRect(child, &bounds))
+                {
+                    HWND parent = GetParent(child);
+                    POINT origin{ bounds.left, bounds.top };
+                    if (parent) ScreenToClient(parent, &origin);
+                    SetWindowPos(child, nullptr, origin.x, origin.y,
+                        style->width > 0 ? style->width : bounds.right - bounds.left,
+                        style->height > 0 ? style->height : bounds.bottom - bounds.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+            }
+        }
         if (IsButtonControl(child))
         {
             const LONG_PTR style = GetWindowLongPtrW(child, GWL_STYLE);
@@ -594,7 +723,7 @@ namespace GPlatform::Editor
         if (!item) return false;
         if (item->CtlType == ODT_BUTTON)
         {
-            DrawRoundedButton(*item, m_palette, m_metrics);
+            DrawRoundedButton(*item, m_palette, m_metrics, FindWidgetStyle(GetDlgCtrlID(item->hwndItem)));
             return true;
         }
         if (item->CtlType == ODT_STATIC)
