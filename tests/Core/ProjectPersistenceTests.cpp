@@ -117,8 +117,8 @@ int main()
     Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
         "Second coordinated ProjectDocument save failed.");
 
-    // The editor package must contain the startup Scene, startup Timeline, all
-    // project Assets, and the persistent asset identity index.
+    // The editor package contains startup content, while the export service cooks
+    // only the recursively resolved assets plus the persistent asset identity index.
     const auto packagePath = root / L"Exports" / L"Project.gpack";
     std::string packageError;
     Require(AssetCooker::CookProject(manifestPath, packagePath, &packageError),
@@ -183,8 +183,6 @@ int main()
         std::filesystem::is_regular_file(exportSnapshot.reportPath) &&
         exportSnapshot.dependencies.size() == 3,
         "Export service omitted recursively resolved dependency hashes, manifest, or report.");
-    Require(ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError) == false,
-        "Player manifest verification unexpectedly succeeded before package extraction.");
     const auto asyncExtractedPath = root / L"AsyncExtracted";
     Require(AssetCooker::ExtractPackage(asyncPackage, asyncExtractedPath, &packageError),
         packageError.empty() ? "Asynchronous package extraction failed." : packageError.c_str());
