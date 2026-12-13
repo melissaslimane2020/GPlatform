@@ -130,6 +130,7 @@ namespace GPlatform::Timeline
         double playbackRate = 1.0;
         bool enabled = true;
         std::vector<AutomationLane> automation;
+        ColorCorrectionParameters colorCorrection;
         ColorGradingParameters colorGrading;
 
         [[nodiscard]] std::optional<Tick> Duration() const noexcept
@@ -859,6 +860,21 @@ namespace GPlatform::Timeline
             });
         }
 
+        [[nodiscard]] bool SetColorCorrection(const std::string& clipId, ColorCorrectionParameters correction)
+        {
+            if (!ColorScience::Valid(correction)) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                if (!track || track->locked) return false;
+                found->colorCorrection = std::move(correction);
+                return true;
+            });
+        }
+
         [[nodiscard]] bool SetColorGrading(const std::string& clipId, ColorGradingParameters grading)
         {
             if (!ColorGradingDetail::Valid(grading)) return false;
@@ -994,6 +1010,7 @@ namespace GPlatform::Timeline
                     !trackIds.contains(clip.trackId) || !end || !duration ||
                     (state.duration > 0 && *end > state.duration) ||
                     clip.automation.size() > 8 ||
+                    !ColorScience::Valid(clip.colorCorrection) ||
                     !ColorGradingDetail::Valid(clip.colorGrading))
                     return false;
 
