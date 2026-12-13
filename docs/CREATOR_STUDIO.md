@@ -231,7 +231,7 @@ audioEngine.Shutdown();
 
 ## Editor Timeline workflow
 
-The Windows editor exposes a top-level **Timeline** menu and a modeless **Show Timeline Panel** window. The panel lists video/audio tracks and their clips, displays playback state/frame/position, and provides Play, Pause, Stop, Add Video Track, Add Audio Track, Add Media, and Save controls. The same commands are also available from the Timeline menu.
+The Windows editor exposes a top-level **Timeline** menu and a modeless **Show Timeline Panel** window. The panel contains a visual multitrack canvas with a time ruler, audio/video clip blocks, and a playhead; click or drag in the canvas to seek. A clip-selection list supports Split at Playhead, Ripple Trim Start/End, Delete, Undo, and Redo from the Timeline menu (Ctrl+Z/Ctrl+Y work when the clip list has focus). The panel also provides Play, Pause, Stop, Add Video Track, Add Audio Track, Add Media, and Save controls.
 
 When a project is created or opened, the editor loads `Timelines/Main.gtimeline`; if it does not exist, a new 60-second timeline with one video track and one audio track is created and saved. New Timeline creates a separate `Main 2.gtimeline`, `Main 3.gtimeline`, etc. rather than overwriting the existing default timeline. Open Timeline accepts only files inside the active project directory. Add Media accepts registered audio/video files already imported into the project Assets folder and uses the Asset Registry's verified duration metadata to place the clip at the end of the matching track.
 
