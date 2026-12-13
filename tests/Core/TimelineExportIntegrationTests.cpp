@@ -102,10 +102,15 @@ bool AddVideoSample(IMFSinkWriter* w,DWORD stream,const Media::DecodedSample& fr
 }
 bool AddAudioSample(IMFSinkWriter* w,DWORD stream,const float* pcm,UINT32 frames,Tick pts) {
     if(!pcm||frames==0)return false;
-    const DWORD bytes=frames*2*sizeof(float); ComPtr<IMFMediaBuffer>b; ComPtr<IMFSample>s;
+    const DWORD bytes=frames*2*sizeof(INT16); ComPtr<IMFMediaBuffer>b; ComPtr<IMFSample>s;
     BYTE*dst=nullptr; DWORD max=0,cur=0;
     if(!Check(MFCreateMemoryBuffer(bytes,&b)) || !Check(b->Lock(&dst,&max,&cur)))return false;
-    std::memcpy(dst,pcm,bytes); b->Unlock();
+    auto* encoded=reinterpret_cast<INT16*>(dst);
+    for(UINT32 i=0;i<frames*2;++i) {
+        const float value=std::clamp(pcm[i],-1.0f,1.0f);
+        encoded[i]=static_cast<INT16>(std::lround(value*32767.0f));
+    }
+    b->Unlock();
     const Tick duration=static_cast<Tick>((static_cast<UINT64>(frames)*TicksPerSecond)/kAudioRate);
     return Check(b->SetCurrentLength(bytes)) && Check(MFCreateSample(&s)) &&
         Check(s->AddBuffer(b.Get())) && Check(s->SetSampleTime(pts)) &&
@@ -136,14 +141,16 @@ bool ConfigureFinalWriter(const std::filesystem::path& path,ComPtr<IMFSinkWriter
        !Check(ao->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,kAudioRate)) ||
        !Check(ao->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,16)) ||
        !Check(ao->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,16000)) ||
+       !Check(ao->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE,0x1)) ||
+       !Check(ao->SetUINT32(MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION,0x29)) ||
        !Check(writer->AddStream(ao.Get(),&audio)) || !Check(MFCreateMediaType(&ai)) ||
        !Check(ai->SetGUID(MF_MT_MAJOR_TYPE,MFMediaType_Audio)) ||
-       !Check(ai->SetGUID(MF_MT_SUBTYPE,MFAudioFormat_Float)) ||
+       !Check(ai->SetGUID(MF_MT_SUBTYPE,MFAudioFormat_PCM)) ||
        !Check(ai->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS,2)) ||
        !Check(ai->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,kAudioRate)) ||
-       !Check(ai->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,32)) ||
-       !Check(ai->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT,2*sizeof(float))) ||
-       !Check(ai->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,kAudioRate*2*sizeof(float))) ||
+       !Check(ai->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,16)) ||
+       !Check(ai->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT,2*sizeof(INT16))) ||
+       !Check(ai->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,kAudioRate*2*sizeof(INT16))) ||
        !Check(writer->SetInputMediaType(audio,ai.Get(),nullptr)))return false;
     return true;
 }
