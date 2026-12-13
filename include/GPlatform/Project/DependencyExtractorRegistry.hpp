@@ -21,12 +21,14 @@ namespace GPlatform::Project
     class DependencyExtractorRegistry final
     {
     public:
-        using Extractor = std::function<bool(const std::filesystem::path&,
+        using Extractor = std::function<bool(const std::filesystem::path& projectRoot,
+            const std::filesystem::path& assetPath,
             std::vector<AssetDependencyReference>&, std::string&)>;
 
         DependencyExtractorRegistry();
         [[nodiscard]] bool Register(AssetType type, Extractor extractor);
-        [[nodiscard]] bool Extract(AssetType type, const std::filesystem::path& assetPath,
+        [[nodiscard]] bool Extract(AssetType type, const std::filesystem::path& projectRoot,
+            const std::filesystem::path& assetPath,
             std::vector<AssetDependencyReference>& dependencies, std::string& error) const;
 
     private:
