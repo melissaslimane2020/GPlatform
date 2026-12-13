@@ -59,6 +59,7 @@ namespace GPlatform::Editor
         HWND m_assetCopyButton = nullptr;
         HWND m_assetTrashButton = nullptr;
         HWND m_assetRestoreButton = nullptr;
+        HWND m_assetMoveButton = nullptr;
         HWND m_assetStatus = nullptr;
         std::unique_ptr<Project::MediaLibraryService> m_mediaLibrary;
         std::string m_lastTrashedAssetId;
