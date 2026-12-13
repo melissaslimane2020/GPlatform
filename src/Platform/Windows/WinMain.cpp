@@ -509,6 +509,7 @@ namespace
                 const int width = (std::max)(1, client.right - TimelineLabelWidth - 8);
                 const int relative = (std::clamp)(x - TimelineLabelWidth, 0, width);
                 const auto state = g_timeline->Snapshot();
+                using Tick = GPlatform::Timeline::Tick;
                 const Tick total = (std::max)(Tick{1}, (state.outPoint > state.inPoint ? state.outPoint : TimelineDisplayEnd(state)) - state.inPoint);
                 const Tick span = (std::max)(Tick{1}, static_cast<Tick>(std::llround(static_cast<long double>(total) / g_timelineZoom)));
                 const Tick offset = static_cast<Tick>(static_cast<long double>(span) * relative / width);
@@ -524,6 +525,7 @@ namespace
             }
             else
             {
+                RECT client{}; GetClientRect(window, &client);
                 const int rowCount = static_cast<int>(g_timeline->Snapshot().tracks.size());
                 const int visible = (std::max)(1, (client.bottom - TimelineRulerHeight) / TimelineTrackRowHeight);
                 g_timelineVerticalScrollRows = (std::clamp)(g_timelineVerticalScrollRows - delta / WHEEL_DELTA,
