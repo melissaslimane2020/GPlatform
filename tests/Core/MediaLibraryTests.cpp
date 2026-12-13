@@ -55,7 +55,6 @@ int main()
 
     const auto trashed = library.Trash(originalId);
     Require(trashed.success && !std::filesystem::exists(moved.path));
-    Require(!library.Restore(originalId).success == false);
     const auto restored = library.Restore(originalId);
     Require(restored.success && std::filesystem::is_regular_file(restored.path));
 
