@@ -5,6 +5,7 @@
 #include <chrono>
 #include <filesystem>
 #include <cstdint>
+#include <limits>
 
 namespace GPlatform::Project
 {
@@ -13,9 +14,10 @@ namespace GPlatform::Project
     public:
         [[nodiscard]] bool SaveIfChanged(const std::filesystem::path& projectRoot,
             const Timeline::TimelineEngine& timeline) noexcept;
-        void Reset() noexcept { m_lastRevision = 0; }
+        void Reset() noexcept { m_lastRevision = (std::numeric_limits<std::uint64_t>::max)(); }
+        void MarkSaved(const Timeline::TimelineEngine& timeline) noexcept { m_lastRevision = timeline.Revision(); }
     private:
-        std::uint64_t m_lastRevision = 0;
+        std::uint64_t m_lastRevision = (std::numeric_limits<std::uint64_t>::max)();
     };
 
     class ProjectRecoveryService final
