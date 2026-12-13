@@ -131,7 +131,7 @@ namespace GPlatform::Timeline
             const long double expected = static_cast<long double>(entry.lastSourcePosition) +
                 static_cast<long double>(timelineNow - entry.lastTimelinePosition) * clip.clip.playbackRate;
             const long double difference = std::abs(expected - static_cast<long double>(clip.sourcePosition));
-            constexpr Tick discontinuityTolerance = TicksPerSecond / 5;
+            constexpr Tick discontinuityTolerance = TicksPerSecond / 20;
             if (difference > static_cast<long double>(discontinuityTolerance) ||
                 clip.sourcePosition < entry.lastSourcePosition)
             {
