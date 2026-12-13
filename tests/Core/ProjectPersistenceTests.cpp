@@ -13,6 +13,7 @@
 #include <fstream>
 #include <algorithm>
 #include <stdexcept>
+#include <vector>
 
 namespace
 {
@@ -105,6 +106,17 @@ int main()
     const auto* rootAsset = assets.FindByPath(std::filesystem::path(L"Assets/source.obj"));
     Require(rootAsset != nullptr, "Root model asset was not indexed.");
     const auto stableAssetId = rootAsset->id;
+    DependencyExtractorRegistry extractorRegistry;
+    std::vector<AssetDependencyReference> extractedReferences;
+    std::string extractionError;
+    Require(extractorRegistry.Extract(AssetType::Model, assetPath, extractedReferences, extractionError) &&
+        extractedReferences.size() == 1 &&
+        extractedReferences.front().relativePath == std::filesystem::path(L"Assets/soldier.mtl"),
+        "OBJ dependency extractor did not resolve its material library.");
+    Require(extractorRegistry.Extract(AssetType::Material, materialPath, extractedReferences, extractionError) &&
+        extractedReferences.size() == 1 &&
+        extractedReferences.front().relativePath == std::filesystem::path(L"Assets/textures/albedo.bin"),
+        "MTL dependency extractor did not resolve its texture reference.");
     GPlatform::Scene::Scene dependencyScene;
     Require(GPlatform::Scene::SceneSerializer::Load(dependencyScene, root / L"Scenes" / L"Main.gscene"),
         "Could not load startup scene for dependency graph fixture.");
