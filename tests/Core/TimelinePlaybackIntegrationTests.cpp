@@ -149,9 +149,11 @@ int main()
         (L"GPlatformTimelinePlayback_" + std::to_wstring(GetCurrentProcessId()));
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root);
-    const auto videoPath = root / L"two_clips.mp4";
-    const auto audioOne = root / L"audio_one.wav";
-    const auto audioTwo = root / L"audio_two.wav";
+    const auto assetRoot = root / L"Assets";
+    std::filesystem::create_directories(assetRoot);
+    const auto videoPath = assetRoot / L"two_clips.mp4";
+    const auto audioOne = assetRoot / L"audio_one.wav";
+    const auto audioTwo = assetRoot / L"audio_two.wav";
 
     const HRESULT comResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const bool comInitialized = SUCCEEDED(comResult);
@@ -256,7 +258,9 @@ int main()
     bool unifiedRuntimePassed = false;
     {
         Project::AssetRegistry registry;
-        const bool indexed = registry.Scan(root, ".");
+        const bool indexed = registry.Scan(root, L"Assets");
+        const auto* runtimeVideoAsset = registry.FindByPath(std::filesystem::path(L"Assets/two_clips.mp4"));
+        const auto* runtimeAudioAsset = registry.FindByPath(std::filesystem::path(L"Assets/audio_one.wav"));
         Audio::AudioEngine runtimeAudio;
         Audio::AudioEngineConfig runtimeAudioConfig;
         runtimeAudioConfig.noDevice = true;
@@ -265,10 +269,11 @@ int main()
         TimelineEngine runtimeTimeline;
         const auto runtimeVideoTrack = runtimeTimeline.AddTrack(TrackType::Video, "Runtime video");
         const auto runtimeAudioTrack = runtimeTimeline.AddTrack(TrackType::Audio, "Runtime audio");
-        const bool clipsAdded = runtimeVideoTrack && runtimeAudioTrack &&
+        const bool clipsAdded = runtimeVideoAsset && runtimeAudioAsset &&
+            runtimeVideoTrack && runtimeAudioTrack &&
             runtimeTimeline.SetDuration(2 * TicksPerSecond) &&
-            runtimeTimeline.AddClip(*runtimeVideoTrack, "video", 0, 2 * TicksPerSecond, 0).has_value() &&
-            runtimeTimeline.AddClip(*runtimeAudioTrack, "audio-a", 0, 2 * TicksPerSecond, 0).has_value();
+            runtimeTimeline.AddClip(*runtimeVideoTrack, runtimeVideoAsset->id, 0, 2 * TicksPerSecond, 0).has_value() &&
+            runtimeTimeline.AddClip(*runtimeAudioTrack, runtimeAudioAsset->id, 0, 2 * TicksPerSecond, 0).has_value();
         if (indexed && clipsAdded && runtimeAudio.Initialize(runtimeAudioConfig))
         {
             TimelinePlaybackRuntime runtime(runtimeTimeline, registry, root, runtimeAudio,
@@ -300,5 +305,5 @@ int main()
     (void)MFShutdown();
     if (comInitialized) CoUninitialize();
     std::filesystem::remove_all(root);
-    return audible && stats.mixedFrames == 1024 ? 0 : 5;
+    return audible && stats.mixedFrames == 1024 && unifiedRuntimePassed ? 0 : 5;
 }
