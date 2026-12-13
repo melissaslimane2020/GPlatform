@@ -999,8 +999,10 @@ namespace GPlatform::Timeline
                 for (std::size_t otherIndex = 0; otherIndex < transitionIndex; ++otherIndex)
                 {
                     const auto& other = state.transitions[otherIndex];
-                    if (transition.timelineStart < other.timelineStart + other.duration &&
-                        other.timelineStart < transition.timelineStart + transition.duration)
+                    if (static_cast<long double>(transition.timelineStart) <
+                            static_cast<long double>(other.timelineStart) + other.duration &&
+                        static_cast<long double>(other.timelineStart) <
+                            static_cast<long double>(transition.timelineStart) + transition.duration)
                         return false;
                 }
                 if (transition.id.empty() || !transitionIds.insert(transition.id).second ||
