@@ -57,6 +57,10 @@ namespace
             std::wstring details = std::to_wstring(stats.width) + L" x " + std::to_wstring(stats.height) +
                 L"  |  " + std::to_wstring(stats.framesPerSecond) + L" FPS  |  Frames: " +
                 std::to_wstring(stats.framesWritten);
+            if (stats.hardwareVideoEncoder && !stats.videoEncoderName.empty())
+                details += L"\r\nH.264 encoder: " + stats.videoEncoderName + L" (hardware verified)";
+            else if (stats.state == Creator::RecordingState::Failed)
+                details += L"\r\nH.264 hardware encoder: not verified";
             if (!stats.outputPath.empty()) details += L"\r\n" + stats.outputPath.wstring();
             SetWindowTextW(g_details, details.c_str());
         }
