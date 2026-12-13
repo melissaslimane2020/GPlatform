@@ -108,6 +108,66 @@ struct AudioBusDspNode {
     float* scratchBuffer = nullptr;
     bool initialized = false;
 };
+struct AudioTimelineSourceNode
+{
+    ma_node_base base{};
+    std::atomic<AudioPcmCallback> callback{nullptr};
+    std::atomic<void*> context{nullptr};
+    std::atomic<std::uint32_t> activeReaders{0};
+    std::atomic<std::uint64_t> deviceFrames{0};
+    std::uint32_t sampleRate = 48000;
+    bool initialized = false;
+};
+static_assert(std::atomic<AudioPcmCallback>::is_always_lock_free);
+static_assert(std::atomic<void*>::is_always_lock_free);
+
+static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* inputFrames,
+    float** output, ma_uint32* outputFrames)
+{
+    auto* source = reinterpret_cast<AudioTimelineSourceNode*>(node);
+    if (output == nullptr || output[0] == nullptr || outputFrames == nullptr) return;
+    const ma_uint32 channels = ma_node_get_output_channels(node, 0);
+    const ma_uint32 frames = *outputFrames;
+    std::memset(output[0], 0, static_cast<std::size_t>(frames) * channels * sizeof(float));
+    const std::uint64_t firstDeviceFrame = source->deviceFrames.fetch_add(frames, std::memory_order_relaxed);
+    source->activeReaders.fetch_add(1, std::memory_order_acq_rel);
+    const auto callback = source->callback.load(std::memory_order_acquire);
+    if (callback != nullptr)
+    {
+        void* context = source->context.load(std::memory_order_acquire);
+        if (context != nullptr)
+            callback(context, output[0], frames, channels, source->sampleRate, firstDeviceFrame);
+    }
+    source->activeReaders.fetch_sub(1, std::memory_order_release);
+    if (inputFrames != nullptr) *inputFrames = 0;
+    *outputFrames = frames;
+}
+static const ma_node_vtable gAudioTimelineSourceVtable{
+    AudioTimelineSourceProcess, nullptr, 0, 1,
+    MA_NODE_FLAG_CONTINUOUS_PROCESSING | MA_NODE_FLAG_ALLOW_NULL_INPUT
+};
+static ma_result InitializeTimelineSourceNode(ma_engine* engine, AudioTimelineSourceNode& source,
+    ma_node* destination)
+{
+    const ma_uint32 channels = ma_engine_get_channels(engine);
+    ma_node_config config = ma_node_config_init();
+    config.vtable = &gAudioTimelineSourceVtable;
+    config.pInputChannels = nullptr;
+    config.pOutputChannels = &channels;
+    source.sampleRate = ma_engine_get_sample_rate(engine);
+    ma_result result = ma_node_init(ma_engine_get_node_graph(engine), &config, nullptr,
+        reinterpret_cast<ma_node*>(&source));
+    if (result != MA_SUCCESS) return result;
+    source.initialized = true;
+    result = ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&source), 0, destination, 0);
+    if (result != MA_SUCCESS)
+    {
+        ma_node_uninit(reinterpret_cast<ma_node*>(&source), nullptr);
+        source.initialized = false;
+    }
+    return result;
+}
+
 static_assert(std::atomic<AudioDspChain*>::is_always_lock_free);
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
 static_assert(std::atomic<float>::is_always_lock_free);
@@ -345,6 +405,7 @@ struct AudioVoiceState {
 };
 struct AudioEngineState {
     ma_engine engine{};
+    AudioTimelineSourceNode timelineSourceNode{};
     mutable std::mutex mutex;
     FixedMemoryPool audioScratchPool;
     BoundedMpscQueue<AudioCommand, 1024> commandQueue;
@@ -380,6 +441,13 @@ struct AudioEngineState {
         acceptingCommands.store(false, std::memory_order_seq_cst);
         while (activeCommandProducers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
         if (initialized && !noDevice) (void)ma_engine_stop(&engine);
+        if (timelineSourceNode.initialized) {
+            timelineSourceNode.callback.store(nullptr, std::memory_order_release);
+            while (timelineSourceNode.activeReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
+            ma_node_uninit(reinterpret_cast<ma_node*>(&timelineSourceNode), nullptr);
+            timelineSourceNode.initialized = false;
+            timelineSourceNode.context.store(nullptr, std::memory_order_release);
+        }
         commandCancelledOnShutdown.fetch_add(commandQueue.ApproximateSize(), std::memory_order_relaxed);
         commandQueue.Reset();
         for (std::size_t i = 0; i < commandBusNodes.size(); ++i) {
@@ -561,6 +629,10 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     ma_result busResult = ma_sound_group_init(&m_state->engine, 0, nullptr, &master->group);
     if (busResult == MA_SUCCESS) {
         master->initialized = true;
+        busResult = Detail::InitializeTimelineSourceNode(&m_state->engine, m_state->timelineSourceNode,
+            reinterpret_cast<ma_node*>(&master->group));
+    }
+    if (busResult == MA_SUCCESS) {
         busResult = Detail::InitializeBusDspNode(&m_state->engine, master->dspNode, *master->dspChain,
             master->scratchBuffer, ma_engine_get_endpoint(&m_state->engine));
     }
@@ -572,6 +644,11 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
             reinterpret_cast<ma_node*>(&master->dspNode), 0);
     }
     if (busResult != MA_SUCCESS) {
+        if (m_state->timelineSourceNode.initialized) {
+            ma_node_uninit(reinterpret_cast<ma_node*>(&m_state->timelineSourceNode), nullptr);
+            m_state->timelineSourceNode.initialized = false;
+            while (m_state->timelineSourceNode.activeReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
+        }
         if (!m_state->noDevice) (void)ma_engine_stop(&m_state->engine);
         if (master->dspNode.initialized) {
             ma_node_uninit(reinterpret_cast<ma_node*>(&master->dspNode), nullptr);
@@ -593,6 +670,18 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     return true;
 }
 void AudioEngine::Shutdown() noexcept { if (m_state) m_state->Shutdown(); }
+bool AudioEngine::SetTimelinePcmCallback(AudioPcmCallback callback, void* context) noexcept
+{
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized || !m_state->timelineSourceNode.initialized) return false;
+    auto& source = m_state->timelineSourceNode;
+    source.callback.store(nullptr, std::memory_order_release);
+    while (source.activeReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
+    source.context.store(callback != nullptr ? context : nullptr, std::memory_order_release);
+    source.callback.store(callback, std::memory_order_release);
+    return true;
+}
 bool AudioEngine::IsInitialized() const noexcept {
     if (!m_state) return false; std::scoped_lock lock(m_state->mutex); return m_state->initialized;
 }
