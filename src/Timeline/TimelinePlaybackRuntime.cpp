@@ -194,15 +194,19 @@ namespace GPlatform::Timeline
                 }
                 else
                 {
+                    bool hasActiveVideoClip = false;
                     for (const auto& clip : status.playback.activeClips)
                     {
                         if (clip.track.type != TrackType::Video) continue;
+                        hasActiveVideoClip = true;
                         Media::DecodedSample decoded;
                         if (!m_scheduler.TryGetVideoFrame(clip, decoded)) continue;
                         auto frame = std::make_shared<Media::DecodedSample>(std::move(decoded));
                         m_viewport->SetVideoPreviewFrame(std::move(frame));
                         ++status.videoFramesSubmitted;
                     }
+                    if (!hasActiveVideoClip)
+                        m_viewport->SetVideoPreviewFrame(nullptr);
                 }
             }
 
