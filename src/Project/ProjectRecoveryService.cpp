@@ -93,6 +93,16 @@ namespace GPlatform::Project
         catch (...) { return false; }
     }
 
+    void ProjectRecoveryService::DiscardTimeline(const std::filesystem::path& projectRoot) noexcept
+    {
+        try
+        {
+            std::error_code error;
+            std::filesystem::remove(RecoveryPath(projectRoot), error);
+        }
+        catch (...) {}
+    }
+
     void ProjectRecoveryService::Discard(const std::filesystem::path& projectRoot) noexcept
     {
         try
