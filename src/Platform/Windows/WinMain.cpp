@@ -2139,18 +2139,19 @@ namespace
             GPlatform::Editor::CloseCreatorStudioWindow();
             if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
             KillTimer(window, 1);
-            const bool timelineSaved = !g_timeline || PersistTimelineFileAndProjectReference();
+            const bool sceneSaved = !g_scenes.GetCurrentScene() ||
+                !g_scenes.GetCurrentScene()->dirty || g_scenes.SaveCurrentScene();
+            const bool projectSaved = !g_project.IsOpen() ||
+                (g_timeline && !g_timelinePath.empty()
+                    ? GPlatform::Project::ProjectDocument::Save(
+                        g_project, *g_timeline, g_assets, g_timelinePath)
+                    : g_project.Save());
             if (g_timelineWindow) DestroyWindow(g_timelineWindow);
             DestroyTimelineSession();
             g_mainWindow = nullptr;
             g_panels.Shutdown();
-            if (g_project.IsOpen())
-            {
-                (void)g_scenes.SaveCurrentScene();
-                const bool projectSaved = g_project.Save();
-                if (timelineSaved && projectSaved)
-                    GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
-            }
+            if (g_project.IsOpen() && sceneSaved && projectSaved)
+                GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
             GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"Editor shutdown requested.");
             PostQuitMessage(0);
             return 0;
