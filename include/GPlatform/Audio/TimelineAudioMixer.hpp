@@ -418,7 +418,7 @@ namespace GPlatform::Audio
                     static_cast<long double>(deviceFrame - m_lastDeviceFrame) *
                     Timeline::TicksPerSecond * m_lastRate / m_sampleRate;
                 discontinuity = std::abs(expected - static_cast<long double>(snapshot.position)) >
-                    static_cast<long double>(Timeline::TicksPerSecond / 5);
+                    static_cast<long double>(Timeline::TicksPerSecond / 20);
             }
             if (discontinuity)
             {
