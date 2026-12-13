@@ -51,6 +51,15 @@ int main()
     assert(!mixer.Submit(backpressure, 300000, oneFrame.data(), 1, 48000, 2, 1.0f, 0.0f));
     mixer.ReleaseSource(backpressure);
 
+    // Retired clip sources must return to the fixed pool. Repeatedly acquiring
+    // and releasing one slot must not exhaust the mixer's lifetime source budget.
+    for (int iteration = 0; iteration < 64; ++iteration)
+    {
+        const int recycled = mixer.AcquireSource();
+        assert(recycled >= 0);
+        mixer.ReleaseSource(recycled);
+    }
+
     const auto stats = mixer.GetStats();
     assert(stats.mixedFrames == 544);
     assert(stats.underrunFrames == 64);
