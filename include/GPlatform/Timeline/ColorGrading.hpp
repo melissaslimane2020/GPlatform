@@ -88,8 +88,8 @@ public:
                 !std::isfinite(second) || !std::isfinite(third))
                 return Fail(error, "Invalid LUT sample");
             const std::array<double, 3> sample{first, second, third};
-            if (saw1D && !saw3D) m_values1D.push_back(sample);
-            else if (saw3D) m_values3D.push_back(sample);
+            if (m_size1D != 0 && m_values1D.size() < m_size1D) m_values1D.push_back(sample);
+            else if (m_size3D != 0) m_values3D.push_back(sample);
             else return Fail(error, "LUT sample appears before a size directive");
             std::string extra;
             if (row >> extra) return Fail(error, "Unexpected data after LUT sample");
@@ -208,8 +208,20 @@ inline double EvaluateCurve(const ColorCurve& curve, double x) noexcept {
     const auto& a = pts[i]; const auto& b = pts[i+1];
     const double h = b.x - a.x, t = (x - a.x) / h;
     const double d = (b.y - a.y) / h;
-    const double m0 = i == 0 ? d : (a.y - pts[i-1].y) / (a.x - pts[i-1].x);
-    const double m1 = i + 2 >= pts.size() ? d : (pts[i+2].y - b.y) / (pts[i+2].x - b.x);
+    const auto slope = [&](std::size_t left, std::size_t right) {
+        return (pts[right].y - pts[left].y) / (pts[right].x - pts[left].x);
+    };
+    const auto monotoneTangent = [&](std::size_t point) {
+        if (point == 0) return slope(0, 1);
+        if (point + 1 >= pts.size()) return slope(pts.size()-2, pts.size()-1);
+        const double before = slope(point-1, point), after = slope(point, point+1);
+        if (before * after <= 0.0) return 0.0;
+        const double h0 = pts[point].x - pts[point-1].x;
+        const double h1 = pts[point+1].x - pts[point].x;
+        const double w1 = 2.0*h1 + h0, w2 = h1 + 2.0*h0;
+        return (w1+w2)/(w1/before+w2/after);
+    };
+    const double m0 = monotoneTangent(i), m1 = monotoneTangent(i+1);
     const double t2 = t*t, t3 = t2*t;
     return (2*t3-3*t2+1)*a.y + (t3-2*t2+t)*h*m0 +
         (-2*t3+3*t2)*b.y + (t3-t2)*h*m1;
