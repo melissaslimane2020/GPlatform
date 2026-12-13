@@ -5,6 +5,7 @@
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
+#include "GPlatform/Project/ProjectExportService.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Project/ProjectDocument.hpp"
@@ -91,6 +92,8 @@ namespace
     GPlatform::Core::EngineRuntime g_runtime;
     GPlatform::Project::ProjectManager g_project;
     GPlatform::Project::AssetRegistry g_assets;
+    GPlatform::Project::ProjectExportService g_projectExportService;
+    bool g_exportNotificationPending = false;
     GPlatform::Project::AutoSaveService g_projectAutoSave;
     std::unique_ptr<GPlatform::Project::AssetPipeline> g_assetPipeline;
     GPlatform::Scene::SceneManager g_scenes;
@@ -1495,23 +1498,16 @@ namespace
         const auto output = ChooseFile(window, true, filter, L"gpack");
         if (output.empty()) return;
 
-        std::string error;
-        if (!GPlatform::Project::AssetCooker::CookProject(
-            g_project.GetManifestPath(), output, &error))
+        if (!g_projectExportService.StartExport(g_project.GetManifestPath(), output))
         {
-            const auto detail = Utf8ToWide(error);
-            MessageBoxW(window, (L"Project export failed.\r\n\r\n" + detail).c_str(),
-                L"GPlatform Export", MB_OK | MB_ICONERROR);
+            MessageBoxW(window, L"An export job is already running or could not be started.",
+                L"GPlatform Export", MB_OK | MB_ICONWARNING);
             return;
         }
-
-        std::error_code sizeError;
-        const auto bytes = std::filesystem::file_size(output, sizeError);
-        const auto summary = sizeError
-            ? L"Project package was created and published successfully.\r\n" + output.wstring()
-            : L"Project package was created and published successfully.\r\nSize: " +
-                std::to_wstring(bytes) + L" bytes\r\n" + output.wstring();
-        MessageBoxW(window, summary.c_str(), L"GPlatform Export", MB_OK | MB_ICONINFORMATION);
+        g_exportNotificationPending = true;
+        SetTimer(window, 2, 200, nullptr);
+        MessageBoxW(window, L"Project export started in the background. The editor remains responsive; completion and integrity reports will be shown when ready.",
+            L"GPlatform Export", MB_OK | MB_ICONINFORMATION);
     }
 
     bool IsPathWithin(const std::filesystem::path& child, const std::filesystem::path& parent)
@@ -1940,6 +1936,30 @@ namespace
             return 0;
         }
         case WM_TIMER:
+            if (wParam == 2)
+            {
+                const auto exportState = g_projectExportService.Snapshot();
+                if (exportState.status == GPlatform::Project::ExportJobStatus::Completed ||
+                    exportState.status == GPlatform::Project::ExportJobStatus::Failed ||
+                    exportState.status == GPlatform::Project::ExportJobStatus::Cancelled)
+                {
+                    KillTimer(window, 2);
+                    if (g_exportNotificationPending)
+                    {
+                        g_exportNotificationPending = false;
+                        const bool succeeded = exportState.status == GPlatform::Project::ExportJobStatus::Completed;
+                        const std::wstring detail = succeeded
+                            ? L"Package, dependency manifest, and export report were published.\\r\\n" +
+                                exportState.packagePath.wstring() + L"\\r\\n" +
+                                exportState.manifestPath.wstring() + L"\\r\\n" +
+                                exportState.reportPath.wstring()
+                            : Utf8ToWide(exportState.error);
+                        MessageBoxW(window, detail.c_str(), L"GPlatform Export",
+                            MB_OK | (succeeded ? MB_ICONINFORMATION : MB_ICONERROR));
+                    }
+                }
+                return 0;
+            }
             if (wParam == 1)
             {
                 g_runtime.BeginFrame();
