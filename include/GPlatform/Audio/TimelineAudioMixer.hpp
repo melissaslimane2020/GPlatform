@@ -133,9 +133,15 @@ namespace GPlatform::Audio
             while (source.readers.load(std::memory_order_acquire) != 0) {}
             source.current = nullptr;
             source.currentOffset = 0;
-            source.read.store(source.write.load(std::memory_order_acquire), std::memory_order_release);
-            // Slots are intentionally not recycled while the device callback may be entering.
-            // A mixer instance has a bounded lifetime source budget.
+            const auto write = source.write.load(std::memory_order_acquire);
+            source.read.store(write, std::memory_order_release);
+            source.write.store(0, std::memory_order_relaxed);
+            source.read.store(0, std::memory_order_relaxed);
+            // Publish the slot as free only after the callback has left and all
+            // queue state has been reset. AcquireSource can then safely reuse it;
+            // without this release, every clip ever played consumed one of the
+            // fixed source slots for the entire lifetime of the mixer.
+            source.allocated.store(false, std::memory_order_release);
         }
 
         // Samples must already be interleaved float32 stereo at outputSampleRate.
