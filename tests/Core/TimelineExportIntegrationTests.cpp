@@ -16,6 +16,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -195,7 +196,13 @@ int main() {
             const std::vector<TimelineVideoCompositionLayer> layers{{&decoded,0,1.0f}};
             if(!compositor.Compose(pts,layers,composed)||!AddVideoSample(writer.Get(),videoStream,composed,pts,frameDuration)) { scheduler.Shutdown(); goto cleanup; }
             for(const auto b:composed.data)if(b!=std::byte{0}){videoSignal=true;break;}
-            scheduler.PumpAudio(mixer,8);
+            std::size_t submittedBlocks=0;
+            const auto audioDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+            while(submittedBlocks<2 && std::chrono::steady_clock::now()<audioDeadline) {
+                submittedBlocks+=scheduler.PumpAudio(mixer,8);
+                if(submittedBlocks<2)std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            if(submittedBlocks<2){scheduler.Shutdown();goto cleanup;}
             const Tick audioPts=static_cast<Tick>(mixedAudioFrames)*TicksPerSecond/kAudioRate;
             mixer.Mix(pcm.data(),1600,kAudioRate,audioPts);
             for(float v:pcm)if(std::isfinite(v)&&std::abs(v)>0.0005f){audioSignal=true;break;}
@@ -218,25 +225,35 @@ int main() {
            !Check(audioType->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS,2))||
            !Check(audioType->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,kAudioRate))||
            !Check(reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM,nullptr,audioType.Get())))goto cleanup;
+        ComPtr<IMFMediaType> actualVideo,actualAudio;
+        UINT32 actualWidth=0,actualHeight=0,rateNumerator=0,rateDenominator=0;
+        if(!Check(reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM,&actualVideo))||
+           !Check(MFGetAttributeSize(actualVideo.Get(),MF_MT_FRAME_SIZE,&actualWidth,&actualHeight))||
+           !Check(MFGetAttributeRatio(actualVideo.Get(),MF_MT_FRAME_RATE,&rateNumerator,&rateDenominator))||
+           actualWidth!=kWidth||actualHeight!=kHeight||rateNumerator!=kRate||rateDenominator!=1)goto cleanup;
         UINT64 readFrames=0,readSamples=0; bool readVideo=false,readAudio=false;
-        Tick videoEnd=0,audioEnd=0;
+        bool videoEos=false,audioEos=false; Tick videoEnd=0,audioEnd=0;
         for(;;) {
             DWORD stream=0,flags=0; LONGLONG pts=0; ComPtr<IMFSample> sample;
             if(!Check(reader->ReadSample(MF_SOURCE_READER_ANY_STREAM,0,&stream,&flags,&pts,&sample)))goto cleanup;
-            if(flags&MF_SOURCE_READERF_ENDOFSTREAM)break;
             if(flags&MF_SOURCE_READERF_ERROR)goto cleanup;
+            if(flags&MF_SOURCE_READERF_ENDOFSTREAM) {
+                if(stream==0)videoEos=true; else if(stream==1)audioEos=true;
+                if(videoEos&&audioEos)break;
+                continue;
+            }
             if(!sample)continue;
             ComPtr<IMFMediaBuffer> buffer;
             if(!Check(sample->ConvertToContiguousBuffer(&buffer)))goto cleanup;
             BYTE* data=nullptr; DWORD max=0,current=0;
             if(!Check(buffer->Lock(&data,&max,&current)))goto cleanup;
-            if(stream==MF_SOURCE_READER_FIRST_VIDEO_STREAM) {
+            if(stream==0) {
                 if(current<kWidth*kHeight*4) {buffer->Unlock();goto cleanup;}
                 LONGLONG samplePts=0,sampleDuration=0;
                 if(!Check(sample->GetSampleTime(&samplePts))||!Check(sample->GetSampleDuration(&sampleDuration))) {buffer->Unlock();goto cleanup;}
                 videoEnd=(std::max)(videoEnd,static_cast<Tick>(samplePts+sampleDuration));
                 ++readFrames; readVideo=true;
-            } else if(stream==MF_SOURCE_READER_FIRST_AUDIO_STREAM) {
+            } else if(stream==1) {
                 if(current%(2*sizeof(float))!=0) {buffer->Unlock();goto cleanup;}
                 const auto* samples=reinterpret_cast<const float*>(data);
                 const size_t count=current/sizeof(float);
