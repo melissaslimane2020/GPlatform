@@ -128,10 +128,13 @@ namespace
             std::wstring details = std::to_wstring(stats.width) + L" x " + std::to_wstring(stats.height) +
                 L"  |  " + std::to_wstring(stats.framesPerSecond) + L" FPS  |  Frames: " +
                 std::to_wstring(stats.framesWritten);
-            if (stats.hardwareVideoEncoder && !stats.videoEncoderName.empty())
-                details += L"\r\nH.264 encoder: " + stats.videoEncoderName + L" (hardware verified)";
+            if (!stats.videoEncoderName.empty())
+                details += L"\\r\\nH.264 encoder: " + stats.videoEncoderName +
+                    (stats.videoEncoderKind == Creator::VideoEncoderKind::Hardware ? L" (hardware verified)" : L" (software verified)");
             else if (stats.state == Creator::RecordingState::Failed)
-                details += L"\r\nH.264 hardware encoder: not verified";
+                details += L"\\r\\nH.264 encoder: selection/verification failed";
+            details += L"\\r\\nAudio tracks — system loopback: " + (stats.systemAudioCaptured ? L"active" : L"off") +
+                L", microphone: " + (stats.microphoneCaptured ? L"active" : L"off");
             if (stats.mp4Validated && !stats.mp4ValidationSummary.empty()) details += L"\r\n" + stats.mp4ValidationSummary;
             if (!stats.outputPath.empty()) details += L"\r\n" + stats.outputPath.wstring();
             SetWindowTextW(g_details, details.c_str());
