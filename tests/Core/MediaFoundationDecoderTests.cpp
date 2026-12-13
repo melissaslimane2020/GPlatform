@@ -8,7 +8,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <thread>
 #include <vector>
 
 namespace
@@ -51,15 +50,7 @@ namespace
     bool WaitForSample(GPlatform::Media::MediaFoundationDecoder& decoder,
         GPlatform::Media::DecodedSample& sample, std::chrono::milliseconds timeout)
     {
-        const auto deadline = std::chrono::steady_clock::now() + timeout;
-        while (std::chrono::steady_clock::now() < deadline)
-        {
-            if (decoder.TryPopSample(sample)) return true;
-            const auto status = decoder.GetStatus();
-            if (status.state == GPlatform::Media::DecoderState::Failed) return false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-        return false;
+        return decoder.WaitPopSample(sample, timeout);
     }
 }
 
