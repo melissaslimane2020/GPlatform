@@ -690,6 +690,16 @@ std::uint64_t AudioEngine::GetTimelineDeviceFramePosition() const noexcept
 bool AudioEngine::IsInitialized() const noexcept {
     if (!m_state) return false; std::scoped_lock lock(m_state->mutex); return m_state->initialized;
 }
+std::uint32_t AudioEngine::GetSampleRate() const noexcept {
+    if (!m_state) return 0;
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->initialized ? ma_engine_get_sample_rate(&m_state->engine) : 0;
+}
+std::uint32_t AudioEngine::GetChannels() const noexcept {
+    if (!m_state) return 0;
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->initialized ? ma_engine_get_channels(&m_state->engine) : 0;
+}
 AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options) {
     if (!m_state || path.empty() || !std::isfinite(options.volume) || options.volume < 0.0f ||
         !std::isfinite(options.pitch) || options.pitch <= 0.0f || !std::isfinite(options.minDistance) ||
