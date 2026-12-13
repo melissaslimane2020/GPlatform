@@ -806,6 +806,9 @@ namespace GPlatform::Timeline
                 const auto* ot = FindTrack(state, out->trackId); const auto* it = FindTrack(state, in->trackId);
                 const auto oe = out->TimelineEnd(); const auto ie = in->TimelineEnd(); const Tick end = start + duration;
                 if (!ot || !it || ot->type != TrackType::Video || it->type != TrackType::Video || !oe || !ie || start < out->timelineStart || start < in->timelineStart || end > *oe || end > *ie || (state.duration > 0 && end > state.duration)) return false;
+                for (const auto& existing : state.transitions)
+                    if (start < existing.timelineStart + existing.duration &&
+                        existing.timelineStart < end) return false;
                 TimelineTransition t; t.id = Core::NewGuid(); t.outgoingClipId = outgoingId; t.incomingClipId = incomingId; t.timelineStart = start; t.duration = duration; t.type = type;
                 result = t.id; state.transitions.push_back(std::move(t)); return true;
             });
@@ -990,8 +993,16 @@ namespace GPlatform::Timeline
                 }
             }
             std::unordered_set<std::string> transitionIds;
-            for (const auto& transition : state.transitions)
+            for (std::size_t transitionIndex = 0; transitionIndex < state.transitions.size(); ++transitionIndex)
             {
+                const auto& transition = state.transitions[transitionIndex];
+                for (std::size_t otherIndex = 0; otherIndex < transitionIndex; ++otherIndex)
+                {
+                    const auto& other = state.transitions[otherIndex];
+                    if (transition.timelineStart < other.timelineStart + other.duration &&
+                        other.timelineStart < transition.timelineStart + transition.duration)
+                        return false;
+                }
                 if (transition.id.empty() || !transitionIds.insert(transition.id).second ||
                     transition.outgoingClipId == transition.incomingClipId ||
                     transition.timelineStart < 0 || transition.duration <= 0 || transition.type > 19 ||
