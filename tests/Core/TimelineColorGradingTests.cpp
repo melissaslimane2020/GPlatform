@@ -82,6 +82,17 @@ int main() {
     assert(clip);
     assert(timeline.SetColorGrading(*clip, grading));
     assert(timeline.CanUndo());
+    assert(timeline.Undo());
+    assert(ColorGradingDetail::IsNeutral(timeline.Snapshot().clips[0].colorGrading));
+    assert(timeline.Redo());
+
+    TimelineVideoCompositionRuntime composition;
+    TimelineVisualEffectsEngine evaluator(composition);
+    Media::DecodedSample evaluatedFrame;
+    assert(evaluator.EvaluateTimelineFrame(timeline, TicksPerSecond,
+        [&](const ActiveClip&, Media::DecodedSample& frame) { frame = input; return true; },
+        {}, evaluatedFrame));
+    assert(evaluatedFrame.data != input.data);
     const auto file = std::filesystem::temp_directory_path() / "gplatform-color-grading-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, file));
     TimelineEngine restored;
@@ -94,6 +105,7 @@ int main() {
     assert(state.clips[0].colorGrading.lutIntensity == 0.65);
     assert(state.clips[0].colorGrading.lutInterpolation == CubeInterpolation::Trilinear);\n    assert(state.clips[0].colorGrading.lutReference == lutFile.string());
     std::error_code ec;
-    std::filesystem::remove(file, ec);\n    std::filesystem::remove(lutFile, ec);
+    std::filesystem::remove(file, ec);
+    std::filesystem::remove(lutFile, ec);
     return 0;
 }
