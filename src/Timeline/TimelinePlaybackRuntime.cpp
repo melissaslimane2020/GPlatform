@@ -230,7 +230,9 @@ namespace GPlatform::Timeline
 
     void TimelinePlaybackRuntime::Shutdown() noexcept
     {
-        if (!OnOwnerThread()) return;
+        // Shutdown is also the destructor path and may run on a non-UI control
+        // thread. It never waits from the real-time callback; Detach provides
+        // the callback barrier before scheduler/source destruction.
         // Detach the callback first: no audio callback may retain a pointer to
         // the mixer after this point. Decoder/source teardown follows the barrier.
         m_audioBridge.Detach();
