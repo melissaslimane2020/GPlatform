@@ -696,6 +696,110 @@ namespace GPlatform::Timeline
             });
         }
 
+        // Slip an edit without changing its timeline placement or duration.
+        // The caller must ensure the source asset contains the shifted range.
+        [[nodiscard]] bool SlipClip(const std::string& clipId, Tick sourceDelta)
+        {
+            if (sourceDelta == 0) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                if (!track || track->locked ||
+                    (sourceDelta < 0 && found->sourceIn < -sourceDelta) ||
+                    (sourceDelta > 0 && found->sourceOut > std::numeric_limits<Tick>::max() - sourceDelta)) return false;
+                found->sourceIn += sourceDelta;
+                found->sourceOut += sourceDelta;
+                return found->sourceIn >= 0 && found->sourceOut > found->sourceIn && found->TimelineEnd().has_value();
+            });
+        }
+
+        // Roll the shared edit between two contiguous clips on one track.
+        // Both clips must have the same playback rate so the shared timeline
+        // boundary maps to the same source-time delta on both sides.
+        [[nodiscard]] bool RollEdit(const std::string& leftClipId, const std::string& rightClipId,
+            Tick boundaryDelta)
+        {
+            if (boundaryDelta == 0) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                auto left = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == leftClipId; });
+                auto right = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == rightClipId; });
+                if (left == state.clips.end() || right == state.clips.end() || left == right ||
+                    left->trackId != right->trackId || left->playbackRate != right->playbackRate) return false;
+                const auto* track = FindTrack(state, left->trackId);
+                const auto leftEnd = left->TimelineEnd();
+                const auto rightEnd = right->TimelineEnd();
+                if (!track || track->locked || !leftEnd || !rightEnd || *leftEnd != right->timelineStart) return false;
+                const long double sourceDeltaValue = static_cast<long double>(boundaryDelta) * left->playbackRate;
+                if (!std::isfinite(sourceDeltaValue) ||
+                    sourceDeltaValue > static_cast<long double>(std::numeric_limits<Tick>::max()) ||
+                    sourceDeltaValue < static_cast<long double>(std::numeric_limits<Tick>::min())) return false;
+                const Tick sourceDelta = static_cast<Tick>(std::llround(sourceDeltaValue));
+                const Tick newLeftOut = left->sourceOut + sourceDelta;
+                const Tick newRightIn = right->sourceIn + sourceDelta;
+                const Tick newBoundary = right->timelineStart + boundaryDelta;
+                if (newLeftOut <= left->sourceIn || newRightIn < 0 || newRightIn >= right->sourceOut ||
+                    newBoundary <= left->timelineStart || newBoundary >= *rightEnd ||
+                    (state.duration > 0 && *rightEnd > state.duration)) return false;
+                left->sourceOut = newLeftOut;
+                right->sourceIn = newRightIn;
+                right->timelineStart = newBoundary;
+                return left->TimelineEnd() == std::optional<Tick>(newBoundary) && right->TimelineEnd() == rightEnd;
+            });
+        }
+
+        // Slide a middle clip between two contiguous neighbours. The outer
+        // sequence boundaries remain fixed; all three clips must share a rate.
+        [[nodiscard]] bool SlideClip(const std::string& clipId, Tick timelineDelta)
+        {
+            if (timelineDelta == 0) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                auto middle = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (middle == state.clips.end()) return false;
+                const auto* track = FindTrack(state, middle->trackId);
+                const auto middleEnd = middle->TimelineEnd();
+                if (!track || track->locked || !middleEnd) return false;
+                auto previous = state.clips.end();
+                auto next = state.clips.end();
+                for (auto it = state.clips.begin(); it != state.clips.end(); ++it)
+                {
+                    if (it == middle || it->trackId != middle->trackId) continue;
+                    const auto end = it->TimelineEnd();
+                    if (!end) return false;
+                    if (*end == middle->timelineStart) previous = it;
+                    if (it->timelineStart == *middleEnd) next = it;
+                }
+                if (previous == state.clips.end() || next == state.clips.end() ||
+                    previous->playbackRate != middle->playbackRate || next->playbackRate != middle->playbackRate) return false;
+                const long double sourceDeltaValue = static_cast<long double>(timelineDelta) * middle->playbackRate;
+                if (!std::isfinite(sourceDeltaValue) ||
+                    sourceDeltaValue > static_cast<long double>(std::numeric_limits<Tick>::max()) ||
+                    sourceDeltaValue < static_cast<long double>(std::numeric_limits<Tick>::min())) return false;
+                const Tick sourceDelta = static_cast<Tick>(std::llround(sourceDeltaValue));
+                const Tick newPreviousOut = previous->sourceOut + sourceDelta;
+                const Tick newNextIn = next->sourceIn + sourceDelta;
+                const Tick newMiddleStart = middle->timelineStart + timelineDelta;
+                const Tick newNextStart = next->timelineStart + timelineDelta;
+                if (newPreviousOut <= previous->sourceIn || newNextIn < 0 || newNextIn >= next->sourceOut ||
+                    newMiddleStart <= previous->timelineStart || newNextStart < *middleEnd ||
+                    (state.duration > 0 && newNextStart > state.duration)) return false;
+                previous->sourceOut = newPreviousOut;
+                middle->timelineStart = newMiddleStart;
+                next->sourceIn = newNextIn;
+                next->timelineStart = newNextStart;
+                const auto previousEnd = previous->TimelineEnd();
+                const auto movedMiddleEnd = middle->TimelineEnd();
+                return previousEnd && *previousEnd == newMiddleStart && movedMiddleEnd && *movedMiddleEnd == newNextStart;
+            });
+        }
+
         [[nodiscard]] std::optional<std::string> SplitClip(const std::string& clipId, Tick splitAt)
         {
             std::optional<std::string> result;
