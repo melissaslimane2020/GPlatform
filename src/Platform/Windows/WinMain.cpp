@@ -996,8 +996,6 @@ namespace
                 L"Project Recovery", MB_YESNO | MB_ICONQUESTION);
             if (recover == IDNO)
                 GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
-            if (recover == IDNO)
-                GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
             if (recover == IDYES &&
                 GPlatform::Project::ProjectRecoveryService::Restore(g_project.GetRootDirectory(), *g_timeline))
             {
@@ -1375,12 +1373,16 @@ namespace
             const int recover = MessageBoxW(window,
                 L"A Timeline recovery snapshot from an earlier editor session is available. Restore it?",
                 L"Project Recovery", MB_YESNO | MB_ICONQUESTION);
+            if (recover == IDNO)
+                GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
             if (recover == IDYES &&
                 GPlatform::Project::ProjectRecoveryService::Restore(g_project.GetRootDirectory(), *g_timeline))
             {
                 if (PersistTimelineFileAndProjectReference() && g_project.Save())
+                {
                     GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
-                g_projectAutoSave.Reset();
+                    g_projectAutoSave.MarkSaved(*g_timeline);
+                }
             }
         }
 
@@ -1401,7 +1403,7 @@ namespace
         if (saved)
         {
             GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
-            g_projectAutoSave.Reset();
+            g_projectAutoSave.MarkSaved(*g_timeline);
             if (!g_gameRuntime.IsPlaying())
                 (void)g_gameRuntime.LoadProject(g_project.GetManifestPath());
             g_runtime.Resources().Clear();
