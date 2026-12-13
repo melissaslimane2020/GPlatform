@@ -3,6 +3,8 @@
 #include <cctype>
 #include <cwctype>
 #include <fstream>
+#include <iterator>
+#include <utility>
 #include <system_error>
 
 namespace GPlatform::Project
