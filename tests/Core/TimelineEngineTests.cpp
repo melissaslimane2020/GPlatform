@@ -1,4 +1,6 @@
 #include "GPlatform/Timeline/TimelineEngine.hpp"
+
+#include <algorithm>
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
 
 #include <cassert>
