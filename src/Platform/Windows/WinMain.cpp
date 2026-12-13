@@ -446,6 +446,36 @@ namespace
             SelectObject(dc, previousPen);
             DeleteObject(separator);
 
+            // Region markers are rendered as editable timeline overlays behind clips.
+            for (const auto& marker : state.markers)
+            {
+                if (marker.duration <= 0) continue;
+                const auto markerEnd = marker.position + marker.duration;
+                if (markerEnd <= viewStart || marker.position >= viewEnd) continue;
+                const int regionLeft = xForTick(marker.position);
+                const int regionRight = (std::max)(regionLeft + 2, xForTick(markerEnd));
+                const bool selectedRegion = marker.id == g_timelineCanvasSelectedMarker;
+                RECT regionRect{regionLeft, y + 2, (std::min)(regionRight, client.right - 2),
+                    y + TimelineTrackRowHeight - 2};
+                HBRUSH regionBrush = CreateSolidBrush(selectedRegion
+                    ? RGB(190, 215, 248) : RGB(232, 239, 248));
+                FillRect(dc, &regionRect, regionBrush);
+                DeleteObject(regionBrush);
+                HPEN regionPen = CreatePen(PS_SOLID, selectedRegion ? 2 : 1,
+                    selectedRegion ? RGB(35, 100, 190) : RGB(155, 177, 204));
+                const auto previousRegionPen = SelectObject(dc, regionPen);
+                const auto previousRegionBrush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
+                Rectangle(dc, regionRect.left, regionRect.top, regionRect.right, regionRect.bottom);
+                SelectObject(dc, previousRegionBrush);
+                SelectObject(dc, previousRegionPen);
+                DeleteObject(regionPen);
+                SetTextColor(dc, RGB(45, 65, 90));
+                RECT regionText{regionRect.left + 4, regionRect.top, regionRect.right - 3, regionRect.bottom};
+                const auto regionLabel = Utf8ToWide(marker.name);
+                DrawTextW(dc, regionLabel.c_str(), -1, &regionText,
+                    DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            }
+
             for (const auto& clip : state.clips)
             {
                 if (clip.trackId != track.id) continue;
