@@ -1072,7 +1072,7 @@ namespace
             MessageBoxW(window, L"Timeline or its active project reference could not be saved.", WindowTitle, MB_OK | MB_ICONERROR);
             return false;
         }
-        GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
+        GPlatform::Project::ProjectRecoveryService::DiscardTimeline(g_project.GetRootDirectory());
         g_projectAutoSave.MarkSaved(*g_timeline);
         return true;
     }
