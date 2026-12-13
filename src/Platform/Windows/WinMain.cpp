@@ -66,7 +66,8 @@ namespace
         CommandAddTimelineClip,
         CommandTimelinePlay,
         CommandTimelinePause,
-        CommandTimelineStop
+        CommandTimelineStop,
+        CommandShowTimelinePanel
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -81,6 +82,10 @@ namespace
     std::unique_ptr<GPlatform::Audio::TimelineAudioMixer> g_timelineMixer;
     std::unique_ptr<GPlatform::Timeline::TimelinePlaybackRuntime> g_timelinePlayback;
     std::filesystem::path g_timelinePath;
+    HWND g_timelineWindow = nullptr;
+    HWND g_timelineList = nullptr;
+    HWND g_timelineStatus = nullptr;
+    std::string g_timelinePanelSignature;
     std::chrono::steady_clock::time_point g_lastFrameTime{};
     HWND g_mainWindow = nullptr;
     ULONGLONG g_lastAutoSaveTick = 0;
@@ -125,6 +130,151 @@ namespace
     }
 
     void UpdateWindowTitle(HWND window);
+
+    constexpr wchar_t TimelineWindowClassName[] = L"GPlatform.Editor.TimelineWindow";
+    constexpr int TimelineListControlId = 7100;
+    constexpr int TimelineStatusControlId = 7101;
+
+    LRESULT CALLBACK TimelineWindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        switch (message)
+        {
+        case WM_CREATE:
+        {
+            const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
+            g_timelineStatus = CreateWindowExW(0, L"STATIC", L"Stopped | Frame 0 | 00:00:00.000",
+                WS_CHILD | WS_VISIBLE | SS_LEFT, 12, 10, 620, 22, window,
+                reinterpret_cast<HMENU>(TimelineStatusControlId), instance, nullptr);
+            g_timelineList = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
+                WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
+                12, 42, 620, 260, window, reinterpret_cast<HMENU>(TimelineListControlId), instance, nullptr);
+            const struct { int id; const wchar_t* text; int x; int width; } buttons[] = {
+                {CommandTimelinePlay, L"Play", 12, 62},
+                {CommandTimelinePause, L"Pause", 80, 62},
+                {CommandTimelineStop, L"Stop", 148, 62},
+                {CommandAddVideoTrack, L"+ Video", 218, 78},
+                {CommandAddAudioTrack, L"+ Audio", 302, 78},
+                {CommandAddTimelineClip, L"+ Media", 386, 82},
+                {CommandSaveTimeline, L"Save", 474, 72}
+            };
+            for (const auto& button : buttons)
+                CreateWindowExW(0, L"BUTTON", button.text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                    button.x, 312, button.width, 28, window,
+                    reinterpret_cast<HMENU>(button.id), instance, nullptr);
+            if (!g_timelineStatus || !g_timelineList) return -1;
+            return 0;
+        }
+        case WM_SIZE:
+        {
+            const int width = LOWORD(lParam), height = HIWORD(lParam);
+            if (g_timelineStatus) MoveWindow(g_timelineStatus, 12, 10, (std::max)(100, width - 24), 22, TRUE);
+            if (g_timelineList) MoveWindow(g_timelineList, 12, 42, (std::max)(100, width - 24), (std::max)(80, height - 88), TRUE);
+            const int buttonY = (std::max)(130, height - 38);
+            for (const int id : {CommandTimelinePlay, CommandTimelinePause, CommandTimelineStop,
+                CommandAddVideoTrack, CommandAddAudioTrack, CommandAddTimelineClip, CommandSaveTimeline})
+            {
+                const HWND button = GetDlgItem(window, id);
+                if (button) { RECT r{}; GetWindowRect(button, &r); POINT p{r.left, r.top}; ScreenToClient(window, &p); MoveWindow(button, p.x, buttonY, r.right-r.left, 28, TRUE); }
+            }
+            return 0;
+        }
+        case WM_COMMAND:
+            if (HIWORD(wParam) == BN_CLICKED && g_mainWindow)
+            {
+                SendMessageW(g_mainWindow, WM_COMMAND, LOWORD(wParam), 0);
+                return 0;
+            }
+            break;
+        case WM_CLOSE:
+            ShowWindow(window, SW_HIDE);
+            return 0;
+        case WM_DESTROY:
+            g_timelineWindow = nullptr;
+            g_timelineList = nullptr;
+            g_timelineStatus = nullptr;
+            g_timelinePanelSignature.clear();
+            return 0;
+        }
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
+
+    void ShowTimelinePanel(HWND owner)
+    {
+        const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(owner, GWLP_HINSTANCE));
+        static bool registered = false;
+        if (!registered)
+        {
+            WNDCLASSEXW wc{};
+            wc.cbSize = sizeof(wc);
+            wc.lpfnWndProc = TimelineWindowProcedure;
+            wc.hInstance = instance;
+            wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+            wc.lpszClassName = TimelineWindowClassName;
+            if (RegisterClassExW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+            {
+                MessageBoxW(owner, L"Timeline panel window could not be registered.", WindowTitle, MB_OK | MB_ICONERROR);
+                return;
+            }
+            registered = true;
+        }
+        if (!g_timelineWindow)
+            g_timelineWindow = CreateWindowExW(WS_EX_TOOLWINDOW, TimelineWindowClassName,
+                L"GPlatform Timeline", WS_OVERLAPPEDWINDOW,
+                CW_USEDEFAULT, CW_USEDEFAULT, 720, 430, owner, nullptr, instance, nullptr);
+        if (g_timelineWindow)
+        {
+            ShowWindow(g_timelineWindow, SW_SHOW);
+            SetForegroundWindow(g_timelineWindow);
+        }
+    }
+
+    void RefreshTimelinePanel()
+    {
+        if (!g_timelineWindow || !g_timelineList || !g_timelineStatus || !g_timeline) return;
+        const auto state = g_timeline->Snapshot();
+        std::string signature = state.id + ":" + std::to_string(state.tracks.size()) + ":" +
+            std::to_string(state.clips.size());
+        for (const auto& track : state.tracks)
+            signature += "|" + track.id + ":" + track.name + ":" + std::to_string(track.order);
+        for (const auto& clip : state.clips)
+            signature += "|" + clip.id + ":" + clip.assetId + ":" +
+                std::to_string(clip.timelineStart) + ":" + std::to_string(clip.sourceOut);
+        if (signature != g_timelinePanelSignature)
+        {
+            SendMessageW(g_timelineList, LB_RESETCONTENT, 0, 0);
+            for (const auto& track : state.tracks)
+            {
+                const std::wstring label = (track.type == GPlatform::Timeline::TrackType::Audio ? L"[A] " : L"[V] ") +
+                    std::wstring(track.name.begin(), track.name.end());
+                SendMessageW(g_timelineList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+                for (const auto& clip : state.clips)
+                {
+                    if (clip.trackId != track.id) continue;
+                    const double seconds = static_cast<double>(clip.timelineStart) /
+                        static_cast<double>(GPlatform::Timeline::TicksPerSecond);
+                    const std::wstring clipLabel = L"    " + std::wstring(clip.assetId.begin(), clip.assetId.end()) +
+                        L"  @ " + std::to_wstring(seconds) + L"s";
+                    SendMessageW(g_timelineList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(clipLabel.c_str()));
+                }
+            }
+            g_timelinePanelSignature = std::move(signature);
+        }
+        if (g_timelinePlayback)
+        {
+            const auto snapshot = g_timelinePlayback->Snapshot();
+            const double seconds = static_cast<double>(snapshot.position) /
+                static_cast<double>(GPlatform::Timeline::TicksPerSecond);
+            const wchar_t* stateText = snapshot.state == GPlatform::Timeline::PlaybackState::Playing ? L"Playing" :
+                snapshot.state == GPlatform::Timeline::PlaybackState::Paused ? L"Paused" :
+                snapshot.state == GPlatform::Timeline::PlaybackState::Ended ? L"Ended" : L"Stopped";
+            const auto text = std::wstring(stateText) + L" | Frame " + std::to_wstring(snapshot.frame) +
+                L" | " + std::to_wstring(seconds) + L"s | " +
+                std::to_wstring(state.tracks.size()) + L" tracks / " +
+                std::to_wstring(state.clips.size()) + L" clips";
+            SetWindowTextW(g_timelineStatus, text.c_str());
+        }
+    }
 
     void DestroyTimelineSession() noexcept
     {
@@ -828,6 +978,8 @@ namespace
         AppendMenuW(timeline, MF_STRING, CommandTimelinePlay, L"Play");
         AppendMenuW(timeline, MF_STRING, CommandTimelinePause, L"Pause");
         AppendMenuW(timeline, MF_STRING, CommandTimelineStop, L"Stop");
+        AppendMenuW(timeline, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(timeline, MF_STRING, CommandShowTimelinePanel, L"Show Timeline Panel");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(timeline), L"Timeline");
 
         HMENU game = CreatePopupMenu();
@@ -905,6 +1057,7 @@ namespace
                 else
                 {
                     if (g_timelinePlayback) (void)g_timelinePlayback->Update();
+                    RefreshTimelinePanel();
                     g_panels.RenderViewport(g_scenes.GetCurrentScene());
                     g_input.EndFrame();
                 }
@@ -972,6 +1125,10 @@ namespace
                 return 0;
             case CommandTimelineStop:
                 if (g_timelinePlayback) g_timelinePlayback->Stop();
+                return 0;
+            case CommandShowTimelinePanel:
+                if (!g_timeline) (void)CreateTimelineSession(window, true);
+                if (g_timeline) ShowTimelinePanel(window);
                 return 0;
             case CommandUndo: (void)g_panels.Undo(g_scenes.GetCurrentScene()); return 0;
             case CommandRedo: (void)g_panels.Redo(g_scenes.GetCurrentScene()); return 0;
@@ -1101,6 +1258,7 @@ namespace
             KillTimer(window, 1);
             if (g_timeline && !g_timelinePath.empty())
                 (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
+            if (g_timelineWindow) DestroyWindow(g_timelineWindow);
             DestroyTimelineSession();
             g_mainWindow = nullptr;
             g_panels.Shutdown();
