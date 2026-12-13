@@ -78,6 +78,16 @@ int main()
     AssetRegistry assets;
     Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
         "Coordinated ProjectDocument save failed.");
+    Require(timeline.SetName("Second committed timeline"),
+        "Could not create a second committed Timeline revision.");
+    Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
+        "Second coordinated ProjectDocument save failed.");
+    GPlatform::Timeline::TimelineEngine timelineBackup;
+    Require(GPlatform::Timeline::TimelineSerializer::Load(timelineBackup,
+        std::filesystem::path(timelinePath.wstring() + L".bak")),
+        "Previous Timeline backup could not be reopened.");
+    Require(timelineBackup.Snapshot().name == "Persisted timeline",
+        "Timeline backup does not contain the previous committed revision.");
 
     ProjectManager reopenedDocument;
     GPlatform::Timeline::TimelineEngine reopenedTimeline;
@@ -87,7 +97,7 @@ int main()
         manifestPath, reopenedTimelinePath), "Coordinated ProjectDocument load failed.");
     const auto reopenedState = reopenedTimeline.Snapshot();
     Require(reopenedTimelinePath == timelinePath, "ProjectDocument did not restore the Timeline path.");
-    Require(reopenedState.name == "Persisted timeline" && reopenedState.tracks.size() == 1,
+    Require(reopenedState.name == "Second committed timeline" && reopenedState.tracks.size() == 1,
         "Timeline state did not survive a new ProjectDocument session.");
 
     // Recovery is a separate snapshot and must restore without damaging the saved Timeline.
