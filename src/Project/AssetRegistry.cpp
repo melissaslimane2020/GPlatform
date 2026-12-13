@@ -20,8 +20,8 @@ namespace GPlatform::Project
         if (extension == ".obj" || extension == ".fbx" || extension == ".gltf" || extension == ".glb") return AssetType::Model;
         if (extension == ".gpmesh") return AssetType::NativeMesh;
         if (extension == ".mtl") return AssetType::Material;
-        if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tif" || extension == ".tiff" || extension == ".gif" || extension == ".ico") return AssetType::Texture;
-        if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac") return AssetType::Audio;
+        if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tif" || extension == ".tiff" || extension == ".gif" || extension == ".ico" || extension == ".webp") return AssetType::Texture;
+        if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac" || extension == ".aac" || extension == ".m4a" || extension == ".wma" || extension == ".aiff") return AssetType::Audio;\n        if (extension == ".mp4" || extension == ".mov" || extension == ".mkv" || extension == ".avi" || extension == ".wmv" || extension == ".webm" || extension == ".m4v") return AssetType::Video;
         if (extension == ".hlsl" || extension == ".hlsli" || extension == ".fx") return AssetType::Shader;
         return AssetType::Unknown;
     }
@@ -66,7 +66,7 @@ namespace GPlatform::Project
                         metadata.id = id;
                         unsigned storedType = 0;
                         if (record >> storedType >> metadata.sizeBytes >> metadata.modifiedTime)
-                            metadata.type = storedType <= static_cast<unsigned>(AssetType::NativeMesh)
+                            metadata.type = storedType <= static_cast<unsigned>(AssetType::Video)
                                 ? static_cast<AssetType>(storedType) : AssetType::Unknown;
                         known.insert_or_assign(PathFromUtf8(path), std::move(metadata));
                     }
