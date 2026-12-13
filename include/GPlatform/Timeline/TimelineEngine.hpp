@@ -406,6 +406,8 @@ namespace GPlatform::Timeline
                 const auto duration = found->Duration();
                 if (!track || track->locked || !end || !duration) return false;
                 const std::string trackId = found->trackId;
+                const Tick start = found->timelineStart;
+                const Tick oldPlayhead = state.playhead;
                 state.clips.erase(found);
                 for (auto& clip : state.clips)
                 {
@@ -413,12 +415,8 @@ namespace GPlatform::Timeline
                     if (clip.timelineStart < *duration) return false;
                     clip.timelineStart -= *duration;
                 }
-                if (state.duration > 0)
-                    state.duration = (std::max)(Tick{0}, state.duration - *duration);
-                if (state.playhead > 0)
-                    state.playhead = state.playhead >= *end
-                        ? state.playhead - *duration
-                        : (std::max)(Tick{0}, state.playhead - (state.playhead > found->timelineStart ? state.playhead - found->timelineStart : Tick{0}));
+                if (oldPlayhead >= *end) state.playhead = oldPlayhead - *duration;
+                else if (oldPlayhead > start) state.playhead = start;
                 return true;
             });
         }
