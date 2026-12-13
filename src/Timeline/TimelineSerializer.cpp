@@ -14,9 +14,10 @@ namespace GPlatform::Timeline
     namespace
     {
         constexpr std::array<char, 8> Magic{'G','P','L','T','L','N','0','1'};
-        constexpr std::uint32_t Version = 1;
+        constexpr std::uint32_t Version = 2;
         constexpr std::uint32_t MaxTracks = 256;
         constexpr std::uint32_t MaxClips = 100000;
+        constexpr std::uint32_t MaxTransitions = 100000;
         constexpr std::uint32_t MaxLanesPerClip = 8;
         constexpr std::uint32_t MaxKeysPerLane = 1000000;
         constexpr std::uint32_t MaxStringBytes = 4096;
@@ -134,10 +135,17 @@ namespace GPlatform::Timeline
                             !WriteEnum(out, key.interpolation)) return false;
                 }
             }
+            if (s.transitions.size() > MaxTransitions) return false;
+            const auto transitionCount = static_cast<std::uint32_t>(s.transitions.size());
+            if (!Write(out, transitionCount)) return false;
+            for (const auto& transition : s.transitions)
+                if (!WriteString(out, transition.id) || !WriteString(out, transition.outgoingClipId) ||
+                    !WriteString(out, transition.incomingClipId) || !Write(out, transition.timelineStart) ||
+                    !Write(out, transition.duration) || !Write(out, transition.type)) return false;
             return out.good();
         }
 
-        bool ReadState(std::istream& in, TimelineState& s)
+        bool ReadState(std::istream& in, TimelineState& s, std::uint32_t version)
         {
             if (!ReadString(in, s.id) || !ReadString(in, s.name) || s.name.size() > 256 ||
                 !Read(in, s.frameRate.numerator) || !Read(in, s.frameRate.denominator) ||
@@ -190,6 +198,16 @@ namespace GPlatform::Timeline
                 for (const auto& lane : c.automation)
                     for (const auto& key : lane.keys)
                         if (key.position > *clipDuration) return false;
+            }
+            if (version >= 2)
+            {
+                if (!Read(in, count) || count > MaxTransitions) return false;
+                s.transitions.resize(count);
+                for (auto& transition : s.transitions)
+                    if (!ReadString(in, transition.id) || !ReadString(in, transition.outgoingClipId) ||
+                        !ReadString(in, transition.incomingClipId) || !Read(in, transition.timelineStart) ||
+                        !Read(in, transition.duration) || !Read(in, transition.type) || transition.type > 19)
+                        return false;
             }
             return in.good();
         }
@@ -249,10 +267,10 @@ namespace GPlatform::Timeline
             if (!in) return false;
             std::array<char, 8> magic{};
             std::uint32_t version = 0;
-            if (!Read(in, magic) || magic != Magic || !Read(in, version) || version != Version)
+            if (!Read(in, magic) || magic != Magic || !Read(in, version) || version < 1 || version > Version)
                 return false;
             TimelineState candidate;
-            if (!ReadState(in, candidate)) return false;
+            if (!ReadState(in, candidate, version)) return false;
             if (in.peek() != std::char_traits<char>::eof()) return false;
             return timeline.ReplaceState(std::move(candidate));
         }
