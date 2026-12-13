@@ -94,7 +94,7 @@ namespace GPlatform::Creator
                 desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM; desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_STAGING; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
                 return device->CreateTexture2D(&desc, nullptr, &staging);
             }
-            HRESULT CopyLatestFrame(std::vector<BYTE>& pixels)
+            HRESULT CopyLatestFrame(std::vector<BYTE>& pixels, IMFDXGIDeviceManager* deviceManager, UINT resetToken)
             {
                 if (!duplication || !context || !staging) return E_UNEXPECTED;
                 DXGI_OUTDUPL_FRAME_INFO info{}; ComPtr<IDXGIResource> resource; HRESULT hr = duplication->AcquireNextFrame(100, &info, &resource);
@@ -102,7 +102,9 @@ namespace GPlatform::Creator
                 if (hr == DXGI_ERROR_ACCESS_LOST)
                 {
                     const HRESULT recovery = Initialize(m_outputIndex, m_expectedWidth, m_expectedHeight);
-                    return FAILED(recovery) ? recovery : S_FALSE;
+                    if (FAILED(recovery)) return recovery;
+                    const HRESULT managerResult = deviceManager ? deviceManager->ResetDevice(device.Get(), resetToken) : E_POINTER;
+                    return FAILED(managerResult) ? managerResult : S_FALSE;
                 }
                 if (FAILED(hr)) return hr;
                 ComPtr<ID3D11Texture2D> frame; hr = resource.As(&frame);
@@ -494,7 +496,8 @@ namespace GPlatform::Creator
                 HRESULT audioResult = WriteWasapiPackets(systemAudioTrack, writer.Get(), sessionQpc100ns);
                 if (SUCCEEDED(audioResult)) audioResult = WriteWasapiPackets(microphoneTrack, writer.Get(), sessionQpc100ns);
                 if (FAILED(audioResult)) { SetError(HResultMessage(L"Capturing or synchronizing audio", audioResult)); break; }
-                const HRESULT captureResult = desktopCapture.CopyLatestFrame(capturedPixels);
+                const HRESULT captureResult = desktopCapture.CopyLatestFrame(capturedPixels, dxgiDeviceManager.Get(), dxgiResetToken);
+                if (captureResult == S_FALSE) { nextFrame += framePeriod; continue; }
                 if (FAILED(captureResult)) { SetError(HResultMessage(L"DXGI Desktop Duplication frame acquisition", captureResult)); break; }
                 const std::size_t capturedBufferBytes = static_cast<std::size_t>(desktopCapture.width) * desktopCapture.height * 4u;
                 if (capturedPixels.size() != capturedBufferBytes || config.width > desktopCapture.width || config.height > desktopCapture.height)
