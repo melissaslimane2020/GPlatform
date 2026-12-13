@@ -83,9 +83,22 @@ bool TimelineVisualEffectsEngine::ApplyEffects(const Media::DecodedSample& input
         Media::DecodedSample current = input;
         for (const auto& effect : effects) {
             if (!ValidEffect(effect)) return false;
-            if (!effect.enabled || effect.intensity == 0.0) continue;
+            if (!effect.enabled) continue;
+            const bool neutral = [&]() {
+                switch (effect.type) {
+                case TimelineVisualEffectType::Exposure: return effect.intensity == 0.0;
+                case TimelineVisualEffectType::BrightnessContrast: return effect.intensity == 0.0 && effect.secondary == 1.0;
+                case TimelineVisualEffectType::Saturation: return effect.intensity == 1.0;
+                case TimelineVisualEffectType::Gamma: return effect.intensity == 1.0;
+                case TimelineVisualEffectType::GaussianBlur: return effect.intensity == 0.0;
+                case TimelineVisualEffectType::Vignette: return effect.intensity == 0.0;
+                case TimelineVisualEffectType::Sharpen: return effect.intensity == 0.0;
+                }
+                return true;
+            }();
+            if (neutral) continue;
             Media::DecodedSample blurred;
-            const int radius = static_cast<int>(std::lround(effect.intensity));
+            const int radius = static_cast<int>(std::ceil(effect.intensity));
             if (effect.type == TimelineVisualEffectType::GaussianBlur)
                 MakeBlur(current, radius, blurred);
             else if (effect.type == TimelineVisualEffectType::Sharpen && radius > 0)
