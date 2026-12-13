@@ -72,6 +72,12 @@ namespace GPlatform::Scene
         if (!m_current || snapshotPath.empty()) return false;
         Scene candidate;
         if (!SceneSerializer::Load(candidate, snapshotPath)) return false;
+        return ReplaceCurrentScene(std::move(candidate));
+    }
+
+    bool SceneManager::ReplaceCurrentScene(Scene&& candidate)
+    {
+        if (!m_current || candidate.id.empty()) return false;
         candidate.dirty = true;
         *m_current = std::move(candidate);
         BindCurrentScene();
