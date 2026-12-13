@@ -793,11 +793,16 @@ namespace
                 if (g_timelineBladeMode)
                 {
                     const auto splitAt = TimelineTickAtCanvasX(window, x);
-                    if (g_timeline->SplitClip(hit.clip->id, splitAt))
+                    const auto rightClip = g_timeline->SplitClip(hit.clip->id, splitAt);
+                    if (rightClip)
                     {
                         g_timelineBladeMode = false;
-                        g_timelineCanvasSelectedClip.clear();
-                        (void)SaveTimeline(g_mainWindow);
+                        if (SaveTimelineEditOrRollback(g_mainWindow))
+                        {
+                            g_timelineCanvasSelectedClip = *rightClip;
+                            g_timelineCanvasSelectedClips = {*rightClip};
+                            SelectTimelineClipListItem(*rightClip);
+                        }
                     }
                     InvalidateRect(window, nullptr, FALSE);
                     return 0;
@@ -1464,6 +1469,28 @@ namespace
         return true;
     }
 
+    // Timeline edits are model transactions, but persistence is a separate
+    // operation. If saving an edit fails, undo that transaction and persist
+    // the restored model so the editor does not silently retain an unsaved edit.
+    bool SaveTimelineEditOrRollback(HWND window)
+    {
+        if (SaveTimeline(window)) return true;
+        if (!g_timeline || !g_timeline->Undo())
+        {
+            MessageBoxW(window, L"The Timeline edit could not be saved and its in-memory rollback also failed. Do not continue editing until the project is recovered.", WindowTitle, MB_OK | MB_ICONERROR);
+            return false;
+        }
+        if (!PersistTimelineFileAndProjectReference() || !g_project.Save())
+        {
+            MessageBoxW(window, L"The edit was undone in memory, but the restored Timeline could not be persisted. The project remains in a recovery-required state.", WindowTitle, MB_OK | MB_ICONERROR);
+            return false;
+        }
+        GPlatform::Project::ProjectRecoveryService::DiscardTimeline(g_project.GetRootDirectory());
+        g_projectAutoSave.MarkSaved(*g_timeline);
+        RefreshTimelinePanel();
+        return false;
+    }
+
     void AddTimelineTrack(HWND window, GPlatform::Timeline::TrackType type)
     {
         if (!g_timeline) { MessageBoxW(window, L"Create or open a Timeline first.", WindowTitle, MB_OK | MB_ICONINFORMATION); return; }
@@ -1676,13 +1703,20 @@ namespace
             return;
         }
         const auto state = g_timeline->Snapshot();
-        if (!g_timeline->SplitClip(*selected, state.playhead))
+        const auto rightClip = g_timeline->SplitClip(*selected, state.playhead);
+        if (!rightClip)
         {
             MessageBoxW(window, L"The playhead must be strictly inside the selected clip to split it.", WindowTitle, MB_OK | MB_ICONWARNING);
             return;
         }
-        (void)SaveTimeline(window);
+        if (SaveTimelineEditOrRollback(window))
+        {
+            g_timelineCanvasSelectedClip = *rightClip;
+            g_timelineCanvasSelectedClips = {*rightClip};
+            SelectTimelineClipListItem(*rightClip);
+        }
         RefreshTimelinePanel();
+        if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
     }
 
     void RippleTrimSelectedTimelineClip(HWND window, bool trimStart)
