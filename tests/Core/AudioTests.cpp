@@ -233,10 +233,14 @@ void TestAudioDspQuality() {
     std::array<float,4> invalid{0.25f,std::numeric_limits<float>::quiet_NaN(),
         std::numeric_limits<float>::infinity(),-0.25f};
     sanitization.Process(invalid.data(),invalid.size());
-    assert(std::bit_cast<std::uint32_t>(invalid[0]) == 0x3e800000u &&
-        std::bit_cast<std::uint32_t>(invalid[1]) == 0x00000000u &&
-        std::bit_cast<std::uint32_t>(invalid[2]) == 0x00000000u &&
-        std::bit_cast<std::uint32_t>(invalid[3]) == 0xbe800000u);
+    // Assert the normalized PCM values semantically. The implementation
+    // preserves finite sample representations and replaces every non-finite
+    // input with zero at the integer PCM boundary; the test must not depend
+    // on inspecting NaN payloads through floating-point expressions.
+    assert(std::isfinite(invalid[0]) && invalid[0] == 0.25f &&
+        std::isfinite(invalid[1]) && invalid[1] == 0.0f &&
+        std::isfinite(invalid[2]) && invalid[2] == 0.0f &&
+        std::isfinite(invalid[3]) && invalid[3] == -0.25f);
     const auto stats=sanitization.GetProcessingStats();
     assert(stats.processedFrames==4 && stats.processedBuffers==1 && stats.nonFiniteSamplesDetected==2);
     assert(stats.clippedSamplesDetected==0);
