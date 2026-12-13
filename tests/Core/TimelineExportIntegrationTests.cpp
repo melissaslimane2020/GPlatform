@@ -247,6 +247,8 @@ int main() {
         double audioSquares=0.0; float audioPeak=0.0f;
         bool videoEos=false,audioEos=false; Tick videoEnd=0,audioEnd=0;
         Tick firstVideoPts=(std::numeric_limits<Tick>::max)(),firstAudioPts=(std::numeric_limits<Tick>::max)();
+        Tick lastVideoPts=-1,lastAudioPts=-1;
+        std::vector<std::uint64_t> videoSignatures;
         for(;;) {
             DWORD stream=0,flags=0; LONGLONG pts=0; ComPtr<IMFSample> sample;
             if(!Check(reader->ReadSample(MF_SOURCE_READER_ANY_STREAM,0,&stream,&flags,&pts,&sample)))goto cleanup;
@@ -265,8 +267,16 @@ int main() {
                 if(current<kWidth*kHeight*4) {buffer->Unlock();goto cleanup;}
                 LONGLONG samplePts=0,sampleDuration=0;
                 if(!Check(sample->GetSampleTime(&samplePts))||!Check(sample->GetSampleDuration(&sampleDuration))) {buffer->Unlock();goto cleanup;}
-                firstVideoPts=(std::min)(firstVideoPts,static_cast<Tick>(samplePts));
+                if(samplePts<=lastVideoPts){buffer->Unlock();goto cleanup;}
+                lastVideoPts=static_cast<Tick>(samplePts);
+                firstVideoPts=(std::min)(firstVideoPts,lastVideoPts);
                 videoEnd=(std::max)(videoEnd,static_cast<Tick>(samplePts+sampleDuration));
+                std::uint64_t signature=1469598103934665603ULL;
+                for(size_t i=0;i<current;i+=97) {
+                    signature^=data[i];
+                    signature*=1099511628211ULL;
+                }
+                videoSignatures.push_back(signature);
                 ++readFrames; readVideo=true;
             } else if(stream==1) {
                 if(current%(2*sizeof(float))!=0) {buffer->Unlock();goto cleanup;}
@@ -281,14 +291,19 @@ int main() {
                 }
                 LONGLONG samplePts=0,sampleDuration=0;
                 if(!Check(sample->GetSampleTime(&samplePts))||!Check(sample->GetSampleDuration(&sampleDuration))) {buffer->Unlock();goto cleanup;}
-                firstAudioPts=(std::min)(firstAudioPts,static_cast<Tick>(samplePts));
+                if(samplePts<lastAudioPts){buffer->Unlock();goto cleanup;}
+                lastAudioPts=static_cast<Tick>(samplePts);
+                firstAudioPts=(std::min)(firstAudioPts,lastAudioPts);
                 audioEnd=(std::max)(audioEnd,static_cast<Tick>(samplePts+sampleDuration));
                 readSamples+=count/2;
             }
             buffer->Unlock();
         }
+        std::sort(videoSignatures.begin(),videoSignatures.end());
+        const auto distinctVideoFrames=static_cast<size_t>(std::distance(videoSignatures.begin(),
+            std::unique(videoSignatures.begin(),videoSignatures.end())));
         const auto bytes=std::filesystem::file_size(output);
-        const bool valid=bytes>0&&readVideo&&readAudio&&readFrames==kFrames&&
+        const bool valid=bytes>0&&readVideo&&readAudio&&readFrames==kFrames&&distinctVideoFrames>1&&
             readSamples>=kAudioFrames-2048&&readSamples<=kAudioFrames+4096&&audioValueCount>0&&
             audioPeak>0.01f&&audioPeak<=1.01f&&
             std::sqrt(audioSquares/static_cast<double>(audioValueCount))>0.001&&
