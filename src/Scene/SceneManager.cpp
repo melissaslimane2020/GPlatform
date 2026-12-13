@@ -67,6 +67,18 @@ namespace GPlatform::Scene
         return true;
     }
 
+    bool SceneManager::RestoreCurrentSceneFrom(const std::filesystem::path& snapshotPath)
+    {
+        if (!m_current || snapshotPath.empty()) return false;
+        Scene candidate;
+        if (!SceneSerializer::Load(candidate, snapshotPath)) return false;
+        candidate.dirty = true;
+        *m_current = std::move(candidate);
+        BindCurrentScene();
+        PublishActivated();
+        return true;
+    }
+
     bool SceneManager::SaveCurrentSceneAs(const std::filesystem::path& path)
     {
         if (!m_current || path.empty() || !SceneSerializer::Save(*m_current, path)) return false;
