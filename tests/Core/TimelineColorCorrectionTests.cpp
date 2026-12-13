@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cmath>
 #include <iostream>
 
 using namespace GPlatform;
@@ -35,6 +36,15 @@ int main() {
     assert(Channel(output, 0) == 64);
     assert(Channel(output, 1) == 96);
     assert(Channel(output, 2) == 128);
+
+    TimelineVideoCompositionRuntime composition;
+    TimelineVisualEffectsEngine evaluator(composition);
+    TimelineVisualEffect stackEntry;
+    stackEntry.type = TimelineVisualEffectType::ColorCorrection;
+    stackEntry.colorCorrection.exposureStops = 1.0;
+    assert(evaluator.ApplyEffects(input, {stackEntry}, output));
+    assert(Channel(output, 2) > Channel(input, 2));
+    assert(Channel(output, 3) == Channel(input, 3));
 
     ColorCorrectionParameters exposure;
     exposure.exposureStops = 1.0;
