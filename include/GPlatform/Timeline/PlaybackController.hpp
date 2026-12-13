@@ -39,7 +39,7 @@ namespace GPlatform::Timeline
             const auto state = m_timeline.Snapshot();
             const Tick end = EffectiveOutPoint(state);
             if (end <= EffectiveInPoint(state)) return false;
-            if (m_state == PlaybackState::Stopped || m_state == PlaybackState::Ended ||
+            if (m_state == PlaybackState::Ended ||
                 m_position < EffectiveInPoint(state) || m_position >= end)
                 m_position = EffectiveInPoint(state);
             m_lastUpdate = Clock::now();
