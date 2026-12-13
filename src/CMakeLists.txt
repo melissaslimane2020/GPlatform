@@ -10,6 +10,8 @@ add_library(GPlatformRuntime STATIC
     Modeling/Geometry/MeshSerializer.cpp
     Project/ProjectManifest.cpp
     Project/ProjectManager.cpp
+    Project/ProjectDocument.cpp
+    Project/ProjectRecoveryService.cpp
     Project/AssetRegistry.cpp
     Project/MediaMetadataExtractor.cpp
     Media/MediaFoundationDecoder.cpp
