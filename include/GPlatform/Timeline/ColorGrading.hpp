@@ -59,7 +59,8 @@ struct ColorGradingParameters {
 class CubeLut final {
 public:
     [[nodiscard]] bool Parse(std::istream& input, std::string* error = nullptr) {
-        m_valid = false;\n        m_size1D = 0; m_size3D = 0; m_values1D.clear(); m_values3D.clear();
+        m_valid = false;
+        m_size1D = 0; m_size3D = 0; m_values1D.clear(); m_values3D.clear();
         m_domainMin = {0.0, 0.0, 0.0}; m_domainMax = {1.0, 1.0, 1.0};
         bool saw1D = false, saw3D = false;
         std::string line;
@@ -107,10 +108,11 @@ public:
         if (!m_size1D && !m_size3D) return Fail(error, "No LUT size directive");
         for (std::size_t c = 0; c < 3; ++c)
             if (!(m_domainMax[c] > m_domainMin[c])) return Fail(error, "Invalid LUT domain range");
+        m_valid = true;
         return true;
     }
 
-    [[nodiscard]] bool IsValid() const noexcept { return m_size1D >= 2 || m_size3D >= 2; }
+    [[nodiscard]] bool IsValid() const noexcept { return m_valid; }
     [[nodiscard]] std::uint32_t Size1D() const noexcept { return m_size1D; }
     [[nodiscard]] std::uint32_t Size3D() const noexcept { return m_size3D; }
 
