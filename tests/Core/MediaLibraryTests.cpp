@@ -99,8 +99,8 @@ int main()
     const auto originalId = importedRecord->id;
     const auto originalDigest = importedRecord->metadata.sha256;
     const auto importedDuplicates = registry.FindDuplicatesBySha256(originalId);
+    // The first import has no other asset with the same digest.
     Require(importedDuplicates.empty());
-    Require(importedDuplicates.front().relativePath.filename() == external.filename());
 
     const auto duplicateImport = library.Import(external);
     Require(duplicateImport.success && duplicateImport.path != imported.path);
