@@ -13,13 +13,6 @@ struct TimelineVideoCompositionLayer {
 // CPU reference transitions operate on the decoder's BGRA/RGB32 byte layout.
 // progress is normalized timeline time in [0,1]. The output PTS is supplied
 // explicitly by the caller and never inferred from either source sample.
-enum class TimelineTransitionType : std::uint8_t {
-    CrossDissolve, FadeIn, FadeOut, DipToBlack, DipToWhite,
-    WipeLeft, WipeRight, WipeUp, WipeDown, IrisIn, IrisOut,
-    RadialWipe, PushLeft, PushRight, SlideLeft, SlideRight,
-    ZoomIn, ZoomOut, BlurDissolve, LumaFade
-};
-
 class TimelineVideoCompositionRuntime final {
 public:
     [[nodiscard]] bool Compose(Tick timelinePts,
