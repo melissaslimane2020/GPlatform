@@ -417,6 +417,7 @@ namespace GPlatform::Editor
         if (!input) { RebuildResources(); return false; }
         ThemePalette palette{};
         ThemeMetrics metrics{};
+        m_widgetStyles.clear();
         std::string line;
         while (std::getline(input, line))
         {
@@ -445,6 +446,7 @@ namespace GPlatform::Editor
                         else if (field == "corner_radius") style.cornerRadius = std::stoi(std::string(value));
                         else if (field == "font_points") style.fontPoints = std::stoi(std::string(value));
                         else if (field == "font_weight") style.fontWeight = std::stoi(std::string(value));
+                        else if (field == "font_face") style.fontFace = std::wstring(value.begin(), value.end());
                         else if (field == "width") style.width = std::stoi(std::string(value));
                         else if (field == "height") style.height = std::stoi(std::string(value));
                         else if (field == "enabled") style.enabled = value == "1";
@@ -529,6 +531,7 @@ namespace GPlatform::Editor
                 widgetMetric("border_thickness", style.borderThickness); widgetMetric("corner_radius", style.cornerRadius);
                 widgetMetric("font_points", style.fontPoints); widgetMetric("font_weight", style.fontWeight);
                 widgetMetric("width", style.width); widgetMetric("height", style.height);
+                if (!style.fontFace.empty()) output << prefix << "font_face=" << std::string(style.fontFace.begin(), style.fontFace.end()) << '\\n';
                 output << prefix << "enabled=" << (style.enabled ? 1 : 0) << '\\n';
                 output << prefix << "visible=" << (style.visible ? 1 : 0) << '\\n';
             }
