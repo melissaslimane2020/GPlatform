@@ -144,6 +144,34 @@ int main()
     assert(shiftedFollowing->timelineStart == 8 * TicksPerSecond);
     assert(!leadingTrimTimeline.RippleTrimClip(*leading, 0, 10 * TicksPerSecond, true));
 
+    // Ripple delete closes the removed clip interval only on its own track.
+    TimelineEngine deleteTimeline;
+    assert(deleteTimeline.SetDuration(20 * TicksPerSecond));
+    const auto deleteTrack = deleteTimeline.AddTrack(TrackType::Video, "Delete");
+    const auto otherTrack = deleteTimeline.AddTrack(TrackType::Video, "Unaffected");
+    assert(deleteTrack && otherTrack);
+    const auto deleteTarget = deleteTimeline.AddClip(*deleteTrack, "delete-me", 0,
+        3 * TicksPerSecond, 2 * TicksPerSecond);
+    const auto deleteFollowing = deleteTimeline.AddClip(*deleteTrack, "following", 0,
+        4 * TicksPerSecond, 8 * TicksPerSecond);
+    const auto unaffected = deleteTimeline.AddClip(*otherTrack, "other-track", 0,
+        4 * TicksPerSecond, 8 * TicksPerSecond);
+    assert(deleteTarget && deleteFollowing && unaffected);
+    assert(deleteTimeline.SetPlayhead(9 * TicksPerSecond));
+    assert(deleteTimeline.RippleDeleteClip(*deleteTarget));
+    auto deletedState = deleteTimeline.Snapshot();
+    const auto shifted = std::find_if(deletedState.clips.begin(), deletedState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *deleteFollowing; });
+    const auto untouched = std::find_if(deletedState.clips.begin(), deletedState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *unaffected; });
+    assert(shifted != deletedState.clips.end() && shifted->timelineStart == 5 * TicksPerSecond);
+    assert(untouched != deletedState.clips.end() && untouched->timelineStart == 8 * TicksPerSecond);
+    assert(deletedState.playhead == 6 * TicksPerSecond);
+    assert(deleteTimeline.Undo());
+    deletedState = deleteTimeline.Snapshot();
+    assert(deletedState.clips.size() == 3);
+    assert(deleteTimeline.Redo());
+
     const auto persistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, persistencePath));
     TimelineEngine restored;
