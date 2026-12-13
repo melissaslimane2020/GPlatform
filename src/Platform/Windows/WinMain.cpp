@@ -638,8 +638,9 @@ namespace
         }
         const long double sourceOffset = static_cast<long double>(state.playhead - found->timelineStart) *
             static_cast<long double>(found->playbackRate);
+        const auto maxTick = (std::numeric_limits<GPlatform::Timeline::Tick>::max)();
         if (!std::isfinite(sourceOffset) || sourceOffset <= 0.0L ||
-            sourceOffset > static_cast<long double>((std::numeric_limits<GPlatform::Timeline::Tick>::max)()))
+            sourceOffset > static_cast<long double>(maxTick - found->sourceIn))
             return;
         const auto sourceCut = found->sourceIn + static_cast<GPlatform::Timeline::Tick>(std::llround(sourceOffset));
         const bool changed = trimStart
