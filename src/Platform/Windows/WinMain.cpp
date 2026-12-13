@@ -621,8 +621,12 @@ namespace
             if (drag.mode == TimelineCanvasDragMode::Move && targetTrack)
             {
                 using Tick = GPlatform::Timeline::Tick;
-                std::vector<std::string> movingIds = g_timelineCanvasSelectedClips;
-                if (movingIds.empty()) movingIds.push_back(drag.clipId);
+                std::vector<std::string> movingIds;
+                if (std::find(g_timelineCanvasSelectedClips.begin(),
+                    g_timelineCanvasSelectedClips.end(), drag.clipId) != g_timelineCanvasSelectedClips.end())
+                    movingIds = g_timelineCanvasSelectedClips;
+                else
+                    movingIds.push_back(drag.clipId);
                 const auto snapTolerance = state.frameRate.FrameToTicks(2).value_or(666666);
                 if (const auto snapped = g_timeline->SnapMoveDelta(movingIds, delta, snapTolerance))
                     delta = *snapped;
