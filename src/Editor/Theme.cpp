@@ -376,6 +376,8 @@ namespace GPlatform::Editor
         if (m_controlBrush) DeleteObject(m_controlBrush);
         if (m_buttonBrush) DeleteObject(m_buttonBrush);
         if (m_menuBrush) DeleteObject(m_menuBrush);
+        for (auto& [id, font] : m_widgetFonts) { (void)id; if (font) DeleteObject(font); }
+        for (auto& [id, brush] : m_widgetBrushes) { (void)id; if (brush) DeleteObject(brush); }
     }
 
     void ThemeManager::Reset() noexcept
@@ -391,7 +393,7 @@ namespace GPlatform::Editor
         if (controlId <= 0 || style.borderThickness < -1 || style.borderThickness > 8 ||
             style.cornerRadius < -1 || style.cornerRadius > 32 || style.fontPoints < -1 || style.fontPoints > 72 ||
             style.fontWeight < -1 || style.fontWeight > 1000 || style.width < -1 || style.width > 8192 ||
-            style.height < -1 || style.height > 8192 || style.fontFace.find_first_of(L"\\r\\n=") != std::wstring::npos)
+            style.height < -1 || style.height > 8192 || style.fontFace.find_first_of(L"\r\n=") != std::wstring::npos)
             return false;
         try { m_widgetStyles[controlId] = style; RebuildResources(); return true; }
         catch (...) { return false; }
@@ -623,7 +625,9 @@ namespace GPlatform::Editor
         if (m_buttonBrush) DeleteObject(m_buttonBrush);
         if (m_menuBrush) DeleteObject(m_menuBrush);
         for (auto& [id, font] : m_widgetFonts) { (void)id; if (font) DeleteObject(font); }
+        for (auto& [id, brush] : m_widgetBrushes) { (void)id; if (brush) DeleteObject(brush); }
         m_widgetFonts.clear();
+        m_widgetBrushes.clear();
         m_bodyFont = CreateFontW(-MulDiv(m_metrics.bodyFontPoints, 96, 72), 0, 0, 0,
             FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -637,6 +641,7 @@ namespace GPlatform::Editor
         m_menuBrush = CreateSolidBrush(m_palette.menuBackground);
         for (const auto& [id, style] : m_widgetStyles)
         {
+            if (style.background != CLR_INVALID) m_widgetBrushes.emplace(id, CreateSolidBrush(style.background));
             if (style.fontPoints < 0 && style.fontFace.empty() && style.fontWeight < 0) continue;
             const int points = style.fontPoints >= 0 ? style.fontPoints : m_metrics.bodyFontPoints;
             const int weight = style.fontWeight >= 0 ? style.fontWeight : FW_NORMAL;
@@ -695,9 +700,22 @@ namespace GPlatform::Editor
         RedrawWindow(root, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
     }
 
-    HBRUSH ThemeManager::HandleColorMessage(UINT message, WPARAM wParam, LPARAM) noexcept
+    HBRUSH ThemeManager::HandleColorMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept
     {
         HDC dc = reinterpret_cast<HDC>(wParam);
+        const HWND control = reinterpret_cast<HWND>(lParam);
+        const int controlId = control ? GetDlgCtrlID(control) : 0;
+        const auto* style = FindWidgetStyle(controlId);
+        const auto brush = m_widgetBrushes.find(controlId);
+        if (style)
+        {
+            SetTextColor(dc, style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary);
+            if (style->background != CLR_INVALID)
+            {
+                SetBkColor(dc, style->background);
+                return brush != m_widgetBrushes.end() ? brush->second : m_controlBrush;
+            }
+        }
         if (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX)
         {
             SetTextColor(dc, m_palette.textPrimary);
@@ -706,7 +724,12 @@ namespace GPlatform::Editor
         }
         if (message == WM_CTLCOLORSTATIC)
         {
-            SetTextColor(dc, m_palette.textPrimary);
+            SetTextColor(dc, style && style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary);
+            if (style && style->background != CLR_INVALID)
+            {
+                SetBkColor(dc, style->background);
+                return brush != m_widgetBrushes.end() ? brush->second : m_panelBrush;
+            }
             SetBkMode(dc, TRANSPARENT);
             return m_panelBrush;
         }
