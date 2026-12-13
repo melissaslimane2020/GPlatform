@@ -1359,13 +1359,14 @@ namespace
             return;
         }
 
-        // Retire the old playback session before replacing the registry it references.
+        // Retire services that hold references to the old project before publishing
+        // the fully validated candidate state.
         DestroyTimelineSession();
+        ResetAssetPipeline();
         g_project = std::move(candidateProject);
         g_assets = std::move(candidateAssets);
         g_timeline = std::move(candidateTimeline);
         g_timelinePath = std::move(candidateTimelinePath);
-        ResetAssetPipeline();
         g_runtime.Resources().Clear();
         RefreshAssetPipeline();
 
