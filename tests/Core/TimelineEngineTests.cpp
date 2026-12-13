@@ -58,6 +58,56 @@ int main()
     active = timeline.Evaluate(6 * TicksPerSecond);
     assert(active.size() == 3);
 
+    // Blade/split is one atomic, reversible edit. Verify source continuity,
+    // timeline adjacency, and exact restoration across undo/redo.
+    TimelineEngine bladeTimeline;
+    assert(bladeTimeline.SetDuration(20 * TicksPerSecond));
+    const auto bladeTrack = bladeTimeline.AddTrack(TrackType::Video, "Blade");
+    assert(bladeTrack);
+    const auto bladeSource = bladeTimeline.AddClip(*bladeTrack, "blade-source",
+        2 * TicksPerSecond, 12 * TicksPerSecond, 3 * TicksPerSecond);
+    assert(bladeSource);
+    AutomationLane bladeOpacity;
+    bladeOpacity.property = ClipProperty::Opacity;
+    bladeOpacity.keys = {
+        {0, 0.0, Interpolation::Linear},
+        {4 * TicksPerSecond, 0.5, Interpolation::Linear},
+        {8 * TicksPerSecond, 1.0, Interpolation::Linear}
+    };
+    assert(bladeTimeline.SetAutomation(*bladeSource, bladeOpacity));
+    const auto bladeSplitAt = 8 * TicksPerSecond;
+    const auto bladeRight = bladeTimeline.SplitClip(*bladeSource, bladeSplitAt);
+    assert(bladeRight);
+    auto bladeState = bladeTimeline.Snapshot();
+    assert(bladeState.clips.size() == 2);
+    const auto bladeLeftState = std::find_if(bladeState.clips.begin(), bladeState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *bladeSource; });
+    const auto bladeRightState = std::find_if(bladeState.clips.begin(), bladeState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *bladeRight; });
+    assert(bladeLeftState != bladeState.clips.end() && bladeRightState != bladeState.clips.end());
+    assert(bladeLeftState->timelineStart == 3 * TicksPerSecond);
+    assert(bladeLeftState->TimelineEnd() == std::optional<Tick>(bladeSplitAt));
+    assert(bladeRightState->timelineStart == bladeSplitAt);
+    assert(bladeLeftState->sourceIn == 2 * TicksPerSecond);
+    assert(bladeLeftState->sourceOut == 7 * TicksPerSecond);
+    assert(bladeRightState->sourceIn == 7 * TicksPerSecond);
+    assert(bladeRightState->sourceOut == 14 * TicksPerSecond);
+    assert(bladeTimeline.Undo());
+    bladeState = bladeTimeline.Snapshot();
+    assert(bladeState.clips.size() == 1);
+    const auto restoredBlade = bladeState.clips.front();
+    assert(restoredBlade.id == *bladeSource);
+    assert(restoredBlade.sourceIn == 2 * TicksPerSecond);
+    assert(restoredBlade.sourceOut == 14 * TicksPerSecond);
+    assert(restoredBlade.automation.size() == 1);
+    assert(restoredBlade.automation.front().keys.size() == 3);
+    assert(bladeTimeline.Redo());
+    bladeState = bladeTimeline.Snapshot();
+    assert(bladeState.clips.size() == 2);
+    assert(!bladeTimeline.SplitClip(*bladeSource, bladeSplitAt)); // already split boundary
+    assert(bladeTimeline.SetTrackState(*bladeTrack, true, true, false, false, 1.0f, 0.0f, true));
+    assert(!bladeTimeline.SplitClip(*bladeSource, 5 * TicksPerSecond)); // locked track
+
     assert(timeline.MoveClip(*overlayClip, *videoTrack, 3 * TicksPerSecond));
     assert(timeline.Undo());
     active = timeline.Evaluate(3 * TicksPerSecond);
