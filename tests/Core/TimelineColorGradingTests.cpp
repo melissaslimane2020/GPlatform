@@ -70,8 +70,7 @@ int main() {
 
     ColorGradingParameters lutGrading;
     lutGrading.lutReference = (std::filesystem::temp_directory_path() / "gplatform-missing-lut.cube").string();
-    assert(ApplyColorGrading(input, lutGrading, output, &lut,
-        CubeInterpolation::Tetrahedral, 1.0));
+    assert(ApplyColorGrading(input, lutGrading, output, &lut));
     assert(!ApplyColorGrading(input, lutGrading, output, nullptr));
 
     TimelineEngine timeline;
