@@ -197,6 +197,20 @@ int main()
         recoveryAssets.GetAssets().front().id == stableAssetId,
         "Asset identity was not preserved during recovery.");
 
+    GPlatform::Timeline::TimelineEngine coordinatedTimeline;
+    GPlatform::Scene::SceneManager coordinatedScenes;
+    (void)coordinatedScenes.NewScene(L"Before coordinated recovery");
+    AssetRegistry coordinatedAssets;
+    Require(ProjectRecoveryService::RestoreProjectState(root, coordinatedTimeline,
+        coordinatedScenes, coordinatedAssets, L"Assets"),
+        "Coordinated project recovery did not restore all persisted components.");
+    Require(coordinatedTimeline.Snapshot().name == "Unsaved recovery state" &&
+        coordinatedScenes.GetCurrentScene()->name == L"Recovered Scene" &&
+        coordinatedScenes.GetCurrentScene()->world.FindEntity(entityId) != nullptr &&
+        coordinatedAssets.GetAssets().size() == 1 &&
+        coordinatedAssets.GetAssets().front().id == stableAssetId,
+        "Coordinated recovery did not publish Scene, Timeline and assets as one state.");
+
     ProjectRecoveryService::DiscardTimeline(root);
     Require(ProjectRecoveryService::HasRecovery(root),
         "Clearing Timeline recovery also removed the unsaved scene snapshot.");
