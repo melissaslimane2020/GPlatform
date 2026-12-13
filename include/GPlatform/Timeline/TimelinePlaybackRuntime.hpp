@@ -96,6 +96,7 @@ namespace GPlatform::Timeline
         TimelinePlaybackRuntimeConfig m_config;
         PlaybackController m_controller;
         TimelinePlaybackScheduler m_scheduler;
+        TimelineVideoCompositionRuntime m_videoComposer;
         Audio::TimelineAudioOutputBridge m_audioBridge;
         std::thread::id m_ownerThread;
         bool m_initialized = false;

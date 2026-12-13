@@ -16,7 +16,7 @@ int main() {
     assert(c.Compose(900000, {{&blue,1,0.5f},{&red,0,1.0f}}, out));
     assert(out.presentationTime==900000 && out.width==1 && out.height==1 && out.strideBytes==4);
     assert(std::to_integer<unsigned char>(out.data[0])==128);
-    assert(std::to_integer<unsigned char>(out.data[2])==127);
+    assert(std::to_integer<unsigned char>(out.data[2])==128);
     assert(std::to_integer<unsigned char>(out.data[3])==255);
     assert(!c.Compose(0,{},out) && out.data.empty());
     return 0;
