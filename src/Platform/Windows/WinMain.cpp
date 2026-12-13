@@ -371,10 +371,14 @@ namespace
         auto selectedPath = requestedPath.empty() ? defaultPath : requestedPath;
         if (!loadExisting && requestedPath.empty() && std::filesystem::exists(selectedPath))
         {
+            const auto baseName = defaultPath.stem().wstring().empty()
+                ? std::wstring(L"Main") : defaultPath.stem().wstring();
+            const auto extension = defaultPath.extension().wstring().empty()
+                ? std::wstring(L".gtimeline") : defaultPath.extension().wstring();
             for (std::uint32_t suffix = 2; suffix != 0; ++suffix)
             {
                 auto candidate = defaultPath.parent_path() /
-                    (L"Main " + std::to_wstring(suffix) + L".gtimeline");
+                    (baseName + L" " + std::to_wstring(suffix) + extension);
                 if (!std::filesystem::exists(candidate))
                 {
                     selectedPath = std::move(candidate);
