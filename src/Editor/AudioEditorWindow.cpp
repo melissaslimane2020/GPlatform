@@ -1,4 +1,5 @@
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
+#include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/AudioPreviewController.hpp"
 #include "GPlatform/Audio/AudioWaveform.hpp"
 #include "GPlatform/Audio/AudioWaveformEditor.hpp"
@@ -759,6 +760,24 @@ namespace
     {
         switch (message)
         {
+        case WM_ERASEBKGND:
+        {
+            RECT client{};
+            GetClientRect(window, &client);
+            FillRect(reinterpret_cast<HDC>(wParam), &client, ThemeManager::Instance().WindowBrush());
+            return TRUE;
+        }
+        case WM_CTLCOLORMSGBOX:
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORSCROLLBAR:
+        case WM_CTLCOLORSTATIC:
+            return reinterpret_cast<LRESULT>(ThemeManager::Instance().HandleColorMessage(message, wParam, lParam));
+        case WM_DRAWITEM:
+            if (ThemeManager::Instance().DrawButton(reinterpret_cast<const DRAWITEMSTRUCT*>(lParam))) return TRUE;
+            break;
         case WM_CREATE:
         {
             const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
@@ -867,6 +886,7 @@ namespace
             LayoutWindow(window);
             RefreshAssets();
             RefreshCreatorSources();
+            ThemeManager::Instance().ApplyToWindow(window);
             return 0;
         }
         case WM_SIZE:
@@ -875,6 +895,8 @@ namespace
         case WM_NOTIFY:
         {
             const auto* header = reinterpret_cast<const NMHDR*>(lParam);
+            if (header && header->code == NM_CUSTOMDRAW)
+                return ThemeManager::Instance().HandleCustomDraw(header);
             if (header && header->idFrom == CreatorSourcesId && header->code == LVN_ITEMCHANGED)
             {
                 const auto* change = reinterpret_cast<const NMLISTVIEW*>(lParam);
