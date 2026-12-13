@@ -7,6 +7,7 @@
 #include <iomanip>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace GPlatform::Editor
@@ -188,7 +189,11 @@ namespace GPlatform::Editor
         {
             const auto& item = workspace.items[i];
             if (item.id.empty() || item.bounds.width < 0 || item.bounds.height < 0 ||
-                item.minWidth < 0 || item.minHeight < 0 || item.maxWidth < 0 || item.maxHeight < 0)
+                item.minWidth < 0 || item.minHeight < 0 || item.maxWidth < 0 || item.maxHeight < 0 ||
+                item.margins.left < 0 || item.margins.top < 0 ||
+                item.margins.right < 0 || item.margins.bottom < 0 ||
+                static_cast<unsigned>(item.anchors) > 15 ||
+                static_cast<unsigned>(item.dock) > static_cast<unsigned>(LayoutDock::Fill))
                 return false;
             if ((item.maxWidth > 0 && item.maxWidth < item.minWidth) ||
                 (item.maxHeight > 0 && item.maxHeight < item.minHeight))
