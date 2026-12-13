@@ -1,0 +1,565 @@
+#pragma once
+
+#include "GPlatform/Core/Guid.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace GPlatform::Timeline
+{
+    // Timeline time uses Media Foundation's 100-nanosecond unit. Frame rates
+    // remain rational (for example 30000/1001), never stored as rounded floats.
+    using Tick = std::int64_t;
+    inline constexpr Tick TicksPerSecond = 10'000'000;
+
+    struct FrameRate
+    {
+        std::uint32_t numerator = 30;
+        std::uint32_t denominator = 1;
+
+        [[nodiscard]] bool IsValid() const noexcept
+        {
+            return numerator != 0 && denominator != 0;
+        }
+
+        [[nodiscard]] static std::optional<FrameRate> Create(std::uint32_t numerator,
+            std::uint32_t denominator) noexcept
+        {
+            if (numerator == 0 || denominator == 0) return std::nullopt;
+            const auto divisor = std::gcd(numerator, denominator);
+            return FrameRate{numerator / divisor, denominator / divisor};
+        }
+
+        [[nodiscard]] std::optional<Tick> FrameToTicks(std::uint64_t frame) const noexcept
+        {
+            if (!IsValid()) return std::nullopt;
+            const long double value = static_cast<long double>(frame) *
+                static_cast<long double>(TicksPerSecond) * denominator / numerator;
+            if (!std::isfinite(value) || value > static_cast<long double>(std::numeric_limits<Tick>::max()))
+                return std::nullopt;
+            return static_cast<Tick>(std::llround(value));
+        }
+
+        [[nodiscard]] std::optional<std::uint64_t> TicksToFrame(Tick ticks) const noexcept
+        {
+            if (!IsValid() || ticks < 0) return std::nullopt;
+            const long double value = static_cast<long double>(ticks) * numerator /
+                (static_cast<long double>(TicksPerSecond) * denominator);
+            if (!std::isfinite(value) || value > static_cast<long double>(std::numeric_limits<std::uint64_t>::max()))
+                return std::nullopt;
+            return static_cast<std::uint64_t>(std::llround(value));
+        }
+    };
+
+    enum class TrackType : std::uint8_t { Video, Audio, Image, TextGraphics, Overlay, Effects, Adjustment };
+    enum class Interpolation : std::uint8_t { Constant, Linear, EaseIn, EaseOut, EaseInOut };
+    enum class ClipProperty : std::uint8_t { Opacity, Volume, Pan, PositionX, PositionY, ScaleX, ScaleY, Rotation };
+
+    struct Keyframe
+    {
+        Tick position = 0; // clip-local ticks
+        double value = 0.0;
+        Interpolation interpolation = Interpolation::Linear;
+    };
+
+    struct AutomationLane
+    {
+        ClipProperty property = ClipProperty::Opacity;
+        std::vector<Keyframe> keys;
+
+        [[nodiscard]] bool NormalizeAndValidate() noexcept
+        {
+            for (const auto& key : keys)
+                if (key.position < 0 || !std::isfinite(key.value)) return false;
+            std::stable_sort(keys.begin(), keys.end(),
+                [](const Keyframe& a, const Keyframe& b) { return a.position < b.position; });
+            for (std::size_t i = 1; i < keys.size(); ++i)
+                if (keys[i - 1].position == keys[i].position) return false;
+            return true;
+        }
+
+        [[nodiscard]] std::optional<double> Evaluate(Tick position) const noexcept
+        {
+            if (keys.empty() || position < 0) return std::nullopt;
+            if (position <= keys.front().position) return keys.front().value;
+            if (position >= keys.back().position) return keys.back().value;
+            const auto right = std::upper_bound(keys.begin(), keys.end(), position,
+                [](Tick value, const Keyframe& key) { return value < key.position; });
+            const auto& b = *right;
+            const auto& a = *(right - 1);
+            double t = static_cast<double>(position - a.position) /
+                static_cast<double>(b.position - a.position);
+            switch (a.interpolation)
+            {
+            case Interpolation::Constant: t = 0.0; break;
+            case Interpolation::EaseIn: t *= t; break;
+            case Interpolation::EaseOut: t = 1.0 - (1.0 - t) * (1.0 - t); break;
+            case Interpolation::EaseInOut: t = t * t * (3.0 - 2.0 * t); break;
+            case Interpolation::Linear: break;
+            }
+            return a.value + (b.value - a.value) * t;
+        }
+    };
+
+    struct Clip
+    {
+        std::string id;
+        std::string assetId;
+        std::string trackId;
+        Tick sourceIn = 0;
+        Tick sourceOut = 0; // exclusive
+        Tick timelineStart = 0;
+        double playbackRate = 1.0;
+        bool enabled = true;
+        std::vector<AutomationLane> automation;
+
+        [[nodiscard]] std::optional<Tick> Duration() const noexcept
+        {
+            if (sourceIn < 0 || sourceOut <= sourceIn || !std::isfinite(playbackRate) || playbackRate <= 0.0)
+                return std::nullopt;
+            const long double duration = static_cast<long double>(sourceOut - sourceIn) / playbackRate;
+            if (!std::isfinite(duration) || duration > static_cast<long double>(std::numeric_limits<Tick>::max()))
+                return std::nullopt;
+            return static_cast<Tick>(std::llround(duration));
+        }
+
+        [[nodiscard]] std::optional<Tick> TimelineEnd() const noexcept
+        {
+            const auto duration = Duration();
+            if (!duration || timelineStart < 0 ||
+                *duration > std::numeric_limits<Tick>::max() - timelineStart) return std::nullopt;
+            return timelineStart + *duration;
+        }
+    };
+
+    struct Track
+    {
+        std::string id;
+        std::string name;
+        TrackType type = TrackType::Video;
+        std::uint32_t order = 0; // larger order is composited above smaller order
+        bool enabled = true;
+        bool visible = true;
+        bool locked = false;
+        bool muted = false;
+        bool solo = false;
+        float volume = 1.0f;
+        float pan = 0.0f;
+    };
+
+    struct TimelineState
+    {
+        std::string id;
+        std::string name = "Timeline";
+        FrameRate frameRate{};
+        Tick duration = 0;
+        Tick playhead = 0;
+        Tick inPoint = 0;
+        Tick outPoint = 0;
+        std::vector<Track> tracks;
+        std::vector<Clip> clips;
+    };
+
+    struct ActiveClip
+    {
+        Clip clip;
+        Track track;
+        Tick clipLocalPosition = 0;
+        Tick sourcePosition = 0;
+    };
+
+    // Control-thread editing model. Every public mutation validates a complete
+    // candidate state before publishing it; readers receive immutable snapshots.
+    class TimelineEngine final
+    {
+    public:
+        TimelineEngine()
+        {
+            m_state.id = Core::NewGuid();
+        }
+
+        [[nodiscard]] TimelineState Snapshot() const
+        {
+            std::lock_guard lock(m_mutex);
+            return m_state;
+        }
+
+        [[nodiscard]] bool SetName(std::string name)
+        {
+            if (name.empty() || name.size() > 256) return false;
+            return Mutate([&](TimelineState& state) { state.name = std::move(name); return true; });
+        }
+
+        [[nodiscard]] bool SetFrameRate(FrameRate rate)
+        {
+            if (!rate.IsValid()) return false;
+            return Mutate([&](TimelineState& state) { state.frameRate = rate; return true; });
+        }
+
+        [[nodiscard]] bool SetDuration(Tick duration)
+        {
+            if (duration < 0) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                state.duration = duration;
+                if (state.playhead > duration) state.playhead = duration;
+                if (state.outPoint > duration) state.outPoint = duration;
+                return true;
+            });
+        }
+
+        [[nodiscard]] bool SetPlayhead(Tick position)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                if (position < 0 || (state.duration > 0 && position > state.duration)) return false;
+                state.playhead = position;
+                return true;
+            });
+        }
+
+        [[nodiscard]] bool SetRange(Tick inPoint, Tick outPoint)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                if (inPoint < 0 || outPoint <= inPoint ||
+                    (state.duration > 0 && outPoint > state.duration)) return false;
+                state.inPoint = inPoint;
+                state.outPoint = outPoint;
+                return true;
+            });
+        }
+
+        [[nodiscard]] std::optional<std::string> AddTrack(TrackType type, std::string name)
+        {
+            if (name.empty() || name.size() > 128) return std::nullopt;
+            std::optional<std::string> result;
+            const bool changed = Mutate([&](TimelineState& state)
+            {
+                Track track;
+                track.id = Core::NewGuid();
+                track.name = std::move(name);
+                track.type = type;
+                track.order = static_cast<std::uint32_t>(state.tracks.size());
+                result = track.id;
+                state.tracks.push_back(std::move(track));
+                return true;
+            });
+            return changed ? result : std::nullopt;
+        }
+
+        [[nodiscard]] bool RemoveTrack(const std::string& trackId)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                const auto found = std::find_if(state.tracks.begin(), state.tracks.end(),
+                    [&](const Track& track) { return track.id == trackId; });
+                if (found == state.tracks.end() || found->locked) return false;
+                state.tracks.erase(found);
+                std::erase_if(state.clips, [&](const Clip& clip) { return clip.trackId == trackId; });
+                NormalizeTrackOrder(state);
+                return true;
+            });
+        }
+
+        [[nodiscard]] bool RenameTrack(const std::string& trackId, std::string name)
+        {
+            if (name.empty() || name.size() > 128) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                auto* track = FindTrack(state, trackId);
+                if (!track || track->locked) return false;
+                track->name = std::move(name);
+                return true;
+            });
+        }
+
+        [[nodiscard]] bool ReorderTrack(const std::string& trackId, std::uint32_t newOrder)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.tracks.begin(), state.tracks.end(),
+                    [&](const Track& track) { return track.id == trackId; });
+                if (found == state.tracks.end() || found->locked || newOrder >= state.tracks.size()) return false;
+                const auto oldOrder = found->order;
+                for (auto& track : state.tracks)
+                {
+                    if (track.id == trackId) continue;
+                    if (oldOrder < newOrder && track.order > oldOrder && track.order <= newOrder) --track.order;
+                    else if (newOrder < oldOrder && track.order >= newOrder && track.order < oldOrder) ++track.order;
+                }
+                found->order = newOrder;
+                return true;
+            });
+        }
+
+        [[nodiscard]] bool SetTrackState(const std::string& trackId, bool enabled, bool visible,
+            bool muted, bool solo, float volume, float pan, bool locked)
+        {
+            if (!std::isfinite(volume) || volume < 0.0f || volume > 4.0f ||
+                !std::isfinite(pan) || pan < -1.0f || pan > 1.0f) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                auto* track = FindTrack(state, trackId);
+                if (!track || track->locked) return false;
+                track->enabled = enabled; track->visible = visible; track->muted = muted;
+                track->solo = solo; track->volume = volume; track->pan = pan; track->locked = locked;
+                return true;
+            });
+        }
+
+        [[nodiscard]] std::optional<std::string> AddClip(const std::string& trackId,
+            std::string assetId, Tick sourceIn, Tick sourceOut, Tick timelineStart, double playbackRate = 1.0)
+        {
+            if (assetId.empty() || assetId.size() > 1024) return std::nullopt;
+            std::optional<std::string> result;
+            const bool changed = Mutate([&](TimelineState& state)
+            {
+                auto* track = FindTrack(state, trackId);
+                if (!track || track->locked || sourceIn < 0 || sourceOut <= sourceIn || timelineStart < 0 ||
+                    !std::isfinite(playbackRate) || playbackRate <= 0.0) return false;
+                Clip clip;
+                clip.id = Core::NewGuid();
+                clip.assetId = std::move(assetId);
+                clip.trackId = trackId;
+                clip.sourceIn = sourceIn;
+                clip.sourceOut = sourceOut;
+                clip.timelineStart = timelineStart;
+                clip.playbackRate = playbackRate;
+                if (!clip.TimelineEnd()) return false;
+                if (state.duration > 0 && *clip.TimelineEnd() > state.duration) return false;
+                result = clip.id;
+                state.clips.push_back(std::move(clip));
+                return true;
+            });
+            return changed ? result : std::nullopt;
+        }
+
+        [[nodiscard]] bool RemoveClip(const std::string& clipId)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                const auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                if (!track || track->locked) return false;
+                state.clips.erase(found);
+                return true;
+            });
+        }
+
+        [[nodiscard]] bool MoveClip(const std::string& clipId, const std::string& targetTrackId, Tick newStart)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                auto* target = FindTrack(state, targetTrackId);
+                if (found == state.clips.end() || !target || target->locked || newStart < 0) return false;
+                const auto* source = FindTrack(state, found->trackId);
+                if (!source || source->locked) return false;
+                found->trackId = targetTrackId;
+                found->timelineStart = newStart;
+                const auto end = found->TimelineEnd();
+                return end && (state.duration == 0 || *end <= state.duration);
+            });
+        }
+
+        [[nodiscard]] bool TrimClip(const std::string& clipId, Tick newSourceIn, Tick newSourceOut,
+            Tick newTimelineStart)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end() || newSourceIn < 0 || newSourceOut <= newSourceIn ||
+                    newTimelineStart < 0) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                if (!track || track->locked) return false;
+                const Tick oldSourceDuration = found->sourceOut - found->sourceIn;
+                const Tick newSourceDuration = newSourceOut - newSourceIn;
+                if (newSourceIn < found->sourceIn || newSourceOut > found->sourceOut) return false;
+                (void)oldSourceDuration;
+                found->sourceIn = newSourceIn;
+                found->sourceOut = newSourceOut;
+                found->timelineStart = newTimelineStart;
+                const auto end = found->TimelineEnd();
+                return end && (state.duration == 0 || *end <= state.duration) && newSourceDuration > 0;
+            });
+        }
+
+        [[nodiscard]] std::optional<std::string> SplitClip(const std::string& clipId, Tick splitAt)
+        {
+            std::optional<std::string> result;
+            const bool changed = Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                const auto end = found->TimelineEnd();
+                if (!track || track->locked || !end || splitAt <= found->timelineStart || splitAt >= *end) return false;
+                const Tick local = splitAt - found->timelineStart;
+                const Tick sourceSplit = found->sourceIn + static_cast<Tick>(std::llround(local * found->playbackRate));
+                if (sourceSplit <= found->sourceIn || sourceSplit >= found->sourceOut) return false;
+                Clip right = *found;
+                right.id = Core::NewGuid();
+                right.sourceIn = sourceSplit;
+                right.timelineStart = splitAt;
+                found->sourceOut = sourceSplit;
+                for (auto& lane : found->automation)
+                    std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position > local; });
+                for (auto& lane : right.automation)
+                {
+                    std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position < local; });
+                    for (auto& key : lane.keys) key.position -= local;
+                }
+                result = right.id;
+                state.clips.push_back(std::move(right));
+                return true;
+            });
+            return changed ? result : std::nullopt;
+        }
+
+        [[nodiscard]] bool SetAutomation(const std::string& clipId, AutomationLane lane)
+        {
+            if (!lane.NormalizeAndValidate()) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                const auto duration = found->Duration();
+                if (!track || track->locked || !duration) return false;
+                for (const auto& key : lane.keys) if (key.position > *duration) return false;
+                const auto existing = std::find_if(found->automation.begin(), found->automation.end(),
+                    [&](const AutomationLane& value) { return value.property == lane.property; });
+                if (existing == found->automation.end()) found->automation.push_back(std::move(lane));
+                else *existing = std::move(lane);
+                return true;
+            });
+        }
+
+        [[nodiscard]] std::vector<ActiveClip> Evaluate(Tick position) const
+        {
+            std::lock_guard lock(m_mutex);
+            std::vector<ActiveClip> active;
+            if (position < 0 || (m_state.duration > 0 && position > m_state.duration)) return active;
+            const bool anySolo = std::any_of(m_state.tracks.begin(), m_state.tracks.end(),
+                [](const Track& track) { return track.enabled && track.solo; });
+            for (const auto& clip : m_state.clips)
+            {
+                if (!clip.enabled || position < clip.timelineStart) continue;
+                const auto end = clip.TimelineEnd();
+                if (!end || position >= *end) continue;
+                const auto* track = FindTrack(m_state, clip.trackId);
+                if (!track || !track->enabled || (track->type != TrackType::Audio && !track->visible) ||
+                    (track->type == TrackType::Audio && (track->muted || (anySolo && !track->solo)))) continue;
+                const Tick local = position - clip.timelineStart;
+                const Tick source = clip.sourceIn + static_cast<Tick>(std::llround(local * clip.playbackRate));
+                active.push_back({clip, *track, local, std::min(source, clip.sourceOut - 1)});
+            }
+            std::stable_sort(active.begin(), active.end(), [](const ActiveClip& a, const ActiveClip& b)
+            {
+                if (a.track.order != b.track.order) return a.track.order < b.track.order;
+                return a.clip.timelineStart < b.clip.timelineStart;
+            });
+            return active;
+        }
+
+        [[nodiscard]] bool Undo()
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_undo.empty()) return false;
+            m_redo.push_back(m_state);
+            m_state = std::move(m_undo.back());
+            m_undo.pop_back();
+            return true;
+        }
+
+        [[nodiscard]] bool Redo()
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_redo.empty()) return false;
+            m_undo.push_back(m_state);
+            m_state = std::move(m_redo.back());
+            m_redo.pop_back();
+            return true;
+        }
+
+        [[nodiscard]] bool CanUndo() const noexcept { std::lock_guard lock(m_mutex); return !m_undo.empty(); }
+        [[nodiscard]] bool CanRedo() const noexcept { std::lock_guard lock(m_mutex); return !m_redo.empty(); }
+
+    private:
+        template<class Mutation>
+        bool Mutate(Mutation&& mutation)
+        {
+            std::lock_guard lock(m_mutex);
+            TimelineState candidate = m_state;
+            if (!std::invoke(std::forward<Mutation>(mutation), candidate)) return false;
+            if (!Validate(candidate)) return false;
+            m_undo.push_back(std::move(m_state));
+            if (m_undo.size() > 256) m_undo.erase(m_undo.begin());
+            m_redo.clear();
+            m_state = std::move(candidate);
+            return true;
+        }
+
+        static Track* FindTrack(TimelineState& state, const std::string& id) noexcept
+        {
+            const auto found = std::find_if(state.tracks.begin(), state.tracks.end(),
+                [&](const Track& track) { return track.id == id; });
+            return found == state.tracks.end() ? nullptr : &*found;
+        }
+
+        static const Track* FindTrack(const TimelineState& state, const std::string& id) noexcept
+        {
+            const auto found = std::find_if(state.tracks.begin(), state.tracks.end(),
+                [&](const Track& track) { return track.id == id; });
+            return found == state.tracks.end() ? nullptr : &*found;
+        }
+
+        static void NormalizeTrackOrder(TimelineState& state)
+        {
+            std::stable_sort(state.tracks.begin(), state.tracks.end(),
+                [](const Track& a, const Track& b) { return a.order < b.order; });
+            for (std::size_t i = 0; i < state.tracks.size(); ++i)
+                state.tracks[i].order = static_cast<std::uint32_t>(i);
+        }
+
+        static bool Validate(const TimelineState& state)
+        {
+            if (state.id.empty() || state.name.empty() || !state.frameRate.IsValid() ||
+                state.duration < 0 || state.playhead < 0 ||
+                (state.duration > 0 && state.playhead > state.duration)) return false;
+            std::unordered_set<std::string> trackIds, clipIds;
+            for (const auto& track : state.tracks)
+                if (track.id.empty() || !trackIds.insert(track.id).second || track.name.empty() ||
+                    !std::isfinite(track.volume) || track.volume < 0.0f || track.volume > 4.0f ||
+                    !std::isfinite(track.pan) || track.pan < -1.0f || track.pan > 1.0f) return false;
+            for (const auto& clip : state.clips)
+            {
+                const auto end = clip.TimelineEnd();
+                if (clip.id.empty() || !clipIds.insert(clip.id).second || clip.assetId.empty() ||
+                    !trackIds.contains(clip.trackId) || !end ||
+                    (state.duration > 0 && *end > state.duration)) return false;
+            }
+            return true;
+        }
+
+        mutable std::mutex m_mutex;
+        TimelineState m_state;
+        std::vector<TimelineState> m_undo;
+        std::vector<TimelineState> m_redo;
+    };
+}
