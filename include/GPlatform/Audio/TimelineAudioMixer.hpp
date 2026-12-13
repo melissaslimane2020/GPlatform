@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Timeline/TimelineEngine.hpp"
+#include "GPlatform/Timeline/PlaybackController.hpp"
 #include "GPlatform/Audio/AudioEngine.hpp"
 
 #include <algorithm>
@@ -198,6 +199,14 @@ namespace GPlatform::Audio
         {
             if (output == nullptr || sampleRate == 0 || frames == 0) return;
             const std::size_t sampleCount = static_cast<std::size_t>(frames) * OutputChannels;
+            m_mixReaders.fetch_add(1, std::memory_order_acq_rel);
+            if (!m_playbackEnabled.load(std::memory_order_acquire))
+            {
+                std::fill_n(output, sampleCount, 0.0f);
+                m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);
+                m_mixReaders.fetch_sub(1, std::memory_order_release);
+                return;
+            }
             std::fill_n(output, sampleCount, 0.0f);
             if (frames > MaxFramesPerBlock)
             {
@@ -212,12 +221,6 @@ namespace GPlatform::Audio
                         chunk, sampleRate, chunkPts);
                     offset += chunk;
                 }
-                return;
-            }
-            m_mixReaders.fetch_add(1, std::memory_order_acq_rel);
-            if (!m_playbackEnabled.load(std::memory_order_acquire))
-            {
-                m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);
                 m_mixReaders.fetch_sub(1, std::memory_order_release);
                 return;
             }
@@ -404,7 +407,8 @@ namespace GPlatform::Audio
 
             bool discontinuity = !m_wasPlaying || snapshot.position < m_lastPosition ||
                 std::abs(snapshot.rate - m_lastRate) > 1.0e-6;
-            if (!discontinuity && deviceFrame >= m_lastDeviceFrame)
+            if (deviceFrame < m_lastDeviceFrame) discontinuity = true;
+            if (!discontinuity)
             {
                 const long double expected = static_cast<long double>(m_lastPosition) +
                     static_cast<long double>(deviceFrame - m_lastDeviceFrame) *
