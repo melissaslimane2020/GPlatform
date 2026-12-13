@@ -232,6 +232,68 @@ namespace GPlatform::Project
         return {true, destination, {}};
     }
 
+    std::vector<TrashRecord> MediaLibraryService::ListTrash(std::string& error) const
+    {
+        std::vector<TrashRecord> records;
+        error.clear();
+        if (!IsWithin(m_trashRoot, m_projectRoot))
+        {
+            error = "Configured trash directory escapes the project root.";
+            return records;
+        }
+
+        std::error_code iterationError;
+        if (!std::filesystem::exists(m_trashRoot, iterationError))
+        {
+            if (iterationError) error = iterationError.message();
+            return records;
+        }
+
+        std::filesystem::directory_iterator iterator(m_trashRoot, iterationError);
+        const std::filesystem::directory_iterator end;
+        while (!iterationError && iterator != end)
+        {
+            const auto entryDirectory = iterator->path();
+            std::error_code entryError;
+            if (iterator->is_directory(entryError) && !entryError &&
+                IsWithin(entryDirectory, m_trashRoot))
+            {
+                const auto id = entryDirectory.filename().string();
+                if (!id.empty() && IsSafeLeaf(entryDirectory.filename()))
+                {
+                    std::ifstream origin(entryDirectory / L".origin", std::ios::binary);
+                    if (origin)
+                    {
+                        std::string encoded((std::istreambuf_iterator<char>(origin)),
+                            std::istreambuf_iterator<char>());
+                        const std::u8string utf8(reinterpret_cast<const char8_t*>(encoded.data()), encoded.size());
+                        const auto relative = std::filesystem::path(utf8).lexically_normal();
+                        const auto destination = (m_projectRoot / relative).lexically_normal();
+                        if (!encoded.empty() && IsWithin(destination, m_assetRoot))
+                        {
+                            for (const auto& item : std::filesystem::directory_iterator(entryDirectory, entryError))
+                            {
+                                if (entryError) break;
+                                if (!item.is_regular_file(entryError) || entryError ||
+                                    item.path().filename() == L".origin") continue;
+                                const auto size = item.file_size(entryError);
+                                if (entryError) { entryError.clear(); continue; }
+                                records.push_back({id, relative, item.path(), size});
+                            }
+                        }
+                    }
+                }
+            }
+            iterator.increment(iterationError);
+        }
+        if (iterationError) error = iterationError.message();
+        std::sort(records.begin(), records.end(), [](const TrashRecord& left, const TrashRecord& right)
+        {
+            return left.assetId < right.assetId;
+        });
+        return records;
+    }
+
     MediaOperationResult MediaLibraryService::Restore(const std::string& assetId)
     {
         if (!IsSafeLeaf(std::filesystem::path(assetId)))
