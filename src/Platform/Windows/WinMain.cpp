@@ -144,6 +144,18 @@ namespace
         return result;
     }
 
+    std::string WideToUtf8(const std::wstring& value)
+    {
+        if (value.empty()) return {};
+        const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+            value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+        if (count <= 0) return {};
+        std::string result(static_cast<std::size_t>(count), '\0');
+        (void)WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+            value.data(), static_cast<int>(value.size()), result.data(), count, nullptr, nullptr);
+        return result;
+    }
+
     constexpr wchar_t TimelineWindowClassName[] = L"GPlatform.Editor.TimelineWindow";
     constexpr int TimelineListControlId = 7100;
     constexpr int TimelineStatusControlId = 7101;
@@ -281,7 +293,7 @@ namespace
             const wchar_t* stateText = snapshot.state == GPlatform::Timeline::PlaybackState::Playing ? L"Playing" :
                 snapshot.state == GPlatform::Timeline::PlaybackState::Paused ? L"Paused" :
                 snapshot.state == GPlatform::Timeline::PlaybackState::Ended ? L"Ended" : L"Stopped";
-            const auto text = std::wstring(stateText) + L" | Frame " + std::to_wstring(snapshot.frame) +
+            const auto text = Utf8ToWide(state.name) + L" | " + std::wstring(stateText) + L" | Frame " + std::to_wstring(snapshot.frame) +
                 L" | " + std::to_wstring(seconds) + L"s | " +
                 std::to_wstring(state.tracks.size()) + L" tracks / " +
                 std::to_wstring(state.clips.size()) + L" clips";
@@ -419,7 +431,9 @@ namespace
         }
         if (!loaded)
         {
-            (void)timeline->SetName("Main");
+            const auto timelineName = WideToUtf8(selectedPath.stem().wstring());
+            if (timelineName.empty() || !timeline->SetName(timelineName))
+                (void)timeline->SetName("Main");
             (void)timeline->SetDuration(60 * GPlatform::Timeline::TicksPerSecond);
             if (!timeline->AddTrack(GPlatform::Timeline::TrackType::Video, "Video 1") ||
                 !timeline->AddTrack(GPlatform::Timeline::TrackType::Audio, "Audio 1"))
