@@ -6,6 +6,8 @@
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
+#include "GPlatform/Project/ProjectDocument.hpp"
+#include "GPlatform/Project/ProjectRecoveryService.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Runtime/GameRuntime.hpp"
@@ -87,6 +89,7 @@ namespace
     GPlatform::Core::EngineRuntime g_runtime;
     GPlatform::Project::ProjectManager g_project;
     GPlatform::Project::AssetRegistry g_assets;
+    GPlatform::Project::AutoSaveService g_projectAutoSave;
     std::unique_ptr<GPlatform::Project::AssetPipeline> g_assetPipeline;
     GPlatform::Scene::SceneManager g_scenes;
     GPlatform::Editor::EditorPanels g_panels;
@@ -985,6 +988,19 @@ namespace
         DestroyTimelineSession();
         g_timeline = std::move(timeline);
         g_timelinePath = selectedPath;
+        if (loaded && GPlatform::Project::ProjectRecoveryService::HasRecovery(g_project.GetRootDirectory()))
+        {
+            const int recover = MessageBoxW(window,
+                L"A Timeline recovery snapshot is available. Restore the recovered editing state?",
+                L"Project Recovery", MB_YESNO | MB_ICONQUESTION);
+            if (recover == IDYES &&
+                GPlatform::Project::ProjectRecoveryService::Restore(g_project.GetRootDirectory(), *g_timeline))
+            {
+                if (PersistTimelineFileAndProjectReference() && g_project.Save())
+                    GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
+                g_projectAutoSave.Reset();
+            }
+        }
         if (!loaded && !GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath))
             MessageBoxW(window, L"Timeline was created in memory, but its project file could not be saved.", WindowTitle, MB_OK | MB_ICONWARNING);
         if (!PersistTimelineFileAndProjectReference() || !g_project.Save())
@@ -1317,56 +1333,75 @@ namespace
     void OpenProject(HWND window)
     {
         GPlatform::Editor::CloseAudioEditorWindow();
-        constexpr wchar_t filter[] = L"GPlatform Project (*.gproj)\0*.gproj\0All Files (*.*)\0*.*\0\0";
+        constexpr wchar_t filter[] = L"GPlatform Project (*.gproj)\\0*.gproj\\0All Files (*.*)\\0*.*\\0\\0";
         const auto path = ChooseFile(window, false, filter, L"gproj");
         if (path.empty()) return;
 
-        if (g_timeline)
+        if (g_timeline && !PersistTimelineFileAndProjectReference())
+            MessageBoxW(window, L"The current Timeline could not be saved before switching projects.", WindowTitle, MB_OK | MB_ICONWARNING);
+        if (g_project.IsOpen()) (void)g_project.Save();
+
+        auto candidateTimeline = std::make_unique<GPlatform::Timeline::TimelineEngine>();
+        std::filesystem::path candidateTimelinePath;
+        if (!GPlatform::Project::ProjectDocument::Load(g_project, *candidateTimeline,
+            g_assets, path, candidateTimelinePath))
         {
-            if (!PersistTimelineFileAndProjectReference())
-                MessageBoxW(window, L"The current Timeline could not be saved before switching projects.", WindowTitle, MB_OK | MB_ICONWARNING);
-            (void)g_project.Save();
-        }
-        if (!g_project.Open(path))
-        {
-            MessageBoxW(window, L"The selected project manifest is invalid or unsupported.", WindowTitle, MB_OK | MB_ICONERROR);
+            MessageBoxW(window,
+                L"The selected project, Timeline or asset index is invalid. The active project was left unchanged.",
+                WindowTitle, MB_OK | MB_ICONERROR);
             return;
         }
+
         DestroyTimelineSession();
+        g_timeline = std::move(candidateTimeline);
+        g_timelinePath = std::move(candidateTimelinePath);
         ResetAssetPipeline();
         g_runtime.Resources().Clear();
-        g_assets.Clear();
-        const auto* manifest = g_project.GetManifest();
-        (void)g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory);
         RefreshAssetPipeline();
-        const auto startScene = g_project.GetRootDirectory() / manifest->startScene;
-        if (!g_scenes.OpenScene(startScene))
+
+        const auto* manifest = g_project.GetManifest();
+        if (!manifest || !g_scenes.OpenScene(g_project.GetRootDirectory() / manifest->startScene))
             (void)g_scenes.NewScene(L"Main");
-        (void)CreateTimelineSession(window, true);
+
+        if (GPlatform::Project::ProjectRecoveryService::HasRecovery(g_project.GetRootDirectory()))
+        {
+            const int recover = MessageBoxW(window,
+                L"A Timeline recovery snapshot from an earlier editor session is available. Restore it?",
+                L"Project Recovery", MB_YESNO | MB_ICONQUESTION);
+            if (recover == IDYES &&
+                GPlatform::Project::ProjectRecoveryService::Restore(g_project.GetRootDirectory(), *g_timeline))
+            {
+                if (PersistTimelineFileAndProjectReference() && g_project.Save())
+                    GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
+                g_projectAutoSave.Reset();
+            }
+        }
+
+        (void)InitializeTimelinePlayback(window);
         RefreshEditor(window);
         UpdateWindowTitle(window);
     }
 
     void SaveProject(HWND window)
     {
-        if (!g_project.IsOpen())
+        if (!g_project.IsOpen() || !g_timeline || g_timelinePath.empty())
         {
-            MessageBoxW(window, L"Create or open a project first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(window, L"Create or open a project and Timeline first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
             return;
         }
-        const auto* manifest = g_project.GetManifest();
-        const bool timelineSaved = PersistTimelineFileAndProjectReference();
-        const bool saved = timelineSaved && g_project.Save() &&
-            g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory);
+        const bool saved = GPlatform::Project::ProjectDocument::Save(
+            g_project, *g_timeline, g_assets, g_timelinePath);
         if (saved)
         {
+            GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
+            g_projectAutoSave.Reset();
             if (!g_gameRuntime.IsPlaying())
                 (void)g_gameRuntime.LoadProject(g_project.GetManifestPath());
             g_runtime.Resources().Clear();
             RefreshAssetPipeline();
         }
-        if (!saved)
-            MessageBoxW(window, L"Project or asset registry could not be saved.", WindowTitle, MB_OK | MB_ICONERROR);
+        else
+            MessageBoxW(window, L"ProjectDocument could not commit the Timeline, asset index and project manifest.", WindowTitle, MB_OK | MB_ICONERROR);
     }
 
     bool IsPathWithin(const std::filesystem::path& child, const std::filesystem::path& parent)
@@ -1816,10 +1851,12 @@ namespace
                     g_runtime.Config().GetInt("editor.auto_save_interval_seconds", 120))) * 1000ULL;
                 auto* activeScene = g_scenes.GetCurrentScene();
                 if (g_runtime.Config().GetBool("editor.auto_save", false) && g_project.IsOpen() &&
-                    activeScene && activeScene->dirty && now - g_lastAutoSaveTick >= interval)
+                    now - g_lastAutoSaveTick >= interval)
                 {
-                    if (g_scenes.SaveCurrentScene())
+                    if (activeScene && activeScene->dirty && g_scenes.SaveCurrentScene())
                         GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"Scene auto-saved.");
+                    if (g_timeline && g_projectAutoSave.SaveIfChanged(g_project.GetRootDirectory(), *g_timeline))
+                        GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"Timeline recovery snapshot auto-saved.");
                     g_lastAutoSaveTick = now;
                 }
                 return 0;
