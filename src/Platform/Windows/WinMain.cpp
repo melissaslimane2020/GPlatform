@@ -1330,11 +1330,22 @@ namespace
         const auto path = ChooseFile(window, true, filter, L"gproj");
         if (path.empty()) return;
 
-        if (g_timeline)
+        if (g_project.IsOpen())
         {
-            if (!PersistTimelineFileAndProjectReference())
-                MessageBoxW(window, L"The current Timeline could not be saved before switching projects.", WindowTitle, MB_OK | MB_ICONWARNING);
-            (void)g_project.Save();
+            const bool sceneSaved = !g_scenes.GetCurrentScene() ||
+                !g_scenes.GetCurrentScene()->dirty || g_scenes.SaveCurrentScene();
+            const bool projectSaved = g_timeline && !g_timelinePath.empty()
+                ? GPlatform::Project::ProjectDocument::Save(
+                    g_project, *g_timeline, g_assets, g_timelinePath)
+                : g_project.Save();
+            if (!sceneSaved || !projectSaved)
+            {
+                MessageBoxW(window,
+                    L"The current project could not be saved completely. Creating a new project was cancelled.",
+                    WindowTitle, MB_OK | MB_ICONERROR);
+                return;
+            }
+            GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
         }
         if (!g_project.Create(path, path.stem().wstring()))
         {
