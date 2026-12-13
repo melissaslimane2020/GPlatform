@@ -313,14 +313,23 @@ namespace GPlatform::Media
                         changed.notify_all();
                         break;
                     }
-                    std::lock_guard lock(mutex);
-                    if (queue.size() < config.queueCapacity)
+                    bool interrupted = false;
                     {
-                        queue.push_back(std::move(decodedSample));
-                        ++decoded;
+                        std::unique_lock lock(mutex);
+                        // Preserve the decoded sample under backpressure. Never discard
+                        // media merely because the bounded queue is temporarily full.
+                        changed.wait(lock, [&] {
+                            return stopRequested || queue.size() < config.queueCapacity;
+                        });
+                        if (stopRequested) interrupted = true;
+                        else
+                        {
+                            queue.push_back(std::move(decodedSample));
+                            ++decoded;
+                        }
                     }
-                    else ++dropped;
                     changed.notify_all();
+                    if (interrupted) break;
                 }
                 else if (flags & MF_SOURCE_READERF_STREAMTICK)
                 {
@@ -419,6 +428,25 @@ namespace GPlatform::Media
         if (m_impl->queue.empty()) return false;
         sample = std::move(m_impl->queue.front());
         m_impl->queue.pop_front();
+        m_impl->changed.notify_all();
+        return true;
+    }
+
+    bool MediaFoundationDecoder::WaitPopSample(
+        DecodedSample& sample, std::chrono::milliseconds timeout)
+    {
+        if (!m_impl || timeout.count() < 0) return false;
+        std::unique_lock lock(m_impl->mutex);
+        const bool ready = m_impl->changed.wait_for(lock, timeout, [&] {
+            return !m_impl->queue.empty() || m_impl->stopRequested ||
+                m_impl->state == DecoderState::Failed ||
+                m_impl->state == DecoderState::EndOfStream ||
+                m_impl->state == DecoderState::Closed;
+        });
+        if (!ready || m_impl->queue.empty()) return false;
+        sample = std::move(m_impl->queue.front());
+        m_impl->queue.pop_front();
+        lock.unlock();
         m_impl->changed.notify_all();
         return true;
     }
