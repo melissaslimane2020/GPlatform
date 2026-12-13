@@ -3,12 +3,18 @@
 #include <mferror.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <audioclient.h>
+#include <mmdeviceapi.h>
+#include <functiondiscoverykeys_devpkey.h>
+#include <propvarutil.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <limits>
 #include <thread>
+#include <vector>
+#include <wrl/implements.h>
 namespace GPlatform::Creator
 {
     using Microsoft::WRL::ComPtr;
@@ -22,6 +28,172 @@ namespace GPlatform::Creator
             return buffer;
         }
     }
+
+    namespace
+    {
+        constexpr UINT32 AudioSampleRate = 48000;
+        constexpr UINT32 AudioChannels = 2;
+        constexpr UINT32 AudioBlockAlign = AudioChannels * sizeof(float);
+        struct WasapiTrack
+        {
+            ComPtr<IAudioClient> client;
+            ComPtr<IAudioCaptureClient> capture;
+            DWORD streamIndex = 0;
+        WasapiTrack systemAudioTrack, microphoneTrack;
+        ComPtr<IMMDeviceEnumerator> audioEnumerator;
+            bool active = false;
+            LONGLONG lastEnd = 0;
+        };
+
+        HRESULT ConfigureWasapiTrack(IMMDevice* device, DWORD flags, IMFSinkWriter* writer,
+            WasapiTrack& track)
+        {
+            if (!device || !writer) return E_POINTER;
+            HRESULT hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                reinterpret_cast<void**>(track.client.GetAddressOf()));
+            if (FAILED(hr)) return hr;
+
+            WAVEFORMATEX format{};
+            format.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+            format.nChannels = static_cast<WORD>(AudioChannels);
+            format.nSamplesPerSec = AudioSampleRate;
+            format.wBitsPerSample = 32;
+            format.nBlockAlign = static_cast<WORD>(AudioBlockAlign);
+            format.nAvgBytesPerSec = AudioSampleRate * AudioBlockAlign;
+            format.cbSize = 0;
+
+            const DWORD streamFlags = flags | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+            hr = track.client->Initialize(AUDCLNT_SHAREMODE_SHARED, streamFlags,
+                1'000'000, 0, &format, nullptr);
+            if (FAILED(hr)) return hr;
+            hr = track.client->GetService(IID_PPV_ARGS(&track.capture));
+            if (FAILED(hr)) return hr;
+
+            ComPtr<IMFMediaType> outputType;
+            hr = MFCreateMediaType(&outputType);
+            if (SUCCEEDED(hr)) hr = outputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+            if (SUCCEEDED(hr)) hr = outputType->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
+            if (SUCCEEDED(hr)) hr = outputType->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, AudioChannels);
+            if (SUCCEEDED(hr)) hr = outputType->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, AudioSampleRate);
+            if (SUCCEEDED(hr)) hr = outputType->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+            if (SUCCEEDED(hr)) hr = outputType->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24000);
+            if (SUCCEEDED(hr)) hr = outputType->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 0);
+            if (SUCCEEDED(hr)) hr = outputType->SetUINT32(MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29);
+            if (SUCCEEDED(hr)) hr = writer->AddStream(outputType.Get(), &track.streamIndex);
+            if (FAILED(hr)) return hr;
+
+            ComPtr<IMFMediaType> inputType;
+            hr = MFCreateMediaType(&inputType);
+            if (SUCCEEDED(hr)) hr = inputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+            if (SUCCEEDED(hr)) hr = inputType->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float);
+            if (SUCCEEDED(hr)) hr = inputType->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, AudioChannels);
+            if (SUCCEEDED(hr)) hr = inputType->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, AudioSampleRate);
+            if (SUCCEEDED(hr)) hr = inputType->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 32);
+            if (SUCCEEDED(hr)) hr = inputType->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, AudioBlockAlign);
+            if (SUCCEEDED(hr)) hr = inputType->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
+                AudioSampleRate * AudioBlockAlign);
+            if (SUCCEEDED(hr)) hr = inputType->SetUINT32(MF_MT_AUDIO_CHANNEL_MASK,
+                SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT);
+            if (SUCCEEDED(hr)) hr = writer->SetInputMediaType(track.streamIndex, inputType.Get(), nullptr);
+            return hr;
+        }
+
+        HRESULT WriteWasapiPackets(WasapiTrack& track, IMFSinkWriter* writer,
+            LONGLONG sessionQpc100ns)
+        {
+            if (!track.active || !track.capture) return S_OK;
+            UINT32 packetFrames = 0;
+            HRESULT hr = track.capture->GetNextPacketSize(&packetFrames);
+            while (SUCCEEDED(hr) && packetFrames != 0)
+            {
+                BYTE* data = nullptr;
+                UINT32 frames = 0;
+                DWORD bufferFlags = 0;
+                UINT64 devicePosition = 0, qpcPosition = 0;
+                hr = track.capture->GetBuffer(&data, &frames, &bufferFlags, &devicePosition, &qpcPosition);
+                if (FAILED(hr)) break;
+                const std::size_t byteCount = static_cast<std::size_t>(frames) * AudioBlockAlign;
+                ComPtr<IMFMediaBuffer> buffer;
+                hr = MFCreateMemoryBuffer(static_cast<DWORD>(byteCount), &buffer);
+                BYTE* destination = nullptr;
+                DWORD maxLength = 0, currentLength = 0;
+                if (SUCCEEDED(hr)) hr = buffer->Lock(&destination, &maxLength, &currentLength);
+                if (SUCCEEDED(hr))
+                {
+                    if (maxLength < byteCount) hr = E_OUTOFMEMORY;
+                    else if ((bufferFlags & AUDCLNT_BUFFERFLAGS_SILENT) != 0)
+                        std::memset(destination, 0, byteCount);
+                    else
+                        std::memcpy(destination, data, byteCount);
+                    (void)buffer->Unlock();
+                }
+                if (SUCCEEDED(hr)) hr = buffer->SetCurrentLength(static_cast<DWORD>(byteCount));
+                const LONGLONG duration = static_cast<LONGLONG>(
+                    (static_cast<std::uint64_t>(frames) * 10'000'000ULL) / AudioSampleRate);
+                LONGLONG sampleTime = qpcPosition > static_cast<UINT64>(sessionQpc100ns)
+                    ? static_cast<LONGLONG>(qpcPosition - static_cast<UINT64>(sessionQpc100ns)) : 0;
+                if (sampleTime < track.lastEnd) sampleTime = track.lastEnd;
+                ComPtr<IMFSample> sample;
+                if (SUCCEEDED(hr)) hr = MFCreateSample(&sample);
+                if (SUCCEEDED(hr)) hr = sample->AddBuffer(buffer.Get());
+                if (SUCCEEDED(hr)) hr = sample->SetSampleTime(sampleTime);
+                if (SUCCEEDED(hr)) hr = sample->SetSampleDuration(duration);
+                if (SUCCEEDED(hr)) hr = writer->WriteSample(track.streamIndex, sample.Get());
+                track.lastEnd = sampleTime + duration;
+                const HRESULT releaseResult = track.capture->ReleaseBuffer(frames);
+                if (FAILED(hr)) return hr;
+                if (FAILED(releaseResult)) return releaseResult;
+                hr = track.capture->GetNextPacketSize(&packetFrames);
+            }
+            return hr;
+        }
+
+        LONGLONG QueryQpc100ns()
+        {
+            LARGE_INTEGER counter{}, frequency{};
+            QueryPerformanceCounter(&counter);
+            QueryPerformanceFrequency(&frequency);
+            return frequency.QuadPart > 0
+                ? static_cast<LONGLONG>((counter.QuadPart * 10'000'000LL) / frequency.QuadPart) : 0;
+        }
+    }
+
+    std::vector<AudioCaptureDevice> EnumerateMicrophoneDevices()
+    {
+        std::vector<AudioCaptureDevice> devices;
+        ComPtr<IMMDeviceEnumerator> enumerator;
+        if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+            IID_PPV_ARGS(&enumerator)))) return devices;
+        ComPtr<IMMDeviceCollection> collection;
+        if (FAILED(enumerator->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &collection))) return devices;
+        UINT count = 0;
+        if (FAILED(collection->GetCount(&count))) return devices;
+        for (UINT index = 0; index < count; ++index)
+        {
+            ComPtr<IMMDevice> device;
+            if (FAILED(collection->Item(index, &device))) continue;
+            LPWSTR id = nullptr;
+            if (FAILED(device->GetId(&id)) || !id) continue;
+            AudioCaptureDevice entry;
+            entry.id = id;
+            CoTaskMemFree(id);
+            ComPtr<IPropertyStore> properties;
+            if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &properties)))
+            {
+                PROPVARIANT value;
+                PropVariantInit(&value);
+                if (SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &value)) &&
+                    value.vt == VT_LPWSTR && value.pwszVal)
+                    entry.name = value.pwszVal;
+                PropVariantClear(&value);
+            }
+            if (entry.name.empty()) entry.name = L"Microphone";
+            devices.push_back(std::move(entry));
+        }
+        return devices;
+    }
+
     ScreenRecorder::~ScreenRecorder() { Stop(); }
     bool ScreenRecorder::Start(const ScreenRecordingConfig& requested)
     {
@@ -140,7 +312,35 @@ namespace GPlatform::Creator
         if (SUCCEEDED(result)) result = MFSetAttributeRatio(inputType.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
         if (SUCCEEDED(result)) result = inputType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         if (SUCCEEDED(result)) result = writer->SetInputMediaType(streamIndex, inputType.Get(), nullptr);
+
+        if (SUCCEEDED(result) && (config.captureSystemAudio || config.captureMicrophone))
+            result = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&audioEnumerator));
+        if (SUCCEEDED(result) && config.captureSystemAudio)
+        {
+            ComPtr<IMMDevice> renderDevice;
+            result = audioEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &renderDevice);
+            if (SUCCEEDED(result)) result = ConfigureWasapiTrack(renderDevice.Get(), AUDCLNT_STREAMFLAGS_LOOPBACK, writer.Get(), systemAudioTrack);
+        }
+        if (SUCCEEDED(result) && config.captureMicrophone)
+        {
+            ComPtr<IMMDevice> microphoneDevice;
+            if (config.microphoneDeviceId.empty())
+                result = audioEnumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &microphoneDevice);
+            else
+                result = audioEnumerator->GetDevice(config.microphoneDeviceId.c_str(), &microphoneDevice);
+            if (SUCCEEDED(result)) result = ConfigureWasapiTrack(microphoneDevice.Get(), 0, writer.Get(), microphoneTrack);
+        }
         if (SUCCEEDED(result)) result = writer->BeginWriting();
+        if (SUCCEEDED(result) && config.captureSystemAudio)
+        {
+            result = systemAudioTrack.client->Start();
+            systemAudioTrack.active = SUCCEEDED(result);
+        }
+        if (SUCCEEDED(result) && config.captureMicrophone)
+        {
+            result = microphoneTrack.client->Start();
+            microphoneTrack.active = SUCCEEDED(result);
+        }
         if (SUCCEEDED(result))
         {
             screenDc = GetDC(nullptr);
@@ -167,6 +367,7 @@ namespace GPlatform::Creator
         {
             started = true;
             signalStartup(true);
+            const LONGLONG sessionQpc100ns = QueryQpc100ns();
             const auto framePeriod = std::chrono::nanoseconds(1'000'000'000LL / config.framesPerSecond);
             auto nextFrame = std::chrono::steady_clock::now();
             const std::size_t bufferBytes = static_cast<std::size_t>(config.width) * config.height * 4u;
@@ -176,6 +377,9 @@ namespace GPlatform::Creator
             {
                 std::this_thread::sleep_until(nextFrame);
                 if (m_stopRequested.load(std::memory_order_acquire)) break;
+                HRESULT audioResult = WriteWasapiPackets(systemAudioTrack, writer.Get(), sessionQpc100ns);
+                if (SUCCEEDED(audioResult)) audioResult = WriteWasapiPackets(microphoneTrack, writer.Get(), sessionQpc100ns);
+                if (FAILED(audioResult)) { SetError(HResultMessage(L"Capturing or synchronizing audio", audioResult)); break; }
                 if (!StretchBlt(memoryDc, 0, 0, static_cast<int>(config.width), static_cast<int>(config.height),
                     screenDc, config.sourceX, config.sourceY, static_cast<int>(config.sourceWidth),
                     static_cast<int>(config.sourceHeight), SRCCOPY | CAPTUREBLT))
@@ -209,6 +413,8 @@ namespace GPlatform::Creator
                 if (now > nextFrame + framePeriod * 2) nextFrame = now;
             }
         }
+        if (systemAudioTrack.active) (void)systemAudioTrack.client->Stop();
+        if (microphoneTrack.active) (void)microphoneTrack.client->Stop();
         if (writer)
         {
             const HRESULT finalizeResult = writer->Finalize();

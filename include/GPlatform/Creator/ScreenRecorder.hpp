@@ -7,15 +7,25 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 namespace GPlatform::Creator
 {
     enum class RecordingState { Idle, Starting, Recording, Stopping, Failed };
+    struct AudioCaptureDevice
+    {
+        std::wstring id;
+        std::wstring name;
+    };
+    [[nodiscard]] std::vector<AudioCaptureDevice> EnumerateMicrophoneDevices();
     struct ScreenRecordingConfig
     {
         std::filesystem::path outputPath;
         std::uint32_t width = 0, height = 0, framesPerSecond = 30, bitrateBitsPerSecond = 12000000;
         int sourceX = 0, sourceY = 0;
         std::uint32_t sourceWidth = 0, sourceHeight = 0;
+        bool captureSystemAudio = true;
+        bool captureMicrophone = true;
+        std::wstring microphoneDeviceId;
     };
     struct RecordingStats
     {
@@ -24,6 +34,7 @@ namespace GPlatform::Creator
         std::wstring lastError;
         std::filesystem::path outputPath;
         std::uint32_t width = 0, height = 0, framesPerSecond = 0;
+        bool systemAudioCaptured = false, microphoneCaptured = false;
     };
     // Native Windows primary-display capture encoded to H.264 MP4 through Media Foundation.
     class ScreenRecorder final

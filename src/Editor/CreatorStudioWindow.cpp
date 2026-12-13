@@ -13,8 +13,11 @@ namespace
     constexpr wchar_t WindowClassName[] = L"GPlatform.CreatorStudio.Window";
     constexpr int StartButtonId = 9201, StopButtonId = 9202, FrameRateComboId = 9203;
     constexpr int StatusLabelId = 9204, DetailsLabelId = 9205;
+    constexpr int MicrophoneComboId = 9207, SystemAudioCheckId = 9208, MicrophoneCheckId = 9209;
     constexpr UINT_PTR RefreshTimerId = 9206;
     HWND g_window = nullptr, g_status = nullptr, g_details = nullptr, g_frameRate = nullptr;
+    HWND g_microphoneCombo = nullptr, g_systemAudioCheck = nullptr, g_microphoneCheck = nullptr;
+    std::vector<Creator::AudioCaptureDevice> g_microphones;
     HINSTANCE g_instance = nullptr;
     Creator::ScreenRecorder g_recorder;
     std::filesystem::path ChooseRecordingPath(HWND owner)
@@ -59,6 +62,9 @@ namespace
         EnableWindow(GetDlgItem(g_window, StartButtonId), g_recorder.IsRecording() ? FALSE : TRUE);
         EnableWindow(GetDlgItem(g_window, StopButtonId), g_recorder.IsRecording() ? TRUE : FALSE);
         EnableWindow(g_frameRate, g_recorder.IsRecording() ? FALSE : TRUE);
+        EnableWindow(g_microphoneCombo, g_recorder.IsRecording() ? FALSE : TRUE);
+        EnableWindow(g_systemAudioCheck, g_recorder.IsRecording() ? FALSE : TRUE);
+        EnableWindow(g_microphoneCheck, g_recorder.IsRecording() ? FALSE : TRUE);
     }
     void StartRecording()
     {
@@ -71,6 +77,11 @@ namespace
         config.width = config.sourceWidth & ~1u;
         config.height = config.sourceHeight & ~1u;
         config.framesPerSecond = SendMessageW(g_frameRate, CB_GETCURSEL, 0, 0) == 1 ? 60u : 30u;
+        config.captureSystemAudio = SendMessageW(g_systemAudioCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        config.captureMicrophone = SendMessageW(g_microphoneCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        const LRESULT microphoneIndex = SendMessageW(g_microphoneCombo, CB_GETCURSEL, 0, 0);
+        if (microphoneIndex >= 0 && static_cast<std::size_t>(microphoneIndex) < g_microphones.size())
+            config.microphoneDeviceId = g_microphones[static_cast<std::size_t>(microphoneIndex)].id;
         config.bitrateBitsPerSecond = config.width >= 3840 ? 35'000'000u :
             (config.width >= 2560 ? 22'000'000u : 12'000'000u);
         if (!g_recorder.Start(config))
@@ -93,7 +104,10 @@ namespace
             MoveWindow(GetDlgItem(window, StartButtonId), 164, 80, 150, 32, TRUE);
             MoveWindow(GetDlgItem(window, StopButtonId), 326, 80, 150, 32, TRUE);
         }
-        if (g_details) MoveWindow(g_details, 24, 142, width - 48, 100, TRUE);
+        if (g_details) MoveWindow(g_details, 24, 230, width - 48, 100, TRUE);
+        if (g_systemAudioCheck) MoveWindow(g_systemAudioCheck, 24, 132, 190, 28, TRUE);
+        if (g_microphoneCheck) MoveWindow(g_microphoneCheck, 230, 132, 150, 28, TRUE);
+        if (g_microphoneCombo) MoveWindow(g_microphoneCombo, 390, 128, width - 414, 220, TRUE);
     }
     LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
@@ -113,8 +127,29 @@ namespace
                 164, 80, 150, 32, window, reinterpret_cast<HMENU>(StartButtonId), g_instance, nullptr);
             CreateWindowExW(0, L"BUTTON", L"Stop Recording", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                 326, 80, 150, 32, window, reinterpret_cast<HMENU>(StopButtonId), g_instance, nullptr);
-            g_details = CreateWindowExW(0, L"STATIC", L"Capture source: primary display\r\nOutput: H.264 MP4",
-                WS_CHILD | WS_VISIBLE, 24, 142, 650, 100, window,
+            g_systemAudioCheck = CreateWindowExW(0, L"BUTTON", L"System audio (loopback)",
+                WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 132, 190, 28, window,
+                reinterpret_cast<HMENU>(SystemAudioCheckId), g_instance, nullptr);
+            SendMessageW(g_systemAudioCheck, BM_SETCHECK, BST_CHECKED, 0);
+            g_microphoneCheck = CreateWindowExW(0, L"BUTTON", L"Microphone",
+                WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 230, 132, 150, 28, window,
+                reinterpret_cast<HMENU>(MicrophoneCheckId), g_instance, nullptr);
+            SendMessageW(g_microphoneCheck, BM_SETCHECK, BST_CHECKED, 0);
+            g_microphoneCombo = CreateWindowExW(0, WC_COMBOBOXW, L"",
+                WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 390, 128, 300, 220, window,
+                reinterpret_cast<HMENU>(MicrophoneComboId), g_instance, nullptr);
+            g_microphones = Creator::EnumerateMicrophoneDevices();
+            for (const auto& microphone : g_microphones)
+                SendMessageW(g_microphoneCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(microphone.name.c_str()));
+            if (!g_microphones.empty()) SendMessageW(g_microphoneCombo, CB_SETCURSEL, 0, 0);
+            else
+            {
+                SendMessageW(g_microphoneCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No microphone detected"));
+                SendMessageW(g_microphoneCombo, CB_SETCURSEL, 0, 0);
+                SendMessageW(g_microphoneCheck, BM_SETCHECK, BST_UNCHECKED, 0);
+            }
+            g_details = CreateWindowExW(0, L"STATIC", L"Primary display capture | H.264 MP4 | Audio: 48 kHz AAC tracks",
+                WS_CHILD | WS_VISIBLE, 24, 230, 650, 100, window,
                 reinterpret_cast<HMENU>(DetailsLabelId), g_instance, nullptr);
             SetTimer(window, RefreshTimerId, 500, nullptr);
             UpdateStatus();
@@ -131,6 +166,8 @@ namespace
         case WM_DESTROY:
             KillTimer(window, RefreshTimerId);
             g_window = nullptr; g_status = nullptr; g_details = nullptr; g_frameRate = nullptr;
+            g_microphoneCombo = nullptr; g_systemAudioCheck = nullptr; g_microphoneCheck = nullptr;
+            g_microphones.clear();
             return 0;
         default: break;
         }
@@ -151,7 +188,7 @@ bool ShowCreatorStudioWindow(HWND owner, HINSTANCE instance)
     if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
     g_window = CreateWindowExW(WS_EX_TOOLWINDOW, WindowClassName,
         L"GPlatform Creator Studio — Screen Recording", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-        CW_USEDEFAULT, CW_USEDEFAULT, 760, 340, owner, nullptr, instance, nullptr);
+        CW_USEDEFAULT, CW_USEDEFAULT, 820, 430, owner, nullptr, instance, nullptr);
     if (!g_window) return false;
     ShowWindow(g_window, SW_SHOW); UpdateWindow(g_window);
     return true;

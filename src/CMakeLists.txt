@@ -170,7 +170,7 @@ endif()
 
 target_link_libraries(GPlatform PRIVATE
     GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer shell32 user32 gdi32 comctl32 comdlg32 ole32
-    d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid
+    d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid ole32 uuid propsys
 )
 
 if(MSVC)
