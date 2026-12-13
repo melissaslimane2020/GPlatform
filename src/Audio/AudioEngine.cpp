@@ -128,16 +128,14 @@ static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* 
     if (output == nullptr || output[0] == nullptr || outputFrames == nullptr) return;
     const ma_uint32 channels = ma_node_get_output_channels(node, 0);
     const ma_uint32 frames = *outputFrames;
-    std::memset(output[0], 0, static_cast<std::size_t>(frames) * channels * sizeof(float));
     const std::uint64_t firstDeviceFrame = source->deviceFrames.fetch_add(frames, std::memory_order_relaxed);
     source->activeReaders.fetch_add(1, std::memory_order_acq_rel);
     const auto callback = source->callback.load(std::memory_order_acquire);
-    if (callback != nullptr)
-    {
-        void* context = source->context.load(std::memory_order_acquire);
-        if (context != nullptr)
-            callback(context, output[0], frames, channels, source->sampleRate, firstDeviceFrame);
-    }
+    void* context = callback != nullptr ? source->context.load(std::memory_order_acquire) : nullptr;
+    if (callback != nullptr && context != nullptr)
+        callback(context, output[0], frames, channels, source->sampleRate, firstDeviceFrame);
+    else
+        std::memset(output[0], 0, static_cast<std::size_t>(frames) * channels * sizeof(float));
     source->activeReaders.fetch_sub(1, std::memory_order_release);
     if (inputFrames != nullptr) *inputFrames = 0;
     *outputFrames = frames;
