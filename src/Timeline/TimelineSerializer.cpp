@@ -141,7 +141,7 @@ namespace GPlatform::Timeline
             for (const auto& transition : s.transitions)
                 if (!WriteString(out, transition.id) || !WriteString(out, transition.outgoingClipId) ||
                     !WriteString(out, transition.incomingClipId) || !Write(out, transition.timelineStart) ||
-                    !Write(out, transition.duration) || !Write(out, transition.type)) return false;
+                    !Write(out, transition.duration) || !WriteEnum(out, transition.type)) return false;
             return out.good();
         }
 
@@ -206,7 +206,7 @@ namespace GPlatform::Timeline
                 for (auto& transition : s.transitions)
                     if (!ReadString(in, transition.id) || !ReadString(in, transition.outgoingClipId) ||
                         !ReadString(in, transition.incomingClipId) || !Read(in, transition.timelineStart) ||
-                        !Read(in, transition.duration) || !Read(in, transition.type) || transition.type > 19)
+                        !Read(in, transition.duration) || !ReadEnum(in, transition.type, static_cast<std::uint8_t>(TimelineTransitionType::LumaFade)))
                         return false;
             }
             return in.good();
