@@ -243,10 +243,10 @@ namespace GPlatform::Project
             std::set<std::string> selected;
             for (const auto& [owner, dependencies] : graph)
                 for (const auto& id : dependencies) selected.insert(id);
-            // The cooker currently preserves the complete Assets tree. Record that
-            // conservative closure explicitly so no unknown plugin/runtime reference is dropped.
-            if (options.includeAllProjectAssets)
-                for (const auto& asset : registry.GetAssets()) selected.insert(asset.id);
+            // AssetCooker intentionally packages the complete Assets tree until every
+            // importer/runtime reference type has a registered dependency extractor.
+            // Keep the graph precise while retaining unknown references conservatively.
+            for (const auto& asset : registry.GetAssets()) selected.insert(asset.id);
             for (const auto& id : selected)
             {
                 if (cancelled()) throw std::runtime_error("Export cancelled");
