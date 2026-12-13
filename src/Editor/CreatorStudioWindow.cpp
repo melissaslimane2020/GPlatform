@@ -67,20 +67,23 @@ namespace
             SendMessageW(g_audioOutputCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(output.name.c_str()));
             if (!oldOutput.id.empty() && output.id == oldOutput.id) selectedOutput = static_cast<LRESULT>(i);
         }
-        if (selectedOutput == CB_ERR && !g_audioOutputs.empty()) selectedOutput = 0;
+        if (selectedOutput == CB_ERR && oldOutput.id.empty() && !g_audioOutputs.empty()) selectedOutput = 0;
         if (selectedOutput != CB_ERR) SendMessageW(g_audioOutputCombo, CB_SETCURSEL, selectedOutput, 0);
-        else SendMessageW(g_audioOutputCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No audio output detected"));
-        if (selectedDisplay == CB_ERR && !g_displays.empty()) selectedDisplay = 0;
-        if (selectedMicrophone == CB_ERR && !g_microphones.empty()) selectedMicrophone = 0;
+        else if (g_audioOutputs.empty()) SendMessageW(g_audioOutputCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No audio output detected"));
+        else if (!oldOutput.id.empty() && g_status) SetWindowTextW(g_status, L"Previously selected audio output is unavailable. Choose an output explicitly.");
+        if (selectedDisplay == CB_ERR && oldDisplay.deviceName.empty() && !g_displays.empty()) selectedDisplay = 0;
+        if (selectedMicrophone == CB_ERR && oldMicrophone.id.empty() && !g_microphones.empty()) selectedMicrophone = 0;
         if (selectedDisplay != CB_ERR) SendMessageW(g_displayCombo, CB_SETCURSEL, selectedDisplay, 0);
-        else SendMessageW(g_displayCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No display available for capture"));
+        else if (g_displays.empty()) SendMessageW(g_displayCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No display available for capture"));
+        else if (!oldDisplay.deviceName.empty() && g_status) SetWindowTextW(g_status, L"Previously selected display is unavailable. Choose a display explicitly.");
         if (selectedMicrophone != CB_ERR) SendMessageW(g_microphoneCombo, CB_SETCURSEL, selectedMicrophone, 0);
-        else
+        else if (g_microphones.empty())
         {
             SendMessageW(g_microphoneCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No microphone detected"));
             SendMessageW(g_microphoneCombo, CB_SETCURSEL, 0, 0);
             SendMessageW(g_microphoneCheck, BM_SETCHECK, BST_UNCHECKED, 0);
         }
+        else if (!oldMicrophone.id.empty() && g_status) SetWindowTextW(g_status, L"Previously selected microphone is unavailable. Choose a microphone explicitly.");
     }
     std::filesystem::path ChooseRecordingPath(HWND owner)
     {
@@ -184,9 +187,21 @@ namespace
         config.captureSystemAudio = SendMessageW(g_systemAudioCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
         config.captureMicrophone = SendMessageW(g_microphoneCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
         const LRESULT outputIndex = SendMessageW(g_audioOutputCombo, CB_GETCURSEL, 0, 0);
+        if (config.captureSystemAudio &&
+            (outputIndex < 0 || static_cast<std::size_t>(outputIndex) >= g_audioOutputs.size()))
+        {
+            MessageBoxW(g_window, L"Select an available audio output or disable system audio capture.", L"GPlatform Creator Studio", MB_OK | MB_ICONWARNING);
+            return;
+        }
         if (outputIndex >= 0 && static_cast<std::size_t>(outputIndex) < g_audioOutputs.size())
             config.systemAudioDeviceId = g_audioOutputs[static_cast<std::size_t>(outputIndex)].id;
         const LRESULT microphoneIndex = SendMessageW(g_microphoneCombo, CB_GETCURSEL, 0, 0);
+        if (config.captureMicrophone &&
+            (microphoneIndex < 0 || static_cast<std::size_t>(microphoneIndex) >= g_microphones.size()))
+        {
+            MessageBoxW(g_window, L"Select an available microphone or disable microphone capture.", L"GPlatform Creator Studio", MB_OK | MB_ICONWARNING);
+            return;
+        }
         if (microphoneIndex >= 0 && static_cast<std::size_t>(microphoneIndex) < g_microphones.size())
             config.microphoneDeviceId = g_microphones[static_cast<std::size_t>(microphoneIndex)].id;
         config.bitrateBitsPerSecond = config.width >= 3840 ? 35'000'000u :
