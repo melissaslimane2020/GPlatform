@@ -201,6 +201,28 @@ int main()
     GPlatform::Scene::SceneManager coordinatedScenes;
     (void)coordinatedScenes.NewScene(L"Before coordinated recovery");
     AssetRegistry coordinatedAssets;
+    const auto assetsDirectoryForRecovery = root / L"Assets";
+    const auto displacedAssetsForRecovery = root / L"Assets.recovery-test";
+    std::filesystem::rename(assetsDirectoryForRecovery, displacedAssetsForRecovery, error);
+    Require(!error, "Could not prepare coordinated-recovery failure fixture.");
+    {
+        std::ofstream blocker(assetsDirectoryForRecovery, std::ios::binary | std::ios::trunc);
+        blocker << "not a directory";
+        Require(static_cast<bool>(blocker), "Could not create coordinated-recovery failure fixture.");
+    }
+    const auto originalSceneName = coordinatedScenes.GetCurrentScene()->name;
+    const auto originalTimelineName = coordinatedTimeline.Snapshot().name;
+    Require(!ProjectRecoveryService::RestoreProjectState(root, coordinatedTimeline,
+        coordinatedScenes, coordinatedAssets, L"Assets"),
+        "Coordinated recovery accepted an invalid asset directory.");
+    Require(coordinatedScenes.GetCurrentScene()->name == originalSceneName &&
+        coordinatedTimeline.Snapshot().name == originalTimelineName &&
+        coordinatedAssets.GetAssets().empty(),
+        "Failed coordinated recovery partially published candidate state.");
+    std::filesystem::remove(assetsDirectoryForRecovery, error);
+    Require(!error, "Could not remove coordinated-recovery failure fixture.");
+    std::filesystem::rename(displacedAssetsForRecovery, assetsDirectoryForRecovery, error);
+    Require(!error, "Could not restore Assets directory after coordinated-recovery fixture.");
     Require(ProjectRecoveryService::RestoreProjectState(root, coordinatedTimeline,
         coordinatedScenes, coordinatedAssets, L"Assets"),
         "Coordinated project recovery did not restore all persisted components.");
