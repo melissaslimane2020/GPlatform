@@ -386,6 +386,21 @@ namespace
                 }
             }
         }
+        std::error_code timelinePathError;
+        const auto canonicalProjectRoot = std::filesystem::weakly_canonical(
+            g_project.GetRootDirectory(), timelinePathError);
+        if (timelinePathError) return false;
+        const auto canonicalTimelinePath = std::filesystem::weakly_canonical(
+            selectedPath, timelinePathError);
+        if (timelinePathError) return false;
+        const auto timelineRelativePath = canonicalTimelinePath.lexically_relative(canonicalProjectRoot);
+        if (timelineRelativePath.empty() || timelineRelativePath.is_absolute() ||
+            *timelineRelativePath.begin() == L"..")
+        {
+            MessageBoxW(window, L"The active Timeline path resolves outside the project directory.", WindowTitle, MB_OK | MB_ICONERROR);
+            return false;
+        }
+        selectedPath = canonicalTimelinePath;
         const bool fileExists = std::filesystem::is_regular_file(selectedPath);
         bool loaded = false;
         if (loadExisting && fileExists)
