@@ -16,6 +16,8 @@ OfflineTimelineRenderStats TimelineOfflineRenderer::Render(const TimelineEngine&
     }
     try {
         const auto state = timeline.Snapshot();
+        TimelineEngine frozenTimeline;
+        if (!frozenTimeline.ReplaceState(state)) { stats.framesFailed = 1; return stats; }
         const Tick end = config.end == 0 ? state.duration : config.end;
         if (!state.frameRate.IsValid() || end <= config.start ||
             (state.duration > 0 && end > state.duration)) {
@@ -41,7 +43,7 @@ OfflineTimelineRenderStats TimelineOfflineRenderer::Render(const TimelineEngine&
             const auto pts = state.frameRate.FrameToTicks(frameIndex);
             if (!pts || *pts < config.start || *pts >= end) continue;
             Media::DecodedSample frame;
-            if (!m_evaluator.EvaluateTimelineFrame(timeline, *pts, frameProvider,
+            if (!m_evaluator.EvaluateTimelineFrame(frozenTimeline, *pts, frameProvider,
                 config.effects, frame)) {
                 ++stats.framesFailed;
                 return stats;
