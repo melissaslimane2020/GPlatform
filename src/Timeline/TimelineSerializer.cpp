@@ -185,6 +185,11 @@ namespace GPlatform::Timeline
                     }
                     if (!lane.NormalizeAndValidate()) return false;
                 }
+                const auto clipDuration = c.Duration();
+                if (!clipDuration) return false;
+                for (const auto& lane : c.automation)
+                    for (const auto& key : lane.keys)
+                        if (key.position > *clipDuration) return false;
             }
             return in.good();
         }
