@@ -70,5 +70,21 @@ int main() {
     assert(!c.ComposeTransition(711,red,invalid,TimelineTransitionType::CrossDissolve,0.5,out));
     assert(!c.ComposeTransition(708,red,blue,TimelineTransitionType::CrossDissolve,
         std::numeric_limits<double>::quiet_NaN(),out));
+    // The shared effects engine preserves PTS and applies deterministic pixel operations.
+    TimelineVisualEffectsEngine effectsEngine(c);
+    std::vector<TimelineVisualEffect> exposure{{TimelineVisualEffectType::Exposure, 1.0, 1.0, true}};
+    assert(effectsEngine.ApplyEffects(red, exposure, out));
+    assert(out.presentationTime == red.presentationTime && Channel(out,2) == 255);
+    std::vector<TimelineVisualEffect> grayscale{{TimelineVisualEffectType::Saturation, 0.0, 1.0, true}};
+    assert(effectsEngine.ApplyEffects(red, grayscale, out));
+    assert(Channel(out,0) == Channel(out,1) && Channel(out,1) == Channel(out,2));
+    std::vector<TimelineVisualEffect> blur{{TimelineVisualEffectType::GaussianBlur, 2.0, 1.0, true}};
+    assert(effectsEngine.ApplyEffects(red, blur, out) && out.data.size() == red.data.size());
+    assert(effectsEngine.EvaluateLayers(1234, {{&red,0,1.0f}}, exposure, out));
+    assert(out.presentationTime == 1234 && Channel(out,2) == 255);
+    assert(effectsEngine.EvaluateTransition(1235, red, blue, TimelineTransitionType::CrossDissolve,
+        0.5, exposure, out) && out.presentationTime == 1235);
+    std::vector<TimelineVisualEffect> invalidEffect{{TimelineVisualEffectType::Gamma, 0.0, 1.0, true}};
+    assert(!effectsEngine.ApplyEffects(red, invalidEffect, out) && out.data.empty());
     return 0;
 }
