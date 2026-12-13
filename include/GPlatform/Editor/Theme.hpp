@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Windows.h>
+#include <commctrl.h>
 #include <filesystem>
 #include <string>
 
@@ -58,6 +59,7 @@ namespace GPlatform::Editor
 
         [[nodiscard]] const ThemePalette& Palette() const noexcept { return m_palette; }
         [[nodiscard]] const ThemeMetrics& Metrics() const noexcept { return m_metrics; }
+        [[nodiscard]] HBRUSH MenuBrush() const noexcept { return m_menuBrush; }
         [[nodiscard]] bool Load(const std::filesystem::path& path) noexcept;
         [[nodiscard]] bool Save(const std::filesystem::path& path) const noexcept;
         void Reset() noexcept;
