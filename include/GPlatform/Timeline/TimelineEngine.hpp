@@ -392,6 +392,37 @@ namespace GPlatform::Timeline
             });
         }
 
+        // Remove a clip and close its occupied timeline interval on its own
+        // track. The complete edit is one undoable state transition.
+        [[nodiscard]] bool RippleDeleteClip(const std::string& clipId)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                const auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                const auto end = found->TimelineEnd();
+                const auto duration = found->Duration();
+                if (!track || track->locked || !end || !duration) return false;
+                const std::string trackId = found->trackId;
+                state.clips.erase(found);
+                for (auto& clip : state.clips)
+                {
+                    if (clip.trackId != trackId || clip.timelineStart < *end) continue;
+                    if (clip.timelineStart < *duration) return false;
+                    clip.timelineStart -= *duration;
+                }
+                if (state.duration > 0)
+                    state.duration = (std::max)(Tick{0}, state.duration - *duration);
+                if (state.playhead > 0)
+                    state.playhead = state.playhead >= *end
+                        ? state.playhead - *duration
+                        : (std::max)(Tick{0}, state.playhead - (state.playhead > found->timelineStart ? state.playhead - found->timelineStart : Tick{0}));
+                return true;
+            });
+        }
+
         [[nodiscard]] bool MoveClip(const std::string& clipId, const std::string& targetTrackId, Tick newStart)
         {
             return Mutate([&](TimelineState& state)
