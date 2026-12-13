@@ -149,7 +149,7 @@ published to the mixer.
 `TimelineAudioMixer` owns fixed-capacity per-source SPSC queues and fixed PCM
 blocks. Its render path performs no heap allocation and takes no mutex; it applies
 per-block equal-power pan and gain, sums concurrent sources, sanitizes non-finite
-samples, and reports uncovered/underrun frames and rejected/dropped blocks.
+samples, and reports uncovered/underrun frames, invalid blocks, and queue-full backpressure events.
 The mixer exposes a device-frame-to-timeline clock mapper with explicit re-anchoring
 and bounded drift correction. Connect it to the audio engine with
 `AudioEngine::SetTimelinePcmCallback(&TimelineAudioMixer::AudioEngineCallback, &mixer)`;
