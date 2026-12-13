@@ -80,7 +80,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
     if (!arguments || argumentCount < 2)
     {
-        MessageBoxW(nullptr, L"Usage: GPlatformPlayer.exe <project.gproj | scene.gscene>",
+        MessageBoxW(nullptr, L"Usage: GPlatformPlayer.exe <project.gpack | project.gproj | scene.gscene>",
             PlayerTitle, MB_OK | MB_ICONINFORMATION);
         if (arguments) LocalFree(arguments);
         return EXIT_FAILURE;
