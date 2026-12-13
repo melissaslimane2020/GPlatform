@@ -132,6 +132,7 @@ namespace GPlatform::Renderer
         constexpr UINT offset = 0;
         ID3D11ShaderResourceView* view = m_shaderView.Get();
         ID3D11SamplerState* sampler = m_sampler.Get();
+        context->OMSetDepthStencilState(nullptr, 0);
         context->IASetInputLayout(m_inputLayout.Get());
         context->IASetVertexBuffers(0, 1, m_vertexBuffer.GetAddressOf(), &stride, &offset);
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -140,6 +141,7 @@ namespace GPlatform::Renderer
         context->PSSetShaderResources(0, 1, &view);
         context->PSSetSamplers(0, 1, &sampler);
         context->Draw(6, 0);
+        context->OMSetDepthStencilState(m_core.DepthState(), 0);
         ID3D11ShaderResourceView* nullView = nullptr;
         context->PSSetShaderResources(0, 1, &nullView);
         return true;
