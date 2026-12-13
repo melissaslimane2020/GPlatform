@@ -1,4 +1,5 @@
 #include "GPlatform/Timeline/TimelinePlaybackScheduler.hpp"
+#include "GPlatform/Audio/AudioEngine.hpp"
 
 #include <Windows.h>
 #include <mfapi.h>
@@ -228,6 +229,23 @@ int main()
     for (const float value : mixed)
         if (std::isfinite(value) && std::abs(value) > 0.0001f) { audible = true; break; }
     const auto stats = mixer.GetStats();
+
+    Audio::AudioEngine audioEngine;
+    Audio::AudioEngineConfig audioConfig;
+    audioConfig.noDevice = true;
+    if (!audioEngine.Initialize(audioConfig) ||
+        !audioEngine.SetTimelinePcmCallback(&Audio::TimelineAudioMixer::AudioEngineCallback, &mixer) ||
+        audioEngine.GetTimelineDeviceFramePosition() != 0 ||
+        !audioEngine.SetTimelinePcmCallback(nullptr, nullptr))
+    {
+        audioEngine.Shutdown();
+        scheduler.Shutdown();
+        (void)MFShutdown();
+        if (comInitialized) CoUninitialize();
+        std::filesystem::remove_all(root);
+        return 6;
+    }
+    audioEngine.Shutdown();
 
     scheduler.Shutdown();
     (void)MFShutdown();
