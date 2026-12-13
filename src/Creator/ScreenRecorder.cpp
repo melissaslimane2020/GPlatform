@@ -56,8 +56,7 @@ namespace GPlatform::Creator
                 GUID category{};
                 ComPtr<IMFTransform> transform;
                 hr = extended->GetTransformForStream(streamIndex, transformIndex, &category, &transform);
-                if (hr == MF_E_INVALIDINDEX || hr == MF_E_TRANSFORM_TYPE_NOT_SET ||
-                    hr == MF_E_TOPO_CODEC_NOT_FOUND) break;
+                if (hr == MF_E_INVALIDINDEX) break;
                 if (FAILED(hr)) return hr;
                 if (category != MFT_CATEGORY_VIDEO_ENCODER) continue;
                 ComPtr<IMFAttributes> attributes;
