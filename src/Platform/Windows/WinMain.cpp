@@ -17,13 +17,13 @@
 #include <chrono>
 #include <cmath>
 #include <cwchar>
-#include <cmath>
 #include <iterator>
 #include <limits>
 #include <optional>
 #include <vector>
 
 #include <Windows.h>
+#include <windowsx.h>
 #include <windowsx.h>
 #include <algorithm>
 #include <array>
@@ -563,7 +563,8 @@ namespace
         case WM_RBUTTONDOWN:
         {
             if (!g_timeline) return 0;
-            const auto hit = HitTestTimelineClip(window, g_timeline->Snapshot(),
+            const auto state = g_timeline->Snapshot();
+            const auto hit = HitTestTimelineClip(window, state,
                 GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             if (hit.clip)
             {
