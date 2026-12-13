@@ -240,8 +240,10 @@ int main()
     Audio::AudioEngineConfig audioConfig;
     audioConfig.noDevice = true;
     Audio::TimelineAudioOutputBridge outputBridge(audioEngine, mixer, SampleRate);
-    if (!audioEngine.Initialize(audioConfig) || !outputBridge.Attach(snapshot) ||
-        !outputBridge.IsAttached() || audioEngine.GetTimelineDeviceFramePosition() != 0)
+    if (!audioEngine.Initialize(audioConfig) ||
+        audioEngine.GetSampleRate() != SampleRate || audioEngine.GetChannels() != 2 ||
+        !outputBridge.Attach(snapshot) || !outputBridge.IsAttached() ||
+        audioEngine.GetTimelineDeviceFramePosition() != 0)
     {
         outputBridge.Detach();
         audioEngine.Shutdown();
