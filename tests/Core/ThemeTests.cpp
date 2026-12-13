@@ -66,6 +66,10 @@ int main()
         restoredStyle->fontPoints != 13 || restoredStyle->fontWeight != FW_BOLD ||
         restoredStyle->width != 188 || restoredStyle->height != 36 ||
         restoredStyle->fontFace != L"Arial" || restoredStyle->enabled || !restoredStyle->visible) return 15;
+    auto invalidStyle = widgetStyle;
+    invalidStyle.width = 9000;
+    if (theme.SetWidgetStyle(4202, invalidStyle)) return 16;
+    if (!theme.RemoveWidgetStyle(4201) || theme.FindWidgetStyle(4201) != nullptr) return 17;
     if (theme.Palette().windowBackground != static_cast<COLORREF>(0x00112233) ||
         theme.Metrics().margin != 14 || theme.Metrics().timelineTrackHeight != 48 ||
         theme.Metrics().timelineLabelWidth != 180 ||
