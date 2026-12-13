@@ -34,6 +34,9 @@ namespace GPlatform::Project
             const Scene::Scene& scene) noexcept;
         [[nodiscard]] static bool RestoreSceneSnapshot(const std::filesystem::path& projectRoot,
             Scene::SceneManager& scenes) noexcept;
+        [[nodiscard]] static bool RestoreProjectState(const std::filesystem::path& projectRoot,
+            Timeline::TimelineEngine& timeline, Scene::SceneManager& scenes,
+            AssetRegistry& assets, const std::filesystem::path& assetDirectory) noexcept;
         [[nodiscard]] static bool RefreshAssetIndex(const std::filesystem::path& projectRoot,
             const std::filesystem::path& assetDirectory, AssetRegistry& assets) noexcept;
         [[nodiscard]] static bool Restore(const std::filesystem::path& projectRoot,
