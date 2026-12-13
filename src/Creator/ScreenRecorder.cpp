@@ -42,26 +42,32 @@ namespace GPlatform::Creator
             if (FAILED(attributes->GetString(key, value.data(), static_cast<UINT32>(value.size()), nullptr))) return {};
             return value.data();
         }
-        HRESULT InspectHardwareH264Encoder(IMFSinkWriter* writer, DWORD streamIndex, std::wstring& encoderName)
+        HRESULT InspectSelectedH264Encoder(IMFSinkWriter* writer, DWORD streamIndex,
+            VideoEncoderKind& encoderKind, std::wstring& encoderName)
         {
+            encoderKind = VideoEncoderKind::Unknown;
+            encoderName.clear();
             if (!writer) return E_POINTER;
             ComPtr<IMFSinkWriterEx> extended;
             HRESULT hr = writer->QueryInterface(IID_PPV_ARGS(&extended));
             if (FAILED(hr)) return hr;
-            for (DWORD transformIndex = 0; transformIndex < 8; ++transformIndex)
+            for (DWORD transformIndex = 0; transformIndex < 16; ++transformIndex)
             {
                 GUID category{};
                 ComPtr<IMFTransform> transform;
                 hr = extended->GetTransformForStream(streamIndex, transformIndex, &category, &transform);
-                if (FAILED(hr)) break;
+                if (hr == MF_E_INVALIDINDEX || hr == MF_E_TRANSFORM_TYPE_NOT_SET ||
+                    hr == MF_E_TOPO_CODEC_NOT_FOUND) break;
+                if (FAILED(hr)) return hr;
                 if (category != MFT_CATEGORY_VIDEO_ENCODER) continue;
                 ComPtr<IMFAttributes> attributes;
                 hr = transform->GetAttributes(&attributes);
                 if (FAILED(hr)) return hr;
-                const std::wstring hardwareUrl = ReadAttributeString(attributes.Get(), MFT_ENUM_HARDWARE_URL_Attribute);
-                if (hardwareUrl.empty()) return MF_E_TOPO_CODEC_NOT_FOUND;
+                const std::wstring hardwareUrl =
+                    ReadAttributeString(attributes.Get(), MFT_ENUM_HARDWARE_URL_Attribute);
                 encoderName = ReadAttributeString(attributes.Get(), MFT_FRIENDLY_NAME_Attribute);
-                if (encoderName.empty()) encoderName = L"Hardware H.264 encoder";
+                if (encoderName.empty()) encoderName = L"H.264 video encoder";
+                encoderKind = hardwareUrl.empty() ? VideoEncoderKind::Software : VideoEncoderKind::Hardware;
                 return S_OK;
             }
             return MF_E_TOPO_CODEC_NOT_FOUND;
@@ -466,7 +472,8 @@ namespace GPlatform::Creator
             const std::wstring outputPath = config.outputPath.wstring();
             ComPtr<IMFAttributes> writerAttributes;
             result = MFCreateAttributes(&writerAttributes, 2);
-            if (SUCCEEDED(result)) result = writerAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
+            if (SUCCEEDED(result)) result = writerAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
+                config.videoEncoderPreference == VideoEncoderPreference::SoftwareOnly ? FALSE : TRUE);
             if (SUCCEEDED(result)) result = writerAttributes->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, dxgiDeviceManager.Get());
             if (SUCCEEDED(result)) result = MFCreateSinkWriterFromURL(outputPath.c_str(), nullptr, writerAttributes.Get(), &writer);
         }
@@ -513,13 +520,22 @@ namespace GPlatform::Creator
                 result = ConfigureWasapiTrack(microphoneDevice.Get(), 0, writer.Get(), microphoneTrack);
         }
         if (SUCCEEDED(result)) result = writer->BeginWriting();
+        VideoEncoderKind selectedEncoderKind = VideoEncoderKind::Unknown;
         std::wstring selectedVideoEncoder;
-        if (SUCCEEDED(result)) result = InspectHardwareH264Encoder(writer.Get(), streamIndex, selectedVideoEncoder);
+        if (SUCCEEDED(result))
+            result = InspectSelectedH264Encoder(writer.Get(), streamIndex, selectedEncoderKind, selectedVideoEncoder);
+        if (SUCCEEDED(result) && config.videoEncoderPreference == VideoEncoderPreference::HardwareOnly &&
+            selectedEncoderKind != VideoEncoderKind::Hardware)
+            result = MF_E_TOPO_CODEC_NOT_FOUND;
+        if (SUCCEEDED(result) && config.videoEncoderPreference == VideoEncoderPreference::SoftwareOnly &&
+            selectedEncoderKind != VideoEncoderKind::Software)
+            result = MF_E_TOPO_CODEC_NOT_FOUND;
         if (SUCCEEDED(result))
         {
             std::lock_guard lock(m_mutex);
             m_stats.videoEncoderName = selectedVideoEncoder;
-            m_stats.hardwareVideoEncoder = true;
+            m_stats.videoEncoderKind = selectedEncoderKind;
+            m_stats.hardwareVideoEncoder = selectedEncoderKind == VideoEncoderKind::Hardware;
         }
         if (SUCCEEDED(result) && config.captureSystemAudio)
         {
@@ -540,7 +556,14 @@ namespace GPlatform::Creator
         if (FAILED(result))
         {
             if (result == MF_E_TOPO_CODEC_NOT_FOUND)
-                SetError(L"A hardware H.264 encoder could not be verified. Recording was stopped instead of falling back to software encoding.");
+            {
+                const wchar_t* policyError = config.videoEncoderPreference == VideoEncoderPreference::HardwareOnly
+                    ? L"The selected encoder is not a verified hardware H.264 encoder; Hardware Only policy rejected it."
+                    : (config.videoEncoderPreference == VideoEncoderPreference::SoftwareOnly
+                        ? L"Media Foundation did not select a software H.264 encoder as requested."
+                        : L"Media Foundation did not expose a verifiable H.264 encoder transform for the selected stream.");
+                SetError(policyError);
+            }
             else
                 SetError(HResultMessage(L"Media Foundation screen recorder initialization", result));
             signalStartup(false);
