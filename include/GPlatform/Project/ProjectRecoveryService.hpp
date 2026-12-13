@@ -38,6 +38,7 @@ namespace GPlatform::Project
             const std::filesystem::path& assetDirectory, AssetRegistry& assets) noexcept;
         [[nodiscard]] static bool Restore(const std::filesystem::path& projectRoot,
             Timeline::TimelineEngine& timeline) noexcept;
+        static void DiscardTimeline(const std::filesystem::path& projectRoot) noexcept;
         static void Discard(const std::filesystem::path& projectRoot) noexcept;
     };
 }
