@@ -112,6 +112,13 @@ int main()
         first.Close(); second.Close(); std::filesystem::remove(path); return 9;
     }
 
+    DecodedSample nextAudioBlock;
+    if (!WaitForSample(first, nextAudioBlock, std::chrono::seconds(3)) ||
+        nextAudioBlock.presentationTime < a.presentationTime)
+    {
+        first.Close(); second.Close(); std::filesystem::remove(path); return 10;
+    }
+
     if (!first.Seek(5 * GPlatform::Timeline::TicksPerSecond / 10))
     {
         first.Close(); second.Close(); std::filesystem::remove(path); return 5;
