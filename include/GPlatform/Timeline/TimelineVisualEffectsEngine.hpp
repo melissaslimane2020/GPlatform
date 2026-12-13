@@ -2,6 +2,7 @@
 
 #include "GPlatform/Timeline/TimelineVideoCompositionRuntime.hpp"
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace GPlatform::Timeline {
@@ -29,6 +30,12 @@ public:
 
     [[nodiscard]] bool ApplyEffects(const Media::DecodedSample& input,
         const std::vector<TimelineVisualEffect>& effects,
+        Media::DecodedSample& output) const noexcept;
+
+    using FrameProvider = std::function<bool(const ActiveClip&, Media::DecodedSample&)>;
+
+    [[nodiscard]] bool EvaluateTimelineFrame(const TimelineEngine& timeline, Tick timelinePts,
+        const FrameProvider& frameProvider, const std::vector<TimelineVisualEffect>& effects,
         Media::DecodedSample& output) const noexcept;
 
     [[nodiscard]] bool EvaluateLayers(Tick timelinePts,
