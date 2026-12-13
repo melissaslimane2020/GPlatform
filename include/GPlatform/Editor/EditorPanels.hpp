@@ -4,8 +4,10 @@
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Project/MediaLibraryService.hpp"
 #include "GPlatform/Scene/World.hpp"
 #include <vector>
+#include <memory>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -52,6 +54,14 @@ namespace GPlatform::Editor
         HWND m_parent = nullptr;
         HWND m_hierarchy = nullptr;
         HWND m_assetBrowser = nullptr;
+        HWND m_assetImportButton = nullptr;
+        HWND m_assetRenameButton = nullptr;
+        HWND m_assetCopyButton = nullptr;
+        HWND m_assetTrashButton = nullptr;
+        HWND m_assetRestoreButton = nullptr;
+        HWND m_assetStatus = nullptr;
+        std::unique_ptr<Project::MediaLibraryService> m_mediaLibrary;
+        std::string m_lastTrashedAssetId;
         std::vector<Project::AssetRecord> m_assetRecords;
         std::filesystem::path m_projectRoot;
         std::filesystem::path m_assetDirectory;
