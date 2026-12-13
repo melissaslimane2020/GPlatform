@@ -560,6 +560,9 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     if (m_state->initialized || m_state->audioScratchPool.IsInitialized()) return false;
     if (!m_state->commandQueue.Initialize(config.commandQueueCapacity)) return false;
     m_state->maxCommandsPerCallback = config.maxCommandsPerCallback;
+    m_state->timelineSourceNode.callback.store(nullptr, std::memory_order_relaxed);
+    m_state->timelineSourceNode.context.store(nullptr, std::memory_order_relaxed);
+    m_state->timelineSourceNode.deviceFrames.store(0, std::memory_order_relaxed);
     m_state->maxBusSlots = config.maxBuses;
     m_state->maxVoices = config.maxVoices;
     m_state->nextCommandSlot = 0;
