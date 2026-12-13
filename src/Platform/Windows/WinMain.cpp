@@ -151,7 +151,20 @@ namespace
         DestroyTimelineSession();
         auto timeline = std::make_unique<GPlatform::Timeline::TimelineEngine>();
         const auto defaultPath = g_project.GetRootDirectory() / L"Timelines" / L"Main.gtimeline";
-        const auto selectedPath = requestedPath.empty() ? defaultPath : requestedPath;
+        auto selectedPath = requestedPath.empty() ? defaultPath : requestedPath;
+        if (!loadExisting && requestedPath.empty() && std::filesystem::exists(selectedPath))
+        {
+            for (std::uint32_t suffix = 2; suffix != 0; ++suffix)
+            {
+                auto candidate = defaultPath.parent_path() /
+                    (L"Main " + std::to_wstring(suffix) + L".gtimeline");
+                if (!std::filesystem::exists(candidate))
+                {
+                    selectedPath = std::move(candidate);
+                    break;
+                }
+            }
+        }
         const bool fileExists = std::filesystem::is_regular_file(selectedPath);
         bool loaded = false;
         if (loadExisting && fileExists)
