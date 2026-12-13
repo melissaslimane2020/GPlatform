@@ -367,6 +367,7 @@ int main()
     Require(reopenedState.name == "Second committed timeline" && reopenedState.tracks.size() == 1,
         "Timeline state did not survive a new ProjectDocument session.");
     Require(reopenedAssets.GetAssets().size() == 3 &&
+        reopenedAssets.FindByPath(std::filesystem::path(L"Assets/source.obj")) != nullptr &&
         reopenedAssets.FindByPath(std::filesystem::path(L"Assets/source.obj"))->id == stableAssetId,
         "Asset identity was not preserved across a new ProjectDocument session.");
 
@@ -428,6 +429,7 @@ int main()
     Require(ProjectRecoveryService::RefreshAssetIndex(root, L"Assets", recoveryAssets),
         "Project asset index could not be refreshed during recovery.");
     Require(recoveryAssets.GetAssets().size() == 3 &&
+        recoveryAssets.FindByPath(std::filesystem::path(L"Assets/source.obj")) != nullptr &&
         recoveryAssets.FindByPath(std::filesystem::path(L"Assets/source.obj"))->id == stableAssetId,
         "Asset identity was not preserved during recovery.");
 
@@ -464,6 +466,7 @@ int main()
         coordinatedScenes.GetCurrentScene()->name == L"Recovered Scene" &&
         coordinatedScenes.GetCurrentScene()->world.FindEntity(entityId) != nullptr &&
         coordinatedAssets.GetAssets().size() == 3 &&
+        coordinatedAssets.FindByPath(std::filesystem::path(L"Assets/source.obj")) != nullptr &&
         coordinatedAssets.FindByPath(std::filesystem::path(L"Assets/source.obj"))->id == stableAssetId,
         "Coordinated recovery did not publish Scene, Timeline and assets as one state.");
 
