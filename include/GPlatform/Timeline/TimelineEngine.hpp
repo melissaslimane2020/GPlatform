@@ -229,6 +229,16 @@ namespace GPlatform::Timeline
             });
         }
 
+        // Playback position is transient runtime state and must not create an
+        // undo entry on every clock update.
+        [[nodiscard]] bool SetPlaybackPosition(Tick position) noexcept
+        {
+            std::lock_guard lock(m_mutex);
+            if (position < 0 || (m_state.duration > 0 && position > m_state.duration)) return false;
+            m_state.playhead = position;
+            return true;
+        }
+
         [[nodiscard]] bool SetRange(Tick inPoint, Tick outPoint)
         {
             return Mutate([&](TimelineState& state)
