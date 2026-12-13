@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <iterator>
 #include <string>
+#include <utility>
 namespace GPlatform::Editor
 {
 namespace
@@ -239,6 +240,8 @@ namespace
         }
         if (microphoneIndex >= 0 && static_cast<std::size_t>(microphoneIndex) < g_microphones.size())
             config.microphoneDeviceId = g_microphones[static_cast<std::size_t>(microphoneIndex)].id;
+        g_lastRegisteredOutputPath.clear();
+        g_lastRegisteredFrameCount = 0;
         config.bitrateBitsPerSecond = config.width >= 3840 ? 35'000'000u :
             (config.width >= 2560 ? 22'000'000u : 12'000'000u);
         if (!g_recorder.Start(config))
