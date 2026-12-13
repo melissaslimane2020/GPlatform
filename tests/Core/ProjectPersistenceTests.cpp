@@ -182,6 +182,14 @@ int main()
     Require(!std::filesystem::exists(tamperedOutput),
         "Failed integrity verification published a partial extracted project.");
 
+    // An indexed but unreferenced asset must not be copied into an explicit dependency export.
+    const auto orphanAssetPath = root / L"Assets" / L"orphan.bin";
+    {
+        std::ofstream orphan(orphanAssetPath, std::ios::binary | std::ios::trunc);
+        orphan << "unreferenced asset";
+        Require(static_cast<bool>(orphan), "Could not create unreferenced asset fixture.");
+    }
+
     // Exercise the asynchronous export service and its durable manifest/report.
     const auto asyncPackage = root / L"Exports" / L"AsyncProject.gpack";
     ProjectExportService exportService;
@@ -225,6 +233,8 @@ int main()
     }
     Require(ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError),
         packageError.empty() ? "Player rejected a valid embedded export manifest." : packageError.c_str());
+    Require(!std::filesystem::exists(asyncExtractedPath / L"Assets" / L"orphan.bin"),
+        "Explicit dependency cooking included an unreferenced asset.");
     const auto verifiedTexture = asyncExtractedPath / L"Assets" / L"textures" / L"albedo.bin";
     {
         std::ofstream tamper(verifiedTexture, std::ios::binary | std::ios::app);
@@ -296,6 +306,8 @@ int main()
     Require(!error, "Could not remove cycle-b test asset.");
     std::filesystem::remove(brokenModelPath, error);
     Require(!error, "Could not remove broken model test asset.");
+    std::filesystem::remove(orphanAssetPath, error);
+    Require(!error, "Could not remove unreferenced asset test fixture.");
     AssetRegistry restoredRegistry;
     Require(restoredRegistry.Scan(root, L"Assets") && restoredRegistry.GetAssets().size() == 3,
         "Could not restore the original three-asset registry after resolver tests.");
