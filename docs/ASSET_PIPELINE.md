@@ -81,3 +81,10 @@ The Windows Content Browser now reads its visible asset rows from `AssetRegistry
 The `View Trash` control switches the same list into a persistent trash view populated from `MediaLibraryService::ListTrash`, not from session-only state. Selecting one or more entries and pressing `Restore` invokes the service for each selected GUID. Asset-only controls are disabled while viewing trash. This UI integration is implemented in the Win32 editor source; Windows compilation and interactive verification have not yet been performed.
 
 The remaining media requirements are not claimed complete: EXIF/ICC and complete stream/container enumeration, actual image/video/audio preview and generated thumbnails/waveforms, asynchronous cancellable processing queues, SHA-256 duplicate detection, and explicit asset handoff APIs for Video Editor and Audio Mixer still require implementation and tests.
+
+
+## Content hashing and duplicate detection
+
+Asset index version 3 persists a lowercase hexadecimal SHA-256 digest per discovered file. The registry computes the digest with Windows CNG (`BCrypt`) using a bounded 1 MiB streaming buffer; it does not load entire media files into memory. When file size and last-write timestamp match the indexed record, the cached digest is reused. `AssetRegistry::FindDuplicatesBySha256(assetId)` returns other current registry records with the exact same 256-bit digest; matching filenames or sizes alone are never treated as duplicates. Version 2 and legacy records remain readable and are upgraded during the next successful scan. Hashing currently occurs synchronously during `AssetRegistry::Scan`; it is not yet moved to a cancellable background queue, and a file whose size and timestamp are both externally preserved after content mutation requires a forced rehash to detect that mutation.
+
+The media library regression test asserts the known SHA-256 of its fixture and verifies that a second imported copy is found by content digest. This source test has been added but not executed in this environment.
