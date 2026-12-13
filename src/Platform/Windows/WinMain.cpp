@@ -80,7 +80,9 @@ namespace
         CommandTimelineDeleteSelected,
         CommandTimelineUndo,
         CommandTimelineRedo,
-        CommandTimelineBlade
+        CommandTimelineBlade,
+        CommandTimelineInsertEdit,
+        CommandTimelineOverwriteEdit
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -1015,7 +1017,7 @@ namespace
         else (void)SaveTimeline(window);
     }
 
-    void AddTimelineClip(HWND window)
+    void AddTimelineClip(HWND window, bool insertAtPlayhead = false, bool overwriteAtPlayhead = false)
     {
         if (!g_timeline || !g_project.IsOpen())
         {
@@ -1052,19 +1054,32 @@ namespace
             MessageBoxW(window, L"Add an unlocked matching audio or video track first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
             return;
         }
-        GPlatform::Timeline::Tick start = 0;
-        for (const auto& clip : state.clips)
-            if (clip.trackId == target->id)
-                if (const auto end = clip.TimelineEnd()) start = (std::max)(start, *end);
+        GPlatform::Timeline::Tick start = insertAtPlayhead || overwriteAtPlayhead ? state.playhead : 0;
+        if (!insertAtPlayhead && !overwriteAtPlayhead)
+            for (const auto& clip : state.clips)
+                if (clip.trackId == target->id)
+                    if (const auto end = clip.TimelineEnd()) start = (std::max)(start, *end);
         const auto duration = static_cast<GPlatform::Timeline::Tick>(asset->metadata.duration100ns);
         const auto end = start + duration;
-        if (end <= start || !g_timeline->SetDuration((std::max)(state.duration, end)) ||
-            !g_timeline->AddClip(target->id, asset->id, 0, duration, start))
+        bool inserted = false;
+        if (end > start)
         {
-            MessageBoxW(window, L"Media clip could not be inserted into the Timeline.", WindowTitle, MB_OK | MB_ICONERROR);
+            if (insertAtPlayhead)
+                inserted = g_timeline->InsertClipAt(target->id, asset->id, 0, duration, start).has_value();
+            else if (overwriteAtPlayhead)
+                inserted = g_timeline->OverwriteClipAt(target->id, asset->id, 0, duration, start).has_value();
+            else
+                inserted = g_timeline->SetDuration((std::max)(state.duration, end)) &&
+                    g_timeline->AddClip(target->id, asset->id, 0, duration, start).has_value();
+        }
+        if (!inserted)
+        {
+            MessageBoxW(window, L"Media clip could not be inserted into the Timeline. Check the target track, playhead position and timeline duration.", WindowTitle, MB_OK | MB_ICONERROR);
             return;
         }
         (void)SaveTimeline(window);
+        g_timelinePanelSignature.clear();
+        if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
     }
 
     std::optional<std::string> SelectedTimelineClipId()
@@ -1666,7 +1681,9 @@ namespace
         AppendMenuW(timeline, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(timeline, MF_STRING, CommandAddVideoTrack, L"Add Video Track");
         AppendMenuW(timeline, MF_STRING, CommandAddAudioTrack, L"Add Audio Track");
-        AppendMenuW(timeline, MF_STRING, CommandAddTimelineClip, L"Add Media Clip...");
+        AppendMenuW(timeline, MF_STRING, CommandAddTimelineClip, L"Add Media Clip at End...");
+        AppendMenuW(timeline, MF_STRING, CommandTimelineInsertEdit, L"Insert Media at Playhead (Insert Edit)...");
+        AppendMenuW(timeline, MF_STRING, CommandTimelineOverwriteEdit, L"Overwrite Media at Playhead...");
         AppendMenuW(timeline, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(timeline, MF_STRING, CommandTimelineSplitSelected, L"Split Selected Clip at Playhead");
         AppendMenuW(timeline, MF_STRING, CommandTimelineTrimStartAtPlayhead, L"Ripple Trim Start to Playhead");
@@ -1822,6 +1839,8 @@ namespace
             case CommandAddVideoTrack: AddTimelineTrack(window, GPlatform::Timeline::TrackType::Video); return 0;
             case CommandAddAudioTrack: AddTimelineTrack(window, GPlatform::Timeline::TrackType::Audio); return 0;
             case CommandAddTimelineClip: AddTimelineClip(window); return 0;
+            case CommandTimelineInsertEdit: AddTimelineClip(window, true, false); return 0;
+            case CommandTimelineOverwriteEdit: AddTimelineClip(window, false, true); return 0;
             case CommandTimelineSplitSelected: SplitSelectedTimelineClip(window); return 0;
             case CommandTimelineTrimStartAtPlayhead: RippleTrimSelectedTimelineClip(window, true); return 0;
             case CommandTimelineTrimEndAtPlayhead: RippleTrimSelectedTimelineClip(window, false); return 0;
