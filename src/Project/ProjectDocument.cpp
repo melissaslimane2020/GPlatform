@@ -1,6 +1,8 @@
 #include "GPlatform/Project/ProjectDocument.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
 
+#include <Windows.h>
+
 #include <system_error>
 #include <utility>
 
@@ -26,8 +28,15 @@ namespace GPlatform::Project
                 (relative.begin() != relative.end() && *relative.begin() == L".."))
                 return false;
 
-            // Each component uses its own validated/atomic serializer. The manifest
-            // is committed last, so it never points at a Timeline that failed to save.
+            // Preserve the last committed Timeline before replacing it. The Timeline
+            // serializer writes a validated temporary file and atomically replaces the target.
+            const auto backupPath = std::filesystem::path(timelineFile.wstring() + L".bak");
+            const bool timelineExists = std::filesystem::exists(timelineFile, error);
+            if (error) return false;
+            if (timelineExists && !CopyFileW(timelineFile.c_str(), backupPath.c_str(), FALSE))
+                return false;
+
+            // The manifest is committed last, so it never points at a Timeline that failed to save.
             if (!Timeline::TimelineSerializer::Save(timeline, timelineFile)) return false;
             if (!assets.Scan(root, manifest->assetDirectory)) return false;
             if (!project.SetStartTimeline(relative)) return false;
