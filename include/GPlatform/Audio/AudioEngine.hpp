@@ -48,6 +48,9 @@ struct AudioEngineConfig {
     unsigned int maxVoices = 256;
 };
 
+using AudioPcmCallback = void(*)(void* context, float* output, std::uint32_t frames,
+    std::uint32_t channels, std::uint32_t sampleRate, std::uint64_t deviceFrameStart) noexcept;
+
 struct AudioBusCommandHandle {
     AudioBusId id = 0;
     std::uint64_t generation = 0;
@@ -152,6 +155,8 @@ public:
     [[nodiscard]] AudioDspChain::ProcessingStats GetBusDspProcessingStats(const std::string& name) const noexcept;
     [[nodiscard]] AudioDspRuntimeStats GetBusDspRuntimeStats(const std::string& name) const noexcept;
     [[nodiscard]] bool ReadPcmFrames(float* output, std::uint64_t frameCount, std::uint64_t& framesRead) noexcept;
+    // External timeline PCM source. Replacing/clearing waits for in-flight callbacks on the control thread.
+    [[nodiscard]] bool SetTimelinePcmCallback(AudioPcmCallback callback, void* context) noexcept;
     [[nodiscard]] float GetBusVolume(const std::string& name) const noexcept;
     [[nodiscard]] bool AddDuckingRule(const AudioDuckingConfig& config, std::uint32_t& ruleId);
     [[nodiscard]] bool UpdateDucking(std::uint32_t ruleId, float sourceLevelDb, float deltaSeconds) noexcept;
