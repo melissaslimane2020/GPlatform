@@ -59,7 +59,7 @@ int main()
     Require(restored.success && std::filesystem::is_regular_file(restored.path));
 
     const auto* restoredRecord = registry.FindByPath(std::filesystem::path(L"Assets") / L"Archive" / L"renamed.bin");
-    Require(restoredRecord != nullptr);
+    Require(restoredRecord != nullptr && restoredRecord->id == originalId);
 
     std::filesystem::remove_all(root, error);
     std::filesystem::remove(external, error);
