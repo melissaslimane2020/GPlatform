@@ -41,3 +41,36 @@ The editor target links Windows Media Foundation libraries (mfplat, mfreadwrite,
 4. Add export profiles, audio processing and compositing.
 5. Add the GPlatform event/scene capture bridge.
 6. Evaluate Android-specific capture and editing architecture separately.
+
+
+## Multi-track timeline foundation (initial engine milestone)
+
+The repository now contains a control-thread timeline editing model in
+`include/GPlatform/Timeline/TimelineEngine.hpp`. It uses 100-nanosecond
+timeline ticks and rational frame-rate numerators/denominators, including
+fractional rates such as 30000/1001. The model currently provides:
+
+- Stable GUID identities for timelines, tracks and clips.
+- Multiple typed tracks with ordering, visibility/enabled state, lock, audio
+  mute/solo, volume and pan properties.
+- Asset-referenced clips with source in/out, timeline start and playback rate.
+- Add/remove/rename/reorder track operations; add/remove/move/trim/split clips.
+- Clip-local automation lanes with constant, linear and eased interpolation.
+- Time-position evaluation of active clips with visual layer ordering and audio
+  mute/solo filtering.
+- Snapshot-based undo/redo for control-thread edits and validation before publish.
+- A dedicated CTest target covering rational frame rates, multi-track evaluation,
+  clip splitting, automation, lock behavior and undo/redo.
+
+This is a foundational editing model only. It is **not yet an integrated
+production timeline editor**. It does not currently provide media decoder
+instances, a master playback clock, synchronized audio/video playback, a
+compositing preview, waveform/thumbnail rendering in timeline lanes, a native
+timeline UI, project serialization/migration, drag-and-drop integration with
+Content Browser, or timeline-driven export. Existing audio preview APIs are
+single-source preview controls and are not represented as multi-track timeline
+playback. These capabilities must not be reported as implemented until their
+runtime consumers and end-to-end tests exist.
+
+The new test target is registered in CMake but has not been built or executed
+as part of this change.
