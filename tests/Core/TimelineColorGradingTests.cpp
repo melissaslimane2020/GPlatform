@@ -49,6 +49,7 @@ int main() {
     std::istringstream invalidCube("LUT_3D_SIZE 2\n0 0 0\n");
     CubeLut invalidLut;
     assert(!invalidLut.Parse(invalidCube, &error));
+    assert(!invalidLut.IsValid());
 
     ColorGradingParameters grading;
     grading.master.points = {{0.0,0.0},{0.5,0.65},{1.0,1.0}};
