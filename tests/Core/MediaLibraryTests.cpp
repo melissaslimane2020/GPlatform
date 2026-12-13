@@ -52,6 +52,20 @@ int main()
         std::getline(index, header);
         Require(header == "# GPLATFORM_ASSET_INDEX 2");
     }
+    AssetQuery nameQuery;
+    nameQuery.searchText = "LEGACY.BIN";
+    const auto matchingAssets = registry.QueryAssets(nameQuery);
+    Require(matchingAssets.size() == 1);
+    Require(matchingAssets.front().id == "legacy-guid-preserved");
+
+    AssetQuery sizeQuery;
+    sizeQuery.sortBy = AssetSortField::Size;
+    sizeQuery.descending = true;
+    const auto sizeSortedAssets = registry.QueryAssets(sizeQuery);
+    Require(sizeSortedAssets.size() == registry.GetAssets().size());
+    for (std::size_t i = 1; i < sizeSortedAssets.size(); ++i)
+        Require(sizeSortedAssets[i - 1].sizeBytes >= sizeSortedAssets[i].sizeBytes);
+
     MediaLibraryService library(root, L"Assets", registry);
 
     const auto imported = library.Import(external);
