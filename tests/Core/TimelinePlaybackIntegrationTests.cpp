@@ -167,10 +167,10 @@ int main()
     const auto audioTrackA = timeline.AddTrack(TrackType::Audio, "Audio A");
     const auto audioTrackB = timeline.AddTrack(TrackType::Audio, "Audio B");
     assert(videoTrackA && videoTrackB && audioTrackA && audioTrackB);
-    assert(timeline.AddClip(*videoTrackA, "video", 2 * TicksPerSecond, 0, 0));
-    assert(timeline.AddClip(*videoTrackB, "video", 2 * TicksPerSecond, 0, 0));
-    assert(timeline.AddClip(*audioTrackA, "audio-a", 2 * TicksPerSecond, 0, 0));
-    assert(timeline.AddClip(*audioTrackB, "audio-b", 2 * TicksPerSecond, 0, 0));
+    assert(timeline.AddClip(*videoTrackA, "video", 0, 2 * TicksPerSecond, 0));
+    assert(timeline.AddClip(*videoTrackB, "video", 0, 2 * TicksPerSecond, 0));
+    assert(timeline.AddClip(*audioTrackA, "audio-a", 0, 2 * TicksPerSecond, 0));
+    assert(timeline.AddClip(*audioTrackB, "audio-b", 0, 2 * TicksPerSecond, 0));
 
     PlaybackController playback(timeline);
     assert(playback.Play());
