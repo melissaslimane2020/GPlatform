@@ -263,6 +263,19 @@ int main()
     }
     Require(!ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError),
         "Player manifest verification accepted a modified packaged dependency.");
+    std::filesystem::copy_file(root / L"Assets" / L"textures" / L"albedo.bin", verifiedTexture,
+        std::filesystem::copy_options::overwrite_existing, error);
+    Require(!error, "Could not restore the verified texture fixture.");
+    GPlatform::Scene::Scene tamperedScene;
+    Require(GPlatform::Scene::SceneSerializer::Load(tamperedScene, asyncExtractedPath / L"Scenes" / L"Main.gscene"),
+        "Could not load scene for Player manifest reference validation.");
+    const auto invalidReferenceEntity = tamperedScene.world.CreateEntity("Unlisted manifest dependency");
+    tamperedScene.world.AddComponent<GPlatform::Scene::ModelComponent>(invalidReferenceEntity,
+        GPlatform::Scene::ModelComponent{"missing-manifest-asset-guid"});
+    Require(GPlatform::Scene::SceneSerializer::Save(tamperedScene, asyncExtractedPath / L"Scenes" / L"Main.gscene"),
+        "Could not persist missing-manifest-reference fixture.");
+    Require(!ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError),
+        "Player accepted a scene reference that was absent from the embedded dependency manifest.");
 
     // A cyclic glTF-to-glTF reference chain must fail before the cooker publishes a package.
     const auto cycleAPath = root / L"Assets" / L"cycle-a.gltf";
