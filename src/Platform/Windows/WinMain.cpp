@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cwchar>
 #include <iterator>
+#include <limits>
 
 #include <Windows.h>
 #include <algorithm>
@@ -333,7 +334,7 @@ namespace
         }
         if (!loaded)
         {
-            (void)timeline->SetName(selectedPath.stem().string().empty() ? "Main" : selectedPath.stem().string());
+            (void)timeline->SetName("Main");
             (void)timeline->SetDuration(60 * GPlatform::Timeline::TicksPerSecond);
             if (!timeline->AddTrack(GPlatform::Timeline::TrackType::Video, "Video 1") ||
                 !timeline->AddTrack(GPlatform::Timeline::TrackType::Audio, "Audio 1"))
@@ -447,7 +448,8 @@ namespace
         }
         const auto* asset = g_assets.FindByPath(relative);
         if (!asset || (asset->type != GPlatform::Project::AssetType::Audio &&
-            asset->type != GPlatform::Project::AssetType::Video) || asset->metadata.duration100ns == 0)
+            asset->type != GPlatform::Project::AssetType::Video) || asset->metadata.duration100ns == 0 ||
+            asset->metadata.duration100ns > static_cast<std::uint64_t>((std::numeric_limits<GPlatform::Timeline::Tick>::max)()))
         {
             MessageBoxW(window, L"The selected file is not a registered audio/video asset with verified duration metadata. Import or rescan it first.", WindowTitle, MB_OK | MB_ICONWARNING);
             return;
