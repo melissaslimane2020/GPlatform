@@ -224,7 +224,8 @@ namespace GPlatform::Project
             if (!output) { SetError(error, "Could not create package file"); return false; }
             output.write(PackageMagic.data(), static_cast<std::streamsize>(PackageMagic.size()));
             const auto count = static_cast<std::uint32_t>(files.size());
-            if (!WriteValue(output, PackageVersion) || !WriteValue(output, count))
+            const std::uint32_t packageVersion = options.embeddedManifestJson.empty() ? 2U : PackageVersion;
+            if (!WriteValue(output, packageVersion) || !WriteValue(output, count))
             { SetError(error, "Could not write package header"); return false; }
 
             std::uint64_t totalBytes = options.embeddedManifestJson.size();
