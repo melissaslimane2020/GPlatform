@@ -1,5 +1,9 @@
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
+#include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Timeline/TimelineSerializer.hpp"
+
+#include <Windows.h>
 
 #include <algorithm>
 #include <array>
@@ -70,7 +74,7 @@ namespace GPlatform::Project
             return true;
         }
 
-        bool CollectTree(const std::filesystem::path& root, const std::filesystem::path& directory,
+        class TemporaryFile final\n        {\n        public:\n            explicit TemporaryFile(std::filesystem::path path) : m_path(std::move(path)) {}\n            ~TemporaryFile() { if (!m_released) { std::error_code error; std::filesystem::remove(m_path, error); } }\n            void Release() noexcept { m_released = true; }\n        private:\n            std::filesystem::path m_path;\n            bool m_released = false;\n        };\n\n        bool CollectTree(const std::filesystem::path& root, const std::filesystem::path& directory,
             std::set<std::filesystem::path>& files)
         {
             if (!std::filesystem::exists(directory)) return true;
