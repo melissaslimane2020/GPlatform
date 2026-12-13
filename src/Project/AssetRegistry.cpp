@@ -100,12 +100,25 @@ namespace GPlatform::Project
             {
                 std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
                 if (!file) return false;
+                std::unordered_map<std::wstring, bool> writtenPaths;
                 for (const auto& asset : discovered)
                 {
                     const std::string encodedPath = PathToUtf8(asset.relativePath);
                     file << std::quoted(encodedPath) << ' ' << std::quoted(asset.id) << ' '
                         << static_cast<unsigned>(asset.type) << ' ' << asset.sizeBytes << ' '
                         << asset.modifiedTime << '\n';
+                    writtenPaths.emplace(asset.relativePath.generic_wstring(), true);
+                }
+                // Keep path-to-GUID tombstones for files temporarily moved to the
+                // project trash. Restoring the original path reuses its prior GUID.
+                for (const auto& [storedPath, metadata] : known)
+                {
+                    if (writtenPaths.find(storedPath) != writtenPaths.end()) continue;
+                    const auto relative = std::filesystem::path(storedPath);
+                    const std::string encodedPath = PathToUtf8(relative);
+                    file << std::quoted(encodedPath) << ' ' << std::quoted(metadata.id) << ' '
+                        << static_cast<unsigned>(metadata.type) << ' ' << metadata.sizeBytes << ' '
+                        << metadata.modifiedTime << '\n';
                 }
                 file.flush();
                 if (!file)
