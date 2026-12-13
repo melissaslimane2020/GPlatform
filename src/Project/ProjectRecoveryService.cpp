@@ -17,10 +17,14 @@ namespace GPlatform::Project
     {
         try
         {
+            if (projectRoot.empty()) return false;
             std::error_code error;
-            return !projectRoot.empty() &&
-                ((std::filesystem::is_regular_file(RecoveryPath(projectRoot), error) && !error) ||
-                 (std::filesystem::is_regular_file(SceneRecoveryPath(projectRoot), error) && !error));
+            const bool timelineRecovery =
+                std::filesystem::is_regular_file(RecoveryPath(projectRoot), error) && !error;
+            error.clear();
+            const bool sceneRecovery =
+                std::filesystem::is_regular_file(SceneRecoveryPath(projectRoot), error) && !error;
+            return timelineRecovery || sceneRecovery;
         }
         catch (...) { return false; }
     }
