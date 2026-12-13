@@ -160,8 +160,6 @@ namespace GPlatform::Timeline
 
     struct TimelineTransition { std::string id; std::string outgoingClipId; std::string incomingClipId; Tick timelineStart = 0; Tick duration = 0; std::uint8_t type = 0; };
 
-    struct ActiveTransition { TimelineTransition transition; ActiveClip outgoing; ActiveClip incoming; double progress = 0.0; };
-
     struct TimelineState
     {
         std::string id;
@@ -183,6 +181,8 @@ namespace GPlatform::Timeline
         Tick clipLocalPosition = 0;
         Tick sourcePosition = 0;
     };
+
+    struct ActiveTransition { TimelineTransition transition; ActiveClip outgoing; ActiveClip incoming; double progress = 0.0; };
 
     // Control-thread editing model. Every public mutation validates a complete
     // candidate state before publishing it; readers receive immutable snapshots.
