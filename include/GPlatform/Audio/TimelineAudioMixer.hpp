@@ -157,6 +157,9 @@ namespace GPlatform::Audio
             block.sampleRate = sampleRate;
             block.volume = volume;
             block.pan = pan;
+            constexpr float halfPi = 1.57079632679489661923f;
+            block.leftGain = volume * std::cos((pan + 1.0f) * 0.5f * halfPi);
+            block.rightGain = volume * std::sin((pan + 1.0f) * 0.5f * halfPi);
             std::copy_n(samples, static_cast<std::size_t>(frames) * OutputChannels, block.samples.data());
             source.write.store(write + 1, std::memory_order_release);
             return true;
@@ -172,14 +175,18 @@ namespace GPlatform::Audio
             std::fill_n(output, sampleCount, 0.0f);
             if (frames > MaxFramesPerBlock) {
                 m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);
-                m_underrunFrames.fetch_add(frames, std::memory_order_relaxed);
+                bool active = false;
+                for (const auto& source : m_sources) active = active || source.enabled.load(std::memory_order_relaxed);
+                if (active) m_underrunFrames.fetch_add(frames, std::memory_order_relaxed);
                 return;
             }
             std::array<std::uint8_t, MaxFramesPerBlock> coverage{};
+            bool anyActiveSource = false;
             for (std::size_t sourceIndex = 0; sourceIndex < MaxSources; ++sourceIndex)
             {
                 auto& source = m_sources[sourceIndex];
                 if (!source.enabled.load(std::memory_order_acquire)) continue;
+                anyActiveSource = true;
                 source.readers.fetch_add(1, std::memory_order_acq_rel);
                 if (!source.enabled.load(std::memory_order_acquire))
                 {
@@ -205,13 +212,10 @@ namespace GPlatform::Audio
                         static_cast<std::uint64_t>(Timeline::TicksPerSecond);
                     if (sourceFrame >= block->frames) continue;
 
-                    constexpr float halfPi = 1.57079632679489661923f;
-                    const float leftGain = block->volume * std::cos((block->pan + 1.0f) * 0.5f * halfPi);
-                    const float rightGain = block->volume * std::sin((block->pan + 1.0f) * 0.5f * halfPi);
-                    const auto sourceOffset = static_cast<std::size_t>(sourceFrame) * OutputChannels;
+                                        const auto sourceOffset = static_cast<std::size_t>(sourceFrame) * OutputChannels;
                     const auto outputOffset = static_cast<std::size_t>(frame) * OutputChannels;
-                    output[outputOffset] += block->samples[sourceOffset] * leftGain;
-                    output[outputOffset + 1] += block->samples[sourceOffset + 1] * rightGain;
+                    output[outputOffset] += block->samples[sourceOffset] * block->leftGain;
+                    output[outputOffset + 1] += block->samples[sourceOffset + 1] * block->rightGain;
                     coverage[frame] = 1;
                 }
                 source.readers.fetch_sub(1, std::memory_order_release);
@@ -223,7 +227,7 @@ namespace GPlatform::Audio
             std::uint64_t uncovered = 0;
             for (std::uint32_t frame = 0; frame < frames; ++frame)
                 if (coverage[frame] == 0) ++uncovered;
-            m_underrunFrames.fetch_add(uncovered, std::memory_order_relaxed);
+            if (anyActiveSource) m_underrunFrames.fetch_add(uncovered, std::memory_order_relaxed);
         }
 
         // Use this as AudioEngine::SetTimelinePcmCallback's callback and pass
@@ -263,6 +267,8 @@ namespace GPlatform::Audio
             std::uint32_t sampleRate = 0;
             float volume = 1.0f;
             float pan = 0.0f;
+            float leftGain = 0.70710678f;
+            float rightGain = 0.70710678f;
             std::array<float, MaxFramesPerBlock * OutputChannels> samples{};
         };
         struct Source
