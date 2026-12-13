@@ -81,6 +81,69 @@ int main()
     assert(snapshot.clips.size() == 4);
     assert(snapshot.frameRate.numerator == 30000 && snapshot.frameRate.denominator == 1001);
 
+    // Ripple trim keeps source bounds authoritative and closes only the gap
+    // immediately after the edited clip on the same track.
+    TimelineEngine rippleTimeline;
+    assert(rippleTimeline.SetDuration(30 * TicksPerSecond));
+    const auto rippleTrack = rippleTimeline.AddTrack(TrackType::Video, "Ripple");
+    assert(rippleTrack);
+    const auto first = rippleTimeline.AddClip(*rippleTrack, "source-a", 0,
+        10 * TicksPerSecond, 0);
+    const auto second = rippleTimeline.AddClip(*rippleTrack, "source-b", 0,
+        5 * TicksPerSecond, 10 * TicksPerSecond);
+    assert(first && second);
+    assert(rippleTimeline.RippleTrimClip(*first, 0, 8 * TicksPerSecond, true));
+    auto rippleState = rippleTimeline.Snapshot();
+    const auto secondAfterTrim = std::find_if(rippleState.clips.begin(), rippleState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *second; });
+    assert(secondAfterTrim != rippleState.clips.end());
+    assert(secondAfterTrim->timelineStart == 8 * TicksPerSecond);
+    const auto firstAfterTrim = std::find_if(rippleState.clips.begin(), rippleState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *first; });
+    assert(firstAfterTrim != rippleState.clips.end());
+    assert(firstAfterTrim->sourceOut == 8 * TicksPerSecond);
+    assert(rippleTimeline.Undo());
+    rippleState = rippleTimeline.Snapshot();
+    const auto secondAfterUndo = std::find_if(rippleState.clips.begin(), rippleState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *second; });
+    assert(secondAfterUndo != rippleState.clips.end());
+    assert(secondAfterUndo->timelineStart == 10 * TicksPerSecond);
+    assert(rippleTimeline.Redo());
+
+    // Leading ripple trim advances source-in while preserving timeline start,
+    // and removes the same amount from following clip positions.
+    TimelineEngine leadingTrimTimeline;
+    assert(leadingTrimTimeline.SetDuration(30 * TicksPerSecond));
+    const auto leadingTrack = leadingTrimTimeline.AddTrack(TrackType::Video, "Leading");
+    assert(leadingTrack);
+    const auto leading = leadingTrimTimeline.AddClip(*leadingTrack, "source-c", 0,
+        10 * TicksPerSecond, 0);
+    const auto afterLeading = leadingTrimTimeline.AddClip(*leadingTrack, "source-d", 0,
+        5 * TicksPerSecond, 10 * TicksPerSecond);
+    assert(leading && afterLeading);
+    AutomationLane leadingAutomation;
+    leadingAutomation.property = ClipProperty::Opacity;
+    leadingAutomation.keys = {
+        {0, 0.0, Interpolation::Linear},
+        {2 * TicksPerSecond, 0.5, Interpolation::Linear},
+        {8 * TicksPerSecond, 1.0, Interpolation::Linear}
+    };
+    assert(leadingTrimTimeline.SetAutomation(*leading, leadingAutomation));
+    assert(leadingTrimTimeline.RippleTrimClip(*leading, 2 * TicksPerSecond,
+        10 * TicksPerSecond, true));
+    const auto leadingState = leadingTrimTimeline.Snapshot();
+    const auto trimmedLeading = std::find_if(leadingState.clips.begin(), leadingState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *leading; });
+    const auto shiftedFollowing = std::find_if(leadingState.clips.begin(), leadingState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *afterLeading; });
+    assert(trimmedLeading != leadingState.clips.end() && trimmedLeading->sourceIn == 2 * TicksPerSecond);
+    assert(trimmedLeading->automation.size() == 1);
+    assert(trimmedLeading->automation[0].keys.size() == 2);
+    assert(trimmedLeading->automation[0].keys.front().position == 0);
+    assert(shiftedFollowing != leadingState.clips.end());
+    assert(shiftedFollowing->timelineStart == 8 * TicksPerSecond);
+    assert(!leadingTrimTimeline.RippleTrimClip(*leading, 0, 10 * TicksPerSecond, true));
+
     const auto persistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, persistencePath));
     TimelineEngine restored;
