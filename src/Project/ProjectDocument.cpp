@@ -36,11 +36,35 @@ namespace GPlatform::Project
             if (timelineExists && !CopyFileW(timelineFile.c_str(), backupPath.c_str(), FALSE))
                 return false;
 
-            // The manifest is committed last, so it never points at a Timeline that failed to save.
+            const auto rollbackTimeline = [&]() noexcept
+            {
+                if (!timelineExists)
+                {
+                    std::error_code cleanup;
+                    std::filesystem::remove(timelineFile, cleanup);
+                    return;
+                }
+                auto rollbackPath = timelineFile;
+                rollbackPath += L".rollback";
+                if (CopyFileW(backupPath.c_str(), rollbackPath.c_str(), FALSE))
+                    (void)MoveFileExW(rollbackPath.c_str(), timelineFile.c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+            };
+
+            const auto previousTimelineReference = manifest->startTimeline;
             if (!Timeline::TimelineSerializer::Save(timeline, timelineFile)) return false;
-            if (!assets.Scan(root, manifest->assetDirectory)) return false;
-            if (!project.SetStartTimeline(relative)) return false;
-            return project.Save();
+            if (!assets.Scan(root, manifest->assetDirectory))
+            {
+                rollbackTimeline();
+                return false;
+            }
+            if (!project.SetStartTimeline(relative) || !project.Save())
+            {
+                (void)project.SetStartTimeline(previousTimelineReference);
+                rollbackTimeline();
+                return false;
+            }
+            return true;
         }
         catch (...) { return false; }
     }
