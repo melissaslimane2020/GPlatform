@@ -456,6 +456,26 @@ namespace GPlatform::Media
         return foundDueSample;
     }
 
+    bool MediaFoundationDecoder::TryGetVideoFrameForClip(
+        const Timeline::ActiveClip& activeClip, DecodedSample& sample)
+    {
+        if (activeClip.track.type != Timeline::TrackType::Video) return false;
+        return TryGetSampleForTime(activeClip.sourcePosition, sample);
+    }
+
+    bool MediaFoundationDecoder::TryPopAudioBlockForClip(
+        const Timeline::ActiveClip& activeClip, DecodedSample& sample)
+    {
+        if (!m_impl || activeClip.track.type != Timeline::TrackType::Audio) return false;
+        {
+            std::lock_guard lock(m_impl->mutex);
+            if (m_impl->config.kind != DecoderStreamKind::Audio) return false;
+        }
+        // Preserve every PCM block and its PTS; the downstream mixer aligns it
+        // to the master/device clock rather than discarding blocks as video does.
+        return TryPopSample(sample);
+    }
+
     DecoderStatus MediaFoundationDecoder::GetStatus() const
     {
         DecoderStatus result;
