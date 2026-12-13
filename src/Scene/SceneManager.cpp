@@ -81,7 +81,8 @@ namespace GPlatform::Scene
         candidate.dirty = true;
         *m_current = std::move(candidate);
         BindCurrentScene();
-        PublishActivated();
+        try { PublishActivated(); }
+        catch (...) {}
         return true;
     }
 
