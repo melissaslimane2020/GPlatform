@@ -25,6 +25,7 @@ add_library(GPlatformRuntime STATIC
     Project/MediaProcessingService.cpp
     Project/AssetPipeline.cpp
     Project/AssetCooker.cpp
+    Project/ProjectExportService.cpp
 )
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
