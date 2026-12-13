@@ -14,6 +14,7 @@ add_library(GPlatformRuntime STATIC
     Project/MediaMetadataExtractor.cpp
     Media/MediaFoundationDecoder.cpp
     Timeline/TimelinePlaybackScheduler.cpp
+    Timeline/TimelinePlaybackRuntime.cpp
     Project/MediaLibraryService.cpp
     Project/MediaProcessingService.cpp
     Project/AssetPipeline.cpp
