@@ -295,6 +295,7 @@ inline std::shared_ptr<const CubeLut> ResolveCubeLut(const std::string& referenc
     std::lock_guard<std::mutex> lock(mutex);
     const auto found = cache.find(reference);
     if (found != cache.end() && found->second.modified == modified) return found->second.lut;
+    if (cache.size() >= 8) cache.clear();
     std::ifstream file(reference);
     if (!file) { cache.erase(reference); return {}; }
     auto lut = std::make_shared<CubeLut>();
