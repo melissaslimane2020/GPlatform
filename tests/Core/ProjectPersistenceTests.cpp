@@ -366,8 +366,8 @@ int main()
     Require(reopenedTimelinePath == timelinePath, "ProjectDocument did not restore the Timeline path.");
     Require(reopenedState.name == "Second committed timeline" && reopenedState.tracks.size() == 1,
         "Timeline state did not survive a new ProjectDocument session.");
-    Require(reopenedAssets.GetAssets().size() == 1 &&
-        reopenedAssets.GetAssets().front().id == stableAssetId,
+    Require(reopenedAssets.GetAssets().size() == 3 &&
+        reopenedAssets.FindByPath(std::filesystem::path(L"Assets/source.obj"))->id == stableAssetId,
         "Asset identity was not preserved across a new ProjectDocument session.");
 
     const auto badProjectRoot = root / L"InvalidDocument";
@@ -427,8 +427,8 @@ int main()
     AssetRegistry recoveryAssets;
     Require(ProjectRecoveryService::RefreshAssetIndex(root, L"Assets", recoveryAssets),
         "Project asset index could not be refreshed during recovery.");
-    Require(recoveryAssets.GetAssets().size() == 1 &&
-        recoveryAssets.GetAssets().front().id == stableAssetId,
+    Require(recoveryAssets.GetAssets().size() == 3 &&
+        recoveryAssets.FindByPath(std::filesystem::path(L"Assets/source.obj"))->id == stableAssetId,
         "Asset identity was not preserved during recovery.");
 
     GPlatform::Timeline::TimelineEngine coordinatedTimeline;
@@ -463,8 +463,8 @@ int main()
     Require(coordinatedTimeline.Snapshot().name == "Unsaved recovery state" &&
         coordinatedScenes.GetCurrentScene()->name == L"Recovered Scene" &&
         coordinatedScenes.GetCurrentScene()->world.FindEntity(entityId) != nullptr &&
-        coordinatedAssets.GetAssets().size() == 1 &&
-        coordinatedAssets.GetAssets().front().id == stableAssetId,
+        coordinatedAssets.GetAssets().size() == 3 &&
+        coordinatedAssets.FindByPath(std::filesystem::path(L"Assets/source.obj"))->id == stableAssetId,
         "Coordinated recovery did not publish Scene, Timeline and assets as one state.");
 
     ProjectRecoveryService::DiscardTimeline(root);
