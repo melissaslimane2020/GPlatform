@@ -68,7 +68,11 @@ namespace
         CommandTimelinePlay,
         CommandTimelinePause,
         CommandTimelineStop,
-        CommandShowTimelinePanel
+        CommandShowTimelinePanel,
+        CommandTimelineSplitSelected,
+        CommandTimelineTrimStartAtPlayhead,
+        CommandTimelineTrimEndAtPlayhead,
+        CommandTimelineDeleteSelected
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -87,6 +91,7 @@ namespace
     HWND g_timelineList = nullptr;
     HWND g_timelineStatus = nullptr;
     std::string g_timelinePanelSignature;
+    std::vector<std::string> g_timelineListClipIds;
     std::chrono::steady_clock::time_point g_lastFrameTime{};
     HWND g_mainWindow = nullptr;
     ULONGLONG g_lastAutoSaveTick = 0;
@@ -263,16 +268,22 @@ namespace
         for (const auto& track : state.tracks)
             signature += "|" + track.id + ":" + track.name + ":" + std::to_string(track.order);
         for (const auto& clip : state.clips)
-            signature += "|" + clip.id + ":" + clip.assetId + ":" +
-                std::to_string(clip.timelineStart) + ":" + std::to_string(clip.sourceOut);
+            signature += "|" + clip.id + ":" + clip.assetId + ":" + clip.trackId + ":" +
+                std::to_string(clip.timelineStart) + ":" + std::to_string(clip.sourceIn) + ":" +
+                std::to_string(clip.sourceOut) + ":" + std::to_string(clip.playbackRate);
         if (signature != g_timelinePanelSignature)
         {
             SendMessageW(g_timelineList, LB_RESETCONTENT, 0, 0);
+            g_timelineListClipIds.clear();
             for (const auto& track : state.tracks)
             {
                 const std::wstring label = (track.type == GPlatform::Timeline::TrackType::Audio ? L"[A] " : L"[V] ") +
                     Utf8ToWide(track.name);
-                SendMessageW(g_timelineList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+                const auto trackRow = SendMessageW(g_timelineList, LB_ADDSTRING, 0,
+                    reinterpret_cast<LPARAM>(label.c_str()));
+                if (trackRow != LB_ERR && trackRow != LB_ERRSPACE)
+                    (void)SendMessageW(g_timelineList, LB_SETITEMDATA,
+                        static_cast<WPARAM>(trackRow), static_cast<LPARAM>(-1));
                 for (const auto& clip : state.clips)
                 {
                     if (clip.trackId != track.id) continue;
@@ -280,7 +291,15 @@ namespace
                         static_cast<double>(GPlatform::Timeline::TicksPerSecond);
                     const std::wstring clipLabel = L"    " + Utf8ToWide(clip.assetId) +
                         L"  @ " + std::to_wstring(seconds) + L"s";
-                    SendMessageW(g_timelineList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(clipLabel.c_str()));
+                    const auto clipRow = SendMessageW(g_timelineList, LB_ADDSTRING, 0,
+                        reinterpret_cast<LPARAM>(clipLabel.c_str()));
+                    if (clipRow != LB_ERR && clipRow != LB_ERRSPACE)
+                    {
+                        const auto clipIndex = static_cast<LPARAM>(g_timelineListClipIds.size());
+                        g_timelineListClipIds.push_back(clip.id);
+                        (void)SendMessageW(g_timelineList, LB_SETITEMDATA,
+                            static_cast<WPARAM>(clipRow), clipIndex);
+                    }
                 }
             }
             g_timelinePanelSignature = std::move(signature);
@@ -561,6 +580,93 @@ namespace
             return;
         }
         (void)SaveTimeline(window);
+    }
+
+    std::optional<std::string> SelectedTimelineClipId()
+    {
+        if (!g_timelineList) return std::nullopt;
+        const LRESULT row = SendMessageW(g_timelineList, LB_GETCURSEL, 0, 0);
+        if (row == LB_ERR) return std::nullopt;
+        const LRESULT itemData = SendMessageW(g_timelineList, LB_GETITEMDATA, static_cast<WPARAM>(row), 0);
+        if (itemData == LB_ERR || itemData < 0 ||
+            static_cast<std::size_t>(itemData) >= g_timelineListClipIds.size())
+            return std::nullopt;
+        return g_timelineListClipIds[static_cast<std::size_t>(itemData)];
+    }
+
+    void SplitSelectedTimelineClip(HWND window)
+    {
+        const auto selected = SelectedTimelineClipId();
+        if (!g_timeline || !selected)
+        {
+            MessageBoxW(window, L"Select a clip row in the Timeline panel first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        const auto state = g_timeline->Snapshot();
+        if (!g_timeline->SplitClip(*selected, state.playhead))
+        {
+            MessageBoxW(window, L"The playhead must be strictly inside the selected clip to split it.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
+        (void)SaveTimeline(window);
+        RefreshTimelinePanel();
+    }
+
+    void RippleTrimSelectedTimelineClip(HWND window, bool trimStart)
+    {
+        const auto selected = SelectedTimelineClipId();
+        if (!g_timeline || !selected)
+        {
+            MessageBoxW(window, L"Select a clip row in the Timeline panel first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        const auto state = g_timeline->Snapshot();
+        const auto found = std::find_if(state.clips.begin(), state.clips.end(),
+            [&](const auto& clip) { return clip.id == *selected; });
+        if (found == state.clips.end() || state.playhead <= found->timelineStart)
+        {
+            MessageBoxW(window, L"The playhead must be inside the selected clip.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
+        const auto end = found->TimelineEnd();
+        if (!end || state.playhead >= *end)
+        {
+            MessageBoxW(window, L"The playhead must be before the selected clip's end.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
+        const long double sourceOffset = static_cast<long double>(state.playhead - found->timelineStart) *
+            static_cast<long double>(found->playbackRate);
+        if (!std::isfinite(sourceOffset) || sourceOffset <= 0.0L ||
+            sourceOffset > static_cast<long double>((std::numeric_limits<GPlatform::Timeline::Tick>::max)()))
+            return;
+        const auto sourceCut = found->sourceIn + static_cast<GPlatform::Timeline::Tick>(std::llround(sourceOffset));
+        const bool changed = trimStart
+            ? g_timeline->RippleTrimClip(found->id, sourceCut, found->sourceOut, true)
+            : g_timeline->RippleTrimClip(found->id, found->sourceIn, sourceCut, true);
+        if (!changed)
+        {
+            MessageBoxW(window, L"Ripple trim was rejected because it would create an invalid clip or timeline state.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
+        (void)SaveTimeline(window);
+        RefreshTimelinePanel();
+    }
+
+    void DeleteSelectedTimelineClip(HWND window)
+    {
+        const auto selected = SelectedTimelineClipId();
+        if (!g_timeline || !selected)
+        {
+            MessageBoxW(window, L"Select a clip row in the Timeline panel first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        if (!g_timeline->RemoveClip(*selected))
+        {
+            MessageBoxW(window, L"The selected clip could not be deleted. Its track may be locked.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
+        (void)SaveTimeline(window);
+        RefreshTimelinePanel();
     }
 
     void ResetAssetPipeline()
@@ -1066,6 +1172,11 @@ namespace
         AppendMenuW(timeline, MF_STRING, CommandAddAudioTrack, L"Add Audio Track");
         AppendMenuW(timeline, MF_STRING, CommandAddTimelineClip, L"Add Media Clip...");
         AppendMenuW(timeline, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(timeline, MF_STRING, CommandTimelineSplitSelected, L"Split Selected Clip at Playhead");
+        AppendMenuW(timeline, MF_STRING, CommandTimelineTrimStartAtPlayhead, L"Ripple Trim Start to Playhead");
+        AppendMenuW(timeline, MF_STRING, CommandTimelineTrimEndAtPlayhead, L"Ripple Trim End at Playhead");
+        AppendMenuW(timeline, MF_STRING, CommandTimelineDeleteSelected, L"Delete Selected Clip");
+        AppendMenuW(timeline, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(timeline, MF_STRING, CommandTimelinePlay, L"Play");
         AppendMenuW(timeline, MF_STRING, CommandTimelinePause, L"Pause");
         AppendMenuW(timeline, MF_STRING, CommandTimelineStop, L"Stop");
@@ -1205,6 +1316,10 @@ namespace
             case CommandAddVideoTrack: AddTimelineTrack(window, GPlatform::Timeline::TrackType::Video); return 0;
             case CommandAddAudioTrack: AddTimelineTrack(window, GPlatform::Timeline::TrackType::Audio); return 0;
             case CommandAddTimelineClip: AddTimelineClip(window); return 0;
+            case CommandTimelineSplitSelected: SplitSelectedTimelineClip(window); return 0;
+            case CommandTimelineTrimStartAtPlayhead: RippleTrimSelectedTimelineClip(window, true); return 0;
+            case CommandTimelineTrimEndAtPlayhead: RippleTrimSelectedTimelineClip(window, false); return 0;
+            case CommandTimelineDeleteSelected: DeleteSelectedTimelineClip(window); return 0;
             case CommandTimelinePlay:
                 if (g_gameRuntime.IsPlaying())
                     MessageBoxW(window, L"Stop Game Play mode before starting Timeline playback.", WindowTitle, MB_OK | MB_ICONINFORMATION);
