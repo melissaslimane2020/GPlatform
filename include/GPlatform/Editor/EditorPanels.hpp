@@ -27,6 +27,7 @@ namespace GPlatform::Editor
         void Layout(const RECT& client);
         void AdvanceSponsorTicker(int clientWidth) noexcept;
         void RenderViewport(Scene::Scene* scene) noexcept;
+        [[nodiscard]] Renderer::D3D11Viewport& GetD3D11Viewport() noexcept { return m_d3dViewport; }
         void Shutdown() noexcept;
         void SetVSync(bool enabled) noexcept { m_d3dViewport.SetVSync(enabled); }
         [[nodiscard]] bool SetModelAsset(const std::string& guid, std::shared_ptr<const Project::MeshAsset> mesh) noexcept
