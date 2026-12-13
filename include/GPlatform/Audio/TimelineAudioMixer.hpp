@@ -6,13 +6,72 @@
 #include <array>
 #include <atomic>
 #include <cmath>
-#include <cstddef>
+#include <cstddef>\n#include <limits>
 #include <cstdint>
 
 namespace GPlatform::Audio
 {
     // Fixed-capacity SPSC queues. One scheduler/control producer and one audio
     // callback consumer own each source queue. No queue operation allocates or waits.
+
+    // Maps the monotonically increasing device-frame counter to the timeline
+    // clock. Re-anchor from PlaybackSnapshot on seeks/loops; ApplyDriftCorrection
+    // gently adjusts the mapping during continuous playback.
+    class AudioDeviceClockSynchronizer final
+    {
+    public:
+        void Anchor(Timeline::Tick timelinePts, std::uint64_t deviceFrame,
+            std::uint32_t sampleRate) noexcept
+        {
+            if (timelinePts < 0 || sampleRate == 0) return;
+            m_anchorTick.store(timelinePts, std::memory_order_relaxed);
+            m_anchorFrame.store(deviceFrame, std::memory_order_relaxed);
+            m_sampleRate.store(sampleRate, std::memory_order_release);
+        }
+
+        void ApplyDriftCorrection(Timeline::Tick masterPts, std::uint64_t deviceFrame) noexcept
+        {
+            const auto rate = m_sampleRate.load(std::memory_order_acquire);
+            if (rate == 0 || masterPts < 0) return;
+            const auto predicted = TimelineAt(deviceFrame);
+            const auto error = masterPts - predicted;
+            const auto elapsedFrames = deviceFrame - m_anchorFrame.load(std::memory_order_relaxed);
+            if (elapsedFrames < rate / 4) return;
+            const long double ppm = static_cast<long double>(error) * rate * 1000000.0L /
+                (static_cast<long double>(elapsedFrames) * Timeline::TicksPerSecond);
+            const auto bounded = static_cast<std::int32_t>(std::clamp<long double>(ppm, -1000.0L, 1000.0L));
+            const auto previous = m_correctionPpm.load(std::memory_order_relaxed);
+            m_correctionPpm.store((previous * 7 + bounded) / 8, std::memory_order_relaxed);
+            m_anchorTick.store(masterPts, std::memory_order_relaxed);
+            m_anchorFrame.store(deviceFrame, std::memory_order_relaxed);
+        }
+
+        [[nodiscard]] Timeline::Tick TimelineAt(std::uint64_t deviceFrame) const noexcept
+        {
+            const auto rate = m_sampleRate.load(std::memory_order_acquire);
+            if (rate == 0) return 0;
+            const auto anchorFrame = m_anchorFrame.load(std::memory_order_relaxed);
+            const auto anchorTick = m_anchorTick.load(std::memory_order_relaxed);
+            const long double deltaFrames = deviceFrame >= anchorFrame ?
+                static_cast<long double>(deviceFrame - anchorFrame) :
+                -static_cast<long double>(anchorFrame - deviceFrame);
+            const long double correction = 1.0L +
+                static_cast<long double>(m_correctionPpm.load(std::memory_order_relaxed)) / 1000000.0L;
+            const long double ticks = static_cast<long double>(anchorTick) +
+                deltaFrames * Timeline::TicksPerSecond / rate * correction;
+            if (ticks <= 0.0L) return 0;
+            if (ticks >= static_cast<long double>((std::numeric_limits<Timeline::Tick>::max)()))
+                return (std::numeric_limits<Timeline::Tick>::max)();
+            return static_cast<Timeline::Tick>(ticks);
+        }
+
+    private:
+        std::atomic<Timeline::Tick> m_anchorTick{0};
+        std::atomic<std::uint64_t> m_anchorFrame{0};
+        std::atomic<std::uint32_t> m_sampleRate{0};
+        std::atomic<std::int32_t> m_correctionPpm{0};
+    };
+
     class TimelineAudioMixer final
     {
     public:
@@ -109,8 +168,7 @@ namespace GPlatform::Audio
             if (output == nullptr || sampleRate == 0 || frames == 0) return;
             const std::size_t sampleCount = static_cast<std::size_t>(frames) * OutputChannels;
             std::fill_n(output, sampleCount, 0.0f);
-            std::uint64_t suppliedFrames = 0;
-            for (std::size_t sourceIndex = 0; sourceIndex < MaxSources; ++sourceIndex)
+            if (frames > MaxFramesPerBlock) {\n                m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);\n                m_underrunFrames.fetch_add(frames, std::memory_order_relaxed);\n                return;\n            }\n            std::array<std::uint8_t, MaxFramesPerBlock> coverage{};\n            for (std::size_t sourceIndex = 0; sourceIndex < MaxSources; ++sourceIndex)
             {
                 auto& source = m_sources[sourceIndex];
                 if (!source.enabled.load(std::memory_order_acquire)) continue;
@@ -146,7 +204,7 @@ namespace GPlatform::Audio
                     const auto outputOffset = static_cast<std::size_t>(frame) * OutputChannels;
                     output[outputOffset] += block->samples[sourceOffset] * leftGain;
                     output[outputOffset + 1] += block->samples[sourceOffset + 1] * rightGain;
-                    ++suppliedFrames;
+                    coverage[frame] = 1;
                 }
                 source.readers.fetch_sub(1, std::memory_order_release);
             }
@@ -154,8 +212,28 @@ namespace GPlatform::Audio
             for (std::size_t i = 0; i < sampleCount; ++i)
                 if (!std::isfinite(output[i])) output[i] = 0.0f;
             m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);
-            if (suppliedFrames < frames)
-                m_underrunFrames.fetch_add(frames - suppliedFrames, std::memory_order_relaxed);
+            std::uint64_t uncovered = 0;\n            for (std::uint32_t frame = 0; frame < frames; ++frame)\n                if (coverage[frame] == 0) ++uncovered;\n            m_underrunFrames.fetch_add(uncovered, std::memory_order_relaxed);
+        }
+
+        // Use this as AudioEngine::SetTimelinePcmCallback's callback and pass
+        // a TimelineAudioMixer instance as its context.
+        static void AudioEngineCallback(void* context, float* output, std::uint32_t frames,
+            std::uint32_t channels, std::uint32_t sampleRate, std::uint64_t deviceFrameStart) noexcept
+        {
+            auto* mixer = static_cast<TimelineAudioMixer*>(context);
+            if (mixer == nullptr || channels != OutputChannels) return;
+            mixer->Mix(output, frames, sampleRate, mixer->m_clock.TimelineAt(deviceFrameStart));
+        }
+
+        void AnchorDeviceClock(Timeline::Tick masterTimelinePts, std::uint64_t deviceFrame,
+            std::uint32_t sampleRate) noexcept
+        {
+            m_clock.Anchor(masterTimelinePts, deviceFrame, sampleRate);
+        }
+
+        void CorrectDeviceClock(Timeline::Tick masterTimelinePts, std::uint64_t deviceFrame) noexcept
+        {
+            m_clock.ApplyDriftCorrection(masterTimelinePts, deviceFrame);
         }
 
         [[nodiscard]] Stats GetStats() const noexcept
@@ -211,7 +289,7 @@ namespace GPlatform::Audio
             source.read.fetch_add(1, std::memory_order_release);
         }
 
-        std::array<Source, MaxSources> m_sources{};
+        AudioDeviceClockSynchronizer m_clock{};\n        std::array<Source, MaxSources> m_sources{};
         std::atomic<std::uint64_t> m_mixedFrames{0};
         std::atomic<std::uint64_t> m_underrunFrames{0};
         std::atomic<std::uint64_t> m_rejectedBlocks{0};
