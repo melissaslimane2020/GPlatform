@@ -201,10 +201,11 @@ namespace GPlatform::Timeline
             status.failedDecoders = m_scheduler.FailedDecoderCount();
             status.audioAttached = m_audioBridge.IsAttached();
             status.initialized = m_initialized;
-            status.error = status.schedulerReady ? m_lastError :
-                TimelinePlaybackRuntimeError::AssetOrDecoderFailure;
             if (!status.schedulerReady)
                 m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure;
+            else if (m_lastError == TimelinePlaybackRuntimeError::AssetOrDecoderFailure)
+                m_lastError = TimelinePlaybackRuntimeError::None;
+            status.error = m_lastError;
             return status;
         }
         catch (...)
