@@ -73,12 +73,13 @@ namespace GPlatform::Creator
         class DesktopDuplicationCapture final
         {
         public:
-            HRESULT Initialize(UINT outputIndex, UINT expectedWidth, UINT expectedHeight)
+            HRESULT Initialize(UINT adapterIndex, UINT outputIndex, UINT expectedWidth, UINT expectedHeight)
             {
-                m_outputIndex = outputIndex; m_expectedWidth = expectedWidth; m_expectedHeight = expectedHeight;
+                m_adapterIndex = adapterIndex; m_outputIndex = outputIndex;
+                m_expectedWidth = expectedWidth; m_expectedHeight = expectedHeight;
                 duplication.Reset(); staging.Reset(); context.Reset(); device.Reset();
                 ComPtr<IDXGIFactory1> factory; HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
-                if (FAILED(hr)) return hr; ComPtr<IDXGIAdapter1> adapter; hr = factory->EnumAdapters1(0, &adapter);
+                if (FAILED(hr)) return hr; ComPtr<IDXGIAdapter1> adapter; hr = factory->EnumAdapters1(adapterIndex, &adapter);
                 if (FAILED(hr)) return hr; ComPtr<IDXGIOutput> output; hr = adapter->EnumOutputs(outputIndex, &output);
                 if (FAILED(hr)) return hr; DXGI_OUTPUT_DESC outputDesc{}; hr = output->GetDesc(&outputDesc);
                 if (FAILED(hr)) return hr; if (!outputDesc.AttachedToDesktop) return DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
@@ -102,7 +103,7 @@ namespace GPlatform::Creator
                 if (hr == DXGI_ERROR_WAIT_TIMEOUT) return S_FALSE;
                 if (hr == DXGI_ERROR_ACCESS_LOST)
                 {
-                    const HRESULT recovery = Initialize(m_outputIndex, m_expectedWidth, m_expectedHeight);
+                    const HRESULT recovery = Initialize(m_adapterIndex, m_outputIndex, m_expectedWidth, m_expectedHeight);
                     if (FAILED(recovery)) return recovery;
                     const HRESULT managerResult = deviceManager ? deviceManager->ResetDevice(device.Get(), resetToken) : E_POINTER;
                     return FAILED(managerResult) ? managerResult : S_FALSE;
@@ -118,7 +119,7 @@ namespace GPlatform::Creator
             UINT width = 0, height = 0;
             ID3D11Device* GetDevice() const noexcept { return device.Get(); }
         private:
-            UINT m_outputIndex = 0, m_expectedWidth = 0, m_expectedHeight = 0;
+            UINT m_adapterIndex = 0, m_outputIndex = 0, m_expectedWidth = 0, m_expectedHeight = 0;
             ComPtr<ID3D11Device> device; ComPtr<ID3D11DeviceContext> context; ComPtr<IDXGIOutputDuplication> duplication; ComPtr<ID3D11Texture2D> staging;
         };
         constexpr UINT32 AudioSampleRate = 48000;
@@ -252,23 +253,29 @@ namespace GPlatform::Creator
         std::vector<DisplayCaptureDevice> displays;
         ComPtr<IDXGIFactory1> factory;
         if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return displays;
-        ComPtr<IDXGIAdapter1> adapter;
-        if (FAILED(factory->EnumAdapters1(0, &adapter))) return displays;
-        for (UINT index = 0;; ++index)
+        for (UINT adapterIndex = 0;; ++adapterIndex)
         {
-            ComPtr<IDXGIOutput> output;
-            const HRESULT enumResult = adapter->EnumOutputs(index, &output);
-            if (enumResult == DXGI_ERROR_NOT_FOUND) break;
-            if (FAILED(enumResult)) continue;
-            DXGI_OUTPUT_DESC desc{};
-            if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
-            DisplayCaptureDevice item;
-            item.outputIndex = index;
-            item.deviceName = desc.DeviceName;
-            item.name = desc.DeviceName;
-            item.width = static_cast<std::uint32_t>(desc.DesktopCoordinates.right - desc.DesktopCoordinates.left);
-            item.height = static_cast<std::uint32_t>(desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top);
-            if (item.width && item.height) displays.push_back(std::move(item));
+            ComPtr<IDXGIAdapter1> adapter;
+            const HRESULT adapterResult = factory->EnumAdapters1(adapterIndex, &adapter);
+            if (adapterResult == DXGI_ERROR_NOT_FOUND) break;
+            if (FAILED(adapterResult)) continue;
+            for (UINT outputIndex = 0;; ++outputIndex)
+            {
+                ComPtr<IDXGIOutput> output;
+                const HRESULT enumResult = adapter->EnumOutputs(outputIndex, &output);
+                if (enumResult == DXGI_ERROR_NOT_FOUND) break;
+                if (FAILED(enumResult)) continue;
+                DXGI_OUTPUT_DESC desc{};
+                if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
+                DisplayCaptureDevice item;
+                item.adapterIndex = adapterIndex;
+                item.outputIndex = outputIndex;
+                item.deviceName = desc.DeviceName;
+                item.name = desc.DeviceName;
+                item.width = static_cast<std::uint32_t>(desc.DesktopCoordinates.right - desc.DesktopCoordinates.left);
+                item.height = static_cast<std::uint32_t>(desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top);
+                if (item.width && item.height) displays.push_back(std::move(item));
+            }
         }
         return displays;
     }
@@ -406,7 +413,7 @@ namespace GPlatform::Creator
         };
         if (SUCCEEDED(result))
         {
-            result = desktopCapture.Initialize(config.outputIndex, config.sourceWidth, config.sourceHeight);
+            result = desktopCapture.Initialize(config.adapterIndex, config.outputIndex, config.sourceWidth, config.sourceHeight);
             if (SUCCEEDED(result)) capturedPixels.resize(static_cast<std::size_t>(desktopCapture.width) * desktopCapture.height * 4u);
         }
         if (SUCCEEDED(result)) result = MFCreateDXGIDeviceManager(&dxgiResetToken, &dxgiDeviceManager);
