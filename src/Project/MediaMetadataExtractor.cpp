@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <string>
 
 namespace GPlatform::Project
@@ -37,7 +38,7 @@ namespace GPlatform::Project
             if (!StringFromGUID2(value, text, static_cast<int>(std::size(text)))) return {};
             const int required = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
             if (required <= 1) return {};
-            std::string result(static_cast<std::size_t>(required), '\\0');
+            std::string result(static_cast<std::size_t>(required), '\0');
             WideCharToMultiByte(CP_UTF8, 0, text, -1, result.data(), required, nullptr, nullptr);
             result.pop_back();
             return result;
@@ -48,7 +49,7 @@ namespace GPlatform::Project
             if (!value) return {};
             const int required = WideCharToMultiByte(CP_UTF8, 0, value, -1, nullptr, 0, nullptr, nullptr);
             if (required <= 1) return {};
-            std::string result(static_cast<std::size_t>(required), '\\0');
+            std::string result(static_cast<std::size_t>(required), '\0');
             WideCharToMultiByte(CP_UTF8, 0, value, -1, result.data(), required, nullptr, nullptr);
             result.pop_back();
             return result;
@@ -114,7 +115,7 @@ namespace GPlatform::Project
                         std::vector<BYTE> profile(profileBytes);
                         if (SUCCEEDED(colorContext->GetProfileBytes(&profileBytes, profile.data()))) {
                             static constexpr char hex[] = "0123456789abcdef";
-                            std::string encodedProfile(static_cast<std::size_t>(profileBytes) * 2, '\\0');
+                            std::string encodedProfile(static_cast<std::size_t>(profileBytes) * 2, '\0');
                             for (UINT i = 0; i < profileBytes; ++i) { encodedProfile[i * 2] = hex[profile[i] >> 4]; encodedProfile[i * 2 + 1] = hex[profile[i] & 0x0f]; }
                             metadata.metadataTags.emplace_back("ICC.ProfileHex", std::move(encodedProfile));
                             metadata.metadataTags.emplace_back("ICC.ProfileBytes", std::to_string(profileBytes));
@@ -132,8 +133,22 @@ namespace GPlatform::Project
             ComPtr<IMFSourceReader> reader;
             if (FAILED(MFCreateSourceReaderFromURL(path.c_str(), nullptr, &reader))) return;
 
-            // Native stream indices are enumerated from the source, including additional audio/video tracks.
-            for (DWORD streamIndex = 0; streamIndex < 256; ++streamIndex) {
+            // Ask Media Foundation for the presentation descriptor's actual stream count.
+            DWORD streamCount = 0;
+            ComPtr<IMFSourceResolver> resolver;
+            ComPtr<IUnknown> sourceObject;
+            MF_OBJECT_TYPE objectType = MF_OBJECT_INVALID;
+            ComPtr<IMFMediaSource> mediaSource;
+            ComPtr<IMFPresentationDescriptor> presentation;
+            if (SUCCEEDED(MFCreateSourceResolver(&resolver)) &&
+                SUCCEEDED(resolver->CreateObjectFromURL(path.c_str(), MF_RESOLUTION_MEDIASOURCE, nullptr,
+                    &objectType, &sourceObject)) && objectType == MF_OBJECT_MEDIASOURCE &&
+                SUCCEEDED(sourceObject.As(&mediaSource)) &&
+                SUCCEEDED(mediaSource->CreatePresentationDescriptor(&presentation)))
+                (void)presentation->GetStreamDescriptorCount(&streamCount);
+
+            // Enumerate every stream reported by the source's presentation descriptor.
+            for (DWORD streamIndex = 0; streamIndex < streamCount; ++streamIndex) {
                 ComPtr<IMFMediaType> nativeType;
                 const HRESULT streamResult = reader->GetNativeMediaType(streamIndex, 0, &nativeType);
                 if (streamResult == MF_E_INVALIDSTREAMNUMBER) break;
@@ -151,6 +166,7 @@ namespace GPlatform::Project
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &value))) stream.bitsPerSample = value;
                 metadata.streams.push_back(std::move(stream));
             }
+            if (!metadata.streams.empty()) metadata.mediaMetadataAvailable = true;
 
             PROPVARIANT duration;
             PropVariantInit(&duration);
