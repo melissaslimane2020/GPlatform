@@ -95,7 +95,10 @@ namespace
     std::filesystem::path g_timelinePath;
     HWND g_timelineWindow = nullptr;
     HWND g_timelineCanvas = nullptr;
+    HWND g_timelineList = nullptr;
     HWND g_timelineStatus = nullptr;
+    std::string g_timelinePanelSignature;
+    std::vector<std::string> g_timelineListClipIds;
     std::chrono::steady_clock::time_point g_lastFrameTime{};
     HWND g_mainWindow = nullptr;
     ULONGLONG g_lastAutoSaveTick = 0;
@@ -379,16 +382,23 @@ namespace
             };
             for (const auto& button : buttons)
                 CreateWindowExW(0, L"BUTTON", button.text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                    button.x, 352, button.width, 28, window,
+                    button.x, 530, button.width, 28, window,
                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(button.id)), instance, nullptr);
-            if (!g_timelineStatus || !g_timelineCanvas) return -1;
+            g_timelineList = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
+                WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
+                12, 392, 860, 110, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(7100)), instance, nullptr);
+            if (!g_timelineStatus || !g_timelineCanvas || !g_timelineList) return -1;
             return 0;
         }
         case WM_SIZE:
         {
             const int width = LOWORD(lParam), height = HIWORD(lParam);
             if (g_timelineStatus) MoveWindow(g_timelineStatus, 12, 10, (std::max)(100, width - 24), 22, TRUE);
-            if (g_timelineCanvas) MoveWindow(g_timelineCanvas, 12, 42, (std::max)(100, width - 24), (std::max)(80, height - 88), TRUE);
+            const int canvasHeight = (std::max)(140, height - 260);
+            const int listTop = 50 + canvasHeight;
+            const int listHeight = (std::max)(60, height - listTop - 52);
+            if (g_timelineCanvas) MoveWindow(g_timelineCanvas, 12, 42, (std::max)(100, width - 24), canvasHeight, TRUE);
+            if (g_timelineList) MoveWindow(g_timelineList, 12, listTop, (std::max)(100, width - 24), listHeight, TRUE);
             const int buttonY = (std::max)(130, height - 38);
             for (const int id : {CommandTimelinePlay, CommandTimelinePause, CommandTimelineStop,
                 CommandAddVideoTrack, CommandAddAudioTrack, CommandAddTimelineClip, CommandSaveTimeline})
@@ -411,6 +421,11 @@ namespace
                 SendMessageW(g_mainWindow, WM_COMMAND, LOWORD(wParam), 0);
                 return 0;
             }
+            if (HIWORD(wParam) == LBN_SELCHANGE && g_timelineCanvas)
+            {
+                InvalidateRect(g_timelineCanvas, nullptr, FALSE);
+                return 0;
+            }
             break;
         case WM_CLOSE:
             ShowWindow(window, SW_HIDE);
@@ -418,7 +433,10 @@ namespace
         case WM_DESTROY:
             g_timelineWindow = nullptr;
             g_timelineCanvas = nullptr;
+            g_timelineList = nullptr;
             g_timelineStatus = nullptr;
+            g_timelinePanelSignature.clear();
+            g_timelineListClipIds.clear();
             return 0;
         }
         return DefWindowProcW(window, message, wParam, lParam);
@@ -460,7 +478,7 @@ namespace
         if (!g_timelineWindow)
             g_timelineWindow = CreateWindowExW(WS_EX_TOOLWINDOW, TimelineWindowClassName,
                 L"GPlatform Timeline", WS_OVERLAPPEDWINDOW,
-                CW_USEDEFAULT, CW_USEDEFAULT, 900, 470, owner, nullptr, instance, nullptr);
+                CW_USEDEFAULT, CW_USEDEFAULT, 900, 640, owner, nullptr, instance, nullptr);
         if (g_timelineWindow)
         {
             ShowWindow(g_timelineWindow, SW_SHOW);
@@ -470,8 +488,50 @@ namespace
 
     void RefreshTimelinePanel()
     {
-        if (!g_timelineWindow || !g_timelineCanvas || !g_timelineStatus || !g_timeline) return;
+        if (!g_timelineWindow || !g_timelineCanvas || !g_timelineList || !g_timelineStatus || !g_timeline) return;
         const auto state = g_timeline->Snapshot();
+        std::string signature = state.id + ":" + std::to_string(state.tracks.size()) + ":" +
+            std::to_string(state.clips.size());
+        for (const auto& track : state.tracks)
+            signature += "|" + track.id + ":" + track.name + ":" + std::to_string(track.order) +
+                ":" + std::to_string(static_cast<unsigned>(track.type));
+        for (const auto& clip : state.clips)
+            signature += "|" + clip.id + ":" + clip.assetId + ":" + clip.trackId + ":" +
+                std::to_string(clip.timelineStart) + ":" + std::to_string(clip.sourceIn) + ":" +
+                std::to_string(clip.sourceOut) + ":" + std::to_string(clip.playbackRate);
+        if (signature != g_timelinePanelSignature)
+        {
+            SendMessageW(g_timelineList, LB_RESETCONTENT, 0, 0);
+            g_timelineListClipIds.clear();
+            for (const auto& track : state.tracks)
+            {
+                const auto trackLabel = (track.type == GPlatform::Timeline::TrackType::Audio ? L"[A] " : L"[V] ") +
+                    Utf8ToWide(track.name);
+                const auto trackRow = SendMessageW(g_timelineList, LB_ADDSTRING, 0,
+                    reinterpret_cast<LPARAM>(trackLabel.c_str()));
+                if (trackRow != LB_ERR && trackRow != LB_ERRSPACE)
+                    (void)SendMessageW(g_timelineList, LB_SETITEMDATA,
+                        static_cast<WPARAM>(trackRow), static_cast<LPARAM>(-1));
+                for (const auto& clip : state.clips)
+                {
+                    if (clip.trackId != track.id) continue;
+                    const double seconds = static_cast<double>(clip.timelineStart) /
+                        static_cast<double>(GPlatform::Timeline::TicksPerSecond);
+                    const auto clipLabel = L"    " + Utf8ToWide(clip.assetId) +
+                        L"  @ " + std::to_wstring(seconds) + L"s";
+                    const auto clipRow = SendMessageW(g_timelineList, LB_ADDSTRING, 0,
+                        reinterpret_cast<LPARAM>(clipLabel.c_str()));
+                    if (clipRow != LB_ERR && clipRow != LB_ERRSPACE)
+                    {
+                        const auto clipIndex = static_cast<LPARAM>(g_timelineListClipIds.size());
+                        g_timelineListClipIds.push_back(clip.id);
+                        (void)SendMessageW(g_timelineList, LB_SETITEMDATA,
+                            static_cast<WPARAM>(clipRow), clipIndex);
+                    }
+                }
+            }
+            g_timelinePanelSignature = std::move(signature);
+        }
         InvalidateRect(g_timelineCanvas, nullptr, FALSE);
         if (g_timelinePlayback)
         {
