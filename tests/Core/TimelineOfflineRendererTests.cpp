@@ -68,6 +68,10 @@ int main() {
     Media::DecodedSample preview;
     assert(evaluator.EvaluateTimelineFrame(restored, TicksPerSecond, provider, effects, preview));
     assert(preview.presentationTime == TicksPerSecond);
+    const auto previewBlue = std::to_integer<unsigned char>(preview.data[0]);
+    const auto previewRed = std::to_integer<unsigned char>(preview.data[2]);
+    assert(previewBlue >= 120 && previewBlue <= 135);
+    assert(previewRed >= 120 && previewRed <= 135);
 
     TimelineOfflineRenderer renderer(composition);
     OfflineTimelineRenderConfig config;
@@ -81,6 +85,7 @@ int main() {
             if (pts == TicksPerSecond) {
                 sawTransitionFrame = true;
                 assert(frame.presentationTime == pts);
+                assert(frame.data == preview.data);
             }
             return true;
         });
