@@ -132,6 +132,18 @@ namespace
 
     void UpdateWindowTitle(HWND window);
 
+    std::wstring Utf8ToWide(const std::string& value)
+    {
+        if (value.empty()) return {};
+        const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+            value.data(), static_cast<int>(value.size()), nullptr, 0);
+        if (count <= 0) return std::wstring(value.begin(), value.end());
+        std::wstring result(static_cast<std::size_t>(count), L'\\0');
+        (void)MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+            value.data(), static_cast<int>(value.size()), result.data(), count);
+        return result;
+    }
+
     constexpr wchar_t TimelineWindowClassName[] = L"GPlatform.Editor.TimelineWindow";
     constexpr int TimelineListControlId = 7100;
     constexpr int TimelineStatusControlId = 7101;
@@ -145,10 +157,10 @@ namespace
             const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
             g_timelineStatus = CreateWindowExW(0, L"STATIC", L"Stopped | Frame 0 | 00:00:00.000",
                 WS_CHILD | WS_VISIBLE | SS_LEFT, 12, 10, 620, 22, window,
-                reinterpret_cast<HMENU>(TimelineStatusControlId), instance, nullptr);
+                reinterpret_cast<HMENU>(static_cast<INT_PTR>(TimelineStatusControlId)), instance, nullptr);
             g_timelineList = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
                 WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
-                12, 42, 620, 260, window, reinterpret_cast<HMENU>(TimelineListControlId), instance, nullptr);
+                12, 42, 620, 260, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(TimelineListControlId)), instance, nullptr);
             const struct { int id; const wchar_t* text; int x; int width; } buttons[] = {
                 {CommandTimelinePlay, L"Play", 12, 62},
                 {CommandTimelinePause, L"Pause", 80, 62},
@@ -161,7 +173,7 @@ namespace
             for (const auto& button : buttons)
                 CreateWindowExW(0, L"BUTTON", button.text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                     button.x, 312, button.width, 28, window,
-                    reinterpret_cast<HMENU>(button.id), instance, nullptr);
+                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(button.id)), instance, nullptr);
             if (!g_timelineStatus || !g_timelineList) return -1;
             return 0;
         }
@@ -247,14 +259,14 @@ namespace
             for (const auto& track : state.tracks)
             {
                 const std::wstring label = (track.type == GPlatform::Timeline::TrackType::Audio ? L"[A] " : L"[V] ") +
-                    std::wstring(track.name.begin(), track.name.end());
+                    Utf8ToWide(track.name);
                 SendMessageW(g_timelineList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
                 for (const auto& clip : state.clips)
                 {
                     if (clip.trackId != track.id) continue;
                     const double seconds = static_cast<double>(clip.timelineStart) /
                         static_cast<double>(GPlatform::Timeline::TicksPerSecond);
-                    const std::wstring clipLabel = L"    " + std::wstring(clip.assetId.begin(), clip.assetId.end()) +
+                    const std::wstring clipLabel = L"    " + Utf8ToWide(clip.assetId) +
                         L"  @ " + std::to_wstring(seconds) + L"s";
                     SendMessageW(g_timelineList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(clipLabel.c_str()));
                 }
