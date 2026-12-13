@@ -57,6 +57,8 @@ namespace GPlatform::Project
         [[nodiscard]] bool StartExport(const std::filesystem::path& manifestPath,
             const std::filesystem::path& packagePath, ProjectExportOptions options = {});
         [[nodiscard]] ProjectExportSnapshot Snapshot() const;
+        [[nodiscard]] static bool VerifyEmbeddedManifest(const std::filesystem::path& projectRoot,
+            std::string* error = nullptr) noexcept;
         void Cancel() noexcept;
         void Wait() noexcept;
 
