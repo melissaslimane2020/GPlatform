@@ -25,10 +25,12 @@ namespace
     HINSTANCE g_instance = nullptr;
     Creator::ScreenRecorder g_recorder;
     bool g_sourcesInitialized = false;
+    std::wstring g_sourceWarning;
     void RefreshSources()
     {
         if (!g_displayCombo || !g_microphoneCombo || !g_audioOutputCombo || g_recorder.IsRecording()) return;
         const bool initialEnumeration = !g_sourcesInitialized;
+        g_sourceWarning.clear();
         const LRESULT oldDisplayIndex = SendMessageW(g_displayCombo, CB_GETCURSEL, 0, 0);
         const LRESULT oldMicrophoneIndex = SendMessageW(g_microphoneCombo, CB_GETCURSEL, 0, 0);
         const Creator::DisplayCaptureDevice oldDisplay =
@@ -72,12 +74,12 @@ namespace
         if (selectedOutput == CB_ERR && initialEnumeration && !g_audioOutputs.empty()) selectedOutput = 0;
         if (selectedOutput != CB_ERR) SendMessageW(g_audioOutputCombo, CB_SETCURSEL, selectedOutput, 0);
         else if (g_audioOutputs.empty()) SendMessageW(g_audioOutputCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No audio output detected"));
-        else if (!oldOutput.id.empty() && g_status) SetWindowTextW(g_status, L"Previously selected audio output is unavailable. Choose an output explicitly.");
+        else if (!oldOutput.id.empty()) g_sourceWarning = L"Previously selected audio output is unavailable. Choose an output explicitly.";
         if (selectedDisplay == CB_ERR && initialEnumeration && !g_displays.empty()) selectedDisplay = 0;
         if (selectedMicrophone == CB_ERR && initialEnumeration && !g_microphones.empty()) selectedMicrophone = 0;
         if (selectedDisplay != CB_ERR) SendMessageW(g_displayCombo, CB_SETCURSEL, selectedDisplay, 0);
         else if (g_displays.empty()) SendMessageW(g_displayCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No display available for capture"));
-        else if (!oldDisplay.deviceName.empty() && g_status) SetWindowTextW(g_status, L"Previously selected display is unavailable. Choose a display explicitly.");
+        else if (!oldDisplay.deviceName.empty()) g_sourceWarning = L"Previously selected display is unavailable. Choose a display explicitly.";
         if (selectedMicrophone != CB_ERR) SendMessageW(g_microphoneCombo, CB_SETCURSEL, selectedMicrophone, 0);
         else if (g_microphones.empty())
         {
@@ -85,7 +87,7 @@ namespace
             SendMessageW(g_microphoneCombo, CB_SETCURSEL, 0, 0);
             SendMessageW(g_microphoneCheck, BM_SETCHECK, BST_UNCHECKED, 0);
         }
-        else if (!oldMicrophone.id.empty() && g_status) SetWindowTextW(g_status, L"Previously selected microphone is unavailable. Choose a microphone explicitly.");
+        else if (!oldMicrophone.id.empty()) g_sourceWarning = L"Previously selected microphone is unavailable. Choose a microphone explicitly.";
         g_sourcesInitialized = true;
     }
     std::filesystem::path ChooseRecordingPath(HWND owner)
@@ -117,6 +119,7 @@ namespace
             default: state = L"Ready"; break;
             }
             if (!stats.lastError.empty()) state += L" — " + stats.lastError;
+            if (!g_sourceWarning.empty()) state += L" — " + g_sourceWarning;
             SetWindowTextW(g_status, state.c_str());
         }
         if (g_details)
@@ -304,6 +307,9 @@ namespace
             if (LOWORD(wParam) == StartButtonId) { StartRecording(); return 0; }
             if (LOWORD(wParam) == StopButtonId) { StopRecording(); return 0; }
             if (LOWORD(wParam) == RefreshSourcesButtonId) { RefreshSources(); UpdateStatus(); return 0; }
+            if (HIWORD(wParam) == CBN_SELCHANGE &&
+                (LOWORD(wParam) == DisplayComboId || LOWORD(wParam) == MicrophoneComboId || LOWORD(wParam) == AudioOutputComboId))
+            { g_sourceWarning.clear(); UpdateStatus(); return 0; }
             break;
         case WM_DISPLAYCHANGE:
         case WM_DEVICECHANGE:
@@ -320,6 +326,7 @@ namespace
             g_regionX = nullptr; g_regionY = nullptr; g_regionWidth = nullptr; g_regionHeight = nullptr;
             g_microphones.clear(); g_audioOutputs.clear(); g_displays.clear();
             g_sourcesInitialized = false;
+            g_sourceWarning.clear();
             return 0;
         default: break;
         }
