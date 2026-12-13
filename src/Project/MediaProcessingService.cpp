@@ -298,6 +298,9 @@ namespace GPlatform::Project
             const auto count = static_cast<std::uint32_t>(peaks.size());
             output.write(reinterpret_cast<const char*>(&sampleRate), sizeof(sampleRate));
             output.write(reinterpret_cast<const char*>(&channels), sizeof(channels));
+            const auto duration100ns = static_cast<std::uint64_t>(
+                (static_cast<long double>(frames) * 10000000.0L) / sampleRate);
+            output.write(reinterpret_cast<const char*>(&duration100ns), sizeof(duration100ns));
             output.write(reinterpret_cast<const char*>(&count), sizeof(count));
             output.write(reinterpret_cast<const char*>(peaks.data()), static_cast<std::streamsize>(peaks.size() * sizeof(float)));
             output.write(reinterpret_cast<const char*>(rms.data()), static_cast<std::streamsize>(rms.size() * sizeof(float)));
@@ -317,6 +320,7 @@ namespace GPlatform::Project
             config.audioOutputSampleRate = 0;
             config.audioOutputChannels = 0;
             if (!decoder.Open(source, config)) return false;
+            if (duration100ns == 0) { decoder.Close(); return false; }
             constexpr std::size_t bucketCount = 512;
             peaks.assign(bucketCount, 0.0f);
             rms.assign(bucketCount, 0.0f);
