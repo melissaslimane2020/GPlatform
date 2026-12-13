@@ -152,6 +152,8 @@ add_executable(GPlatform WIN32
     Scene/SceneCommandProcessor.cpp
     Editor/EditorPanels.cpp
     Editor/AudioEditorWindow.cpp
+    Creator/ScreenRecorder.cpp
+    Editor/CreatorStudioWindow.cpp
     Renderer/D3D11Viewport.cpp
     Platform/Windows/WinMain.cpp
 )
@@ -168,7 +170,7 @@ endif()
 
 target_link_libraries(GPlatform PRIVATE
     GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer shell32 user32 gdi32 comctl32 comdlg32 ole32
-    d3d11 dxgi d3dcompiler windowscodecs
+    d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid
 )
 
 if(MSVC)

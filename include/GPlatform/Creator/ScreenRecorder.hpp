@@ -1,0 +1,50 @@
+#pragma once
+#include <Windows.h>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <filesystem>
+#include <mutex>
+#include <string>
+#include <thread>
+namespace GPlatform::Creator
+{
+    enum class RecordingState { Idle, Starting, Recording, Stopping, Failed };
+    struct ScreenRecordingConfig
+    {
+        std::filesystem::path outputPath;
+        std::uint32_t width = 0, height = 0, framesPerSecond = 30, bitrateBitsPerSecond = 12000000;
+        int sourceX = 0, sourceY = 0;
+        std::uint32_t sourceWidth = 0, sourceHeight = 0;
+    };
+    struct RecordingStats
+    {
+        RecordingState state = RecordingState::Idle;
+        std::uint64_t framesWritten = 0, droppedFrames = 0;
+        std::wstring lastError;
+        std::filesystem::path outputPath;
+        std::uint32_t width = 0, height = 0, framesPerSecond = 0;
+    };
+    // Native Windows primary-display capture encoded to H.264 MP4 through Media Foundation.
+    class ScreenRecorder final
+    {
+    public:
+        ScreenRecorder() = default;
+        ~ScreenRecorder();
+        ScreenRecorder(const ScreenRecorder&) = delete;
+        ScreenRecorder& operator=(const ScreenRecorder&) = delete;
+        [[nodiscard]] bool Start(const ScreenRecordingConfig& config);
+        void Stop() noexcept;
+        [[nodiscard]] RecordingStats GetStats() const;
+        [[nodiscard]] bool IsRecording() const noexcept;
+    private:
+        void WorkerMain(ScreenRecordingConfig config) noexcept;
+        void SetError(const std::wstring& message) noexcept;
+        mutable std::mutex m_mutex;
+        std::condition_variable m_startCondition;
+        std::thread m_worker;
+        std::atomic<bool> m_stopRequested{ false };
+        RecordingStats m_stats;
+        bool m_startupComplete = false, m_startupSucceeded = false;
+    };
+}

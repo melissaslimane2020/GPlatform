@@ -2,6 +2,7 @@
 #include "GPlatform/Core/EngineRuntime.hpp"
 #include "GPlatform/Editor/EditorPanels.hpp"
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
+#include "GPlatform/Editor/CreatorStudioWindow.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
@@ -48,6 +49,7 @@ namespace
         CommandAudioEditor = 1013,
         CommandUndo = 1014,
         CommandRedo = 1015,
+        CommandCreatorStudio = 1016,
         CommandPlayGame = 4403,
         CommandStopGame = 4404
     };
@@ -338,6 +340,7 @@ namespace
 
         HMENU window = CreatePopupMenu();
         AppendMenuW(window, MF_STRING, CommandAudioEditor, L"Audio Editor");
+        AppendMenuW(window, MF_STRING, CommandCreatorStudio, L"Creator Studio");
         AppendMenuW(window, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(window, MF_STRING, CommandResetLayout, L"Reset Workspace Layout");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"Window");
@@ -455,6 +458,13 @@ namespace
                 (void)GPlatform::Editor::ShowAudioEditorWindow(window, instance, g_gameRuntime, g_assets, g_project.GetRootDirectory());
                 return 0;
             }
+            case CommandCreatorStudio:
+            {
+                const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
+                if (!GPlatform::Editor::ShowCreatorStudioWindow(window, instance))
+                    MessageBoxW(window, L"Creator Studio could not be opened.", WindowTitle, MB_OK | MB_ICONERROR);
+                return 0;
+            }
             case CommandResetLayout:
             {
                 RECT client{};
@@ -557,8 +567,8 @@ namespace
             break;
         case WM_DESTROY:
             GPlatform::Editor::CloseAudioEditorWindow();
-            if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
-            KillTimer(window, 1);
+            GPlatform::Editor::CloseCreatorStudioWindow();
+            if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();            KillTimer(window, 1);
             g_mainWindow = nullptr;
             g_panels.Shutdown();
             if (g_project.IsOpen())

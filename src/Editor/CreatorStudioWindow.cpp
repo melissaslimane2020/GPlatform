@@ -1,0 +1,164 @@
+#include "GPlatform/Editor/CreatorStudioWindow.hpp"
+#include "GPlatform/Creator/ScreenRecorder.hpp"
+#include <commdlg.h>
+#include <commctrl.h>
+#include <algorithm>
+#include <filesystem>
+#include <iterator>
+#include <string>
+namespace GPlatform::Editor
+{
+namespace
+{
+    constexpr wchar_t WindowClassName[] = L"GPlatform.CreatorStudio.Window";
+    constexpr int StartButtonId = 9201, StopButtonId = 9202, FrameRateComboId = 9203;
+    constexpr int StatusLabelId = 9204, DetailsLabelId = 9205;
+    constexpr UINT_PTR RefreshTimerId = 9206;
+    HWND g_window = nullptr, g_status = nullptr, g_details = nullptr, g_frameRate = nullptr;
+    HINSTANCE g_instance = nullptr;
+    Creator::ScreenRecorder g_recorder;
+    std::filesystem::path ChooseRecordingPath(HWND owner)
+    {
+        wchar_t path[MAX_PATH]{};
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = owner;
+        dialog.lpstrFilter = L"MP4 Video (*.mp4)\0*.mp4\0All Files (*.*)\0*.*\0\0";
+        dialog.lpstrFile = path;
+        dialog.nMaxFile = static_cast<DWORD>(std::size(path));
+        dialog.lpstrDefExt = L"mp4";
+        dialog.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT;
+        return GetSaveFileNameW(&dialog) ? std::filesystem::path(path) : std::filesystem::path{};
+    }
+    void UpdateStatus()
+    {
+        if (!g_window) return;
+        const auto stats = g_recorder.GetStats();
+        if (g_status)
+        {
+            std::wstring state;
+            switch (stats.state)
+            {
+            case Creator::RecordingState::Starting: state = L"Preparing recorder..."; break;
+            case Creator::RecordingState::Recording: state = L"RECORDING"; break;
+            case Creator::RecordingState::Stopping: state = L"Finalizing MP4..."; break;
+            case Creator::RecordingState::Failed: state = L"Recorder error"; break;
+            default: state = L"Ready"; break;
+            }
+            if (!stats.lastError.empty()) state += L" — " + stats.lastError;
+            SetWindowTextW(g_status, state.c_str());
+        }
+        if (g_details)
+        {
+            std::wstring details = std::to_wstring(stats.width) + L" x " + std::to_wstring(stats.height) +
+                L"  |  " + std::to_wstring(stats.framesPerSecond) + L" FPS  |  Frames: " +
+                std::to_wstring(stats.framesWritten);
+            if (!stats.outputPath.empty()) details += L"\r\n" + stats.outputPath.wstring();
+            SetWindowTextW(g_details, details.c_str());
+        }
+        EnableWindow(GetDlgItem(g_window, StartButtonId), g_recorder.IsRecording() ? FALSE : TRUE);
+        EnableWindow(GetDlgItem(g_window, StopButtonId), g_recorder.IsRecording() ? TRUE : FALSE);
+        EnableWindow(g_frameRate, g_recorder.IsRecording() ? FALSE : TRUE);
+    }
+    void StartRecording()
+    {
+        const auto outputPath = ChooseRecordingPath(g_window);
+        if (outputPath.empty()) return;
+        Creator::ScreenRecordingConfig config;
+        config.outputPath = outputPath;
+        config.sourceWidth = static_cast<std::uint32_t>(GetSystemMetrics(SM_CXSCREEN));
+        config.sourceHeight = static_cast<std::uint32_t>(GetSystemMetrics(SM_CYSCREEN));
+        config.width = config.sourceWidth & ~1u;
+        config.height = config.sourceHeight & ~1u;
+        config.framesPerSecond = SendMessageW(g_frameRate, CB_GETCURSEL, 0, 0) == 1 ? 60u : 30u;
+        config.bitrateBitsPerSecond = config.width >= 3840 ? 35'000'000u :
+            (config.width >= 2560 ? 22'000'000u : 12'000'000u);
+        if (!g_recorder.Start(config))
+        {
+            UpdateStatus();
+            MessageBoxW(g_window, L"The screen recorder could not be started. Check the output path and Media Foundation support.",
+                L"GPlatform Creator Studio", MB_OK | MB_ICONERROR);
+        }
+        else UpdateStatus();
+    }
+    void StopRecording() { g_recorder.Stop(); UpdateStatus(); }
+    void LayoutControls(HWND window)
+    {
+        RECT client{}; GetClientRect(window, &client);
+        const int width = (std::max)(client.right - client.left, 480);
+        if (g_status) MoveWindow(g_status, 24, 24, width - 48, 36, TRUE);
+        if (g_frameRate) MoveWindow(g_frameRate, 24, 82, 120, 280, TRUE);
+        if (g_window)
+        {
+            MoveWindow(GetDlgItem(window, StartButtonId), 164, 80, 150, 32, TRUE);
+            MoveWindow(GetDlgItem(window, StopButtonId), 326, 80, 150, 32, TRUE);
+        }
+        if (g_details) MoveWindow(g_details, 24, 142, width - 48, 100, TRUE);
+    }
+    LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        switch (message)
+        {
+        case WM_CREATE:
+            g_window = window;
+            g_status = CreateWindowExW(0, L"STATIC", L"Ready", WS_CHILD | WS_VISIBLE,
+                24, 24, 650, 36, window, reinterpret_cast<HMENU>(StatusLabelId), g_instance, nullptr);
+            g_frameRate = CreateWindowExW(0, WC_COMBOBOXW, L"",
+                WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 24, 82, 120, 220,
+                window, reinterpret_cast<HMENU>(FrameRateComboId), g_instance, nullptr);
+            SendMessageW(g_frameRate, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"30 FPS"));
+            SendMessageW(g_frameRate, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"60 FPS"));
+            SendMessageW(g_frameRate, CB_SETCURSEL, 0, 0);
+            CreateWindowExW(0, L"BUTTON", L"Start Recording", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                164, 80, 150, 32, window, reinterpret_cast<HMENU>(StartButtonId), g_instance, nullptr);
+            CreateWindowExW(0, L"BUTTON", L"Stop Recording", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                326, 80, 150, 32, window, reinterpret_cast<HMENU>(StopButtonId), g_instance, nullptr);
+            g_details = CreateWindowExW(0, L"STATIC", L"Capture source: primary display\r\nOutput: H.264 MP4",
+                WS_CHILD | WS_VISIBLE, 24, 142, 650, 100, window,
+                reinterpret_cast<HMENU>(DetailsLabelId), g_instance, nullptr);
+            SetTimer(window, RefreshTimerId, 500, nullptr);
+            UpdateStatus();
+            return 0;
+        case WM_SIZE: LayoutControls(window); return 0;
+        case WM_COMMAND:
+            if (LOWORD(wParam) == StartButtonId) { StartRecording(); return 0; }
+            if (LOWORD(wParam) == StopButtonId) { StopRecording(); return 0; }
+            break;
+        case WM_TIMER:
+            if (wParam == RefreshTimerId) { UpdateStatus(); return 0; }
+            break;
+        case WM_CLOSE: StopRecording(); DestroyWindow(window); return 0;
+        case WM_DESTROY:
+            KillTimer(window, RefreshTimerId);
+            g_window = nullptr; g_status = nullptr; g_details = nullptr; g_frameRate = nullptr;
+            return 0;
+        default: break;
+        }
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
+}
+bool ShowCreatorStudioWindow(HWND owner, HINSTANCE instance)
+{
+    if (g_window) { ShowWindow(g_window, SW_SHOW); SetForegroundWindow(g_window); return true; }
+    g_instance = instance;
+    WNDCLASSEXW windowClass{};
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.lpfnWndProc = WindowProcedure;
+    windowClass.hInstance = instance;
+    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    windowClass.lpszClassName = WindowClassName;
+    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+    g_window = CreateWindowExW(WS_EX_TOOLWINDOW, WindowClassName,
+        L"GPlatform Creator Studio — Screen Recording", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+        CW_USEDEFAULT, CW_USEDEFAULT, 760, 340, owner, nullptr, instance, nullptr);
+    if (!g_window) return false;
+    ShowWindow(g_window, SW_SHOW); UpdateWindow(g_window);
+    return true;
+}
+void CloseCreatorStudioWindow() noexcept
+{
+    if (g_window) SendMessageW(g_window, WM_CLOSE, 0, 0);
+    else g_recorder.Stop();
+}
+}
