@@ -398,6 +398,9 @@ namespace
             MessageBoxW(window, L"Could not create the project. Check the selected folder permissions.", WindowTitle, MB_OK | MB_ICONERROR);
             return;
         }
+        if (g_timeline && !g_timelinePath.empty())
+            (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
+        DestroyTimelineSession();
         (void)g_gameRuntime.LoadProject(g_project.GetManifestPath());
         ResetAssetPipeline();
         g_runtime.Resources().Clear();
@@ -406,6 +409,7 @@ namespace
         (void)g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory);
         RefreshAssetPipeline();
         (void)g_scenes.OpenScene(g_project.GetRootDirectory() / manifest->startScene);
+        (void)CreateTimelineSession(window, true);
         RefreshEditor(window);
         UpdateWindowTitle(window);
     }
@@ -422,6 +426,9 @@ namespace
             MessageBoxW(window, L"The selected project manifest is invalid or unsupported.", WindowTitle, MB_OK | MB_ICONERROR);
             return;
         }
+        if (g_timeline && !g_timelinePath.empty())
+            (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
+        DestroyTimelineSession();
         ResetAssetPipeline();
         g_runtime.Resources().Clear();
         g_assets.Clear();
@@ -431,6 +438,7 @@ namespace
         const auto startScene = g_project.GetRootDirectory() / manifest->startScene;
         if (!g_scenes.OpenScene(startScene))
             (void)g_scenes.NewScene(L"Main");
+        (void)CreateTimelineSession(window, true);
         RefreshEditor(window);
         UpdateWindowTitle(window);
     }
@@ -443,7 +451,9 @@ namespace
             return;
         }
         const auto* manifest = g_project.GetManifest();
-        const bool saved = g_project.Save() &&
+        const bool timelineSaved = !g_timeline || (!g_timelinePath.empty() &&
+            GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath));
+        const bool saved = timelineSaved && g_project.Save() &&
             g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory);
         if (saved)
         {
@@ -793,6 +803,20 @@ namespace
         AppendMenuW(create, MF_STRING, CommandDeleteEntity, L"Delete Selected Entity");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(create), L"Create");
 
+        HMENU timeline = CreatePopupMenu();
+        AppendMenuW(timeline, MF_STRING, CommandNewTimeline, L"New Timeline");
+        AppendMenuW(timeline, MF_STRING, CommandOpenTimeline, L"Open Timeline...");
+        AppendMenuW(timeline, MF_STRING, CommandSaveTimeline, L"Save Timeline");
+        AppendMenuW(timeline, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(timeline, MF_STRING, CommandAddVideoTrack, L"Add Video Track");
+        AppendMenuW(timeline, MF_STRING, CommandAddAudioTrack, L"Add Audio Track");
+        AppendMenuW(timeline, MF_STRING, CommandAddTimelineClip, L"Add Media Clip...");
+        AppendMenuW(timeline, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(timeline, MF_STRING, CommandTimelinePlay, L"Play");
+        AppendMenuW(timeline, MF_STRING, CommandTimelinePause, L"Pause");
+        AppendMenuW(timeline, MF_STRING, CommandTimelineStop, L"Stop");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(timeline), L"Timeline");
+
         HMENU game = CreatePopupMenu();
         AppendMenuW(game, MF_STRING, 4401, L"Apply Game Description");
         AppendMenuW(game, MF_STRING, 4402, L"Clear Game Description");
@@ -867,6 +891,7 @@ namespace
                 }
                 else
                 {
+                    if (g_timelinePlayback) (void)g_timelinePlayback->Update();
                     g_panels.RenderViewport(g_scenes.GetCurrentScene());
                     g_input.EndFrame();
                 }
@@ -913,6 +938,28 @@ namespace
                 if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
                 OpenProject(window); return 0;
             case CommandSaveProject: SaveProject(window); return 0;
+            case CommandNewTimeline:
+                if (g_timeline && !g_timelinePath.empty())
+                    (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
+                (void)CreateTimelineSession(window, false);
+                return 0;
+            case CommandOpenTimeline: OpenTimeline(window); return 0;
+            case CommandSaveTimeline: (void)SaveTimeline(window); return 0;
+            case CommandAddVideoTrack: AddTimelineTrack(window, GPlatform::Timeline::TrackType::Video); return 0;
+            case CommandAddAudioTrack: AddTimelineTrack(window, GPlatform::Timeline::TrackType::Audio); return 0;
+            case CommandAddTimelineClip: AddTimelineClip(window); return 0;
+            case CommandTimelinePlay:
+                if (g_gameRuntime.IsPlaying())
+                    MessageBoxW(window, L"Stop Game Play mode before starting Timeline playback.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+                else if (!g_timelinePlayback || !g_timelinePlayback->Play())
+                    MessageBoxW(window, L"Timeline playback could not start. Check the Timeline range and audio device.", WindowTitle, MB_OK | MB_ICONERROR);
+                return 0;
+            case CommandTimelinePause:
+                if (g_timelinePlayback) g_timelinePlayback->Pause();
+                return 0;
+            case CommandTimelineStop:
+                if (g_timelinePlayback) g_timelinePlayback->Stop();
+                return 0;
             case CommandUndo: (void)g_panels.Undo(g_scenes.GetCurrentScene()); return 0;
             case CommandRedo: (void)g_panels.Redo(g_scenes.GetCurrentScene()); return 0;
             case CommandAudioEditor:
@@ -965,6 +1012,7 @@ namespace
             case CommandImportFolder: ImportAssetFolder(window); return 0;
             case CommandPlayGame:
             {
+                if (g_timelinePlayback) g_timelinePlayback->Pause();
                 GPlatform::Editor::StopAudioEditorPreview();
                 g_panels.StopAudioPreview();
                 if (g_gameRuntime.IsPlaying()) return 0;
@@ -1036,7 +1084,11 @@ namespace
         case WM_DESTROY:
             GPlatform::Editor::CloseAudioEditorWindow();
             GPlatform::Editor::CloseCreatorStudioWindow();
-            if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();            KillTimer(window, 1);
+            if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
+            KillTimer(window, 1);
+            if (g_timeline && !g_timelinePath.empty())
+                (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
+            DestroyTimelineSession();
             g_mainWindow = nullptr;
             g_panels.Shutdown();
             if (g_project.IsOpen())
@@ -1152,6 +1204,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         MessageBoxW(nullptr, L"An unexpected error occurred.", WindowTitle, MB_OK | MB_ICONERROR);
     }
 
+    DestroyTimelineSession();
     g_scenes.Close();
     ResetAssetPipeline();
     g_assets.Clear();
