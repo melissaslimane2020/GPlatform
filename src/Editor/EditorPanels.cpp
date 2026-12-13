@@ -1260,6 +1260,13 @@ namespace GPlatform::Editor
         if (command) (void)HandleCommand(MAKEWPARAM(command, 0), 0, scene, nullptr);
     }
 
+    std::optional<std::string> EditorPanels::TakeTimelineDragAsset() noexcept
+    {
+        auto result = std::move(m_timelineDragAsset);
+        m_timelineDragAsset.reset();
+        return result;
+    }
+
     bool EditorPanels::HandleNotify(const NMHDR* notification, Scene::Scene* scene)
     {
         if (m_runtime && m_runtime->IsPlaying())
@@ -1269,6 +1276,22 @@ namespace GPlatform::Editor
             const bool hierarchySelection = notification && notification->hwndFrom == m_hierarchy &&
                 notification->code == TVN_SELCHANGEDW;
             if (!audioSourceSelection && !hierarchySelection) return false;
+        }
+        if (notification && notification->hwndFrom == m_assetBrowser && notification->code == LVN_BEGINDRAG)
+        {
+            const auto* drag = reinterpret_cast<const NMLISTVIEW*>(notification);
+            if (m_showingTrash || !m_assetRegistry || drag->iItem < 0 ||
+                static_cast<std::size_t>(drag->iItem) >= m_assetRecords.size()) return true;
+            const auto& asset = m_assetRecords[static_cast<std::size_t>(drag->iItem)];
+            if (asset.id.empty() || (asset.type != Project::AssetType::Audio &&
+                asset.type != Project::AssetType::Video))
+            {
+                if (m_assetStatus) SetWindowTextW(m_assetStatus,
+                    L"Only registered audio and video assets can be dropped onto Timeline tracks.");
+                return true;
+            }
+            m_timelineDragAsset = asset.id;
+            return true;
         }
         if (notification && notification->hwndFrom == m_hierarchy && notification->code == NM_RCLICK && scene)
         {
