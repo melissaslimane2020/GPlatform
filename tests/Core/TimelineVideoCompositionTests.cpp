@@ -63,7 +63,7 @@ int main() {
         assert(Channel(out,0)==255 && Channel(out,2)==0);
     }
     assert(c.ComposeTransition(710,red,blue,TimelineTransitionType::IrisOut,0.0,out));
-    assert(Channel(out,0)==255 && Channel(out,2)==0);
+    assert(Channel(out,0)==0 && Channel(out,2)==255);
 
     // Invalid dimensions, NaN progress and non-video frames fail closed.
     auto invalid=blue; invalid.strideBytes=1;
