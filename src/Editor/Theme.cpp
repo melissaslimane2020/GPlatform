@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <functional>
+#include <cwchar>
 #include <iterator>
 #include <string_view>
 
@@ -92,6 +94,229 @@ namespace GPlatform::Editor
             SelectObject(item.hDC, oldPen);
             DeleteObject(brush);
             DeleteObject(pen);
+        }
+
+        constexpr wchar_t ThemeDialogClass[] = L"GPlatform.Theme.Settings";
+        constexpr int ThemeColorButtonBase = 1000;
+        constexpr int ThemeMetricEditBase = 2000;
+        constexpr int ThemeSaveId = 3000;
+        constexpr int ThemeCancelId = 3001;
+        constexpr int ThemeDefaultsId = 3002;
+
+        struct ThemeColorEntry
+        {
+            const wchar_t* label;
+            COLORREF ThemePalette::*member;
+        };
+
+        constexpr std::array<ThemeColorEntry, 20> ThemeColorEntries{{
+            {L"Application background", &ThemePalette::windowBackground},
+            {L"Panel background", &ThemePalette::panelBackground},
+            {L"Panel header", &ThemePalette::panelHeader},
+            {L"Top and popup menu", &ThemePalette::menuBackground},
+            {L"Input and list background", &ThemePalette::controlBackground},
+            {L"Button background", &ThemePalette::buttonBackground},
+            {L"Button hover", &ThemePalette::buttonHover},
+            {L"Button pressed", &ThemePalette::buttonPressed},
+            {L"Primary text", &ThemePalette::textPrimary},
+            {L"Secondary text", &ThemePalette::textSecondary},
+            {L"Accent", &ThemePalette::accent},
+            {L"Border", &ThemePalette::border},
+            {L"Selection background", &ThemePalette::selectionBackground},
+            {L"Selection text", &ThemePalette::selectionText},
+            {L"Timeline background", &ThemePalette::timelineBackground},
+            {L"Timeline grid", &ThemePalette::timelineGrid},
+            {L"Video clip", &ThemePalette::videoClip},
+            {L"Audio clip", &ThemePalette::audioClip},
+            {L"Warning", &ThemePalette::warning},
+            {L"Error", &ThemePalette::error}
+        }};
+
+        struct ThemeMetricEntry
+        {
+            const wchar_t* label;
+            int ThemeMetrics::*member;
+            int minimum;
+            int maximum;
+        };
+
+        constexpr std::array<ThemeMetricEntry, 14> ThemeMetricEntries{{
+            {L"Global margin", &ThemeMetrics::margin, 2, 48},
+            {L"Panel spacing", &ThemeMetrics::panelSpacing, 2, 48},
+            {L"Sponsor strip height", &ThemeMetrics::sponsorHeight, 24, 120},
+            {L"Prompt panel height", &ThemeMetrics::promptHeight, 80, 320},
+            {L"Showcase height", &ThemeMetrics::showcaseHeight, 40, 180},
+            {L"Hierarchy panel width", &ThemeMetrics::hierarchyWidth, 180, 520},
+            {L"Runtime panel width", &ThemeMetrics::runtimeWidth, 150, 420},
+            {L"Inspector panel width", &ThemeMetrics::inspectorWidth, 200, 520},
+            {L"Control height", &ThemeMetrics::controlHeight, 18, 64},
+            {L"Button height", &ThemeMetrics::buttonHeight, 20, 72},
+            {L"Title font size", &ThemeMetrics::titleFontPoints, 7, 24},
+            {L"Body font size", &ThemeMetrics::bodyFontPoints, 7, 20},
+            {L"Timeline ruler height", &ThemeMetrics::timelineRulerHeight, 20, 64},
+            {L"Timeline track height", &ThemeMetrics::timelineTrackHeight, 28, 100}
+        }};
+
+        struct ThemeDialogState
+        {
+            ThemePalette palette;
+            ThemeMetrics metrics;
+            HWND colorButtons[20]{};
+            HWND metricEdits[14]{};
+            std::function<bool(const ThemePalette&, const ThemeMetrics&)> commit;
+            bool accepted = false;
+        };
+
+        void UpdateThemeDialogControls(HWND window, ThemeDialogState& state)
+        {
+            for (std::size_t i = 0; i < ThemeColorEntries.size(); ++i)
+            {
+                const COLORREF color = state.palette.*(ThemeColorEntries[i].member);
+                wchar_t label[32]{};
+                swprintf_s(label, L"#%02X%02X%02X", GetRValue(color), GetGValue(color), GetBValue(color));
+                if (state.colorButtons[i]) SetWindowTextW(state.colorButtons[i], label);
+            }
+            for (std::size_t i = 0; i < ThemeMetricEntries.size(); ++i)
+            {
+                if (state.metricEdits[i])
+                    SetWindowTextW(state.metricEdits[i],
+                        std::to_wstring(state.metrics.*(ThemeMetricEntries[i].member)).c_str());
+            }
+            InvalidateRect(window, nullptr, TRUE);
+        }
+
+        LRESULT CALLBACK ThemeDialogProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+        {
+            auto* state = reinterpret_cast<ThemeDialogState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+            if (message == WM_NCCREATE)
+            {
+                const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+                state = static_cast<ThemeDialogState*>(create->lpCreateParams);
+                SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+            }
+            switch (message)
+            {
+            case WM_CREATE:
+            {
+                if (!state) return -1;
+                const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
+                const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+                for (std::size_t i = 0; i < ThemeColorEntries.size(); ++i)
+                {
+                    const int column = static_cast<int>(i / 10);
+                    const int row = static_cast<int>(i % 10);
+                    const int x = 20 + column * 445;
+                    const int y = 18 + row * 30;
+                    HWND label = CreateWindowExW(0, L"STATIC", ThemeColorEntries[i].label,
+                        WS_CHILD | WS_VISIBLE | SS_LEFT, x, y + 4, 220, 22, window, nullptr, instance, nullptr);
+                    state->colorButtons[i] = CreateWindowExW(0, L"BUTTON", L"Choose",
+                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, x + 225, y, 130, 26,
+                        window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ThemeColorButtonBase + i)),
+                        instance, nullptr);
+                    if (label) SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+                    if (state->colorButtons[i]) SendMessageW(state->colorButtons[i], WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+                }
+                for (std::size_t i = 0; i < ThemeMetricEntries.size(); ++i)
+                {
+                    const int column = static_cast<int>(i / 7);
+                    const int row = static_cast<int>(i % 7);
+                    const int x = 20 + column * 445;
+                    const int y = 338 + row * 32;
+                    HWND label = CreateWindowExW(0, L"STATIC", ThemeMetricEntries[i].label,
+                        WS_CHILD | WS_VISIBLE | SS_LEFT, x, y + 4, 190, 22, window, nullptr, instance, nullptr);
+                    state->metricEdits[i] = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL,
+                        x + 195, y, 80, 26, window,
+                        reinterpret_cast<HMENU>(static_cast<INT_PTR>(ThemeMetricEditBase + i)),
+                        instance, nullptr);
+                    if (label) SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+                    if (state->metricEdits[i]) SendMessageW(state->metricEdits[i], WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+                }
+                const struct { int id; const wchar_t* text; int x; int width; } actions[]{
+                    {ThemeDefaultsId, L"Restore Defaults", 20, 150},
+                    {ThemeCancelId, L"Cancel", 650, 100},
+                    {ThemeSaveId, L"Apply and Save", 760, 140}
+                };
+                for (const auto& action : actions)
+                {
+                    HWND button = CreateWindowExW(0, L"BUTTON", action.text,
+                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                        action.x, 590, action.width, 32, window,
+                        reinterpret_cast<HMENU>(static_cast<INT_PTR>(action.id)), instance, nullptr);
+                    if (button) SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+                }
+                UpdateThemeDialogControls(window, *state);
+                return 0;
+            }
+            case WM_COMMAND:
+            {
+                if (!state) return 0;
+                const int command = LOWORD(wParam);
+                if (command >= ThemeColorButtonBase &&
+                    command < ThemeColorButtonBase + static_cast<int>(ThemeColorEntries.size()))
+                {
+                    const auto index = static_cast<std::size_t>(command - ThemeColorButtonBase);
+                    static COLORREF customColors[16]{};
+                    CHOOSECOLORW chooser{};
+                    chooser.lStructSize = sizeof(chooser);
+                    chooser.hwndOwner = window;
+                    chooser.rgbResult = state->palette.*(ThemeColorEntries[index].member);
+                    chooser.lpCustColors = customColors;
+                    chooser.Flags = CC_FULLOPEN | CC_RGBINIT;
+                    if (ChooseColorW(&chooser))
+                    {
+                        state->palette.*(ThemeColorEntries[index].member) = chooser.rgbResult;
+                        UpdateThemeDialogControls(window, *state);
+                    }
+                    return 0;
+                }
+                if (command == ThemeDefaultsId)
+                {
+                    state->palette = ThemePalette{};
+                    state->metrics = ThemeMetrics{};
+                    UpdateThemeDialogControls(window, *state);
+                    return 0;
+                }
+                if (command == ThemeCancelId)
+                {
+                    DestroyWindow(window);
+                    return 0;
+                }
+                if (command == ThemeSaveId)
+                {
+                    for (std::size_t i = 0; i < ThemeMetricEntries.size(); ++i)
+                    {
+                        wchar_t text[32]{};
+                        GetWindowTextW(state->metricEdits[i], text, static_cast<int>(std::size(text)));
+                        wchar_t* end = nullptr;
+                        const long parsed = std::wcstol(text, &end, 10);
+                        if (end == text || *end != L'\0' ||
+                            parsed < ThemeMetricEntries[i].minimum || parsed > ThemeMetricEntries[i].maximum)
+                        {
+                            MessageBoxW(window, L"One or more layout values are invalid or outside their permitted range.",
+                                L"Theme Settings", MB_OK | MB_ICONWARNING);
+                            SetFocus(state->metricEdits[i]);
+                            return 0;
+                        }
+                        state->metrics.*(ThemeMetricEntries[i].member) = static_cast<int>(parsed);
+                    }
+                    if (!state->commit || !state->commit(state->palette, state->metrics))
+                    {
+                        MessageBoxW(window, L"The theme could not be saved. The previous applied theme was retained.",
+                            L"Theme Settings", MB_OK | MB_ICONERROR);
+                        return 0;
+                    }
+                    state->accepted = true;
+                    DestroyWindow(window);
+                    return 0;
+                }
+                break;
+            }
+            case WM_CLOSE:
+                DestroyWindow(window);
+                return 0;
+            }
+            return DefWindowProcW(window, message, wParam, lParam);
         }
     }
 
@@ -199,49 +424,73 @@ namespace GPlatform::Editor
 
     bool ThemeManager::EditPalette(HWND owner, const std::filesystem::path& path) noexcept
     {
-        static COLORREF customColors[16]{};
-        struct ColorEntry { const wchar_t* label; COLORREF* value; };
-        const std::array<ColorEntry, 20> entries{{
-            {L"Application background", &m_palette.windowBackground},
-            {L"Panel background", &m_palette.panelBackground},
-            {L"Panel header", &m_palette.panelHeader},
-            {L"Top and popup menu background", &m_palette.menuBackground},
-            {L"Input and list background", &m_palette.controlBackground},
-            {L"Button background", &m_palette.buttonBackground},
-            {L"Button hover", &m_palette.buttonHover},
-            {L"Button pressed", &m_palette.buttonPressed},
-            {L"Primary text", &m_palette.textPrimary},
-            {L"Secondary text", &m_palette.textSecondary},
-            {L"Accent", &m_palette.accent},
-            {L"Border", &m_palette.border},
-            {L"Selection background", &m_palette.selectionBackground},
-            {L"Selection text", &m_palette.selectionText},
-            {L"Timeline background", &m_palette.timelineBackground},
-            {L"Timeline grid", &m_palette.timelineGrid},
-            {L"Video clip", &m_palette.videoClip},
-            {L"Audio clip", &m_palette.audioClip},
-            {L"Warning", &m_palette.warning},
-            {L"Error", &m_palette.error}
-        }};
-        bool changed = false;
-        for (const auto& entry : entries)
+        static bool registered = false;
+        const HINSTANCE instance = GetModuleHandleW(nullptr);
+        if (!registered)
         {
-            CHOOSECOLORW dialog{};
-            dialog.lStructSize = sizeof(dialog);
-            dialog.hwndOwner = owner;
-            dialog.rgbResult = *entry.value;
-            dialog.lpCustColors = customColors;
-            dialog.Flags = CC_FULLOPEN | CC_RGBINIT;
-            if (ChooseColorW(&dialog))
+            WNDCLASSEXW windowClass{};
+            windowClass.cbSize = sizeof(windowClass);
+            windowClass.lpfnWndProc = ThemeDialogProcedure;
+            windowClass.hInstance = instance;
+            windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            windowClass.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+            windowClass.lpszClassName = ThemeDialogClass;
+            if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+                return false;
+            registered = true;
+        }
+
+        ThemeDialogState state{};
+        state.palette = m_palette;
+        state.metrics = m_metrics;
+        state.commit = [this, &path](const ThemePalette& palette, const ThemeMetrics& metrics)
+        {
+            const auto previousPalette = m_palette;
+            const auto previousMetrics = m_metrics;
+            m_palette = palette;
+            m_metrics = metrics;
+            if (!Save(path))
             {
-                *entry.value = dialog.rgbResult;
-                changed = true;
+                m_palette = previousPalette;
+                m_metrics = previousMetrics;
+                return false;
+            }
+            RebuildResources();
+            return true;
+        };
+
+        if (owner && IsWindow(owner)) EnableWindow(owner, FALSE);
+        HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
+            ThemeDialogClass, L"GPlatform — Theme and Layout Settings",
+            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+            CW_USEDEFAULT, CW_USEDEFAULT, 930, 690, owner, nullptr, instance, &state);
+        if (!dialog)
+        {
+            if (owner && IsWindow(owner)) EnableWindow(owner, TRUE);
+            return false;
+        }
+        RECT ownerRect{};
+        if (owner && GetWindowRect(owner, &ownerRect))
+        {
+            const int x = ownerRect.left + ((ownerRect.right - ownerRect.left) - 930) / 2;
+            const int y = ownerRect.top + ((ownerRect.bottom - ownerRect.top) - 690) / 2;
+            SetWindowPos(dialog, HWND_TOP, x, y, 930, 690, SWP_SHOWWINDOW);
+        }
+        MSG message{};
+        while (IsWindow(dialog) && GetMessageW(&message, nullptr, 0, 0) > 0)
+        {
+            if (!IsDialogMessageW(dialog, &message))
+            {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
             }
         }
-        if (!changed) return false;
-        RebuildResources();
-        if (!Save(path)) return false;
-        return true;
+        if (owner && IsWindow(owner))
+        {
+            EnableWindow(owner, TRUE);
+            SetActiveWindow(owner);
+        }
+        return state.accepted;
     }
 
     void ThemeManager::RebuildResources() noexcept
