@@ -11,6 +11,7 @@ namespace GPlatform::Project
         [[nodiscard]] bool Create(const std::filesystem::path& manifestPath, std::wstring name);
         [[nodiscard]] bool Open(const std::filesystem::path& manifestPath);
         [[nodiscard]] bool Save() const;
+        [[nodiscard]] bool SetStartTimeline(const std::filesystem::path& relativePath);
         void Close() noexcept;
 
         [[nodiscard]] bool IsOpen() const noexcept { return m_manifest.has_value(); }
