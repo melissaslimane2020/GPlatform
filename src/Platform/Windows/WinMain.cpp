@@ -4,6 +4,7 @@
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Project/ProjectDocument.hpp"
@@ -62,7 +63,7 @@ namespace
         CommandUndo = 1014,
         CommandRedo = 1015,
         CommandCreatorStudio = 1016,
-        CommandImportFolder = 1017,
+        CommandImportFolder = 1017,\n        CommandExportProject = 1018,
         CommandPlayGame = 4403,
         CommandStopGame = 4404,
         CommandNewTimeline = 1020,
@@ -1981,7 +1982,7 @@ namespace
             case CommandOpenProject:
                 if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
                 OpenProject(window); return 0;
-            case CommandSaveProject: SaveProject(window); return 0;
+            case CommandSaveProject: (void)SaveProject(window); return 0;\n            case CommandExportProject: ExportProjectPackage(window); return 0;
             case CommandNewTimeline:
                 if (g_timeline && !g_timelinePath.empty())
                     (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
