@@ -4,7 +4,7 @@
 
 - Replaced the GDI StretchBlt capture path with DXGI Desktop Duplication.
 - Creates a D3D11 device on the first DXGI adapter and duplicates the requested output index.
-- Copies acquired frames to a D3D11 staging texture and reads rows using the mapped RowPitch, avoiding assumptions about tightly packed GPU rows.
+- Copies acquired frames to a D3D11 staging texture and reads rows using the mapped RowPitch, avoiding assumptions about tightly packed GPU rows. The recorder crops the bottom/right edge when an odd display dimension must be reduced to an even H.264 frame size.
 - Exposes outputIndex in ScreenRecordingConfig and adds a Creator Studio display selector populated from attached outputs on the first DXGI adapter. The selected output's dimensions and index are passed into the recorder.
 - Enables Media Foundation hardware transforms on the Sink Writer. This asks Media Foundation to prefer available hardware transforms.
 
