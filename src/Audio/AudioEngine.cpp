@@ -682,6 +682,10 @@ bool AudioEngine::SetTimelinePcmCallback(AudioPcmCallback callback, void* contex
     source.callback.store(callback, std::memory_order_release);
     return true;
 }
+std::uint64_t AudioEngine::GetTimelineDeviceFramePosition() const noexcept
+{
+    return m_state ? m_state->timelineSourceNode.deviceFrames.load(std::memory_order_acquire) : 0;
+}
 bool AudioEngine::IsInitialized() const noexcept {
     if (!m_state) return false; std::scoped_lock lock(m_state->mutex); return m_state->initialized;
 }
