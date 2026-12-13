@@ -1,6 +1,8 @@
 #include "GPlatform/Editor/ThemeLayout.hpp"
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 
 using namespace GPlatform::Editor;
 
@@ -51,5 +53,26 @@ int main()
     workspace.items.pop_back();
     workspace.items[0].maxWidth = 100;
     if (ValidateLayoutWorkspace(workspace)) return 9;
-    return EXIT_SUCCESS;
+    workspace.items[0].maxWidth = 0;
+
+    const auto path = std::filesystem::temp_directory_path() / L"GPlatformThemeLayoutTests.cfg";
+    std::error_code error;
+    std::filesystem::remove(path, error);
+    if (!SaveLayoutWorkspace(path, workspace)) return 10;
+    LayoutWorkspace loaded;
+    if (!LoadLayoutWorkspace(path, loaded)) return 11;
+    if (loaded.id != workspace.id || loaded.items.size() != workspace.items.size() ||
+        loaded.items[0].id != "hierarchy" || loaded.items[0].dock != LayoutDock::Left ||
+        loaded.items[0].bounds.width != 240 || loaded.items[2].id != "viewport" ||
+        loaded.items[2].dock != LayoutDock::Fill) return 12;
+
+    {
+        std::ofstream invalid(path, std::ios::trunc);
+        if (!invalid) return 13;
+        invalid << "GPLATFORM_LAYOUT 99\\n";
+    }
+    const auto previousId = loaded.id;
+    if (LoadLayoutWorkspace(path, loaded) || loaded.id != previousId) return 14;
+    std::filesystem::remove(path, error);
+    return error ? 15 : EXIT_SUCCESS;
 }
