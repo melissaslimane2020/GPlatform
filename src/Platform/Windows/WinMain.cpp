@@ -1056,6 +1056,8 @@ namespace
             MessageBoxW(window, L"Timeline or its active project reference could not be saved.", WindowTitle, MB_OK | MB_ICONERROR);
             return false;
         }
+        GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
+        g_projectAutoSave.MarkSaved(*g_timeline);
         return true;
     }
 
@@ -2098,7 +2100,7 @@ namespace
             GPlatform::Editor::CloseCreatorStudioWindow();
             if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
             KillTimer(window, 1);
-            if (g_timeline) (void)PersistTimelineFileAndProjectReference();
+            const bool timelineSaved = !g_timeline || PersistTimelineFileAndProjectReference();
             if (g_timelineWindow) DestroyWindow(g_timelineWindow);
             DestroyTimelineSession();
             g_mainWindow = nullptr;
@@ -2106,7 +2108,9 @@ namespace
             if (g_project.IsOpen())
             {
                 (void)g_scenes.SaveCurrentScene();
-                (void)g_project.Save();
+                const bool projectSaved = g_project.Save();
+                if (timelineSaved && projectSaved)
+                    GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
             }
             GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"Editor shutdown requested.");
             PostQuitMessage(0);
