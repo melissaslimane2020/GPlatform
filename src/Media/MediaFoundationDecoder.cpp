@@ -427,6 +427,7 @@ namespace GPlatform::Media
     {
         if (!m_impl || sourcePosition < 0) return false;
         std::lock_guard lock(m_impl->mutex);
+        if (m_impl->config.kind != DecoderStreamKind::Video) return false;
         bool foundDueSample = false;
         DecodedSample newestDue;
         if (m_impl->pendingFutureSample)
