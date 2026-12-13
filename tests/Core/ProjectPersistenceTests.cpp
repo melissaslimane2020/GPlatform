@@ -11,6 +11,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <algorithm>
 #include <stdexcept>
 
 namespace
@@ -182,7 +183,23 @@ int main()
     Require(std::filesystem::is_regular_file(exportSnapshot.manifestPath) &&
         std::filesystem::is_regular_file(exportSnapshot.reportPath) &&
         exportSnapshot.dependencies.size() == 3,
-        "Export service omitted recursively resolved dependency hashes, manifest, or report.");
+        "Export service omitted recursively resolved dependencies, manifest, or report.");
+    const auto findDependency = [&](const std::filesystem::path& path) -> const ExportDependency* {
+        const auto found = std::find_if(exportSnapshot.dependencies.begin(), exportSnapshot.dependencies.end(),
+            [&](const ExportDependency& dependency) { return dependency.relativePath == path; });
+        return found == exportSnapshot.dependencies.end() ? nullptr : &*found;
+    };
+    const auto* exportedModel = findDependency(std::filesystem::path(L"Assets/source.obj"));
+    const auto* exportedMaterial = findDependency(std::filesystem::path(L"Assets/soldier.mtl"));
+    const auto* exportedTexture = findDependency(std::filesystem::path(L"Assets/textures/albedo.bin"));
+    Require(exportedModel && exportedMaterial && exportedTexture &&
+        exportedModel->sha256.size() == 64 && exportedMaterial->sha256.size() == 64 &&
+        exportedTexture->sha256.size() == 64 &&
+        exportedModel->dependencies.size() == 1 &&
+        exportedModel->dependencies.front() == exportedMaterial->assetId &&
+        exportedMaterial->dependencies.size() == 1 &&
+        exportedMaterial->dependencies.front() == exportedTexture->assetId,
+        "Recursive dependency graph did not preserve the OBJ -> MTL -> texture chain.");
     const auto asyncExtractedPath = root / L"AsyncExtracted";
     Require(AssetCooker::ExtractPackage(asyncPackage, asyncExtractedPath, &packageError),
         packageError.empty() ? "Asynchronous package extraction failed." : packageError.c_str());
