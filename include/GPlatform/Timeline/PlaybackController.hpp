@@ -48,7 +48,7 @@ namespace GPlatform::Timeline
             return true;
         }
 
-        void Pause() noexcept
+        void Pause()
         {
             std::lock_guard lock(m_mutex);
             if (m_state != PlaybackState::Playing) return;
@@ -56,7 +56,7 @@ namespace GPlatform::Timeline
             if (m_state == PlaybackState::Playing) m_state = PlaybackState::Paused;
         }
 
-        void Stop() noexcept
+        void Stop()
         {
             std::lock_guard lock(m_mutex);
             m_state = PlaybackState::Stopped;
@@ -65,7 +65,7 @@ namespace GPlatform::Timeline
             (void)m_timeline.SetPlaybackPosition(m_position);
         }
 
-        [[nodiscard]] bool Seek(Tick position) noexcept
+        [[nodiscard]] bool Seek(Tick position)
         {
             std::lock_guard lock(m_mutex);
             const auto state = m_timeline.Snapshot();
@@ -78,7 +78,7 @@ namespace GPlatform::Timeline
             return m_timeline.SetPlaybackPosition(position);
         }
 
-        [[nodiscard]] bool SetRate(double rate) noexcept
+        [[nodiscard]] bool SetRate(double rate)
         {
             if (!std::isfinite(rate) || rate < 0.05 || rate > 8.0) return false;
             std::lock_guard lock(m_mutex);
