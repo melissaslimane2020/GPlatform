@@ -303,6 +303,23 @@ int main()
     assert(!groupTimeline.MoveClips({*groupA, *groupB}, -3 * TicksPerSecond, 0));
     assert(groupTimeline.Snapshot().clips.size() == 2);
 
+    // Magnetic snapping aligns a moving clip edge to another clip edge within tolerance.
+    TimelineEngine snapTimeline;
+    assert(snapTimeline.SetDuration(30 * TicksPerSecond));
+    const auto snapTrack = snapTimeline.AddTrack(TrackType::Video, "Snap");
+    assert(snapTrack);
+    const auto snapMoving = snapTimeline.AddClip(*snapTrack, "moving", 0, 2 * TicksPerSecond,
+        2 * TicksPerSecond);
+    const auto snapTarget = snapTimeline.AddClip(*snapTrack, "target", 0, 2 * TicksPerSecond,
+        8 * TicksPerSecond);
+    assert(snapMoving && snapTarget);
+    const auto snappedDelta = snapTimeline.SnapMoveDelta({*snapMoving}, 5 * TicksPerSecond + 8000000,
+        2500000);
+    assert(snappedDelta && *snappedDelta == 6 * TicksPerSecond);
+    const auto unsnappedDelta = snapTimeline.SnapMoveDelta({*snapMoving}, 34000000, 2500000);
+    assert(unsnappedDelta && *unsnappedDelta == 34000000);
+    assert(!snapTimeline.SnapMoveDelta({*snapMoving, *snapMoving}, 0, 2500000));
+
     const auto persistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, persistencePath));
     TimelineEngine restored;
