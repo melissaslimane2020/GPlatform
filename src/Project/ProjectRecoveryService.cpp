@@ -75,7 +75,6 @@ namespace GPlatform::Project
             if (hasScene && !scenes.GetCurrentScene()) return false;
 
             Timeline::TimelineEngine candidateTimeline;
-            if (!candidateTimeline.ReplaceState(timeline.Snapshot())) return false;
             if (hasTimeline &&
                 !Timeline::TimelineSerializer::Load(candidateTimeline, RecoveryPath(projectRoot)))
                 return false;
