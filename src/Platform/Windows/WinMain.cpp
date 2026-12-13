@@ -189,6 +189,7 @@ namespace
 
     void UpdateWindowTitle(HWND window);
     bool SaveTimeline(HWND window);
+    bool SaveTimelineEditOrRollback(HWND window);
 
     std::wstring Utf8ToWide(const std::string& value)
     {
