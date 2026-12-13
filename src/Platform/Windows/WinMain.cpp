@@ -25,6 +25,7 @@
 #include <limits>
 #include <optional>
 #include <vector>
+#include <utility>
 
 #include <Windows.h>
 #include <windowsx.h>
@@ -359,7 +360,6 @@ namespace
         }
 
         const auto state = g_timeline->Snapshot();
-        const auto displayEnd = TimelineDisplayEnd(state);
         const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
         const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
         const int rowCount = static_cast<int>(state.tracks.size());
