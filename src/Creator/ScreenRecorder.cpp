@@ -448,7 +448,9 @@ namespace GPlatform::Creator
                 if (FAILED(audioResult)) { SetError(HResultMessage(L"Capturing or synchronizing audio", audioResult)); break; }
                 const HRESULT captureResult = desktopCapture.CopyLatestFrame(capturedPixels);
                 if (FAILED(captureResult)) { SetError(HResultMessage(L"DXGI Desktop Duplication frame acquisition", captureResult)); break; }
-                if (capturedPixels.size() != bufferBytes) { SetError(L"DXGI display dimensions do not match recording dimensions."); break; }
+                const std::size_t capturedBufferBytes = static_cast<std::size_t>(desktopCapture.width) * desktopCapture.height * 4u;
+                if (capturedPixels.size() != capturedBufferBytes || config.width > desktopCapture.width || config.height > desktopCapture.height)
+                { SetError(L"DXGI display dimensions do not cover the requested recording frame."); break; }
                 ComPtr<IMFMediaBuffer> mediaBuffer;
                 result = MFCreateMemoryBuffer(static_cast<DWORD>(bufferBytes), &mediaBuffer);
                 BYTE* destination = nullptr;
@@ -457,7 +459,14 @@ namespace GPlatform::Creator
                 if (SUCCEEDED(result))
                 {
                     if (maximumLength < bufferBytes) result = E_OUTOFMEMORY;
-                    else std::memcpy(destination, capturedPixels.data(), bufferBytes);
+                    else
+                    {
+                        const std::size_t sourcePitch = static_cast<std::size_t>(desktopCapture.width) * 4u;
+                        const std::size_t destinationPitch = static_cast<std::size_t>(config.width) * 4u;
+                        for (UINT y = 0; y < config.height; ++y)
+                            std::memcpy(destination + static_cast<std::size_t>(y) * destinationPitch,
+                                capturedPixels.data() + static_cast<std::size_t>(y) * sourcePitch, destinationPitch);
+                    }
                     (void)mediaBuffer->Unlock();
                 }
                 if (SUCCEEDED(result)) result = mediaBuffer->SetCurrentLength(static_cast<DWORD>(bufferBytes));
