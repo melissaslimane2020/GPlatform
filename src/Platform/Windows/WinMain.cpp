@@ -1168,14 +1168,22 @@ namespace
             case CommandTimelinePlay:
                 if (g_gameRuntime.IsPlaying())
                     MessageBoxW(window, L"Stop Game Play mode before starting Timeline playback.", WindowTitle, MB_OK | MB_ICONINFORMATION);
-                else if (!InitializeTimelinePlayback(window) || !g_timelinePlayback->Play())
-                    MessageBoxW(window, L"Timeline playback could not start. Check the Timeline range and audio device.", WindowTitle, MB_OK | MB_ICONERROR);
+                else if (InitializeTimelinePlayback(window) && !g_timelinePlayback->Play())
+                    MessageBoxW(window, L"Timeline playback could not start. Check the Timeline range.", WindowTitle, MB_OK | MB_ICONERROR);
                 return 0;
             case CommandTimelinePause:
-                if (g_timelinePlayback) g_timelinePlayback->Pause();
+                if (g_timelinePlayback)
+                {
+                    g_timelinePlayback->Pause();
+                    (void)g_timelinePlayback->Update();
+                }
                 return 0;
             case CommandTimelineStop:
-                if (g_timelinePlayback) g_timelinePlayback->Stop();
+                if (g_timelinePlayback)
+                {
+                    g_timelinePlayback->Stop();
+                    (void)g_timelinePlayback->Update();
+                }
                 return 0;
             case CommandShowTimelinePanel:
                 if (!g_timeline) (void)CreateTimelineSession(window, true);
@@ -1233,7 +1241,11 @@ namespace
             case CommandImportFolder: ImportAssetFolder(window); return 0;
             case CommandPlayGame:
             {
-                if (g_timelinePlayback) g_timelinePlayback->Pause();
+                if (g_timelinePlayback)
+                {
+                    g_timelinePlayback->Pause();
+                    (void)g_timelinePlayback->Update();
+                }
                 GPlatform::Editor::StopAudioEditorPreview();
                 g_panels.StopAudioPreview();
                 if (g_gameRuntime.IsPlaying()) return 0;
