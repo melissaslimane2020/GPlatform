@@ -46,6 +46,12 @@ Current boundaries:
 - Creator Studio now reports a recording to the editor only after the recorder has finalized and validated the MP4. When a project is open, the editor registers the recording in the project asset registry; recordings outside the project Assets directory are copied into it without overwriting an existing file. If no project is open, the validated recording remains at its chosen output path and is not silently moved.
 - Unassigned entities still use the built-in cube fallback.
 
+## Asset library query API
+
+`AssetRegistry::QueryAssets` provides a real in-memory query over the current registry snapshot. It supports case-insensitive path/name substring search, an optional asset-type filter, and deterministic ascending/descending sorting by filename, type, byte size, last-write timestamp, or known media duration. A zero/unknown duration remains an ordinary zero value; the query does not infer missing metadata. Results are value snapshots, so callers do not retain pointers into the registry after a rescan.
+
+This is a backend capability only: the current Content Browser controls have not yet been wired to this query API, and multi-selection/batch operations remain outstanding.
+
 ## Media library service (initial backend)
 
 `MediaLibraryService` is part of `GPlatformRuntime` and operates on the existing AssetRegistry rather than maintaining a second index. It exposes single-file import, rename, move, copy, trash, and restore operations. Destinations are constrained to the configured asset directory, copy operations use no-overwrite semantics, and rename/move attempt rollback if registry refresh fails. Trash entries store their original relative path in `.gplatform-trash`; the registry retains missing-path GUID tombstones so restoring to the original location can reuse its prior identity. Registry index replacement is written to a unique temporary file and committed with `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
