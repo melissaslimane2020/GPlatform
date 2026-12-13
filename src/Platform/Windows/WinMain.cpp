@@ -1532,7 +1532,15 @@ namespace
         g_timelineCanvasSelectedClip = *clipId;
         g_timelineCanvasSelectedClips = {*clipId};
         g_timelineCanvasSelectedMarker.clear();
-        (void)g_timeline->SetPlaybackPosition(start);
+        if (g_timelinePlayback)
+        {
+            (void)g_timelinePlayback->Seek(start);
+            (void)g_timelinePlayback->Update();
+        }
+        else
+        {
+            (void)g_timeline->SetPlaybackPosition(start);
+        }
         (void)SaveTimeline(owner);
         g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
         RefreshTimelinePanel();
