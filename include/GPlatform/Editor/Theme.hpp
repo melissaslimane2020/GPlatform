@@ -50,6 +50,8 @@ namespace GPlatform::Editor
         int bodyFontPoints = 9;
         int timelineRulerHeight = 28;
         int timelineTrackHeight = 42;
+        int buttonCornerRadius = 7;
+        int borderThickness = 1;
     };
 
     class ThemeManager final
