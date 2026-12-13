@@ -653,6 +653,49 @@ namespace GPlatform::Timeline
             });
         }
 
+        // Move a selected group as one atomic edit. Timeline and track-order offsets
+        // are applied uniformly, preserving every clip's internal relationship.
+        [[nodiscard]] bool MoveClips(const std::vector<std::string>& clipIds,
+            Tick timelineDelta, std::int32_t trackOrderDelta)
+        {
+            if (clipIds.empty() || (timelineDelta == 0 && trackOrderDelta == 0)) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                std::unordered_set<std::string> uniqueIds;
+                std::vector<Clip*> selected;
+                selected.reserve(clipIds.size());
+                for (const auto& id : clipIds)
+                {
+                    if (id.empty() || !uniqueIds.insert(id).second) return false;
+                    auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                        [&](const Clip& clip) { return clip.id == id; });
+                    if (found == state.clips.end()) return false;
+                    const auto* source = FindTrack(state, found->trackId);
+                    if (!source || source->locked) return false;
+                    selected.push_back(&*found);
+                }
+
+                for (auto* clip : selected)
+                {
+                    const auto* source = FindTrack(state, clip->trackId);
+                    const long double newStartValue = static_cast<long double>(clip->timelineStart) + timelineDelta;
+                    const std::int64_t newOrder = static_cast<std::int64_t>(source->order) + trackOrderDelta;
+                    if (newStartValue < 0.0L ||
+                        newStartValue > static_cast<long double>(std::numeric_limits<Tick>::max()) ||
+                        newOrder < 0 || newOrder >= static_cast<std::int64_t>(state.tracks.size()))
+                        return false;
+                    const auto target = std::find_if(state.tracks.begin(), state.tracks.end(),
+                        [&](const Track& track) { return track.order == static_cast<std::uint32_t>(newOrder); });
+                    if (target == state.tracks.end() || target->locked) return false;
+                    clip->timelineStart = static_cast<Tick>(newStartValue);
+                    clip->trackId = target->id;
+                    const auto end = clip->TimelineEnd();
+                    if (!end || (state.duration > 0 && *end > state.duration)) return false;
+                }
+                return true;
+            });
+        }
+
         [[nodiscard]] bool TrimClip(const std::string& clipId, Tick newSourceIn, Tick newSourceOut,
             Tick newTimelineStart)
         {
