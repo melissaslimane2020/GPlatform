@@ -95,7 +95,7 @@ namespace GPlatform::Audio
             std::uint64_t mixedFrames = 0;
             std::uint64_t underrunFrames = 0;
             std::uint64_t rejectedBlocks = 0;
-            std::uint64_t droppedBlocks = 0;
+            std::uint64_t queueFullEvents = 0;
         };
 
         TimelineAudioMixer();
@@ -158,7 +158,7 @@ namespace GPlatform::Audio
             const std::uint64_t read = source.read.load(std::memory_order_acquire);
             if (write - read >= QueueCapacity)
             {
-                m_droppedBlocks.fetch_add(1, std::memory_order_relaxed);
+                m_queueFullEvents.fetch_add(1, std::memory_order_relaxed);
                 return false;
             }
             Block& block = source.blocks[static_cast<std::size_t>(write % QueueCapacity)];
@@ -305,7 +305,7 @@ namespace GPlatform::Audio
             return {m_mixedFrames.load(std::memory_order_relaxed),
                 m_underrunFrames.load(std::memory_order_relaxed),
                 m_rejectedBlocks.load(std::memory_order_relaxed),
-                m_droppedBlocks.load(std::memory_order_relaxed)};
+                m_queueFullEvents.load(std::memory_order_relaxed)};
         }
 
     private:
@@ -363,7 +363,7 @@ namespace GPlatform::Audio
         std::atomic<std::uint64_t> m_mixedFrames{0};
         std::atomic<std::uint64_t> m_underrunFrames{0};
         std::atomic<std::uint64_t> m_rejectedBlocks{0};
-        std::atomic<std::uint64_t> m_droppedBlocks{0};
+        std::atomic<std::uint64_t> m_queueFullEvents{0};
     };
 
     inline TimelineAudioMixer::TimelineAudioMixer()
