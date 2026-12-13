@@ -445,6 +445,7 @@ namespace GPlatform::Creator
         UINT dxgiResetToken = 0;
         std::vector<BYTE> capturedPixels;
         bool started = false;
+        std::uint64_t framesSubmitted = 0;
         auto signalStartup = [this](bool succeeded)
         {
             std::lock_guard lock(m_mutex);
@@ -611,6 +612,7 @@ namespace GPlatform::Creator
                 if (FAILED(result)) { SetError(HResultMessage(L"Writing an encoded video frame", result)); break; }
                 lastVideoSampleEnd = static_cast<LONGLONG>(timing.sampleTime100ns + timing.sampleDuration100ns);
                 ++frameIndex;
+                framesSubmitted = frameIndex;
                 {
                     std::lock_guard lock(m_mutex);
                     m_stats.framesWritten = frameIndex;
@@ -640,7 +642,7 @@ namespace GPlatform::Creator
                 static_cast<std::uint32_t>(config.captureMicrophone);
             const HRESULT validationResult = Detail::ValidateFinalizedMp4(
                 config.outputPath, config.width, config.height, config.framesPerSecond,
-                frameIndex, expectedAudioStreams, validation);
+                framesSubmitted, expectedAudioStreams, validation);
             if (FAILED(validationResult))
             {
                 SetError(validation.error.empty()
