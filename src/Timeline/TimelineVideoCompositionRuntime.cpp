@@ -103,6 +103,8 @@ bool TimelineVideoCompositionRuntime::ComposeTransition(Tick timelinePts,
         const double blurStrength=std::sin(p*3.141592653589793);
         for(std::uint32_t y=0;y<result.height;++y) for(std::uint32_t x=0;x<result.width;++x) {
                 const double dx=static_cast<double>(x)-cx,dy=static_cast<double>(y)-cy;
+            const double nx=(static_cast<double>(x)+0.5)/result.width;
+            const double ny=(static_cast<double>(y)+0.5)/result.height;
             double mix=p, sxOut=x,syOut=y,sxIn=x,syIn=y;
             bool spatial=false, spatialBlend=false, solid=false; double solidValue=0.0;
             switch(type) {
@@ -123,7 +125,7 @@ bool TimelineVideoCompositionRuntime::ComposeTransition(Tick timelinePts,
             case TimelineTransitionType::WipeUp: mix=ny<=p?1.0:0.0; break;
             case TimelineTransitionType::WipeDown: mix=ny>=1.0-p?1.0:0.0; break;
             case TimelineTransitionType::IrisIn: mix=p<=0.0?0.0:(p>=1.0?1.0:(std::sqrt(dx*dx+dy*dy)<=maxRadius*p?1.0:0.0)); break;
-            case TimelineTransitionType::IrisOut: mix=p<=0.0?1.0:(p>=1.0?0.0:(std::sqrt(dx*dx+dy*dy)<=maxRadius*(1.0-p)?1.0:0.0)); break;
+            case TimelineTransitionType::IrisOut: mix=p<=0.0?0.0:(p>=1.0?1.0:(std::sqrt(dx*dx+dy*dy)>=maxRadius*(1.0-p)?1.0:0.0)); break;
             case TimelineTransitionType::RadialWipe: {
                 double a=std::atan2(dy,dx); if(a<0)a+=6.283185307179586;
                 mix=p<=0.0?0.0:(p>=1.0?1.0:(a<=angle?1.0:0.0)); break;
