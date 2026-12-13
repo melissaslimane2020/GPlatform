@@ -155,7 +155,7 @@ namespace GPlatform::Project
             if (!input) return fail("Package is missing its embedded GPlatform export manifest");
             const std::string json((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
             if (input.bad() || json.empty()) return fail("Embedded export manifest is unreadable");
-            if (!std::regex_search(json, std::regex(R"("schema"\\s*:\\s*"gplatform\\.export-manifest\\.v1")")))
+            if (!std::regex_search(json, std::regex(R"re("schema"\s*:\s*"gplatform\.export-manifest\.v1")re")))
                 return fail("Embedded export manifest schema is unsupported");
 
             ProjectManifest project;
@@ -163,18 +163,33 @@ namespace GPlatform::Project
                 return fail("Packaged project manifest could not be loaded");
             std::smatch projectIdMatch;
             if (!std::regex_search(json, projectIdMatch,
-                std::regex(R"("projectId"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)")")) ||
+                std::regex(R"re("projectId"\s*:\s*"((?:\\.|[^"\\])*)")re")) ||
                 projectIdMatch.size() < 2 || projectIdMatch[1].str() != project.id)
                 return fail("Embedded export manifest project identity does not match Project.gproj");
 
             const auto arrayStart = json.find("\\"dependencies\\"");
             const auto open = arrayStart == std::string::npos ? std::string::npos : json.find('[', arrayStart);
-            const auto close = open == std::string::npos ? std::string::npos : json.find(']', open);
-            if (open == std::string::npos || close == std::string::npos)
-                return fail("Embedded dependency manifest array is malformed");
+            if (open == std::string::npos) return fail("Embedded dependency manifest array is malformed");
+            std::size_t close = std::string::npos;
+            std::size_t depth = 0; bool inString = false; bool escaped = false;
+            for (std::size_t i = open; i < json.size(); ++i)
+            {
+                const char c = json[i];
+                if (inString)
+                {
+                    if (escaped) escaped = false;
+                    else if (c == '\\\\') escaped = true;
+                    else if (c == '"') inString = false;
+                    continue;
+                }
+                if (c == '"') { inString = true; continue; }
+                if (c == '[') ++depth;
+                else if (c == ']' && --depth == 0) { close = i; break; }
+            }
+            if (close == std::string::npos) return fail("Embedded dependency manifest array is unterminated");
             const std::string array = json.substr(open + 1, close - open - 1);
-            const std::regex itemPattern(R"re(\\{\\s*"assetId"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"\\s*,\\s*"path"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"\\s*,\\s*"sizeBytes"\\s*:\\s*([0-9]+)\\s*,\\s*"sha256"\\s*:\\s*"([0-9a-f]{64})"\\s*,\\s*"dependencies"\\s*:\\s*\\[([^\\]]*)\\]\\s*\\})re");
-            const std::regex stringPattern(R"re("((?:\\\\.|[^"\\\\])*)")re");
+            const std::regex itemPattern(R"re(\{\s*"assetId"\s*:\s*"((?:\\.|[^"\\])*)"\s*,\s*"path"\s*:\s*"((?:\\.|[^"\\])*)"\s*,\s*"sizeBytes"\s*:\s*([0-9]+)\s*,\s*"sha256"\s*:\s*"([0-9a-f]{64})"\s*,\s*"dependencies"\s*:\s*\[([^\]]*)\]\s*\})re");
+            const std::regex stringPattern(R"re("((?:\\.|[^"\\])*)")re");
             const auto unescape = [](const std::string& value)
             {
                 std::string result;
