@@ -99,6 +99,8 @@ namespace GPlatform::Creator
         std::wstring videoEncoderName;
         bool hardwareVideoEncoder = false;
         bool systemAudioCaptured = false, microphoneCaptured = false;
+        bool mp4Validated = false;
+        std::wstring mp4ValidationSummary;
     };
     // Native Windows primary-display capture encoded to H.264 MP4 through Media Foundation.
     class ScreenRecorder final
