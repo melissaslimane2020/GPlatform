@@ -1409,6 +1409,13 @@ namespace GPlatform::Editor
                 return true;
             }
             const int selected = ListView_GetNextItem(m_assetBrowser, -1, LVNI_SELECTED);
+            std::vector<std::string> selectedAssetIds;
+            for (int row = selected; row >= 0; row = ListView_GetNextItem(m_assetBrowser, row, LVNI_SELECTED)) {
+                LVITEMW selectedItem{}; selectedItem.mask = LVIF_PARAM; selectedItem.iItem = row;
+                if (ListView_GetItem(m_assetBrowser, &selectedItem) && selectedItem.lParam >= 0 &&
+                    static_cast<std::size_t>(selectedItem.lParam) < m_assetRecords.size())
+                    selectedAssetIds.push_back(m_assetRecords[static_cast<std::size_t>(selectedItem.lParam)].id);
+            }
             if (command == AssetRestoreId)
             {
                 if (m_lastTrashedAssetId.empty()) {
@@ -1424,13 +1431,14 @@ namespace GPlatform::Editor
                 } else SetWindowTextW(m_assetStatus, (L"Restore failed: " + FromUtf8(result.error)).c_str());
                 return true;
             }
-            if (selected < 0 || static_cast<std::size_t>(selected) >= m_assetRecords.size()) {
-                SetWindowTextW(m_assetStatus, L"Select an asset first.");
+            if (selectedAssetIds.empty()) {
+                SetWindowTextW(m_assetStatus, L"Select one or more assets first.");
                 return true;
             }
-            const auto assetId = m_assetRecords[static_cast<std::size_t>(selected)].id;
+            const auto assetId = selectedAssetIds.front();
             if (command == AssetRenameId)
             {
+                if (selectedAssetIds.size() != 1) { SetWindowTextW(m_assetStatus, L"Rename requires exactly one selected asset."); return true; }
                 wchar_t newName[MAX_PATH]{};
                 const auto currentName = m_assetRecords[static_cast<std::size_t>(selected)].relativePath.filename().wstring();
                 wcscpy_s(newName, currentName.c_str());
@@ -1449,24 +1457,25 @@ namespace GPlatform::Editor
             }
             if (command == AssetCopyId)
             {
-                const auto result = m_mediaLibrary->Copy(assetId, m_assetDirectory);
-                if (result.success) { refreshAssets(); SetWindowTextW(m_assetStatus, L"Copy completed."); }
-                else SetWindowTextW(m_assetStatus, (L"Copy failed: " + FromUtf8(result.error)).c_str());
+                std::size_t succeeded = 0; std::string firstError;
+                for (const auto& id : selectedAssetIds) { const auto result = m_mediaLibrary->Copy(id, m_assetDirectory); if (result.success) ++succeeded; else if (firstError.empty()) firstError = result.error; }
+                if (succeeded) refreshAssets();
+                const auto message = L"Copied " + std::to_wstring(succeeded) + L" of " + std::to_wstring(selectedAssetIds.size()) + L" selected assets." + (firstError.empty() ? std::wstring{} : L" First error: " + FromUtf8(firstError));
+                SetWindowTextW(m_assetStatus, message.c_str());
                 return true;
             }
             if (command == AssetTrashId)
             {
-                const auto result = m_mediaLibrary->Trash(assetId);
-                if (result.success) {
-                    m_lastTrashedAssetId = assetId;
-                    EnableWindow(m_assetRestoreButton, TRUE);
-                    refreshAssets();
-                    SetWindowTextW(m_assetStatus, L"Moved to project trash. Restore is available until another item is trashed.");
-                } else SetWindowTextW(m_assetStatus, (L"Trash failed: " + FromUtf8(result.error)).c_str());
+                std::size_t succeeded = 0; std::string firstError;
+                for (const auto& id : selectedAssetIds) { const auto result = m_mediaLibrary->Trash(id); if (result.success) { ++succeeded; m_lastTrashedAssetId = id; } else if (firstError.empty()) firstError = result.error; }
+                if (succeeded) { EnableWindow(m_assetRestoreButton, TRUE); refreshAssets(); }
+                const auto message = L"Moved " + std::to_wstring(succeeded) + L" of " + std::to_wstring(selectedAssetIds.size()) + L" selected assets to trash." + (firstError.empty() ? std::wstring{} : L" First error: " + FromUtf8(firstError));
+                SetWindowTextW(m_assetStatus, message.c_str());
                 return true;
             }
             if (command == AssetMoveId)
             {
+                if (selectedAssetIds.empty()) return true;
                 BROWSEINFOW browse{};
                 browse.hwndOwner = m_parent;
                 browse.lpszTitle = L"Choose a destination folder inside the project's Assets directory";
@@ -1486,9 +1495,11 @@ namespace GPlatform::Editor
                     SetWindowTextW(m_assetStatus, L"Move failed: destination is outside the project.");
                     return true;
                 }
-                const auto result = m_mediaLibrary->Move(assetId, relativeDestination);
-                if (result.success) { refreshAssets(); SetWindowTextW(m_assetStatus, L"Move completed."); }
-                else SetWindowTextW(m_assetStatus, (L"Move failed: " + FromUtf8(result.error)).c_str());
+                std::size_t succeeded = 0; std::string firstError;
+                for (const auto& id : selectedAssetIds) { const auto result = m_mediaLibrary->Move(id, relativeDestination); if (result.success) ++succeeded; else if (firstError.empty()) firstError = result.error; }
+                if (succeeded) refreshAssets();
+                const auto message = L"Moved " + std::to_wstring(succeeded) + L" of " + std::to_wstring(selectedAssetIds.size()) + L" selected assets." + (firstError.empty() ? std::wstring{} : L" First error: " + FromUtf8(firstError));
+                SetWindowTextW(m_assetStatus, message.c_str());
                 return true;
             }
         }
