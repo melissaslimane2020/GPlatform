@@ -97,7 +97,7 @@ bool TimelineVideoCompositionRuntime::ComposeTransition(Tick timelinePts,
         const std::uint64_t bytes=static_cast<std::uint64_t>(result.width)*result.height*4U;
         if(bytes>(std::numeric_limits<std::size_t>::max)()||result.width>static_cast<std::uint32_t>((std::numeric_limits<std::int32_t>::max)()/4)) return false;
         result.data.resize(static_cast<std::size_t>(bytes));
-        const double w=result.width,h=result.height,cx=(w-1.0)*0.5,cy=(h-1.0)*0.5;
+        const double w=result.width,cx=(w-1.0)*0.5,cy=(static_cast<double>(result.height)-1.0)*0.5;
         const double maxRadius=std::sqrt(cx*cx+cy*cy);
         const double angle=p*6.283185307179586;
         const double blurStrength=std::sin(p*3.141592653589793);
