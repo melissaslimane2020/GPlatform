@@ -3,7 +3,6 @@
 
 #include <Windows.h>
 #include <bcrypt.h>
-#include <mfapi.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -204,6 +203,7 @@ namespace GPlatform::Project
                 const auto chunkStart = input.tellg();
                 if (std::memcmp(chunkId, "fmt ", 4) == 0)
                 {
+                    if (chunkSize < 16) return false;
                     std::uint16_t extra = 0;
                     if (!ReadValue(input, format) || !ReadValue(input, channels) ||
                         !ReadValue(input, sampleRate) || !ReadValue(input, riffSize) ||
@@ -268,6 +268,10 @@ namespace GPlatform::Project
                     }
                     if (std::isfinite(value)) peak = (std::max)(peak, std::abs(value));
                 }
+                const auto consumedSampleBytes = static_cast<std::uint64_t>(channels) * bytesPerSample;
+                if (blockAlign > consumedSampleBytes)
+                    input.seekg(static_cast<std::streamoff>(blockAlign - consumedSampleBytes), std::ios::cur);
+                if (!input) { peaks.clear(); return false; }
                 const auto bucket = static_cast<std::size_t>(
                     (static_cast<long double>(frame) * bucketCount) / frames);
                 peaks[(std::min)(bucket, bucketCount - 1)] =
@@ -353,7 +357,7 @@ namespace GPlatform::Project
         job->sourcePath = source;
         {
             std::scoped_lock lock(m_mutex);
-            if (!m_accepting || m_stopping) return 0;
+            if (!m_accepting || m_stopping || m_jobs.size() >= 4096 || m_queue.size() >= 1024) return 0;
             job->result.jobId = m_nextJobId++;
             if (job->result.jobId == 0) job->result.jobId = m_nextJobId++;
             job->result.assetId = asset.id;
@@ -542,16 +546,24 @@ namespace GPlatform::Project
                 const auto thumbnail = artifactDirectory / L"thumbnail.png";
                 if (WritePngThumbnail(job->sourcePath, thumbnail, job->cancelled))
                     thumbnailPath = thumbnail;
-                else if (!job->cancelled.load())
-                    warnings.emplace_back("Image thumbnail decoding or PNG encoding failed.");
+                else
+                {
+                    std::filesystem::remove(thumbnail, error);
+                    if (!job->cancelled.load())
+                        warnings.emplace_back("Image thumbnail decoding or PNG encoding failed.");
+                }
             }
             else if (type == AssetType::Audio)
             {
                 const auto waveform = artifactDirectory / L"waveform.bin";
                 if (BuildWaveform(job->sourcePath, waveform, job->cancelled, waveformPeaks))
                     waveformPath = waveform;
-                else if (!job->cancelled.load())
-                    warnings.emplace_back("Waveform generation currently requires uncompressed PCM/IEEE-float RIFF WAV audio.");
+                else
+                {
+                    std::filesystem::remove(waveform, error);
+                    if (!job->cancelled.load())
+                        warnings.emplace_back("Waveform generation currently requires uncompressed PCM/IEEE-float RIFF WAV audio.");
+                }
             }
             else if (type == AssetType::Video)
                 warnings.emplace_back("Video frame thumbnail generation is not yet implemented.");
