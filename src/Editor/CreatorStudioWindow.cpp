@@ -255,7 +255,7 @@ namespace
             g_audioOutputCombo = CreateWindowExW(0, WC_COMBOBOXW, L"",
                 WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 120, 160, 570, 220, window,
                 reinterpret_cast<HMENU>(AudioOutputComboId), g_instance, nullptr);
-            g_displayCombo = CreateWindowExW(0, WC_COMBOBOXW, L""
+            g_displayCombo = CreateWindowExW(0, WC_COMBOBOXW, L"",
                 WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 24, 184, 650, 220, window,
                 reinterpret_cast<HMENU>(DisplayComboId), g_instance, nullptr);
             CreateWindowExW(0, L"BUTTON", L"Refresh sources", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
