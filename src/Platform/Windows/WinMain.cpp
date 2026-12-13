@@ -315,7 +315,7 @@ namespace
         }
         if (!std::filesystem::copy_file(source, destination, std::filesystem::copy_options::none, error))
         {
-            errorMessage = L"Could not copy: " + source.wstring() + L" (" + error.message().c_str() + L")";
+            errorMessage = L"Could not copy: " + source.wstring() + L" (Windows error " + std::to_wstring(error.value()) + L")";
             return false;
         }
         return true;
@@ -453,7 +453,7 @@ namespace
             if (error)
             {
                 ++skipped;
-                if (errors.size() < 8) errors.push_back(L"Folder enumeration error: " + error.message().c_str());
+                if (errors.size() < 8) errors.push_back(L"Folder enumeration failed with filesystem error " + std::to_wstring(error.value()) + L".");
                 error.clear();
                 continue;
             }
