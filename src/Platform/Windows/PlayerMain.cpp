@@ -1,5 +1,6 @@
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
+#include "GPlatform/Project/ProjectExportService.hpp"
 #include "GPlatform/Renderer/D3D11RuntimeRenderer.hpp"
 #include "GPlatform/Runtime/GameRuntime.hpp"
 
@@ -100,6 +101,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
                 ? L"The selected project package could not be extracted."
                 : std::wstring(packageError.begin(), packageError.end());
             MessageBoxW(nullptr, message.c_str(), PlayerTitle, MB_OK | MB_ICONERROR);
+            return EXIT_FAILURE;
+        }
+        std::string manifestError;
+        if (!GPlatform::Project::ProjectExportService::VerifyEmbeddedManifest(extractedPackageRoot, &manifestError))
+        {
+            const std::wstring message = manifestError.empty()
+                ? L"The embedded export manifest could not be verified."
+                : std::wstring(manifestError.begin(), manifestError.end());
+            MessageBoxW(nullptr, message.c_str(), PlayerTitle, MB_OK | MB_ICONERROR);
+            std::error_code cleanup;
+            std::filesystem::remove_all(extractedPackageRoot, cleanup);
             return EXIT_FAILURE;
         }
         contentPath = extractedPackageRoot / L"Project.gproj";
