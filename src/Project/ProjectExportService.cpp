@@ -276,7 +276,7 @@ namespace GPlatform::Project
             std::ifstream manifestInput(local.manifestPath, std::ios::binary);
             if (!manifestInput) throw std::runtime_error("Could not read prepared export manifest");
             std::string embeddedManifest((std::istreambuf_iterator<char>(manifestInput)), std::istreambuf_iterator<char>());
-            if (!manifestInput.eof() || embeddedManifest.empty())
+            if (manifestInput.bad() || embeddedManifest.empty())
                 throw std::runtime_error("Prepared export manifest is incomplete");
 
             update(ExportJobStatus::Cooking, 0.55, "Cooking validated project package");
