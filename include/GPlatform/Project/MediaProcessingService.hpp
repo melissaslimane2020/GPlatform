@@ -28,6 +28,7 @@ namespace GPlatform::Project
         std::filesystem::path thumbnailPath;
         std::filesystem::path waveformPath;
         std::vector<float> waveformPeaks;
+        std::vector<float> waveformRms;
         std::vector<std::string> warnings;
         std::string error;
     };
