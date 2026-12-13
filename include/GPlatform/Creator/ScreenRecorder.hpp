@@ -43,6 +43,8 @@ namespace GPlatform::Creator
         std::wstring lastError;
         std::filesystem::path outputPath;
         std::uint32_t width = 0, height = 0, framesPerSecond = 0;
+        std::wstring videoEncoderName;
+        bool hardwareVideoEncoder = false;
         bool systemAudioCaptured = false, microphoneCaptured = false;
     };
     // Native Windows primary-display capture encoded to H.264 MP4 through Media Foundation.
