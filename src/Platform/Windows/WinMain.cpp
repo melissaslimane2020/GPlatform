@@ -138,7 +138,7 @@ namespace
         const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
             value.data(), static_cast<int>(value.size()), nullptr, 0);
         if (count <= 0) return std::wstring(value.begin(), value.end());
-        std::wstring result(static_cast<std::size_t>(count), L'\\0');
+        std::wstring result(static_cast<std::size_t>(count), L'\0');
         (void)MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
             value.data(), static_cast<int>(value.size()), result.data(), count);
         return result;
