@@ -19,6 +19,7 @@ namespace GPlatform::Timeline
           {
               return ResolveAssetPath(m_assets, m_projectRoot, assetId);
           }, config.audioSampleRate, config.audioChannels),
+          m_visualEffects(m_videoComposer),
           m_audioBridge(m_audioEngine, m_mixer, config.audioSampleRate),
           m_ownerThread(std::this_thread::get_id())
     {
@@ -148,6 +149,42 @@ namespace GPlatform::Timeline
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
     }
 
+    bool TimelinePlaybackRuntime::SetVisualEffects(std::vector<TimelineVisualEffect> effects) noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
+        for (const auto& effect : effects)
+        {
+            if (!std::isfinite(effect.intensity) || !std::isfinite(effect.secondary) ||
+                static_cast<unsigned>(effect.type) > static_cast<unsigned>(TimelineVisualEffectType::Sharpen))
+                return false;
+            switch (effect.type)
+            {
+            case TimelineVisualEffectType::Exposure:
+                if (effect.intensity < -16.0 || effect.intensity > 16.0) return false;
+                break;
+            case TimelineVisualEffectType::BrightnessContrast:
+                if (effect.intensity < -1.0 || effect.intensity > 1.0 ||
+                    effect.secondary < 0.0 || effect.secondary > 4.0) return false;
+                break;
+            case TimelineVisualEffectType::Saturation:
+                if (effect.intensity < 0.0 || effect.intensity > 2.0) return false;
+                break;
+            case TimelineVisualEffectType::Gamma:
+                if (effect.intensity < 0.1 || effect.intensity > 4.0) return false;
+                break;
+            case TimelineVisualEffectType::GaussianBlur:
+            case TimelineVisualEffectType::Sharpen:
+                if (effect.intensity < 0.0 || effect.intensity > (effect.type == TimelineVisualEffectType::Sharpen ? 2.0 : 8.0)) return false;
+                break;
+            case TimelineVisualEffectType::Vignette:
+                if (effect.intensity < 0.0 || effect.intensity > 1.0) return false;
+                break;
+            }
+        }
+        m_visualEffectStack = std::move(effects);
+        return true;
+    }
+
     void TimelinePlaybackRuntime::SetLooping(bool enabled) noexcept
     {
         if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return; }
@@ -221,7 +258,7 @@ namespace GPlatform::Timeline
                         layers.push_back({&decodedFrames.back(), clip.track.order, opacity});
                     }
                     Media::DecodedSample composed;
-                    if (m_videoComposer.Compose(status.playback.position, layers, composed))
+                    if (m_visualEffects.EvaluateLayers(status.playback.position, layers, m_visualEffectStack, composed))
                     {
                         m_viewport->SetVideoPreviewFrame(
                             std::make_shared<Media::DecodedSample>(std::move(composed)));
