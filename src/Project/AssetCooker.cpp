@@ -4,6 +4,7 @@
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
 
 #include <Windows.h>
+#include <bcrypt.h>
 
 #include <algorithm>
 #include <array>
@@ -20,7 +21,9 @@ namespace GPlatform::Project
     namespace
     {
         constexpr std::array<char, 8> PackageMagic{'G','P','A','C','K','0','1','\0'};
-        constexpr std::uint32_t PackageVersion = 1;
+        constexpr std::uint32_t PackageVersion = 2;
+        constexpr std::uint32_t LegacyPackageVersion = 1;
+        constexpr std::uint32_t Sha256HexBytes = 64;
         constexpr std::uint32_t MaximumEntries = 100000;
         constexpr std::uint32_t MaximumPathBytes = 4096;
         constexpr std::uint64_t MaximumEntryBytes = 8ULL * 1024ULL * 1024ULL * 1024ULL;
@@ -74,7 +77,18 @@ namespace GPlatform::Project
             return true;
         }
 
-        class TemporaryFile final\n        {\n        public:\n            explicit TemporaryFile(std::filesystem::path path) : m_path(std::move(path)) {}\n            ~TemporaryFile() { if (!m_released) { std::error_code error; std::filesystem::remove(m_path, error); } }\n            void Release() noexcept { m_released = true; }\n        private:\n            std::filesystem::path m_path;\n            bool m_released = false;\n        };\n\n        class TemporaryDirectory final
+        class TemporaryFile final
+        {
+        public:
+            explicit TemporaryFile(std::filesystem::path path) : m_path(std::move(path)) {}
+            ~TemporaryFile() { if (!m_released) { std::error_code error; std::filesystem::remove(m_path, error); } }
+            void Release() noexcept { m_released = true; }
+        private:
+            std::filesystem::path m_path;
+            bool m_released = false;
+        };
+
+        class TemporaryDirectory final
         {
         public:
             explicit TemporaryDirectory(std::filesystem::path path) : m_path(std::move(path)) {}
@@ -84,6 +98,39 @@ namespace GPlatform::Project
             std::filesystem::path m_path;
             bool m_released = false;
         };
+
+        std::string ComputeSha256(const std::filesystem::path& path)
+        {
+            BCRYPT_ALG_HANDLE algorithm = nullptr;
+            BCRYPT_HASH_HANDLE hash = nullptr;
+            DWORD objectLength = 0, returned = 0;
+            std::vector<UCHAR> object;
+            std::array<UCHAR, 32> digest{};
+            if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0) return {};
+            const auto close = [&] { if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0); };
+            if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectLength),
+                sizeof(objectLength), &returned, 0) < 0 || objectLength == 0) { close(); return {}; }
+            object.resize(objectLength);
+            if (BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) < 0) { close(); return {}; }
+            std::ifstream input(path, std::ios::binary);
+            if (!input) { BCryptDestroyHash(hash); close(); return {}; }
+            std::array<char, 1024 * 1024> buffer{};
+            while (input)
+            {
+                input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                const auto count = input.gcount();
+                if (count > 0 && BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()),
+                    static_cast<ULONG>(count), 0) < 0) { BCryptDestroyHash(hash); close(); return {}; }
+            }
+            if (!input.eof() || BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) < 0)
+            { BCryptDestroyHash(hash); close(); return {}; }
+            BCryptDestroyHash(hash); close();
+            constexpr char digits[] = "0123456789abcdef";
+            std::string result(64, '0');
+            for (std::size_t i = 0; i < digest.size(); ++i)
+            { result[i * 2] = digits[digest[i] >> 4]; result[i * 2 + 1] = digits[digest[i] & 15]; }
+            return result;
+        }
 
         bool CollectTree(const std::filesystem::path& root, const std::filesystem::path& directory,
             std::set<std::filesystem::path>& files)
@@ -171,9 +218,13 @@ namespace GPlatform::Project
                 const auto fileSize = std::filesystem::file_size(absolute);
                 if (fileSize > MaximumEntryBytes)
                 { SetError(error, "Package entry exceeds the supported size limit"); return false; }
+                const auto digest = ComputeSha256(absolute);
+                if (digest.size() != Sha256HexBytes)
+                { SetError(error, "Could not compute SHA-256 for package entry"); return false; }
                 const auto pathSize = static_cast<std::uint32_t>(encodedPath.size());
                 if (!WriteValue(output, pathSize) || !WriteValue(output, fileSize))
                 { SetError(error, "Could not write package entry header"); return false; }
+                output.write(digest.data(), static_cast<std::streamsize>(digest.size()));
                 output.write(encodedPath.data(), static_cast<std::streamsize>(encodedPath.size()));
                 std::ifstream input(absolute, std::ios::binary);
                 if (!input) { SetError(error, "Could not read a project file"); return false; }
@@ -218,7 +269,8 @@ namespace GPlatform::Project
             input.read(magic.data(), static_cast<std::streamsize>(magic.size()));
             std::uint32_t version = 0, count = 0;
             if (!input.good() || magic != PackageMagic || !ReadValue(input, version) ||
-                version != PackageVersion || !ReadValue(input, count) || count > MaximumEntries)
+                (version != PackageVersion && version != LegacyPackageVersion) ||
+                !ReadValue(input, count) || count > MaximumEntries)
             { SetError(error, "Invalid or unsupported package header"); return false; }
 
             std::error_code pathError;
@@ -242,6 +294,13 @@ namespace GPlatform::Project
                 if (!ReadValue(input, pathSize) || !ReadValue(input, fileSize) ||
                     pathSize == 0 || pathSize > MaximumPathBytes || fileSize > MaximumEntryBytes)
                 { SetError(error, "Invalid package entry header"); return false; }
+                std::string expectedDigest;
+                if (version >= PackageVersion)
+                {
+                    expectedDigest.resize(Sha256HexBytes);
+                    input.read(expectedDigest.data(), static_cast<std::streamsize>(expectedDigest.size()));
+                    if (!input.good()) { SetError(error, "Truncated package SHA-256 digest"); return false; }
+                }
                 std::string encodedPath(pathSize, '\0');
                 input.read(encodedPath.data(), static_cast<std::streamsize>(pathSize));
                 if (!input.good()) { SetError(error, "Truncated package entry path"); return false; }
@@ -269,6 +328,9 @@ namespace GPlatform::Project
                 }
                 output.flush();
                 if (!output) { SetError(error, "Could not flush extracted file"); return false; }
+                output.close();
+                if (!expectedDigest.empty() && ComputeSha256(destination) != expectedDigest)
+                { SetError(error, "Extracted package entry failed SHA-256 integrity verification"); return false; }
             }
             char trailing = 0;
             if (input.read(&trailing, 1)) { SetError(error, "Package contains unexpected trailing data"); return false; }
