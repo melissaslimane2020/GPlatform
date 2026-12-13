@@ -38,7 +38,7 @@ namespace GPlatform::Creator
             if (!attributes) return {};
             UINT32 length = 0;
             if (FAILED(attributes->GetStringLength(key, &length))) return {};
-            std::vector<wchar_t> value(static_cast<std::size_t>(length) + 1u, L'\\0');
+            std::vector<wchar_t> value(static_cast<std::size_t>(length) + 1u, L'\0');
             if (FAILED(attributes->GetString(key, value.data(), static_cast<UINT32>(value.size()), nullptr))) return {};
             return value.data();
         }
