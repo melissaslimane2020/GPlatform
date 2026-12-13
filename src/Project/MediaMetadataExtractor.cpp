@@ -1,4 +1,4 @@
-#include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Project/MediaMetadataExtractor.hpp"
 #include <Windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -63,7 +63,7 @@ namespace GPlatform::Project
 
         void ReadMediaFoundationMetadata(const std::filesystem::path& path, AssetMetadata& metadata)
         {
-            if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return;
+            if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_FULL))) return;
             struct Shutdown final { ~Shutdown() { MFShutdown(); } } shutdown;
             ComPtr<IMFSourceReader> reader;
             if (FAILED(MFCreateSourceReaderFromURL(path.c_str(), nullptr, &reader))) return;
