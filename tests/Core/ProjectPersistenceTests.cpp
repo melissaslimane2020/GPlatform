@@ -221,6 +221,60 @@ int main()
     Require(!ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError),
         "Player manifest verification accepted a modified packaged dependency.");
 
+    // A cyclic glTF-to-glTF reference chain must fail before the cooker publishes a package.
+    const auto cycleAPath = root / L"Assets" / L"cycle-a.gltf";
+    const auto cycleBPath = root / L"Assets" / L"cycle-b.gltf";
+    {
+        std::ofstream a(cycleAPath, std::ios::binary | std::ios::trunc);
+        a << R"({"buffers":[{"uri":"cycle-b.gltf"}]})";
+        std::ofstream b(cycleBPath, std::ios::binary | std::ios::trunc);
+        b << R"({"buffers":[{"uri":"cycle-a.gltf"}]})";
+        Require(static_cast<bool>(a) && static_cast<bool>(b), "Could not create cyclic glTF fixtures.");
+    }
+    AssetRegistry cycleRegistry;
+    Require(cycleRegistry.Scan(root, L"Assets"), "Could not index cyclic glTF fixtures.");
+    const auto* cycleAsset = cycleRegistry.FindByPath(std::filesystem::path(L"Assets/cycle-a.gltf"));
+    Require(cycleAsset != nullptr, "Cyclic glTF root was not indexed.");
+    const auto cycleEntity = dependencyScene.world.CreateEntity("Cyclic dependency root");
+    dependencyScene.world.AddComponent<GPlatform::Scene::ModelComponent>(cycleEntity,
+        GPlatform::Scene::ModelComponent{cycleAsset->id});
+    Require(GPlatform::Scene::SceneSerializer::Save(dependencyScene, root / L"Scenes" / L"Main.gscene"),
+        "Could not persist cyclic dependency fixture.");
+    const auto cyclePackage = root / L"Exports" / L"Cycle.gpack";
+    Require(exportService.StartExport(manifestPath, cyclePackage), "Could not queue cyclic dependency export.");
+    exportService.Wait();
+    const auto cycleSnapshot = exportService.Snapshot();
+    Require(cycleSnapshot.status == ExportJobStatus::Failed &&
+        cycleSnapshot.error.find("cycle") != std::string::npos &&
+        !std::filesystem::exists(cyclePackage),
+        "Dependency resolver did not reject a recursive asset cycle before packaging.");
+
+    // Missing nested references are a hard validation error, never silently omitted.
+    Require(dependencyScene.world.DestroyEntity(cycleEntity), "Could not remove cyclic dependency entity.");
+    const auto brokenModelPath = root / L"Assets" / L"broken.obj";
+    {
+        std::ofstream broken(brokenModelPath, std::ios::binary | std::ios::trunc);
+        broken << "mtllib missing-material.mtl\\no Broken\\n";
+        Require(static_cast<bool>(broken), "Could not create missing-reference OBJ fixture.");
+    }
+    AssetRegistry missingRegistry;
+    Require(missingRegistry.Scan(root, L"Assets"), "Could not index missing-reference fixture.");
+    const auto* brokenAsset = missingRegistry.FindByPath(std::filesystem::path(L"Assets/broken.obj"));
+    Require(brokenAsset != nullptr, "Missing-reference OBJ root was not indexed.");
+    const auto brokenEntity = dependencyScene.world.CreateEntity("Missing dependency root");
+    dependencyScene.world.AddComponent<GPlatform::Scene::ModelComponent>(brokenEntity,
+        GPlatform::Scene::ModelComponent{brokenAsset->id});
+    Require(GPlatform::Scene::SceneSerializer::Save(dependencyScene, root / L"Scenes" / L"Main.gscene"),
+        "Could not persist missing dependency fixture.");
+    const auto missingPackage = root / L"Exports" / L"Missing.gpack";
+    Require(exportService.StartExport(manifestPath, missingPackage), "Could not queue missing dependency export.");
+    exportService.Wait();
+    const auto missingSnapshot = exportService.Snapshot();
+    Require(missingSnapshot.status == ExportJobStatus::Failed &&
+        missingSnapshot.error.find("Missing nested dependency") != std::string::npos &&
+        !std::filesystem::exists(missingPackage),
+        "Dependency resolver silently accepted a missing nested asset reference.");
+
     // Cancellation is observed inside the actual byte-copy loop, not only between phases.
     const auto packageSizeBeforeCancel = std::filesystem::file_size(packagePath);
     AssetCookOptions cancelOptions;
