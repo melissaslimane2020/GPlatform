@@ -636,6 +636,71 @@ namespace GPlatform::Timeline
             return changed ? result : std::nullopt;
         }
 
+        // Return a group move delta adjusted to the nearest timeline alignment target.
+        // Targets are other clips' start/end edges plus playhead and active In/Out points.
+        // A null result means the supplied selection is invalid; otherwise the original
+        // delta is returned when no target lies within the requested snap tolerance.
+        [[nodiscard]] std::optional<Tick> SnapMoveDelta(const std::vector<std::string>& clipIds,
+            Tick proposedDelta, Tick tolerance) const
+        {
+            if (clipIds.empty() || tolerance < 0) return std::nullopt;
+            std::lock_guard lock(m_mutex);
+            std::unordered_set<std::string> selectedIds;
+            std::vector<const Clip*> moving;
+            moving.reserve(clipIds.size());
+            for (const auto& id : clipIds)
+            {
+                if (id.empty() || !selectedIds.insert(id).second) return std::nullopt;
+                const auto found = std::find_if(m_state.clips.begin(), m_state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == id; });
+                if (found == m_state.clips.end() || !found->TimelineEnd()) return std::nullopt;
+                moving.push_back(&*found);
+            }
+
+            std::vector<Tick> targets;
+            targets.reserve(m_state.clips.size() * 2 + 3);
+            for (const auto& clip : m_state.clips)
+            {
+                if (selectedIds.contains(clip.id)) continue;
+                const auto end = clip.TimelineEnd();
+                if (!end) continue;
+                targets.push_back(clip.timelineStart);
+                targets.push_back(*end);
+            }
+            targets.push_back(m_state.playhead);
+            targets.push_back(m_state.inPoint);
+            if (m_state.outPoint > m_state.inPoint) targets.push_back(m_state.outPoint);
+
+            long double bestDistance = static_cast<long double>(tolerance) + 1.0L;
+            long double bestDelta = static_cast<long double>(proposedDelta);
+            for (const auto* clip : moving)
+            {
+                const auto end = clip->TimelineEnd();
+                if (!end) return std::nullopt;
+                const Tick edges[] = {clip->timelineStart, *end};
+                for (const Tick edge : edges)
+                {
+                    const long double movedEdge = static_cast<long double>(edge) + proposedDelta;
+                    if (movedEdge < 0.0L ||
+                        movedEdge > static_cast<long double>(std::numeric_limits<Tick>::max())) continue;
+                    for (const Tick target : targets)
+                    {
+                        const long double adjustment = static_cast<long double>(target) - movedEdge;
+                        const long double distance = std::fabs(adjustment);
+                        if (distance <= static_cast<long double>(tolerance) && distance < bestDistance)
+                        {
+                            const long double candidate = static_cast<long double>(proposedDelta) + adjustment;
+                            if (candidate < static_cast<long double>(std::numeric_limits<Tick>::min()) ||
+                                candidate > static_cast<long double>(std::numeric_limits<Tick>::max())) continue;
+                            bestDistance = distance;
+                            bestDelta = candidate;
+                        }
+                    }
+                }
+            }
+            return static_cast<Tick>(std::llround(bestDelta));
+        }
+
         [[nodiscard]] bool MoveClip(const std::string& clipId, const std::string& targetTrackId, Tick newStart)
         {
             return Mutate([&](TimelineState& state)
