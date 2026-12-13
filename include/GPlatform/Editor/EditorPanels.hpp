@@ -44,6 +44,7 @@ namespace GPlatform::Editor
         void SetAssetCatalog(const std::vector<Project::AssetRecord>& assets);
         void SetProjectAssetContext(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory, Project::AssetRegistry* registry) noexcept;
         [[nodiscard]] bool HandleNotify(const NMHDR* notification, Scene::Scene* scene);
+        [[nodiscard]] std::optional<std::string> TakeTimelineDragAsset() noexcept;
         [[nodiscard]] bool HandleCommand(WPARAM wParam, LPARAM lParam, Scene::Scene* scene, Core::LinearArena* scratchMemory = nullptr);
         [[nodiscard]] Scene::EntityId GetSelectedEntity() const noexcept { return m_selectedEntity; }
         [[nodiscard]] std::string GetSelectedAudioSourceId() const;
@@ -72,6 +73,7 @@ namespace GPlatform::Editor
         bool m_showingTrash = false;
         std::vector<Project::TrashRecord> m_trashRecords;
         std::vector<Project::AssetRecord> m_assetRecords;
+        std::optional<std::string> m_timelineDragAsset;
         std::filesystem::path m_projectRoot;
         std::filesystem::path m_assetDirectory;
         Project::AssetRegistry* m_assetRegistry = nullptr;
