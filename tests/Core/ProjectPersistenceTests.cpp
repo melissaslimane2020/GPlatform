@@ -220,6 +220,27 @@ int main()
         exportedMaterial->dependencies.size() == 1 &&
         exportedMaterial->dependencies.front() == exportedTexture->assetId,
         "Recursive dependency graph did not preserve the OBJ -> MTL -> texture chain.");
+    const auto tamperedManifestPackage = root / L"Exports" / L"TamperedManifest.gpack";
+    std::filesystem::copy_file(asyncPackage, tamperedManifestPackage,
+        std::filesystem::copy_options::overwrite_existing, error);
+    Require(!error, "Could not copy v3 package for embedded manifest integrity test.");
+    {
+        std::fstream file(tamperedManifestPackage, std::ios::binary | std::ios::in | std::ios::out);
+        Require(static_cast<bool>(file), "Could not open embedded manifest integrity fixture.");
+        file.seekg(-1, std::ios::end);
+        char value = 0;
+        file.read(&value, 1);
+        Require(static_cast<bool>(file), "Could not read embedded manifest integrity fixture.");
+        value ^= 0x33;
+        file.seekp(-1, std::ios::end);
+        file.write(&value, 1);
+        Require(static_cast<bool>(file), "Could not tamper embedded manifest integrity fixture.");
+    }
+    const auto tamperedManifestOutput = root / L"TamperedManifestExtract";
+    Require(!AssetCooker::ExtractPackage(tamperedManifestPackage, tamperedManifestOutput, &packageError) &&
+        !std::filesystem::exists(tamperedManifestOutput),
+        "Package extraction accepted a modified embedded export manifest.");
+
     const auto asyncExtractedPath = root / L"AsyncExtracted";
     Require(AssetCooker::ExtractPackage(asyncPackage, asyncExtractedPath, &packageError),
         packageError.empty() ? "Asynchronous package extraction failed." : packageError.c_str());
