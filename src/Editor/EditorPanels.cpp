@@ -1367,10 +1367,7 @@ namespace GPlatform::Editor
                 if (m_assetStatus) SetWindowTextW(m_assetStatus, L"Open a project before managing media.");
                 return true;
             }
-            auto refreshAssets = [&]() {
-                if (m_assetRegistry->Scan(m_projectRoot, m_assetDirectory))
-                    SetAssetCatalog(m_assetRegistry->GetAssets());
-            };
+            auto refreshAssets = [&]() { SetAssetCatalog(m_assetRegistry->GetAssets()); };
             if (command == AssetImportId)
             {
                 wchar_t selectedPath[MAX_PATH]{};
@@ -1415,7 +1412,8 @@ namespace GPlatform::Editor
                 dialog.lStructSize = sizeof(dialog); dialog.hwndOwner = m_parent;
                 dialog.lpstrFilter = L"All Files (*.*)\0*.*\0\0";
                 dialog.lpstrFile = newName; dialog.nMaxFile = static_cast<DWORD>(std::size(newName));
-                dialog.lpstrInitialDir = (m_projectRoot / m_assetDirectory).c_str();
+                const auto assetRoot = m_projectRoot / m_assetDirectory;
+                dialog.lpstrInitialDir = assetRoot.c_str();
                 dialog.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
                 if (!GetSaveFileNameW(&dialog)) return true;
                 const auto result = m_mediaLibrary->Rename(assetId, std::filesystem::path(newName).filename());
