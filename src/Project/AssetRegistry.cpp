@@ -228,43 +228,39 @@ namespace GPlatform::Project
 
         const auto compare = [&](const AssetRecord& left, const AssetRecord& right)
         {
-            bool less = false;
+            int order = 0;
             switch (query.sortBy)
             {
             case AssetSortField::Name:
-                less = fold(PathToUtf8(left.relativePath.filename())) <
-                    fold(PathToUtf8(right.relativePath.filename()));
-                break;
-            case AssetSortField::Type:
-                less = static_cast<unsigned>(left.type) < static_cast<unsigned>(right.type);
-                break;
-            case AssetSortField::Size:
-                less = left.sizeBytes < right.sizeBytes;
-                break;
-            case AssetSortField::ModifiedTime:
-                less = left.modifiedTime < right.modifiedTime;
-                break;
-            case AssetSortField::Duration:
-                less = left.metadata.duration100ns < right.metadata.duration100ns;
+            {
+                const auto leftName = fold(PathToUtf8(left.relativePath.filename()));
+                const auto rightName = fold(PathToUtf8(right.relativePath.filename()));
+                order = leftName < rightName ? -1 : (leftName > rightName ? 1 : 0);
                 break;
             }
-            const auto equivalent = [&]()
+            case AssetSortField::Type:
+                order = static_cast<unsigned>(left.type) < static_cast<unsigned>(right.type) ? -1 :
+                    (static_cast<unsigned>(left.type) > static_cast<unsigned>(right.type) ? 1 : 0);
+                break;
+            case AssetSortField::Size:
+                order = left.sizeBytes < right.sizeBytes ? -1 : (left.sizeBytes > right.sizeBytes ? 1 : 0);
+                break;
+            case AssetSortField::ModifiedTime:
+                order = left.modifiedTime < right.modifiedTime ? -1 :
+                    (left.modifiedTime > right.modifiedTime ? 1 : 0);
+                break;
+            case AssetSortField::Duration:
+                order = left.metadata.duration100ns < right.metadata.duration100ns ? -1 :
+                    (left.metadata.duration100ns > right.metadata.duration100ns ? 1 : 0);
+                break;
+            }
+            if (order == 0)
             {
-                switch (query.sortBy)
-                {
-                case AssetSortField::Name:
-                    return fold(PathToUtf8(left.relativePath.filename())) ==
-                        fold(PathToUtf8(right.relativePath.filename()));
-                case AssetSortField::Type: return left.type == right.type;
-                case AssetSortField::Size: return left.sizeBytes == right.sizeBytes;
-                case AssetSortField::ModifiedTime: return left.modifiedTime == right.modifiedTime;
-                case AssetSortField::Duration:
-                    return left.metadata.duration100ns == right.metadata.duration100ns;
-                }
-                return false;
-            }();
-            if (equivalent) less = PathToUtf8(left.relativePath) < PathToUtf8(right.relativePath);
-            return query.descending ? !less && !equivalent : less;
+                const auto leftPath = PathToUtf8(left.relativePath);
+                const auto rightPath = PathToUtf8(right.relativePath);
+                order = leftPath < rightPath ? -1 : (leftPath > rightPath ? 1 : 0);
+            }
+            return query.descending ? order > 0 : order < 0;
         };
         std::stable_sort(result.begin(), result.end(), compare);
         return result;
