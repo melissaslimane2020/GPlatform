@@ -74,6 +74,19 @@ void MakeBlur(const Media::DecodedSample& source, int radius, Media::DecodedSamp
     BlurPass(source, horizontal, radius, true);
     BlurPass(horizontal, result, radius, false);
 }
+bool ApplyClipColorProcessing(const ActiveClip& clip, Media::DecodedSample& frame) {
+    if (!ColorScience::IsNeutral(clip.clip.colorCorrection)) {
+        Media::DecodedSample corrected;
+        if (!ApplyColorCorrection(frame, clip.clip.colorCorrection, corrected)) return false;
+        frame = std::move(corrected);
+    }
+    if (!ColorGradingDetail::IsNeutral(clip.clip.colorGrading)) {
+        Media::DecodedSample graded;
+        if (!ApplyColorGrading(frame, clip.clip.colorGrading, graded)) return false;
+        frame = std::move(graded);
+    }
+    return true;
+}
 }
 
 bool ApplyColorCorrection(const Media::DecodedSample& input,
@@ -314,16 +327,8 @@ bool TimelineVisualEffectsEngine::EvaluateTimelineFrame(const TimelineEngine& ti
             Media::DecodedSample outgoing, incoming;
             if (!frameProvider(selected->outgoing, outgoing) ||
                 !frameProvider(selected->incoming, incoming)) return false;
-            if (!ColorGradingDetail::IsNeutral(selected->outgoing.clip.colorGrading)) {
-                Media::DecodedSample graded;
-                if (!ApplyColorGrading(outgoing, selected->outgoing.clip.colorGrading, graded)) return false;
-                outgoing = std::move(graded);
-            }
-            if (!ColorGradingDetail::IsNeutral(selected->incoming.clip.colorGrading)) {
-                Media::DecodedSample graded;
-                if (!ApplyColorGrading(incoming, selected->incoming.clip.colorGrading, graded)) return false;
-                incoming = std::move(graded);
-            }
+            if (!ApplyClipColorProcessing(selected->outgoing, outgoing) ||
+                !ApplyClipColorProcessing(selected->incoming, incoming)) return false;
             if (!m_composition.ComposeTransition(timelinePts, outgoing, incoming,
                 static_cast<TimelineTransitionType>(selected->transition.type),
                 selected->progress, composed)) return false;
@@ -337,11 +342,7 @@ bool TimelineVisualEffectsEngine::EvaluateTimelineFrame(const TimelineEngine& ti
                 clip.clip.id == selected->incoming.clip.id)) continue;
             Media::DecodedSample frame;
             if (!frameProvider(clip, frame)) continue;
-            if (!ColorGradingDetail::IsNeutral(clip.clip.colorGrading)) {
-                Media::DecodedSample graded;
-                if (!ApplyColorGrading(frame, clip.clip.colorGrading, graded)) return false;
-                frame = std::move(graded);
-            }
+            if (!ApplyClipColorProcessing(clip, frame)) return false;
             float opacity = 1.0f;
             for (const auto& lane : clip.clip.automation) {
                 if (lane.property != ClipProperty::Opacity) continue;
