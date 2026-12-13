@@ -465,7 +465,7 @@ namespace GPlatform::Timeline
             std::vector<ActiveClip> active;
             if (position < 0 || (m_state.duration > 0 && position > m_state.duration)) return active;
             const bool anySolo = std::any_of(m_state.tracks.begin(), m_state.tracks.end(),
-                [](const Track& track) { return track.enabled && track.solo; });
+                [](const Track& track) { return track.type == TrackType::Audio && track.enabled && track.solo; });
             for (const auto& clip : m_state.clips)
             {
                 if (!clip.enabled || position < clip.timelineStart) continue;
