@@ -98,6 +98,28 @@ int main()
     Require(timelineBackup.Snapshot().name == "Persisted timeline",
         "Timeline backup does not contain the previous committed revision.");
 
+    const auto assetsDirectory = root / L"Assets";
+    const auto displacedAssetsDirectory = root / L"Assets.saved";
+    std::filesystem::rename(assetsDirectory, displacedAssetsDirectory, error);
+    Require(!error, "Could not prepare asset-index failure fixture.");
+    {
+        std::ofstream blocker(assetsDirectory, std::ios::binary | std::ios::trunc);
+        blocker << "not a directory";
+        Require(static_cast<bool>(blocker), "Could not create asset-index failure fixture.");
+    }
+    Require(timeline.SetName("This revision must roll back"),
+        "Could not create failed-save Timeline revision.");
+    Require(!ProjectDocument::Save(manager, timeline, assets, timelinePath),
+        "ProjectDocument save unexpectedly succeeded with an invalid Assets directory.");
+    std::filesystem::remove(assetsDirectory, error);
+    Require(!error, "Could not remove asset-index failure fixture.");
+    std::filesystem::rename(displacedAssetsDirectory, assetsDirectory, error);
+    Require(!error, "Could not restore Assets directory after failure fixture.");
+    GPlatform::Timeline::TimelineEngine rolledBackTimeline;
+    Require(GPlatform::Timeline::TimelineSerializer::Load(rolledBackTimeline, timelinePath) &&
+        rolledBackTimeline.Snapshot().name == "Second committed timeline",
+        "Failed coordinated save did not restore the last committed Timeline.");
+
     ProjectManager reopenedDocument;
     GPlatform::Timeline::TimelineEngine reopenedTimeline;
     AssetRegistry reopenedAssets;
