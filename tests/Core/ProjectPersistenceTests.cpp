@@ -1,6 +1,7 @@
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectExportService.hpp"
+#include "GPlatform/Project/DependencyExtractorRegistry.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
 #include "GPlatform/Project/ProjectDocument.hpp"
 #include "GPlatform/Project/ProjectRecoveryService.hpp"
@@ -80,17 +81,37 @@ int main()
     Require(timeline.AddTrack(GPlatform::Timeline::TrackType::Video, "Picture").has_value(),
         "Could not add Timeline track.");
     AssetRegistry assets;
-    const auto assetPath = root / L"Assets" / L"source.media";
+    const auto assetPath = root / L"Assets" / L"source.obj";
+    const auto materialPath = root / L"Assets" / L"soldier.mtl";
+    const auto texturePath = root / L"Assets" / L"textures" / L"albedo.bin";
+    std::filesystem::create_directories(texturePath.parent_path(), error);
+    Require(!error, "Could not create nested dependency directory.");
     {
         std::ofstream asset(assetPath, std::ios::binary | std::ios::trunc);
-        asset << "asset identity fixture";
-        Require(static_cast<bool>(asset), "Could not create asset-index fixture.");
+        asset << "mtllib soldier.mtl\\no Soldier\\n";
+        Require(static_cast<bool>(asset), "Could not create OBJ dependency fixture.");
+        std::ofstream material(materialPath, std::ios::binary | std::ios::trunc);
+        material << "newmtl Soldier\\nmap_Kd textures/albedo.bin\\n";
+        Require(static_cast<bool>(material), "Could not create MTL dependency fixture.");
+        std::ofstream texture(texturePath, std::ios::binary | std::ios::trunc);
+        texture << "texture payload";
+        Require(static_cast<bool>(texture), "Could not create nested texture fixture.");
     }
     Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
         "Coordinated ProjectDocument save failed.");
-    Require(assets.GetAssets().size() == 1,
-        "ProjectDocument did not refresh the project asset index.");
-    const auto stableAssetId = assets.GetAssets().front().id;
+    Require(assets.GetAssets().size() == 3,
+        "ProjectDocument did not index all nested dependency fixtures.");
+    const auto* rootAsset = assets.FindByPath(std::filesystem::path(L"Assets/source.obj"));
+    Require(rootAsset != nullptr, "Root model asset was not indexed.");
+    const auto stableAssetId = rootAsset->id;
+    GPlatform::Scene::Scene dependencyScene;
+    Require(GPlatform::Scene::SceneSerializer::Load(dependencyScene, root / L"Scenes" / L"Main.gscene"),
+        "Could not load startup scene for dependency graph fixture.");
+    const auto modelEntity = dependencyScene.world.CreateEntity("Dependency root model");
+    dependencyScene.world.AddComponent<GPlatform::Scene::ModelComponent>(modelEntity,
+        GPlatform::Scene::ModelComponent{stableAssetId});
+    Require(GPlatform::Scene::SceneSerializer::Save(dependencyScene, root / L"Scenes" / L"Main.gscene"),
+        "Could not persist scene dependency root.");
     Require(timeline.SetName("Second committed timeline"),
         "Could not create a second committed Timeline revision.");
     Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
@@ -108,7 +129,9 @@ int main()
     Require(std::filesystem::is_regular_file(extractedPath / L"Project.gproj") &&
         std::filesystem::is_regular_file(extractedPath / L"Scenes" / L"Main.gscene") &&
         std::filesystem::is_regular_file(extractedPath / L"Timelines" / L"Main.gtimeline") &&
-        std::filesystem::is_regular_file(extractedPath / L"Assets" / L"source.media") &&
+        std::filesystem::is_regular_file(extractedPath / L"Assets" / L"source.obj") &&
+        std::filesystem::is_regular_file(extractedPath / L"Assets" / L"soldier.mtl") &&
+        std::filesystem::is_regular_file(extractedPath / L"Assets" / L"textures" / L"albedo.bin") &&
         std::filesystem::is_regular_file(extractedPath / L".gplatform-assets"),
         "Cooked package omitted project-critical files, Timeline, or asset index.");
     ProjectManager extractedProject;
@@ -158,9 +181,10 @@ int main()
         "Asynchronous project export did not complete and publish its package.");
     Require(std::filesystem::is_regular_file(exportSnapshot.manifestPath) &&
         std::filesystem::is_regular_file(exportSnapshot.reportPath) &&
-        !exportSnapshot.dependencies.empty() &&
-        exportSnapshot.dependencies.front().sha256.size() == 64,
-        "Export service omitted dependency hashes, manifest, or report.");
+        exportSnapshot.dependencies.size() == 3,
+        "Export service omitted recursively resolved dependency hashes, manifest, or report.");
+    Require(ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError) == false,
+        "Player manifest verification unexpectedly succeeded before package extraction.");
     const auto asyncExtractedPath = root / L"AsyncExtracted";
     Require(AssetCooker::ExtractPackage(asyncPackage, asyncExtractedPath, &packageError),
         packageError.empty() ? "Asynchronous package extraction failed." : packageError.c_str());
@@ -172,6 +196,15 @@ int main()
         Require(contents.find("gplatform.export-manifest.v1") != std::string::npos,
             "Embedded export manifest schema was not preserved.");
     }
+    Require(ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError),
+        packageError.empty() ? "Player rejected a valid embedded export manifest." : packageError.c_str());
+    const auto verifiedTexture = asyncExtractedPath / L"Assets" / L"textures" / L"albedo.bin";
+    {
+        std::ofstream tamper(verifiedTexture, std::ios::binary | std::ios::app);
+        tamper << "tamper";
+    }
+    Require(!ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError),
+        "Player manifest verification accepted a modified packaged dependency.");
 
     // Cancellation is observed inside the actual byte-copy loop, not only between phases.
     const auto packageSizeBeforeCancel = std::filesystem::file_size(packagePath);
