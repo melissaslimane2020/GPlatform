@@ -41,7 +41,6 @@ namespace GPlatform::Project
 
     struct ProjectExportOptions
     {
-        bool includeAllProjectAssets = true; // Conservative mode preserves unrecognized runtime references.
         bool verifyHashesAfterCook = true;
     };
 
