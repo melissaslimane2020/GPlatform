@@ -456,10 +456,28 @@ namespace GPlatform::Timeline
                     newTimelineStart < 0) return false;
                 const auto* track = FindTrack(state, found->trackId);
                 if (!track || track->locked) return false;
-                const Tick oldSourceDuration = found->sourceOut - found->sourceIn;
+                const Tick oldSourceIn = found->sourceIn;
+                const Tick oldSourceOut = found->sourceOut;
                 const Tick newSourceDuration = newSourceOut - newSourceIn;
-                if (newSourceIn < found->sourceIn || newSourceOut > found->sourceOut) return false;
-                (void)oldSourceDuration;
+                if (newSourceIn < oldSourceIn || newSourceOut > oldSourceOut) return false;
+                const auto newTimelineDurationValue = static_cast<long double>(newSourceDuration) /
+                    found->playbackRate;
+                const long double leadingOffsetValue = static_cast<long double>(newSourceIn - oldSourceIn) /
+                    found->playbackRate;
+                if (!std::isfinite(newTimelineDurationValue) || !std::isfinite(leadingOffsetValue) ||
+                    newTimelineDurationValue <= 0.0L ||
+                    newTimelineDurationValue > static_cast<long double>(std::numeric_limits<Tick>::max()) ||
+                    leadingOffsetValue > static_cast<long double>(std::numeric_limits<Tick>::max()))
+                    return false;
+                const Tick newTimelineDuration = static_cast<Tick>(std::llround(newTimelineDurationValue));
+                const Tick leadingOffset = static_cast<Tick>(std::llround(leadingOffsetValue));
+                for (auto& lane : found->automation)
+                {
+                    std::erase_if(lane.keys, [&](const Keyframe& key)
+                        { return key.position < leadingOffset || key.position > leadingOffset + newTimelineDuration; });
+                    for (auto& key : lane.keys) key.position -= leadingOffset;
+                    if (!lane.NormalizeAndValidate()) return false;
+                }
                 found->sourceIn = newSourceIn;
                 found->sourceOut = newSourceOut;
                 found->timelineStart = newTimelineStart;
