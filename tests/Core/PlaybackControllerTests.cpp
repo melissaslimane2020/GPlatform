@@ -71,5 +71,12 @@ int main()
     assert(timeline.CanUndo() == hadUndoBeforePlayback);
     const auto beforeUndo = timeline.Snapshot();
     assert(beforeUndo.playhead == 2 * TicksPerSecond);
+
+    TimelineEngine restoredTimeline;
+    assert(restoredTimeline.SetDuration(10 * TicksPerSecond));
+    assert(restoredTimeline.SetPlayhead(5 * TicksPerSecond));
+    PlaybackController restoredPlayback(restoredTimeline);
+    assert(restoredPlayback.Snapshot().state == PlaybackState::Stopped);
+    assert(restoredPlayback.Snapshot().position == 5 * TicksPerSecond);
     return 0;
 }
