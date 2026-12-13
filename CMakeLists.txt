@@ -145,6 +145,12 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformRuntimeApiTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     target_link_libraries(GPlatformRuntimeApiTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.RuntimeApi COMMAND GPlatformRuntimeApiTests)
+
+    add_executable(GPlatformScreenRecorderConfigTests tests/Core/ScreenRecorderConfigTests.cpp)
+    target_include_directories(GPlatformScreenRecorderConfigTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformScreenRecorderConfigTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformScreenRecorderConfigTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.ScreenRecorderConfig COMMAND GPlatformScreenRecorderConfigTests)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
