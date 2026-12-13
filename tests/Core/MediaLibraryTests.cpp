@@ -84,7 +84,18 @@ int main()
 
     const auto trashed = library.Trash(movedId);
     Require(trashed.success && !std::filesystem::exists(moved.path));
-    const auto restored = library.Restore(movedId);
+
+    // Trash discovery is reconstructed from the persisted manifest, not session state.
+    MediaLibraryService reopenedLibrary(root, L"Assets", registry);
+    std::string trashError;
+    const auto trashEntries = reopenedLibrary.ListTrash(trashError);
+    Require(trashError.empty() && trashEntries.size() == 1);
+    Require(trashEntries.front().assetId == movedId);
+    Require(trashEntries.front().originalRelativePath ==
+        (std::filesystem::path(L"Assets") / L"Archive" / L"renamed.bin"));
+    Require(std::filesystem::is_regular_file(trashEntries.front().trashedPath));
+
+    const auto restored = reopenedLibrary.Restore(movedId);
     Require(restored.success && std::filesystem::is_regular_file(restored.path));
 
     const auto* restoredRecord = registry.FindByPath(std::filesystem::path(L"Assets") / L"Archive" / L"renamed.bin");
