@@ -992,17 +992,33 @@ namespace
         if (loaded && GPlatform::Project::ProjectRecoveryService::HasRecovery(g_project.GetRootDirectory()))
         {
             const int recover = MessageBoxW(window,
-                L"A Timeline recovery snapshot is available. Restore the recovered editing state?",
+                L"Unsaved project recovery data is available for the Scene, Timeline and asset index. Restore it?",
                 L"Project Recovery", MB_YESNO | MB_ICONQUESTION);
             if (recover == IDNO)
                 GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
-            if (recover == IDYES &&
-                GPlatform::Project::ProjectRecoveryService::Restore(g_project.GetRootDirectory(), *g_timeline))
+            if (recover == IDYES)
             {
-                if (PersistTimelineFileAndProjectReference() && g_project.Save())
+                const bool sceneRestored =
+                    GPlatform::Project::ProjectRecoveryService::RestoreSceneSnapshot(
+                        g_project.GetRootDirectory(), g_scenes);
+                const bool timelineRestored =
+                    GPlatform::Project::ProjectRecoveryService::Restore(
+                        g_project.GetRootDirectory(), *g_timeline);
+                const auto* recoveryManifest = g_project.GetManifest();
+                const bool assetsRestored = recoveryManifest &&
+                    GPlatform::Project::ProjectRecoveryService::RefreshAssetIndex(
+                        g_project.GetRootDirectory(), recoveryManifest->assetDirectory, g_assets);
+                if ((sceneRestored || timelineRestored) && assetsRestored)
                 {
-                    GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
-                    g_projectAutoSave.MarkSaved(*g_timeline);
+                    const bool sceneSaved = !sceneRestored || g_scenes.SaveCurrentScene();
+                    const bool documentSaved = sceneSaved &&
+                        GPlatform::Project::ProjectDocument::Save(
+                            g_project, *g_timeline, g_assets, g_timelinePath);
+                    if (documentSaved)
+                    {
+                        GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
+                        g_projectAutoSave.MarkSaved(*g_timeline);
+                    }
                 }
             }
         }
@@ -1382,17 +1398,33 @@ namespace
         if (GPlatform::Project::ProjectRecoveryService::HasRecovery(g_project.GetRootDirectory()))
         {
             const int recover = MessageBoxW(window,
-                L"A Timeline recovery snapshot from an earlier editor session is available. Restore it?",
+                L"Unsaved project recovery data is available for the Scene, Timeline and asset index. Restore it?",
                 L"Project Recovery", MB_YESNO | MB_ICONQUESTION);
             if (recover == IDNO)
                 GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
-            if (recover == IDYES &&
-                GPlatform::Project::ProjectRecoveryService::Restore(g_project.GetRootDirectory(), *g_timeline))
+            if (recover == IDYES)
             {
-                if (PersistTimelineFileAndProjectReference() && g_project.Save())
+                const bool sceneRestored =
+                    GPlatform::Project::ProjectRecoveryService::RestoreSceneSnapshot(
+                        g_project.GetRootDirectory(), g_scenes);
+                const bool timelineRestored =
+                    GPlatform::Project::ProjectRecoveryService::Restore(
+                        g_project.GetRootDirectory(), *g_timeline);
+                const auto* recoveryManifest = g_project.GetManifest();
+                const bool assetsRestored = recoveryManifest &&
+                    GPlatform::Project::ProjectRecoveryService::RefreshAssetIndex(
+                        g_project.GetRootDirectory(), recoveryManifest->assetDirectory, g_assets);
+                if ((sceneRestored || timelineRestored) && assetsRestored)
                 {
-                    GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
-                    g_projectAutoSave.MarkSaved(*g_timeline);
+                    const bool sceneSaved = !sceneRestored || g_scenes.SaveCurrentScene();
+                    const bool documentSaved = sceneSaved &&
+                        GPlatform::Project::ProjectDocument::Save(
+                            g_project, *g_timeline, g_assets, g_timelinePath);
+                    if (documentSaved)
+                    {
+                        GPlatform::Project::ProjectRecoveryService::Discard(g_project.GetRootDirectory());
+                        g_projectAutoSave.MarkSaved(*g_timeline);
+                    }
                 }
             }
         }
@@ -1409,7 +1441,9 @@ namespace
             MessageBoxW(window, L"Create or open a project and Timeline first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
             return;
         }
-        const bool saved = GPlatform::Project::ProjectDocument::Save(
+        const bool sceneSaved = !g_scenes.GetCurrentScene() ||
+            !g_scenes.GetCurrentScene()->dirty || g_scenes.SaveCurrentScene();
+        const bool saved = sceneSaved && GPlatform::Project::ProjectDocument::Save(
             g_project, *g_timeline, g_assets, g_timelinePath);
         if (saved)
         {
@@ -1873,10 +1907,15 @@ namespace
                 if (g_runtime.Config().GetBool("editor.auto_save", false) && g_project.IsOpen() &&
                     now - g_lastAutoSaveTick >= interval)
                 {
-                    if (activeScene && activeScene->dirty && g_scenes.SaveCurrentScene())
-                        GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"Scene auto-saved.");
+                    if (activeScene && activeScene->dirty &&
+                        GPlatform::Project::ProjectRecoveryService::SaveSceneSnapshot(
+                            g_project.GetRootDirectory(), *activeScene))
+                        GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"Scene recovery snapshot auto-saved.");
                     if (g_timeline && g_projectAutoSave.SaveIfChanged(g_project.GetRootDirectory(), *g_timeline))
                         GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"Timeline recovery snapshot auto-saved.");
+                    if (const auto* activeManifest = g_project.GetManifest())
+                        (void)GPlatform::Project::ProjectRecoveryService::RefreshAssetIndex(
+                            g_project.GetRootDirectory(), activeManifest->assetDirectory, g_assets);
                     g_lastAutoSaveTick = now;
                 }
                 return 0;
