@@ -3,6 +3,7 @@
 #include "GPlatform/Editor/EditorPanels.hpp"
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
+#include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectExportService.hpp"
@@ -91,7 +92,9 @@ namespace
         CommandTimelineOverwriteEdit,
         CommandTimelineRollTool,
         CommandTimelineSlipTool,
-        CommandTimelineSlideTool
+        CommandTimelineSlideTool,
+        CommandThemeSettings = 1200,
+        CommandThemeReset = 1201
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -185,6 +188,15 @@ namespace
             static_cast<DWORD>(localAppData.size()));
         if (length == 0 || length >= localAppData.size()) return {};
         return std::filesystem::path(localAppData.data()) / L"GPlatform" / L"editor.cfg";
+    }
+
+    std::filesystem::path GetThemeConfigPath()
+    {
+        std::array<wchar_t, MAX_PATH> localAppData{};
+        const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData.data(),
+            static_cast<DWORD>(localAppData.size()));
+        if (length == 0 || length >= localAppData.size()) return {};
+        return std::filesystem::path(localAppData.data()) / L"GPlatform" / L"theme.cfg";
     }
 
     void UpdateWindowTitle(HWND window);
@@ -1044,6 +1056,7 @@ namespace
                 WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
                 12, 392, 860, 110, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(7100)), instance, nullptr);
             if (!g_timelineStatus || !g_timelineCanvas || !g_timelineList) return -1;
+            GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(window);
             return 0;
         }
         case WM_SIZE:
@@ -1072,6 +1085,23 @@ namespace
             }
             return 0;
         }
+        case WM_CTLCOLORMSGBOX:
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORSCROLLBAR:
+        case WM_CTLCOLORSTATIC:
+            return reinterpret_cast<LRESULT>(GPlatform::Editor::ThemeManager::Instance().HandleColorMessage(message, wParam, lParam));
+        case WM_DRAWITEM:
+            if (GPlatform::Editor::ThemeManager::Instance().DrawButton(
+                reinterpret_cast<const DRAWITEMSTRUCT*>(lParam))) return TRUE;
+            break;
+        case WM_NOTIFY:
+            if (const auto* notification = reinterpret_cast<const NMHDR*>(lParam);
+                notification && notification->code == NM_CUSTOMDRAW)
+                return GPlatform::Editor::ThemeManager::Instance().HandleCustomDraw(notification);
+            break;
         case WM_COMMAND:
             if (HIWORD(wParam) == BN_CLICKED && g_mainWindow)
             {
@@ -2420,9 +2450,22 @@ namespace
         AppendMenuW(window, MF_STRING, CommandResetLayout, L"Reset Workspace Layout");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"Window");
 
+        HMENU appearance = CreatePopupMenu();
+        AppendMenuW(appearance, MF_STRING, CommandThemeSettings, L"Customize Theme Colors...");
+        AppendMenuW(appearance, MF_STRING, CommandThemeReset, L"Reset Theme to Defaults");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(appearance), L"Appearance");
+
         HMENU help = CreatePopupMenu();
         AppendMenuW(help, MF_STRING, CommandAbout, L"About GPlatform");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(help), L"Help");
+
+        MENUINFO menuInfo{};
+        menuInfo.cbSize = sizeof(menuInfo);
+        menuInfo.fMask = MIM_BACKGROUND;
+        menuInfo.hbrBack = GPlatform::Editor::ThemeManager::Instance().MenuBrush();
+        SetMenuInfo(menu, &menuInfo);
+        for (int index = 0; index < GetMenuItemCount(menu); ++index)
+            if (HMENU popup = GetSubMenu(menu, index)) SetMenuInfo(popup, &menuInfo);
         return menu;
     }
 
@@ -2444,6 +2487,7 @@ namespace
                 return -1;
             }
             g_mainWindow = window;
+            GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(window);
             g_panels.SetRuntime(&g_gameRuntime);
             g_input.SetActiveContext(GPlatform::Input::InputContext::Editor);
             g_lastFrameTime = std::chrono::steady_clock::now();
@@ -2559,6 +2603,18 @@ namespace
                 g_timelineAssetDragId.clear();
             }
             break;
+        case WM_CTLCOLORMSGBOX:
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORSCROLLBAR:
+        case WM_CTLCOLORSTATIC:
+            return reinterpret_cast<LRESULT>(GPlatform::Editor::ThemeManager::Instance().HandleColorMessage(message, wParam, lParam));
+        case WM_DRAWITEM:
+            if (GPlatform::Editor::ThemeManager::Instance().DrawButton(
+                reinterpret_cast<const DRAWITEMSTRUCT*>(lParam))) return TRUE;
+            break;
         case WM_SIZE:
         {
             RECT client{};
@@ -2588,6 +2644,27 @@ namespace
         {
             switch (LOWORD(wParam))
             {
+            case CommandThemeSettings:
+            {
+                auto& theme = GPlatform::Editor::ThemeManager::Instance();
+                if (theme.EditPalette(window, GetThemeConfigPath()))
+                {
+                    theme.ApplyToWindow(window);
+                    if (g_timelineWindow) theme.ApplyToWindow(g_timelineWindow);
+                    DrawMenuBar(window);
+                }
+                return 0;
+            }
+            case CommandThemeReset:
+            {
+                auto& theme = GPlatform::Editor::ThemeManager::Instance();
+                theme.Reset();
+                (void)theme.Save(GetThemeConfigPath());
+                theme.ApplyToWindow(window);
+                if (g_timelineWindow) theme.ApplyToWindow(g_timelineWindow);
+                DrawMenuBar(window);
+                return 0;
+            }
             case CommandNewProject:
                 if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
                 NewProject(window); return 0;
@@ -2787,6 +2864,9 @@ namespace
             }
         }
         case WM_NOTIFY:
+            if (const auto* notification = reinterpret_cast<const NMHDR*>(lParam);
+                notification && notification->code == NM_CUSTOMDRAW)
+                return GPlatform::Editor::ThemeManager::Instance().HandleCustomDraw(notification);
             if (g_panels.HandleNotify(reinterpret_cast<const NMHDR*>(lParam),
                 g_gameRuntime.IsPlaying() ? g_gameRuntime.GetRuntimeScene() : g_scenes.GetCurrentScene()))
             {
@@ -2831,13 +2911,14 @@ namespace
 
     int RunEditor(HINSTANCE instance, int showCommand)
     {
+        (void)GPlatform::Editor::ThemeManager::Instance().Load(GetThemeConfigPath());
         WNDCLASSEXW windowClass{};
         windowClass.cbSize = sizeof(windowClass);
         windowClass.style = CS_HREDRAW | CS_VREDRAW;
         windowClass.lpfnWndProc = WindowProcedure;
         windowClass.hInstance = instance;
         windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        windowClass.hbrBackground = CreateSolidBrush(RGB(25, 29, 36));
+        windowClass.hbrBackground = CreateSolidBrush(GPlatform::Editor::ThemeManager::Instance().Palette().windowBackground);
         windowClass.lpszClassName = WindowClassName;
 
         if (!windowClass.hbrBackground || RegisterClassExW(&windowClass) == 0)
