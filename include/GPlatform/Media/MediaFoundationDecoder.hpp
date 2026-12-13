@@ -40,7 +40,7 @@ namespace GPlatform::Media
     struct DecoderConfig
     {
         DecoderStreamKind kind = DecoderStreamKind::Video;
-        std::uint32_t streamIndex = 0; // MF source-reader stream index; use MF_SOURCE_READER_FIRST_* by default.
+        std::uint32_t streamIndex = UINT32_MAX; // UINT32_MAX selects the first stream of the requested media kind.
         std::size_t queueCapacity = 8;
         std::uint32_t audioOutputSampleRate = 48000;
         std::uint32_t audioOutputChannels = 2;
