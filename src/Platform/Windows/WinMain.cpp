@@ -1104,7 +1104,7 @@ namespace
             return;
         }
         (void)SaveTimeline(window);
-        g_timelinePanelSignature.clear();
+        g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
         if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
     }
 
