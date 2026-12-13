@@ -195,10 +195,25 @@ namespace GPlatform::Project
             files.insert(absoluteManifest.lexically_relative(root));
             const auto assetDatabase = root / L".gplatform-assets";
             if (std::filesystem::is_regular_file(assetDatabase)) files.insert(L".gplatform-assets");
-            if (!CollectTree(root, root / assetDirectory, files) ||
-                !CollectTree(root, root / L"Scenes", files) ||
+            if (options.useExplicitAssetList)
+            {
+                for (const auto& relativeAsset : options.includedAssetPaths)
+                {
+                    if (!IsSafeRelative(relativeAsset))
+                    { SetError(error, "Resolved dependency contains an unsafe relative path"); return false; }
+                    const auto absoluteAsset = std::filesystem::weakly_canonical(root / relativeAsset);
+                    if (!IsWithin(root, absoluteAsset) || !std::filesystem::is_regular_file(absoluteAsset))
+                    { SetError(error, "Resolved dependency is missing or escapes the project root"); return false; }
+                    files.insert(std::filesystem::relative(absoluteAsset, root).lexically_normal());
+                    if (files.size() > MaximumEntries)
+                    { SetError(error, "Project contains too many package entries"); return false; }
+                }
+            }
+            else if (!CollectTree(root, root / assetDirectory, files))
+            { SetError(error, "Project asset directory contains an invalid entry"); return false; }
+            if (!CollectTree(root, root / L"Scenes", files) ||
                 !CollectTree(root, root / L"Timelines", files))
-            { SetError(error, "Project asset, scene, or Timeline directory contains an invalid entry"); return false; }
+            { SetError(error, "Project scene or Timeline directory contains an invalid entry"); return false; }
             const auto startupScene = root / startScene;
             if (!std::filesystem::is_regular_file(startupScene))
             { SetError(error, "Project startup scene is missing"); return false; }
