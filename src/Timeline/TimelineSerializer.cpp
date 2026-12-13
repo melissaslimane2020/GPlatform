@@ -120,7 +120,8 @@ namespace GPlatform::Timeline
                 !WriteCurve(out, p.red) || !WriteCurve(out, p.green) ||
                 !WriteCurve(out, p.blue) || !WriteCurve(out, p.luma) ||
                 !WriteWheel(out, p.shadows) || !WriteWheel(out, p.midtones) ||
-                !WriteWheel(out, p.highlights) || !WriteString(out, p.lutReference) ||\n                !Write(out, p.lutIntensity) || !WriteEnum(out, p.lutInterpolation)) return false;
+                !WriteWheel(out, p.highlights) || !WriteString(out, p.lutReference) ||
+                !Write(out, p.lutIntensity) || !WriteEnum(out, p.lutInterpolation)) return false;
             for (const auto& band : p.hueBands)
                 if (!Write(out, band.centerDegrees) || !Write(out, band.widthDegrees) ||
                     !Write(out, band.hueShiftDegrees) || !Write(out, band.saturation) ||
@@ -132,7 +133,8 @@ namespace GPlatform::Timeline
                 !ReadCurve(in, p.green) || !ReadCurve(in, p.blue) ||
                 !ReadCurve(in, p.luma) || !ReadWheel(in, p.shadows) ||
                 !ReadWheel(in, p.midtones) || !ReadWheel(in, p.highlights) ||
-                !ReadString(in, p.lutReference) || !Read(in, p.lutIntensity) ||\n                !ReadEnum(in, p.lutInterpolation, static_cast<std::uint8_t>(CubeInterpolation::Tetrahedral))) return false;
+                !ReadString(in, p.lutReference) || !Read(in, p.lutIntensity) ||
+                !ReadEnum(in, p.lutInterpolation, static_cast<std::uint8_t>(CubeInterpolation::Tetrahedral))) return false;
             for (auto& band : p.hueBands)
                 if (!Read(in, band.centerDegrees) || !Read(in, band.widthDegrees) ||
                     !Read(in, band.hueShiftDegrees) || !Read(in, band.saturation) ||
