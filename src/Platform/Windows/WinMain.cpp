@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <commdlg.h>
+#include <shlobj.h>
 #include <filesystem>
 #include <objbase.h>
 #include <iterator>
@@ -50,6 +51,7 @@ namespace
         CommandUndo = 1014,
         CommandRedo = 1015,
         CommandCreatorStudio = 1016,
+        CommandImportFolder = 1017,
         CommandPlayGame = 4403,
         CommandStopGame = 4404
     };
@@ -247,36 +249,86 @@ namespace
             MessageBoxW(window, L"Project or asset registry could not be saved.", WindowTitle, MB_OK | MB_ICONERROR);
     }
 
-    void ImportAsset(HWND window)
+    bool IsPathWithin(const std::filesystem::path& child, const std::filesystem::path& parent)
     {
-        if (!g_project.IsOpen())
+        const auto relative = child.lexically_relative(parent);
+        if (relative.empty()) return child == parent;
+        return *relative.begin() != L"..";
+    }
+
+    std::filesystem::path MakeNonConflictingAssetPath(
+        const std::filesystem::path& destinationDirectory,
+        const std::filesystem::path& source)
+    {
+        auto destination = destinationDirectory / source.filename();
+        if (!std::filesystem::exists(destination)) return destination;
+        const auto stem = source.stem().wstring();
+        const auto extension = source.extension().wstring();
+        for (std::uint32_t suffix = 2; suffix != 0; ++suffix)
         {
-            MessageBoxW(window, L"Open a project before importing assets.", WindowTitle, MB_OK | MB_ICONINFORMATION);
-            return;
+            destination = destinationDirectory /
+                (stem + L" (" + std::to_wstring(suffix) + L")" + extension);
+            if (!std::filesystem::exists(destination)) return destination;
         }
-        constexpr wchar_t filter[] = L"Supported Assets (*.*)\0*.*\0\0";
-        const auto source = ChooseFile(window, false, filter, nullptr);
-        if (source.empty()) return;
-        const auto* manifest = g_project.GetManifest();
-        if (!manifest) return;
-        const auto destinationDirectory = g_project.GetRootDirectory() / manifest->assetDirectory;
+        return {};
+    }
+
+    bool CopyImportedAsset(const std::filesystem::path& source,
+        const std::filesystem::path& destinationDirectory,
+        std::wstring& errorMessage)
+    {
         std::error_code error;
+        if (!std::filesystem::is_regular_file(source, error) || error)
+        {
+            errorMessage = L"Source is not a readable regular file: " + source.wstring();
+            return false;
+        }
         std::filesystem::create_directories(destinationDirectory, error);
-        if (error) return;
-        const auto destination = destinationDirectory / source.filename();
-        if (std::filesystem::exists(destination))
+        if (error)
         {
-            MessageBoxW(window, L"An asset with this filename already exists in the project Assets folder.", WindowTitle, MB_OK | MB_ICONWARNING);
-            return;
+            errorMessage = L"Could not create destination directory: " + destinationDirectory.wstring();
+            return false;
         }
-        if (!CopyFileW(source.c_str(), destination.c_str(), TRUE))
+        const auto sourceCanonical = std::filesystem::weakly_canonical(source, error);
+        if (error)
         {
-            MessageBoxW(window, L"The selected asset could not be copied into the project.", WindowTitle, MB_OK | MB_ICONERROR);
-            return;
+            errorMessage = L"Could not resolve source path: " + source.wstring();
+            return false;
         }
-        if (!g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory))
+        const auto directoryCanonical = std::filesystem::weakly_canonical(destinationDirectory, error);
+        if (error)
         {
-            MessageBoxW(window, L"The asset was copied, but the asset registry could not be refreshed.", WindowTitle, MB_OK | MB_ICONERROR);
+            errorMessage = L"Could not resolve project Assets directory.";
+            return false;
+        }
+        if (IsPathWithin(sourceCanonical, directoryCanonical))
+        {
+            errorMessage = L"Source is already inside the project Assets directory: " + source.wstring();
+            return false;
+        }
+
+        const auto destination = MakeNonConflictingAssetPath(destinationDirectory, source);
+        if (destination.empty())
+        {
+            errorMessage = L"Could not allocate a unique destination name for: " + source.wstring();
+            return false;
+        }
+        if (!std::filesystem::copy_file(source, destination, std::filesystem::copy_options::none, error))
+        {
+            errorMessage = L"Could not copy: " + source.wstring() + L" (" + error.message().c_str() + L")";
+            return false;
+        }
+        return true;
+    }
+
+    void RefreshImportedAssets(HWND window)
+    {
+        const auto* manifest = g_project.GetManifest();
+        if (!manifest || !g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory))
+        {
+            MessageBoxW(window,
+                L"Files were copied, but the project asset registry could not be refreshed. Reopen or rescan the project before relying on the Content Browser.",
+                WindowTitle, MB_OK | MB_ICONERROR);
             return;
         }
         if (!g_gameRuntime.IsPlaying())
@@ -286,6 +338,157 @@ namespace
         RefreshEditor(window);
     }
 
+    void ImportAsset(HWND window)
+    {
+        if (!g_project.IsOpen())
+        {
+            MessageBoxW(window, L"Open a project before importing assets.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        const auto* manifest = g_project.GetManifest();
+        if (!manifest) return;
+        constexpr DWORD SelectionCapacity = 32768;
+        std::vector<wchar_t> selection(SelectionCapacity, L'\0');
+        constexpr wchar_t filter[] = L"All Files (*.*)\0*.*\0\0";
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = window;
+        dialog.lpstrFilter = filter;
+        dialog.lpstrFile = selection.data();
+        dialog.nMaxFile = static_cast<DWORD>(selection.size());
+        dialog.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST |
+            OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&dialog)) return;
+
+        std::vector<std::filesystem::path> sources;
+        const wchar_t* cursor = selection.data();
+        const std::filesystem::path first(cursor);
+        cursor += std::wcslen(cursor) + 1;
+        if (*cursor == L'\0')
+            sources.push_back(first);
+        else
+            while (*cursor != L'\0')
+            {
+                sources.push_back(first / cursor);
+                cursor += std::wcslen(cursor) + 1;
+            }
+
+        const auto destinationDirectory = g_project.GetRootDirectory() / manifest->assetDirectory;
+        std::size_t imported = 0;
+        std::vector<std::wstring> errors;
+        for (const auto& source : sources)
+        {
+            std::wstring error;
+            if (CopyImportedAsset(source, destinationDirectory, error)) ++imported;
+            else if (errors.size() < 8) errors.push_back(std::move(error));
+        }
+        if (imported > 0) RefreshImportedAssets(window);
+        std::wstring summary = L"Imported " + std::to_wstring(imported) +
+            L" of " + std::to_wstring(sources.size()) + L" selected file(s).";
+        for (const auto& error : errors) summary += L"\r\n\r\n" + error;
+        if (!errors.empty() || imported == 0)
+            MessageBoxW(window, summary.c_str(), L"Asset Import Results", MB_OK | MB_ICONWARNING);
+        else
+            MessageBoxW(window, summary.c_str(), L"Asset Import Results", MB_OK | MB_ICONINFORMATION);
+    }
+
+    void ImportAssetFolder(HWND window)
+    {
+        if (!g_project.IsOpen())
+        {
+            MessageBoxW(window, L"Open a project before importing an asset folder.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        const auto* manifest = g_project.GetManifest();
+        if (!manifest) return;
+
+        BROWSEINFOW browse{};
+        browse.hwndOwner = window;
+        browse.lpszTitle = L"Select a folder to import into the project Assets directory";
+        browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX;
+        PIDLIST_ABSOLUTE selectedFolder = SHBrowseForFolderW(&browse);
+        if (!selectedFolder) return;
+        std::array<wchar_t, MAX_PATH> selectedPath{};
+        const bool pathResolved = SHGetPathFromIDListW(selectedFolder, selectedPath.data()) != FALSE;
+        CoTaskMemFree(selectedFolder);
+        if (!pathResolved || selectedPath[0] == L'\0')
+        {
+            MessageBoxW(window, L"The selected folder path could not be resolved.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+
+        const std::filesystem::path sourceRoot(selectedPath.data());
+        const auto destinationRoot = g_project.GetRootDirectory() / manifest->assetDirectory;
+        std::error_code error;
+        const auto sourceCanonical = std::filesystem::weakly_canonical(sourceRoot, error);
+        if (error) return;
+        const auto destinationCanonical = std::filesystem::weakly_canonical(destinationRoot, error);
+        if (error)
+        {
+            MessageBoxW(window, L"The project Assets directory could not be resolved.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+        if (IsPathWithin(sourceCanonical, destinationCanonical) ||
+            IsPathWithin(destinationCanonical, sourceCanonical))
+        {
+            MessageBoxW(window,
+                L"The selected folder overlaps the project Assets directory. Choose a separate source folder to prevent recursive self-import.",
+                L"Folder Import", MB_OK | MB_ICONWARNING);
+            return;
+        }
+
+        std::size_t imported = 0;
+        std::size_t skipped = 0;
+        std::vector<std::wstring> errors;
+        std::filesystem::recursive_directory_iterator iterator(
+            sourceRoot, std::filesystem::directory_options::skip_permission_denied, error);
+        const std::filesystem::recursive_directory_iterator end;
+        if (error)
+        {
+            MessageBoxW(window, L"The selected folder could not be enumerated.", L"Folder Import", MB_OK | MB_ICONERROR);
+            return;
+        }
+        for (; iterator != end; iterator.increment(error))
+        {
+            if (error)
+            {
+                ++skipped;
+                if (errors.size() < 8) errors.push_back(L"Folder enumeration error: " + error.message().c_str());
+                error.clear();
+                continue;
+            }
+            const auto& entry = *iterator;
+            std::error_code entryError;
+            if (entry.is_symlink(entryError))
+            {
+                if (entry.is_directory(entryError)) iterator.disable_recursion_pending();
+                ++skipped;
+                continue;
+            }
+            if (!entry.is_regular_file(entryError) || entryError) continue;
+
+            const auto relative = std::filesystem::relative(entry.path(), sourceRoot, entryError);
+            if (entryError || relative.empty() || *relative.begin() == L"..")
+            {
+                ++skipped;
+                continue;
+            }
+            const auto targetDirectory = (destinationRoot / relative).parent_path();
+            std::wstring copyError;
+            if (CopyImportedAsset(entry.path(), targetDirectory, copyError)) ++imported;
+            else
+            {
+                ++skipped;
+                if (errors.size() < 8) errors.push_back(std::move(copyError));
+            }
+        }
+        if (imported > 0) RefreshImportedAssets(window);
+        std::wstring summary = L"Imported " + std::to_wstring(imported) +
+            L" file(s); skipped or failed: " + std::to_wstring(skipped) + L".";
+        for (const auto& item : errors) summary += L"\r\n\r\n" + item;
+        MessageBoxW(window, summary.c_str(), L"Folder Import Results",
+            skipped == 0 ? MB_OK | MB_ICONINFORMATION : MB_OK | MB_ICONWARNING);
+    }
     void SaveScene(HWND window)
     {
         if (!g_project.IsOpen())
@@ -314,7 +517,8 @@ namespace
         AppendMenuW(file, MF_STRING, CommandOpenScene, L"Open Scene...");
         AppendMenuW(file, MF_STRING, CommandSaveScene, L"Save Scene");
         AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(file, MF_STRING, CommandImportAsset, L"Import Asset...");
+        AppendMenuW(file, MF_STRING, CommandImportAsset, L"Import Files...");
+        AppendMenuW(file, MF_STRING, CommandImportFolder, L"Import Folder...");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"File");
 
         HMENU edit = CreatePopupMenu();
@@ -495,6 +699,7 @@ namespace
                 if (g_gameRuntime.IsPlaying()) return 0;
                 SaveScene(window); return 0;
             case CommandImportAsset: ImportAsset(window); return 0;
+            case CommandImportFolder: ImportAssetFolder(window); return 0;
             case CommandPlayGame:
             {
                 GPlatform::Editor::StopAudioEditorPreview();
