@@ -111,7 +111,9 @@ namespace GPlatform::Project
                 IWICColorContext* contexts[] = { colorContext.Get() }; UINT actual = 0;
                 if (SUCCEEDED(frame->GetColorContexts(1, contexts, &actual)) && actual == 1) {
                     UINT profileBytes = 0;
-                    if (SUCCEEDED(colorContext->GetProfileBytes(&profileBytes, nullptr)) && profileBytes > 0 && profileBytes <= 4U * 1024U * 1024U) {
+                    const HRESULT profileSizeResult = colorContext->GetProfileBytes(&profileBytes, nullptr);
+                    if ((SUCCEEDED(profileSizeResult) || profileSizeResult == WINCODEC_ERR_INSUFFICIENTBUFFER) &&
+                        profileBytes > 0 && profileBytes <= 4U * 1024U * 1024U) {
                         std::vector<BYTE> profile(profileBytes);
                         if (SUCCEEDED(colorContext->GetProfileBytes(&profileBytes, profile.data()))) {
                             static constexpr char hex[] = "0123456789abcdef";
