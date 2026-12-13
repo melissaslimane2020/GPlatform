@@ -50,6 +50,7 @@ namespace GPlatform::Editor
         int bodyFontPoints = 9;
         int timelineRulerHeight = 28;
         int timelineTrackHeight = 42;
+        int timelineLabelWidth = 150;
         int buttonCornerRadius = 7;
         int borderThickness = 1;
     };
