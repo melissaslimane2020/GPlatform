@@ -24,9 +24,11 @@ namespace
     std::vector<Creator::DisplayCaptureDevice> g_displays;
     HINSTANCE g_instance = nullptr;
     Creator::ScreenRecorder g_recorder;
+    bool g_sourcesInitialized = false;
     void RefreshSources()
     {
         if (!g_displayCombo || !g_microphoneCombo || !g_audioOutputCombo || g_recorder.IsRecording()) return;
+        const bool initialEnumeration = !g_sourcesInitialized;
         const LRESULT oldDisplayIndex = SendMessageW(g_displayCombo, CB_GETCURSEL, 0, 0);
         const LRESULT oldMicrophoneIndex = SendMessageW(g_microphoneCombo, CB_GETCURSEL, 0, 0);
         const Creator::DisplayCaptureDevice oldDisplay =
@@ -67,12 +69,12 @@ namespace
             SendMessageW(g_audioOutputCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(output.name.c_str()));
             if (!oldOutput.id.empty() && output.id == oldOutput.id) selectedOutput = static_cast<LRESULT>(i);
         }
-        if (selectedOutput == CB_ERR && oldOutput.id.empty() && !g_audioOutputs.empty()) selectedOutput = 0;
+        if (selectedOutput == CB_ERR && initialEnumeration && !g_audioOutputs.empty()) selectedOutput = 0;
         if (selectedOutput != CB_ERR) SendMessageW(g_audioOutputCombo, CB_SETCURSEL, selectedOutput, 0);
         else if (g_audioOutputs.empty()) SendMessageW(g_audioOutputCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No audio output detected"));
         else if (!oldOutput.id.empty() && g_status) SetWindowTextW(g_status, L"Previously selected audio output is unavailable. Choose an output explicitly.");
-        if (selectedDisplay == CB_ERR && oldDisplay.deviceName.empty() && !g_displays.empty()) selectedDisplay = 0;
-        if (selectedMicrophone == CB_ERR && oldMicrophone.id.empty() && !g_microphones.empty()) selectedMicrophone = 0;
+        if (selectedDisplay == CB_ERR && initialEnumeration && !g_displays.empty()) selectedDisplay = 0;
+        if (selectedMicrophone == CB_ERR && initialEnumeration && !g_microphones.empty()) selectedMicrophone = 0;
         if (selectedDisplay != CB_ERR) SendMessageW(g_displayCombo, CB_SETCURSEL, selectedDisplay, 0);
         else if (g_displays.empty()) SendMessageW(g_displayCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No display available for capture"));
         else if (!oldDisplay.deviceName.empty() && g_status) SetWindowTextW(g_status, L"Previously selected display is unavailable. Choose a display explicitly.");
@@ -316,6 +318,7 @@ namespace
             g_microphoneCombo = nullptr; g_systemAudioCheck = nullptr; g_microphoneCheck = nullptr; g_displayCombo = nullptr; g_audioOutputCombo = nullptr;
             g_regionX = nullptr; g_regionY = nullptr; g_regionWidth = nullptr; g_regionHeight = nullptr;
             g_microphones.clear(); g_audioOutputs.clear(); g_displays.clear();
+            g_sourcesInitialized = false;
             return 0;
         default: break;
         }
