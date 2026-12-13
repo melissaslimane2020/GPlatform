@@ -31,7 +31,7 @@ unsigned char ClampByte(double value) noexcept {
 }
 bool ValidEffect(const TimelineVisualEffect& effect) noexcept {
     if (!std::isfinite(effect.intensity) || !std::isfinite(effect.secondary) ||
-        static_cast<unsigned>(effect.type) > static_cast<unsigned>(TimelineVisualEffectType::Sharpen))
+        static_cast<unsigned>(effect.type) > static_cast<unsigned>(TimelineVisualEffectType::ColorCorrection))
         return false;
     switch (effect.type) {
     case TimelineVisualEffectType::Exposure: return effect.intensity >= -16.0 && effect.intensity <= 16.0;
@@ -43,6 +43,7 @@ bool ValidEffect(const TimelineVisualEffect& effect) noexcept {
     case TimelineVisualEffectType::GaussianBlur: return effect.intensity >= 0.0 && effect.intensity <= 8.0;
     case TimelineVisualEffectType::Vignette: return effect.intensity >= 0.0 && effect.intensity <= 1.0;
     case TimelineVisualEffectType::Sharpen: return effect.intensity >= 0.0 && effect.intensity <= 2.0;
+    case TimelineVisualEffectType::ColorCorrection: return ColorScience::Valid(effect.colorCorrection);
     }
     return false;
 }
@@ -93,10 +94,17 @@ bool TimelineVisualEffectsEngine::ApplyEffects(const Media::DecodedSample& input
                 case TimelineVisualEffectType::GaussianBlur: return effect.intensity == 0.0;
                 case TimelineVisualEffectType::Vignette: return effect.intensity == 0.0;
                 case TimelineVisualEffectType::Sharpen: return effect.intensity == 0.0;
+                case TimelineVisualEffectType::ColorCorrection: return false;
                 }
                 return true;
             }();
             if (neutral) continue;
+            if (effect.type == TimelineVisualEffectType::ColorCorrection) {
+                Media::DecodedSample corrected;
+                if (!ApplyColorCorrection(current, effect.colorCorrection, corrected)) return false;
+                current = std::move(corrected);
+                continue;
+            }
             Media::DecodedSample blurred;
             const int radius = static_cast<int>(std::ceil(effect.intensity));
             if (effect.type == TimelineVisualEffectType::GaussianBlur)
