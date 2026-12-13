@@ -161,6 +161,26 @@ int main()
         !exportSnapshot.dependencies.empty() &&
         exportSnapshot.dependencies.front().sha256.size() == 64,
         "Export service omitted dependency hashes, manifest, or report.");
+    const auto asyncExtractedPath = root / L"AsyncExtracted";
+    Require(AssetCooker::ExtractPackage(asyncPackage, asyncExtractedPath, &packageError),
+        packageError.empty() ? "Asynchronous package extraction failed." : packageError.c_str());
+    Require(std::filesystem::is_regular_file(asyncExtractedPath / L"GPlatformExportManifest.json"),
+        "Export package did not carry its verified dependency manifest internally.");
+    {
+        std::ifstream embedded(asyncExtractedPath / L"GPlatformExportManifest.json", std::ios::binary);
+        const std::string contents((std::istreambuf_iterator<char>(embedded)), std::istreambuf_iterator<char>());
+        Require(contents.find("gplatform.export-manifest.v1") != std::string::npos,
+            "Embedded export manifest schema was not preserved.");
+    }
+
+    // Cancellation is observed inside the actual byte-copy loop, not only between phases.
+    const auto packageSizeBeforeCancel = std::filesystem::file_size(packagePath);
+    AssetCookOptions cancelOptions;
+    cancelOptions.onProgress = [](std::uint64_t, std::uint64_t) { return false; };
+    Require(!AssetCooker::CookProject(manifestPath, packagePath, cancelOptions, &packageError),
+        "AssetCooker ignored an immediate progress-callback cancellation.");
+    Require(std::filesystem::file_size(packagePath) == packageSizeBeforeCancel,
+        "Cancelled cooking replaced the previously published package.");
 
     // Failed exports must not replace the last valid package.
     const auto validPackageSize = std::filesystem::file_size(packagePath);
