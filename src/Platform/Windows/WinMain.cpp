@@ -1129,9 +1129,9 @@ namespace
             MessageBoxW(window, L"Select a clip row in the Timeline panel first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
             return;
         }
-        if (!g_timeline->RemoveClip(*selected))
+        if (!g_timeline->RippleDeleteClip(*selected))
         {
-            MessageBoxW(window, L"The selected clip could not be deleted. Its track may be locked.", WindowTitle, MB_OK | MB_ICONWARNING);
+            MessageBoxW(window, L"The selected clip could not be ripple-deleted. Its track may be locked or the timeline state is invalid.", WindowTitle, MB_OK | MB_ICONWARNING);
             return;
         }
         (void)SaveTimeline(window);
