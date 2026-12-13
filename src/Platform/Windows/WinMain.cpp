@@ -2387,6 +2387,17 @@ namespace
             GPlatform::Project::ProjectRecoveryService::DiscardScene(g_project.GetRootDirectory());
     }
 
+    BOOL CALLBACK ApplyThemeToThreadWindow(HWND window, LPARAM) noexcept
+    {
+        GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(window);
+        return TRUE;
+    }
+
+    void ApplyThemeToOpenWindows(HWND)
+    {
+        EnumThreadWindows(GetCurrentThreadId(), ApplyThemeToThreadWindow, 0);
+    }
+
     void ApplyMenuTheme(HWND window)
     {
         HMENU menu = GetMenu(window);
@@ -2680,8 +2691,7 @@ namespace
                 auto& theme = GPlatform::Editor::ThemeManager::Instance();
                 if (theme.EditPalette(window, GetThemeConfigPath()))
                 {
-                    theme.ApplyToWindow(window);
-                    if (g_timelineWindow) theme.ApplyToWindow(g_timelineWindow);
+                    ApplyThemeToOpenWindows(window);
                     ApplyMenuTheme(window);
                 }
                 return 0;
@@ -2691,8 +2701,7 @@ namespace
                 auto& theme = GPlatform::Editor::ThemeManager::Instance();
                 theme.Reset();
                 (void)theme.Save(GetThemeConfigPath());
-                theme.ApplyToWindow(window);
-                if (g_timelineWindow) theme.ApplyToWindow(g_timelineWindow);
+                ApplyThemeToOpenWindows(window);
                 ApplyMenuTheme(window);
                 return 0;
             }
