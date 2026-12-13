@@ -4,6 +4,7 @@
 #include "GPlatform/Runtime/FixedTimestepLoop.hpp"
 #include "GPlatform/Runtime/GameSessionController.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
+#include "GPlatform/Project/ProjectManager.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -498,6 +499,29 @@ int main()
         Require(actorWorld.DestroyEntity(actor));
         Require(destroyed == 1 && classified == 2);
     }
+
+    const auto projectTestRoot = std::filesystem::temp_directory_path() / "gplatform-project-timeline-manifest";
+    std::filesystem::create_directories(projectTestRoot);
+    const auto legacyManifestPath = projectTestRoot / "Legacy.gproj";
+    {
+        std::ofstream legacy(legacyManifestPath, std::ios::binary | std::ios::trunc);
+        legacy << "GPLATFORM_PROJECT 1\n";
+        legacy << "id \"legacy-project\"\n";
+        legacy << "name \"Legacy Project\"\n";
+        legacy << "start_scene \"Scenes/Main.gscene\"\n";
+        legacy << "asset_directory \"Assets\"\n";
+    }
+    GPlatform::Project::ProjectManager legacyProject;
+    Require(legacyProject.Open(legacyManifestPath));
+    Require(legacyProject.GetManifest()->startTimeline == L"Timelines/Main.gtimeline");
+    Require(legacyProject.SetStartTimeline(std::filesystem::path(L"Timelines/Review.gtimeline")));
+    Require(legacyProject.Save());
+    GPlatform::Project::ProjectManager reopenedProject;
+    Require(reopenedProject.Open(legacyManifestPath));
+    Require(reopenedProject.GetManifest()->startTimeline == L"Timelines/Review.gtimeline");
+    Require(!reopenedProject.SetStartTimeline(std::filesystem::path(L"../outside.gtimeline")));
+    std::error_code projectCleanupError;
+    std::filesystem::remove_all(projectTestRoot, projectCleanupError);
 
     return 0;
 }
