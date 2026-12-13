@@ -1,4 +1,5 @@
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
+#include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Creator/ScreenRecorder.hpp"
 #include <commdlg.h>
 #include <commctrl.h>
@@ -280,6 +281,24 @@ namespace
     {
         switch (message)
         {
+        case WM_ERASEBKGND:
+        {
+            RECT client{};
+            GetClientRect(window, &client);
+            FillRect(reinterpret_cast<HDC>(wParam), &client, ThemeManager::Instance().WindowBrush());
+            return TRUE;
+        }
+        case WM_CTLCOLORMSGBOX:
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORSCROLLBAR:
+        case WM_CTLCOLORSTATIC:
+            return reinterpret_cast<LRESULT>(ThemeManager::Instance().HandleColorMessage(message, wParam, lParam));
+        case WM_DRAWITEM:
+            if (ThemeManager::Instance().DrawButton(reinterpret_cast<const DRAWITEMSTRUCT*>(lParam))) return TRUE;
+            break;
         case WM_CREATE:
             g_window = window;
             g_status = CreateWindowExW(0, L"STATIC", L"Ready", WS_CHILD | WS_VISIBLE,
@@ -341,8 +360,16 @@ namespace
                 540, 460, 90, 26, window, reinterpret_cast<HMENU>(RegionHeightId), g_instance, nullptr);
             SetTimer(window, RefreshTimerId, 500, nullptr);
             UpdateStatus();
+            ThemeManager::Instance().ApplyToWindow(window);
             return 0;
         case WM_SIZE: LayoutControls(window); return 0;
+        case WM_NOTIFY:
+        {
+            const auto* notification = reinterpret_cast<const NMHDR*>(lParam);
+            if (notification && notification->code == NM_CUSTOMDRAW)
+                return ThemeManager::Instance().HandleCustomDraw(notification);
+            break;
+        }
         case WM_COMMAND:
             if (LOWORD(wParam) == StartButtonId) { StartRecording(); return 0; }
             if (LOWORD(wParam) == StopButtonId) { StopRecording(); return 0; }
