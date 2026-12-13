@@ -74,7 +74,18 @@ namespace GPlatform::Project
             return true;
         }
 
-        class TemporaryFile final\n        {\n        public:\n            explicit TemporaryFile(std::filesystem::path path) : m_path(std::move(path)) {}\n            ~TemporaryFile() { if (!m_released) { std::error_code error; std::filesystem::remove(m_path, error); } }\n            void Release() noexcept { m_released = true; }\n        private:\n            std::filesystem::path m_path;\n            bool m_released = false;\n        };\n\n        bool CollectTree(const std::filesystem::path& root, const std::filesystem::path& directory,
+        class TemporaryFile final\n        {\n        public:\n            explicit TemporaryFile(std::filesystem::path path) : m_path(std::move(path)) {}\n            ~TemporaryFile() { if (!m_released) { std::error_code error; std::filesystem::remove(m_path, error); } }\n            void Release() noexcept { m_released = true; }\n        private:\n            std::filesystem::path m_path;\n            bool m_released = false;\n        };\n\n        class TemporaryDirectory final
+        {
+        public:
+            explicit TemporaryDirectory(std::filesystem::path path) : m_path(std::move(path)) {}
+            ~TemporaryDirectory() { if (!m_released) { std::error_code error; std::filesystem::remove_all(m_path, error); } }
+            void Release() noexcept { m_released = true; }
+        private:
+            std::filesystem::path m_path;
+            bool m_released = false;
+        };
+
+        bool CollectTree(const std::filesystem::path& root, const std::filesystem::path& directory,
             std::set<std::filesystem::path>& files)
         {
             if (!std::filesystem::exists(directory)) return true;
@@ -200,8 +211,18 @@ namespace GPlatform::Project
                 version != PackageVersion || !ReadValue(input, count) || count > MaximumEntries)
             { SetError(error, "Invalid or unsupported package header"); return false; }
 
-            std::filesystem::create_directories(outputDirectory);
-            const auto root = std::filesystem::weakly_canonical(outputDirectory);
+            std::error_code pathError;
+            if (std::filesystem::exists(outputDirectory, pathError) || pathError)
+            { SetError(error, "Extraction destination must not already exist; existing data is never overwritten"); return false; }
+            const auto parent = outputDirectory.parent_path().empty()
+                ? std::filesystem::current_path() : outputDirectory.parent_path();
+            std::filesystem::create_directories(parent);
+            const auto stagingDirectory = std::filesystem::path(outputDirectory.wstring() + L".tmp");
+            if (std::filesystem::exists(stagingDirectory))
+            { SetError(error, "A previous extraction staging directory already exists"); return false; }
+            TemporaryDirectory stagingGuard(stagingDirectory);
+            std::filesystem::create_directories(stagingDirectory);
+            const auto root = std::filesystem::weakly_canonical(stagingDirectory);
             std::set<std::filesystem::path> written;
             std::vector<char> buffer(1024 * 1024);
             for (std::uint32_t index = 0; index < count; ++index)
@@ -236,10 +257,17 @@ namespace GPlatform::Project
                     if (!output) { SetError(error, "Could not write extracted file"); return false; }
                     remaining -= static_cast<std::uint64_t>(chunk);
                 }
+                output.flush();
+                if (!output) { SetError(error, "Could not flush extracted file"); return false; }
             }
             char trailing = 0;
             if (input.read(&trailing, 1)) { SetError(error, "Package contains unexpected trailing data"); return false; }
             if (!input.eof()) { SetError(error, "Could not validate package end"); return false; }
+            std::error_code publishError;
+            std::filesystem::rename(stagingDirectory, outputDirectory, publishError);
+            if (publishError)
+            { SetError(error, "Could not atomically publish extracted project; the destination was not modified"); return false; }
+            stagingGuard.Release();
             if (error) error->clear();
             return true;
         }
