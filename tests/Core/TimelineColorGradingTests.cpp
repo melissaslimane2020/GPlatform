@@ -1,11 +1,13 @@
 #include "GPlatform/Timeline/TimelineEngine.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
+#include "GPlatform/Timeline/TimelineVisualEffectsEngine.hpp"
 
 #include <cassert>
 #include <array>
 #include <cstdint>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 
 using namespace GPlatform;
@@ -52,6 +54,9 @@ int main() {
     grading.shadows.offset = {0.05,0.0,-0.05};
     grading.shadows.strength = 0.5;
     grading.hueBands[0].hueShiftDegrees = 12.0;
+    const auto lutFile = std::filesystem::temp_directory_path() / "gplatform-identity-test.cube";
+    { std::ofstream file(lutFile); file << cubeText; }
+    grading.lutReference = lutFile.string();
     grading.lutIntensity = 0.65;
     grading.lutInterpolation = CubeInterpolation::Trilinear;
     grading.hueBands[0].saturation = 1.2;
@@ -87,8 +92,8 @@ int main() {
     assert(state.clips[0].colorGrading.shadows.strength == 0.5);
     assert(state.clips[0].colorGrading.hueBands[0].hueShiftDegrees == 12.0);
     assert(state.clips[0].colorGrading.lutIntensity == 0.65);
-    assert(state.clips[0].colorGrading.lutInterpolation == CubeInterpolation::Trilinear);
+    assert(state.clips[0].colorGrading.lutInterpolation == CubeInterpolation::Trilinear);\n    assert(state.clips[0].colorGrading.lutReference == lutFile.string());
     std::error_code ec;
-    std::filesystem::remove(file, ec);
+    std::filesystem::remove(file, ec);\n    std::filesystem::remove(lutFile, ec);
     return 0;
 }
