@@ -1,4 +1,5 @@
 #include "GPlatform/Input/InputSystem.hpp"
+#include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Renderer/D3D11RuntimeRenderer.hpp"
 #include "GPlatform/Runtime/GameRuntime.hpp"
 
@@ -84,8 +85,25 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         if (arguments) LocalFree(arguments);
         return EXIT_FAILURE;
     }
-    const std::filesystem::path contentPath(arguments[1]);
+    std::filesystem::path contentPath(arguments[1]);
     LocalFree(arguments);
+
+    std::filesystem::path extractedPackageRoot;
+    if (contentPath.extension() == L".gpack")
+    {
+        extractedPackageRoot = std::filesystem::temp_directory_path() /
+            (L"GPlatformPlayer-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+        std::string packageError;
+        if (!GPlatform::Project::AssetCooker::ExtractPackage(contentPath, extractedPackageRoot, &packageError))
+        {
+            const std::wstring message = packageError.empty()
+                ? L"The selected project package could not be extracted."
+                : std::wstring(packageError.begin(), packageError.end());
+            MessageBoxW(nullptr, message.c_str(), PlayerTitle, MB_OK | MB_ICONERROR);
+            return EXIT_FAILURE;
+        }
+        contentPath = extractedPackageRoot / L"Project.gproj";
+    }
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     PlayerHost player;
@@ -99,6 +117,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         MessageBoxW(nullptr, message.c_str(), PlayerTitle, MB_OK | MB_ICONERROR);
         player.runtime.Shutdown();
         CoUninitialize();
+        if (!extractedPackageRoot.empty()) { std::error_code cleanup; std::filesystem::remove_all(extractedPackageRoot, cleanup); }
         return EXIT_FAILURE;
     }
 
@@ -114,6 +133,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     {
         player.runtime.Shutdown();
         CoUninitialize();
+        if (!extractedPackageRoot.empty()) { std::error_code cleanup; std::filesystem::remove_all(extractedPackageRoot, cleanup); }
         return EXIT_FAILURE;
     }
 
@@ -125,6 +145,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         UnregisterClassW(PlayerClassName, instance);
         player.runtime.Shutdown();
         CoUninitialize();
+        if (!extractedPackageRoot.empty()) { std::error_code cleanup; std::filesystem::remove_all(extractedPackageRoot, cleanup); }
         return EXIT_FAILURE;
     }
 
@@ -156,6 +177,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     player.renderer.Shutdown();
     player.runtime.Shutdown();
     UnregisterClassW(PlayerClassName, instance);
+    if (!extractedPackageRoot.empty()) { std::error_code cleanup; std::filesystem::remove_all(extractedPackageRoot, cleanup); }
     CoUninitialize();
     return EXIT_SUCCESS;
 }
