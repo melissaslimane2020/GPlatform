@@ -11,6 +11,7 @@ add_library(GPlatformRuntime STATIC
     Project/ProjectManifest.cpp
     Project/ProjectManager.cpp
     Project/AssetRegistry.cpp
+    Project/MediaLibraryService.cpp
     Project/AssetPipeline.cpp
     Project/AssetCooker.cpp
 )
