@@ -131,6 +131,7 @@ namespace
                 details += L"\r\nH.264 encoder: " + stats.videoEncoderName + L" (hardware verified)";
             else if (stats.state == Creator::RecordingState::Failed)
                 details += L"\r\nH.264 hardware encoder: not verified";
+            if (stats.mp4Validated && !stats.mp4ValidationSummary.empty()) details += L"\r\n" + stats.mp4ValidationSummary;
             if (!stats.outputPath.empty()) details += L"\r\n" + stats.outputPath.wstring();
             SetWindowTextW(g_details, details.c_str());
         }
