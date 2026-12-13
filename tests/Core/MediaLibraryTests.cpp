@@ -167,6 +167,15 @@ int main()
     Require(std::filesystem::is_regular_file(waveformResult.waveformPath));
     Require(waveformResult.waveformPeaks.size() == 512);
     Require(waveformResult.waveformPeaks.front() > 0.3f);
+    Require(waveformResult.waveformRms.size() == 512);
+    Require(waveformResult.waveformRms.front() > 0.2f);
+    Require(waveformResult.waveformRms.front() < waveformResult.waveformPeaks.front());
+    {
+        std::ifstream waveformFile(waveformResult.waveformPath, std::ios::binary);
+        char formatMagic[sizeof("GPLATFORM_WAVEFORM_2")]{};
+        waveformFile.read(formatMagic, sizeof(formatMagic));
+        Require(std::string(formatMagic) == "GPLATFORM_WAVEFORM_2");
+    }
     processing.Shutdown();
 
     const auto duplicateImport = library.Import(external);
