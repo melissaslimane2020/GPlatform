@@ -281,6 +281,37 @@ namespace
         }
     }
 
+    bool InitializeTimelinePlayback(HWND window)
+    {
+        if (!g_timeline) return false;
+        if (g_timelinePlayback) return true;
+        if (!g_gameRuntime.Audio().IsInitialized() && !g_gameRuntime.InitializeAudio())
+        {
+            const auto audioError = g_gameRuntime.Audio().GetLastError();
+            const std::wstring audioErrorWide(audioError.begin(), audioError.end());
+            MessageBoxW(window, (L"Timeline audio could not initialize: " + audioErrorWide).c_str(),
+                WindowTitle, MB_OK | MB_ICONERROR);
+            return false;
+        }
+
+        auto mixer = std::make_unique<GPlatform::Audio::TimelineAudioMixer>();
+        GPlatform::Timeline::TimelinePlaybackRuntimeConfig config;
+        config.audioSampleRate = 48000;
+        config.audioChannels = 2;
+        auto playback = std::make_unique<GPlatform::Timeline::TimelinePlaybackRuntime>(
+            *g_timeline, g_assets, g_project.GetRootDirectory(), g_gameRuntime.Audio(),
+            *mixer, g_panels.GetD3D11Viewport(), config);
+        if (!playback->Initialize())
+        {
+            playback->Shutdown();
+            MessageBoxW(window, L"Timeline playback could not attach to the audio engine.", WindowTitle, MB_OK | MB_ICONERROR);
+            return false;
+        }
+        g_timelineMixer = std::move(mixer);
+        g_timelinePlayback = std::move(playback);
+        return true;
+    }
+
     void DestroyTimelineSession() noexcept
     {
         if (g_timelinePlayback)
@@ -303,7 +334,6 @@ namespace
             MessageBoxW(window, L"Create or open a project before using Timeline.", WindowTitle, MB_OK | MB_ICONINFORMATION);
             return false;
         }
-        DestroyTimelineSession();
         auto timeline = std::make_unique<GPlatform::Timeline::TimelineEngine>();
         const auto defaultPath = g_project.GetRootDirectory() / L"Timelines" / L"Main.gtimeline";
         auto selectedPath = requestedPath.empty() ? defaultPath : requestedPath;
@@ -348,34 +378,15 @@ namespace
             }
         }
 
-        if (!g_gameRuntime.Audio().IsInitialized() && !g_gameRuntime.InitializeAudio())
-        {
-            const auto audioError = g_gameRuntime.Audio().GetLastError();
-            const std::wstring audioErrorWide(audioError.begin(), audioError.end());
-            MessageBoxW(window, (L"Timeline audio could not initialize: " + audioErrorWide).c_str(),
-                WindowTitle, MB_OK | MB_ICONERROR);
-            return false;
-        }
-
-        auto mixer = std::make_unique<GPlatform::Audio::TimelineAudioMixer>();
-        GPlatform::Timeline::TimelinePlaybackRuntimeConfig config;
-        config.audioSampleRate = 48000;
-        config.audioChannels = 2;
-        auto playback = std::make_unique<GPlatform::Timeline::TimelinePlaybackRuntime>(
-            *timeline, g_assets, g_project.GetRootDirectory(), g_gameRuntime.Audio(),
-            *mixer, g_panels.GetD3D11Viewport(), config);
-        if (!playback->Initialize())
-        {
-            playback->Shutdown();
-            MessageBoxW(window, L"Timeline playback could not attach to the audio engine.", WindowTitle, MB_OK | MB_ICONERROR);
-            return false;
-        }
+        if (g_timeline && !g_timelinePath.empty())
+            (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
+        DestroyTimelineSession();
         g_timeline = std::move(timeline);
-        g_timelineMixer = std::move(mixer);
-        g_timelinePlayback = std::move(playback);
         g_timelinePath = selectedPath;
         if (!loaded && !GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath))
             MessageBoxW(window, L"Timeline was created in memory, but its project file could not be saved.", WindowTitle, MB_OK | MB_ICONWARNING);
+        // Editing and persistence remain available if no audio device is present.
+        (void)InitializeTimelinePlayback(window);
         return true;
     }
 
@@ -1123,7 +1134,7 @@ namespace
             case CommandTimelinePlay:
                 if (g_gameRuntime.IsPlaying())
                     MessageBoxW(window, L"Stop Game Play mode before starting Timeline playback.", WindowTitle, MB_OK | MB_ICONINFORMATION);
-                else if (!g_timelinePlayback || !g_timelinePlayback->Play())
+                else if (!InitializeTimelinePlayback(window) || !g_timelinePlayback->Play())
                     MessageBoxW(window, L"Timeline playback could not start. Check the Timeline range and audio device.", WindowTitle, MB_OK | MB_ICONERROR);
                 return 0;
             case CommandTimelinePause:
