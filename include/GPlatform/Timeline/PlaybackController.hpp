@@ -120,7 +120,7 @@ namespace GPlatform::Timeline
             return state.outPoint > state.inPoint ? state.outPoint : state.duration;
         }
 
-        void AdvanceLocked(TimePoint now) noexcept
+        void AdvanceLocked(TimePoint now)
         {
             if (m_state != PlaybackState::Playing) { m_lastUpdate = now; return; }
             if (now < m_lastUpdate) { m_lastUpdate = now; return; }
