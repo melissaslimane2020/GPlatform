@@ -14,10 +14,11 @@ namespace
     constexpr int StartButtonId = 9201, StopButtonId = 9202, FrameRateComboId = 9203;
     constexpr int StatusLabelId = 9204, DetailsLabelId = 9205;
     constexpr int MicrophoneComboId = 9207, SystemAudioCheckId = 9208, MicrophoneCheckId = 9209, DisplayComboId = 9210;
+    constexpr int EncoderPreferenceComboId = 9217;
     constexpr int RegionXId = 9211, RegionYId = 9212, RegionWidthId = 9213, RegionHeightId = 9214, RefreshSourcesButtonId = 9215, AudioOutputComboId = 9216;
     constexpr UINT_PTR RefreshTimerId = 9206;
     HWND g_window = nullptr, g_status = nullptr, g_details = nullptr, g_frameRate = nullptr;
-    HWND g_microphoneCombo = nullptr, g_systemAudioCheck = nullptr, g_microphoneCheck = nullptr, g_displayCombo = nullptr, g_audioOutputCombo = nullptr;
+    HWND g_encoderPreference = nullptr, g_microphoneCombo = nullptr, g_systemAudioCheck = nullptr, g_microphoneCheck = nullptr, g_displayCombo = nullptr, g_audioOutputCombo = nullptr;
     HWND g_regionX = nullptr, g_regionY = nullptr, g_regionWidth = nullptr, g_regionHeight = nullptr;
     std::vector<Creator::AudioCaptureDevice> g_microphones;
     std::vector<Creator::AudioCaptureDevice> g_audioOutputs;
@@ -138,6 +139,7 @@ namespace
         EnableWindow(GetDlgItem(g_window, StartButtonId), g_recorder.IsRecording() ? FALSE : TRUE);
         EnableWindow(GetDlgItem(g_window, StopButtonId), g_recorder.IsRecording() ? TRUE : FALSE);
         EnableWindow(g_frameRate, g_recorder.IsRecording() ? FALSE : TRUE);
+        EnableWindow(g_encoderPreference, g_recorder.IsRecording() ? FALSE : TRUE);
         EnableWindow(g_microphoneCombo, g_recorder.IsRecording() ? FALSE : TRUE);
         EnableWindow(g_systemAudioCheck, g_recorder.IsRecording() ? FALSE : TRUE);
         EnableWindow(g_microphoneCheck, g_recorder.IsRecording() ? FALSE : TRUE);
@@ -155,6 +157,11 @@ namespace
         if (outputPath.empty()) return;
         Creator::ScreenRecordingConfig config;
         config.outputPath = outputPath;
+        const LRESULT encoderPreference = SendMessageW(g_encoderPreference, CB_GETCURSEL, 0, 0);
+        config.videoEncoderPreference = encoderPreference == 1
+            ? Creator::VideoEncoderPreference::HardwareOnly
+            : (encoderPreference == 2 ? Creator::VideoEncoderPreference::SoftwareOnly
+                : Creator::VideoEncoderPreference::PreferHardware);
         const LRESULT displayIndex = SendMessageW(g_displayCombo, CB_GETCURSEL, 0, 0);
         if (displayIndex < 0 || static_cast<std::size_t>(displayIndex) >= g_displays.size())
         {
@@ -230,6 +237,7 @@ namespace
         const int width = (std::max)(client.right - client.left, 480);
         if (g_status) MoveWindow(g_status, 24, 24, width - 48, 36, TRUE);
         if (g_frameRate) MoveWindow(g_frameRate, 24, 82, 120, 280, TRUE);
+        if (g_encoderPreference) MoveWindow(g_encoderPreference, 24, 390, 220, 180, TRUE);
         if (g_window)
         {
             MoveWindow(GetDlgItem(window, StartButtonId), 164, 80, 150, 32, TRUE);
@@ -260,6 +268,15 @@ namespace
             SendMessageW(g_frameRate, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"30 FPS"));
             SendMessageW(g_frameRate, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"60 FPS"));
             SendMessageW(g_frameRate, CB_SETCURSEL, 0, 0);
+            CreateWindowExW(0, L"STATIC", L"H.264 encoder", WS_CHILD | WS_VISIBLE,
+                24, 366, 120, 22, window, nullptr, g_instance, nullptr);
+            g_encoderPreference = CreateWindowExW(0, WC_COMBOBOXW, L"",
+                WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 24, 390, 220, 160,
+                window, reinterpret_cast<HMENU>(EncoderPreferenceComboId), g_instance, nullptr);
+            SendMessageW(g_encoderPreference, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Prefer hardware (fallback to software)"));
+            SendMessageW(g_encoderPreference, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Hardware only"));
+            SendMessageW(g_encoderPreference, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Software only"));
+            SendMessageW(g_encoderPreference, CB_SETCURSEL, 0, 0);
             CreateWindowExW(0, L"BUTTON", L"Start Recording", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                 164, 80, 150, 32, window, reinterpret_cast<HMENU>(StartButtonId), g_instance, nullptr);
             CreateWindowExW(0, L"BUTTON", L"Stop Recording", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
@@ -323,7 +340,7 @@ namespace
         case WM_DESTROY:
             KillTimer(window, RefreshTimerId);
             g_window = nullptr; g_status = nullptr; g_details = nullptr; g_frameRate = nullptr;
-            g_microphoneCombo = nullptr; g_systemAudioCheck = nullptr; g_microphoneCheck = nullptr; g_displayCombo = nullptr; g_audioOutputCombo = nullptr;
+            g_encoderPreference = nullptr; g_microphoneCombo = nullptr; g_systemAudioCheck = nullptr; g_microphoneCheck = nullptr; g_displayCombo = nullptr; g_audioOutputCombo = nullptr;
             g_regionX = nullptr; g_regionY = nullptr; g_regionWidth = nullptr; g_regionHeight = nullptr;
             g_microphones.clear(); g_audioOutputs.clear(); g_displays.clear();
             g_sourcesInitialized = false;
