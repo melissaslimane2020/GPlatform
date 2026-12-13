@@ -65,6 +65,8 @@ namespace GPlatform::Media
         // Clock-driven dequeue: returns the newest sample with PTS <= sourcePosition.
         // The first future sample is retained for the next clock tick.
         [[nodiscard]] bool TryGetSampleForTime(Timeline::Tick sourcePosition, DecodedSample& sample);
+        [[nodiscard]] bool TryGetVideoFrameForClip(const Timeline::ActiveClip& activeClip, DecodedSample& sample);
+        [[nodiscard]] bool TryPopAudioBlockForClip(const Timeline::ActiveClip& activeClip, DecodedSample& sample);
         [[nodiscard]] DecoderStatus GetStatus() const;
         [[nodiscard]] bool IsOpen() const noexcept;
 
