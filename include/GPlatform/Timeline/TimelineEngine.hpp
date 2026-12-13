@@ -63,6 +63,12 @@ namespace GPlatform::Timeline
     };
 
     enum class TrackType : std::uint8_t { Video, Audio, Image, TextGraphics, Overlay, Effects, Adjustment };
+    enum class TimelineTransitionType : std::uint8_t {
+        CrossDissolve, FadeIn, FadeOut, DipToBlack, DipToWhite,
+        WipeLeft, WipeRight, WipeUp, WipeDown, IrisIn, IrisOut,
+        RadialWipe, PushLeft, PushRight, SlideLeft, SlideRight,
+        ZoomIn, ZoomOut, BlurDissolve, LumaFade
+    };
     enum class Interpolation : std::uint8_t { Constant, Linear, EaseIn, EaseOut, EaseInOut };
     enum class ClipProperty : std::uint8_t { Opacity, Volume, Pan, PositionX, PositionY, ScaleX, ScaleY, Rotation };
 
@@ -158,7 +164,7 @@ namespace GPlatform::Timeline
         float pan = 0.0f;
     };
 
-    struct TimelineTransition { std::string id; std::string outgoingClipId; std::string incomingClipId; Tick timelineStart = 0; Tick duration = 0; std::uint8_t type = 0; };
+    struct TimelineTransition { std::string id; std::string outgoingClipId; std::string incomingClipId; Tick timelineStart = 0; Tick duration = 0; TimelineTransitionType type = TimelineTransitionType::CrossDissolve; };
 
     struct TimelineState
     {
@@ -795,9 +801,9 @@ namespace GPlatform::Timeline
             });
         }
 
-        [[nodiscard]] std::optional<std::string> AddTransition(const std::string& outgoingId, const std::string& incomingId, Tick start, Tick duration, std::uint8_t type)
+        [[nodiscard]] std::optional<std::string> AddTransition(const std::string& outgoingId, const std::string& incomingId, Tick start, Tick duration, TimelineTransitionType type)
         {
-            if (outgoingId.empty() || incomingId.empty() || outgoingId == incomingId || start < 0 || duration <= 0 || type > 19 || duration > std::numeric_limits<Tick>::max() - start) return std::nullopt;
+            if (outgoingId.empty() || incomingId.empty() || outgoingId == incomingId || start < 0 || duration <= 0 || static_cast<std::uint8_t>(type) > static_cast<std::uint8_t>(TimelineTransitionType::LumaFade) || duration > std::numeric_limits<Tick>::max() - start) return std::nullopt;
             std::optional<std::string> result;
             const bool changed = Mutate([&](TimelineState& state) {
                 const auto out = std::find_if(state.clips.begin(), state.clips.end(), [&](const Clip& c) { return c.id == outgoingId; });
@@ -1007,7 +1013,7 @@ namespace GPlatform::Timeline
                 }
                 if (transition.id.empty() || !transitionIds.insert(transition.id).second ||
                     transition.outgoingClipId == transition.incomingClipId ||
-                    transition.timelineStart < 0 || transition.duration <= 0 || transition.type > 19 ||
+                    transition.timelineStart < 0 || transition.duration <= 0 || static_cast<std::uint8_t>(transition.type) > static_cast<std::uint8_t>(TimelineTransitionType::LumaFade) ||
                     transition.duration > std::numeric_limits<Tick>::max() - transition.timelineStart)
                     return false;
                 const auto out = std::find_if(state.clips.begin(), state.clips.end(),
