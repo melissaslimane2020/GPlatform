@@ -718,9 +718,10 @@ namespace GPlatform::Editor
         }
         if (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX)
         {
-            SetTextColor(dc, m_palette.textPrimary);
-            SetBkColor(dc, m_palette.controlBackground);
-            return m_controlBrush;
+            SetTextColor(dc, style && style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary);
+            const COLORREF background = style && style->background != CLR_INVALID ? style->background : m_palette.controlBackground;
+            SetBkColor(dc, background);
+            return style && brush != m_widgetBrushes.end() ? brush->second : m_controlBrush;
         }
         if (message == WM_CTLCOLORSTATIC)
         {
@@ -735,9 +736,10 @@ namespace GPlatform::Editor
         }
         if (message == WM_CTLCOLORBTN)
         {
-            SetTextColor(dc, m_palette.textPrimary);
-            SetBkColor(dc, m_palette.buttonBackground);
-            return m_buttonBrush;
+            SetTextColor(dc, style && style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary);
+            const COLORREF background = style && style->background != CLR_INVALID ? style->background : m_palette.buttonBackground;
+            SetBkColor(dc, background);
+            return style && brush != m_widgetBrushes.end() ? brush->second : m_buttonBrush;
         }
         if (message == WM_CTLCOLORDLG)
             return m_panelBrush;
@@ -775,6 +777,7 @@ namespace GPlatform::Editor
     {
         if (!notification || notification->code != NM_CUSTOMDRAW) return 0;
         const auto* draw = reinterpret_cast<const NMCUSTOMDRAW*>(notification);
+        const auto* style = FindWidgetStyle(GetDlgCtrlID(notification->hwndFrom));
         if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
         if (draw->dwDrawStage == CDDS_ITEMPREPAINT)
         {
@@ -786,8 +789,8 @@ namespace GPlatform::Editor
             }
             else
             {
-                mutableDraw->clrText = m_palette.textPrimary;
-                mutableDraw->clrTextBk = m_palette.panelBackground;
+                mutableDraw->clrText = style && style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary;
+                mutableDraw->clrTextBk = style && style->background != CLR_INVALID ? style->background : m_palette.panelBackground;
             }
             return CDRF_DODEFAULT;
         }
