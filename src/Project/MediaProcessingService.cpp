@@ -526,6 +526,8 @@ namespace GPlatform::Project
         result.metadata = job.result.metadata;
         result.thumbnailPath = job.result.thumbnailPath;
         result.waveformPath = job.result.waveformPath;
+        result.waveformPeaks = job.result.waveformPeaks;
+        result.waveformRms = job.result.waveformRms;
         return true;
     }
 
