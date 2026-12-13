@@ -1,12 +1,52 @@
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/MediaLibraryService.hpp"
+#include "GPlatform/Project/MediaProcessingService.hpp"
 #include <filesystem>
+#include <chrono>
+#include <cstdint>
+#include <thread>
 #include <fstream>
 #include <iomanip>
 #include <stdexcept>
 
 namespace
 {
+    void WriteU16(std::ofstream& stream, std::uint16_t value)
+    {
+        const char bytes[]{static_cast<char>(value & 0xff), static_cast<char>((value >> 8) & 0xff)};
+        stream.write(bytes, sizeof(bytes));
+    }
+
+    void WriteU32(std::ofstream& stream, std::uint32_t value)
+    {
+        const char bytes[]{static_cast<char>(value & 0xff), static_cast<char>((value >> 8) & 0xff),
+            static_cast<char>((value >> 16) & 0xff), static_cast<char>((value >> 24) & 0xff)};
+        stream.write(bytes, sizeof(bytes));
+    }
+
+    bool CreateWaveFile(const std::filesystem::path& path)
+    {
+        constexpr std::uint32_t sampleRate = 48000;
+        constexpr std::uint16_t channels = 2;
+        constexpr std::uint16_t bits = 16;
+        constexpr std::uint32_t frames = sampleRate;
+        constexpr std::uint32_t dataBytes = frames * channels * (bits / 8);
+        std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+        if (!stream) return false;
+        stream.write("RIFF", 4); WriteU32(stream, 36 + dataBytes); stream.write("WAVE", 4);
+        stream.write("fmt ", 4); WriteU32(stream, 16); WriteU16(stream, 1); WriteU16(stream, channels);
+        WriteU32(stream, sampleRate); WriteU32(stream, sampleRate * channels * (bits / 8));
+        WriteU16(stream, channels * (bits / 8)); WriteU16(stream, bits);
+        stream.write("data", 4); WriteU32(stream, dataBytes);
+        for (std::uint32_t frame = 0; frame < frames; ++frame)
+        {
+            const auto value = static_cast<std::int16_t>((frame % 200 < 100) ? 12000 : -12000);
+            WriteU16(stream, static_cast<std::uint16_t>(value));
+            WriteU16(stream, static_cast<std::uint16_t>(value / 2));
+        }
+        return static_cast<bool>(stream);
+    }
+
     void Require(bool condition)
     {
         if (!condition) throw std::runtime_error("Media library regression test failed.");
@@ -102,6 +142,33 @@ int main()
     // The first import has no other asset with the same digest.
     Require(importedDuplicates.empty());
 
+    const auto waveformSource = root.parent_path() / L"gplatform-media-waveform-source.wav";
+    Require(CreateWaveFile(waveformSource));
+    const auto waveformImport = library.Import(waveformSource);
+    Require(waveformImport.success);
+    const auto* waveformAsset = registry.FindByPath(waveformImport.path.lexically_relative(root));
+    Require(waveformAsset != nullptr && waveformAsset->type == AssetType::Audio);
+
+    MediaProcessingService processing;
+    Require(processing.Start(root, L"Assets", 1));
+    const auto waveformJob = processing.Enqueue(*waveformAsset);
+    Require(waveformJob != 0);
+    MediaProcessingSnapshot waveformResult;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        Require(processing.GetSnapshot(waveformJob, waveformResult));
+        if (waveformResult.state != MediaJobState::Queued &&
+            waveformResult.state != MediaJobState::Running) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    Require(waveformResult.state == MediaJobState::Completed);
+    Require(waveformResult.waveformPath.extension() == L".bin");
+    Require(std::filesystem::is_regular_file(waveformResult.waveformPath));
+    Require(waveformResult.waveformPeaks.size() == 512);
+    Require(waveformResult.waveformPeaks.front() > 0.3f);
+    processing.Shutdown();
+
     const auto duplicateImport = library.Import(external);
     Require(duplicateImport.success && duplicateImport.path != imported.path);
     const auto* duplicateRecord = registry.FindByPath(duplicateImport.path.lexically_relative(root));
@@ -148,5 +215,6 @@ int main()
 
     std::filesystem::remove_all(root, error);
     std::filesystem::remove(external, error);
+    std::filesystem::remove(waveformSource, error);
     return 0;
 }
