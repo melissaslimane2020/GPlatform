@@ -190,7 +190,8 @@ private:
         }
         return out;
     }
-    bool m_valid = false;\n    std::uint32_t m_size1D = 0, m_size3D = 0;
+    bool m_valid = false;
+    std::uint32_t m_size1D = 0, m_size3D = 0;
     std::array<double, 3> m_domainMin{0.0,0.0,0.0}, m_domainMax{1.0,1.0,1.0};
     std::vector<std::array<double, 3>> m_values1D, m_values3D;
 };
