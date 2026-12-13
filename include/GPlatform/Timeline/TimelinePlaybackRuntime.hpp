@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <thread>
+#include <string>
 
 namespace GPlatform::Timeline
 {
