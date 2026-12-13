@@ -164,6 +164,7 @@ add_executable(GPlatform WIN32
     Creator/Mp4Validator.cpp
     Editor/CreatorStudioWindow.cpp
     Renderer/D3D11Viewport.cpp
+    Timeline/TimelinePlaybackRuntime.cpp
     Platform/Windows/WinMain.cpp
 )
 
