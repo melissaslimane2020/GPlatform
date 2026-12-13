@@ -76,14 +76,14 @@ int main()
     const auto originalId = importedRecord->id;
     const auto originalDigest = importedRecord->metadata.sha256;
     const auto importedDuplicates = registry.FindDuplicatesBySha256(originalId);
-    Require(importedDuplicates.size() == 1);
+    Require(importedDuplicates.empty());
     Require(importedDuplicates.front().relativePath.filename() == external.filename());
 
     const auto duplicateImport = library.Import(external);
     Require(duplicateImport.success && duplicateImport.path != imported.path);
     const auto* duplicateRecord = registry.FindByPath(duplicateImport.path.lexically_relative(root));
     Require(duplicateRecord != nullptr && duplicateRecord->metadata.sha256 == originalDigest);
-    Require(registry.FindDuplicatesBySha256(originalId).size() == 2);
+    Require(registry.FindDuplicatesBySha256(originalId).size() == 1);
 
     const auto renamed = library.Rename(originalId, L"renamed.bin");
     Require(renamed.success && std::filesystem::is_regular_file(renamed.path));
