@@ -274,6 +274,19 @@ int main()
         missingSnapshot.error.find("Missing nested dependency") != std::string::npos &&
         !std::filesystem::exists(missingPackage),
         "Dependency resolver silently accepted a missing nested asset reference.");
+    Require(dependencyScene.world.DestroyEntity(brokenEntity),
+        "Could not remove missing-reference test entity.");
+    Require(GPlatform::Scene::SceneSerializer::Save(dependencyScene, root / L"Scenes" / L"Main.gscene"),
+        "Could not restore startup scene after dependency failure tests.");
+    std::filesystem::remove(cycleAPath, error);
+    Require(!error, "Could not remove cycle-a test asset.");
+    std::filesystem::remove(cycleBPath, error);
+    Require(!error, "Could not remove cycle-b test asset.");
+    std::filesystem::remove(brokenModelPath, error);
+    Require(!error, "Could not remove broken model test asset.");
+    AssetRegistry restoredRegistry;
+    Require(restoredRegistry.Scan(root, L"Assets") && restoredRegistry.GetAssets().size() == 3,
+        "Could not restore the original three-asset registry after resolver tests.");
 
     // Cancellation is observed inside the actual byte-copy loop, not only between phases.
     const auto packageSizeBeforeCancel = std::filesystem::file_size(packagePath);
