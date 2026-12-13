@@ -81,6 +81,10 @@ int main() {
     const auto clip = timeline.AddClip(*track, "grading-source", 0,
         4 * TicksPerSecond, 0);
     assert(clip);
+    ColorCorrectionParameters correction;
+    correction.exposureStops = 0.5;
+    correction.temperature = 0.15;
+    assert(timeline.SetColorCorrection(*clip, correction));
     assert(timeline.SetColorGrading(*clip, grading));
     assert(timeline.CanUndo());
     assert(timeline.Undo());
@@ -100,7 +104,7 @@ int main() {
     assert(TimelineSerializer::Load(restored, file));
     const auto state = restored.Snapshot();
     assert(state.clips.size() == 1);
-    assert(state.clips[0].colorGrading.master.points.size() == 3);
+    assert(state.clips[0].colorCorrection.exposureStops == 0.5);\n    assert(state.clips[0].colorCorrection.temperature == 0.15);\n    assert(state.clips[0].colorGrading.master.points.size() == 3);
     assert(state.clips[0].colorGrading.shadows.strength == 0.5);
     assert(state.clips[0].colorGrading.hueBands[0].hueShiftDegrees == 12.0);
     assert(state.clips[0].colorGrading.lutIntensity == 0.65);
