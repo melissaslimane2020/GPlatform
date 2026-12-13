@@ -11,6 +11,8 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <cwctype>
+#include <stdexcept>
 #include <fstream>
 #include <limits>
 #include <system_error>
@@ -214,7 +216,7 @@ namespace GPlatform::Project
                     dataBytes = chunkSize;
                 }
                 input.seekg(chunkStart + static_cast<std::streamoff>(chunkSize + (chunkSize & 1U)));
-                if (dataOffset != std::streampos{}) break;
+                if (dataOffset != std::streampos{} && format != 0) break;
             }
             if (dataOffset == std::streampos{} || channels == 0 || channels > 32 ||
                 blockAlign == 0 || sampleRate == 0 || dataBytes < blockAlign ||
@@ -491,31 +493,44 @@ namespace GPlatform::Project
             std::scoped_lock lock(m_mutex);
             job->result.progressPercent = (std::max)(job->result.progressPercent, (std::min)(value, 99U));
         };
+        auto finishCancelled = [this, &job]
+        {
+            std::scoped_lock lock(m_mutex);
+            job->result.state = MediaJobState::Cancelled;
+            job->result.error = "Processing cancelled.";
+        };
         try
         {
-            if (job->cancelled.load(std::memory_order_relaxed)) return;
+            if (job->cancelled.load(std::memory_order_relaxed))
+            { finishCancelled(); return; }
+
+            AssetMetadata metadata;
+            std::filesystem::path thumbnailPath, waveformPath;
+            std::vector<float> waveformPeaks;
+            std::vector<std::string> warnings;
             std::string digest;
             if (!ComputeSha256(job->sourcePath, job->cancelled, digest, progress))
             {
+                if (job->cancelled.load()) { finishCancelled(); return; }
                 std::scoped_lock lock(m_mutex);
-                job->result.state = job->cancelled.load() ? MediaJobState::Cancelled : MediaJobState::Failed;
-                job->result.error = job->cancelled.load() ? "Processing cancelled." : "SHA-256 calculation failed.";
+                job->result.state = MediaJobState::Failed;
+                job->result.error = "SHA-256 calculation failed.";
                 return;
             }
-            job->result.metadata.sha256 = std::move(digest);
+            metadata.sha256 = digest;
             progress(40);
-            if (job->cancelled.load(std::memory_order_relaxed)) return;
+            if (job->cancelled.load(std::memory_order_relaxed))
+            { finishCancelled(); return; }
 
-            const auto extension = job->sourcePath.extension().wstring();
-            AssetType type = DetectAssetType(job->sourcePath);
-            if (!ExtractAssetMetadata(job->sourcePath, type, job->result.metadata) &&
+            const AssetType type = DetectAssetType(job->sourcePath);
+            if (!ExtractAssetMetadata(job->sourcePath, type, metadata) &&
                 type != AssetType::Model && type != AssetType::Material &&
                 type != AssetType::Shader && type != AssetType::NativeMesh)
-                job->result.warnings.emplace_back("The installed Windows decoder did not expose metadata for this file.");
-            // ExtractAssetMetadata resets its output; restore the digest afterwards.
-            job->result.metadata.sha256 = std::move(digest);
+                warnings.emplace_back("The installed Windows decoder did not expose metadata for this file.");
+            metadata.sha256 = digest;
             progress(60);
-            if (job->cancelled.load(std::memory_order_relaxed)) return;
+            if (job->cancelled.load(std::memory_order_relaxed))
+            { finishCancelled(); return; }
 
             const auto artifactDirectory = m_cacheRoot / std::filesystem::path(job->result.assetId);
             std::error_code error;
@@ -526,30 +541,30 @@ namespace GPlatform::Project
             {
                 const auto thumbnail = artifactDirectory / L"thumbnail.png";
                 if (WritePngThumbnail(job->sourcePath, thumbnail, job->cancelled))
-                    job->result.thumbnailPath = thumbnail;
+                    thumbnailPath = thumbnail;
                 else if (!job->cancelled.load())
-                    job->result.warnings.emplace_back("Image thumbnail decoding or PNG encoding failed.");
+                    warnings.emplace_back("Image thumbnail decoding or PNG encoding failed.");
             }
             else if (type == AssetType::Audio)
             {
                 const auto waveform = artifactDirectory / L"waveform.bin";
-                if (BuildWaveform(job->sourcePath, waveform, job->cancelled, job->result.waveformPeaks))
-                    job->result.waveformPath = waveform;
+                if (BuildWaveform(job->sourcePath, waveform, job->cancelled, waveformPeaks))
+                    waveformPath = waveform;
                 else if (!job->cancelled.load())
-                    job->result.warnings.emplace_back("Waveform generation currently requires uncompressed PCM/IEEE-float RIFF WAV audio.");
+                    warnings.emplace_back("Waveform generation currently requires uncompressed PCM/IEEE-float RIFF WAV audio.");
             }
             else if (type == AssetType::Video)
-                job->result.warnings.emplace_back("Video frame thumbnail generation is not yet implemented.");
+                warnings.emplace_back("Video frame thumbnail generation is not yet implemented.");
 
             if (job->cancelled.load(std::memory_order_relaxed))
-            {
-                std::scoped_lock lock(m_mutex);
-                job->result.state = MediaJobState::Cancelled;
-                job->result.error = "Processing cancelled.";
-                return;
-            }
+            { finishCancelled(); return; }
             progress(99);
             std::scoped_lock lock(m_mutex);
+            job->result.metadata = std::move(metadata);
+            job->result.thumbnailPath = std::move(thumbnailPath);
+            job->result.waveformPath = std::move(waveformPath);
+            job->result.waveformPeaks = std::move(waveformPeaks);
+            job->result.warnings = std::move(warnings);
             job->result.progressPercent = 100;
             job->result.state = MediaJobState::Completed;
         }
