@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <thread>
+#include <vector>
 #include <string>
 
 namespace GPlatform::Timeline
