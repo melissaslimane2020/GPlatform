@@ -5,8 +5,9 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 
-#include <array>
+#include <algorithm>
 #include <vector>
+#include <wrl/client.h>
 
 namespace GPlatform::Creator::Detail
 {
