@@ -471,10 +471,12 @@ namespace GPlatform::Timeline
                     return false;
                 const Tick newTimelineDuration = static_cast<Tick>(std::llround(newTimelineDurationValue));
                 const Tick leadingOffset = static_cast<Tick>(std::llround(leadingOffsetValue));
+                if (leadingOffset > std::numeric_limits<Tick>::max() - newTimelineDuration) return false;
+                const Tick retainedEnd = leadingOffset + newTimelineDuration;
                 for (auto& lane : found->automation)
                 {
                     std::erase_if(lane.keys, [&](const Keyframe& key)
-                        { return key.position < leadingOffset || key.position > leadingOffset + newTimelineDuration; });
+                        { return key.position < leadingOffset || key.position > retainedEnd; });
                     for (auto& key : lane.keys) key.position -= leadingOffset;
                     if (!lane.NormalizeAndValidate()) return false;
                 }
