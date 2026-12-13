@@ -35,10 +35,26 @@ int main()
         asset << "legacy";
         Require(static_cast<bool>(asset));
     }
+    const auto metadataAsset = root / L"Assets" / L"metadata.bin";
+    {
+        std::ofstream asset(metadataAsset, std::ios::binary | std::ios::trunc);
+        asset << "metadata";
+        Require(static_cast<bool>(asset));
+    }
+    const auto metadataTime = std::filesystem::file_time_type(std::filesystem::file_time_type::duration(23456));
+    std::filesystem::last_write_time(metadataAsset, metadataTime, error);
+    Require(!error);
     {
         std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
         index << std::quoted(std::string("Assets/legacy.bin")) << ' '
             << std::quoted(std::string("legacy-guid-preserved")) << " 0 6 12345\n";
+        index << std::quoted(std::string("Assets/metadata.bin")) << ' '
+            << std::quoted(std::string("metadata-guid-preserved")) << " 0 8 23456 "
+            << "0 0 0 0 0 0 0 0 \"\" \"\" 0 1 "
+            << std::quoted(std::string(64, 'a')) << " 2 "
+            << std::quoted(std::string("EXIF.DateTimeOriginal")) << ' ' << std::quoted(std::string("2026:12:13 10:00:00")) << ' '
+            << std::quoted(std::string("ICC.ProfileBytes")) << ' ' << std::quoted(std::string("128"))
+            << " 1 0 \"Video\" \"H.264\" 1920 1080 30 1 0 0 0\n";
         Require(static_cast<bool>(index));
     }
 
@@ -46,6 +62,13 @@ int main()
     Require(registry.Scan(root, L"Assets"));
     const auto* migratedLegacy = registry.FindByPath(std::filesystem::path(L"Assets") / L"legacy.bin");
     Require(migratedLegacy != nullptr && migratedLegacy->id == "legacy-guid-preserved");
+    const auto* metadataRecord = registry.FindById("metadata-guid-preserved");
+    Require(metadataRecord != nullptr);
+    Require(metadataRecord->metadata.metadataTags.size() == 2);
+    Require(metadataRecord->metadata.metadataTags[0].first == "EXIF.DateTimeOriginal");
+    Require(metadataRecord->metadata.streams.size() == 1);
+    Require(metadataRecord->metadata.streams[0].majorType == "Video");
+    Require(metadataRecord->metadata.streams[0].width == 1920);
     {
         std::ifstream index(root / L".gplatform-assets", std::ios::binary);
         std::string header;
