@@ -1529,6 +1529,39 @@ namespace
             if (end > state.duration) (void)g_timeline->Undo();
             return false;
         }
+        if (!SaveTimeline(owner))
+        {
+            // AddClip and the optional duration extension are separate engine
+            // transactions. Roll both back in reverse order so a failed disk
+            // save never leaves an unsaved clip in the live editor model.
+            const bool clipRolledBack = g_timeline->Undo();
+            const bool durationRolledBack = end <= state.duration ||
+                (clipRolledBack && g_timeline->Undo());
+            if (clipRolledBack && durationRolledBack)
+            {
+                if (g_timelinePlayback)
+                {
+                    (void)g_timelinePlayback->Seek(state.playhead);
+                    (void)g_timelinePlayback->Update();
+                }
+                else
+                {
+                    (void)g_timeline->SetPlaybackPosition(state.playhead);
+                }
+                // SaveTimeline may have written the timeline file before the
+                // project-reference save failed. Best-effort restoration keeps
+                // the serialized timeline aligned with the rolled-back model.
+                (void)PersistTimelineFileAndProjectReference();
+                (void)g_project.Save();
+            }
+            g_timelineCanvasSelectedClip.clear();
+            g_timelineCanvasSelectedClips.clear();
+            g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
+            RefreshTimelinePanel();
+            if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
+            return false;
+        }
+
         g_timelineCanvasSelectedClip = *clipId;
         g_timelineCanvasSelectedClips = {*clipId};
         g_timelineCanvasSelectedMarker.clear();
@@ -1541,7 +1574,6 @@ namespace
         {
             (void)g_timeline->SetPlaybackPosition(start);
         }
-        (void)SaveTimeline(owner);
         g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
         RefreshTimelinePanel();
         if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
