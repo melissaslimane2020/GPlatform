@@ -85,6 +85,7 @@ namespace
             return;
         }
         const auto& display = g_displays[static_cast<std::size_t>(displayIndex)];
+        config.adapterIndex = display.adapterIndex;
         config.outputIndex = display.outputIndex;
         config.sourceWidth = display.width;
         config.sourceHeight = display.height;
