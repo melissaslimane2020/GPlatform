@@ -39,12 +39,12 @@ int main() {
     const auto incoming = timeline.AddClip(*upper, "incoming", 0, 2 * TicksPerSecond, 0);
     assert(outgoing && incoming);
     const auto transitionId = timeline.AddTransition(*outgoing, *incoming,
-        TicksPerSecond / 2, TicksPerSecond, static_cast<std::uint8_t>(TimelineTransitionType::CrossDissolve));
+        TicksPerSecond / 2, TicksPerSecond, TimelineTransitionType::CrossDissolve);
     assert(transitionId);
     const auto active = timeline.EvaluateTransitions(TicksPerSecond);
     assert(active.size() == 1 && active.front().progress > 0.49 && active.front().progress < 0.51);
     assert(!timeline.AddTransition(*outgoing, *incoming, 0, 0, 0));
-    assert(!timeline.AddTransition(*outgoing, *incoming, 0, TicksPerSecond, 255));
+    assert(!timeline.AddTransition(*outgoing, *incoming, 0, TicksPerSecond, static_cast<TimelineTransitionType>(255)));
 
     const auto persistence = std::filesystem::temp_directory_path() / "gplatform-transition-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, persistence));
