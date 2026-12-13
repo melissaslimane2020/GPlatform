@@ -701,6 +701,42 @@ namespace GPlatform::Timeline
             return static_cast<Tick>(std::llround(bestDelta));
         }
 
+        // Paste a previously copied clip group at a new timeline origin. All clip
+        // properties (automation and grading included) are preserved; identifiers are
+        // regenerated and every destination track/range is validated atomically.
+        [[nodiscard]] std::optional<std::vector<std::string>> PasteClips(
+            const std::vector<Clip>& copiedClips, Tick sourceOrigin, Tick pasteAt)
+        {
+            if (copiedClips.empty() || sourceOrigin < 0 || pasteAt < 0) return std::nullopt;
+            std::vector<std::string> createdIds;
+            const bool changed = Mutate([&](TimelineState& state)
+            {
+                createdIds.clear();
+                createdIds.reserve(copiedClips.size());
+                for (const auto& source : copiedClips)
+                {
+                    const auto* target = FindTrack(state, source.trackId);
+                    const auto duration = source.Duration();
+                    if (!target || target->locked || !duration || source.timelineStart < sourceOrigin)
+                        return false;
+                    const long double relative = static_cast<long double>(source.timelineStart) - sourceOrigin;
+                    const long double newStartValue = static_cast<long double>(pasteAt) + relative;
+                    if (newStartValue < 0.0L ||
+                        newStartValue > static_cast<long double>(std::numeric_limits<Tick>::max()))
+                        return false;
+                    Clip clone = source;
+                    clone.id = Core::NewGuid();
+                    clone.timelineStart = static_cast<Tick>(newStartValue);
+                    const auto end = clone.TimelineEnd();
+                    if (!end || (state.duration > 0 && *end > state.duration)) return false;
+                    createdIds.push_back(clone.id);
+                    state.clips.push_back(std::move(clone));
+                }
+                return !createdIds.empty();
+            });
+            return changed ? std::optional<std::vector<std::string>>(std::move(createdIds)) : std::nullopt;
+        }
+
         [[nodiscard]] bool MoveClip(const std::string& clipId, const std::string& targetTrackId, Tick newStart)
         {
             return Mutate([&](TimelineState& state)
