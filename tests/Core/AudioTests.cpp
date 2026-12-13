@@ -233,14 +233,16 @@ void TestAudioDspQuality() {
     std::array<float,4> invalid{0.25f,std::numeric_limits<float>::quiet_NaN(),
         std::numeric_limits<float>::infinity(),-0.25f};
     sanitization.Process(invalid.data(),invalid.size());
-    // Assert the normalized PCM values semantically. The implementation
-    // preserves finite sample representations and replaces every non-finite
-    // input with zero at the integer PCM boundary; the test must not depend
-    // on inspecting NaN payloads through floating-point expressions.
-    assert(std::isfinite(invalid[0]) && invalid[0] == 0.25f &&
-        std::isfinite(invalid[1]) && invalid[1] == 0.0f &&
-        std::isfinite(invalid[2]) && invalid[2] == 0.0f &&
-        std::isfinite(invalid[3]) && invalid[3] == -0.25f);
+    // Verify the PCM boundary by representation, not floating-point
+    // predicates. This keeps the regression check independent of compiler
+    // floating-point classification/optimization around exceptional inputs.
+    std::array<std::uint32_t, 4> normalizedBits{};
+    for (std::size_t i = 0; i < invalid.size(); ++i)
+        std::memcpy(&normalizedBits[i], &invalid[i], sizeof(normalizedBits[i]));
+    assert(normalizedBits[0] == 0x3e800000u &&
+        normalizedBits[1] == 0x00000000u &&
+        normalizedBits[2] == 0x00000000u &&
+        normalizedBits[3] == 0xbe800000u);
     const auto stats=sanitization.GetProcessingStats();
     assert(stats.processedFrames==4 && stats.processedBuffers==1 && stats.nonFiniteSamplesDetected==2);
     assert(stats.clippedSamplesDetected==0);
