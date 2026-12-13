@@ -40,6 +40,8 @@ namespace GPlatform::Creator
         public:
             HRESULT Initialize(UINT outputIndex, UINT expectedWidth, UINT expectedHeight)
             {
+                m_outputIndex = outputIndex; m_expectedWidth = expectedWidth; m_expectedHeight = expectedHeight;
+                duplication.Reset(); staging.Reset(); context.Reset(); device.Reset();
                 ComPtr<IDXGIFactory1> factory; HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
                 if (FAILED(hr)) return hr; ComPtr<IDXGIAdapter1> adapter; hr = factory->EnumAdapters1(0, &adapter);
                 if (FAILED(hr)) return hr; ComPtr<IDXGIOutput> output; hr = adapter->EnumOutputs(outputIndex, &output);
@@ -50,6 +52,8 @@ namespace GPlatform::Creator
                 if (!width || !height || (expectedWidth && expectedWidth != width) || (expectedHeight && expectedHeight != height)) return DXGI_ERROR_INVALID_CALL;
                 D3D_FEATURE_LEVEL obtained{}; constexpr D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
                 hr = D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &device, &obtained, &context);
+                if (hr == E_INVALIDARG)
+                    hr = D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels + 1, static_cast<UINT>(std::size(levels) - 1), D3D11_SDK_VERSION, &device, &obtained, &context);
                 if (FAILED(hr)) return hr; ComPtr<IDXGIOutput1> output1; hr = output.As(&output1); if (FAILED(hr)) return hr;
                 hr = output1->DuplicateOutput(device.Get(), &duplication); if (FAILED(hr)) return hr;
                 D3D11_TEXTURE2D_DESC desc{}; desc.Width = width; desc.Height = height; desc.MipLevels = 1; desc.ArraySize = 1;
@@ -60,7 +64,13 @@ namespace GPlatform::Creator
             {
                 if (!duplication || !context || !staging) return E_UNEXPECTED;
                 DXGI_OUTDUPL_FRAME_INFO info{}; ComPtr<IDXGIResource> resource; HRESULT hr = duplication->AcquireNextFrame(100, &info, &resource);
-                if (hr == DXGI_ERROR_WAIT_TIMEOUT) return S_FALSE; if (FAILED(hr)) return hr;
+                if (hr == DXGI_ERROR_WAIT_TIMEOUT) return S_FALSE;
+                if (hr == DXGI_ERROR_ACCESS_LOST)
+                {
+                    const HRESULT recovery = Initialize(m_outputIndex, m_expectedWidth, m_expectedHeight);
+                    return FAILED(recovery) ? recovery : S_FALSE;
+                }
+                if (FAILED(hr)) return hr;
                 ComPtr<ID3D11Texture2D> frame; hr = resource.As(&frame);
                 if (SUCCEEDED(hr)) { context->CopyResource(staging.Get(), frame.Get()); D3D11_MAPPED_SUBRESOURCE mapped{}; hr = context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped);
                     if (SUCCEEDED(hr)) { const std::size_t rowBytes = static_cast<std::size_t>(width) * 4u; pixels.resize(rowBytes * height);
@@ -70,6 +80,7 @@ namespace GPlatform::Creator
             }
             UINT width = 0, height = 0;
         private:
+            UINT m_outputIndex = 0, m_expectedWidth = 0, m_expectedHeight = 0;
             ComPtr<ID3D11Device> device; ComPtr<ID3D11DeviceContext> context; ComPtr<IDXGIOutputDuplication> duplication; ComPtr<ID3D11Texture2D> staging;
         };
         constexpr UINT32 AudioSampleRate = 48000;
@@ -196,6 +207,32 @@ namespace GPlatform::Creator
             return frequency.QuadPart > 0
                 ? static_cast<LONGLONG>((counter.QuadPart * 10'000'000LL) / frequency.QuadPart) : 0;
         }
+    }
+
+    std::vector<DisplayCaptureDevice> EnumerateDisplayCaptureDevices()
+    {
+        std::vector<DisplayCaptureDevice> displays;
+        ComPtr<IDXGIFactory1> factory;
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return displays;
+        ComPtr<IDXGIAdapter1> adapter;
+        if (FAILED(factory->EnumAdapters1(0, &adapter))) return displays;
+        for (UINT index = 0;; ++index)
+        {
+            ComPtr<IDXGIOutput> output;
+            const HRESULT enumResult = adapter->EnumOutputs(index, &output);
+            if (enumResult == DXGI_ERROR_NOT_FOUND) break;
+            if (FAILED(enumResult)) continue;
+            DXGI_OUTPUT_DESC desc{};
+            if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
+            DisplayCaptureDevice item;
+            item.outputIndex = index;
+            item.deviceName = desc.DeviceName;
+            item.name = desc.DeviceName;
+            item.width = static_cast<std::uint32_t>(desc.DesktopCoordinates.right - desc.DesktopCoordinates.left);
+            item.height = static_cast<std::uint32_t>(desc.DesktopCoordinates.bottom - desc.DesktopCoordinates.top);
+            if (item.width && item.height) displays.push_back(std::move(item));
+        }
+        return displays;
     }
 
     std::vector<AudioCaptureDevice> EnumerateMicrophoneDevices()
