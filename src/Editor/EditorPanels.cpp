@@ -1,4 +1,5 @@
 #include "GPlatform/Editor/EditorPanels.hpp"
+#include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 #include <commdlg.h>
@@ -513,13 +514,14 @@ namespace GPlatform::Editor
         if (!m_hierarchy || !m_inspector) return;
         const int width = client.right - client.left;
         const int height = client.bottom - client.top;
-        const int margin = 10;
-        const int sponsorH = 42;
-        const int promptH = 138;
-        const int showcaseH = 76;
-        const int hierarchyW = 270;
-        const int runtimeW = 220;
-        const int inspectorW = 280;
+        const auto& themeMetrics = ThemeManager::Instance().Metrics();
+        const int margin = themeMetrics.margin;
+        const int sponsorH = themeMetrics.sponsorHeight;
+        const int promptH = themeMetrics.promptHeight;
+        const int showcaseH = themeMetrics.showcaseHeight;
+        const int hierarchyW = themeMetrics.hierarchyWidth;
+        const int runtimeW = themeMetrics.runtimeWidth;
+        const int inspectorW = themeMetrics.inspectorWidth;
         const int contentTop = sponsorH + promptH + showcaseH + margin * 3;
         const int contentH = (height - contentTop - margin * 2) > 160 ? height - contentTop - margin * 2 : 160;
         const int viewportW = (std::max)(260, width - hierarchyW - runtimeW - inspectorW - margin * 5);
