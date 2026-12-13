@@ -116,5 +116,6 @@ namespace GPlatform::Editor
         HBRUSH m_menuBrush = nullptr;
         std::unordered_map<int, ThemeWidgetStyle> m_widgetStyles;
         std::unordered_map<int, HFONT> m_widgetFonts;
+        std::unordered_map<int, HBRUSH> m_widgetBrushes;
     };
 }
