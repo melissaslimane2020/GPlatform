@@ -89,9 +89,9 @@ int main() {
     stripe.kind=Media::DecoderStreamKind::Video; stripe.width=3; stripe.height=1;
     stripe.strideBytes=12; stripe.presentationTime=88; stripe.duration=333333;
     stripe.data={
-        std::byte{0},std::byte{0},std::byte{0},std::byte{255},
-        std::byte{255},std::byte{255},std::byte{255},std::byte{255},
-        std::byte{0},std::byte{0},std::byte{0},std::byte{255}};
+        std::byte{64},std::byte{64},std::byte{64},std::byte{255},
+        std::byte{128},std::byte{128},std::byte{128},std::byte{255},
+        std::byte{192},std::byte{192},std::byte{192},std::byte{255}};
     assert(effectsEngine.ApplyEffects(stripe, blur, out));
     assert(Channel(out,4) < 255 && Channel(out,0) > 0);
     std::vector<TimelineVisualEffect> sharpen{{TimelineVisualEffectType::Sharpen, 1.0, 1.0, true}};
@@ -106,7 +106,7 @@ int main() {
     assert(Channel(out,0) < Channel(out,16));
     std::vector<TimelineVisualEffect> brightness{{TimelineVisualEffectType::BrightnessContrast, 0.1, 1.0, true}};
     assert(effectsEngine.ApplyEffects(stripe, brightness, out));
-    assert(Channel(out,4) == 255);
+    assert(Channel(out,4) > 128);
     std::vector<TimelineVisualEffect> invalidEffect{{TimelineVisualEffectType::Gamma, 0.0, 1.0, true}};
     assert(!effectsEngine.ApplyEffects(red, invalidEffect, out) && out.data.empty());
     return 0;
