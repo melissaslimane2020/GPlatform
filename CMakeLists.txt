@@ -161,7 +161,7 @@ if(GPLATFORM_BUILD_TESTS)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
-    foreach(target IN ITEMS GPlatformCoreTests GPlatformCoreSystemsTests GPlatformRuntimeSystemsTests GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformScreenRecorderConfigTests)
+    foreach(target IN ITEMS GPlatformCoreTests GPlatformCoreSystemsTests GPlatformRuntimeSystemsTests GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformScreenRecorderConfigTests GPlatformMediaLibraryTests)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             target_link_options(${target} PRIVATE /fsanitize=address)
