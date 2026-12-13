@@ -32,7 +32,7 @@ namespace GPlatform::Project
 
     namespace
     {
-        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 3";
+        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 4";
 
         std::wstring PathFromUtf8(const std::string& value)
         {
@@ -104,7 +104,26 @@ namespace GPlatform::Project
             if (record) {
                 metadata.imageMetadataAvailable = image != 0;
                 metadata.mediaMetadataAvailable = media != 0;
-                record >> std::quoted(metadata.sha256);
+                if (record >> std::quoted(metadata.sha256)) {
+                    std::size_t tagCount = 0;
+                    if (record >> tagCount && tagCount <= 4096) {
+                        for (std::size_t i = 0; i < tagCount; ++i) {
+                            std::string key, value;
+                            if (!(record >> std::quoted(key) >> std::quoted(value))) break;
+                            metadata.metadataTags.emplace_back(std::move(key), std::move(value));
+                        }
+                    }
+                    std::size_t streamCount = 0;
+                    if (record >> streamCount && streamCount <= 256) {
+                        for (std::size_t i = 0; i < streamCount; ++i) {
+                            MediaStreamMetadata stream{};
+                            if (!(record >> stream.streamIndex >> std::quoted(stream.majorType) >> std::quoted(stream.codec)
+                                >> stream.width >> stream.height >> stream.frameRateNumerator >> stream.frameRateDenominator
+                                >> stream.sampleRate >> stream.channels >> stream.bitsPerSample)) break;
+                            metadata.streams.push_back(std::move(stream));
+                        }
+                    }
+                }
             }
         }
 
@@ -116,7 +135,16 @@ namespace GPlatform::Project
                 << ' ' << metadata.audioBitsPerSample << ' ' << std::quoted(metadata.videoCodec)
                 << ' ' << std::quoted(metadata.audioCodec) << ' '
                 << (metadata.imageMetadataAvailable ? 1 : 0) << ' '
-                << (metadata.mediaMetadataAvailable ? 1 : 0) << ' ' << std::quoted(metadata.sha256);
+                << (metadata.mediaMetadataAvailable ? 1 : 0) << ' ' << std::quoted(metadata.sha256)
+                << ' ' << metadata.metadataTags.size();
+            for (const auto& [key, value] : metadata.metadataTags)
+                file << ' ' << std::quoted(key) << ' ' << std::quoted(value);
+            file << ' ' << metadata.streams.size();
+            for (const auto& stream : metadata.streams)
+                file << ' ' << stream.streamIndex << ' ' << std::quoted(stream.majorType) << ' ' << std::quoted(stream.codec)
+                    << ' ' << stream.width << ' ' << stream.height << ' ' << stream.frameRateNumerator
+                    << ' ' << stream.frameRateDenominator << ' ' << stream.sampleRate << ' ' << stream.channels
+                    << ' ' << stream.bitsPerSample;
         }
     }
 
