@@ -55,6 +55,7 @@ namespace GPlatform::Editor
             if (key == "body_font_points") return &metrics.bodyFontPoints;
             if (key == "timeline_ruler_height") return &metrics.timelineRulerHeight;
             if (key == "timeline_track_height") return &metrics.timelineTrackHeight;
+            if (key == "timeline_label_width") return &metrics.timelineLabelWidth;
             if (key == "button_corner_radius") return &metrics.buttonCornerRadius;
             if (key == "border_thickness") return &metrics.borderThickness;
             return nullptr;
@@ -154,7 +155,7 @@ namespace GPlatform::Editor
             int maximum;
         };
 
-        constexpr std::array<ThemeMetricEntry, 16> ThemeMetricEntries{{
+        constexpr std::array<ThemeMetricEntry, 17> ThemeMetricEntries{{
             {L"Global margin", &ThemeMetrics::margin, 2, 48},
             {L"Panel spacing", &ThemeMetrics::panelSpacing, 2, 48},
             {L"Sponsor strip height", &ThemeMetrics::sponsorHeight, 24, 120},
@@ -169,6 +170,7 @@ namespace GPlatform::Editor
             {L"Body font size", &ThemeMetrics::bodyFontPoints, 7, 20},
             {L"Timeline ruler height", &ThemeMetrics::timelineRulerHeight, 20, 64},
             {L"Timeline track height", &ThemeMetrics::timelineTrackHeight, 28, 100},
+            {L"Timeline label width", &ThemeMetrics::timelineLabelWidth, 90, 300},
             {L"Button corner radius", &ThemeMetrics::buttonCornerRadius, 1, 24},
             {L"Border thickness", &ThemeMetrics::borderThickness, 1, 4}
         }};
@@ -178,7 +180,7 @@ namespace GPlatform::Editor
             ThemePalette palette;
             ThemeMetrics metrics;
             HWND colorButtons[20]{};
-            HWND metricEdits[16]{};
+            HWND metricEdits[17]{};
             std::function<bool(const ThemePalette&, const ThemeMetrics&)> commit;
             bool accepted = false;
         };
@@ -234,8 +236,8 @@ namespace GPlatform::Editor
                 }
                 for (std::size_t i = 0; i < ThemeMetricEntries.size(); ++i)
                 {
-                    const int column = static_cast<int>(i / 8);
-                    const int row = static_cast<int>(i % 8);
+                    const int column = static_cast<int>(i / 9);
+                    const int row = static_cast<int>(i % 9);
                     const int x = 20 + column * 445;
                     const int y = 338 + row * 32;
                     HWND label = CreateWindowExW(0, L"STATIC", ThemeMetricEntries[i].label,
@@ -257,7 +259,7 @@ namespace GPlatform::Editor
                 {
                     HWND button = CreateWindowExW(0, L"BUTTON", action.text,
                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                        action.x, 620, action.width, 32, window,
+                        action.x, 650, action.width, 32, window,
                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(action.id)), instance, nullptr);
                     if (button) SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
                 }
@@ -391,6 +393,7 @@ namespace GPlatform::Editor
             !validMetric(metrics.controlHeight, 18, 64) || !validMetric(metrics.buttonHeight, 20, 72) ||
             !validMetric(metrics.titleFontPoints, 7, 24) || !validMetric(metrics.bodyFontPoints, 7, 20) ||
             !validMetric(metrics.timelineRulerHeight, 20, 64) || !validMetric(metrics.timelineTrackHeight, 28, 100) ||
+            !validMetric(metrics.timelineLabelWidth, 90, 300) ||
             !validMetric(metrics.buttonCornerRadius, 1, 24) || !validMetric(metrics.borderThickness, 1, 4))
             return false;
         m_palette = palette;
@@ -432,6 +435,7 @@ namespace GPlatform::Editor
             metric("title_font_points", m_metrics.titleFontPoints); metric("body_font_points", m_metrics.bodyFontPoints);
             metric("timeline_ruler_height", m_metrics.timelineRulerHeight);
             metric("timeline_track_height", m_metrics.timelineTrackHeight);
+            metric("timeline_label_width", m_metrics.timelineLabelWidth);
             metric("button_corner_radius", m_metrics.buttonCornerRadius);
             metric("border_thickness", m_metrics.borderThickness);
             output.close();
@@ -482,7 +486,7 @@ namespace GPlatform::Editor
         HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
             ThemeDialogClass, L"GPlatform — Theme and Layout Settings",
             WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-            CW_USEDEFAULT, CW_USEDEFAULT, 930, 730, owner, nullptr, instance, &state);
+            CW_USEDEFAULT, CW_USEDEFAULT, 930, 760, owner, nullptr, instance, &state);
         if (!dialog)
         {
             if (owner && IsWindow(owner)) EnableWindow(owner, TRUE);
@@ -492,8 +496,8 @@ namespace GPlatform::Editor
         if (owner && GetWindowRect(owner, &ownerRect))
         {
             const int x = ownerRect.left + ((ownerRect.right - ownerRect.left) - 930) / 2;
-            const int y = ownerRect.top + ((ownerRect.bottom - ownerRect.top) - 730) / 2;
-            SetWindowPos(dialog, HWND_TOP, x, y, 930, 730, SWP_SHOWWINDOW);
+            const int y = ownerRect.top + ((ownerRect.bottom - ownerRect.top) - 760) / 2;
+            SetWindowPos(dialog, HWND_TOP, x, y, 930, 760, SWP_SHOWWINDOW);
         }
         MSG message{};
         while (IsWindow(dialog) && GetMessageW(&message, nullptr, 0, 0) > 0)
