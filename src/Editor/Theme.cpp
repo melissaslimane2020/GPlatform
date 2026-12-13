@@ -1,0 +1,341 @@
+#include "GPlatform/Editor/Theme.hpp"
+
+#include <commctrl.h>
+#include <commdlg.h>
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <string_view>
+
+namespace GPlatform::Editor
+{
+    namespace
+    {
+        COLORREF* PaletteColor(ThemePalette& palette, std::string_view key) noexcept
+        {
+            if (key == "window") return &palette.windowBackground;
+            if (key == "panel") return &palette.panelBackground;
+            if (key == "panel_header") return &palette.panelHeader;
+            if (key == "menu") return &palette.menuBackground;
+            if (key == "control") return &palette.controlBackground;
+            if (key == "button") return &palette.buttonBackground;
+            if (key == "button_hover") return &palette.buttonHover;
+            if (key == "button_pressed") return &palette.buttonPressed;
+            if (key == "text") return &palette.textPrimary;
+            if (key == "text_secondary") return &palette.textSecondary;
+            if (key == "accent") return &palette.accent;
+            if (key == "border") return &palette.border;
+            if (key == "selection") return &palette.selectionBackground;
+            if (key == "selection_text") return &palette.selectionText;
+            if (key == "timeline") return &palette.timelineBackground;
+            if (key == "timeline_grid") return &palette.timelineGrid;
+            if (key == "video_clip") return &palette.videoClip;
+            if (key == "audio_clip") return &palette.audioClip;
+            if (key == "warning") return &palette.warning;
+            if (key == "error") return &palette.error;
+            return nullptr;
+        }
+
+        int* MetricValue(ThemeMetrics& metrics, std::string_view key) noexcept
+        {
+            if (key == "margin") return &metrics.margin;
+            if (key == "panel_spacing") return &metrics.panelSpacing;
+            if (key == "sponsor_height") return &metrics.sponsorHeight;
+            if (key == "prompt_height") return &metrics.promptHeight;
+            if (key == "showcase_height") return &metrics.showcaseHeight;
+            if (key == "hierarchy_width") return &metrics.hierarchyWidth;
+            if (key == "runtime_width") return &metrics.runtimeWidth;
+            if (key == "inspector_width") return &metrics.inspectorWidth;
+            if (key == "control_height") return &metrics.controlHeight;
+            if (key == "button_height") return &metrics.buttonHeight;
+            if (key == "title_font_points") return &metrics.titleFontPoints;
+            if (key == "body_font_points") return &metrics.bodyFontPoints;
+            if (key == "timeline_ruler_height") return &metrics.timelineRulerHeight;
+            if (key == "timeline_track_height") return &metrics.timelineTrackHeight;
+            return nullptr;
+        }
+
+        bool IsButtonControl(HWND window) noexcept
+        {
+            wchar_t className[32]{};
+            if (GetClassNameW(window, className, static_cast<int>(std::size(className))) <= 0)
+                return false;
+            return _wcsicmp(className, L"Button") == 0;
+        }
+
+        void DrawRoundedButton(const DRAWITEMSTRUCT& item, const ThemePalette& palette) noexcept
+        {
+            const bool disabled = (item.itemState & ODS_DISABLED) != 0;
+            const bool pressed = (item.itemState & ODS_SELECTED) != 0;
+            const bool hot = (item.itemState & ODS_HOTLIGHT) != 0;
+            const COLORREF fill = disabled ? palette.panelHeader :
+                pressed ? palette.buttonPressed : hot ? palette.buttonHover : palette.buttonBackground;
+            HBRUSH brush = CreateSolidBrush(fill);
+            HPEN pen = CreatePen(PS_SOLID, 1, palette.border);
+            const auto oldBrush = SelectObject(item.hDC, brush);
+            const auto oldPen = SelectObject(item.hDC, pen);
+            RECT rect = item.rcItem;
+            InflateRect(&rect, -1, -1);
+            RoundRect(item.hDC, rect.left, rect.top, rect.right, rect.bottom, 7, 7);
+            SetBkMode(item.hDC, TRANSPARENT);
+            SetTextColor(item.hDC, disabled ? palette.textSecondary : palette.textPrimary);
+            wchar_t text[256]{};
+            GetWindowTextW(item.hwndItem, text, static_cast<int>(std::size(text)));
+            DrawTextW(item.hDC, text, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            if ((item.itemState & ODS_FOCUS) != 0)
+            {
+                InflateRect(&rect, -5, -5);
+                DrawFocusRect(item.hDC, &rect);
+            }
+            SelectObject(item.hDC, oldBrush);
+            SelectObject(item.hDC, oldPen);
+            DeleteObject(brush);
+            DeleteObject(pen);
+        }
+    }
+
+    ThemeManager& ThemeManager::Instance() noexcept
+    {
+        static ThemeManager instance;
+        return instance;
+    }
+
+    ThemeManager::~ThemeManager()
+    {
+        if (m_bodyFont) DeleteObject(m_bodyFont);
+        if (m_titleFont) DeleteObject(m_titleFont);
+        if (m_windowBrush) DeleteObject(m_windowBrush);
+        if (m_panelBrush) DeleteObject(m_panelBrush);
+        if (m_controlBrush) DeleteObject(m_controlBrush);
+        if (m_buttonBrush) DeleteObject(m_buttonBrush);
+        if (m_menuBrush) DeleteObject(m_menuBrush);
+    }
+
+    void ThemeManager::Reset() noexcept
+    {
+        m_palette = ThemePalette{};
+        m_metrics = ThemeMetrics{};
+        RebuildResources();
+    }
+
+    bool ThemeManager::Load(const std::filesystem::path& path) noexcept
+    {
+        if (path.empty()) { RebuildResources(); return false; }
+        std::ifstream input(path);
+        if (!input) { RebuildResources(); return false; }
+        ThemePalette palette{};
+        ThemeMetrics metrics{};
+        std::string line;
+        while (std::getline(input, line))
+        {
+            const auto separator = line.find('=');
+            if (separator == std::string::npos) continue;
+            const std::string_view key(line.data(), separator);
+            const std::string_view value(line.data() + separator + 1, line.size() - separator - 1);
+            try
+            {
+                if (auto* color = PaletteColor(palette, key))
+                    *color = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
+                else if (auto* metric = MetricValue(metrics, key))
+                    *metric = std::stoi(std::string(value));
+            }
+            catch (...) { /* Invalid individual tokens retain their safe defaults. */ }
+        }
+        const auto validMetric = [](int value, int low, int high) { return value >= low && value <= high; };
+        if (!validMetric(metrics.margin, 2, 48) || !validMetric(metrics.panelSpacing, 2, 48) ||
+            !validMetric(metrics.sponsorHeight, 24, 120) || !validMetric(metrics.promptHeight, 80, 320) ||
+            !validMetric(metrics.showcaseHeight, 40, 180) || !validMetric(metrics.hierarchyWidth, 180, 520) ||
+            !validMetric(metrics.runtimeWidth, 150, 420) || !validMetric(metrics.inspectorWidth, 200, 520) ||
+            !validMetric(metrics.controlHeight, 18, 64) || !validMetric(metrics.buttonHeight, 20, 72) ||
+            !validMetric(metrics.titleFontPoints, 7, 24) || !validMetric(metrics.bodyFontPoints, 7, 20) ||
+            !validMetric(metrics.timelineRulerHeight, 20, 64) || !validMetric(metrics.timelineTrackHeight, 28, 100))
+            return false;
+        m_palette = palette;
+        m_metrics = metrics;
+        RebuildResources();
+        return true;
+    }
+
+    bool ThemeManager::Save(const std::filesystem::path& path) const noexcept
+    {
+        if (path.empty()) return false;
+        try
+        {
+            std::error_code error;
+            std::filesystem::create_directories(path.parent_path(), error);
+            if (error) return false;
+            const auto temporary = path.wstring() + L".tmp";
+            std::ofstream output(std::filesystem::path(temporary), std::ios::trunc);
+            if (!output) return false;
+            const auto color = [&](const char* key, COLORREF value)
+            { output << key << '=' << std::hex << static_cast<unsigned long>(value) << std::dec << '\n'; };
+            const auto metric = [&](const char* key, int value) { output << key << '=' << value << '\n'; };
+            output << "theme_version=1\n";
+            color("window", m_palette.windowBackground); color("panel", m_palette.panelBackground);
+            color("panel_header", m_palette.panelHeader); color("menu", m_palette.menuBackground);
+            color("control", m_palette.controlBackground); color("button", m_palette.buttonBackground);
+            color("button_hover", m_palette.buttonHover); color("button_pressed", m_palette.buttonPressed);
+            color("text", m_palette.textPrimary); color("text_secondary", m_palette.textSecondary);
+            color("accent", m_palette.accent); color("border", m_palette.border);
+            color("selection", m_palette.selectionBackground); color("selection_text", m_palette.selectionText);
+            color("timeline", m_palette.timelineBackground); color("timeline_grid", m_palette.timelineGrid);
+            color("video_clip", m_palette.videoClip); color("audio_clip", m_palette.audioClip);
+            color("warning", m_palette.warning); color("error", m_palette.error);
+            metric("margin", m_metrics.margin); metric("panel_spacing", m_metrics.panelSpacing);
+            metric("sponsor_height", m_metrics.sponsorHeight); metric("prompt_height", m_metrics.promptHeight);
+            metric("showcase_height", m_metrics.showcaseHeight); metric("hierarchy_width", m_metrics.hierarchyWidth);
+            metric("runtime_width", m_metrics.runtimeWidth); metric("inspector_width", m_metrics.inspectorWidth);
+            metric("control_height", m_metrics.controlHeight); metric("button_height", m_metrics.buttonHeight);
+            metric("title_font_points", m_metrics.titleFontPoints); metric("body_font_points", m_metrics.bodyFontPoints);
+            metric("timeline_ruler_height", m_metrics.timelineRulerHeight);
+            metric("timeline_track_height", m_metrics.timelineTrackHeight);
+            output.close();
+            if (!output) { DeleteFileW(temporary.c_str()); return false; }
+            return MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+        }
+        catch (...) { return false; }
+    }
+
+    bool ThemeManager::EditPalette(HWND owner, const std::filesystem::path& path) noexcept
+    {
+        static COLORREF customColors[16]{};
+        struct ColorEntry { const wchar_t* label; COLORREF* value; };
+        const std::array<ColorEntry, 20> entries{{
+            {L"Application background", &m_palette.windowBackground},
+            {L"Panel background", &m_palette.panelBackground},
+            {L"Panel header", &m_palette.panelHeader},
+            {L"Top and popup menu background", &m_palette.menuBackground},
+            {L"Input and list background", &m_palette.controlBackground},
+            {L"Button background", &m_palette.buttonBackground},
+            {L"Button hover", &m_palette.buttonHover},
+            {L"Button pressed", &m_palette.buttonPressed},
+            {L"Primary text", &m_palette.textPrimary},
+            {L"Secondary text", &m_palette.textSecondary},
+            {L"Accent", &m_palette.accent},
+            {L"Border", &m_palette.border},
+            {L"Selection background", &m_palette.selectionBackground},
+            {L"Selection text", &m_palette.selectionText},
+            {L"Timeline background", &m_palette.timelineBackground},
+            {L"Timeline grid", &m_palette.timelineGrid},
+            {L"Video clip", &m_palette.videoClip},
+            {L"Audio clip", &m_palette.audioClip},
+            {L"Warning", &m_palette.warning},
+            {L"Error", &m_palette.error}
+        }};
+        bool changed = false;
+        for (const auto& entry : entries)
+        {
+            CHOOSECOLORW dialog{};
+            dialog.lStructSize = sizeof(dialog);
+            dialog.hwndOwner = owner;
+            dialog.rgbResult = *entry.value;
+            dialog.lpCustColors = customColors;
+            dialog.Flags = CC_FULLOPEN | CC_RGBINIT;
+            if (ChooseColorW(&dialog))
+            {
+                *entry.value = dialog.rgbResult;
+                changed = true;
+            }
+        }
+        if (!changed) return false;
+        RebuildResources();
+        if (!Save(path)) return false;
+        return true;
+    }
+
+    void ThemeManager::RebuildResources() noexcept
+    {
+        if (m_bodyFont) DeleteObject(m_bodyFont);
+        if (m_titleFont) DeleteObject(m_titleFont);
+        if (m_windowBrush) DeleteObject(m_windowBrush);
+        if (m_panelBrush) DeleteObject(m_panelBrush);
+        if (m_controlBrush) DeleteObject(m_controlBrush);
+        if (m_buttonBrush) DeleteObject(m_buttonBrush);
+        if (m_menuBrush) DeleteObject(m_menuBrush);
+        m_bodyFont = CreateFontW(-MulDiv(m_metrics.bodyFontPoints, 96, 72), 0, 0, 0,
+            FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        m_titleFont = CreateFontW(-MulDiv(m_metrics.titleFontPoints, 96, 72), 0, 0, 0,
+            FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        m_windowBrush = CreateSolidBrush(m_palette.windowBackground);
+        m_panelBrush = CreateSolidBrush(m_palette.panelBackground);
+        m_controlBrush = CreateSolidBrush(m_palette.controlBackground);
+        m_buttonBrush = CreateSolidBrush(m_palette.buttonBackground);
+        m_menuBrush = CreateSolidBrush(m_palette.menuBackground);
+    }
+
+    BOOL CALLBACK ThemeManager::ApplyChildTheme(HWND child, LPARAM context) noexcept
+    {
+        auto* self = reinterpret_cast<ThemeManager*>(context);
+        if (!self || !IsWindow(child)) return TRUE;
+        const HFONT font = self->m_bodyFont;
+        SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        if (IsButtonControl(child))
+        {
+            const LONG_PTR style = GetWindowLongPtrW(child, GWL_STYLE);
+            const LONG_PTR type = style & BS_TYPEMASK;
+            if (type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON)
+                SetWindowLongPtrW(child, GWL_STYLE, (style & ~BS_TYPEMASK) | BS_OWNERDRAW);
+        }
+        InvalidateRect(child, nullptr, TRUE);
+        return TRUE;
+    }
+
+    void ThemeManager::ApplyToWindow(HWND root) noexcept
+    {
+        if (!root || !IsWindow(root)) return;
+        RebuildResources();
+        EnumChildWindows(root, ApplyChildTheme, reinterpret_cast<LPARAM>(this));
+        InvalidateRect(root, nullptr, TRUE);
+        RedrawWindow(root, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
+    }
+
+    HBRUSH ThemeManager::HandleColorMessage(UINT message, WPARAM wParam, LPARAM) noexcept
+    {
+        HDC dc = reinterpret_cast<HDC>(wParam);
+        if (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX)
+        {
+            SetTextColor(dc, m_palette.textPrimary);
+            SetBkColor(dc, m_palette.controlBackground);
+            return m_controlBrush;
+        }
+        if (message == WM_CTLCOLORSTATIC)
+        {
+            SetTextColor(dc, m_palette.textPrimary);
+            SetBkMode(dc, TRANSPARENT);
+            return m_panelBrush;
+        }
+        if (message == WM_CTLCOLORBTN)
+        {
+            SetTextColor(dc, m_palette.textPrimary);
+            SetBkColor(dc, m_palette.buttonBackground);
+            return m_buttonBrush;
+        }
+        if (message == WM_CTLCOLORDLG)
+            return m_panelBrush;
+        return m_windowBrush;
+    }
+
+    bool ThemeManager::DrawButton(const DRAWITEMSTRUCT* item) noexcept
+    {
+        if (!item || item->CtlType != ODT_BUTTON) return false;
+        DrawRoundedButton(*item, m_palette);
+        return true;
+    }
+
+    LRESULT ThemeManager::HandleCustomDraw(const NMHDR* notification) const noexcept
+    {
+        if (!notification || notification->code != NM_CUSTOMDRAW) return 0;
+        const auto* draw = reinterpret_cast<const NMCUSTOMDRAW*>(notification);
+        if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+        if (draw->dwDrawStage == CDDS_ITEMPREPAINT)
+        {
+            auto* mutableDraw = const_cast<NMCUSTOMDRAW*>(draw);
+            mutableDraw->clrText = m_palette.textPrimary;
+            mutableDraw->clrTextBk = m_palette.panelBackground;
+            return CDRF_DODEFAULT;
+        }
+        return CDRF_DODEFAULT;
+    }
+}
