@@ -275,6 +275,10 @@ namespace
                 std::to_wstring(state.clips.size()) + L" clips";
             SetWindowTextW(g_timelineStatus, text.c_str());
         }
+        else
+        {
+            SetWindowTextW(g_timelineStatus, L"Timeline ready | Playback unavailable (initialize an audio device)");
+        }
     }
 
     void DestroyTimelineSession() noexcept
