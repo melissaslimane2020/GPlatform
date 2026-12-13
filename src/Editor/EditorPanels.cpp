@@ -298,14 +298,14 @@ namespace GPlatform::Editor
         INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_TREEVIEW_CLASSES | ICC_LISTVIEW_CLASSES};
         if (!InitCommonControlsEx(&controls)) return false;
 
-        m_sponsorPanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE,
+        m_sponsorPanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW,
             0, 0, 100, 44, parent, 4210, instance);
         m_sponsorTitle = MakeLabel(parent, instance, L"GPLATFORM PARTNERS");
         const wchar_t* sponsorNames[]{L"[ Sponsor One ]", L"[ Sponsor Two ]", L"[ Become a Sponsor ]"};
         for (int i = 0; i < 3; ++i)
             m_sponsorLinks[i] = MakeLabel(parent, instance, sponsorNames[i], SponsorLinkBaseId + i, SS_NOTIFY);
 
-        m_promptPanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE,
+        m_promptPanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW,
             0, 0, 100, 130, parent, 4211, instance);
         m_promptTitle = MakeLabel(parent, instance, L"DESCRIBE YOUR GAME  /  NATURAL LANGUAGE WORKSPACE");
         m_promptEdit = MakeControl(WS_EX_CLIENTEDGE, L"EDIT", L"",
@@ -318,7 +318,7 @@ namespace GPlatform::Editor
         m_promptStatus = MakeLabel(parent, instance,
             L"AI provider is not configured. No AI-generated changes will be applied until a provider is connected.");
 
-        m_showcasePanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE,
+        m_showcasePanel = MakeControl(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW,
             0, 0, 100, 94, parent, 4212, instance);
         const wchar_t* games[]{
             L"[ GOLD ]  #1  FEATURED GAME  -  Sample project",
@@ -390,7 +390,7 @@ namespace GPlatform::Editor
         (void)m_d3dViewport.SetModelingMesh(nullptr);
 
         m_runtimePanel = MakeControl(WS_EX_CLIENTEDGE, L"STATIC", L"",
-            WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 230, 400, parent, 4221, instance);
+            WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, 0, 0, 230, 400, parent, 4221, instance);
         m_runtimeTitle = MakeLabel(parent, instance, L"WINDOWS GAME PREVIEW");
         m_runtimeStatus = MakeLabel(parent, instance,
             L"No game runtime target is configured. Editor viewport and exported game are separate targets.");
@@ -400,7 +400,7 @@ namespace GPlatform::Editor
             WS_CHILD | WS_VISIBLE | WS_DISABLED | BS_PUSHBUTTON, 0, 0, 100, 28, parent, 4223, instance);
 
         m_inspector = MakeControl(WS_EX_CLIENTEDGE, L"STATIC", L"",
-            WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 290, 190, parent, 4202, instance);
+            WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, 0, 0, 290, 190, parent, 4202, instance);
         if (!m_inspector || !SetWindowSubclass(m_inspector, InspectorPanelSubclassProc, 1,
             reinterpret_cast<DWORD_PTR>(this))) return false;
         m_nameLabel = MakeControl(0, L"STATIC", L"Entity Name",
