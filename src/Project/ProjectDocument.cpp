@@ -92,6 +92,7 @@ namespace GPlatform::Project
             const auto* manifest = candidateProject.GetManifest();
             if (!manifest) return false;
 
+            std::error_code error;
             const auto root = std::filesystem::weakly_canonical(
                 candidateProject.GetRootDirectory(), error);
             if (error) return false;
