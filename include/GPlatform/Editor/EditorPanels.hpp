@@ -57,6 +57,7 @@ namespace GPlatform::Editor
         HWND m_assetSearch = nullptr;
         HWND m_assetTypeFilter = nullptr;
         HWND m_assetSort = nullptr;
+        HWND m_assetViewTrashButton = nullptr;
         HWND m_assetImportButton = nullptr;
         HWND m_assetRenameButton = nullptr;
         HWND m_assetCopyButton = nullptr;
@@ -66,6 +67,8 @@ namespace GPlatform::Editor
         HWND m_assetStatus = nullptr;
         std::unique_ptr<Project::MediaLibraryService> m_mediaLibrary;
         std::string m_lastTrashedAssetId;
+        bool m_showingTrash = false;
+        std::vector<Project::TrashRecord> m_trashRecords;
         std::vector<Project::AssetRecord> m_assetRecords;
         std::filesystem::path m_projectRoot;
         std::filesystem::path m_assetDirectory;
