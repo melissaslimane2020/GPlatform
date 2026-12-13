@@ -6,6 +6,11 @@
 #include <iterator>
 #include <set>
 #include <sstream>
+#include <charconv>
+#include <system_error>
+#include <assimp/Importer.hpp>
+#include <assimp/scene.h>
+#include <assimp/material.h>
 
 namespace GPlatform::Project
 {
@@ -35,7 +40,7 @@ namespace GPlatform::Project
             return true;
         }
 
-        bool AddReference(const std::filesystem::path& owner, std::string value,
+        bool AddReference(const std::filesystem::path& projectRoot, const std::filesystem::path& owner, std::string value,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             value = Trim(std::move(value));
@@ -67,14 +72,21 @@ namespace GPlatform::Project
             const std::filesystem::path relative(decoded);
             if (relative.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
             { error = "Unsafe absolute dependency reference: " + value; return false; }
-            const auto resolved = (owner.parent_path() / relative).lexically_normal();
-            if (resolved.empty() || resolved.is_absolute() || resolved.has_root_name() || resolved.has_root_directory())
-            { error = "Dependency reference resolves outside the project root: " + value; return false; }
-            output.push_back({resolved, value});
+            std::error_code ec;
+            const auto canonicalRoot = std::filesystem::weakly_canonical(projectRoot, ec);
+            if (ec) { error = "Could not canonicalize project root"; return false; }
+            const auto canonicalTarget = std::filesystem::weakly_canonical(owner.parent_path() / relative, ec);
+            if (ec) { error = "Could not resolve dependency '" + value + "': " + ec.message(); return false; }
+            const auto projectRelative = canonicalTarget.lexically_relative(canonicalRoot);
+            if (projectRelative.empty() || projectRelative.is_absolute() ||
+                projectRelative.has_root_name() || projectRelative.has_root_directory() ||
+                *projectRelative.begin() == L"..")
+            { error = "Dependency reference escapes the project root: " + value; return false; }
+            output.push_back({projectRelative.lexically_normal(), value});
             return true;
         }
 
-        bool ExtractGltf(const std::filesystem::path& path,
+        bool ExtractGltf(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::string bytes;
@@ -142,7 +154,7 @@ namespace GPlatform::Project
                             else if (ch == '"') { uriClosed = true; break; }
                             else uri.push_back(ch);
                         }
-                        if (!uriClosed || !AddReference(path, uri, output, error)) return false;
+                        if (!uriClosed || !AddReference(projectRoot, path, uri, output, error)) return false;
                         i = p;
                     }
                 }
@@ -150,7 +162,7 @@ namespace GPlatform::Project
             return true;
         }
 
-        bool ExtractObj(const std::filesystem::path& path,
+        bool ExtractObj(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::ifstream input(path);
@@ -167,19 +179,19 @@ namespace GPlatform::Project
                     const auto end = value.find('"', 1);
                     if (end == std::string::npos) { error = "Malformed quoted mtllib reference"; return false; }
                     value = value.substr(1, end - 1);
-                    if (!AddReference(path, value, output, error)) return false;
+                    if (!AddReference(projectRoot, path, value, output, error)) return false;
                 }
                 else
                 {
                     std::istringstream names(value); std::string name;
-                    while (names >> name) if (!AddReference(path, name, output, error)) return false;
+                    while (names >> name) if (!AddReference(projectRoot, path, name, output, error)) return false;
                 }
             }
             if (input.bad()) { error = "Failed while reading OBJ model"; return false; }
             return true;
         }
 
-        bool ExtractMtl(const std::filesystem::path& path,
+        bool ExtractMtl(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::ifstream input(path);
@@ -207,13 +219,13 @@ namespace GPlatform::Project
                     std::istringstream tokens(remainder); std::string token;
                     while (tokens >> token) filename = token;
                 }
-                if (!AddReference(path, filename, output, error)) return false;
+                if (!AddReference(projectRoot, path, filename, output, error)) return false;
             }
             if (input.bad()) { error = "Failed while reading MTL material"; return false; }
             return true;
         }
 
-        bool ExtractShader(const std::filesystem::path& path,
+        bool ExtractShader(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::ifstream input(path);
@@ -231,22 +243,64 @@ namespace GPlatform::Project
             return true;
         }
 
-        bool NoDependencies(const std::filesystem::path&, std::vector<AssetDependencyReference>&, std::string&)
+        bool ExtractFbx(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
+            std::vector<AssetDependencyReference>& output, std::string& error)
+        {
+            Assimp::Importer importer;
+            const aiScene* scene = importer.ReadFile(path.string(), aiProcess_ValidateDataStructure);
+            if (!scene || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) != 0)
+            {
+                error = "Assimp FBX import failed: " + importer.GetErrorString();
+                return false;
+            }
+            const aiTextureType types[] = { aiTextureType_DIFFUSE, aiTextureType_SPECULAR,
+                aiTextureType_AMBIENT, aiTextureType_EMISSIVE, aiTextureType_HEIGHT,
+                aiTextureType_NORMALS, aiTextureType_SHININESS, aiTextureType_OPACITY,
+                aiTextureType_DISPLACEMENT, aiTextureType_LIGHTMAP, aiTextureType_REFLECTION };
+            std::set<std::wstring> unique;
+            for (unsigned int m = 0; m < scene->mNumMaterials; ++m)
+            {
+                const aiMaterial* material = scene->mMaterials[m];
+                if (!material) { error = "FBX contains a null material"; return false; }
+                for (const auto type : types)
+                    for (unsigned int n = 0; n < material->GetTextureCount(type); ++n)
+                    {
+                        aiString texture;
+                        if (material->GetTexture(type, n, &texture) != AI_SUCCESS)
+                        { error = "Assimp failed to read an FBX material texture"; return false; }
+                        const std::string value = texture.C_Str();
+                        if (value.empty()) continue;
+                        if (value.front() == '*')
+                        {
+                            unsigned int index = 0;
+                            const auto parsed = std::from_chars(value.data() + 1, value.data() + value.size(), index);
+                            if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() ||
+                                index >= scene->mNumTextures || !scene->mTextures[index])
+                            { error = "FBX references an invalid embedded texture: " + value; return false; }
+                            // Embedded texture payload remains inside the packaged FBX file.
+                            continue;
+                        }
+                        std::vector<AssetDependencyReference> refs;
+                        if (!AddReference(projectRoot, path, value, refs, error)) return false;
+                        if (!refs.empty() && unique.insert(refs.front().relativePath.generic_wstring()).second)
+                            output.push_back(std::move(refs.front()));
+                    }
+            }
+            return true;
+        }
+
+        bool NoDependencies(const std::filesystem::path&, const std::filesystem::path&, std::vector<AssetDependencyReference>&, std::string&)
         { return true; }
     }
 
     DependencyExtractorRegistry::DependencyExtractorRegistry()
     {
-        Register(AssetType::Model, [](const auto& path, auto& out, auto& error) {
+        Register(AssetType::Model, [](const auto& root, const auto& path, auto& out, auto& error) {
             const auto ext = Lower(path.extension().string());
-            if (ext == ".obj") return ExtractObj(path, out, error);
-            if (ext == ".gltf" || ext == ".glb") return ExtractGltf(path, out, error);
-            if (ext == ".fbx")
-            {
-                error = "FBX external media references are not yet decoded by the dependency extractor; export is stopped to avoid a package with missing textures.";
-                return false;
-            }
-            return NoDependencies(path, out, error);
+            if (ext == ".obj") return ExtractObj(root, path, out, error);
+            if (ext == ".gltf" || ext == ".glb") return ExtractGltf(root, path, out, error);
+            if (ext == ".fbx") return ExtractFbx(root, path, out, error);
+            return NoDependencies(root, path, out, error);
         });
         Register(AssetType::Material, ExtractMtl);
         Register(AssetType::Shader, ExtractShader);
@@ -264,13 +318,14 @@ namespace GPlatform::Project
         return true;
     }
 
-    bool DependencyExtractorRegistry::Extract(AssetType type, const std::filesystem::path& assetPath,
+    bool DependencyExtractorRegistry::Extract(AssetType type, const std::filesystem::path& projectRoot,
+        const std::filesystem::path& assetPath,
         std::vector<AssetDependencyReference>& dependencies, std::string& error) const
     {
         const auto found = std::find_if(m_extractors.begin(), m_extractors.end(),
             [&](const auto& item) { return item.first == type; });
         if (found == m_extractors.end()) { error = "No dependency extractor registered for asset type"; return false; }
         dependencies.clear();
-        return found->second(assetPath, dependencies, error);
+        return found->second(projectRoot, assetPath, dependencies, error);
     }
 }
