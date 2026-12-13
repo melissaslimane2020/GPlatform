@@ -169,6 +169,15 @@ namespace GPlatform::Timeline
 
     struct TimelineTransition { std::string id; std::string outgoingClipId; std::string incomingClipId; Tick timelineStart = 0; Tick duration = 0; TimelineTransitionType type = TimelineTransitionType::CrossDissolve; };
 
+    // duration == 0 denotes a point marker; positive duration denotes a region.
+    struct TimelineMarker
+    {
+        std::string id;
+        std::string name;
+        Tick position = 0;
+        Tick duration = 0;
+    };
+
     struct TimelineState
     {
         std::string id;
@@ -181,6 +190,7 @@ namespace GPlatform::Timeline
         std::vector<Track> tracks;
         std::vector<Clip> clips;
         std::vector<TimelineTransition> transitions;
+        std::vector<TimelineMarker> markers;
     };
 
     struct ActiveClip
@@ -284,6 +294,52 @@ namespace GPlatform::Timeline
                     (state.duration > 0 && outPoint > state.duration)) return false;
                 state.inPoint = inPoint;
                 state.outPoint = outPoint;
+                return true;
+            });
+        }
+
+        [[nodiscard]] std::optional<std::string> AddMarker(Tick position, std::string name, Tick duration = 0)
+        {
+            if (name.empty() || name.size() > 256 || position < 0 || duration < 0 ||
+                duration > std::numeric_limits<Tick>::max() - position) return std::nullopt;
+            std::optional<std::string> result;
+            const bool changed = Mutate([&](TimelineState& state)
+            {
+                if (state.duration > 0 && position + duration > state.duration) return false;
+                TimelineMarker marker{Core::NewGuid(), std::move(name), position, duration};
+                result = marker.id;
+                state.markers.push_back(std::move(marker));
+                return true;
+            });
+            return changed ? result : std::nullopt;
+        }
+
+        [[nodiscard]] bool UpdateMarker(const std::string& markerId, Tick position,
+            std::string name, Tick duration = 0)
+        {
+            if (name.empty() || name.size() > 256 || position < 0 || duration < 0 ||
+                duration > std::numeric_limits<Tick>::max() - position) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.markers.begin(), state.markers.end(),
+                    [&](const TimelineMarker& marker) { return marker.id == markerId; });
+                if (found == state.markers.end() ||
+                    (state.duration > 0 && position + duration > state.duration)) return false;
+                found->position = position;
+                found->duration = duration;
+                found->name = std::move(name);
+                return true;
+            });
+        }
+
+        [[nodiscard]] bool RemoveMarker(const std::string& markerId)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                const auto found = std::find_if(state.markers.begin(), state.markers.end(),
+                    [&](const TimelineMarker& marker) { return marker.id == markerId; });
+                if (found == state.markers.end()) return false;
+                state.markers.erase(found);
                 return true;
             });
         }
@@ -1293,6 +1349,15 @@ namespace GPlatform::Timeline
                         previousPosition = key.position;
                     }
                 }
+            }
+            std::unordered_set<std::string> markerIds;
+            for (const auto& marker : state.markers)
+            {
+                if (marker.id.empty() || !markerIds.insert(marker.id).second ||
+                    marker.name.empty() || marker.name.size() > 256 || marker.position < 0 ||
+                    marker.duration < 0 || marker.duration > std::numeric_limits<Tick>::max() - marker.position ||
+                    (state.duration > 0 && marker.position + marker.duration > state.duration))
+                    return false;
             }
             std::unordered_set<std::string> transitionIds;
             for (std::size_t transitionIndex = 0; transitionIndex < state.transitions.size(); ++transitionIndex)
