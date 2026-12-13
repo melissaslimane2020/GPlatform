@@ -1,6 +1,7 @@
 #include "GPlatform/Timeline/TimelinePlaybackScheduler.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -176,21 +177,68 @@ namespace GPlatform::Timeline
                     ++m_failedDecoders;
                     break;
                 }
-                const auto frames = static_cast<std::uint32_t>(
+                const auto sourceFrames = static_cast<std::uint32_t>(
                     block.data.size() / (m_audioChannels * sizeof(float)));
-                if (frames > Audio::TimelineAudioMixer::MaxFramesPerBlock) continue;
-                const float volume = std::clamp(
-                    AutomationValue(entry.activeClip.clip, ClipProperty::Volume,
-                        entry.activeClip.clipLocalPosition, 1.0f) * entry.activeClip.track.volume,
-                    0.0f, 8.0f);
-                const float pan = std::clamp(
-                    AutomationValue(entry.activeClip.clip, ClipProperty::Pan,
-                        entry.activeClip.clipLocalPosition, entry.activeClip.track.pan) +
-                        entry.activeClip.track.pan, -1.0f, 1.0f);
-                if (mixer.Submit(entry.mixerSource, block.presentationTime,
-                    reinterpret_cast<const float*>(block.data.data()), frames,
-                    block.sampleRate, block.channels, volume, pan))
-                    ++submitted;
+                if (sourceFrames == 0 || !std::isfinite(entry.activeClip.clip.playbackRate) ||
+                    entry.activeClip.clip.playbackRate <= 0.0) continue;
+
+                const long double timelineStartValue =
+                    static_cast<long double>(entry.activeClip.clip.timelineStart) +
+                    (static_cast<long double>(block.presentationTime) -
+                        static_cast<long double>(entry.activeClip.clip.sourceIn)) /
+                        entry.activeClip.clip.playbackRate;
+                if (!std::isfinite(timelineStartValue) || timelineStartValue < 0.0L ||
+                    timelineStartValue > static_cast<long double>((std::numeric_limits<Tick>::max)()))
+                    continue;
+                const Tick timelineStart = static_cast<Tick>(std::llround(timelineStartValue));
+                const long double outputFrameCountValue =
+                    static_cast<long double>(sourceFrames) / entry.activeClip.clip.playbackRate;
+                if (!std::isfinite(outputFrameCountValue) || outputFrameCountValue <= 0.0L ||
+                    outputFrameCountValue > 10000000.0L) continue;
+                const auto outputFrames = static_cast<std::uint64_t>(std::llround(outputFrameCountValue));
+                const auto* sourceSamples = reinterpret_cast<const float*>(block.data.data());
+                std::array<float, Audio::TimelineAudioMixer::MaxFramesPerBlock *
+                    Audio::TimelineAudioMixer::OutputChannels> resampled{};
+
+                for (std::uint64_t outputOffset = 0; outputOffset < outputFrames;)
+                {
+                    const auto chunkFrames = static_cast<std::uint32_t>((std::min<std::uint64_t>)(
+                        Audio::TimelineAudioMixer::MaxFramesPerBlock, outputFrames - outputOffset));
+                    for (std::uint32_t frame = 0; frame < chunkFrames; ++frame)
+                    {
+                        const long double sourcePosition =
+                            static_cast<long double>(outputOffset + frame) *
+                            entry.activeClip.clip.playbackRate;
+                        const auto sourceIndex = (std::min<std::uint32_t>)(
+                            static_cast<std::uint32_t>(sourcePosition), sourceFrames - 1);
+                        const auto nextIndex = (std::min)(sourceIndex + 1, sourceFrames - 1);
+                        const float blend = static_cast<float>(sourcePosition - sourceIndex);
+                        for (std::uint32_t channel = 0; channel < Audio::TimelineAudioMixer::OutputChannels; ++channel)
+                        {
+                            const auto base = static_cast<std::size_t>(sourceIndex) * m_audioChannels + channel;
+                            const auto next = static_cast<std::size_t>(nextIndex) * m_audioChannels + channel;
+                            resampled[static_cast<std::size_t>(frame) * 2 + channel] =
+                                sourceSamples[base] + (sourceSamples[next] - sourceSamples[base]) * blend;
+                        }
+                    }
+
+                    const Tick chunkTimelinePts = timelineStart + static_cast<Tick>(
+                        (outputOffset * static_cast<std::uint64_t>(TicksPerSecond)) / m_audioSampleRate);
+                    const Tick localPosition = (std::max<Tick>)(0, chunkTimelinePts -
+                        entry.activeClip.clip.timelineStart);
+                    const float volume = std::clamp(
+                        AutomationValue(entry.activeClip.clip, ClipProperty::Volume,
+                            localPosition, 1.0f) * entry.activeClip.track.volume,
+                        0.0f, 8.0f);
+                    const float pan = std::clamp(
+                        AutomationValue(entry.activeClip.clip, ClipProperty::Pan,
+                            localPosition, 0.0f) + entry.activeClip.track.pan,
+                        -1.0f, 1.0f);
+                    if (mixer.Submit(entry.mixerSource, chunkTimelinePts, resampled.data(),
+                        chunkFrames, m_audioSampleRate, m_audioChannels, volume, pan))
+                        ++submitted;
+                    outputOffset += chunkFrames;
+                }
             }
         }
         return submitted;
