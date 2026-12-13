@@ -15,6 +15,7 @@ add_library(GPlatformRuntime STATIC
     Media/MediaFoundationDecoder.cpp
     Timeline/TimelinePlaybackScheduler.cpp
     Timeline/TimelineVideoCompositionRuntime.cpp
+    Timeline/TimelineVisualEffectsEngine.cpp
     Timeline/TimelineSerializer.cpp
     Project/MediaLibraryService.cpp
     Project/MediaProcessingService.cpp
