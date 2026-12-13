@@ -172,6 +172,61 @@ int main()
     assert(deletedState.clips.size() == 3);
     assert(deleteTimeline.Redo());
 
+    // Insert edit splits a crossing clip, shifts later clips and advances the playhead.
+    TimelineEngine insertTimeline;
+    assert(insertTimeline.SetDuration(20 * TicksPerSecond));
+    const auto insertTrack = insertTimeline.AddTrack(TrackType::Video, "Insert");
+    assert(insertTrack);
+    const auto crossing = insertTimeline.AddClip(*insertTrack, "crossing", 0,
+        10 * TicksPerSecond, 0);
+    const auto later = insertTimeline.AddClip(*insertTrack, "later", 0,
+        3 * TicksPerSecond, 12 * TicksPerSecond);
+    assert(crossing && later);
+    assert(insertTimeline.SetPlayhead(5 * TicksPerSecond));
+    const auto inserted = insertTimeline.InsertClipAt(*insertTrack, "inserted", 0,
+        2 * TicksPerSecond, 5 * TicksPerSecond);
+    assert(inserted);
+    const auto insertState = insertTimeline.Snapshot();
+    assert(insertState.duration == 22 * TicksPerSecond);
+    assert(insertState.playhead == 7 * TicksPerSecond);
+    const auto insertedClip = std::find_if(insertState.clips.begin(), insertState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *inserted; });
+    const auto movedLater = std::find_if(insertState.clips.begin(), insertState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *later; });
+    const auto rightOfSplit = std::find_if(insertState.clips.begin(), insertState.clips.end(),
+        [&](const Clip& clip) { return clip.assetId == "crossing" && clip.timelineStart == 7 * TicksPerSecond; });
+    assert(insertedClip != insertState.clips.end() && insertedClip->timelineStart == 5 * TicksPerSecond);
+    assert(movedLater != insertState.clips.end() && movedLater->timelineStart == 14 * TicksPerSecond);
+    assert(rightOfSplit != insertState.clips.end() && rightOfSplit->sourceIn == 5 * TicksPerSecond);
+    assert(insertTimeline.Undo());
+    assert(insertTimeline.Snapshot().clips.size() == 2);
+
+    // Overwrite edit replaces only the covered interval and preserves both
+    // outside portions of a source clip as independent timeline segments.
+    TimelineEngine overwriteTimeline;
+    assert(overwriteTimeline.SetDuration(20 * TicksPerSecond));
+    const auto overwriteTrack = overwriteTimeline.AddTrack(TrackType::Video, "Overwrite");
+    assert(overwriteTrack);
+    const auto overwritten = overwriteTimeline.AddClip(*overwriteTrack, "original", 0,
+        10 * TicksPerSecond, 0);
+    assert(overwritten);
+    const auto overwriteId = overwriteTimeline.OverwriteClipAt(*overwriteTrack, "replacement", 0,
+        4 * TicksPerSecond, 3 * TicksPerSecond);
+    assert(overwriteId);
+    const auto overwriteState = overwriteTimeline.Snapshot();
+    assert(overwriteState.clips.size() == 3);
+    const auto leftPart = std::find_if(overwriteState.clips.begin(), overwriteState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *overwritten; });
+    const auto rightPart = std::find_if(overwriteState.clips.begin(), overwriteState.clips.end(),
+        [&](const Clip& clip) { return clip.assetId == "original" && clip.timelineStart == 7 * TicksPerSecond; });
+    const auto replacementPart = std::find_if(overwriteState.clips.begin(), overwriteState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *overwriteId; });
+    assert(leftPart != overwriteState.clips.end() && leftPart->sourceOut == 3 * TicksPerSecond);
+    assert(rightPart != overwriteState.clips.end() && rightPart->sourceIn == 7 * TicksPerSecond);
+    assert(replacementPart != overwriteState.clips.end() && replacementPart->timelineStart == 3 * TicksPerSecond);
+    assert(overwriteTimeline.Undo());
+    assert(overwriteTimeline.Snapshot().clips.size() == 1);
+
     const auto persistencePath = std::filesystem::temp_directory_path() / "gplatform-timeline-roundtrip.gtimeline";
     assert(TimelineSerializer::Save(timeline, persistencePath));
     TimelineEngine restored;
