@@ -258,6 +258,19 @@ namespace
     {
         const int row = (y - TimelineRulerHeight) / TimelineTrackRowHeight + g_timelineVerticalScrollRows;
         if (row < 0) return std::nullopt;
+        // Region markers shade their actual time interval behind track content.
+        for (const auto& marker : state.markers)
+        {
+            if (marker.duration <= 0) continue;
+            const auto end = marker.position + marker.duration;
+            if (end <= viewStart || marker.position >= viewEnd) continue;
+            RECT region{(std::max)(TimelineLabelWidth, xForTick(marker.position)), TimelineRulerHeight,
+                (std::min)(client.right, xForTick(end)), client.bottom};
+            HBRUSH regionBrush = CreateSolidBrush(RGB(245, 238, 205));
+            FillRect(dc, &region, regionBrush);
+            DeleteObject(regionBrush);
+        }
+
         auto tracks = state.tracks;
         std::stable_sort(tracks.begin(), tracks.end(),
             [](const auto& left, const auto& right) { return left.order < right.order; });
@@ -466,6 +479,22 @@ namespace
             }
         }
 
+        // Point markers are rendered as timeline-wide guides; labels remain in the ruler.
+        for (const auto& marker : state.markers)
+        {
+            if (marker.duration != 0 || marker.position < viewStart || marker.position > viewEnd) continue;
+            const int markerX = xForTick(marker.position);
+            HPEN markerPen = CreatePen(PS_SOLID, 1, RGB(190, 130, 35));
+            const auto previous = SelectObject(dc, markerPen);
+            MoveToEx(dc, markerX, 0, nullptr);
+            LineTo(dc, markerX, client.bottom);
+            SelectObject(dc, previous);
+            DeleteObject(markerPen);
+            SetTextColor(dc, RGB(120, 78, 18));
+            const auto label = Utf8ToWide(marker.name);
+            TextOutW(dc, markerX + 3, 22, label.c_str(), static_cast<int>(label.size()));
+        }
+
         const auto playhead = g_timelinePlayback
             ? g_timelinePlayback->Snapshot().position : state.playhead;
         HPEN playheadPen = CreatePen(PS_SOLID, 2, RGB(210, 48, 48));
@@ -493,6 +522,38 @@ namespace
         case WM_KEYDOWN:
         {
             if (!g_timeline || (GetKeyState(VK_CONTROL) & 0x8000) == 0) break;
+            if (wParam == 'M')
+            {
+                const auto state = g_timeline->Snapshot();
+                const bool makeRegion = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                const auto position = g_timelinePlayback
+                    ? g_timelinePlayback->Snapshot().position : state.playhead;
+                std::optional<std::string> marker;
+                if (makeRegion)
+                {
+                    if (state.outPoint > state.inPoint)
+                        marker = g_timeline->AddMarker(state.inPoint, "Region", state.outPoint - state.inPoint);
+                }
+                else if ((GetKeyState(VK_MENU) & 0x8000) != 0)
+                {
+                    const auto nearest = std::min_element(state.markers.begin(), state.markers.end(),
+                        [&](const auto& left, const auto& right)
+                        {
+                            const auto distance = [&](const auto& item)
+                                { return item.position > position ? item.position - position : position - item.position; };
+                            return distance(left) < distance(right);
+                        });
+                    if (nearest != state.markers.end())
+                        (void)g_timeline->RemoveMarker(nearest->id);
+                }
+                else marker = g_timeline->AddMarker(position, "Marker");
+                if (marker || ((GetKeyState(VK_MENU) & 0x8000) != 0 && !state.markers.empty()))
+                {
+                    (void)SaveTimeline(g_mainWindow);
+                    InvalidateRect(window, nullptr, FALSE);
+                }
+                return 0;
+            }
             if (wParam == 'C')
             {
                 const auto state = g_timeline->Snapshot();
