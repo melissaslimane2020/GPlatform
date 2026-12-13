@@ -17,6 +17,7 @@ namespace GPlatform::Creator
         std::wstring name;
     };
     [[nodiscard]] std::vector<AudioCaptureDevice> EnumerateMicrophoneDevices();
+    [[nodiscard]] std::vector<AudioCaptureDevice> EnumerateAudioOutputDevices();
     struct DisplayCaptureDevice
     {
         std::uint32_t adapterIndex = 0;
@@ -41,6 +42,7 @@ namespace GPlatform::Creator
         bool captureSystemAudio = true;
         bool captureMicrophone = true;
         std::wstring microphoneDeviceId;
+        std::wstring systemAudioDeviceId;
     };
     struct RecordingStats
     {
