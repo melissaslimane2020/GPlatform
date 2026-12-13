@@ -116,6 +116,8 @@ namespace
     std::vector<std::string> g_timelineListClipIds;
     std::string g_timelineCanvasSelectedClip;
     std::vector<std::string> g_timelineCanvasSelectedClips;
+    std::vector<GPlatform::Timeline::Clip> g_timelineClipboard;
+    GPlatform::Timeline::Tick g_timelineClipboardOrigin = 0;
     bool g_timelineBladeMode = false;
     double g_timelineZoom = 1.0;
     GPlatform::Timeline::Tick g_timelineViewStart = 0;
@@ -488,6 +490,61 @@ namespace
     {
         switch (message)
         {
+        case WM_KEYDOWN:
+        {
+            if (!g_timeline || (GetKeyState(VK_CONTROL) & 0x8000) == 0) break;
+            if (wParam == 'C')
+            {
+                const auto state = g_timeline->Snapshot();
+                auto ids = g_timelineCanvasSelectedClips;
+                if (ids.empty() && !g_timelineCanvasSelectedClip.empty())
+                    ids.push_back(g_timelineCanvasSelectedClip);
+                g_timelineClipboard.clear();
+                bool first = true;
+                for (const auto& id : ids)
+                {
+                    const auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                        [&](const auto& clip) { return clip.id == id; });
+                    if (found == state.clips.end()) { g_timelineClipboard.clear(); break; }
+                    if (first)
+                    {
+                        g_timelineClipboardOrigin = found->timelineStart;
+                        first = false;
+                    }
+                    else g_timelineClipboardOrigin = (std::min)(g_timelineClipboardOrigin, found->timelineStart);
+                    g_timelineClipboard.push_back(*found);
+                }
+                return 0;
+            }
+            if (wParam == 'V' && !g_timelineClipboard.empty())
+            {
+                const auto state = g_timeline->Snapshot();
+                const auto pasted = g_timeline->PasteClips(g_timelineClipboard,
+                    g_timelineClipboardOrigin, state.playhead);
+                if (pasted)
+                {
+                    g_timelineCanvasSelectedClips = *pasted;
+                    g_timelineCanvasSelectedClip = pasted->front();
+                    (void)SaveTimeline(g_mainWindow);
+                    g_timelinePanelRevision = (std::numeric_limits<std::uint64_t>::max)();
+                    InvalidateRect(window, nullptr, FALSE);
+                }
+                return 0;
+            }
+            if (wParam == 'Z' && g_timeline->Undo())
+            {
+                (void)SaveTimeline(g_mainWindow);
+                RefreshTimelinePanel();
+                return 0;
+            }
+            if (wParam == 'Y' && g_timeline->Redo())
+            {
+                (void)SaveTimeline(g_mainWindow);
+                RefreshTimelinePanel();
+                return 0;
+            }
+            break;
+        }
         case WM_PAINT:
         {
             PAINTSTRUCT paint{};
