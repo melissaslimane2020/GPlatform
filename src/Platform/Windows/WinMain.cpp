@@ -9,6 +9,10 @@
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Runtime/GameRuntime.hpp"
+#include "GPlatform/Timeline/TimelineEngine.hpp"
+#include "GPlatform/Timeline/TimelinePlaybackRuntime.hpp"
+#include "GPlatform/Timeline/TimelineSerializer.hpp"
+#include "GPlatform/Audio/TimelineAudioMixer.hpp"
 
 #include <chrono>
 #include <cwchar>
@@ -53,7 +57,16 @@ namespace
         CommandCreatorStudio = 1016,
         CommandImportFolder = 1017,
         CommandPlayGame = 4403,
-        CommandStopGame = 4404
+        CommandStopGame = 4404,
+        CommandNewTimeline = 1020,
+        CommandOpenTimeline,
+        CommandSaveTimeline,
+        CommandAddVideoTrack,
+        CommandAddAudioTrack,
+        CommandAddTimelineClip,
+        CommandTimelinePlay,
+        CommandTimelinePause,
+        CommandTimelineStop
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -64,6 +77,10 @@ namespace
     GPlatform::Editor::EditorPanels g_panels;
     GPlatform::Input::InputSystem g_input;
     GPlatform::Runtime::GameRuntime g_gameRuntime;
+    std::unique_ptr<GPlatform::Timeline::TimelineEngine> g_timeline;
+    std::unique_ptr<GPlatform::Audio::TimelineAudioMixer> g_timelineMixer;
+    std::unique_ptr<GPlatform::Timeline::TimelinePlaybackRuntime> g_timelinePlayback;
+    std::filesystem::path g_timelinePath;
     std::chrono::steady_clock::time_point g_lastFrameTime{};
     HWND g_mainWindow = nullptr;
     ULONGLONG g_lastAutoSaveTick = 0;
@@ -108,6 +125,154 @@ namespace
     }
 
     void UpdateWindowTitle(HWND window);
+
+    void DestroyTimelineSession() noexcept
+    {
+        if (g_timelinePlayback)
+        {
+            g_timelinePlayback->Stop();
+            (void)g_timelinePlayback->Update();
+            g_timelinePlayback->DetachViewport();
+            g_timelinePlayback->Shutdown();
+            g_timelinePlayback.reset();
+        }
+        g_timelineMixer.reset();
+        g_timeline.reset();
+        g_timelinePath.clear();
+    }
+
+    bool CreateTimelineSession(HWND window, bool loadExisting)
+    {
+        if (!g_project.IsOpen())
+        {
+            MessageBoxW(window, L"Create or open a project before using Timeline.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return false;
+        }
+        DestroyTimelineSession();
+        auto timeline = std::make_unique<GPlatform::Timeline::TimelineEngine>();
+        const auto defaultPath = g_project.GetRootDirectory() / L"Timelines" / L"Main.gtimeline";
+        bool loaded = false;
+        if (loadExisting && std::filesystem::is_regular_file(defaultPath))
+            loaded = GPlatform::Timeline::TimelineSerializer::Load(*timeline, defaultPath);
+        if (!loaded)
+        {
+            (void)timeline->SetName("Main");
+            (void)timeline->SetDuration(60 * GPlatform::Timeline::TicksPerSecond);
+            if (!timeline->AddTrack(GPlatform::Timeline::TrackType::Video, "Video 1") ||
+                !timeline->AddTrack(GPlatform::Timeline::TrackType::Audio, "Audio 1"))
+            {
+                MessageBoxW(window, L"Default Timeline tracks could not be created.", WindowTitle, MB_OK | MB_ICONERROR);
+                return false;
+            }
+        }
+
+        if (!g_gameRuntime.Audio().IsInitialized() && !g_gameRuntime.InitializeAudio())
+        {
+            MessageBoxW(window, L"Timeline audio could not initialize: " + std::wstring(
+                g_gameRuntime.Audio().GetLastError().begin(), g_gameRuntime.Audio().GetLastError().end()),
+                WindowTitle, MB_OK | MB_ICONERROR);
+            return false;
+        }
+
+        auto mixer = std::make_unique<GPlatform::Audio::TimelineAudioMixer>();
+        GPlatform::Timeline::TimelinePlaybackRuntimeConfig config;
+        config.audioSampleRate = 48000;
+        config.audioChannels = 2;
+        auto playback = std::make_unique<GPlatform::Timeline::TimelinePlaybackRuntime>(
+            *timeline, g_assets, g_project.GetRootDirectory(), g_gameRuntime.Audio(),
+            *mixer, g_panels.GetD3D11Viewport(), config);
+        if (!playback->Initialize())
+        {
+            playback->Shutdown();
+            MessageBoxW(window, L"Timeline playback could not attach to the audio engine.", WindowTitle, MB_OK | MB_ICONERROR);
+            return false;
+        }
+        g_timeline = std::move(timeline);
+        g_timelineMixer = std::move(mixer);
+        g_timelinePlayback = std::move(playback);
+        g_timelinePath = defaultPath;
+        if (!loaded && !GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath))
+            MessageBoxW(window, L"Timeline was created in memory, but its project file could not be saved.", WindowTitle, MB_OK | MB_ICONWARNING);
+        return true;
+    }
+
+    bool SaveTimeline(HWND window)
+    {
+        if (!g_timeline || g_timelinePath.empty())
+        {
+            MessageBoxW(window, L"Create or open a Timeline first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return false;
+        }
+        if (!GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath))
+        {
+            MessageBoxW(window, L"Timeline could not be saved.", WindowTitle, MB_OK | MB_ICONERROR);
+            return false;
+        }
+        return true;
+    }
+
+    void AddTimelineTrack(HWND window, GPlatform::Timeline::TrackType type)
+    {
+        if (!g_timeline) { MessageBoxW(window, L"Create or open a Timeline first.", WindowTitle, MB_OK | MB_ICONINFORMATION); return; }
+        const auto state = g_timeline->Snapshot();
+        const auto count = std::count_if(state.tracks.begin(), state.tracks.end(),
+            [type](const auto& track) { return track.type == type; });
+        const std::string prefix = type == GPlatform::Timeline::TrackType::Video ? "Video " : "Audio ";
+        if (!g_timeline->AddTrack(type, prefix + std::to_string(count + 1)))
+            MessageBoxW(window, L"Track could not be added.", WindowTitle, MB_OK | MB_ICONERROR);
+        else (void)SaveTimeline(window);
+    }
+
+    void AddTimelineClip(HWND window)
+    {
+        if (!g_timeline || !g_project.IsOpen())
+        {
+            MessageBoxW(window, L"Create or open a project Timeline first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        constexpr wchar_t filter[] = L"Media Files (*.mp4;*.mov;*.mkv;*.wav;*.mp3;*.flac)\0*.mp4;*.mov;*.mkv;*.wav;*.mp3;*.flac\0All Files (*.*)\0*.*\0\0";
+        const auto selected = ChooseFile(window, false, filter, nullptr);
+        if (selected.empty()) return;
+        std::error_code error;
+        const auto relative = std::filesystem::relative(selected, g_project.GetRootDirectory(), error);
+        if (error || relative.empty())
+        {
+            MessageBoxW(window, L"Choose a media file already imported into this project's Assets folder.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        const auto* asset = g_assets.FindByPath(relative);
+        if (!asset || (asset->type != GPlatform::Project::AssetType::Audio &&
+            asset->type != GPlatform::Project::AssetType::Video) || asset->metadata.duration100ns == 0)
+        {
+            MessageBoxW(window, L"The selected file is not a registered audio/video asset with verified duration metadata. Import or rescan it first.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
+        const auto type = asset->type == GPlatform::Project::AssetType::Video
+            ? GPlatform::Timeline::TrackType::Video : GPlatform::Timeline::TrackType::Audio;
+        const auto state = g_timeline->Snapshot();
+        const GPlatform::Timeline::Track* target = nullptr;
+        for (const auto& track : state.tracks)
+            if (track.type == type && track.enabled && !track.locked)
+            { target = &track; break; }
+        if (!target)
+        {
+            MessageBoxW(window, L"Add an unlocked matching audio or video track first.", WindowTitle, MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        GPlatform::Timeline::Tick start = 0;
+        for (const auto& clip : state.clips)
+            if (clip.trackId == target->id)
+                if (const auto end = clip.TimelineEnd()) start = (std::max)(start, *end);
+        const auto duration = static_cast<GPlatform::Timeline::Tick>(asset->metadata.duration100ns);
+        const auto end = start + duration;
+        if (end <= start || !g_timeline->SetDuration((std::max)(state.duration, end)) ||
+            !g_timeline->AddClip(target->id, asset->id, 0, duration, start))
+        {
+            MessageBoxW(window, L"Media clip could not be inserted into the Timeline.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+        (void)SaveTimeline(window);
+    }
 
     void ResetAssetPipeline()
     {
