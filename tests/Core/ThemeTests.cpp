@@ -38,10 +38,34 @@ int main()
         theme.Metrics().timelineTrackHeight != 48 || theme.Metrics().timelineLabelWidth != 180 ||
         theme.Metrics().buttonCornerRadius != 9 ||
         theme.Metrics().borderThickness != 2) return 7;
-    if (!theme.Save(path)) return 8;
+    GPlatform::Editor::ThemeWidgetStyle widgetStyle{};
+    widgetStyle.background = RGB(12, 34, 56);
+    widgetStyle.foreground = RGB(240, 241, 242);
+    widgetStyle.border = RGB(70, 80, 90);
+    widgetStyle.hover = RGB(30, 60, 90);
+    widgetStyle.pressed = RGB(10, 40, 70);
+    widgetStyle.borderThickness = 3;
+    widgetStyle.cornerRadius = 11;
+    widgetStyle.fontPoints = 13;
+    widgetStyle.fontWeight = FW_BOLD;
+    widgetStyle.width = 188;
+    widgetStyle.height = 36;
+    widgetStyle.fontFace = L"Arial";
+    widgetStyle.enabled = false;
+    widgetStyle.visible = true;
+    if (!theme.SetWidgetStyle(4201, widgetStyle)) return 8;
+    if (!theme.Save(path)) return 14;
 
     theme.Reset();
     if (!theme.Load(path)) return 9;
+    const auto* restoredStyle = theme.FindWidgetStyle(4201);
+    if (!restoredStyle || restoredStyle->background != RGB(12, 34, 56) ||
+        restoredStyle->foreground != RGB(240, 241, 242) || restoredStyle->border != RGB(70, 80, 90) ||
+        restoredStyle->hover != RGB(30, 60, 90) || restoredStyle->pressed != RGB(10, 40, 70) ||
+        restoredStyle->borderThickness != 3 || restoredStyle->cornerRadius != 11 ||
+        restoredStyle->fontPoints != 13 || restoredStyle->fontWeight != FW_BOLD ||
+        restoredStyle->width != 188 || restoredStyle->height != 36 ||
+        restoredStyle->fontFace != L"Arial" || restoredStyle->enabled || !restoredStyle->visible) return 15;
     if (theme.Palette().windowBackground != static_cast<COLORREF>(0x00112233) ||
         theme.Metrics().margin != 14 || theme.Metrics().timelineTrackHeight != 48 ||
         theme.Metrics().timelineLabelWidth != 180 ||
