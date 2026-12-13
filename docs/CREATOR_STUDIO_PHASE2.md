@@ -22,4 +22,3 @@
 1. Build the GPlatform target with Visual Studio 2022 on Windows.
 2. Test Desktop Duplication on multiple display configurations and handle DXGI access loss.
 3. Build and run on Windows systems with supported hardware H.264 encoders; verify the displayed encoder identity, startup failure on systems without a hardware H.264 encoder, MP4 playback, and audio/video synchronization.
-4. Validate MP4 output, audio/video timestamps and playback on supported Windows hardware.
