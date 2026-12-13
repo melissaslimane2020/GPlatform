@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -194,5 +197,91 @@ namespace GPlatform::Editor
                 if (item.id == workspace.items[j].id) return false;
         }
         return true;
+    }
+
+    // Versioned workspace persistence. Loading is transactional: malformed or
+    // unsupported files never partially overwrite the caller's workspace.
+    [[nodiscard]] inline bool SaveLayoutWorkspace(
+        const std::filesystem::path& path, const LayoutWorkspace& workspace) noexcept
+    {
+        if (path.empty() || !ValidateLayoutWorkspace(workspace)) return false;
+        try
+        {
+            const auto temporary = path.wstring() + L".tmp";
+            {
+                std::ofstream output(std::filesystem::path(temporary), std::ios::trunc);
+                if (!output) return false;
+                output << "GPLATFORM_LAYOUT 1\\n" << std::quoted(workspace.id) << '\\n'
+                    << workspace.items.size() << '\\n';
+                for (const auto& item : workspace.items)
+                {
+                    output << std::quoted(item.id) << ' '
+                        << item.bounds.x << ' ' << item.bounds.y << ' '
+                        << item.bounds.width << ' ' << item.bounds.height << ' '
+                        << static_cast<unsigned>(item.anchors) << ' '
+                        << static_cast<unsigned>(item.dock) << ' '
+                        << item.margins.left << ' ' << item.margins.top << ' '
+                        << item.margins.right << ' ' << item.margins.bottom << ' '
+                        << item.minWidth << ' ' << item.minHeight << ' '
+                        << item.maxWidth << ' ' << item.maxHeight << ' '
+                        << (item.visible ? 1 : 0) << '\\n';
+                }
+                output.flush();
+                if (!output) return false;
+            }
+            std::error_code error;
+            std::filesystem::rename(std::filesystem::path(temporary), path, error);
+            if (error)
+            {
+                std::filesystem::remove(path, error);
+                error.clear();
+                std::filesystem::rename(std::filesystem::path(temporary), path, error);
+            }
+            if (error) std::filesystem::remove(std::filesystem::path(temporary), error);
+            return !error;
+        }
+        catch (...) { return false; }
+    }
+
+    [[nodiscard]] inline bool LoadLayoutWorkspace(
+        const std::filesystem::path& path, LayoutWorkspace& destination) noexcept
+    {
+        if (path.empty()) return false;
+        try
+        {
+            std::ifstream input(path);
+            std::string magic;
+            unsigned version = 0;
+            LayoutWorkspace candidate;
+            std::size_t count = 0;
+            if (!(input >> magic >> version) || magic != "GPLATFORM_LAYOUT" || version != 1 ||
+                !(input >> std::quoted(candidate.id) >> count) || count > 4096)
+                return false;
+            candidate.items.reserve(count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                ThemeLayoutItem item;
+                unsigned anchors = 0, dock = 0;
+                int visible = 0;
+                if (!(input >> std::quoted(item.id)
+                    >> item.bounds.x >> item.bounds.y >> item.bounds.width >> item.bounds.height
+                    >> anchors >> dock
+                    >> item.margins.left >> item.margins.top >> item.margins.right >> item.margins.bottom
+                    >> item.minWidth >> item.minHeight >> item.maxWidth >> item.maxHeight >> visible))
+                    return false;
+                if (anchors > 15 || dock > static_cast<unsigned>(LayoutDock::Fill) ||
+                    (visible != 0 && visible != 1))
+                    return false;
+                item.anchors = static_cast<LayoutAnchor>(anchors);
+                item.dock = static_cast<LayoutDock>(dock);
+                item.visible = visible != 0;
+                candidate.items.push_back(std::move(item));
+            }
+            std::string trailing;
+            if (input >> trailing || !ValidateLayoutWorkspace(candidate)) return false;
+            destination = std::move(candidate);
+            return true;
+        }
+        catch (...) { return false; }
     }
 }
