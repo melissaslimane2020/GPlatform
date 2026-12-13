@@ -5,6 +5,7 @@
 #include <Windows.h>
 #include <cstddef>
 #include <cstdint>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -62,6 +63,9 @@ namespace GPlatform::Media
         void Close() noexcept;
         [[nodiscard]] bool Seek(Timeline::Tick sourcePosition);
         [[nodiscard]] bool TryPopSample(DecodedSample& sample);
+        // Blocking, lossless dequeue for offline consumers. Returns false only on timeout,
+        // terminal decoder state with an empty queue, or shutdown.
+        [[nodiscard]] bool WaitPopSample(DecodedSample& sample, std::chrono::milliseconds timeout);
         // Clock-driven dequeue: returns the newest sample with PTS <= sourcePosition.
         // The first future sample is retained for the next clock tick.
         [[nodiscard]] bool TryGetSampleForTime(Timeline::Tick sourcePosition, DecodedSample& sample);
