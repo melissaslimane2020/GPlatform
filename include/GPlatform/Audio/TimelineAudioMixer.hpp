@@ -173,11 +173,19 @@ namespace GPlatform::Audio
             if (output == nullptr || sampleRate == 0 || frames == 0) return;
             const std::size_t sampleCount = static_cast<std::size_t>(frames) * OutputChannels;
             std::fill_n(output, sampleCount, 0.0f);
-            if (frames > MaxFramesPerBlock) {
-                m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);
-                bool active = false;
-                for (const auto& source : m_sources) active = active || source.enabled.load(std::memory_order_relaxed);
-                if (active) m_underrunFrames.fetch_add(frames, std::memory_order_relaxed);
+            if (frames > MaxFramesPerBlock)
+            {
+                std::uint32_t offset = 0;
+                while (offset < frames)
+                {
+                    const auto chunk = (std::min)(static_cast<std::uint32_t>(MaxFramesPerBlock), frames - offset);
+                    const Timeline::Tick chunkPts = firstTimelinePts +
+                        static_cast<Timeline::Tick>((static_cast<std::uint64_t>(offset) *
+                            Timeline::TicksPerSecond) / sampleRate);
+                    Mix(output + static_cast<std::size_t>(offset) * OutputChannels,
+                        chunk, sampleRate, chunkPts);
+                    offset += chunk;
+                }
                 return;
             }
             std::array<std::uint8_t, MaxFramesPerBlock> coverage{};
