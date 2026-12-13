@@ -13,6 +13,8 @@
 namespace GPlatform::Creator
 {
     enum class RecordingState { Idle, Starting, Recording, Stopping, Failed };
+    enum class VideoEncoderPreference { PreferHardware, HardwareOnly, SoftwareOnly };
+    enum class VideoEncoderKind { Unknown, Hardware, Software };
     inline constexpr std::uint64_t RecordingTimeUnitsPerSecond = 10'000'000ULL;
     struct VideoFrameTiming
     {
@@ -84,6 +86,7 @@ namespace GPlatform::Creator
         // A zero width/height pair means capture the complete display.
         std::int32_t regionX = 0, regionY = 0;
         std::uint32_t regionWidth = 0, regionHeight = 0;
+        VideoEncoderPreference videoEncoderPreference = VideoEncoderPreference::PreferHardware;
         bool captureSystemAudio = true;
         bool captureMicrophone = true;
         std::wstring microphoneDeviceId;
@@ -98,6 +101,7 @@ namespace GPlatform::Creator
         std::uint32_t width = 0, height = 0, framesPerSecond = 0;
         std::wstring videoEncoderName;
         bool hardwareVideoEncoder = false;
+        VideoEncoderKind videoEncoderKind = VideoEncoderKind::Unknown;
         bool systemAudioCaptured = false, microphoneCaptured = false;
         bool mp4Validated = false;
         std::wstring mp4ValidationSummary;
