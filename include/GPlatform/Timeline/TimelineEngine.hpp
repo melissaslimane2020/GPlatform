@@ -200,6 +200,7 @@ namespace GPlatform::Timeline
         [[nodiscard]] bool ReplaceState(TimelineState state)
         {
             if (!Validate(state) || state.inPoint < 0 || state.outPoint < 0 ||
+                (state.outPoint == 0 && state.inPoint != 0) ||
                 (state.outPoint != 0 && state.outPoint <= state.inPoint) ||
                 (state.duration > 0 && state.outPoint > state.duration))
                 return false;
