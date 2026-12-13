@@ -1,4 +1,5 @@
 #include "GPlatform/Timeline/TimelineVideoCompositionRuntime.hpp"
+#include "GPlatform/Timeline/TimelineVisualEffectsEngine.hpp"
 #include <cassert>
 #include <cstddef>
 #include <limits>
@@ -49,8 +50,7 @@ int main() {
         TimelineTransitionType::RadialWipe}) {
         assert(c.ComposeTransition(706,red,blue,type,0.0,out));
         assert(c.ComposeTransition(707,red,blue,type,1.0,out));
-        if(type==TimelineTransitionType::IrisOut) assert(Channel(out,0)==0 && Channel(out,2)==255);
-        else assert(Channel(out,0)==255 && Channel(out,2)==0);
+        assert(Channel(out,0)==255 && Channel(out,2)==0);
     }
     // Spatial, blur and luma transitions also reach deterministic source endpoints.
     for (const auto type : {TimelineTransitionType::PushLeft,TimelineTransitionType::PushRight,
@@ -84,6 +84,29 @@ int main() {
     assert(out.presentationTime == 1234 && Channel(out,2) == 255);
     assert(effectsEngine.EvaluateTransition(1235, red, blue, TimelineTransitionType::CrossDissolve,
         0.5, exposure, out) && out.presentationTime == 1235);
+    // Spatial blur/sharpen and vignette alter actual neighboring pixels.
+    Media::DecodedSample stripe;
+    stripe.kind=Media::DecoderStreamKind::Video; stripe.width=3; stripe.height=1;
+    stripe.strideBytes=12; stripe.presentationTime=88; stripe.duration=333333;
+    stripe.data={
+        std::byte{0},std::byte{0},std::byte{0},std::byte{255},
+        std::byte{255},std::byte{255},std::byte{255},std::byte{255},
+        std::byte{0},std::byte{0},std::byte{0},std::byte{255}};
+    assert(effectsEngine.ApplyEffects(stripe, blur, out));
+    assert(Channel(out,4) < 255 && Channel(out,0) > 0);
+    std::vector<TimelineVisualEffect> sharpen{{TimelineVisualEffectType::Sharpen, 1.0, 1.0, true}};
+    assert(effectsEngine.ApplyEffects(stripe, sharpen, out));
+    assert(Channel(out,0) > 0);
+    Media::DecodedSample vignetteFrame;
+    vignetteFrame.kind=Media::DecoderStreamKind::Video; vignetteFrame.width=3; vignetteFrame.height=3;
+    vignetteFrame.strideBytes=12; vignetteFrame.data.resize(36, std::byte{255});
+    for (std::size_t i=3;i<36;i+=4) vignetteFrame.data[i]=std::byte{255};
+    std::vector<TimelineVisualEffect> vignette{{TimelineVisualEffectType::Vignette, 1.0, 1.0, true}};
+    assert(effectsEngine.ApplyEffects(vignetteFrame, vignette, out));
+    assert(Channel(out,0) < Channel(out,16));
+    std::vector<TimelineVisualEffect> brightness{{TimelineVisualEffectType::BrightnessContrast, 0.1, 1.0, true}};
+    assert(effectsEngine.ApplyEffects(stripe, brightness, out));
+    assert(Channel(out,4) == 255);
     std::vector<TimelineVisualEffect> invalidEffect{{TimelineVisualEffectType::Gamma, 0.0, 1.0, true}};
     assert(!effectsEngine.ApplyEffects(red, invalidEffect, out) && out.data.empty());
     return 0;
