@@ -321,10 +321,19 @@ namespace GPlatform::Creator
         if (config.outputPath.empty()) { SetError(L"Choose an MP4 output file before recording."); return false; }
         if (!config.sourceWidth) config.sourceWidth = static_cast<std::uint32_t>(GetSystemMetrics(SM_CXSCREEN));
         if (!config.sourceHeight) config.sourceHeight = static_cast<std::uint32_t>(GetSystemMetrics(SM_CYSCREEN));
-        if (!config.width) config.width = config.sourceWidth;
-        if (!config.height) config.height = config.sourceHeight;
-        config.width &= ~1u;
-        config.height &= ~1u;
+        if (config.regionWidth == 0 && config.regionHeight == 0)
+        {
+            config.regionX = 0;
+            config.regionY = 0;
+            config.regionWidth = config.sourceWidth;
+            config.regionHeight = config.sourceHeight;
+        }
+        if (config.regionWidth == 0 || config.regionHeight == 0 || config.regionX < 0 || config.regionY < 0 ||
+            static_cast<std::uint64_t>(config.regionX) + config.regionWidth > config.sourceWidth ||
+            static_cast<std::uint64_t>(config.regionY) + config.regionHeight > config.sourceHeight)
+        { SetError(L"The selected capture region is outside the selected display or has invalid dimensions."); return false; }
+        config.width = config.regionWidth & ~1u;
+        config.height = config.regionHeight & ~1u;
         config.framesPerSecond = (std::clamp)(config.framesPerSecond, 1u, 60u);
         config.bitrateBitsPerSecond = (std::clamp)(config.bitrateBitsPerSecond, 2'000'000u, 100'000'000u);
         if (!config.sourceWidth || !config.sourceHeight || config.width < 2 || config.height < 2 ||
@@ -523,9 +532,13 @@ namespace GPlatform::Creator
                     {
                         const std::size_t sourcePitch = static_cast<std::size_t>(desktopCapture.width) * 4u;
                         const std::size_t destinationPitch = static_cast<std::size_t>(config.width) * 4u;
+                        const std::size_t sourceOffset =
+                            static_cast<std::size_t>(config.regionY) * sourcePitch +
+                            static_cast<std::size_t>(config.regionX) * 4u;
                         for (UINT y = 0; y < config.height; ++y)
                             std::memcpy(destination + static_cast<std::size_t>(y) * destinationPitch,
-                                capturedPixels.data() + static_cast<std::size_t>(y) * sourcePitch, destinationPitch);
+                                capturedPixels.data() + sourceOffset + static_cast<std::size_t>(y) * sourcePitch,
+                                destinationPitch);
                     }
                     (void)mediaBuffer->Unlock();
                 }
