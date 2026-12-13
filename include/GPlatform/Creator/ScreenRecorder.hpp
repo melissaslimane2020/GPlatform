@@ -27,6 +27,15 @@ namespace GPlatform::Creator
         std::uint32_t width = 0, height = 0;
     };
     [[nodiscard]] std::vector<DisplayCaptureDevice> EnumerateDisplayCaptureDevices();
+    [[nodiscard]] inline bool IsCaptureRegionWithinDisplay(
+        std::uint32_t displayWidth, std::uint32_t displayHeight,
+        std::int32_t x, std::int32_t y, std::uint32_t width, std::uint32_t height) noexcept
+    {
+        return displayWidth > 0 && displayHeight > 0 && x >= 0 && y >= 0 &&
+            width >= 2 && height >= 2 &&
+            static_cast<std::uint64_t>(x) + width <= displayWidth &&
+            static_cast<std::uint64_t>(y) + height <= displayHeight;
+    }
     struct ScreenRecordingConfig
     {
         std::filesystem::path outputPath;
