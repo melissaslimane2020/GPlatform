@@ -978,6 +978,32 @@ namespace GPlatform::Timeline
                     }
                 }
             }
+            std::unordered_set<std::string> transitionIds;
+            for (const auto& transition : state.transitions)
+            {
+                if (transition.id.empty() || !transitionIds.insert(transition.id).second ||
+                    transition.outgoingClipId == transition.incomingClipId ||
+                    transition.timelineStart < 0 || transition.duration <= 0 || transition.type > 19 ||
+                    transition.duration > std::numeric_limits<Tick>::max() - transition.timelineStart)
+                    return false;
+                const auto out = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == transition.outgoingClipId; });
+                const auto in = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == transition.incomingClipId; });
+                if (out == state.clips.end() || in == state.clips.end()) return false;
+                const auto outEnd = out->TimelineEnd();
+                const auto inEnd = in->TimelineEnd();
+                const auto outTrack = std::find_if(state.tracks.begin(), state.tracks.end(),
+                    [&](const Track& track) { return track.id == out->trackId; });
+                const auto inTrack = std::find_if(state.tracks.begin(), state.tracks.end(),
+                    [&](const Track& track) { return track.id == in->trackId; });
+                const Tick end = transition.timelineStart + transition.duration;
+                if (!outEnd || !inEnd || outTrack == state.tracks.end() || inTrack == state.tracks.end() ||
+                    outTrack->type != TrackType::Video || inTrack->type != TrackType::Video ||
+                    transition.timelineStart < out->timelineStart || transition.timelineStart < in->timelineStart ||
+                    end > *outEnd || end > *inEnd || (state.duration > 0 && end > state.duration))
+                    return false;
+            }
             return true;
         }
 
