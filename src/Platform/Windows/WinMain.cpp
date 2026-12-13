@@ -15,9 +15,12 @@
 #include "GPlatform/Audio/TimelineAudioMixer.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cwchar>
 #include <iterator>
 #include <limits>
+#include <optional>
+#include <vector>
 
 #include <Windows.h>
 #include <algorithm>
