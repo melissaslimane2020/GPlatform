@@ -220,8 +220,8 @@ namespace
             ratio * static_cast<long double>(viewEnd - state.inPoint));
         const auto frame = state.frameRate.TicksToFrame(raw);
         if (!frame) return raw;
-        const auto snapped = state.frameRate.FrameToTicks(*frame);
-        return snapped.value_or(raw);
+        const auto snapped = state.frameRate.FrameToTicks(*frame).value_or(raw);
+        return (std::clamp)(snapped, state.inPoint, viewEnd);
     }
 
     std::optional<std::string> TimelineCanvasTrackAtY(
@@ -302,17 +302,7 @@ namespace
     void SeekTimelineCanvas(HWND canvas, int x)
     {
         if (!g_timeline) return;
-        RECT client{};
-        GetClientRect(canvas, &client);
-        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
-        const int relativeX = (std::clamp)(x - TimelineLabelWidth, 0, plotWidth);
-        const auto state = g_timeline->Snapshot();
-        const auto displayEnd = TimelineDisplayEnd(state);
-        const auto viewStart = state.inPoint;
-        const auto viewEnd = state.outPoint > viewStart ? state.outPoint : displayEnd;
-        if (viewEnd <= viewStart) return;
-        const auto position = viewStart + static_cast<GPlatform::Timeline::Tick>(
-            (static_cast<long double>(relativeX) / plotWidth) * (viewEnd - viewStart));
+        const auto position = TimelineTickAtCanvasX(canvas, x);
         if (g_timelinePlayback)
         {
             if (g_timelinePlayback->Seek(position))
