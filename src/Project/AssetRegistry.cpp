@@ -91,7 +91,6 @@ namespace GPlatform::Project
             std::uintmax_t sizeBytes = 0;
             std::int64_t modifiedTime = 0;
             AssetMetadata metadata;
-            std::string sha256;
         };
 
         void ReadMetadataTail(std::istringstream& record, AssetMetadata& metadata)
@@ -172,10 +171,8 @@ namespace GPlatform::Project
                 AssetMetadata assetMetadata{};
                 const bool unchanged = it != known.end() &&
                     it->second.sizeBytes == safeSize && it->second.modifiedTime == timestamp;
-                if (unchanged && !it->second.sha256.empty()) {
+                if (unchanged && !it->second.metadata.sha256.empty())
                     assetMetadata = it->second.metadata;
-                    assetMetadata.sha256 = it->second.sha256;
-                }
                 else if (unchanged && (it->second.metadata.imageMetadataAvailable || it->second.metadata.mediaMetadataAvailable))
                     assetMetadata = it->second.metadata;
                 else if (assetType == AssetType::Texture || assetType == AssetType::Audio ||
