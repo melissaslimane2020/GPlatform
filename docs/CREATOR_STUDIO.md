@@ -187,3 +187,43 @@ clock. Call `Synchronize(snapshot)` from the playback update loop before pumping
 newly decoded audio; detach the bridge before destroying the mixer or audio engine.
 The control thread must serialize bridge synchronization/flush with scheduler PCM
 submission so the SPSC producer is never concurrent with a queue reset.
+
+
+## Unified timeline playback runtime
+
+`TimelinePlaybackRuntime` is the editor-side orchestration entry point for playback. It resolves audio/video `assetId` values through the project's `AssetRegistry`, validates that resolved paths remain inside the project root, owns the decoder scheduler, synchronizes the audio device clock, pumps decoded PCM, and hands decoded video frames to `D3D11Viewport`.
+
+The audio engine must already be initialized with the same sample rate and stereo channel layout supplied to `TimelinePlaybackRuntimeConfig`. The mixer, asset registry, project root, audio engine, and viewport are externally owned and must outlive the runtime.
+
+Typical control-thread integration:
+
+```cpp
+GPlatform::Audio::AudioEngine audioEngine;
+GPlatform::Audio::AudioEngineConfig audioConfig;
+audioConfig.sampleRate = 48000;
+audioConfig.channels = 2;
+if (!audioEngine.Initialize(audioConfig))
+    return;
+
+// The registry must already have been scanned for this project.
+GPlatform::Audio::TimelineAudioMixer mixer;
+GPlatform::Timeline::TimelinePlaybackRuntime playback(
+    timeline, assetRegistry, projectRoot, audioEngine, mixer, viewport);
+
+if (playback.Initialize() && playback.Play())
+{
+    // Call once per editor/application update tick on the construction thread.
+    const auto status = playback.Update();
+    // Inspect status.error, status.schedulerReady, and decoder/submit counters.
+}
+
+// Before destroying the viewport, call DetachViewport().
+// Before shutting down the audio engine or destroying the mixer, call Shutdown().
+playback.DetachViewport();
+playback.Shutdown();
+audioEngine.Shutdown();
+```
+
+`Update()` performs the ordered scheduler update, audio-bridge synchronization, audio pumping, and video-frame handoff. On terminal playback states it first quiesces the audio callback before the scheduler retires mixer source handles; this extra teardown barrier prevents a callback from observing a released source. All runtime control/update calls are confined to the construction thread. The real-time audio callback remains owned by `AudioEngine` and consumes only the mixer's preallocated callback path.
+
+`GPlatform.TimelinePlaybackIntegration` additionally exercises the runtime against indexed WAV/MP4 fixtures and verifies that it submits both PCM blocks and decoded video frames to the viewport handoff. It requires a Windows Media Foundation H.264 encoder; CTest reports a skip (return code 77) when that encoder is unavailable.
