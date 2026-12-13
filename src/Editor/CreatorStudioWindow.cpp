@@ -182,6 +182,8 @@ namespace
             config.regionY = static_cast<std::int32_t>(y);
             config.regionWidth = width;
             config.regionHeight = height;
+            config.width = width & ~1u;
+            config.height = height & ~1u;
         }
         config.framesPerSecond = SendMessageW(g_frameRate, CB_GETCURSEL, 0, 0) == 1 ? 60u : 30u;
         config.captureSystemAudio = SendMessageW(g_systemAudioCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
