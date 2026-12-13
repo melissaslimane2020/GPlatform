@@ -121,9 +121,30 @@ int main()
         first.Close(); second.Close(); std::filesystem::remove(path); return 6;
     }
 
+    // Drain the complete stream through the bounded queue. Backpressure must
+    // pause the producer rather than dropping decoded audio samples.
+    Timeline::Tick previousPts = afterSeek.presentationTime;
+    for (;;)
+    {
+        DecodedSample drained;
+        if (first.WaitPopSample(drained, std::chrono::seconds(3)))
+        {
+            if (drained.presentationTime < previousPts)
+            {
+                first.Close(); second.Close(); std::filesystem::remove(path); return 11;
+            }
+            previousPts = drained.presentationTime;
+            continue;
+        }
+        const auto drainStatus = first.GetStatus();
+        if (drainStatus.state == DecoderState::EndOfStream) break;
+        first.Close(); second.Close(); std::filesystem::remove(path); return 12;
+    }
+
     const auto firstStatus = first.GetStatus();
     const auto secondStatus = second.GetStatus();
     first.Close(); second.Close(); std::filesystem::remove(path);
-    if (firstStatus.samplesDecoded == 0 || secondStatus.samplesDecoded == 0) return 7;
+    if (firstStatus.samplesDecoded == 0 || secondStatus.samplesDecoded == 0 ||
+        firstStatus.samplesDropped != 0 || secondStatus.samplesDropped != 0) return 7;
     return 0;
 }
