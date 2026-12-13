@@ -66,6 +66,16 @@ namespace GPlatform::Editor
             return _wcsicmp(className, L"Button") == 0;
         }
 
+        bool IsTitleControl(HWND window) noexcept
+        {
+            wchar_t className[32]{};
+            if (GetClassNameW(window, className, static_cast<int>(std::size(className))) <= 0 ||
+                _wcsicmp(className, L"Static") != 0) return false;
+            RECT bounds{};
+            if (!GetWindowRect(window, &bounds)) return false;
+            return bounds.right - bounds.left >= 160 && bounds.bottom - bounds.top <= 30;
+        }
+
         void DrawRoundedButton(const DRAWITEMSTRUCT& item, const ThemePalette& palette) noexcept
         {
             const bool disabled = (item.itemState & ODS_DISABLED) != 0;
@@ -173,7 +183,7 @@ namespace GPlatform::Editor
             {
                 const COLORREF color = state.palette.*(ThemeColorEntries[i].member);
                 wchar_t label[32]{};
-                swprintf_s(label, L"#%02X%02X%02X", GetRValue(color), GetGValue(color), GetBValue(color));
+                swprintf_s(label, std::size(label), L"#%02X%02X%02X", GetRValue(color), GetGValue(color), GetBValue(color));
                 if (state.colorButtons[i]) SetWindowTextW(state.colorButtons[i], label);
             }
             for (std::size_t i = 0; i < ThemeMetricEntries.size(); ++i)
@@ -519,7 +529,7 @@ namespace GPlatform::Editor
     {
         auto* self = reinterpret_cast<ThemeManager*>(context);
         if (!self || !IsWindow(child)) return TRUE;
-        const HFONT font = self->m_bodyFont;
+        const HFONT font = IsTitleControl(child) ? self->m_titleFont : self->m_bodyFont;
         SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
         if (IsButtonControl(child))
         {
