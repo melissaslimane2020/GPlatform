@@ -1,5 +1,8 @@
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
+#include "GPlatform/Project/ProjectDocument.hpp"
+#include "GPlatform/Project/ProjectRecoveryService.hpp"
+#include "GPlatform/Timeline/TimelineSerializer.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -61,6 +64,46 @@ int main()
         "Project identity was not restored.");
     Require(restored->startTimeline == L"Timelines/Cut.gtimeline",
         "Active Timeline reference was not restored.");
+
+    // Exercise the coordinated document boundary: manifest, Timeline and asset index.
+    const auto timelinePath = root / L"Timelines" / L"Main.gtimeline";
+    std::filesystem::create_directories(timelinePath.parent_path(), error);
+    Require(!error, "Could not create Timeline directory.");
+    GPlatform::Timeline::TimelineEngine timeline;
+    Require(timeline.SetName("Persisted timeline"), "Could not name Timeline.");
+    Require(timeline.SetDuration(12 * GPlatform::Timeline::TicksPerSecond),
+        "Could not set Timeline duration.");
+    Require(timeline.AddTrack(GPlatform::Timeline::TrackType::Video, "Picture").has_value(),
+        "Could not add Timeline track.");
+    AssetRegistry assets;
+    Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
+        "Coordinated ProjectDocument save failed.");
+
+    ProjectManager reopenedDocument;
+    GPlatform::Timeline::TimelineEngine reopenedTimeline;
+    AssetRegistry reopenedAssets;
+    std::filesystem::path reopenedTimelinePath;
+    Require(ProjectDocument::Load(reopenedDocument, reopenedTimeline, reopenedAssets,
+        manifestPath, reopenedTimelinePath), "Coordinated ProjectDocument load failed.");
+    const auto reopenedState = reopenedTimeline.Snapshot();
+    Require(reopenedTimelinePath == timelinePath, "ProjectDocument did not restore the Timeline path.");
+    Require(reopenedState.name == "Persisted timeline" && reopenedState.tracks.size() == 1,
+        "Timeline state did not survive a new ProjectDocument session.");
+
+    // Recovery is a separate snapshot and must restore without damaging the saved Timeline.
+    Require(reopenedTimeline.SetName("Unsaved recovery state"),
+        "Could not mutate Timeline for recovery test.");
+    AutoSaveService autoSave;
+    Require(autoSave.SaveIfChanged(root, reopenedTimeline),
+        "Timeline auto-save snapshot could not be written.");
+    GPlatform::Timeline::TimelineEngine recoveredTimeline;
+    Require(ProjectRecoveryService::Restore(root, recoveredTimeline),
+        "Timeline recovery snapshot could not be restored.");
+    Require(recoveredTimeline.Snapshot().name == "Unsaved recovery state",
+        "Recovery restored the wrong Timeline revision.");
+    ProjectRecoveryService::Discard(root);
+    Require(!ProjectRecoveryService::HasRecovery(root),
+        "Recovery snapshot was not discarded after the test.");
 
     std::filesystem::remove_all(root, error);
     return 0;
