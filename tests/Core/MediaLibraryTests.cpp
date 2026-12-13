@@ -38,7 +38,7 @@ int main()
     {
         std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
         index << std::quoted(std::string("Assets/legacy.bin")) << ' '
-            << std::quoted(std::string("legacy-guid-preserved")) << " 0 6 12345\\n";
+            << std::quoted(std::string("legacy-guid-preserved")) << " 0 6 12345\n";
         Require(static_cast<bool>(index));
     }
 
