@@ -232,6 +232,20 @@ inline bool Valid(const ColorGradingParameters& p) noexcept {
             h.saturation < 0.0 || h.saturation > 3.0 || h.luma < 0.0 || h.luma > 3.0) return false;
     return true;
 }
+inline bool IsNeutral(const ColorGradingParameters& p) noexcept {
+    const auto identity=[](const ColorCurve& c) {
+        return c.points.size()==2 && c.points[0].x==0.0 && c.points[0].y==0.0 &&
+            c.points[1].x==1.0 && c.points[1].y==1.0;
+    };
+    const auto neutralWheel=[](const ColorWheel& w) {
+        return w.strength==0.0 && w.offset[0]==0.0 && w.offset[1]==0.0 && w.offset[2]==0.0;
+    };
+    if(!identity(p.master)||!identity(p.red)||!identity(p.green)||!identity(p.blue)||!identity(p.luma)||
+        !neutralWheel(p.shadows)||!neutralWheel(p.midtones)||!neutralWheel(p.highlights)||!p.lutReference.empty()) return false;
+    for(const auto& h:p.hueBands)
+        if(h.hueShiftDegrees!=0.0||h.saturation!=1.0||h.luma!=1.0) return false;
+    return true;
+}
 inline double HueDegrees(double r, double g, double b) noexcept {
     const double mx = (std::max)({r,g,b}), mn = (std::min)({r,g,b}), d = mx-mn;
     if (d <= 1e-12) return 0.0;
