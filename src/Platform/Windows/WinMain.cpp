@@ -306,10 +306,17 @@ namespace
             return false;
         }
 
+        const auto sampleRate = g_gameRuntime.Audio().GetSampleRate();
+        const auto channels = g_gameRuntime.Audio().GetChannels();
+        if (sampleRate == 0 || channels != GPlatform::Audio::TimelineAudioMixer::OutputChannels)
+        {
+            MessageBoxW(window, L"Timeline playback requires an initialized stereo audio engine. Reconfigure the audio engine to two channels and retry.", WindowTitle, MB_OK | MB_ICONERROR);
+            return false;
+        }
         auto mixer = std::make_unique<GPlatform::Audio::TimelineAudioMixer>();
         GPlatform::Timeline::TimelinePlaybackRuntimeConfig config;
-        config.audioSampleRate = 48000;
-        config.audioChannels = 2;
+        config.audioSampleRate = sampleRate;
+        config.audioChannels = channels;
         auto playback = std::make_unique<GPlatform::Timeline::TimelinePlaybackRuntime>(
             *g_timeline, g_assets, g_project.GetRootDirectory(), g_gameRuntime.Audio(),
             *mixer, g_panels.GetD3D11Viewport(), config);
