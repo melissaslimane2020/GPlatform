@@ -1,5 +1,6 @@
 #include "GPlatform/Project/ProjectRecoveryService.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
+#include "GPlatform/Scene/SceneSerializer.hpp"
 
 #include <filesystem>
 #include <system_error>
@@ -18,7 +19,46 @@ namespace GPlatform::Project
         {
             std::error_code error;
             return !projectRoot.empty() &&
-                std::filesystem::is_regular_file(RecoveryPath(projectRoot), error) && !error;
+                ((std::filesystem::is_regular_file(RecoveryPath(projectRoot), error) && !error) ||
+                 (std::filesystem::is_regular_file(SceneRecoveryPath(projectRoot), error) && !error));
+        }
+        catch (...) { return false; }
+    }
+
+    std::filesystem::path ProjectRecoveryService::SceneRecoveryPath(
+        const std::filesystem::path& projectRoot)
+    {
+        return projectRoot / L".gplatform" / L"recovery" / L"scene.autosave.gscene";
+    }
+
+    bool ProjectRecoveryService::SaveSceneSnapshot(const std::filesystem::path& projectRoot,
+        const Scene::Scene& scene) noexcept
+    {
+        try
+        {
+            if (projectRoot.empty()) return false;
+            return Scene::SceneSerializer::Save(scene, SceneRecoveryPath(projectRoot));
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectRecoveryService::RestoreSceneSnapshot(const std::filesystem::path& projectRoot,
+        Scene::SceneManager& scenes) noexcept
+    {
+        try
+        {
+            if (projectRoot.empty() || !scenes.GetCurrentScene()) return false;
+            return scenes.RestoreCurrentSceneFrom(SceneRecoveryPath(projectRoot));
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectRecoveryService::RefreshAssetIndex(const std::filesystem::path& projectRoot,
+        const std::filesystem::path& assetDirectory, AssetRegistry& assets) noexcept
+    {
+        try
+        {
+            return !projectRoot.empty() && assets.Scan(projectRoot, assetDirectory);
         }
         catch (...) { return false; }
     }
@@ -59,6 +99,8 @@ namespace GPlatform::Project
         {
             std::error_code error;
             std::filesystem::remove(RecoveryPath(projectRoot), error);
+            error.clear();
+            std::filesystem::remove(SceneRecoveryPath(projectRoot), error);
         }
         catch (...) {}
     }
