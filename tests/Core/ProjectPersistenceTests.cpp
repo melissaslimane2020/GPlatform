@@ -90,10 +90,10 @@ int main()
     Require(!error, "Could not create nested dependency directory.");
     {
         std::ofstream asset(assetPath, std::ios::binary | std::ios::trunc);
-        asset << "mtllib soldier.mtl\\no Soldier\\n";
+        asset << "mtllib soldier.mtl\no Soldier\n";
         Require(static_cast<bool>(asset), "Could not create OBJ dependency fixture.");
         std::ofstream material(materialPath, std::ios::binary | std::ios::trunc);
-        material << "newmtl Soldier\\nmap_Kd textures/albedo.bin\\n";
+        material << "newmtl Soldier\nmap_Kd textures/albedo.bin\n";
         Require(static_cast<bool>(material), "Could not create MTL dependency fixture.");
         std::ofstream texture(texturePath, std::ios::binary | std::ios::trunc);
         texture << "texture payload";
@@ -297,7 +297,7 @@ int main()
     const auto brokenModelPath = root / L"Assets" / L"broken.obj";
     {
         std::ofstream broken(brokenModelPath, std::ios::binary | std::ios::trunc);
-        broken << "mtllib missing-material.mtl\\no Broken\\n";
+        broken << "mtllib missing-material.mtl\no Broken\n";
         Require(static_cast<bool>(broken), "Could not create missing-reference OBJ fixture.");
     }
     AssetRegistry missingRegistry;
