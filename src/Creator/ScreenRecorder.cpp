@@ -494,19 +494,21 @@ namespace GPlatform::Creator
         {
             ComPtr<IMMDevice> renderDevice;
             if (config.systemAudioDeviceId.empty())
-                result = audioEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &renderDevice);
+                result = E_INVALIDARG;
             else
                 result = audioEnumerator->GetDevice(config.systemAudioDeviceId.c_str(), &renderDevice);
-            if (SUCCEEDED(result)) result = ConfigureWasapiTrack(renderDevice.Get(), AUDCLNT_STREAMFLAGS_LOOPBACK, writer.Get(), systemAudioTrack);
+            if (SUCCEEDED(result))
+                result = ConfigureWasapiTrack(renderDevice.Get(), AUDCLNT_STREAMFLAGS_LOOPBACK, writer.Get(), systemAudioTrack);
         }
         if (SUCCEEDED(result) && config.captureMicrophone)
         {
             ComPtr<IMMDevice> microphoneDevice;
             if (config.microphoneDeviceId.empty())
-                result = audioEnumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &microphoneDevice);
+                result = E_INVALIDARG;
             else
                 result = audioEnumerator->GetDevice(config.microphoneDeviceId.c_str(), &microphoneDevice);
-            if (SUCCEEDED(result)) result = ConfigureWasapiTrack(microphoneDevice.Get(), 0, writer.Get(), microphoneTrack);
+            if (SUCCEEDED(result))
+                result = ConfigureWasapiTrack(microphoneDevice.Get(), 0, writer.Get(), microphoneTrack);
         }
         if (SUCCEEDED(result)) result = writer->BeginWriting();
         std::wstring selectedVideoEncoder;
