@@ -19,7 +19,9 @@ namespace GPlatform::Timeline
         constexpr std::uint32_t MaxClips = 100000;
         constexpr std::uint32_t MaxLanesPerClip = 8;
         constexpr std::uint32_t MaxKeysPerLane = 1000000;
-        constexpr std::uint32_t MaxStringBytes = 1024 * 1024;
+        constexpr std::uint32_t MaxStringBytes = 4096;
+        constexpr std::uint64_t MaxTotalKeys = 2'000'000;
+        constexpr std::uintmax_t MaxFileBytes = 512ULL * 1024ULL * 1024ULL;
 
         template<class T>
         bool Write(std::ostream& stream, const T& value)
@@ -108,6 +110,7 @@ namespace GPlatform::Timeline
 
             const auto clipCount = static_cast<std::uint32_t>(s.clips.size());
             if (!Write(out, clipCount)) return false;
+            std::uint64_t totalKeys = 0;
             for (const auto& c : s.clips)
             {
                 if (c.automation.size() > MaxLanesPerClip ||
@@ -121,7 +124,9 @@ namespace GPlatform::Timeline
                 for (const auto& lane : c.automation)
                 {
                     if (lane.keys.size() > MaxKeysPerLane ||
+                        totalKeys + lane.keys.size() > MaxTotalKeys ||
                         !WriteEnum(out, lane.property)) return false;
+                    totalKeys += lane.keys.size();
                     const auto keyCount = static_cast<std::uint32_t>(lane.keys.size());
                     if (!Write(out, keyCount)) return false;
                     for (const auto& key : lane.keys)
@@ -153,6 +158,7 @@ namespace GPlatform::Timeline
 
             if (!Read(in, count) || count > MaxClips) return false;
             s.clips.resize(count);
+            std::uint64_t totalKeys = 0;
             for (auto& c : s.clips)
             {
                 if (!ReadString(in, c.id) || !ReadString(in, c.assetId) ||
@@ -167,7 +173,9 @@ namespace GPlatform::Timeline
                     if (!ReadEnum(in, lane.property, static_cast<std::uint8_t>(ClipProperty::Rotation)))
                         return false;
                     std::uint32_t keyCount = 0;
-                    if (!Read(in, keyCount) || keyCount > MaxKeysPerLane) return false;
+                    if (!Read(in, keyCount) || keyCount > MaxKeysPerLane ||
+                        totalKeys + keyCount > MaxTotalKeys) return false;
+                    totalKeys += keyCount;
                     lane.keys.resize(keyCount);
                     for (auto& key : lane.keys)
                     {
@@ -229,6 +237,9 @@ namespace GPlatform::Timeline
     {
         try
         {
+            std::error_code fileError;
+            const auto fileBytes = std::filesystem::file_size(path, fileError);
+            if (fileError || fileBytes > MaxFileBytes) return false;
             std::ifstream in(path, std::ios::binary);
             if (!in) return false;
             std::array<char, 8> magic{};
