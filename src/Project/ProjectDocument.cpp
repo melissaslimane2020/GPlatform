@@ -6,6 +6,17 @@
 #include <system_error>
 #include <utility>
 
+namespace
+{
+    bool IsWithinProject(const std::filesystem::path& root,
+        const std::filesystem::path& candidate)
+    {
+        const auto relative = candidate.lexically_relative(root);
+        return !relative.empty() && !relative.is_absolute() &&
+            *relative.begin() != L"..";
+    }
+}
+
 namespace GPlatform::Project
 {
     bool ProjectDocument::Save(ProjectManager& project,
@@ -22,11 +33,11 @@ namespace GPlatform::Project
             const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory(), error);
             if (error) return false;
             const auto timelineFile = std::filesystem::weakly_canonical(timelinePath, error);
-            if (error) return false;
+            if (error || !IsWithinProject(root, timelineFile)) return false;
+            const auto assetRoot = std::filesystem::weakly_canonical(
+                root / manifest->assetDirectory, error);
+            if (error || !IsWithinProject(root, assetRoot)) return false;
             const auto relative = timelineFile.lexically_relative(root);
-            if (relative.empty() || relative.is_absolute() ||
-                (relative.begin() != relative.end() && *relative.begin() == L".."))
-                return false;
 
             // Preserve the last committed Timeline before replacing it. The Timeline
             // serializer writes a validated temporary file and atomically replaces the target.
@@ -81,8 +92,15 @@ namespace GPlatform::Project
             const auto* manifest = candidateProject.GetManifest();
             if (!manifest) return false;
 
-            const auto root = candidateProject.GetRootDirectory();
-            const auto candidateTimelinePath = root / manifest->startTimeline;
+            const auto root = std::filesystem::weakly_canonical(
+                candidateProject.GetRootDirectory(), error);
+            if (error) return false;
+            const auto candidateTimelinePath = std::filesystem::weakly_canonical(
+                root / manifest->startTimeline, error);
+            if (error || !IsWithinProject(root, candidateTimelinePath)) return false;
+            const auto assetRoot = std::filesystem::weakly_canonical(
+                root / manifest->assetDirectory, error);
+            if (error || !IsWithinProject(root, assetRoot)) return false;
             Timeline::TimelineEngine candidateTimeline;
             if (!Timeline::TimelineSerializer::Load(candidateTimeline, candidateTimelinePath))
                 return false;
