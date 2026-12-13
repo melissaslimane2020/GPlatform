@@ -179,3 +179,11 @@ provide an H.264 Media Foundation sink-writer encoder.
 A Windows/MSVC build and CTest run are still required to verify the new graph node,
 Media Foundation fixture generation, D3D11 shader creation, and runtime rendering
 on the target machine. No workflow is run by this change.
+
+`TimelineAudioOutputBridge` installs the mixer callback into `AudioEngine`, tracks
+`PlaybackSnapshot` transport state and playback rate, pauses callback consumption,
+and flushes stale PCM on seek/loop discontinuities before re-anchoring the device
+clock. Call `Synchronize(snapshot)` from the playback update loop before pumping
+newly decoded audio; detach the bridge before destroying the mixer or audio engine.
+The control thread must serialize bridge synchronization/flush with scheduler PCM
+submission so the SPSC producer is never concurrent with a queue reset.
