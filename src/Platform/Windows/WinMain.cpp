@@ -79,7 +79,8 @@ namespace
         CommandTimelineTrimEndAtPlayhead,
         CommandTimelineDeleteSelected,
         CommandTimelineUndo,
-        CommandTimelineRedo
+        CommandTimelineRedo,
+        CommandTimelineBlade
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -100,6 +101,19 @@ namespace
     HWND g_timelineStatus = nullptr;
     std::string g_timelinePanelSignature;
     std::vector<std::string> g_timelineListClipIds;
+    std::string g_timelineCanvasSelectedClip;
+    bool g_timelineBladeMode = false;
+    enum class TimelineCanvasDragMode { None, Move, TrimLeading, TrimTrailing };
+    struct TimelineCanvasDrag
+    {
+        TimelineCanvasDragMode mode = TimelineCanvasDragMode::None;
+        std::string clipId;
+        std::string sourceTrackId;
+        GPlatform::Timeline::Clip original;
+        GPlatform::Timeline::Tick anchorTick = 0;
+        int anchorX = 0;
+    };
+    TimelineCanvasDrag g_timelineCanvasDrag;
     std::chrono::steady_clock::time_point g_lastFrameTime{};
     HWND g_mainWindow = nullptr;
     ULONGLONG g_lastAutoSaveTick = 0;
@@ -144,6 +158,7 @@ namespace
     }
 
     void UpdateWindowTitle(HWND window);
+    bool SaveTimeline(HWND window);
 
     std::wstring Utf8ToWide(const std::string& value)
     {
@@ -184,6 +199,84 @@ namespace
             for (const auto& clip : state.clips)
                 if (const auto clipEnd = clip.TimelineEnd()) end = (std::max)(end, *clipEnd);
         return end > 0 ? end : 60 * GPlatform::Timeline::TicksPerSecond;
+    }
+
+    GPlatform::Timeline::Tick TimelineTickAtCanvasX(HWND canvas, int x)
+    {
+        if (!g_timeline) return 0;
+        RECT client{};
+        GetClientRect(canvas, &client);
+        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
+        const int relativeX = (std::clamp)(x - TimelineLabelWidth, 0, plotWidth);
+        const auto state = g_timeline->Snapshot();
+        const auto end = TimelineDisplayEnd(state);
+        const auto viewEnd = state.outPoint > state.inPoint ? state.outPoint : end;
+        if (viewEnd <= state.inPoint) return state.inPoint;
+        const long double ratio = static_cast<long double>(relativeX) / plotWidth;
+        const auto raw = state.inPoint + static_cast<GPlatform::Timeline::Tick>(
+            ratio * static_cast<long double>(viewEnd - state.inPoint));
+        const auto frame = state.frameRate.TicksToFrame(raw);
+        if (!frame) return raw;
+        const auto snapped = state.frameRate.FrameToTicks(*frame);
+        return snapped.value_or(raw);
+    }
+
+    std::optional<std::string> TimelineCanvasTrackAtY(
+        const GPlatform::Timeline::TimelineState& state, int y)
+    {
+        const int row = (y - TimelineRulerHeight) / TimelineTrackRowHeight;
+        if (row < 0) return std::nullopt;
+        auto tracks = state.tracks;
+        std::stable_sort(tracks.begin(), tracks.end(),
+            [](const auto& left, const auto& right) { return left.order < right.order; });
+        if (static_cast<std::size_t>(row) >= tracks.size()) return std::nullopt;
+        return tracks[static_cast<std::size_t>(row)].id;
+    }
+
+    struct TimelineCanvasHit
+    {
+        const GPlatform::Timeline::Clip* clip = nullptr;
+        TimelineCanvasDragMode mode = TimelineCanvasDragMode::None;
+    };
+
+    TimelineCanvasHit HitTestTimelineClip(HWND canvas, const GPlatform::Timeline::TimelineState& state,
+        int x, int y)
+    {
+        TimelineCanvasHit hit;
+        const auto trackId = TimelineCanvasTrackAtY(state, y);
+        if (!trackId) return hit;
+        RECT client{};
+        GetClientRect(canvas, &client);
+        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth - 8);
+        const auto viewEnd = state.outPoint > state.inPoint ? state.outPoint : TimelineDisplayEnd(state);
+        if (viewEnd <= state.inPoint) return hit;
+        const auto xForTick = [&](GPlatform::Timeline::Tick tick)
+        {
+            const long double ratio = static_cast<long double>(tick - state.inPoint) /
+                static_cast<long double>(viewEnd - state.inPoint);
+            return TimelineLabelWidth + static_cast<int>(ratio * plotWidth);
+        };
+        const int rowTop = TimelineRulerHeight +
+            static_cast<int>(std::count_if(state.tracks.begin(), state.tracks.end(),
+                [&](const auto& track) { return track.id == *trackId || track.order <
+                    std::find_if(state.tracks.begin(), state.tracks.end(),
+                        [&](const auto& value) { return value.id == *trackId; })->order; })) * TimelineTrackRowHeight;
+        if (y < rowTop + 5 || y >= rowTop + TimelineTrackRowHeight - 5) return hit;
+        for (const auto& clip : state.clips)
+        {
+            if (clip.trackId != *trackId) continue;
+            const auto end = clip.TimelineEnd();
+            if (!end) continue;
+            const int left = xForTick(clip.timelineStart);
+            const int right = xForTick(*end);
+            if (x < left || x > right) continue;
+            hit.clip = &clip;
+            if (x - left <= 7) hit.mode = TimelineCanvasDragMode::TrimLeading;
+            else if (right - x <= 7) hit.mode = TimelineCanvasDragMode::TrimTrailing;
+            else hit.mode = TimelineCanvasDragMode::Move;
+            return hit;
+        }
+        return hit;
     }
 
     void SeekTimelineCanvas(HWND canvas, int x)
@@ -296,11 +389,29 @@ namespace
                 const int right = (std::max)(left + 8, xForTick(*clipEnd));
                 RECT clipRect{left + 1, y + 5, (std::min)(right - 1, client.right - 2),
                     y + TimelineTrackRowHeight - 5};
+                const bool selected = clip.id == g_timelineCanvasSelectedClip;
                 const COLORREF color = track.type == GPlatform::Timeline::TrackType::Audio
                     ? RGB(54, 112, 174) : RGB(48, 137, 104);
                 HBRUSH clipBrush = CreateSolidBrush(color);
                 FillRect(dc, &clipRect, clipBrush);
                 DeleteObject(clipBrush);
+                if (selected)
+                {
+                    HPEN selectionPen = CreatePen(PS_SOLID, 2, RGB(255, 205, 70));
+                    const auto previous = SelectObject(dc, selectionPen);
+                    const auto oldBrush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
+                    Rectangle(dc, clipRect.left, clipRect.top, clipRect.right, clipRect.bottom);
+                    SelectObject(dc, oldBrush);
+                    SelectObject(dc, previous);
+                    DeleteObject(selectionPen);
+                }
+                // Visible trim handles are interactive hit targets at both clip edges.
+                HBRUSH handleBrush = CreateSolidBrush(RGB(235, 240, 245));
+                RECT leftHandle{clipRect.left, clipRect.top, (std::min)(clipRect.left + 4, clipRect.right), clipRect.bottom};
+                RECT rightHandle{(std::max)(clipRect.left, clipRect.right - 4), clipRect.top, clipRect.right, clipRect.bottom};
+                FillRect(dc, &leftHandle, handleBrush);
+                FillRect(dc, &rightHandle, handleBrush);
+                DeleteObject(handleBrush);
                 SetTextColor(dc, RGB(255, 255, 255));
                 RECT clipTextRect{clipRect.left + 5, clipRect.top, clipRect.right - 3, clipRect.bottom};
                 const auto clipLabel = Utf8ToWide(clip.assetId);
@@ -344,16 +455,140 @@ namespace
         case WM_ERASEBKGND:
             return 1;
         case WM_LBUTTONDOWN:
-            SetCapture(window);
-            SeekTimelineCanvas(window, GET_X_LPARAM(lParam));
+        {
+            const int x = GET_X_LPARAM(lParam);
+            const int y = GET_Y_LPARAM(lParam);
+            if (!g_timeline || y < TimelineRulerHeight)
+            {
+                SeekTimelineCanvas(window, x);
+                return 0;
+            }
+            const auto state = g_timeline->Snapshot();
+            const auto hit = HitTestTimelineClip(window, state, x, y);
+            if (hit.clip)
+            {
+                g_timelineCanvasSelectedClip = hit.clip->id;
+                if (g_timelineBladeMode)
+                {
+                    const auto splitAt = TimelineTickAtCanvasX(window, x);
+                    if (g_timeline->SplitClip(hit.clip->id, splitAt))
+                    {
+                        g_timelineBladeMode = false;
+                        g_timelineCanvasSelectedClip.clear();
+                        (void)SaveTimeline(g_mainWindow);
+                    }
+                    InvalidateRect(window, nullptr, FALSE);
+                    return 0;
+                }
+                g_timelineCanvasDrag.mode = hit.mode;
+                g_timelineCanvasDrag.clipId = hit.clip->id;
+                g_timelineCanvasDrag.sourceTrackId = hit.clip->trackId;
+                g_timelineCanvasDrag.original = *hit.clip;
+                g_timelineCanvasDrag.anchorTick = TimelineTickAtCanvasX(window, x);
+                g_timelineCanvasDrag.anchorX = x;
+                SetCapture(window);
+            }
+            else
+            {
+                g_timelineCanvasSelectedClip.clear();
+                SeekTimelineCanvas(window, x);
+            }
+            InvalidateRect(window, nullptr, FALSE);
             return 0;
+        }
         case WM_MOUSEMOVE:
-            if ((wParam & MK_LBUTTON) != 0)
-                SeekTimelineCanvas(window, GET_X_LPARAM(lParam));
+            if (GetCapture() == window && g_timelineCanvasDrag.mode != TimelineCanvasDragMode::None)
+            {
+                SetCursor(LoadCursorW(nullptr,
+                    g_timelineCanvasDrag.mode == TimelineCanvasDragMode::Move ? IDC_SIZEALL : IDC_SIZEWE));
+            }
+            else if (g_timelineBladeMode) SetCursor(LoadCursorW(nullptr, IDC_CROSS));
             return 0;
         case WM_LBUTTONUP:
-            if (GetCapture() == window) ReleaseCapture();
-            SeekTimelineCanvas(window, GET_X_LPARAM(lParam));
+        {
+            if (GetCapture() != window || g_timelineCanvasDrag.mode == TimelineCanvasDragMode::None)
+            {
+                SeekTimelineCanvas(window, GET_X_LPARAM(lParam));
+                return 0;
+            }
+            const auto drag = g_timelineCanvasDrag;
+            g_timelineCanvasDrag = {};
+            ReleaseCapture();
+            if (!g_timeline) return 0;
+            const int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
+            const auto state = g_timeline->Snapshot();
+            const auto targetTrack = TimelineCanvasTrackAtY(state, y);
+            const auto targetTick = TimelineTickAtCanvasX(window, x);
+            const auto delta = targetTick - drag.anchorTick;
+            bool changed = false;
+            if (drag.mode == TimelineCanvasDragMode::Move && targetTrack)
+            {
+                const auto newStart = (std::max)(GPlatform::Timeline::Tick{0},
+                    drag.original.timelineStart + delta);
+                changed = g_timeline->MoveClip(drag.clipId, *targetTrack, newStart);
+            }
+            else if (drag.mode == TimelineCanvasDragMode::TrimLeading && delta > 0)
+            {
+                const long double sourceDelta = static_cast<long double>(delta) * drag.original.playbackRate;
+                if (std::isfinite(sourceDelta) && sourceDelta <=
+                    static_cast<long double>(drag.original.sourceOut - drag.original.sourceIn - 1))
+                {
+                    const auto sourceIn = drag.original.sourceIn +
+                        static_cast<GPlatform::Timeline::Tick>(std::llround(sourceDelta));
+                    const auto newStart = drag.original.timelineStart + delta;
+                    changed = g_timeline->TrimClip(drag.clipId, sourceIn,
+                        drag.original.sourceOut, newStart);
+                }
+            }
+            else if (drag.mode == TimelineCanvasDragMode::TrimTrailing && delta < 0)
+            {
+                const long double sourceDelta = static_cast<long double>(delta) * drag.original.playbackRate;
+                if (std::isfinite(sourceDelta) &&
+                    -sourceDelta < static_cast<long double>(drag.original.sourceOut - drag.original.sourceIn - 1))
+                {
+                    const auto sourceOut = drag.original.sourceOut +
+                        static_cast<GPlatform::Timeline::Tick>(std::llround(sourceDelta));
+                    changed = g_timeline->TrimClip(drag.clipId, drag.original.sourceIn,
+                        sourceOut, drag.original.timelineStart);
+                }
+            }
+            if (changed)
+            {
+                (void)SaveTimeline(g_mainWindow);
+                g_timelinePanelSignature.clear();
+            }
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
+        case WM_RBUTTONDOWN:
+        {
+            if (!g_timeline) return 0;
+            const auto hit = HitTestTimelineClip(window, g_timeline->Snapshot(),
+                GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+            if (hit.clip)
+            {
+                g_timelineCanvasSelectedClip = hit.clip->id;
+                InvalidateRect(window, nullptr, FALSE);
+                HMENU menu = CreatePopupMenu();
+                if (menu)
+                {
+                    AppendMenuW(menu, MF_STRING, CommandTimelineSplitSelected, L"Blade at Playhead");
+                    AppendMenuW(menu, MF_STRING, CommandTimelineTrimStartAtPlayhead, L"Ripple Trim Start at Playhead");
+                    AppendMenuW(menu, MF_STRING, CommandTimelineTrimEndAtPlayhead, L"Ripple Trim End at Playhead");
+                    AppendMenuW(menu, MF_STRING, CommandTimelineDeleteSelected, L"Ripple Delete Clip");
+                    POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                    ClientToScreen(window, &point);
+                    const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                        point.x, point.y, 0, window, nullptr);
+                    DestroyMenu(menu);
+                    if (command != 0 && g_mainWindow)
+                        SendMessageW(g_mainWindow, WM_COMMAND, command, 0);
+                }
+            }
+            return 0;
+        }
+        case WM_CAPTURECHANGED:
+            g_timelineCanvasDrag = {};
             return 0;
         }
         return DefWindowProcW(window, message, wParam, lParam);
@@ -379,7 +614,8 @@ namespace
                 {CommandAddVideoTrack, L"+ Video", 218, 78},
                 {CommandAddAudioTrack, L"+ Audio", 302, 78},
                 {CommandAddTimelineClip, L"+ Media", 386, 82},
-                {CommandSaveTimeline, L"Save", 474, 72}
+                {CommandTimelineBlade, L"Blade", 474, 72},
+                {CommandSaveTimeline, L"Save", 552, 72}
             };
             for (const auto& button : buttons)
                 CreateWindowExW(0, L"BUTTON", button.text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
@@ -402,7 +638,7 @@ namespace
             if (g_timelineList) MoveWindow(g_timelineList, 12, listTop, (std::max)(100, width - 24), listHeight, TRUE);
             const int buttonY = (std::max)(130, height - 38);
             for (const int id : {CommandTimelinePlay, CommandTimelinePause, CommandTimelineStop,
-                CommandAddVideoTrack, CommandAddAudioTrack, CommandAddTimelineClip, CommandSaveTimeline})
+                CommandAddVideoTrack, CommandAddAudioTrack, CommandAddTimelineClip, CommandTimelineBlade, CommandSaveTimeline})
             {
                 const HWND button = GetDlgItem(window, id);
                 if (button)
@@ -1568,6 +1804,10 @@ namespace
                 return 0;
             case CommandTimelineRedo:
                 if (g_timeline && g_timeline->Redo()) { (void)SaveTimeline(window); RefreshTimelinePanel(); }
+                return 0;
+            case CommandTimelineBlade:
+                g_timelineBladeMode = !g_timelineBladeMode;
+                if (g_timelineCanvas) SetCursor(LoadCursorW(nullptr, g_timelineBladeMode ? IDC_CROSS : IDC_ARROW));
                 return 0;
             case CommandTimelinePlay:
                 if (g_gameRuntime.IsPlaying())
