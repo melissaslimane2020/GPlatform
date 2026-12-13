@@ -3,6 +3,7 @@
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 #include <commdlg.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <cstdlib>
 #include <string>
 #include <cwchar>
@@ -24,6 +25,7 @@ namespace GPlatform::Editor
         constexpr int PromptApplyId = 4401;
         constexpr int PromptClearId = 4402;
         constexpr int AssetBrowserId = 4501;
+        constexpr int AssetImportId = 4502, AssetRenameId = 4503, AssetCopyId = 4504, AssetTrashId = 4505, AssetRestoreId = 4506;
         constexpr int ModelingToolBaseId = 4601;
         constexpr int ModelingToolCount = 13;
         constexpr int ContextSelectId = 5101, ContextRenameId = 5102, ContextDuplicateId = 5103;
@@ -59,6 +61,7 @@ namespace GPlatform::Editor
             case Project::AssetType::Audio: return L"Audio";
             case Project::AssetType::Shader: return L"Shader";
             case Project::AssetType::NativeMesh: return L"Native Mesh";
+            case Project::AssetType::Video: return L"Video";
             default: return L"Unknown";
             }
         }
@@ -326,8 +329,14 @@ namespace GPlatform::Editor
         m_hierarchy = MakeControl(WS_EX_CLIENTEDGE, WC_TREEVIEWW, L"",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS | TVS_EDITLABELS,
             0, 0, 220, 400, parent, 4201, instance);
+        m_assetImportButton = MakeControl(0, L"BUTTON", L"Import", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetImportId, instance);
+        m_assetRenameButton = MakeControl(0, L"BUTTON", L"Rename", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetRenameId, instance);
+        m_assetCopyButton = MakeControl(0, L"BUTTON", L"Copy", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetCopyId, instance);
+        m_assetTrashButton = MakeControl(0, L"BUTTON", L"Trash", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetTrashId, instance);
+        m_assetRestoreButton = MakeControl(0, L"BUTTON", L"Restore", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 48, 24, parent, AssetRestoreId, instance);
+        m_assetStatus = MakeLabel(parent, instance, L"Media library is not connected.");
         m_assetBrowser = MakeControl(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS,
             0, 0, 220, 200, parent, AssetBrowserId, instance);
         if (m_assetBrowser)
         {
@@ -339,6 +348,15 @@ namespace GPlatform::Editor
             column.pszText = const_cast<wchar_t*>(L"Type");
             column.cx = 65;
             ListView_InsertColumn(m_assetBrowser, 1, &column);
+            column.pszText = const_cast<wchar_t*>(L"Size");
+            column.cx = 70;
+            ListView_InsertColumn(m_assetBrowser, 2, &column);
+            column.pszText = const_cast<wchar_t*>(L"Duration");
+            column.cx = 75;
+            ListView_InsertColumn(m_assetBrowser, 3, &column);
+            column.pszText = const_cast<wchar_t*>(L"Dimensions");
+            column.cx = 82;
+            ListView_InsertColumn(m_assetBrowser, 4, &column);
             ListView_SetExtendedListViewStyle(m_assetBrowser, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         }
         const bool viewportCreated = m_d3dViewport.Create(parent, instance);
@@ -513,7 +531,15 @@ namespace GPlatform::Editor
         const int contentX = 0;
         const int hierarchyHeight = (std::max)(120, contentH * 55 / 100);
         MoveWindow(m_hierarchy, contentX, contentTop, hierarchyW, hierarchyHeight, TRUE);
-        MoveWindow(m_assetBrowser, contentX, contentTop + hierarchyHeight + 4, hierarchyW, contentH - hierarchyHeight - 4, TRUE);
+        const int assetTop = contentTop + hierarchyHeight + 4;
+        const int assetButtonWidth = (hierarchyW - 4) / 5;
+        MoveWindow(m_assetImportButton, contentX, assetTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetRenameButton, contentX + assetButtonWidth, assetTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetCopyButton, contentX + assetButtonWidth * 2, assetTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetTrashButton, contentX + assetButtonWidth * 3, assetTop, assetButtonWidth, 24, TRUE);
+        MoveWindow(m_assetRestoreButton, contentX + assetButtonWidth * 4, assetTop, hierarchyW - assetButtonWidth * 4, 24, TRUE);
+        MoveWindow(m_assetStatus, contentX + 2, assetTop + 26, hierarchyW - 4, 32, TRUE);
+        MoveWindow(m_assetBrowser, contentX, assetTop + 58, hierarchyW, contentH - hierarchyHeight - 62, TRUE);
         const int viewportX = hierarchyW + margin;
         for(int i=0;i<ModelingToolCount;++i) MoveWindow(m_modelingTools[i],viewportX+i*78,contentTop,76,26,TRUE);
         MoveWindow(m_viewportPanel, viewportX, contentTop + 30, viewportW, contentH - 30, TRUE);
@@ -995,6 +1021,18 @@ namespace GPlatform::Editor
         m_projectRoot = projectRoot;
         m_assetDirectory = assetDirectory;
         m_assetRegistry = registry;
+        m_mediaLibrary.reset();
+        m_lastTrashedAssetId.clear();
+        if (m_assetRegistry && !m_projectRoot.empty() && !m_assetDirectory.empty())
+        {
+            try { m_mediaLibrary = std::make_unique<Project::MediaLibraryService>(m_projectRoot, m_assetDirectory, *m_assetRegistry); }
+            catch (...) { m_mediaLibrary.reset(); }
+        }
+        const bool connected = m_mediaLibrary != nullptr;
+        for (HWND control : {m_assetImportButton, m_assetRenameButton, m_assetCopyButton, m_assetTrashButton})
+            if (control) EnableWindow(control, connected ? TRUE : FALSE);
+        if (m_assetRestoreButton) EnableWindow(m_assetRestoreButton, FALSE);
+        if (m_assetStatus) SetWindowTextW(m_assetStatus, connected ? L"Ready — select assets for file operations." : L"Open a project to use the media library.");
     }
 
     void EditorPanels::SetAssetCatalog(const std::vector<Project::AssetRecord>& assets)
@@ -1013,8 +1051,23 @@ namespace GPlatform::Editor
             item.lParam = static_cast<LPARAM>(index);
             const int row = ListView_InsertItem(m_assetBrowser, &item);
             if (row >= 0)
-                ListView_SetItemText(m_assetBrowser, row, 1,
-                    const_cast<wchar_t*>(AssetTypeName(asset.type)));
+            {
+                ListView_SetItemText(m_assetBrowser, row, 1, const_cast<wchar_t*>(AssetTypeName(asset.type)));
+                const std::wstring size = std::to_wstring(asset.sizeBytes);
+                ListView_SetItemText(m_assetBrowser, row, 2, const_cast<wchar_t*>(size.c_str()));
+                std::wstring duration = L"—";
+                if (asset.metadata.duration100ns)
+                {
+                    const auto seconds = asset.metadata.duration100ns / 10000000ULL;
+                    duration = std::to_wstring(seconds / 60) + L":" +
+                        (seconds % 60 < 10 ? L"0" : L"") + std::to_wstring(seconds % 60);
+                }
+                ListView_SetItemText(m_assetBrowser, row, 3, const_cast<wchar_t*>(duration.c_str()));
+                std::wstring dimensions = L"—";
+                if (asset.metadata.width && asset.metadata.height)
+                    dimensions = std::to_wstring(asset.metadata.width) + L"x" + std::to_wstring(asset.metadata.height);
+                ListView_SetItemText(m_assetBrowser, row, 4, const_cast<wchar_t*>(dimensions.c_str()));
+            }
         }
     }
 
@@ -1308,6 +1361,87 @@ namespace GPlatform::Editor
     {
         (void)lParam;
         const int command = LOWORD(wParam);
+        if (command >= AssetImportId && command <= AssetRestoreId)
+        {
+            if (!m_mediaLibrary || !m_assetRegistry) {
+                if (m_assetStatus) SetWindowTextW(m_assetStatus, L"Open a project before managing media.");
+                return true;
+            }
+            auto refreshAssets = [&]() {
+                if (m_assetRegistry->Scan(m_projectRoot, m_assetDirectory))
+                    SetAssetCatalog(m_assetRegistry->GetAssets());
+            };
+            if (command == AssetImportId)
+            {
+                wchar_t selectedPath[MAX_PATH]{};
+                OPENFILENAMEW dialog{};
+                dialog.lStructSize = sizeof(dialog); dialog.hwndOwner = m_parent;
+                dialog.lpstrFilter = L"Media and Assets (*.*)\0*.*\0\0";
+                dialog.lpstrFile = selectedPath; dialog.nMaxFile = static_cast<DWORD>(std::size(selectedPath));
+                dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+                if (!GetOpenFileNameW(&dialog)) return true;
+                const auto result = m_mediaLibrary->Import(selectedPath);
+                if (result.success) { refreshAssets(); SetWindowTextW(m_assetStatus, L"Import completed."); }
+                else SetWindowTextW(m_assetStatus, (L"Import failed: " + FromUtf8(result.error)).c_str());
+                return true;
+            }
+            const int selected = ListView_GetNextItem(m_assetBrowser, -1, LVNI_SELECTED);
+            if (command == AssetRestoreId)
+            {
+                if (m_lastTrashedAssetId.empty()) {
+                    SetWindowTextW(m_assetStatus, L"No recently trashed item is available to restore in this session.");
+                    return true;
+                }
+                const auto result = m_mediaLibrary->Restore(m_lastTrashedAssetId);
+                if (result.success) {
+                    m_lastTrashedAssetId.clear();
+                    EnableWindow(m_assetRestoreButton, FALSE);
+                    refreshAssets();
+                    SetWindowTextW(m_assetStatus, L"Restore completed.");
+                } else SetWindowTextW(m_assetStatus, (L"Restore failed: " + FromUtf8(result.error)).c_str());
+                return true;
+            }
+            if (selected < 0 || static_cast<std::size_t>(selected) >= m_assetRecords.size()) {
+                SetWindowTextW(m_assetStatus, L"Select an asset first.");
+                return true;
+            }
+            const auto assetId = m_assetRecords[static_cast<std::size_t>(selected)].id;
+            if (command == AssetRenameId)
+            {
+                wchar_t newName[MAX_PATH]{};
+                const auto currentName = m_assetRecords[static_cast<std::size_t>(selected)].relativePath.filename().wstring();
+                wcscpy_s(newName, currentName.c_str());
+                OPENFILENAMEW dialog{};
+                dialog.lStructSize = sizeof(dialog); dialog.hwndOwner = m_parent;
+                dialog.lpstrFilter = L"All Files (*.*)\0*.*\0\0";
+                dialog.lpstrFile = newName; dialog.nMaxFile = static_cast<DWORD>(std::size(newName));
+                dialog.lpstrInitialDir = (m_projectRoot / m_assetDirectory).c_str();
+                dialog.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+                if (!GetSaveFileNameW(&dialog)) return true;
+                const auto result = m_mediaLibrary->Rename(assetId, std::filesystem::path(newName).filename());
+                if (result.success) { refreshAssets(); SetWindowTextW(m_assetStatus, L"Rename completed."); }
+                else SetWindowTextW(m_assetStatus, (L"Rename failed: " + FromUtf8(result.error)).c_str());
+                return true;
+            }
+            if (command == AssetCopyId)
+            {
+                const auto result = m_mediaLibrary->Copy(assetId, m_assetDirectory);
+                if (result.success) { refreshAssets(); SetWindowTextW(m_assetStatus, L"Copy completed."); }
+                else SetWindowTextW(m_assetStatus, (L"Copy failed: " + FromUtf8(result.error)).c_str());
+                return true;
+            }
+            if (command == AssetTrashId)
+            {
+                const auto result = m_mediaLibrary->Trash(assetId);
+                if (result.success) {
+                    m_lastTrashedAssetId = assetId;
+                    EnableWindow(m_assetRestoreButton, TRUE);
+                    refreshAssets();
+                    SetWindowTextW(m_assetStatus, L"Moved to project trash. Restore is available until another item is trashed.");
+                } else SetWindowTextW(m_assetStatus, (L"Trash failed: " + FromUtf8(result.error)).c_str());
+                return true;
+            }
+        }
         if (m_runtime && m_runtime->IsPlaying())
         {
             Runtime::RuntimeAudioTransportCommand transport{};
