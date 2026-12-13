@@ -211,8 +211,8 @@ namespace GPlatform::Editor
             {
                 std::ofstream output(std::filesystem::path(temporary), std::ios::trunc);
                 if (!output) return false;
-                output << "GPLATFORM_LAYOUT 1\\n" << std::quoted(workspace.id) << '\\n'
-                    << workspace.items.size() << '\\n';
+                output << "GPLATFORM_LAYOUT 1\n" << std::quoted(workspace.id) << '\n'
+                    << workspace.items.size() << '\n';
                 for (const auto& item : workspace.items)
                 {
                     output << std::quoted(item.id) << ' '
@@ -224,7 +224,7 @@ namespace GPlatform::Editor
                         << item.margins.right << ' ' << item.margins.bottom << ' '
                         << item.minWidth << ' ' << item.minHeight << ' '
                         << item.maxWidth << ' ' << item.maxHeight << ' '
-                        << (item.visible ? 1 : 0) << '\\n';
+                        << (item.visible ? 1 : 0) << '\n';
                 }
                 output.flush();
                 if (!output) return false;
