@@ -52,9 +52,22 @@ int main() {
         if(type==TimelineTransitionType::IrisOut) assert(Channel(out,0)==0 && Channel(out,2)==255);
         else assert(Channel(out,0)==255 && Channel(out,2)==0);
     }
+    // Spatial, blur and luma transitions also reach deterministic source endpoints.
+    for (const auto type : {TimelineTransitionType::PushLeft,TimelineTransitionType::PushRight,
+        TimelineTransitionType::SlideLeft,TimelineTransitionType::SlideRight,
+        TimelineTransitionType::ZoomIn,TimelineTransitionType::ZoomOut,
+        TimelineTransitionType::BlurDissolve,TimelineTransitionType::LumaFade}) {
+        assert(c.ComposeTransition(712,red,blue,type,0.0,out));
+        assert(Channel(out,0)==0 && Channel(out,2)==255);
+        assert(c.ComposeTransition(709,red,blue,type,1.0,out));
+        assert(Channel(out,0)==255 && Channel(out,2)==0);
+    }
+    assert(c.ComposeTransition(710,red,blue,TimelineTransitionType::IrisOut,0.0,out));
+    assert(Channel(out,0)==255 && Channel(out,2)==0);
+
     // Invalid dimensions, NaN progress and non-video frames fail closed.
     auto invalid=blue; invalid.strideBytes=1;
-    assert(!c.ComposeTransition(708,red,invalid,TimelineTransitionType::CrossDissolve,0.5,out));
+    assert(!c.ComposeTransition(711,red,invalid,TimelineTransitionType::CrossDissolve,0.5,out));
     assert(!c.ComposeTransition(708,red,blue,TimelineTransitionType::CrossDissolve,
         std::numeric_limits<double>::quiet_NaN(),out));
     return 0;
