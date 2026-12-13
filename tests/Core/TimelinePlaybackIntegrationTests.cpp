@@ -1,4 +1,7 @@
 #include "GPlatform/Timeline/TimelinePlaybackScheduler.hpp"
+#include "GPlatform/Timeline/TimelinePlaybackRuntime.hpp"
+#include "GPlatform/Renderer/D3D11Viewport.hpp"
+#include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Audio/AudioEngine.hpp"
 
 #include <Windows.h>
@@ -249,6 +252,49 @@ int main()
     outputBridge.Synchronize(snapshot);
     outputBridge.Detach();
     audioEngine.Shutdown();
+
+    bool unifiedRuntimePassed = false;
+    {
+        Project::AssetRegistry registry;
+        const bool indexed = registry.Scan(root, ".");
+        Audio::AudioEngine runtimeAudio;
+        Audio::AudioEngineConfig runtimeAudioConfig;
+        runtimeAudioConfig.noDevice = true;
+        Audio::TimelineAudioMixer runtimeMixer;
+        Renderer::D3D11Viewport viewport;
+        TimelineEngine runtimeTimeline;
+        const auto runtimeVideoTrack = runtimeTimeline.AddTrack(TrackType::Video, "Runtime video");
+        const auto runtimeAudioTrack = runtimeTimeline.AddTrack(TrackType::Audio, "Runtime audio");
+        const bool clipsAdded = runtimeVideoTrack && runtimeAudioTrack &&
+            runtimeTimeline.SetDuration(2 * TicksPerSecond) &&
+            runtimeTimeline.AddClip(*runtimeVideoTrack, "video", 0, 2 * TicksPerSecond, 0).has_value() &&
+            runtimeTimeline.AddClip(*runtimeAudioTrack, "audio-a", 0, 2 * TicksPerSecond, 0).has_value();
+        if (indexed && clipsAdded && runtimeAudio.Initialize(runtimeAudioConfig))
+        {
+            TimelinePlaybackRuntime runtime(runtimeTimeline, registry, root, runtimeAudio,
+                runtimeMixer, viewport);
+            if (runtime.Initialize() && runtime.Play())
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                std::size_t submittedAudio = 0, submittedVideo = 0;
+                while (std::chrono::steady_clock::now() < deadline &&
+                    (submittedAudio == 0 || submittedVideo == 0))
+                {
+                    const auto update = runtime.Update();
+                    submittedAudio += update.audioBlocksSubmitted;
+                    submittedVideo += update.videoFramesSubmitted;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                unifiedRuntimePassed = submittedAudio > 0 && submittedVideo > 0 &&
+                    runtime.Snapshot().state == PlaybackState::Playing;
+                runtime.Stop();
+                (void)runtime.Update();
+                runtime.DetachViewport();
+                runtime.Shutdown();
+            }
+        }
+        runtimeAudio.Shutdown();
+    }
 
     scheduler.Shutdown();
     (void)MFShutdown();
