@@ -1,0 +1,231 @@
+#include "GPlatform/Timeline/TimelineSerializer.hpp"
+
+#include <Windows.h>
+
+#include <array>
+#include <cmath>
+#include <fstream>
+#include <limits>
+#include <string>
+#include <type_traits>
+
+namespace GPlatform::Timeline
+{
+    namespace
+    {
+        constexpr std::array<char, 8> Magic{'G','P','L','T','L','N','0','1'};
+        constexpr std::uint32_t Version = 1;
+        constexpr std::uint32_t MaxTracks = 256;
+        constexpr std::uint32_t MaxClips = 100000;
+        constexpr std::uint32_t MaxLanesPerClip = 8;
+        constexpr std::uint32_t MaxKeysPerLane = 1000000;
+        constexpr std::uint32_t MaxStringBytes = 1024 * 1024;
+
+        template<class T>
+        bool Write(std::ostream& stream, const T& value)
+        {
+            static_assert(std::is_trivially_copyable_v<T>);
+            stream.write(reinterpret_cast<const char*>(&value), sizeof(T));
+            return stream.good();
+        }
+
+        template<class T>
+        bool Read(std::istream& stream, T& value)
+        {
+            static_assert(std::is_trivially_copyable_v<T>);
+            stream.read(reinterpret_cast<char*>(&value), sizeof(T));
+            return stream.good();
+        }
+
+        bool WriteString(std::ostream& stream, const std::string& value)
+        {
+            if (value.size() > MaxStringBytes) return false;
+            const auto size = static_cast<std::uint32_t>(value.size());
+            if (!Write(stream, size)) return false;
+            stream.write(value.data(), static_cast<std::streamsize>(value.size()));
+            return stream.good();
+        }
+
+        bool ReadString(std::istream& stream, std::string& value)
+        {
+            std::uint32_t size = 0;
+            if (!Read(stream, size) || size > MaxStringBytes) return false;
+            value.resize(size);
+            if (size != 0) stream.read(value.data(), static_cast<std::streamsize>(size));
+            return stream.good();
+        }
+
+        template<class Enum>
+        bool WriteEnum(std::ostream& stream, Enum value)
+        {
+            using Underlying = std::underlying_type_t<Enum>;
+            return Write(stream, static_cast<Underlying>(value));
+        }
+
+        template<class Enum>
+        bool ReadEnum(std::istream& stream, Enum& value, std::uint8_t maximum)
+        {
+            using Underlying = std::underlying_type_t<Enum>;
+            Underlying raw{};
+            if (!Read(stream, raw) || raw > maximum) return false;
+            value = static_cast<Enum>(raw);
+            return true;
+        }
+
+        bool WriteState(std::ostream& out, const TimelineState& s)
+        {
+            if (s.tracks.size() > MaxTracks || s.clips.size() > MaxClips) return false;
+            if (!WriteString(out, s.id) || !WriteString(out, s.name) ||
+                !Write(out, s.frameRate.numerator) || !Write(out, s.frameRate.denominator) ||
+                !Write(out, s.duration) || !Write(out, s.playhead) ||
+                !Write(out, s.inPoint) || !Write(out, s.outPoint)) return false;
+
+            const auto trackCount = static_cast<std::uint32_t>(s.tracks.size());
+            if (!Write(out, trackCount)) return false;
+            for (const auto& t : s.tracks)
+            {
+                if (!WriteString(out, t.id) || !WriteString(out, t.name) ||
+                    !WriteEnum(out, t.type) || !Write(out, t.order) ||
+                    !Write(out, t.enabled) || !Write(out, t.visible) ||
+                    !Write(out, t.locked) || !Write(out, t.muted) ||
+                    !Write(out, t.solo) || !Write(out, t.volume) || !Write(out, t.pan))
+                    return false;
+            }
+
+            const auto clipCount = static_cast<std::uint32_t>(s.clips.size());
+            if (!Write(out, clipCount)) return false;
+            for (const auto& c : s.clips)
+            {
+                if (c.automation.size() > MaxLanesPerClip ||
+                    !WriteString(out, c.id) || !WriteString(out, c.assetId) ||
+                    !WriteString(out, c.trackId) || !Write(out, c.sourceIn) ||
+                    !Write(out, c.sourceOut) || !Write(out, c.timelineStart) ||
+                    !Write(out, c.playbackRate) || !Write(out, c.enabled))
+                    return false;
+                const auto laneCount = static_cast<std::uint32_t>(c.automation.size());
+                if (!Write(out, laneCount)) return false;
+                for (const auto& lane : c.automation)
+                {
+                    if (lane.keys.size() > MaxKeysPerLane ||
+                        !WriteEnum(out, lane.property)) return false;
+                    const auto keyCount = static_cast<std::uint32_t>(lane.keys.size());
+                    if (!Write(out, keyCount)) return false;
+                    for (const auto& key : lane.keys)
+                        if (!Write(out, key.position) || !Write(out, key.value) ||
+                            !WriteEnum(out, key.interpolation)) return false;
+                }
+            }
+            return out.good();
+        }
+
+        bool ReadState(std::istream& in, TimelineState& s)
+        {
+            if (!ReadString(in, s.id) || !ReadString(in, s.name) ||
+                !Read(in, s.frameRate.numerator) || !Read(in, s.frameRate.denominator) ||
+                !Read(in, s.duration) || !Read(in, s.playhead) ||
+                !Read(in, s.inPoint) || !Read(in, s.outPoint)) return false;
+
+            std::uint32_t count = 0;
+            if (!Read(in, count) || count > MaxTracks) return false;
+            s.tracks.resize(count);
+            for (auto& t : s.tracks)
+            {
+                if (!ReadString(in, t.id) || !ReadString(in, t.name) ||
+                    !ReadEnum(in, t.type, static_cast<std::uint8_t>(TrackType::Adjustment)) ||
+                    !Read(in, t.order) || !Read(in, t.enabled) || !Read(in, t.visible) ||
+                    !Read(in, t.locked) || !Read(in, t.muted) || !Read(in, t.solo) ||
+                    !Read(in, t.volume) || !Read(in, t.pan)) return false;
+            }
+
+            if (!Read(in, count) || count > MaxClips) return false;
+            s.clips.resize(count);
+            for (auto& c : s.clips)
+            {
+                if (!ReadString(in, c.id) || !ReadString(in, c.assetId) ||
+                    !ReadString(in, c.trackId) || !Read(in, c.sourceIn) ||
+                    !Read(in, c.sourceOut) || !Read(in, c.timelineStart) ||
+                    !Read(in, c.playbackRate) || !Read(in, c.enabled)) return false;
+                std::uint32_t laneCount = 0;
+                if (!Read(in, laneCount) || laneCount > MaxLanesPerClip) return false;
+                c.automation.resize(laneCount);
+                for (auto& lane : c.automation)
+                {
+                    if (!ReadEnum(in, lane.property, static_cast<std::uint8_t>(ClipProperty::Rotation)))
+                        return false;
+                    std::uint32_t keyCount = 0;
+                    if (!Read(in, keyCount) || keyCount > MaxKeysPerLane) return false;
+                    lane.keys.resize(keyCount);
+                    for (auto& key : lane.keys)
+                    {
+                        if (!Read(in, key.position) || !Read(in, key.value) ||
+                            !ReadEnum(in, key.interpolation, static_cast<std::uint8_t>(Interpolation::EaseInOut)))
+                            return false;
+                    }
+                    if (!lane.NormalizeAndValidate()) return false;
+                }
+            }
+            return in.good();
+        }
+    }
+
+    bool TimelineSerializer::Save(const TimelineEngine& timeline,
+        const std::filesystem::path& path) noexcept
+    {
+        try
+        {
+            if (path.empty()) return false;
+            const auto parent = path.parent_path();
+            std::error_code error;
+            if (!parent.empty()) std::filesystem::create_directories(parent, error);
+            if (error) return false;
+
+            auto temporary = path;
+            temporary += L".tmp";
+            {
+                std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+                if (!out) return false;
+                const auto state = timeline.Snapshot();
+                if (!Write(out, Magic) || !Write(out, Version) || !WriteState(out, state))
+                {
+                    out.close();
+                    std::filesystem::remove(temporary, error);
+                    return false;
+                }
+                out.flush();
+                if (!out.good())
+                {
+                    out.close();
+                    std::filesystem::remove(temporary, error);
+                    return false;
+                }
+            }
+            if (!MoveFileExW(temporary.c_str(), path.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            {
+                std::filesystem::remove(temporary, error);
+                return false;
+            }
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    bool TimelineSerializer::Load(TimelineEngine& timeline,
+        const std::filesystem::path& path) noexcept
+    {
+        try
+        {
+            std::ifstream in(path, std::ios::binary);
+            if (!in) return false;
+            std::array<char, 8> magic{};
+            std::uint32_t version = 0;
+            if (!Read(in, magic) || magic != Magic || !Read(in, version) || version != Version)
+                return false;
+            TimelineState candidate;
+            if (!ReadState(in, candidate)) return false;
+            if (in.peek() != std::char_traits<char>::eof()) return false;
+            return timeline.ReplaceState(std::move(candidate));
+        }
+        catch (...) { return false; }
+    }
+}
