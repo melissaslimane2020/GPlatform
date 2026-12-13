@@ -233,11 +233,11 @@ int main()
     Audio::AudioEngine audioEngine;
     Audio::AudioEngineConfig audioConfig;
     audioConfig.noDevice = true;
-    if (!audioEngine.Initialize(audioConfig) ||
-        !audioEngine.SetTimelinePcmCallback(&Audio::TimelineAudioMixer::AudioEngineCallback, &mixer) ||
-        audioEngine.GetTimelineDeviceFramePosition() != 0 ||
-        !audioEngine.SetTimelinePcmCallback(nullptr, nullptr))
+    Audio::TimelineAudioOutputBridge outputBridge(audioEngine, mixer, SampleRate);
+    if (!audioEngine.Initialize(audioConfig) || !outputBridge.Attach(snapshot) ||
+        !outputBridge.IsAttached() || audioEngine.GetTimelineDeviceFramePosition() != 0)
     {
+        outputBridge.Detach();
         audioEngine.Shutdown();
         scheduler.Shutdown();
         (void)MFShutdown();
@@ -245,6 +245,8 @@ int main()
         std::filesystem::remove_all(root);
         return 6;
     }
+    outputBridge.Synchronize(snapshot);
+    outputBridge.Detach();
     audioEngine.Shutdown();
 
     scheduler.Shutdown();
