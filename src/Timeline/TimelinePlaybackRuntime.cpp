@@ -1,5 +1,6 @@
 #include "GPlatform/Timeline/TimelinePlaybackRuntime.hpp"
 
+#include <memory>
 #include <system_error>
 #include <utility>
 
@@ -12,9 +13,9 @@ namespace GPlatform::Timeline
         : m_timeline(timeline), m_assets(assets), m_projectRoot(std::move(projectRoot)),
           m_audioEngine(audioEngine), m_mixer(mixer), m_viewport(&viewport),
           m_config(config), m_controller(m_timeline),
-          m_scheduler([&assets, root = m_projectRoot](const std::string& assetId)
+          m_scheduler([this](const std::string& assetId)
           {
-              return ResolveAssetPath(assets, root, assetId);
+              return ResolveAssetPath(m_assets, m_projectRoot, assetId);
           }, config.audioSampleRate, config.audioChannels),
           m_audioBridge(m_audioEngine, m_mixer, config.audioSampleRate),
           m_ownerThread(std::this_thread::get_id())
