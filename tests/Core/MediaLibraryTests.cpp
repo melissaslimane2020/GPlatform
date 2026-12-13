@@ -50,7 +50,7 @@ int main()
         std::ifstream index(root / L".gplatform-assets", std::ios::binary);
         std::string header;
         std::getline(index, header);
-        Require(header == "# GPLATFORM_ASSET_INDEX 3");
+        Require(header == "# GPLATFORM_ASSET_INDEX 4");
     }
     AssetQuery nameQuery;
     nameQuery.searchText = "LEGACY.BIN";
