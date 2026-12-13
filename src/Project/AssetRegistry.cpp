@@ -1,5 +1,6 @@
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Core/Guid.hpp"
+#include <Windows.h>
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -94,17 +95,34 @@ namespace GPlatform::Project
                     relative, assetType, safeSize, timestamp});
             }
 
-            std::ofstream file(database, std::ios::binary | std::ios::trunc);
-            if (!file) return false;
-            for (const auto& asset : discovered)
+            const auto temporary = projectRoot / (L".gplatform-assets." +
+                std::filesystem::path(Core::NewGuid()).wstring() + L".tmp");
             {
-                const std::string encodedPath = PathToUtf8(asset.relativePath);
-                file << std::quoted(encodedPath) << ' ' << std::quoted(asset.id) << ' '
-                    << static_cast<unsigned>(asset.type) << ' ' << asset.sizeBytes << ' '
-                    << asset.modifiedTime << '\n';
+                std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+                if (!file) return false;
+                for (const auto& asset : discovered)
+                {
+                    const std::string encodedPath = PathToUtf8(asset.relativePath);
+                    file << std::quoted(encodedPath) << ' ' << std::quoted(asset.id) << ' '
+                        << static_cast<unsigned>(asset.type) << ' ' << asset.sizeBytes << ' '
+                        << asset.modifiedTime << '\n';
+                }
+                file.flush();
+                if (!file)
+                {
+                    file.close();
+                    std::error_code cleanup;
+                    std::filesystem::remove(temporary, cleanup);
+                    return false;
+                }
             }
-            file.flush();
-            if (!file) return false;
+            if (!MoveFileExW(temporary.c_str(), database.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            {
+                std::error_code cleanup;
+                std::filesystem::remove(temporary, cleanup);
+                return false;
+            }
             m_assets = std::move(discovered);
             return true;
         }
