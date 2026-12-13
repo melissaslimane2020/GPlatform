@@ -4,6 +4,7 @@
 #include <functional>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace GPlatform::Project
 {
@@ -13,6 +14,8 @@ namespace GPlatform::Project
         std::function<bool(std::uint64_t completedBytes, std::uint64_t totalBytes)> onProgress;
         // Serialized export manifest embedded and integrity-protected inside v3 packages.
         std::string embeddedManifestJson;
+        bool useExplicitAssetList = false;
+        std::vector<std::filesystem::path> includedAssetPaths;
     };
 
     // Creates and extracts portable .gpack project archives.
