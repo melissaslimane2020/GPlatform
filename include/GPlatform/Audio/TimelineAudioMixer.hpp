@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <cstdint>
 #include <thread>
 
@@ -97,7 +98,7 @@ namespace GPlatform::Audio
             std::uint64_t droppedBlocks = 0;
         };
 
-        TimelineAudioMixer() = default;
+        TimelineAudioMixer();
         TimelineAudioMixer(const TimelineAudioMixer&) = delete;
         TimelineAudioMixer& operator=(const TimelineAudioMixer&) = delete;
 
@@ -185,8 +186,9 @@ namespace GPlatform::Audio
             m_playbackEnabled.store(false, std::memory_order_release);
             while (m_clockReaders.load(std::memory_order_acquire) != 0 ||
                 m_mixReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
-            for (auto& source : m_sources)
+            for (std::size_t i = 0; i < MaxSources; ++i)
             {
+                auto& source = m_sources[i];
                 source.current = nullptr;
                 source.currentOffset = 0;
                 source.read.store(source.write.load(std::memory_order_acquire), std::memory_order_release);
@@ -354,7 +356,7 @@ namespace GPlatform::Audio
         }
 
         AudioDeviceClockSynchronizer m_clock{};
-        std::array<Source, MaxSources> m_sources{};
+        std::unique_ptr<Source[]> m_sources;
         std::atomic<bool> m_playbackEnabled{true};
         std::atomic<std::uint32_t> m_mixReaders{0};
         std::atomic<std::uint32_t> m_clockReaders{0};
@@ -363,6 +365,11 @@ namespace GPlatform::Audio
         std::atomic<std::uint64_t> m_rejectedBlocks{0};
         std::atomic<std::uint64_t> m_droppedBlocks{0};
     };
+
+    inline TimelineAudioMixer::TimelineAudioMixer()
+        : m_sources(std::make_unique<Source[]>(MaxSources))
+    {
+    }
 }
 
 
