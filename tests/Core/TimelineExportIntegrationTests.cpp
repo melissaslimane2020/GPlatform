@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <unordered_map>
@@ -134,8 +135,16 @@ bool ConfigureFinalWriter(const std::filesystem::path& path,ComPtr<IMFSinkWriter
        !Check(ao->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,kAudioRate)) ||
        !Check(ao->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,16)) ||
        !Check(ao->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,16000)) ||
-       !Check(ao->SetUINT32(MF_MT_AAC_PAYLOAD שפ,0)))return false;
-    return false;
+       !Check(writer->AddStream(ao.Get(),&audio)) || !Check(MFCreateMediaType(&ai)) ||
+       !Check(ai->SetGUID(MF_MT_MAJOR_TYPE,MFMediaType_Audio)) ||
+       !Check(ai->SetGUID(MF_MT_SUBTYPE,MFAudioFormat_Float)) ||
+       !Check(ai->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS,2)) ||
+       !Check(ai->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,kAudioRate)) ||
+       !Check(ai->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,32)) ||
+       !Check(ai->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT,2*sizeof(float))) ||
+       !Check(ai->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,kAudioRate*2*sizeof(float))) ||
+       !Check(writer->SetInputMediaType(audio,ai.Get(),nullptr)))return false;
+    return true;
 }
 }
 int main() {
@@ -171,11 +180,14 @@ int main() {
             if(!playback.Seek(pts)) { scheduler.Shutdown(); goto cleanup; }
             const auto snapshot=playback.Snapshot();
             if(!scheduler.Update(snapshot)||scheduler.FailedDecoderCount()!=0) { scheduler.Shutdown(); goto cleanup; }
+            const auto videoClip=std::find_if(snapshot.activeClips.begin(),snapshot.activeClips.end(),
+                [](const ActiveClip& c){return c.track.type==TrackType::Video;});
+            if(videoClip==snapshot.activeClips.end()){scheduler.Shutdown();goto cleanup;}
             Media::DecodedSample decoded;
             bool got=false;
             const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
             while(std::chrono::steady_clock::now()<deadline&&!got) {
-                got=scheduler.TryGetVideoFrame(snapshot.activeClips.front(),decoded);
+                got=scheduler.TryGetVideoFrame(*videoClip,decoded);
                 if(!got)std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
             if(!got) { scheduler.Shutdown(); goto cleanup; }
@@ -207,6 +219,7 @@ int main() {
            !Check(audioType->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,kAudioRate))||
            !Check(reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM,nullptr,audioType.Get())))goto cleanup;
         UINT64 readFrames=0,readSamples=0; bool readVideo=false,readAudio=false;
+        Tick videoEnd=0,audioEnd=0;
         for(;;) {
             DWORD stream=0,flags=0; LONGLONG pts=0; ComPtr<IMFSample> sample;
             if(!Check(reader->ReadSample(MF_SOURCE_READER_ANY_STREAM,0,&stream,&flags,&pts,&sample)))goto cleanup;
@@ -219,6 +232,9 @@ int main() {
             if(!Check(buffer->Lock(&data,&max,&current)))goto cleanup;
             if(stream==MF_SOURCE_READER_FIRST_VIDEO_STREAM) {
                 if(current<kWidth*kHeight*4) {buffer->Unlock();goto cleanup;}
+                LONGLONG samplePts=0,sampleDuration=0;
+                if(!Check(sample->GetSampleTime(&samplePts))||!Check(sample->GetSampleDuration(&sampleDuration))) {buffer->Unlock();goto cleanup;}
+                videoEnd=(std::max)(videoEnd,static_cast<Tick>(samplePts+sampleDuration));
                 ++readFrames; readVideo=true;
             } else if(stream==MF_SOURCE_READER_FIRST_AUDIO_STREAM) {
                 if(current%(2*sizeof(float))!=0) {buffer->Unlock();goto cleanup;}
@@ -228,22 +244,20 @@ int main() {
                     if(!std::isfinite(samples[i])){buffer->Unlock();goto cleanup;}
                     if(std::abs(samples[i])>0.0005f)readAudio=true;
                 }
+                LONGLONG samplePts=0,sampleDuration=0;
+                if(!Check(sample->GetSampleTime(&samplePts))||!Check(sample->GetSampleDuration(&sampleDuration))) {buffer->Unlock();goto cleanup;}
+                audioEnd=(std::max)(audioEnd,static_cast<Tick>(samplePts+sampleDuration));
                 readSamples+=count/2;
             }
             buffer->Unlock();
         }
-        PROPVARIANT duration; PropVariantInit(&duration);
-        ComPtr<IMFPresentationDescriptor> unused;
-        // Source Reader's presentation duration is read from the media source attributes.
-        ComPtr<IMFMediaSource> source;
-        if(!Check(MFGetService(reader.Get(),MF_SOURCE_READER_MEDIASOURCE, IID_PPV_ARGS(&source))))goto cleanup;
-        ComPtr<IMFAttributes> attrs;
-        if(!Check(source->GetCharacteristics(reinterpret_cast<DWORD*>(&flags))) ) {}
         const auto bytes=std::filesystem::file_size(output);
         const bool valid=bytes>0&&readVideo&&readAudio&&readFrames==kFrames&&
-            readSamples>=kAudioFrames-2048&&readSamples<=kAudioFrames+4096;
-        PropVariantClear(&duration);
-        reader.Reset(); source->Shutdown();
+            readSamples>=kAudioFrames-2048&&readSamples<=kAudioFrames+4096&&
+            std::abs(videoEnd-kDuration)<=TicksPerSecond/10&&
+            std::abs(audioEnd-kDuration)<=TicksPerSecond/10;
+        reader.Reset();
+
         result=valid?0:2;
     }
 cleanup:
