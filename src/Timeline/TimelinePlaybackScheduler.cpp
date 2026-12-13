@@ -51,7 +51,8 @@ namespace GPlatform::Timeline
 
     bool TimelinePlaybackScheduler::OpenEntry(const ActiveClip& clip, const std::string& key)
     {
-        if (!m_resolver || (clip.track.type != TrackType::Audio && clip.track.type != TrackType::Video) ||\n            (clip.track.type == TrackType::Audio && m_audioChannels != Audio::TimelineAudioMixer::OutputChannels))
+        if (!m_resolver || (clip.track.type != TrackType::Audio && clip.track.type != TrackType::Video) ||
+            (clip.track.type == TrackType::Audio && m_audioChannels != Audio::TimelineAudioMixer::OutputChannels))
             return false;
         std::filesystem::path path;
         try { path = m_resolver(clip.clip.assetId); }
@@ -187,8 +188,8 @@ namespace GPlatform::Timeline
                 const Tick effectiveSourceStart = (std::max)(block.presentationTime, clipSourceIn);
                 if (block.presentationTime < 0 || effectiveSourceStart >= clipSourceOut) continue;
                 const auto trimStart = static_cast<std::uint64_t>(
-                    (static_cast<long double>(effectiveSourceStart - block.presentationTime) *
-                        m_audioSampleRate) / TicksPerSecond);
+                    std::ceil((static_cast<long double>(effectiveSourceStart - block.presentationTime) *
+                        m_audioSampleRate) / TicksPerSecond));
                 if (trimStart >= sourceFrames) continue;
                 const Tick availableSourceTicks = clipSourceOut - effectiveSourceStart;
                 const auto clipRemainingFrames = static_cast<std::uint64_t>(
