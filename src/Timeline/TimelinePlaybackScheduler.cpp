@@ -195,7 +195,7 @@ namespace GPlatform::Timeline
     std::size_t TimelinePlaybackScheduler::PumpAudio(Audio::TimelineAudioMixer& mixer,
         std::size_t maxBlocksPerClip)
     {
-        if (!m_playing) return 0;
+        if (!m_playing || (m_mixer != nullptr && m_mixer != &mixer)) return 0;
         m_mixer = &mixer;
         std::size_t submitted = 0;
         for (auto& pair : m_entries)
