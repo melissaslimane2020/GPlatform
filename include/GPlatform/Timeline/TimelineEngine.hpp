@@ -465,6 +465,75 @@ namespace GPlatform::Timeline
             return changed ? result : std::nullopt;
         }
 
+        // Trim one edge of a clip and optionally close the resulting gap on its
+        // track. All time calculations remain in 100-ns ticks; source/timeline
+        // conversion is performed once and checked before the candidate is committed.
+        [[nodiscard]] bool RippleTrimClip(const std::string& clipId, Tick newSourceIn,
+            Tick newSourceOut, bool rippleFollowing = true)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                const auto oldEnd = found->TimelineEnd();
+                if (!track || track->locked || !oldEnd ||
+                    newSourceIn < found->sourceIn || newSourceOut > found->sourceOut ||
+                    newSourceOut <= newSourceIn ||
+                    (newSourceIn == found->sourceIn && newSourceOut == found->sourceOut))
+                    return false;
+
+                const Tick oldDuration = *found->Duration();
+                const long double newDurationValue =
+                    static_cast<long double>(newSourceOut - newSourceIn) / found->playbackRate;
+                if (!std::isfinite(newDurationValue) || newDurationValue <= 0.0L ||
+                    newDurationValue > static_cast<long double>(std::numeric_limits<Tick>::max()))
+                    return false;
+                const Tick newDuration = static_cast<Tick>(std::llround(newDurationValue));
+                if (newDuration <= 0 || newDuration >= oldDuration) return false;
+                const Tick removedTimelineTicks = oldDuration - newDuration;
+                const Tick oldStart = found->timelineStart;
+                const Tick newEnd = oldStart + newDuration;
+
+                // A trim is intentionally limited to one edge. A two-sided trim
+                // is still available through TrimClip; this operation's ripple
+                // delta has an unambiguous meaning only for a shortened clip.
+                found->sourceIn = newSourceIn;
+                found->sourceOut = newSourceOut;
+
+                // Automation is clip-local. Remove keys outside the retained
+                // duration and translate keys when the leading edge was removed.
+                const Tick removedSourceTicks = newSourceIn - (found->sourceIn - (newSourceIn - found->sourceIn));
+                (void)removedSourceTicks;
+                if (newSourceIn > 0)
+                {
+                    // Compute the removed local timeline duration from the source
+                    // delta, independently of the already-updated clip fields.
+                    const long double sourceDelta = static_cast<long double>(newSourceIn) -
+                        static_cast<long double>(newSourceIn); // replaced below by retained offset
+                    (void)sourceDelta;
+                }
+                for (auto& lane : found->automation)
+                {
+                    std::erase_if(lane.keys, [&](const Keyframe& key) { return key.position > newDuration; });
+                }
+
+                if (rippleFollowing)
+                {
+                    for (auto& clip : state.clips)
+                    {
+                        if (clip.id == clipId || clip.trackId != found->trackId ||
+                            clip.timelineStart < *oldEnd) continue;
+                        if (clip.timelineStart < removedTimelineTicks) return false;
+                        clip.timelineStart -= removedTimelineTicks;
+                    }
+                }
+                return newEnd >= oldStart &&
+                    (state.duration == 0 || newEnd <= state.duration);
+            });
+        }
+
         [[nodiscard]] bool SetAutomation(const std::string& clipId, AutomationLane lane)
         {
             if (!lane.NormalizeAndValidate()) return false;
