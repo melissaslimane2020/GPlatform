@@ -1,0 +1,66 @@
+#include "GPlatform/Project/ProjectRecoveryService.hpp"
+#include "GPlatform/Timeline/TimelineSerializer.hpp"
+
+#include <filesystem>
+#include <system_error>
+
+namespace GPlatform::Project
+{
+    std::filesystem::path ProjectRecoveryService::RecoveryPath(
+        const std::filesystem::path& projectRoot)
+    {
+        return projectRoot / L".gplatform" / L"recovery" / L"timeline.autosave.gtimeline";
+    }
+
+    bool ProjectRecoveryService::HasRecovery(const std::filesystem::path& projectRoot) noexcept
+    {
+        try
+        {
+            std::error_code error;
+            return !projectRoot.empty() &&
+                std::filesystem::is_regular_file(RecoveryPath(projectRoot), error) && !error;
+        }
+        catch (...) { return false; }
+    }
+
+    bool AutoSaveService::SaveIfChanged(const std::filesystem::path& projectRoot,
+        const Timeline::TimelineEngine& timeline) noexcept
+    {
+        try
+        {
+            if (projectRoot.empty()) return false;
+            const auto revision = timeline.Revision();
+            if (revision == m_lastRevision && ProjectRecoveryService::HasRecovery(projectRoot))
+                return true;
+            const auto destination = ProjectRecoveryService::RecoveryPath(projectRoot);
+            if (!Timeline::TimelineSerializer::Save(timeline, destination)) return false;
+            m_lastRevision = revision;
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectRecoveryService::Restore(const std::filesystem::path& projectRoot,
+        Timeline::TimelineEngine& timeline) noexcept
+    {
+        try
+        {
+            if (!HasRecovery(projectRoot)) return false;
+            Timeline::TimelineEngine candidate;
+            if (!Timeline::TimelineSerializer::Load(candidate, RecoveryPath(projectRoot)))
+                return false;
+            return timeline.ReplaceState(candidate.Snapshot());
+        }
+        catch (...) { return false; }
+    }
+
+    void ProjectRecoveryService::Discard(const std::filesystem::path& projectRoot) noexcept
+    {
+        try
+        {
+            std::error_code error;
+            std::filesystem::remove(RecoveryPath(projectRoot), error);
+        }
+        catch (...) {}
+    }
+}
