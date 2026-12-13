@@ -130,7 +130,14 @@ namespace GPlatform::Audio
             if (!ValidSource(sourceIndex)) return;
             auto& source = m_sources[static_cast<std::size_t>(sourceIndex)];
             source.enabled.store(false, std::memory_order_release);
-            while (source.readers.load(std::memory_order_acquire) != 0) {}
+            // Mix increments this counter before inspecting any source slot.
+            // Waiting only on source.readers has an entry race: a callback can
+            // observe enabled=true, be pre-empted before readers++, and resume
+            // after the slot has been reset/reassigned. The global mix barrier
+            // closes that window; readers remains a defensive per-slot check.
+            while (m_mixReaders.load(std::memory_order_acquire) != 0 ||
+                source.readers.load(std::memory_order_acquire) != 0)
+                std::this_thread::yield();
             source.current = nullptr;
             source.currentOffset = 0;
             const auto write = source.write.load(std::memory_order_acquire);
