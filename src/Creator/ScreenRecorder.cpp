@@ -595,28 +595,25 @@ namespace GPlatform::Creator
                 // Use the same QPC-derived 100-ns timeline as WASAPI instead of
                 // synthesizing video time solely from the number of successfully written frames.
                 const LONGLONG qpcNow = QueryQpc100ns();
-                LONGLONG sampleTime = qpcNow > sessionQpc100ns ? qpcNow - sessionQpc100ns : 0;
-                if (sampleTime < lastVideoSampleEnd) sampleTime = lastVideoSampleEnd;
-                const LONGLONG sampleDuration = TicksPerSecond / config.framesPerSecond;
-                if (SUCCEEDED(result)) result = sample->SetSampleTime(sampleTime);
-                if (SUCCEEDED(result)) result = sample->SetSampleDuration(sampleDuration);
+                VideoFrameTiming timing{};
+                if (qpcNow < 0 || sessionQpc100ns < 0 ||
+                    !TryCalculateVideoFrameTiming(static_cast<std::uint64_t>(qpcNow),
+                        static_cast<std::uint64_t>(sessionQpc100ns), config.framesPerSecond,
+                        static_cast<std::uint64_t>(lastVideoSampleEnd), frameIndex + 1, timing))
+                {
+                    SetError(L"Could not calculate a valid monotonic video timestamp.");
+                    break;
+                }
+                if (SUCCEEDED(result)) result = sample->SetSampleTime(static_cast<LONGLONG>(timing.sampleTime100ns));
+                if (SUCCEEDED(result)) result = sample->SetSampleDuration(static_cast<LONGLONG>(timing.sampleDuration100ns));
                 if (SUCCEEDED(result)) result = writer->WriteSample(streamIndex, sample.Get());
                 if (FAILED(result)) { SetError(HResultMessage(L"Writing an encoded video frame", result)); break; }
-                lastVideoSampleEnd = sampleTime + sampleDuration;
+                lastVideoSampleEnd = static_cast<LONGLONG>(timing.sampleTime100ns + timing.sampleDuration100ns);
                 ++frameIndex;
-                // Count frame intervals elapsed on the monotonic timeline but not
-                // represented by a written frame. This includes capture timeouts
-                // and delays that make the configured cadence impossible to meet.
-                const std::uint64_t elapsedIntervals =
-                    static_cast<std::uint64_t>(sampleTime / TicksPerSecond) * config.framesPerSecond +
-                    (static_cast<std::uint64_t>(sampleTime % TicksPerSecond) * config.framesPerSecond) /
-                        static_cast<std::uint64_t>(TicksPerSecond);
-                const std::uint64_t missedIntervals = elapsedIntervals > frameIndex
-                    ? elapsedIntervals - frameIndex : 0;
                 {
                     std::lock_guard lock(m_mutex);
                     m_stats.framesWritten = frameIndex;
-                    m_stats.droppedFrames = (std::max)(m_stats.droppedFrames, missedIntervals);
+                    m_stats.droppedFrames = (std::max)(m_stats.droppedFrames, timing.missedFrameIntervals);
                 }
                 nextFrame += framePeriod;
                 const auto now = std::chrono::steady_clock::now();
