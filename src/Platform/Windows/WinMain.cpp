@@ -321,7 +321,7 @@ namespace
         return true;
     }
 
-    void RefreshImportedAssets(HWND window)
+    bool RefreshImportedAssets(HWND window)
     {
         const auto* manifest = g_project.GetManifest();
         if (!manifest || !g_assets.Scan(g_project.GetRootDirectory(), manifest->assetDirectory))
@@ -329,13 +329,14 @@ namespace
             MessageBoxW(window,
                 L"Files were copied, but the project asset registry could not be refreshed. Reopen or rescan the project before relying on the Content Browser.",
                 WindowTitle, MB_OK | MB_ICONERROR);
-            return;
+            return false;
         }
         if (!g_gameRuntime.IsPlaying())
             (void)g_gameRuntime.LoadProject(g_project.GetManifestPath());
         g_runtime.Resources().Clear();
         RefreshAssetPipeline();
         RefreshEditor(window);
+        return true;
     }
 
     void RegisterValidatedRecording(HWND window, const std::filesystem::path& recordingPath)
@@ -377,7 +378,7 @@ namespace
                 return;
             }
         }
-        RefreshImportedAssets(window);
+        if (!RefreshImportedAssets(window)) return;
         MessageBoxW(window,
             L"The finalized and MP4-validated recording has been added to the project's asset library.",
             L"Media Library", MB_OK | MB_ICONINFORMATION);
