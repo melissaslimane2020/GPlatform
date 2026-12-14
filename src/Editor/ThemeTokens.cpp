@@ -127,36 +127,48 @@ namespace GPlatform::Editor
 
     bool ThemeTokenRegistry::GetColor(std::string_view key, COLORREF& value) const noexcept
     {
-        const auto found = m_values.find(std::string(key));
-        if (found == m_values.end() || !std::holds_alternative<COLORREF>(found->second)) return false;
-        value = std::get<COLORREF>(found->second);
-        return true;
+        try
+        {
+            const auto found = m_values.find(std::string(key));
+            if (found == m_values.end() || !std::holds_alternative<COLORREF>(found->second)) return false;
+            value = std::get<COLORREF>(found->second);
+            return true;
+        }
+        catch (...) { return false; }
     }
 
     bool ThemeTokenRegistry::GetMetric(std::string_view key, int& value) const noexcept
     {
-        const auto found = m_values.find(std::string(key));
-        if (found == m_values.end() || !std::holds_alternative<int>(found->second)) return false;
-        value = std::get<int>(found->second);
-        return true;
+        try
+        {
+            const auto found = m_values.find(std::string(key));
+            if (found == m_values.end() || !std::holds_alternative<int>(found->second)) return false;
+            value = std::get<int>(found->second);
+            return true;
+        }
+        catch (...) { return false; }
     }
 
     bool ThemeTokenRegistry::Validate() const noexcept
     {
-        if (m_values.size() != ColorBindings.size() + MetricBindings.size()) return false;
-        for (const auto& binding : ColorBindings)
+        try
         {
-            const auto found = m_values.find(binding.key);
-            if (found == m_values.end() || !std::holds_alternative<COLORREF>(found->second) ||
-                (std::get<COLORREF>(found->second) & 0xFF000000u) != 0) return false;
+            if (m_values.size() != ColorBindings.size() + MetricBindings.size()) return false;
+            for (const auto& binding : ColorBindings)
+            {
+                const auto found = m_values.find(binding.key);
+                if (found == m_values.end() || !std::holds_alternative<COLORREF>(found->second) ||
+                    (std::get<COLORREF>(found->second) & 0xFF000000u) != 0) return false;
+            }
+            for (const auto& binding : MetricBindings)
+            {
+                const auto found = m_values.find(binding.key);
+                if (found == m_values.end() || !std::holds_alternative<int>(found->second)) return false;
+                const int value = std::get<int>(found->second);
+                if (value < binding.minimum || value > binding.maximum) return false;
+            }
+            return true;
         }
-        for (const auto& binding : MetricBindings)
-        {
-            const auto found = m_values.find(binding.key);
-            if (found == m_values.end() || !std::holds_alternative<int>(found->second)) return false;
-            const int value = std::get<int>(found->second);
-            if (value < binding.minimum || value > binding.maximum) return false;
-        }
-        return true;
+        catch (...) { return false; }
     }
 }
