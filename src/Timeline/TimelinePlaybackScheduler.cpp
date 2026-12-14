@@ -42,6 +42,14 @@ namespace GPlatform::Timeline
 
     TimelinePlaybackScheduler::~TimelinePlaybackScheduler() { Shutdown(); }
 
+    void TimelinePlaybackScheduler::SetPitchPreservationEnabled(bool enabled) noexcept
+    {
+        if (m_pitchPreservationEnabled == enabled) return;
+        m_pitchPreservationEnabled = enabled;
+        for (auto& pair : m_entries)
+            if (pair.second) pair.second->pendingAudio.clear();
+    }
+
     std::string TimelinePlaybackScheduler::Key(const ActiveClip& clip)
     {
         return clip.clip.id + (clip.track.type == TrackType::Audio ? ":audio" : ":video");
