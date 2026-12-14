@@ -111,7 +111,7 @@ namespace GPlatform::Core
                             std::stop_token, std::decay_t<Args>&...>>)
                         {
                             std::apply([&](auto&... values)
-                                { std::invoke(fn, token, values...); }, captured);
+                                { std::invoke(fn, token, std::move(values)...); }, captured);
                             Complete(state, token.stop_requested() ? Completion::Cancelled : Completion::Succeeded);
                             return;
                         }
@@ -131,7 +131,7 @@ namespace GPlatform::Core
                             std::decay_t<Args>&...>>)
                         {
                             std::apply([&](auto&... values)
-                                { std::invoke(fn, values...); }, captured);
+                                { std::invoke(fn, std::move(values)...); }, captured);
                             Complete(state, token.stop_requested() ? Completion::Cancelled : Completion::Succeeded);
                             return;
                         }
