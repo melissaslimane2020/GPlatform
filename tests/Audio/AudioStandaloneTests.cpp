@@ -746,7 +746,12 @@ int main()
         assert(apiEventCount > 0 && apiEvents[0].sequence > 0);
         assert(std::string(apiEvents[0].source_path).find("gplatform-audio-voice-transport.wav") != std::string::npos);
         assert(gp_audio_voice_stop(apiEngine, apiVoice) == 1);
+        GpAudioVoiceLifecycleStats apiLifecycle{};
+        assert(gp_audio_engine_get_voice_lifecycle_stats(apiEngine, &apiLifecycle) == 1);
+        assert(apiLifecycle.voices_created == 1 && apiLifecycle.active_voices == 1);
         assert(gp_audio_voice_release(apiEngine, apiVoice) == 1);
+        assert(gp_audio_engine_get_voice_lifecycle_stats(apiEngine, &apiLifecycle) == 1);
+        assert(apiLifecycle.voices_released == 1 && apiLifecycle.active_voices == 0);
         assert(gp_audio_voice_get_state(apiEngine, apiVoice, &apiState) == 0);
         gp_audio_engine_destroy(apiEngine);
     }
