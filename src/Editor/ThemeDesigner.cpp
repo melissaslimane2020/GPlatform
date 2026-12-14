@@ -345,9 +345,11 @@ namespace GPlatform::Editor
             if (const auto* style = manager.FindWidgetStyle(key)) (void)manager.SetWidgetStyle(state.previewKey, *style);
             const auto entries = manager.WidgetStateEntries().find(key);
             if (entries != manager.WidgetStateEntries().end()) {
+                // Copy before inserting another key: SetWidgetStateStyle may rehash the engine map.
+                const auto sourceStates = entries->second;
                 for (std::size_t i = 0; i < static_cast<std::size_t>(WidgetVisualState::Count); ++i)
-                    (void)manager.SetWidgetStateStyle(state.previewKey, static_cast<WidgetVisualState>(i), entries->second.styles[i]);
-                (void)manager.SetWidgetState(state.previewKey, entries->second.active);
+                    (void)manager.SetWidgetStateStyle(state.previewKey, static_cast<WidgetVisualState>(i), sourceStates.styles[i]);
+                (void)manager.SetWidgetState(state.previewKey, sourceStates.active);
             }
             const int selectedState = static_cast<int>(SendMessageW(state.previewState, CB_GETCURSEL, 0, 0));
             if (selectedState >= 0 && selectedState < static_cast<int>(WidgetVisualState::Count))
