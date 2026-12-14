@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Core/EventBus.hpp"
+#include <algorithm>
 #include <condition_variable>
 #include <cstddef>
 #include <filesystem>
