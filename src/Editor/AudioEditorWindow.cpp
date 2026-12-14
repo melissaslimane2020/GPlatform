@@ -1248,6 +1248,7 @@ namespace
             ShowWindow(window, SW_HIDE);
             return 0;
         case WM_DESTROY:
+            ThemeManager::Instance().ClearRootIdentity(window);
             StopPreviewInternal();
             g_window = nullptr;
             g_list = nullptr;
