@@ -72,6 +72,23 @@ int main()
         Require(report.source == AtomicConfigurationLoadSource::Primary,
             "restored primary was not preferred");
 
+        // Configuration::Save/Load are wired to the atomic store, not a parallel API.
+        const auto directPath = root / "direct.cfg";
+        Configuration directFirst;
+        Require(directFirst.Set("editor.theme", "dark"), "could not set direct API first value");
+        Require(directFirst.Save(directPath, &issues), "Configuration::Save did not use atomic persistence");
+        Configuration directSecond;
+        Require(directSecond.Set("editor.theme", "light"), "could not set direct API second value");
+        Require(directSecond.Save(directPath, &issues), "second Configuration::Save failed");
+        {
+            std::ofstream damaged(directPath, std::ios::binary | std::ios::trunc);
+            damaged << "incomplete";
+        }
+        Configuration directRecovered;
+        Require(directRecovered.Load(directPath, &issues), "Configuration::Load did not recover its backup");
+        Require(directRecovered.Get("editor.theme") == "dark",
+            "Configuration::Load did not restore the last committed generation");
+
         // Explicit restoration uses only a checksum-verified backup.
         Require(store.RestoreBackup(path, &report), "explicit backup restore failed");
         Require(report.primaryRestored, "explicit restore was not reported");
