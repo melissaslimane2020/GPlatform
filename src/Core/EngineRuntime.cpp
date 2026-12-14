@@ -181,6 +181,29 @@ namespace GPlatform::Core
             return false;
         }
 
+        // Register real restart/stop callbacks for the runtime's core services.
+        // Recovery of frame memory automatically quiesces and restarts its job-system dependents.
+        m_faultRecovery.Clear();
+        const bool recoveryRegistered =
+            m_faultRecovery.RegisterSubsystem("frame-memory", {},
+                [this]() { m_frameArena.reset(); return true; },
+                [this, configuredArenaBytes]() {
+                    try { m_frameArena = std::make_unique<LinearArena>(configuredArenaBytes); }
+                    catch (...) { return false; }
+                    return true;
+                }) &&
+            m_faultRecovery.RegisterSubsystem("job-system", {"frame-memory"},
+                [this]() { m_jobs.Shutdown(); return true; },
+                [this, selectedWorkers]() { return m_jobs.Start(selectedWorkers); });
+        if (!recoveryRegistered)
+        {
+            m_subsystems.Shutdown();
+            m_subsystems.Clear();
+            Logger::Write(LogLevel::Error, L"Runtime fault recovery handlers could not be registered.");
+            Logger::Shutdown();
+            return false;
+        }
+
         // Startup layer composition is silent; live updates publish after readiness.
         m_config.SetEventBus(&m_events);
         m_initialized = true;
