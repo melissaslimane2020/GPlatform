@@ -493,6 +493,9 @@ struct AudioVoiceOwnershipStats {
     std::uint64_t activeOwnedVoices = 0;
     std::uint64_t ownerEngineId = 0;
 };
+// Copies of a voice handle may be used concurrently. Voice operations serialize through
+// the owning engine's state mutex. As with ordinary C++ objects, do not concurrently
+// assign, move, or destroy the same handle object while another thread is invoking it.
 class AudioVoice final {
 public:
     // Immutable identity of the engine that created this voice; zero after invalidation.
@@ -504,7 +507,9 @@ public:
     [[nodiscard]] bool IsPlaying() const noexcept;
     [[nodiscard]] bool IsPaused() const noexcept;
     // Explicitly stops and destroys native resources, releases reservations, and invalidates this handle.
-    // Idempotent after the first successful release.
+    // Idempotent after the first successful release. The handle retains its immutable
+    // shared state reference; invalidation is published under the engine mutex so concurrent
+    // operations on this same handle object cannot race with a shared_ptr reset.
     [[nodiscard]] bool Release() noexcept;
     // Native decoded source format, before miniaudio converts it to the engine mix format.
     [[nodiscard]] bool GetSourceFormat(AudioFormatInfo& format) const noexcept;
