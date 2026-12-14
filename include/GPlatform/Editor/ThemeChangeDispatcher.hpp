@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <atomic>
+#include <deque>
 #include <unordered_map>
 
 namespace GPlatform::Editor
@@ -47,15 +48,19 @@ namespace GPlatform::Editor
         [[nodiscard]] bool EnsureDispatchWindow() noexcept;
         void DispatchPending(ULONG_PTR id) noexcept;
         void DispatchOnUiThread(const ThemeChangeSet& changes) noexcept;
+        void ShutdownOnUiThread() noexcept;
         static LRESULT CALLBACK DispatchWindowProc(HWND window, UINT message,
             WPARAM wParam, LPARAM lParam) noexcept;
 
         static constexpr UINT DispatchMessage = WM_APP + 0x4B;
+        static constexpr UINT ShutdownMessage = WM_APP + 0x4C;
         HWND m_dispatchWindow = nullptr;
         DWORD m_uiThreadId = 0;
         std::atomic<ULONG_PTR> m_nextPendingId{1};
         std::mutex m_pendingMutex;
         std::unordered_map<ULONG_PTR, ThemeChangeSet> m_pending;
+        std::deque<ThemeChangeSet> m_reentrantQueue;
+        bool m_dispatching = false;
         std::unordered_map<HWND, std::shared_ptr<Subscription>> m_subscriptions;
     };
 
