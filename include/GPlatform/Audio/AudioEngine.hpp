@@ -79,6 +79,8 @@ struct AudioCommandQueueStats {
     std::size_t approximateDepth = 0;
     std::size_t capacity = 0;
 };
+enum class AudioPlaybackState : std::uint8_t { Ready, Playing, Paused, Stopped, Finished, Failed, Invalidated };
+
 struct AudioPlaybackOptions {
     bool stream = false; bool looping = false; bool spatialized = false;
     std::string bus = "Master";
@@ -93,6 +95,7 @@ public:
     [[nodiscard]] explicit operator bool() const noexcept;
     [[nodiscard]] bool IsPlaying() const noexcept;
     [[nodiscard]] bool IsPaused() const noexcept;
+    [[nodiscard]] AudioPlaybackState GetPlaybackState() const noexcept;
     [[nodiscard]] bool Play() noexcept;
     [[nodiscard]] bool Pause() noexcept;
     [[nodiscard]] bool Stop() noexcept;
