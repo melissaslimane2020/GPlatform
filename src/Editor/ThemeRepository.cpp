@@ -7,6 +7,7 @@
 #include <cctype>
 #include <chrono>
 #include <fstream>
+#include <iomanip>
 #include <iterator>
 #include <map>
 #include <sstream>
@@ -115,6 +116,24 @@ namespace GPlatform::Editor
             std::transform(value.begin(), value.end(), value.begin(),
                 [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
             return value;
+        }
+
+        bool ComputeFileChecksum(const std::filesystem::path& path, std::string& checksum)
+        {
+            std::ifstream input(path, std::ios::binary);
+            if (!input) return false;
+            std::uint64_t hash = 14695981039346656037ull;
+            char byte = 0;
+            while (input.get(byte))
+            {
+                hash ^= static_cast<unsigned char>(byte);
+                hash *= 1099511628211ull;
+            }
+            if (input.bad()) return false;
+            std::ostringstream output;
+            output << std::hex << std::setfill('0') << std::setw(16) << hash;
+            checksum = output.str();
+            return true;
         }
 
         bool ParseInt64(const std::string& text, std::int64_t& value)
@@ -257,6 +276,13 @@ namespace GPlatform::Editor
             manifest << prefix << "name_hex=" << HexEncode(profile.name) << "\n";
             manifest << prefix << "created=" << profile.createdUnixSeconds << "\n";
             manifest << prefix << "modified=" << profile.modifiedUnixSeconds << "\n";
+            std::string checksum;
+            if (!ComputeFileChecksum(ProfileFile(profile.profileId), checksum))
+            {
+                SetError("A profile file could not be checksummed while writing the manifest.");
+                return false;
+            }
+            manifest << prefix << "checksum_fnv1a64=" << checksum << "\n";
         }
 
         const auto activePath = m_dataDirectory / L"active-theme.cfg";
@@ -314,6 +340,10 @@ namespace GPlatform::Editor
                 !ParseInt64(values[prefix + "created"], info.createdUnixSeconds) ||
                 !ParseInt64(values[prefix + "modified"], info.modifiedUnixSeconds) ||
                 !ValidateThemeFile(ProfileFile(info.profileId)))
+                return false;
+            std::string actualChecksum;
+            if (!ComputeFileChecksum(ProfileFile(info.profileId), actualChecksum) ||
+                values[prefix + "checksum_fnv1a64"] != actualChecksum)
                 return false;
             if (std::any_of(profiles.begin(), profiles.end(), [&](const auto& existing) {
                 return existing.profileId == info.profileId ||
