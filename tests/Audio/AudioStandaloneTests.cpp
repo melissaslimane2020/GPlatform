@@ -1196,9 +1196,9 @@ int main()
         assert(spatialSnapshot.distanceToListener > 1.4f &&
             spatialSnapshot.distanceToListener < 1.5f);
         AudioAcousticTriangle wall{};
-        wall.a = {2.0f, -10.0f, -10.0f};
-        wall.b = {2.0f, 10.0f, -10.0f};
-        wall.c = {2.0f, 0.0f, 10.0f};
+        wall.a = {5.5f, -10.0f, -10.0f};
+        wall.b = {5.5f, 10.0f, -10.0f};
+        wall.c = {5.5f, 0.0f, 10.0f};
         wall.absorption = 0.8f;
         assert(engine.SetAcousticGeometry({wall}));
         AudioAcousticZone room{};
@@ -1210,7 +1210,9 @@ int main()
         room.environment.decaySeconds = 2.0f;
         room.environment.highFrequencyDampingHz = 5000.0f;
         assert(engine.SetAcousticZones({room}));
-        assert(engine.UpdateVoiceAcoustics(0.01f).voicesEvaluated >= 1);
+        const auto initialOcclusionStats = engine.UpdateVoiceAcoustics(0.01f);
+        assert(initialOcclusionStats.voicesEvaluated >= 1);
+        assert(initialOcclusionStats.occlusionStateTransitions >= 1);
         AudioVoiceOcclusionState occlusionState{};
         assert(spatialVoice.GetAcousticOcclusionState(occlusionState));
         assert(occlusionState.targetTransmission < 0.3f);
@@ -1223,7 +1225,6 @@ int main()
             acousticStats = engine.UpdateVoiceAcoustics(0.05f);
         assert(acousticStats.voicesEvaluated >= 1);
         assert(acousticStats.smoothedGainUpdates >= 1);
-        assert(acousticStats.occlusionStateTransitions >= 1);
         assert(acousticStats.geometryHits >= 1);
         assert(acousticStats.occludedVoices >= 1);
         assert(spatialVoice.GetAcousticOcclusionGain() < 0.3f);
