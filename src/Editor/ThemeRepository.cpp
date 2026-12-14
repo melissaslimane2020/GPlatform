@@ -478,6 +478,14 @@ namespace GPlatform::Editor
                 !ParseInt64(values[prefix + "modified"], info.modifiedUnixSeconds) ||
                 !ValidateThemeFile(ProfileFile(info.profileId)))
                 return false;
+            ThemeProfileInfo metadataInfo;
+            bool metadataDefault = false;
+            if (!ReadProfileMetadata(ProfileFile(info.profileId).parent_path(),
+                info.profileId, ProfileFile(info.profileId), metadataInfo, metadataDefault) ||
+                metadataInfo.name != info.name ||
+                metadataInfo.createdUnixSeconds != info.createdUnixSeconds ||
+                metadataInfo.modifiedUnixSeconds != info.modifiedUnixSeconds)
+                return false;
             std::string actualChecksum;
             if (!ComputeFileChecksum(ProfileFile(info.profileId), actualChecksum) ||
                 values[prefix + "checksum_fnv1a64"] != actualChecksum)
@@ -497,6 +505,15 @@ namespace GPlatform::Editor
             std::none_of(profiles.begin(), profiles.end(),
                 [&](const auto& profile) { return profile.profileId == defaultProfile; }))
             return false;
+        for (const auto& profile : profiles)
+        {
+            ThemeProfileInfo metadataInfo;
+            bool metadataDefault = false;
+            if (!ReadProfileMetadata(ProfileFile(profile.profileId).parent_path(),
+                profile.profileId, ProfileFile(profile.profileId), metadataInfo, metadataDefault) ||
+                metadataDefault != (profile.profileId == defaultProfile))
+                return false;
+        }
         m_profiles = std::move(profiles);
         m_activeProfileId = active;
         m_defaultProfileId = defaultProfile;
@@ -823,8 +840,15 @@ namespace GPlatform::Editor
         if (!profile || !ValidateName(newName, &normalized) || NameExists(normalized, profileId))
         { SetError("Profile does not exist or the new name is invalid or duplicated."); return false; }
         const auto previous = profile->name;
+        const auto previousModified = profile->modifiedUnixSeconds;
         profile->name = std::move(normalized);
-        if (!WriteManifest()) { profile->name = previous; return false; }
+        profile->modifiedUnixSeconds = NowSeconds();
+        if (!WriteManifest())
+        {
+            profile->name = previous;
+            profile->modifiedUnixSeconds = previousModified;
+            return false;
+        }
         return true;
     }
 
