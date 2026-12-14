@@ -845,7 +845,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         }
         concurrencyVictim = std::move(candidate);
     }
-    if (activeVoiceCount >= m_state->maxVoices)
+    if (activeVoiceCount >= m_state->maxVoices && !concurrencyVictim)
     {
         ++m_state->voiceStealingStats.stealAttempts;
         // A future start cannot evict a live voice before its scheduled frame.
@@ -911,8 +911,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         concurrencyVictim->DestroyLocked();
         ++m_state->concurrencyStats.replacements;
     }
-    if (activeVoiceCount >= m_state->maxVoices && lowestPriorityVoice &&
-        lowestPriorityVoice != concurrencyVictim)
+    if (activeVoiceCount >= m_state->maxVoices && !concurrencyVictim && lowestPriorityVoice)
     {
         lowestPriorityVoice->DestroyLocked();
         ++m_state->voiceStealingStats.voicesStolen;
