@@ -51,8 +51,10 @@ namespace GPlatform::Core
             }
 
             const State previous = m_current;
+            // Append first: if allocation fails, the current state remains unchanged.
+            m_history.push_back(TransitionRecord{previous, next, m_sequence + 1});
             m_current = next;
-            m_history.push_back(TransitionRecord{previous, next, ++m_sequence});
+            ++m_sequence;
             if (error) error->clear();
             return true;
         }
