@@ -36,6 +36,7 @@ namespace GPlatform::Editor
         [[nodiscard]] bool Capture(Snapshot& snapshot) const noexcept;
         [[nodiscard]] bool Restore(const Snapshot& snapshot) noexcept;
         [[nodiscard]] ThemeChangeSet MakeChangeSet(const Snapshot& snapshot) const;
+        void ReleaseOwnership() noexcept;
 
         ThemeManager* m_manager = nullptr;
         ThemeChangeDispatcher* m_dispatcher = nullptr;
