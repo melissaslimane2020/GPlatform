@@ -1128,6 +1128,7 @@ namespace
             ShowWindow(window, SW_HIDE);
             return 0;
         case WM_DESTROY:
+            GPlatform::Editor::ThemeManager::Instance().ClearRootIdentity(window);
             g_timelineWindow = nullptr;
             g_timelineCanvas = nullptr;
             g_timelineList = nullptr;
