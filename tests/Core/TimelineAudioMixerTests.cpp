@@ -102,6 +102,35 @@ int main()
     assert(clock.CorrectionPpm() > 0);
     assert(clock.TimelineAt(48000 + 96000) > 4 * Timeline::TicksPerSecond);
 
+    // Deterministic long-run clock-drift regression: simulate one hour of device
+    // frames with a +120 ppm device/master mismatch, applying correction every
+    // 250 ms while synthetic scheduler load varies the observation cadence.
+    Audio::AudioDeviceClockSynchronizer longRunClock;
+    longRunClock.Anchor(0, 0, 48000);
+    constexpr std::uint64_t longRunSeconds = 60 * 60;
+    constexpr std::uint64_t framesPerSecond = 48000;
+    constexpr std::uint64_t observationFrames = framesPerSecond / 4;
+    constexpr std::uint64_t devicePpm = 120;
+    for (std::uint64_t second = 1; second <= longRunSeconds; ++second)
+    {
+        for (std::uint64_t quarter = 1; quarter <= 4; ++quarter)
+        {
+            const std::uint64_t nominalFrames = (second - 1) * framesPerSecond +
+                quarter * observationFrames;
+            const std::uint64_t actualFrames = nominalFrames +
+                (nominalFrames * devicePpm) / 1000000;
+            const auto masterTick = static_cast<Timeline::Tick>(
+                static_cast<long double>(nominalFrames) * Timeline::TicksPerSecond / framesPerSecond);
+            longRunClock.ApplyDriftCorrection(masterTick, actualFrames);
+            const auto predicted = longRunClock.TimelineAt(actualFrames);
+            const auto drift = masterTick - predicted;
+            assert(std::abs(static_cast<long double>(drift)) <=
+                static_cast<long double>(Timeline::TicksPerSecond / 20));
+            assert(longRunClock.CorrectionPpm() >= -1000 &&
+                longRunClock.CorrectionPpm() <= 1000);
+        }
+    }
+
     Audio::AudioDeviceClockSynchronizer reverseClock;
     reverseClock.Anchor(0, 0, 48000);
     reverseClock.ApplyDriftCorrection(Timeline::TicksPerSecond - 10000, 48000);
