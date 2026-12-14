@@ -521,6 +521,7 @@ struct AudioVoiceState {
     float volume = 1.0f;
     float acousticOcclusionGain = 1.0f;
     std::string baseBusName;
+    std::string requestedBusName;
     std::string acousticZoneName;
     float spatialBlend = 0.0f;
     std::array<float, 3> position{0.0f, 0.0f, 0.0f};
@@ -1419,6 +1420,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     }
     voice->busName = selectedBus;
     voice->baseBusName = selectedBus;
+    voice->requestedBusName = options.bus;
     voice->streamSource = options.stream;
     voice->looping = options.looping;
     voice->minDistance = options.minDistance;
@@ -2625,7 +2627,7 @@ bool AudioEngine::SetVoiceRoutingRules(std::vector<AudioVoiceRoutingRule> rules)
                     (rule.source.empty() || rule.source == voice->concurrencySource);
                 if (matches && (selected == nullptr || rule.priority > selected->priority)) selected = &rule;
             }
-            routes.emplace_back(AudioVoice(voice), selected ? selected->targetBus : voice->baseBusName);
+            routes.emplace_back(AudioVoice(voice), selected ? selected->targetBus : voice->requestedBusName);
         }
     }
     for (auto& route : routes) {
@@ -4058,6 +4060,7 @@ bool AudioVoice::SetBus(const std::string& busName) {
 
     m_state->busName = busName;
     m_state->baseBusName = busName;
+    m_state->requestedBusName = busName;
     m_state->acousticZoneName.clear();
     return true;
 }
