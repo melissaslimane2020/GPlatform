@@ -42,6 +42,15 @@ namespace GPlatform::Editor
         catch (...) { return false; }
     }
 
+    const WidgetStylePatch* WidgetStylingEngine::FindStateStyle(const std::string& key, WidgetVisualState state) const noexcept
+    {
+        if (key.empty() || !ValidState(state)) return nullptr;
+        const auto found = m_entries.find(key);
+        if (found == m_entries.end()) return nullptr;
+        const auto& patch = found->second.styles[static_cast<std::size_t>(state)];
+        return patch.IsEmpty() ? nullptr : &patch;
+    }
+
     bool WidgetStylingEngine::RemoveStateStyle(const std::string& key, WidgetVisualState state) noexcept
     {
         if (key.empty() || !ValidState(state)) return false;
