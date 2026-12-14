@@ -396,6 +396,7 @@ struct AudioVoiceState {
     bool stealable = true;
     bool virtualizable = true;
     bool isVirtualized = false;
+    std::string concurrencySource, concurrencyCategory, concurrencyGroup;
     float volume = 1.0f;
     float spatialBlend = 0.0f;
     std::array<float, 3> position{0.0f, 0.0f, 0.0f};
@@ -437,6 +438,8 @@ struct AudioEngineState {
     unsigned int maxVoices = 256;
     AudioVoiceStealingStats voiceStealingStats{};
     AudioVoiceVirtualizationStats voiceVirtualizationStats{};
+    AudioConcurrencyStats concurrencyStats{};
+    std::unordered_map<std::string, AudioConcurrencyRule> concurrencyRules;
     std::array<float, 3> listenerPosition{0.0f, 0.0f, 0.0f};
     unsigned int nextCommandSlot = 0;
     std::uint64_t commandGeneration = 0;
@@ -581,6 +584,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->maxVoices = config.maxVoices;
     m_state->voiceStealingStats = {};
     m_state->voiceVirtualizationStats = {};
+    m_state->concurrencyStats = {};
+    m_state->concurrencyRules.clear();
     m_state->listenerPosition = {0.0f, 0.0f, 0.0f};
     m_state->nextCommandSlot = 0;
     ++m_state->commandGeneration;
@@ -785,6 +790,61 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         }
         ++it;
     }
+    std::shared_ptr<Detail::AudioVoiceState> concurrencyVictim;
+    auto scopeKey = [](AudioConcurrencyScope scope, const std::string& key) {
+        return std::to_string(static_cast<unsigned int>(scope)) + ":" + key;
+    };
+    const std::array<std::pair<AudioConcurrencyScope, const std::string*>, 3> identities{{
+        {AudioConcurrencyScope::Source, &options.concurrencySource},
+        {AudioConcurrencyScope::Category, &options.concurrencyCategory},
+        {AudioConcurrencyScope::Group, &options.concurrencyGroup}
+    }};
+    for (const auto& identity : identities) {
+        if (identity.second->empty()) continue;
+        const auto ruleIt = m_state->concurrencyRules.find(scopeKey(identity.first, *identity.second));
+        if (ruleIt == m_state->concurrencyRules.end()) continue;
+        ++m_state->concurrencyStats.activeRuleChecks;
+        const auto& rule = ruleIt->second;
+        std::vector<std::shared_ptr<Detail::AudioVoiceState>> members;
+        for (const auto& weak : m_state->voices) {
+            auto existing = weak.lock();
+            if (!existing || !existing->initialized.load(std::memory_order_acquire) ||
+                existing->playbackState == AudioPlaybackState::Finished ||
+                existing->playbackState == AudioPlaybackState::Stopped ||
+                existing->playbackState == AudioPlaybackState::Failed ||
+                existing->playbackState == AudioPlaybackState::Invalidated) continue;
+            const std::string* existingKey = identity.first == AudioConcurrencyScope::Source
+                ? &existing->concurrencySource
+                : identity.first == AudioConcurrencyScope::Category
+                    ? &existing->concurrencyCategory : &existing->concurrencyGroup;
+            if (*existingKey == *identity.second) members.push_back(std::move(existing));
+        }
+        if (members.size() < rule.maxInstances) continue;
+        if (options.startAtEngineFrame || rule.policy == AudioConcurrencyPolicy::RejectNew) {
+            ++m_state->concurrencyStats.ruleRejections;
+            m_state->lastError = "Audio concurrency rule rejected the requested instance.";
+            return {};
+        }
+        std::shared_ptr<Detail::AudioVoiceState> candidate;
+        for (const auto& member : members) {
+            if (!member->stealable || member->playbackState != AudioPlaybackState::Playing) continue;
+            if (!candidate ||
+                (rule.policy == AudioConcurrencyPolicy::ReplaceOldest &&
+                    member->startEngineFrame < candidate->startEngineFrame) ||
+                (rule.policy == AudioConcurrencyPolicy::ReplaceLowestPriority &&
+                    (member->priority < candidate->priority ||
+                        (member->priority == candidate->priority &&
+                            member->startEngineFrame < candidate->startEngineFrame))))
+                candidate = member;
+        }
+        if (!candidate || (rule.policy == AudioConcurrencyPolicy::ReplaceLowestPriority &&
+            options.priority <= candidate->priority) || (concurrencyVictim && concurrencyVictim != candidate)) {
+            ++m_state->concurrencyStats.ruleRejections;
+            m_state->lastError = "Concurrency limit reached; no single eligible victim satisfies all active rules.";
+            return {};
+        }
+        concurrencyVictim = std::move(candidate);
+    }
     if (activeVoiceCount >= m_state->maxVoices)
     {
         ++m_state->voiceStealingStats.stealAttempts;
@@ -799,6 +859,9 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->priority = options.priority;
     voice->stealable = options.stealable;
     voice->virtualizable = options.virtualizable;
+    voice->concurrencySource = options.concurrencySource;
+    voice->concurrencyCategory = options.concurrencyCategory;
+    voice->concurrencyGroup = options.concurrencyGroup;
     voice->position = options.position;
     voice->maxDistance = options.maxDistance;
     voice->pitch = options.pitch;
@@ -842,9 +905,14 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->scheduledStartFrame = options.startAtEngineFrame.value_or(0);
     try { m_state->voices.emplace_back(voice); }
     catch (...) { voice->DestroyLocked(); throw; }
-    // Commit the steal only after the replacement is live and owned by the
-    // engine. Until this point every failure path preserves the previous voice.
-    if (activeVoiceCount >= m_state->maxVoices && lowestPriorityVoice)
+    // Commit concurrency and global voice-budget replacements only after the
+    // new voice is fully initialized, started, and registered.
+    if (concurrencyVictim) {
+        concurrencyVictim->DestroyLocked();
+        ++m_state->concurrencyStats.replacements;
+    }
+    if (activeVoiceCount >= m_state->maxVoices && lowestPriorityVoice &&
+        lowestPriorityVoice != concurrencyVictim)
     {
         lowestPriorityVoice->DestroyLocked();
         ++m_state->voiceStealingStats.voicesStolen;
@@ -1246,6 +1314,33 @@ AudioVoiceStealingStats AudioEngine::GetVoiceStealingStats() const noexcept {
     std::scoped_lock lock(m_state->mutex);
     return m_state->voiceStealingStats;
 }
+bool AudioEngine::SetConcurrencyRule(const AudioConcurrencyRule& rule) {
+    if (!m_state || rule.key.empty() || rule.maxInstances == 0 ||
+        static_cast<unsigned int>(rule.scope) > static_cast<unsigned int>(AudioConcurrencyScope::Group) ||
+        static_cast<unsigned int>(rule.policy) > static_cast<unsigned int>(AudioConcurrencyPolicy::ReplaceLowestPriority))
+        return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    const std::string mapKey = std::to_string(static_cast<unsigned int>(rule.scope)) + ":" + rule.key;
+    m_state->concurrencyRules[mapKey] = rule;
+    return true;
+}
+
+bool AudioEngine::RemoveConcurrencyRule(AudioConcurrencyScope scope, const std::string& key) {
+    if (!m_state || key.empty() ||
+        static_cast<unsigned int>(scope) > static_cast<unsigned int>(AudioConcurrencyScope::Group)) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    const std::string mapKey = std::to_string(static_cast<unsigned int>(scope)) + ":" + key;
+    return m_state->concurrencyRules.erase(mapKey) != 0;
+}
+
+AudioConcurrencyStats AudioEngine::GetConcurrencyStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->concurrencyStats;
+}
+
 AudioVoiceVirtualizationStats AudioEngine::GetVoiceVirtualizationStats() const noexcept {
     if (!m_state) return {};
     std::scoped_lock lock(m_state->mutex);
