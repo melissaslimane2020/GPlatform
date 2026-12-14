@@ -88,6 +88,30 @@ int main()
         Require(configuration.Get("runtime.profile") == beforeFailure,
             "malformed profile partially mutated live configuration");
 
+        {
+            std::ofstream output(root / "Editor.cfg");
+            output << "runtime.profile = Editor\\n";
+            output << "renderer.vsync = not-a-boolean\\n";
+        }
+        Require(!ConfigurationProfileManager::Load(ConfigurationProfile::Editor,
+            root, configuration, &issues), "schema-invalid profile value was accepted");
+        Require(configuration.Get("runtime.profile") == beforeFailure,
+            "schema-invalid profile partially mutated live configuration");
+        bool sawInvalidBoolean = false;
+        for (const auto& issue : issues)
+            if (issue.key == "renderer.vsync" && issue.code == "value.invalid")
+                sawInvalidBoolean = true;
+        Require(sawInvalidBoolean, "profile schema validation diagnostics are missing");
+
+        {
+            std::ofstream output(root / "Editor.cfg");
+            output << "runtime.profile = Production\\n";
+        }
+        Require(!ConfigurationProfileManager::Load(ConfigurationProfile::Editor,
+            root, configuration, &issues), "profile identity mismatch was accepted");
+        Require(configuration.Get("runtime.profile") == beforeFailure,
+            "identity mismatch partially mutated live configuration");
+
         std::filesystem::remove_all(root);
         std::cout << "Configuration profile tests passed.\n";
         return 0;
