@@ -111,29 +111,26 @@ namespace GPlatform::Editor
             return true;
         }
 
-        std::string FoldName(std::string value)
+        bool ToWideUtf8(std::string_view value, std::wstring& result)
         {
-            std::transform(value.begin(), value.end(), value.begin(),
-                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-            return value;
+            if (value.empty()) return false;
+            const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()), nullptr, 0);
+            if (count <= 0) return false;
+            std::wstring converted(static_cast<std::size_t>(count), L'\\0');
+            if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()), converted.data(), count))
+                return false;
+            result = std::move(converted);
+            return true;
         }
 
-        bool ComputeFileChecksum(const std::filesystem::path& path, std::string& checksum)
+        bool EqualNameInsensitive(std::string_view left, std::string_view right)
         {
-            std::ifstream input(path, std::ios::binary);
-            if (!input) return false;
-            std::uint64_t hash = 14695981039346656037ull;
-            char byte = 0;
-            while (input.get(byte))
-            {
-                hash ^= static_cast<unsigned char>(byte);
-                hash *= 1099511628211ull;
-            }
-            if (input.bad()) return false;
-            std::ostringstream output;
-            output << std::hex << std::setfill('0') << std::setw(16) << hash;
-            checksum = output.str();
-            return true;
+            std::wstring leftWide, rightWide;
+            if (!ToWideUtf8(left, leftWide) || !ToWideUtf8(right, rightWide)) return false;
+            return CompareStringOrdinal(leftWide.data(), static_cast<int>(leftWide.size()),
+                rightWide.data(), static_cast<int>(rightWide.size()), TRUE) == CSTR_EQUAL;
         }
 
         bool ParseInt64(const std::string& text, std::int64_t& value)
@@ -214,21 +211,17 @@ namespace GPlatform::Editor
         if (value.empty() || value == "." || value == "..") return false;
         for (const unsigned char ch : value)
             if (ch < 32 || ch == 127 || ch == '=' || ch == '/' || ch == '\\') return false;
+        std::wstring validatedName;
+        if (!ToWideUtf8(value, validatedName)) return false;
         if (normalized) *normalized = std::move(value);
         return true;
     }
 
     bool ThemeRepository::NameExists(std::string_view name, std::string_view exceptId) const
     {
-        std::string candidate(name);
-        std::transform(candidate.begin(), candidate.end(), candidate.begin(),
-            [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
         return std::any_of(m_profiles.begin(), m_profiles.end(), [&](const auto& profile) {
             if (!exceptId.empty() && profile.profileId == exceptId) return false;
-            std::string existing = profile.name;
-            std::transform(existing.begin(), existing.end(), existing.begin(),
-                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-            return existing == candidate;
+            return EqualNameInsensitive(profile.name, name);
         });
     }
 
@@ -347,7 +340,7 @@ namespace GPlatform::Editor
                 return false;
             if (std::any_of(profiles.begin(), profiles.end(), [&](const auto& existing) {
                 return existing.profileId == info.profileId ||
-                    FoldName(existing.name) == FoldName(info.name);
+                    EqualNameInsensitive(existing.name, info.name);
             })) return false;
             profiles.push_back(std::move(info));
         }
