@@ -1173,10 +1173,10 @@ namespace
             PAINTSTRUCT paint{};
             HDC dc = BeginPaint(window, &paint);
             RECT area=WaveArea(window);
-            FillRect(dc, &area, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1));
+            FillRect(dc, &area, ThemeManager::Instance().WindowBrush());
             if (!g_waveform.Empty())
             {
-                if(g_waveformSelection.ValidFor(g_waveform.FrameCount())){int w=static_cast<int>((std::max)(1L,area.right-area.left));int l=area.left+static_cast<int>(g_waveformSelection.begin*static_cast<std::size_t>(w)/g_waveform.FrameCount());int r=area.left+static_cast<int>(g_waveformSelection.end*static_cast<std::size_t>(w)/g_waveform.FrameCount());RECT sel{l,area.top,r,area.bottom};HBRUSH brush=CreateSolidBrush(RGB(220,235,250));FillRect(dc,&sel,brush);DeleteObject(brush);}
+                if(g_waveformSelection.ValidFor(g_waveform.FrameCount())){int w=static_cast<int>((std::max)(1L,area.right-area.left));int l=area.left+static_cast<int>(g_waveformSelection.begin*static_cast<std::size_t>(w)/g_waveform.FrameCount());int r=area.left+static_cast<int>(g_waveformSelection.end*static_cast<std::size_t>(w)/g_waveform.FrameCount());RECT sel{l,area.top,r,area.bottom};HBRUSH brush=CreateSolidBrush(ThemeManager::Instance().Palette().selectionBackground);FillRect(dc,&sel,brush);DeleteObject(brush);}
                 const int width = static_cast<int>((std::max)(1L, area.right - area.left));
                 const auto framesPerPixel = static_cast<double>(g_waveform.FrameCount()) / width;
                 const auto levelIndex = g_waveform.SelectLevelForPixelWidth(framesPerPixel);
@@ -1186,8 +1186,8 @@ namespace
                 {
                     const int laneHeight = static_cast<int>((std::max)(1L, (area.bottom - area.top) /
                         static_cast<LONG>(channelCount)));
-                    HPEN pen = CreatePen(PS_SOLID, 1, RGB(35, 125, 190));
-                    HPEN rmsPen = CreatePen(PS_SOLID, 1, RGB(35, 165, 105));
+                    HPEN pen = CreatePen(PS_SOLID, 1, ThemeManager::Instance().Palette().accent);
+                    HPEN rmsPen = CreatePen(PS_SOLID, 1, ThemeManager::Instance().Palette().audioClip);
                     HGDIOBJ old = SelectObject(dc, pen);
                     for (std::uint32_t channel = 0; channel < channelCount; ++channel)
                     {
@@ -1226,7 +1226,7 @@ namespace
                 {
                     const int x = area.left + static_cast<int>(
                         (std::min<std::uint64_t>)(duration, position) * width / duration);
-                    HPEN playhead = CreatePen(PS_SOLID, 1, RGB(210, 55, 45));
+                    HPEN playhead = CreatePen(PS_SOLID, 1, ThemeManager::Instance().Palette().warning);
                     HGDIOBJ old = SelectObject(dc, playhead);
                     MoveToEx(dc, x, area.top, nullptr);
                     LineTo(dc, x, area.bottom);
