@@ -3097,7 +3097,9 @@ AudioVoiceEnvelopeStats AudioEngine::UpdateVoiceEnvelopes(float deltaSeconds) no
     deltaSeconds = std::clamp(deltaSeconds, 1.0e-5f, 0.25f);
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) return result;
-    result.updatePasses = m_state->envelopeStats.updatePasses + 1;
+    result = m_state->envelopeStats;
+    ++result.updatePasses;
+    result.voicesEvaluated = 0;
     for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
         auto voice = it->lock();
         if (!voice) { it = m_state->voices.erase(it); continue; }
@@ -4561,6 +4563,16 @@ bool AudioVoice::ReleaseEnvelope() noexcept {
     if (m_state->envelopeConfig.releaseSeconds == 0.0f) {
         m_state->envelopeState.gain = 0.0f;
         m_state->envelopeState.active = false;
+        if (m_state->envelopeConfig.stopOnReleaseComplete) {
+            const ma_result a = ma_sound_stop(&m_state->sound);
+            const ma_result b = m_state->nonSpatialInitialized
+                ? ma_sound_stop(&m_state->nonSpatialSound) : MA_SUCCESS;
+            if (a == MA_SUCCESS && b == MA_SUCCESS &&
+                TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Stopped)) {
+                ++owner->envelopeStats.completedReleases;
+                ++owner->envelopeStats.stoppedVoices;
+            }
+        }
     }
     ++m_state->envelopeState.revision;
     ApplySpatialBlendGains(*m_state);
