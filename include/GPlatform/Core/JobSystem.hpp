@@ -60,6 +60,12 @@ namespace GPlatform::Core
 
         // workerCount == 0 selects a conservative count based on hardware concurrency.
         [[nodiscard]] bool Start(std::size_t workerCount = 0);
+        // Configure automatic scaling before Start. Queued pressure adds workers;
+        // idle tail workers retire after the configured grace period.
+        [[nodiscard]] bool ConfigureWorkerScaling(std::size_t minimumWorkers,
+            std::size_t maximumWorkers, std::size_t pendingJobsPerWorker = 2,
+            std::chrono::milliseconds idleRetirementTimeout = std::chrono::milliseconds(750)) noexcept;
+        [[nodiscard]] bool WorkerScalingEnabled() const noexcept;
         JobSystemShutdownReport Shutdown(
             std::chrono::milliseconds timeout = std::chrono::seconds(5)) noexcept;
 
@@ -112,18 +118,22 @@ namespace GPlatform::Core
                 std::scoped_lock lock(m_mutex);
                 if (!m_accepting || m_queues.empty())
                     throw std::logic_error("JobSystem is not accepting jobs");
-                const auto count = m_queues.size();
-                const auto availableMask = count == 32
-                    ? UINT32_MAX : ((std::uint32_t{1} << count) - 1u);
-                const auto allowedMask = affinity.workerMask & availableMask;
-                if (allowedMask == 0)
-                    throw std::invalid_argument("Job affinity does not include an available worker");
-                const auto start = m_nextQueue.fetch_add(1, std::memory_order_relaxed) % count;
-                std::size_t target = count;
-                for (std::size_t offset = 0; offset < count; ++offset)
+                const auto activeCount = m_activeWorkerCount.load(std::memory_order_acquire);
+                const auto capacity = m_maxWorkerCount;
+                const auto capacityMask = capacity == 32
+                    ? UINT32_MAX : ((std::uint32_t{1} << capacity) - 1u);
+                const auto activeMask = activeCount == 32
+                    ? UINT32_MAX : ((std::uint32_t{1} << activeCount) - 1u);
+                const auto allowedMask = affinity.workerMask & capacityMask;
+                const auto eligibleMask = allowedMask & activeMask;
+                if (allowedMask == 0 || eligibleMask == 0)
+                    throw std::invalid_argument("Job affinity does not include an active worker");
+                const auto start = m_nextQueue.fetch_add(1, std::memory_order_relaxed) % activeCount;
+                std::size_t target = activeCount;
+                for (std::size_t offset = 0; offset < activeCount; ++offset)
                 {
-                    const auto candidate = (start + offset) % count;
-                    if ((allowedMask & (std::uint32_t{1} << candidate)) != 0)
+                    const auto candidate = (start + offset) % activeCount;
+                    if ((eligibleMask & (std::uint32_t{1} << candidate)) != 0)
                     {
                         target = candidate;
                         break;
@@ -136,6 +146,7 @@ namespace GPlatform::Core
                     m_pendingJobs.fetch_add(1, std::memory_order_release);
                 }
             }
+            MaybeScaleUp();
             m_condition.notify_all();
             return result;
         }
@@ -157,13 +168,24 @@ namespace GPlatform::Core
             std::function<void()>& job) noexcept;
         [[nodiscard]] bool HasPendingJobs() const noexcept;
         [[nodiscard]] bool HasRunnableJob(std::size_t workerIndex) const noexcept;
+        void MaybeScaleUp() noexcept;
         void WorkerLoop(std::size_t workerIndex) noexcept;
 
         std::mutex m_lifecycleMutex;
         mutable std::mutex m_mutex;
         std::condition_variable m_condition;
+        // Queue slots remain stable for the entire Start cycle, even when their
+        // worker threads retire, so queued affinity masks cannot dangle.
         std::vector<std::unique_ptr<WorkerQueue>> m_queues;
+        // Retired thread handles are joined before their worker slot is reused.
         std::vector<std::thread> m_workers;
+        std::array<std::atomic<bool>, 32> m_workerExited{};
+        std::atomic<std::size_t> m_activeWorkerCount{0};
+        std::size_t m_totalStartedWorkers = 0;
+        std::size_t m_minWorkerCount = 1;
+        std::size_t m_maxWorkerCount = 32;
+        std::size_t m_pendingJobsPerWorker = 2;
+        std::chrono::milliseconds m_idleRetirementTimeout{750};
         std::atomic<std::size_t> m_nextQueue{0};
         std::atomic<std::size_t> m_pendingJobs{0};
         std::atomic<std::size_t> m_stealCount{0};
