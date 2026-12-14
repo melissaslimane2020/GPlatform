@@ -321,6 +321,9 @@ namespace GPlatform::Runtime
         [[nodiscard]] Core::ResourceManager& Resources() noexcept { return m_resources; }
         [[nodiscard]] Core::JobSystem& Jobs() noexcept { return m_jobs; }
         [[nodiscard]] Core::RuntimeTaskCoordinator& Tasks() noexcept { return m_tasks; }
+        [[nodiscard]] RuntimeDiagnostics& Diagnostics() noexcept { return m_session.Diagnostics(); }
+        [[nodiscard]] const RuntimeDiagnostics& Diagnostics() const noexcept { return m_session.Diagnostics(); }
+        [[nodiscard]] RuntimeTelemetrySnapshot GetTelemetrySnapshot() const { return m_session.Diagnostics().Snapshot(); }
         [[nodiscard]] RuntimeContext GetContext() noexcept
         {
             return RuntimeContext{m_configuration, m_events, m_resources, m_activeInput, GetCurrentScene()};
