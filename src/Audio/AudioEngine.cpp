@@ -565,7 +565,6 @@ struct AudioEngineState {
     std::vector<std::shared_ptr<AudioVoiceState>> voicePool;
     unsigned int maxPooledVoices = 256;
     unsigned int maxQueuedVoiceRequests = 256;
-    unsigned int maxQueuedVoiceRequests = 256;
     AudioVoicePoolStats voicePoolStats{};
     AudioVoiceAllocationStats voiceAllocationStats{};
     struct PendingVoiceRequest { std::uint64_t id = 0; std::uint64_t sequence = 0; std::filesystem::path path; AudioPlaybackOptions options; };
@@ -950,6 +949,10 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->maxVoices = config.maxVoices;
     m_state->maxPooledVoices = config.maxPooledVoices;
     m_state->maxQueuedVoiceRequests = config.maxQueuedVoiceRequests;
+    m_state->pendingVoiceRequests.clear();
+    m_state->voicePrioritySchedulerStats = {};
+    m_state->nextVoiceRequestId = 1;
+    m_state->nextVoiceRequestSequence = 1;
     m_state->voicePoolStats = {};
     m_state->voiceAllocationStats = {};
     try { m_state->voicePool.reserve(config.maxPooledVoices); }
