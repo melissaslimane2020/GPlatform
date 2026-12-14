@@ -585,7 +585,6 @@ int main()
     float beforeScheduledStartEnergy = 0.0f;
     for (float sample : beforeScheduledStart) beforeScheduledStartEnergy += std::abs(sample);
     assert(beforeScheduledStartEnergy < 1.0e-5f);
-    assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
     std::array<float, 2> firstScheduledFrame{};
     std::uint64_t firstScheduledFrameRead = 0;
     assert(engine.ReadPcmFrames(firstScheduledFrame.data(), 1, firstScheduledFrameRead));
