@@ -1842,12 +1842,16 @@ int main()
         const std::uint64_t sharedVoiceId = sharedVoice.GetId();
         assert(sharedVoiceId != 0);
         std::atomic<bool> beginWorkers{false};
+        std::atomic<std::uint32_t> workersReady{0};
         std::atomic<std::uint64_t> successfulMutations{0};
         std::vector<std::thread> workers;
         for (std::uint32_t worker = 0; worker < 4; ++worker) {
             workers.emplace_back([&, worker] {
                 while (!beginWorkers.load(std::memory_order_acquire)) std::this_thread::yield();
-                for (std::uint32_t iteration = 0; iteration < 500; ++iteration) {
+                if (sharedVoice.SetVolume(0.2f + 0.1f * static_cast<float>(worker)))
+                    successfulMutations.fetch_add(1, std::memory_order_relaxed);
+                workersReady.fetch_add(1, std::memory_order_release);
+                for (std::uint32_t iteration = 0; iteration < 5000; ++iteration) {
                     (void)sharedVoice.GetPlaybackState();
                     (void)sharedVoice.GetVolume();
                     (void)sharedVoice.GetPitch();
@@ -1861,11 +1865,8 @@ int main()
             });
         }
         std::thread releaser([&] {
-            while (!beginWorkers.load(std::memory_order_acquire)) std::this_thread::yield();
-            for (std::uint32_t i = 0; i < 50; ++i) {
-                (void)sharedVoice.GetPlaybackState();
-                std::this_thread::yield();
-            }
+            while (!beginWorkers.load(std::memory_order_acquire) ||
+                workersReady.load(std::memory_order_acquire) != 4) std::this_thread::yield();
             assert(sharedVoice.Release());
         });
         beginWorkers.store(true, std::memory_order_release);
