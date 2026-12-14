@@ -24,7 +24,7 @@ namespace GPlatform::Audio
 
         [[nodiscard]] static bool Process(const float* input, std::uint32_t inputFrames,
             std::uint32_t channels, std::uint32_t sampleRate, double playbackRate,
-            std::vector<float>& output, Configuration configuration = {}) noexcept
+            std::vector<float>& output, Configuration configuration) noexcept
         {
             output.clear();
             if (!input || inputFrames == 0 || channels == 0 || channels > 8 ||
@@ -188,6 +188,14 @@ namespace GPlatform::Audio
                 output.clear();
                 return false;
             }
+        }
+
+        [[nodiscard]] static bool Process(const float* input, std::uint32_t inputFrames,
+            std::uint32_t channels, std::uint32_t sampleRate, double playbackRate,
+            std::vector<float>& output) noexcept
+        {
+            return Process(input, inputFrames, channels, sampleRate, playbackRate,
+                output, Configuration{});
         }
     };
 }
