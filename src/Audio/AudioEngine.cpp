@@ -1707,10 +1707,6 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     (void)TransitionVoiceStateLocked(*m_state, *voice,
         options.startAtEngineFrame ? AudioPlaybackState::Scheduled : AudioPlaybackState::Playing);
     voice->scheduledStartFrame = options.startAtEngineFrame.value_or(0);
-    if (options.startAtEngineFrame)
-        PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Scheduled);
-    else
-        PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Started);
     try {
         const bool alreadyTracked = std::any_of(m_state->voices.begin(), m_state->voices.end(),
             [&](const auto& weak) { return weak.lock() == voice; });
@@ -1718,6 +1714,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     } catch (...) { voice->DestroyLocked(); throw; }
     voice->lifecycleRegistered = true;
     PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Created);
+    PublishPlaybackEventLocked(*m_state, *voice, options.startAtEngineFrame
+        ? AudioPlaybackEventType::Scheduled : AudioPlaybackEventType::Started);
     if (reusedVoiceSlot) ++m_state->voicePoolStats.reusedVoices;
     ++m_state->voiceLifecycleStats.voicesCreated;
     ++m_state->voiceLifecycleStats.activeVoices;
