@@ -1078,6 +1078,44 @@ int main()
         assert(ownership.activeNativeSounds == 0);
     }
 
+    // Memory budget admission uses exact engine-owned buffer accounting and
+    // bounded per-voice reservations; failed decoder creation releases its charge.
+    {
+        AudioEngine budgetEngine;
+        AudioEngineConfig budgetConfig{};
+        budgetConfig.noDevice = true;
+        budgetConfig.maxBuses = 1;
+        budgetConfig.timelineBufferFrames = 256;
+        budgetConfig.memoryBudgetBytes = 4096;
+        budgetConfig.streamVoiceReservationBytes = 1024;
+        budgetConfig.decodedVoiceReservationBytes = 2048;
+        assert(budgetEngine.Initialize(budgetConfig));
+        auto budget = budgetEngine.GetMemoryBudgetStats();
+        assert(budget.budgetBytes == 4096);
+        assert(budget.engineOwnedBytes == 256u * 2u * sizeof(float) + 64u);
+        assert(budget.committedBytes == budget.engineOwnedBytes);
+        AudioPlaybackOptions budgetPlayback{};
+        budgetPlayback.stream = true;
+        AudioVoice budgetVoice = budgetEngine.PlayFile(wavePath, budgetPlayback);
+        assert(budgetVoice);
+        budget = budgetEngine.GetMemoryBudgetStats();
+        assert(budget.currentVoiceReservations == 1);
+        assert(budget.streamVoiceReservations == 1);
+        assert(budget.reservedVoiceBytes == 1024);
+        assert(budget.committedBytes == budget.engineOwnedBytes + 1024);
+        // A second decoded voice cannot fit and is rejected before native allocation.
+        assert(!budgetEngine.PlayFile(wavePath));
+        budget = budgetEngine.GetMemoryBudgetStats();
+        assert(budget.rejectedVoiceRequests == 1);
+        assert(budget.committedBytes <= budget.budgetBytes);
+        budgetVoice = {};
+        budget = budgetEngine.GetMemoryBudgetStats();
+        assert(budget.currentVoiceReservations == 0);
+        assert(budget.reservedVoiceBytes == 0);
+        assert(budget.committedBytes == budget.engineOwnedBytes);
+        budgetEngine.Shutdown();
+    }
+
     std::error_code ignored;
     std::filesystem::remove(wavePath, ignored);
 
