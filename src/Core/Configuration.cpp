@@ -1,4 +1,5 @@
 #include "GPlatform/Core/Configuration.hpp"
+#include "GPlatform/Core/AtomicConfigurationStore.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -228,6 +229,12 @@ namespace GPlatform::Core
     bool Configuration::Load(const std::filesystem::path& path,
         std::vector<ConfigurationValidationIssue>* issues)
     {
+        return AtomicConfigurationStore{}.Load(*this, path, nullptr, issues);
+    }
+
+    bool Configuration::LoadDirect(const std::filesystem::path& path,
+        std::vector<ConfigurationValidationIssue>* issues)
+    {
         if (issues) issues->clear();
         std::ifstream input(path);
         if (!input)
@@ -283,31 +290,7 @@ namespace GPlatform::Core
     bool Configuration::Save(const std::filesystem::path& path,
         std::vector<ConfigurationValidationIssue>* issues) const
     {
-        if (issues) issues->clear();
-        if (m_schema)
-        {
-            std::vector<ConfigurationValidationIssue> localIssues;
-            if (!m_schema->Validate(m_values, localIssues))
-            {
-                if (issues) *issues = std::move(localIssues);
-                return false;
-            }
-        }
-        std::ofstream output(path, std::ios::trunc);
-        if (!output)
-        {
-            if (issues) AddIssue(*issues, path.string(), {}, "io.open_failed", "Configuration file could not be opened for writing.");
-            return false;
-        }
-        for (const auto& [key, value] : m_values)
-            output << key << " = " << value << '\n';
-        output.flush();
-        if (!output)
-        {
-            if (issues) AddIssue(*issues, path.string(), {}, "io.write_failed", "Configuration file could not be written completely.");
-            return false;
-        }
-        return true;
+        return AtomicConfigurationStore{}.Save(*this, path, nullptr, issues);
     }
 
     bool Configuration::Set(std::string key, std::string value)
