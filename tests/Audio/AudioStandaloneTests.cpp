@@ -476,6 +476,36 @@ int main()
     const auto busNames = engine.GetBusNames();
     assert(std::find(busNames.begin(), busNames.end(), "Effects") != busNames.end());
 
+    AudioAcousticEnvironment acoustic{};
+    acoustic.enabled = true;
+    acoustic.wet = 0.42f;
+    acoustic.dry = 0.9f;
+    acoustic.decaySeconds = 2.4f;
+    acoustic.roomWidth = 0.65f;
+    acoustic.highFrequencyDampingHz = 6200.0f;
+    assert(engine.SetBusAcousticEnvironment("Effects", acoustic));
+    AudioAcousticEnvironment loadedAcoustic{};
+    assert(engine.GetBusAcousticEnvironment("Effects", loadedAcoustic));
+    assert(loadedAcoustic.enabled && std::abs(loadedAcoustic.wet - 0.42f) < 0.001f);
+    assert(std::abs(loadedAcoustic.decaySeconds - 2.4f) < 0.001f);
+    assert(engine.GetBusDspEffectCount("Effects") == 2);
+    AudioDspChain::EffectConfig roomEffect{}, dampingEffect{};
+    assert(engine.GetBusDspEffectConfig("Effects", 0, roomEffect));
+    assert(roomEffect.type == AudioDspChain::EffectType::RoomReverb);
+    assert(engine.GetBusDspEffectConfig("Effects", 1, dampingEffect));
+    assert(dampingEffect.type == AudioDspChain::EffectType::LowPass);
+    auto updatedAcoustic = acoustic;
+    updatedAcoustic.wet = 0.6f;
+    updatedAcoustic.highFrequencyDampingHz = 4800.0f;
+    assert(engine.SetBusAcousticEnvironment("Effects", updatedAcoustic));
+    assert(engine.GetBusDspEffectConfig("Effects", 0, roomEffect));
+    assert(std::abs(roomEffect.wet - 0.6f) < 0.001f);
+    assert(engine.ResetBusAcousticEnvironment("Effects"));
+    assert(engine.GetBusDspEffectConfig("Effects", 0, roomEffect) && !roomEffect.enabled);
+    assert(engine.GetBusDspEffectConfig("Effects", 1, dampingEffect) && !dampingEffect.enabled);
+    assert(!engine.SetBusAcousticEnvironment("Missing Bus", acoustic));
+    assert(!engine.SetBusAcousticEnvironment("Effects", AudioAcousticEnvironment{true, 2.0f, 1.0f, 1.0f, 0.5f, 6000.0f}));
+
     AudioDspChain::EffectConfig reverb{};
     reverb.type = AudioDspChain::EffectType::Reverb;
     std::size_t effectIndex = 0;
