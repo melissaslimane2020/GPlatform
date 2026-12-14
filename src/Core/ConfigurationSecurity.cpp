@@ -193,9 +193,9 @@ namespace GPlatform::Core
         normalized.reserve(key.size());
         for (const unsigned char c : key)
             normalized.push_back(static_cast<char>(std::tolower(c)));
-        constexpr std::array<std::string_view, 8> markers{
-            "secret", "password", "passwd", "token", "api_key", "apikey",
-            "private_key", "credential"
+        constexpr std::array<std::string_view, 13> markers{
+            "secret", "password", "passwd", "token", "api_key", "api-key", "apikey",
+            "access_key", "accesskey", "private_key", "private-key", "credential", "client_secret"
         };
         for (const auto marker : markers)
             if (normalized.find(marker) != std::string::npos) return true;
