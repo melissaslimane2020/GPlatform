@@ -13,6 +13,16 @@
 
 namespace
 {
+    struct TemporaryDirectory
+    {
+        std::filesystem::path path;
+        ~TemporaryDirectory()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    };
+
     bool ReplaceVersion(const std::filesystem::path& path, const std::string& version)
     {
         std::ifstream input(path, std::ios::binary);
@@ -36,6 +46,7 @@ int main()
 
     const auto root = std::filesystem::temp_directory_path() /
         ("GPlatformThemeProfiles_" + GPlatform::Core::NewGuid());
+    TemporaryDirectory cleanup{root};
     std::error_code error;
     std::filesystem::remove_all(root, error);
     auto& manager = ThemeManager::Instance();
@@ -129,7 +140,17 @@ int main()
             !manager.FindWidgetStateStyle("profile.test.widget", WidgetVisualState::Hover)) return 33;
     }
 
-    std::filesystem::remove_all(root, error);
+    // A damaged manifest must recover from independently persisted profile files
+    // and the last active-profile pointer rather than silently dropping themes.
+    {
+        std::ofstream corrupt(root / L"manifest.cfg", std::ios::binary | std::ios::trunc);
+        corrupt << "manifest_version=broken\\n";
+    }
+    ThemeRepository recovered(root, manager, dispatcher);
+    if (!recovered.InitializeRepository()) return 34;
+    if (recovered.GetActiveProfile().profileId != activeBeforeRestart ||
+        recovered.ListProfiles().size() < 3) return 35;
+
     CoUninitialize();
     return 0;
 }
