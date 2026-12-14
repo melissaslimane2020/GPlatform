@@ -196,6 +196,21 @@ namespace GPlatform::Core
         return m_pendingJobs.load(std::memory_order_acquire) != 0;
     }
 
+    bool JobSystem::HasRunnableJob(const std::size_t workerIndex) const noexcept
+    {
+        if (workerIndex >= m_queues.size()) return false;
+        const auto workerBit = std::uint32_t{1} << workerIndex;
+        for (const auto& queuePointer : m_queues)
+        {
+            std::scoped_lock lock(queuePointer->mutex);
+            for (const auto& priorityQueue : queuePointer->jobs)
+                for (const auto& queued : priorityQueue)
+                    if ((queued.allowedWorkers & workerBit) != 0)
+                        return true;
+        }
+        return false;
+    }
+
     void JobSystem::WorkerLoop(const std::size_t workerIndex) noexcept
     {
         g_currentJobSystem = this;
@@ -211,9 +226,11 @@ namespace GPlatform::Core
             }
 
             std::unique_lock lock(m_mutex);
-            m_condition.wait(lock, [this]
+            m_condition.wait(lock, [this, workerIndex]
             {
-                return m_stopping || HasPendingJobs();
+                // Do not spin on work pinned to a different worker. Wake only
+                // for runnable work or when shutdown has drained the queues.
+                return HasRunnableJob(workerIndex) || (m_stopping && !HasPendingJobs());
             });
 
             if (m_stopping && !HasPendingJobs())

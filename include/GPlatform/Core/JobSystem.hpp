@@ -156,6 +156,7 @@ namespace GPlatform::Core
         [[nodiscard]] bool TryTakeJob(std::size_t workerIndex,
             std::function<void()>& job) noexcept;
         [[nodiscard]] bool HasPendingJobs() const noexcept;
+        [[nodiscard]] bool HasRunnableJob(std::size_t workerIndex) const noexcept;
         void WorkerLoop(std::size_t workerIndex) noexcept;
 
         std::mutex m_lifecycleMutex;
