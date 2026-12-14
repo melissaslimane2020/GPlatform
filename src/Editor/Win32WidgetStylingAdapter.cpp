@@ -243,20 +243,31 @@ namespace GPlatform::Editor
                 }
             }
         }
-        (void)SetWindowSubclass(child, WidgetInputProc, InputSubclassId, reinterpret_cast<DWORD_PTR>(&self));
+        for (auto it = self.m_widgetWindows.begin(); it != self.m_widgetWindows.end();) {
+            if (it->second == child) it = self.m_widgetWindows.erase(it);
+            else ++it;
+        }
+        bool tracked = false;
+        if (!key.empty()) {
+            self.m_widgetWindows.emplace(key, child);
+            tracked = true;
+        }
+        if (tracked) {
+            if (!SetWindowSubclass(child, WidgetInputProc, InputSubclassId, reinterpret_cast<DWORD_PTR>(&self))) {
+                for (auto it = self.m_widgetWindows.begin(); it != self.m_widgetWindows.end();) {
+                    if (it->second == child) it = self.m_widgetWindows.erase(it);
+                    else ++it;
+                }
+            }
+        } else {
+            RemoveWindowSubclass(child, WidgetInputProc, InputSubclassId);
+        }
         if (IsButton(child))
         {
             const LONG_PTR nativeStyle = GetWindowLongPtrW(child, GWL_STYLE);
             const LONG_PTR type = nativeStyle & BS_TYPEMASK;
             if (type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON)
                 SetWindowLongPtrW(child, GWL_STYLE, (nativeStyle & ~BS_TYPEMASK) | BS_OWNERDRAW);
-        }
-        if (!key.empty()) {
-            for (auto it = self.m_widgetWindows.begin(); it != self.m_widgetWindows.end();) {
-                if (it->second == child) it = self.m_widgetWindows.erase(it);
-                else ++it;
-            }
-            self.m_widgetWindows.emplace(key, child);
         }
         InvalidateRect(child, nullptr, TRUE);
         }
