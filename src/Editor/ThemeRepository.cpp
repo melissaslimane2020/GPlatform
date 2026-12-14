@@ -532,7 +532,9 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::CreateProfile(std::string_view name)
     {
-        std::lock_guard lock(m_mutex);
+        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        { SetError("Theme repository must be initialized before creating profiles."); return false; }
+
         std::string normalized;
         if (ThemePreviewSession::HasActiveSession(*m_manager))
         { SetError("A profile cannot be captured while a Live Preview transaction is uncommitted."); return false; }
@@ -564,7 +566,9 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::DuplicateProfile(std::string_view profileId)
     {
-        std::lock_guard lock(m_mutex);
+        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        { SetError("Theme repository must be initialized before duplicating profiles."); return false; }
+
         const auto* source = FindProfile(profileId);
         if (!source) { SetError("Source profile does not exist."); return false; }
         std::string name = source->name + " Copy";
@@ -597,7 +601,9 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::DeleteProfile(std::string_view profileId)
     {
-        std::lock_guard lock(m_mutex);
+        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        { SetError("Theme repository must be initialized before deleting profiles."); return false; }
+
         if (profileId == m_activeProfileId)
         { SetError("The active profile cannot be deleted; activate another profile first."); return false; }
         const auto found = std::find_if(m_profiles.begin(), m_profiles.end(),
@@ -626,7 +632,9 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::RenameProfile(std::string_view profileId, std::string_view newName)
     {
-        std::lock_guard lock(m_mutex);
+        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        { SetError("Theme repository must be initialized before renaming profiles."); return false; }
+
         std::string normalized;
         auto* profile = FindProfile(profileId);
         if (!profile || !ValidateName(newName, &normalized) || NameExists(normalized, profileId))
@@ -639,7 +647,9 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::ActivateProfile(std::string_view profileId)
     {
-        std::lock_guard lock(m_mutex);
+        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        { SetError("Theme repository must be initialized before activating profiles."); return false; }
+
         auto* target = FindProfile(profileId);
         if (!target) { SetError("Target profile does not exist."); return false; }
         if (target->profileId == m_activeProfileId) return true;
@@ -747,7 +757,9 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::ImportProfile(const std::filesystem::path& path)
     {
-        std::lock_guard lock(m_mutex);
+        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        { SetError("Theme repository must be initialized before importing profiles."); return false; }
+
         if (!ValidateThemeFile(path))
         { SetError("Imported file is not a supported, valid theme (supported versions: 3 and 4)."); return false; }
         std::string base = path.stem().string();
@@ -785,7 +797,9 @@ namespace GPlatform::Editor
     bool ThemeRepository::ExportProfile(std::string_view profileId,
         const std::filesystem::path& path)
     {
-        std::lock_guard lock(m_mutex);
+        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        { SetError("Theme repository must be initialized before exporting profiles."); return false; }
+
         if (!FindProfile(profileId) || path.empty() ||
             !ValidateThemeFile(ProfileFile(profileId)))
         { SetError("The requested profile or destination is invalid."); return false; }
