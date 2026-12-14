@@ -377,25 +377,33 @@ namespace GPlatform::Runtime
         }
 
         std::vector<std::string> dependencies;
-        dependencies.reserve(descriptor->dependencyCount);
-        for (std::size_t i = 0; i < descriptor->dependencyCount; ++i)
+        try
         {
-            const char* dependency = descriptor->dependencies[i];
-            if (!IsValidText(dependency) ||
-                std::find(dependencies.begin(), dependencies.end(), dependency) != dependencies.end())
+            dependencies.reserve(descriptor->dependencyCount);
+            for (std::size_t i = 0; i < descriptor->dependencyCount; ++i)
             {
-                releaseModule();
-                return SetError("Plugin dependency list contains an empty or duplicate identifier.", error);
+                const char* dependency = descriptor->dependencies[i];
+                if (!IsValidText(dependency) ||
+                    std::find(dependencies.begin(), dependencies.end(), dependency) != dependencies.end())
+                {
+                    releaseModule();
+                    return SetError("Plugin dependency list contains an empty or duplicate identifier.", error);
+                }
+                const bool loaded = std::any_of(m_plugins.begin(), m_plugins.end(),
+                    [&](const LoadedPlugin& item) { return item.info.id == dependency; });
+                if (!loaded)
+                {
+                    releaseModule();
+                    return SetError("Required plugin dependency is not loaded: " +
+                        std::string(dependency), error);
+                }
+                dependencies.emplace_back(dependency);
             }
-            const bool loaded = std::any_of(m_plugins.begin(), m_plugins.end(),
-                [&](const LoadedPlugin& item) { return item.info.id == dependency; });
-            if (!loaded)
-            {
-                releaseModule();
-                return SetError("Required plugin dependency is not loaded: " +
-                    std::string(dependency), error);
-            }
-            dependencies.emplace_back(dependency);
+        }
+        catch (...)
+        {
+            releaseModule();
+            return SetError("The runtime could not validate the plugin dependency list.", error);
         }
 
         void* instance = descriptor->create();
