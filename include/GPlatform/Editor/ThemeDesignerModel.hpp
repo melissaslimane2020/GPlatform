@@ -47,6 +47,8 @@ namespace GPlatform::Editor
 
         [[nodiscard]] bool Load(const std::filesystem::path& path);
         [[nodiscard]] bool Save(const std::filesystem::path& path);
+        [[nodiscard]] bool Export(const std::filesystem::path& path) const;
+        [[nodiscard]] bool ApplyPreset(const std::filesystem::path& path);
         [[nodiscard]] bool CancelChanges();
 
         [[nodiscard]] std::vector<ThemeDesignerToken> Tokens(ThemeDesignerCategory category) const;
