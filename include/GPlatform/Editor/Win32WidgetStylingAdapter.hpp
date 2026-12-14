@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/WidgetStylingEngine.hpp"
 #include <Windows.h>
 #include <commctrl.h>
