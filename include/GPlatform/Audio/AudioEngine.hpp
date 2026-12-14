@@ -4,6 +4,7 @@
 #include <array>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <cstdint>
@@ -88,6 +89,9 @@ struct AudioPlaybackOptions {
     std::array<float, 3> position{0.0f, 0.0f, 0.0f};
     float minDistance = 1.0f; float maxDistance = 100.0f;
     float dopplerFactor = 1.0f; float priority = 1.0f; float spatialBlend = -1.0f;
+    // Optional absolute engine-clock frame. When set, PlayFile creates a real
+    // scheduled voice and does not emit samples before this frame.
+    std::optional<std::uint64_t> startAtEngineFrame;
 };
 class AudioVoice final {
 public:
