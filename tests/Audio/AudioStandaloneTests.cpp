@@ -1202,6 +1202,18 @@ int main()
     assert(malformedError.sourcePath == malformedPath.string());
     assert(voice.IsPlaying());
 
+    // At equal priority, the intelligence layer evicts the least audible
+    // active voice; protected and non-playing voices remain ineligible.
+    assert(voice.SetVolume(0.02f));
+    AudioPlaybackOptions secondCandidateOptions = playback;
+    secondCandidateOptions.priority = playback.priority;
+    secondCandidateOptions.volume = 0.9f;
+    AudioVoice secondCandidate = engine.PlayFile(wavePath, secondCandidateOptions);
+    assert(secondCandidate);
+    assert(!voice.IsPlaying());
+    voice = std::move(secondCandidate);
+    assert(voice.IsPlaying());
+    assert(voice.SetVolume(0.02f));
     // Protected voices and paused/scheduled reservations are not stealable.
     assert(voice.SetStealable(false));
     assert(!engine.PlayFile(wavePath, replacementOptions));
@@ -1220,7 +1232,11 @@ int main()
     assert(!voice.IsPlaying());
     const auto stealingStats = engine.GetVoiceStealingStats();
     assert(stealingStats.stealAttempts >= 3);
-    assert(stealingStats.voicesStolen == 1);
+    assert(stealingStats.voicesStolen == 2);
+    assert(stealingStats.candidateEvaluations >= 2);
+    assert(stealingStats.eligibleVictims >= 2);
+    assert(stealingStats.selectedByLowerAudibility >= 1);
+    assert(stealingStats.lastSelectedAudibility <= 0.02f);
     assert(stealingStats.rejectedAtCapacity >= 2);
     assert(stealingStats.protectedVoicesSkipped >= 1);
     assert(stealingStats.peakActiveVoices == 1);
