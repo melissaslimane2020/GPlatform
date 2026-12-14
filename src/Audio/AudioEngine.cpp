@@ -765,7 +765,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             it = m_state->voices.erase(it);
             continue;
         }
-        ++activeVoiceCount;
+        if (existing->playbackState != AudioPlaybackState::Virtualized)
+            ++activeVoiceCount;
         if (!existing->stealable)
         {
             ++m_state->voiceStealingStats.protectedVoicesSkipped;
@@ -1298,6 +1299,17 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
                 ++stats.virtualized;
             }
         } else if (voice->isVirtualized && shouldReactivate) {
+            std::size_t activeVoiceCount = 0;
+            for (const auto& weakActive : m_state->voices) {
+                if (auto active = weakActive.lock(); active && active->initialized.load(std::memory_order_acquire) &&
+                    active->playbackState == AudioPlaybackState::Playing)
+                    ++activeVoiceCount;
+            }
+            if (activeVoiceCount >= m_state->maxVoices) {
+                ++stats.reactivationDeferredByVoiceBudget;
+                ++stats.currentlyVirtualized;
+                continue;
+            }
             const ma_uint64 cursor = voice->pausedFrame;
             const ma_uint64 startFrame = ma_engine_get_time_in_pcm_frames(&m_state->engine);
             if (ma_sound_seek_to_pcm_frame(&voice->sound, cursor) == MA_SUCCESS &&
