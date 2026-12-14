@@ -193,65 +193,6 @@ namespace GPlatform::Editor
             return EnumChildWindows(top, AddWidgetToInspector, parameter);
         }
 
-        bool IsButtonControl(HWND window) noexcept
-        {
-            wchar_t className[32]{};
-            if (GetClassNameW(window, className, static_cast<int>(std::size(className))) <= 0)
-                return false;
-            return _wcsicmp(className, L"Button") == 0;
-        }
-
-        bool IsTitleControl(HWND window) noexcept
-        {
-            wchar_t className[32]{};
-            if (GetClassNameW(window, className, static_cast<int>(std::size(className))) <= 0 ||
-                _wcsicmp(className, L"Static") != 0) return false;
-            RECT bounds{};
-            if (!GetWindowRect(window, &bounds)) return false;
-            return bounds.right - bounds.left >= 160 && bounds.bottom - bounds.top <= 30;
-        }
-
-        void DrawRoundedButton(const DRAWITEMSTRUCT& item, const ThemePalette& palette,
-            const ThemeMetrics& metrics, const ResolvedWidgetStyle* style) noexcept
-        {
-            const bool disabled = (item.itemState & ODS_DISABLED) != 0;
-            const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-            const bool hot = (item.itemState & ODS_HOTLIGHT) != 0;
-            const COLORREF inheritedFill = disabled ? palette.panelHeader :
-                pressed ? palette.buttonPressed : hot ? palette.buttonHover : palette.buttonBackground;
-            const COLORREF stateFill = pressed && style && style->pressed != CLR_INVALID ? style->pressed :
-                hot && style && style->hover != CLR_INVALID ? style->hover : inheritedFill;
-            const COLORREF fill = style && style->background != CLR_INVALID && !hot && !pressed
-                ? style->background : stateFill;
-            const COLORREF border = style && style->border != CLR_INVALID ? style->border : palette.border;
-            const COLORREF foreground = style && style->foreground != CLR_INVALID ? style->foreground :
-                (disabled ? palette.textSecondary : palette.textPrimary);
-            const int thickness = style && style->borderThickness >= 0 ? style->borderThickness : metrics.borderThickness;
-            const int corner = style && style->cornerRadius >= 0 ? style->cornerRadius : metrics.buttonCornerRadius;
-            HBRUSH brush = CreateSolidBrush(fill);
-            HPEN pen = CreatePen(PS_SOLID, (std::max)(1, thickness), border);
-            const auto oldBrush = SelectObject(item.hDC, brush);
-            const auto oldPen = SelectObject(item.hDC, pen);
-            RECT rect = item.rcItem;
-            InflateRect(&rect, -1, -1);
-            const int radius = corner * 2;
-            RoundRect(item.hDC, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
-            SetBkMode(item.hDC, TRANSPARENT);
-            SetTextColor(item.hDC, foreground);
-            wchar_t text[256]{};
-            GetWindowTextW(item.hwndItem, text, static_cast<int>(std::size(text)));
-            DrawTextW(item.hDC, text, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            if ((item.itemState & ODS_FOCUS) != 0)
-            {
-                InflateRect(&rect, -5, -5);
-                DrawFocusRect(item.hDC, &rect);
-            }
-            SelectObject(item.hDC, oldBrush);
-            SelectObject(item.hDC, oldPen);
-            DeleteObject(brush);
-            DeleteObject(pen);
-        }
-
         constexpr wchar_t ThemeDialogClass[] = L"GPlatform.Theme.Settings";
         constexpr int ThemeColorButtonBase = 1000;
         constexpr int ThemeMetricEditBase = 2000;
@@ -1211,12 +1152,12 @@ namespace GPlatform::Editor
 
     void ThemeManager::ApplyToWindow(HWND root) noexcept
     {
-        if (m_win32Adapter) m_win32Adapter->ApplyToWindow(root, StableWidgetKey);
+        if (m_win32Adapter) m_win32Adapter->ApplyToWindow(root, BuildWidgetKey);
     }
 
     HBRUSH ThemeManager::HandleColorMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept
     {
-        return m_win32Adapter ? m_win32Adapter->HandleColorMessage(message, wParam, lParam, StableWidgetKey) : nullptr;
+        return m_win32Adapter ? m_win32Adapter->HandleColorMessage(message, wParam, lParam, BuildWidgetKey) : nullptr;
     }
 
     HBRUSH ThemeManager::MenuBrush() const noexcept
@@ -1231,12 +1172,12 @@ namespace GPlatform::Editor
 
     bool ThemeManager::DrawButton(const DRAWITEMSTRUCT* item) noexcept
     {
-        return m_win32Adapter && m_win32Adapter->DrawItem(item, StableWidgetKey);
+        return m_win32Adapter && m_win32Adapter->DrawItem(item, BuildWidgetKey);
     }
 
     LRESULT ThemeManager::HandleCustomDraw(const NMHDR* notification) noexcept
     {
-        return m_win32Adapter ? m_win32Adapter->HandleCustomDraw(notification, StableWidgetKey) : 0;
+        return m_win32Adapter ? m_win32Adapter->HandleCustomDraw(notification, BuildWidgetKey) : 0;
     }
 
 }
