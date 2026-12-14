@@ -483,7 +483,12 @@ bool ReplaceBusDspChain(AudioBusState& bus, Mutation&& mutation) {
 }
 
 struct AudioDuckingState { std::uint32_t id = 0; std::string sourceBus; std::string targetBus; float thresholdDb = -24.0f; float attenuationDb = -12.0f; float attackSeconds = 0.02f; float releaseSeconds = 0.25f; float gain = 1.0f; };
+static std::atomic<std::uint64_t> gNextVoiceIdentity{1};
+static std::uint64_t AllocateVoiceIdentity() noexcept {
+    return gNextVoiceIdentity.fetch_add(1, std::memory_order_relaxed);
+}
 struct AudioVoiceState {
+    std::uint64_t identity = 0;
     ma_sound sound{};
     ma_sound nonSpatialSound{};
     std::weak_ptr<AudioEngineState> owner;
@@ -862,6 +867,7 @@ void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
 void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState>& engine) noexcept {
     sound = {};
     nonSpatialSound = {};
+    identity = AllocateVoiceIdentity();
     owner = engine;
     sourcePath.clear(); metadata = {}; lastError = {}; busName.clear();
     streamSource = false; looping = false; minDistance = 1.0f; dopplerFactor = 1.0f;
@@ -1370,6 +1376,11 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         }
     }
     voice->ResetForReuseLocked(m_state);
+    if (voice->identity == 0) {
+        m_state->lastError = "Voice identity space is exhausted.";
+        m_state->lastErrorInfo = {AudioPlaybackErrorCode::EngineUnavailable, 0, m_state->lastError, utf8Path};
+        return {};
+    }
     voice->sourcePath = utf8Path;
     voice->metadata = options.metadata;
     voice->busName = options.bus;
@@ -1665,6 +1676,20 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         m_state->voiceAllocationStats.peakActiveVoiceSlots,
         m_state->voiceAllocationStats.activeVoiceSlots);
     return AudioVoice(std::move(voice));
+}
+
+AudioVoice AudioEngine::FindVoiceById(std::uint64_t voiceId) const noexcept {
+    if (!m_state || voiceId == 0) return {};
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return {};
+    for (const auto& weak : m_state->voices) {
+        const auto voice = weak.lock();
+        if (voice && voice->identity == voiceId && voice->lifecycleRegistered &&
+            voice->initialized.load(std::memory_order_acquire) &&
+            voice->playbackState != AudioPlaybackState::Invalidated)
+            return AudioVoice(voice);
+    }
+    return {};
 }
 
 std::uint64_t AudioEngine::QueueVoicePlayback(const std::filesystem::path& path,
@@ -3336,6 +3361,14 @@ AudioPlaybackError AudioVoice::GetLastErrorInfo() const {
     if (!owner) return {AudioPlaybackErrorCode::EngineUnavailable, 0, "Audio engine no longer exists.", m_state->sourcePath};
     std::scoped_lock lock(owner->mutex);
     return m_state->lastError;
+}
+std::uint64_t AudioVoice::GetId() const noexcept {
+    if (!m_state) return 0;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return 0;
+    std::scoped_lock lock(owner->mutex);
+    return m_state->lifecycleRegistered && m_state->playbackState != AudioPlaybackState::Invalidated
+        ? m_state->identity : 0;
 }
 AudioVoice::operator bool() const noexcept {
     if (!m_state) return false; const auto owner = m_state->owner.lock(); if (!owner) return false;
