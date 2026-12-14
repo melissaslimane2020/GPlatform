@@ -1,6 +1,8 @@
 #include "GPlatform/Editor/ThemeDesignerModel.hpp"
 
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 int main()
@@ -10,6 +12,8 @@ int main()
     auto& manager = ThemeManager::Instance();
     manager.Reset();
     if (!manager.Save(path)) return 1;
+    std::ifstream savedInput(path, std::ios::binary);
+    const std::string savedBytes((std::istreambuf_iterator<char>(savedInput)), std::istreambuf_iterator<char>());
 
     ThemeDesignerModel model(manager);
     if (!model.Load(path)) return 2;
@@ -20,7 +24,11 @@ int main()
     if (!model.Redo()) return 6;
     if (manager.Palette().accent != RGB(12, 34, 56)) return 7;
 
+    const bool hadUndoBeforeInvalid = model.CanUndo();
     if (model.UpdateToken("metric.margin", ThemeDesignerValue{999})) return 8;
+    if (model.UpdateToken("color.accent", ThemeDesignerValue{1})) return 34;
+    if (model.UpdateToken("color.unknown", ThemeDesignerValue{RGB(1, 2, 3)})) return 35;
+    if (model.CanUndo() != hadUndoBeforeInvalid) return 36;
     if (!model.SelectWidget("stable.test.widget")) return 9;
     ThemeWidgetStyle style{};
     style.background = RGB(1, 2, 3);
@@ -32,6 +40,9 @@ int main()
     if (!model.CancelChanges() || manager.Palette().accent != original ||
         manager.FindWidgetStyle("stable.test.widget")) return 14;
     if (model.HasUnsavedChanges()) return 15;
+    std::ifstream afterCancelInput(path, std::ios::binary);
+    const std::string afterCancelBytes((std::istreambuf_iterator<char>(afterCancelInput)), std::istreambuf_iterator<char>());
+    if (savedBytes != afterCancelBytes) return 37;
 
     // A per-widget edit must not leak to another stable identity.
     if (!model.SelectWidget("stable.widget.one")) return 16;
