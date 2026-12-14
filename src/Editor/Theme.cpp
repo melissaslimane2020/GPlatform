@@ -80,9 +80,8 @@ namespace GPlatform::Editor
         {
             if (!window || !IsWindow(window)) return 0;
             HWND root = GetAncestor(window, GA_ROOT);
-            wchar_t rootClass[128]{}, rootTitle[256]{}, childClass[128]{};
+            wchar_t rootClass[128]{}, childClass[128]{};
             GetClassNameW(root, rootClass, static_cast<int>(std::size(rootClass)));
-            GetWindowTextW(root, rootTitle, static_cast<int>(std::size(rootTitle)));
             GetClassNameW(window, childClass, static_cast<int>(std::size(childClass)));
             std::uint32_t hash = 2166136261u;
             const auto add = [&](const wchar_t* value)
@@ -90,7 +89,7 @@ namespace GPlatform::Editor
                 for (const wchar_t* p = value; *p; ++p) { hash ^= static_cast<std::uint32_t>(*p); hash *= 16777619u; }
                 hash ^= 0xffu; hash *= 16777619u;
             };
-            add(rootClass); add(rootTitle); add(childClass);
+            add(rootClass); add(childClass);
             const auto controlId = static_cast<std::uint32_t>(GetDlgCtrlID(window));
             hash ^= controlId; hash *= 16777619u;
             int ordinal = 0;
@@ -870,7 +869,6 @@ namespace GPlatform::Editor
     {
         auto* self = reinterpret_cast<ThemeManager*>(context);
         if (!self || !IsWindow(child)) return TRUE;
-        const int controlId = GetDlgCtrlID(child);
         const auto* style = self->FindWidgetStyle(StableWidgetId(child));
         const HFONT font = style && self->m_widgetFonts.contains(controlId) ? self->m_widgetFonts.at(controlId) :
             (IsTitleControl(child) ? self->m_titleFont : self->m_bodyFont);
