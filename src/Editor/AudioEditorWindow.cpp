@@ -1,5 +1,6 @@
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
+#include "GPlatform/Editor/ThemeChangeDispatcher.hpp"
 #include "GPlatform/Editor/AudioPreviewController.hpp"
 #include "GPlatform/Audio/AudioWaveform.hpp"
 #include "GPlatform/Audio/AudioWaveformEditor.hpp"
@@ -1248,6 +1249,7 @@ namespace
             ShowWindow(window, SW_HIDE);
             return 0;
         case WM_DESTROY:
+            GetThemeChangeDispatcher().Unsubscribe(window);
             ThemeManager::Instance().ClearRootIdentity(window);
             StopPreviewInternal();
             g_window = nullptr;
@@ -1303,6 +1305,11 @@ bool ShowAudioEditorWindow(HWND owner, HINSTANCE instance, Runtime::GameRuntime&
             owner, nullptr, instance, nullptr);
         if (!g_window) return false;
         ThemeManager::Instance().SetRootIdentity(g_window, "gplatform.audio-editor");
+        GetThemeChangeDispatcher().Subscribe(g_window,
+            [](HWND root, const ThemeChangeSet&) {
+                ThemeManager::Instance().ApplyToWindow(root);
+                InvalidateRect(root, nullptr, FALSE);
+            });
         (void)ThemeManager::Instance().RegisterWidgetTreeLogicalIdentities(g_window);
         ThemeManager::Instance().ApplyToWindow(g_window);
     }
