@@ -2531,7 +2531,7 @@ AudioConcurrencyStats AudioEngine::GetConcurrencyStats() const noexcept {
     return m_state->concurrencyStats;
 }
 
-bool AudioEngine::GetVoiceGroupStats(const std::string& name, AudioVoiceGroupStats& stats) const noexcept {
+bool AudioEngine::GetVoiceGroupStats(const std::string& name, AudioVoiceGroupStats& stats) const {
     stats = {};
     if (!m_state || name.empty()) return false;
     std::scoped_lock lock(m_state->mutex);
@@ -2561,7 +2561,7 @@ bool AudioEngine::GetVoiceGroupStats(const std::string& name, AudioVoiceGroupSta
     return true;
 }
 
-bool AudioEngine::SetVoiceGroupVolume(const std::string& name, float volume) noexcept {
+bool AudioEngine::SetVoiceGroupVolume(const std::string& name, float volume) {
     if (!m_state || name.empty() || !std::isfinite(volume) || volume < 0.0f || volume > 4.0f) return false;
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) return false;
@@ -2577,7 +2577,7 @@ bool AudioEngine::SetVoiceGroupVolume(const std::string& name, float volume) noe
     return true;
 }
 
-bool AudioEngine::SetVoiceGroupMuted(const std::string& name, bool muted) noexcept {
+bool AudioEngine::SetVoiceGroupMuted(const std::string& name, bool muted) {
     if (!m_state || name.empty()) return false;
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) return false;
