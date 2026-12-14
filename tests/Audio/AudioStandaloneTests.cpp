@@ -2027,8 +2027,28 @@ int main()
         assert(stateEngine.Initialize(stateConfig));
         AudioPlaybackOptions stateOptions{};
         stateOptions.metadata.title = "Persisted Playing Voice";
+        stateOptions.bus = "Master";
+        stateOptions.volume = 0.37f;
+        stateOptions.pitch = 1.25f;
+        stateOptions.looping = true;
+        stateOptions.spatialized = true;
+        stateOptions.spatialBlend = 0.65f;
+        stateOptions.position = {3.0f, 2.0f, -4.0f};
+        stateOptions.direction = {0.0f, 0.0f, -1.0f};
+        stateOptions.velocity = {1.0f, 0.0f, 0.0f};
+        stateOptions.priority = 0.8f;
+        stateOptions.concurrencySource = "snapshot-test";
+        stateOptions.concurrencyCategory = "ambience";
+        stateOptions.concurrencyGroup = "world";
         AudioVoice playingVoice = stateEngine.PlayFile(wavePath, stateOptions);
         assert(playingVoice);
+        AudioVoiceEnvelopeConfig snapshotEnvelope{};
+        snapshotEnvelope.attackSeconds = 0.3f;
+        snapshotEnvelope.decaySeconds = 0.2f;
+        snapshotEnvelope.sustainLevel = 0.55f;
+        snapshotEnvelope.releaseSeconds = 0.4f;
+        assert(playingVoice.StartEnvelope(snapshotEnvelope));
+        assert(stateEngine.UpdateVoiceEnvelopes(0.1f).voicesEvaluated == 1);
         AudioVoice pausedVoice = stateEngine.PlayFile(wavePath);
         assert(pausedVoice);
         std::vector<float> statePcm(600u * 2u);
@@ -2050,6 +2070,14 @@ int main()
             assert(voice);
             assert(voice.GetPlaybackState() == AudioPlaybackState::Paused);
         }
+        std::size_t restoredConfiguredIndex = restored[0].GetMetadata().title == "Persisted Playing Voice" ? 0u : 1u;
+        assert(restored[restoredConfiguredIndex].GetVolume() == 0.37f);
+        assert(std::abs(restored[restoredConfiguredIndex].GetPitch() - 1.25f) < 0.001f);
+        assert(restored[restoredConfiguredIndex].GetLooping());
+        AudioVoiceEnvelopeState restoredEnvelope{};
+        assert(restored[restoredConfiguredIndex].GetEnvelopeState(restoredEnvelope));
+        assert(restoredEnvelope.active && restoredEnvelope.stage == AudioVoiceEnvelopeStage::Attack);
+        assert(std::abs(restoredEnvelope.gain - 0.1f / 0.3f) < 0.01f);
         assert(restored[0].GetMetadata().title == "Persisted Playing Voice" ||
             restored[1].GetMetadata().title == "Persisted Playing Voice");
         restored.clear();
