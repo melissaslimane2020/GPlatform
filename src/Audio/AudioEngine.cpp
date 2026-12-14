@@ -527,6 +527,7 @@ struct AudioVoiceState {
     std::array<float, 3> position{0.0f, 0.0f, 0.0f};
     std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
     std::array<float, 3> velocity{0.0f, 0.0f, 0.0f};
+    std::uint32_t pinnedListenerIndex = (std::numeric_limits<std::uint32_t>::max)();
     std::uint64_t spatialRevision = 1;
     std::uint64_t cachedSpatialRevision = 0;
     std::uint64_t cachedListenerRevision = 0;
@@ -540,6 +541,13 @@ struct AudioVoiceState {
     void DestroyLocked(bool duringEngineShutdown = false) noexcept;
     void ResetForReuseLocked(const std::shared_ptr<AudioEngineState>& engine) noexcept;
     ~AudioVoiceState();
+};
+struct AudioListenerTransform {
+    std::array<float, 3> position{0.0f,0.0f,0.0f};
+    std::array<float, 3> direction{0.0f,0.0f,-1.0f};
+    std::array<float, 3> worldUp{0.0f,1.0f,0.0f};
+    std::array<float, 3> velocity{0.0f,0.0f,0.0f};
+    std::uint64_t revision = 1;
 };
 struct AudioEngineState {
     AudioEngineState() noexcept : identity(AllocateEngineIdentity()) {}
@@ -579,6 +587,8 @@ struct AudioEngineState {
     std::array<float, 3> listenerVelocity{0.0f, 0.0f, 0.0f};
     std::uint64_t listenerSpatialRevision = 1;
     AudioVoiceSpatialManagerStats spatialManagerStats{};
+    std::array<AudioListenerTransform, 4> listeners{};
+    std::uint32_t listenerCount = 1;
     std::vector<AudioAcousticTriangle> acousticGeometry;
     std::vector<AudioAcousticZone> acousticZones;
     AudioAcousticStats acousticStats{};
@@ -901,7 +911,7 @@ void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState
     groupGain = 1.0f; groupMuted = false;
     volume = 1.0f; acousticOcclusionGain = 1.0f; baseBusName.clear(); acousticZoneName.clear();
     spatialBlend = 0.0f; position = {0.0f,0.0f,0.0f}; direction = {0.0f,0.0f,-1.0f};
-    velocity = {0.0f,0.0f,0.0f}; spatialRevision = 1;
+    velocity = {0.0f,0.0f,0.0f}; pinnedListenerIndex = (std::numeric_limits<std::uint32_t>::max)(); spatialRevision = 1;
     cachedSpatialRevision = cachedListenerRevision = 0; cachedSpatialState = {};
     maxDistance = 100.0f;
     pausedFrame = scheduledStartFrame = scheduledStopFrame = startEngineFrame = 0;
@@ -988,7 +998,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         config.commandQueueCapacity > 1024 ||
         (config.commandQueueCapacity & (config.commandQueueCapacity - 1)) != 0 ||
         config.maxCommandsPerCallback == 0 || config.maxCommandsPerCallback > 256 ||
-        config.maxVoices == 0 || config.maxVoices > 4096 || config.maxPooledVoices == 0 || config.maxPooledVoices > 4096 ||
+        config.maxVoices == 0 || config.maxVoices > 4096 || config.maxListeners == 0 || config.maxListeners > 4 || config.maxPooledVoices == 0 || config.maxPooledVoices > 4096 ||
         config.maxQueuedVoiceRequests == 0 || config.maxQueuedVoiceRequests > 65536 ||
         config.timelineBufferFrames == 0 || config.timelineBufferFrames > 1048576 ||
         config.memoryBudgetBytes == 0 || config.streamVoiceReservationBytes == 0 ||
@@ -1083,9 +1093,16 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     nativeConfig.sampleRate = config.sampleRate;
     nativeConfig.channels = config.channels;
     nativeConfig.noDevice = config.noDevice ? MA_TRUE : MA_FALSE;
+    nativeConfig.listenerCount = config.maxListeners;
     const ma_result result = ma_engine_init(&nativeConfig, &m_state->engine);
     if (result != MA_SUCCESS) { (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset(); m_state->lastError = ma_result_description(result); return false; }
     m_state->lastError.clear(); m_state->initialized = true; m_state->noDevice = config.noDevice;
+    m_state->listenerCount = config.maxListeners;
+    for (std::uint32_t i = 0; i < m_state->listenerCount; ++i) m_state->listeners[i] = {};
+    m_state->listenerPosition = m_state->listeners[0].position;
+    m_state->listenerDirection = m_state->listeners[0].direction;
+    m_state->listenerWorldUp = m_state->listeners[0].worldUp;
+    m_state->listenerVelocity = m_state->listeners[0].velocity;
     std::unique_ptr<Detail::AudioBusState> master;
     try {
         master = std::make_unique<Detail::AudioBusState>(config.sampleRate, config.channels);
