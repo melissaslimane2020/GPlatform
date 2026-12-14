@@ -17,6 +17,14 @@ int main()
 {
     int memoryStarts = 0, memoryStops = 0, workerStarts = 0, workerStops = 0;
     RuntimeFaultRecovery recovery;
+    std::size_t observedFaults = 0;
+    recovery.SetFaultObserver([&](const RuntimeFaultRecord& record)
+    {
+        assert(record.subsystem == "memory");
+        ++observedFaults;
+        // The observer runs outside the recovery mutex and can safely query history.
+        assert(recovery.History().size() == 1);
+    });
     assert(recovery.RegisterSubsystem("memory", {},
         [&] { ++memoryStops; return true; },
         [&] { ++memoryStarts; return true; }));
@@ -25,6 +33,7 @@ int main()
         [&] { ++workerStarts; return true; }));
 
     assert(recovery.ReportFault("memory", "allocation invariant failed"));
+    assert(observedFaults == 1);
     assert(recovery.IsFaulted("memory") && !recovery.IsIsolated("memory"));
     assert(recovery.Recover("memory"));
     assert(memoryStops == 1 && workerStops == 1);
