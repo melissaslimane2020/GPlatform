@@ -20,10 +20,10 @@ namespace GPlatform::Core
     class ConfigurationProfileManager final
     {
     public:
-        [[nodiscard]] static bool Parse(std::string_view name, ConfigurationProfile& profile) noexcept;
+        [[nodiscard]] static bool Parse(std::string_view name, ConfigurationProfile& profile);
         [[nodiscard]] static const char* Name(ConfigurationProfile profile) noexcept;
         [[nodiscard]] static ConfigurationProfile Resolve(std::string_view requested,
-            ConfigurationProfile fallback = ConfigurationProfile::Editor) noexcept;
+            ConfigurationProfile fallback = ConfigurationProfile::Editor);
 
         // Loads Profiles/<Profile>.cfg transactionally on top of the supplied
         // configuration. Missing or invalid profile files are reported, never ignored.
