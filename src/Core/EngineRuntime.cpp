@@ -172,7 +172,10 @@ namespace GPlatform::Core
                 }) &&
             m_subsystems.Register("job-system", {"frame-memory"},
                 [this, selectedWorkers]() { return m_jobs.Start(selectedWorkers); },
-                [this]() { m_jobs.Shutdown(); });
+                [this]() { m_jobs.Shutdown(); }); &&
+            m_subsystems.Register("resource-manager", {"job-system"},
+                [this]() { m_resources.BeginStartup(); return true; },
+                [this]() { m_resources.BeginShutdown(); m_resources.Clear(); });
 
         std::string subsystemError;
         if (!registered || !m_subsystems.Initialize(&subsystemError))
@@ -254,7 +257,6 @@ namespace GPlatform::Core
         try { m_events.Publish(EngineShutdownEvent{}); }
         catch (...) { Logger::Write(LogLevel::Warning, L"An engine shutdown event observer failed."); }
         m_config.SetEventBus(nullptr);
-        m_resources.Clear();
         m_events.Clear();
         m_initialized = false;
         Logger::Write(LogLevel::Info, L"Core engine services shut down.");
