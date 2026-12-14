@@ -755,7 +755,9 @@ static void PublishPlaybackEventLocked(AudioEngineState& engine,
     try {
         AudioPlaybackEvent event{};
         event.sequence = engine.nextPlaybackEventSequence++;
+        event.voiceId = voice.identity;
         event.type = type;
+        event.playbackState = voice.playbackState;
         event.sourcePath = voice.sourcePath;
         event.metadata = voice.metadata;
         event.engineFrame = engine.initialized
@@ -1705,7 +1707,9 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     (void)TransitionVoiceStateLocked(*m_state, *voice,
         options.startAtEngineFrame ? AudioPlaybackState::Scheduled : AudioPlaybackState::Playing);
     voice->scheduledStartFrame = options.startAtEngineFrame.value_or(0);
-    if (!options.startAtEngineFrame)
+    if (options.startAtEngineFrame)
+        PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Scheduled);
+    else
         PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Started);
     try {
         const bool alreadyTracked = std::any_of(m_state->voices.begin(), m_state->voices.end(),
@@ -1713,6 +1717,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         if (!alreadyTracked) m_state->voices.emplace_back(voice);
     } catch (...) { voice->DestroyLocked(); throw; }
     voice->lifecycleRegistered = true;
+    PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Created);
     if (reusedVoiceSlot) ++m_state->voicePoolStats.reusedVoices;
     ++m_state->voiceLifecycleStats.voicesCreated;
     ++m_state->voiceLifecycleStats.activeVoices;
@@ -2938,6 +2943,7 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
                 voice->pausedFrame = cursor;
                 (void)TransitionVoiceStateLocked(*m_state, *voice, AudioPlaybackState::Virtualized);
                 voice->isVirtualized = true;
+                PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Virtualized);
                 if (activeVoiceCount > 0) --activeVoiceCount;
                 ++stats.virtualized;
             }
@@ -2960,6 +2966,7 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
                     voice->startEngineFrame = startFrame;
                     (void)TransitionVoiceStateLocked(*m_state, *voice, AudioPlaybackState::Playing);
                     voice->isVirtualized = false;
+                    PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Reactivated);
                     ++activeVoiceCount;
                     ++stats.reactivated;
                 } else {
@@ -4095,6 +4102,7 @@ bool AudioVoice::Release() noexcept {
         return false;
     }
     RecordPlaybackHistoryLocked(*owner, *state);
+    PublishPlaybackEventLocked(*owner, *state, AudioPlaybackEventType::Released);
     state->DestroyLocked();
     m_state.reset();
     return true;
@@ -4336,7 +4344,7 @@ bool AudioVoice::Play() noexcept {
     }
     (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Playing);
     m_state->isVirtualized = false;
-    PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Started);
+    PublishPlaybackEventLocked(*owner, *m_state, resuming ? AudioPlaybackEventType::Resumed : AudioPlaybackEventType::Started);
     return true;
 }
 bool AudioVoice::Pause() noexcept {
@@ -4363,6 +4371,7 @@ bool AudioVoice::Pause() noexcept {
     m_state->scheduledStopFrame = 0;
     m_state->pausedFrame = cursor;
     (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Paused);
+    PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Paused);
     return true;
 }
 bool AudioVoice::Stop() noexcept {
@@ -4436,6 +4445,7 @@ bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept 
     m_state->startEngineFrame = engineFrame;
     m_state->scheduledStopFrame = 0;
     (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Scheduled);
+    PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Scheduled);
     return true;
 }
 bool AudioVoice::ScheduleStopAtEngineFrame(std::uint64_t engineFrame) noexcept {
