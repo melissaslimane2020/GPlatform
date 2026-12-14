@@ -210,9 +210,8 @@ namespace GPlatform::Editor
             std::int64_t created = 0, modified = 0;
             if (!HexDecode(values["name_hex"], name) || name.empty() || name.size() > 96 ||
                 name == "." || name == ".." ||
-                name.find_first_not_of(" \\t") == std::string::npos ||
-                name.find_first_not_of(" \\t") != 0 ||
-                name.find_last_not_of(" \\t") != name.size() - 1 ||
+                name.front() == ' ' || name.front() == '\t' ||
+                name.back() == ' ' || name.back() == '\t' ||
                 !ParseInt64(values["created"], created) || created < 0 ||
                 !ParseInt64(values["modified"], modified) || modified < created ||
                 (values["is_default"] != "0" && values["is_default"] != "1"))
