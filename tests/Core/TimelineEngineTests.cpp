@@ -488,6 +488,13 @@ int main()
     assert(restoredState.clips.size() == snapshot.clips.size());
     assert(restoredState.clips[1].automation.size() == snapshot.clips[1].automation.size());
     assert(restoredState.clips[1].automation[0].keys.size() == 2);
+    const auto restoredAudioClip = std::find_if(restoredState.clips.begin(), restoredState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *audioClip; });
+    assert(restoredAudioClip != restoredState.clips.end());
+    assert(std::any_of(restoredAudioClip->automation.begin(), restoredAudioClip->automation.end(),
+        [](const AutomationLane& lane) { return lane.property == ClipProperty::AudioFadeIn; }));
+    assert(std::any_of(restoredAudioClip->automation.begin(), restoredAudioClip->automation.end(),
+        [](const AutomationLane& lane) { return lane.property == ClipProperty::AudioFadeOut; }));
     assert(restoredState.tracks[2].muted == snapshot.tracks[2].muted);
     assert(!restored.CanUndo()); // loading starts a fresh edit-history boundary
 
