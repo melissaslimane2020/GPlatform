@@ -262,11 +262,16 @@ namespace GPlatform::Core
             return false;
         }
 
+        m_faultRecovery.SetFaultObserver([this](const RuntimeFaultRecord& fault)
+        {
+            PublishRuntimeEvent(RuntimeEventKind::FaultReported, LifecycleState(),
+                fault.subsystem, fault.message);
+            PublishRuntimeEvent(RuntimeEventKind::SystemError, LifecycleState(),
+                fault.subsystem, fault.message);
+        });
         m_tasks.SetFaultHandler([this](const std::string& taskName, const std::string& message)
         {
             (void)m_faultRecovery.ReportFault(taskName, message, RuntimeFaultSeverity::Serious);
-            PublishRuntimeEvent(RuntimeEventKind::FaultReported, LifecycleState(), taskName, message);
-            PublishRuntimeEvent(RuntimeEventKind::SystemError, LifecycleState(), taskName, message);
         });
 
         // Startup layer composition is silent; live updates publish after readiness.
@@ -308,8 +313,9 @@ namespace GPlatform::Core
         PublishRuntimeEvent(RuntimeEventKind::ShutdownBeginning, RuntimeLifecycleState::Stopping, "engine");
         SaveConfiguration();
         m_subsystems.Shutdown();
-        m_faultRecovery.Clear();
         m_tasks.SetFaultHandler({});
+        m_faultRecovery.SetFaultObserver({});
+        m_faultRecovery.Clear();
         try { m_events.Publish(EngineShutdownEvent{}); }
         catch (...) { Logger::Write(LogLevel::Warning, L"An engine shutdown event observer failed."); }
         m_config.SetEventBus(nullptr);
