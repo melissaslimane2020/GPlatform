@@ -15,6 +15,7 @@ namespace GPlatform::Editor
 {
     class ThemeTokenRegistry;
     class WidgetStylingEngine;
+    class Win32WidgetStylingAdapter;
     // One authoritative set of visual tokens for the Windows editor.
     struct ThemePalette
     {
@@ -75,8 +76,8 @@ namespace GPlatform::Editor
         [[nodiscard]] bool SetWidgetStateStyle(const std::string& key, WidgetVisualState state, const WidgetStylePatch& patch) noexcept;
         [[nodiscard]] bool SetWidgetState(const std::string& key, WidgetVisualState state) noexcept;
         [[nodiscard]] bool RemoveWidgetStateStyle(const std::string& key, WidgetVisualState state) noexcept;
-        [[nodiscard]] HBRUSH MenuBrush() const noexcept { return m_menuBrush; }
-        [[nodiscard]] HBRUSH WindowBrush() const noexcept { return m_windowBrush; }
+        [[nodiscard]] HBRUSH MenuBrush() const noexcept;
+        [[nodiscard]] HBRUSH WindowBrush() const noexcept;
         [[nodiscard]] bool Load(const std::filesystem::path& path) noexcept;
         [[nodiscard]] bool Save(const std::filesystem::path& path) const noexcept;
         void Reset() noexcept;
@@ -105,20 +106,11 @@ namespace GPlatform::Editor
     private:
         ThemeManager();
         void RebuildResources() noexcept;
-        static BOOL CALLBACK ApplyChildTheme(HWND child, LPARAM context) noexcept;
 
         ThemePalette m_palette{};
         ThemeMetrics m_metrics{};
         std::unique_ptr<WidgetStylingEngine> m_stylingEngine;
-        HFONT m_bodyFont = nullptr;
-        HFONT m_titleFont = nullptr;
-        HBRUSH m_windowBrush = nullptr;
-        HBRUSH m_panelBrush = nullptr;
-        HBRUSH m_controlBrush = nullptr;
-        HBRUSH m_buttonBrush = nullptr;
-        HBRUSH m_menuBrush = nullptr;
+        std::unique_ptr<Win32WidgetStylingAdapter> m_win32Adapter;
         std::unordered_map<WidgetKey, WidgetKey> m_widgetIdentityOverrides;
-        std::unordered_map<WidgetKey, HFONT> m_widgetFonts;
-        std::unordered_map<WidgetKey, HBRUSH> m_widgetBrushes;
     };
 }
