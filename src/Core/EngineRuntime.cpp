@@ -61,6 +61,14 @@ namespace GPlatform::Core
             }
         }
 
+        // Persisted user values may override profile defaults, but never the selected identity.
+        if (!m_config.Set("runtime.profile", ConfigurationProfileManager::Name(activeProfile)))
+        {
+            Logger::Write(LogLevel::Error, L"Selected configuration profile identity could not be applied.");
+            Logger::Shutdown();
+            return false;
+        }
+
         const auto configuredArenaBytes = static_cast<std::size_t>(
             (std::clamp)(m_config.GetInt("memory.frame_arena_bytes", 1024 * 1024), 64 * 1024, 64 * 1024 * 1024));
         try { m_frameArena = std::make_unique<LinearArena>(configuredArenaBytes); }
