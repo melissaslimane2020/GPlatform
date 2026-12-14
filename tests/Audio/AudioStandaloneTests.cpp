@@ -570,13 +570,14 @@ int main()
     AudioPlaybackOptions scheduledOptions{};
     scheduledOptions.bus = "Effects";
     scheduledOptions.spatialBlend = 0.0f;
-    AudioVoice scheduledVoice = engine.PlayFile(wavePath, scheduledOptions);
-    assert(scheduledVoice && scheduledVoice.Stop());
     const std::uint64_t startNow = engine.GetTimeInPcmFrames();
     assert(startNow > 0);
+    scheduledOptions.startAtEngineFrame = startNow + 257;
+    AudioVoice scheduledVoice = engine.PlayFile(wavePath, scheduledOptions);
+    assert(scheduledVoice);
+    const std::uint64_t startFrame = *scheduledOptions.startAtEngineFrame;
+    assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
     assert(!scheduledVoice.ScheduleStartAtEngineFrame(startNow - 1));
-    const std::uint64_t startFrame = startNow + 257;
-    assert(scheduledVoice.ScheduleStartAtEngineFrame(startFrame));
     assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
     // An explicit Stop cancels a pending future start; a later Play is immediate.
     assert(scheduledVoice.Stop());
