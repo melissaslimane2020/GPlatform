@@ -565,6 +565,7 @@ struct AudioEngineState {
     std::vector<std::shared_ptr<AudioVoiceState>> voicePool;
     unsigned int maxPooledVoices = 256;
     AudioVoicePoolStats voicePoolStats{};
+    AudioVoiceAllocationStats voiceAllocationStats{};
     std::unordered_map<std::string, std::unique_ptr<AudioBusState>> buses;
     std::unordered_map<std::uint32_t, AudioDuckingState> duckingRules;
     AudioBusId nextBusId = MasterAudioBus + 1;
@@ -1257,6 +1258,12 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     const std::string utf8Path(reinterpret_cast<const char*>(encodedPath.data()), encodedPath.size());
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) { m_state->lastError = "Audio engine is not initialized."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::EngineUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
+    struct AllocationRequestGuard {
+        AudioVoiceAllocationStats& stats;
+        bool granted = false;
+        explicit AllocationRequestGuard(AudioVoiceAllocationStats& value) : stats(value) { ++stats.allocationRequests; }
+        ~AllocationRequestGuard() { if (!granted) ++stats.allocationsRejected; }
+    } allocationRequest(m_state->voiceAllocationStats);
     std::shared_ptr<Detail::AudioVoiceState> voice;
     bool reusedVoiceSlot = false;
     for (const auto& slot : m_state->voicePool) {
@@ -1403,6 +1410,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         if (options.startAtEngineFrame || !lowestPriorityVoice || options.priority <= lowestPriorityVoice->priority)
         {
             ++m_state->voiceStealingStats.rejectedAtCapacity;
+            ++m_state->voiceAllocationStats.voiceLimitRejections;
             m_state->lastError = "Audio voice budget is full; no eligible lower-priority voice can be stolen.";
             return {};
         }
@@ -1431,6 +1439,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     if (reservationBytes > memoryBudget.budgetBytes ||
         memoryBudget.committedBytes > memoryBudget.budgetBytes - reservationBytes) {
         ++memoryBudget.rejectedVoiceRequests;
+        ++m_state->voiceAllocationStats.memoryBudgetRejections;
         memoryBudget.withinBudget = false;
         m_state->lastError = "Audio memory budget exhausted; playback voice reservation was rejected.";
         m_state->lastErrorInfo = {AudioPlaybackErrorCode::VoiceLimitReached, 0, m_state->lastError, utf8Path};
@@ -1514,6 +1523,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     {
         lowestPriorityVoice->DestroyLocked();
         ++m_state->voiceStealingStats.voicesStolen;
+        ++m_state->voiceAllocationStats.voicesStolenForCapacity;
     }
     const auto liveVoiceCount = activeVoiceCount >= m_state->maxVoices
         ? activeVoiceCount : activeVoiceCount + 1;
@@ -1529,6 +1539,12 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     }
     m_state->lastError.clear();
     m_state->lastErrorInfo = {};
+    allocationRequest.granted = true;
+    ++m_state->voiceAllocationStats.allocationsGranted;
+    m_state->voiceAllocationStats.activeVoiceSlots = liveVoiceCount;
+    m_state->voiceAllocationStats.peakActiveVoiceSlots = (std::max)(
+        m_state->voiceAllocationStats.peakActiveVoiceSlots,
+        m_state->voiceAllocationStats.activeVoiceSlots);
     return AudioVoice(std::move(voice));
 }
 
@@ -2729,6 +2745,29 @@ AudioVoiceLifecycleStats AudioEngine::GetVoiceLifecycleStats() const noexcept {
         case AudioPlaybackState::Invalidated: break;
         }
     }
+    return stats;
+}
+AudioVoiceAllocationStats AudioEngine::GetVoiceAllocationStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    auto stats = m_state->voiceAllocationStats;
+    stats.maxVoiceSlots = m_state->maxVoices;
+    stats.activeVoiceSlots = 0;
+    for (const auto& weak : m_state->voices) {
+        const auto voice = weak.lock();
+        if (!voice || !voice->initialized.load(std::memory_order_acquire)) continue;
+        if (voice->playbackState != AudioPlaybackState::Virtualized &&
+            voice->playbackState != AudioPlaybackState::Finished &&
+            voice->playbackState != AudioPlaybackState::Stopped &&
+            voice->playbackState != AudioPlaybackState::Failed &&
+            voice->playbackState != AudioPlaybackState::Invalidated)
+            ++stats.activeVoiceSlots;
+    }
+    stats.availableVoiceSlots = stats.activeVoiceSlots >= stats.maxVoiceSlots
+        ? 0 : stats.maxVoiceSlots - stats.activeVoiceSlots;
+    const auto& budget = m_state->memoryBudgetStats;
+    stats.availableMemoryBytes = budget.committedBytes >= budget.budgetBytes
+        ? 0 : budget.budgetBytes - budget.committedBytes;
     return stats;
 }
 AudioVoicePoolStats AudioEngine::GetVoicePoolStats() const noexcept {
