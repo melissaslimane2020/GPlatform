@@ -590,6 +590,8 @@ struct AudioEngineState {
     std::uint64_t nextVoiceRequestId = 1;
     std::uint64_t nextVoiceRequestSequence = 1;
     std::unordered_map<std::string, std::unique_ptr<AudioBusState>> buses;
+    std::vector<AudioVoiceRoutingRule> voiceRoutingRules;
+    AudioVoiceRoutingStats voiceRoutingStats{};
     std::unordered_map<std::uint32_t, AudioDuckingState> duckingRules;
     AudioBusId nextBusId = MasterAudioBus + 1;
     std::uint32_t nextDuckingId = 1;
@@ -1399,8 +1401,24 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     }
     voice->sourcePath = utf8Path;
     voice->metadata = options.metadata;
-    voice->busName = options.bus;
-    voice->baseBusName = options.bus;
+    std::string selectedBus = options.bus;
+    const AudioVoiceRoutingRule* selectedRule = nullptr;
+    for (const auto& rule : m_state->voiceRoutingRules) {
+        const bool matches = (rule.genre.empty() || rule.genre == options.metadata.genre) &&
+            (rule.category.empty() || rule.category == options.concurrencyCategory) &&
+            (rule.source.empty() || rule.source == options.concurrencySource);
+        if (matches && (selectedRule == nullptr || rule.priority > selectedRule->priority))
+            selectedRule = &rule;
+    }
+    ++m_state->voiceRoutingStats.voicesEvaluated;
+    if (selectedRule) {
+        selectedBus = selectedRule->targetBus;
+        ++m_state->voiceRoutingStats.voicesRouted;
+    } else {
+        ++m_state->voiceRoutingStats.unmatchedVoices;
+    }
+    voice->busName = selectedBus;
+    voice->baseBusName = selectedBus;
     voice->streamSource = options.stream;
     voice->looping = options.looping;
     voice->minDistance = options.minDistance;
@@ -1578,8 +1596,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->pitch = options.pitch;
     voice->startEngineFrame = options.startAtEngineFrame.value_or(currentEngineFrame);
     const ma_uint32 flags = options.stream ? MA_SOUND_FLAG_STREAM : 0;
-    const auto busIt = m_state->buses.find(options.bus);
-    if (busIt == m_state->buses.end() || !busIt->second->initialized) { m_state->lastError = "Requested audio bus does not exist."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::BusUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
+    const auto busIt = m_state->buses.find(selectedBus);
+    if (busIt == m_state->buses.end() || !busIt->second->initialized) { m_state->lastError = "Resolved voice routing bus does not exist."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::BusUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
     const std::uint64_t reservationBytes = options.stream
         ? m_state->streamVoiceReservationBytes : m_state->decodedVoiceReservationBytes;
     auto& memoryBudget = m_state->memoryBudgetStats;
@@ -2575,6 +2593,59 @@ bool AudioEngine::SetVoiceGroupVolume(const std::string& name, float volume) {
         ApplySpatialBlendGains(*voice);
     }
     return true;
+}
+
+bool AudioEngine::SetVoiceRoutingRules(std::vector<AudioVoiceRoutingRule> rules) {
+    if (!m_state) return false;
+    std::vector<std::pair<AudioVoice, std::string>> routes;
+    {
+        std::scoped_lock lock(m_state->mutex);
+        if (!m_state->initialized) return false;
+        for (std::size_t i = 0; i < rules.size(); ++i) {
+            const auto& rule = rules[i];
+            if ((rule.genre.empty() && rule.category.empty() && rule.source.empty()) ||
+                rule.targetBus.empty() || !m_state->buses.contains(rule.targetBus)) return false;
+            for (std::size_t j = 0; j < i; ++j) {
+                const auto& prior = rules[j];
+                if (prior.priority == rule.priority && prior.genre == rule.genre &&
+                    prior.category == rule.category && prior.source == rule.source) return false;
+            }
+        }
+        m_state->voiceRoutingRules = std::move(rules);
+        ++m_state->voiceRoutingStats.rulesInstalled;
+        routes.reserve(m_state->voices.size());
+        for (const auto& weak : m_state->voices) {
+            auto voice = weak.lock();
+            if (!voice || !voice->initialized.load(std::memory_order_acquire) ||
+                voice->playbackState == AudioPlaybackState::Invalidated) continue;
+            const AudioVoiceRoutingRule* selected = nullptr;
+            for (const auto& rule : m_state->voiceRoutingRules) {
+                const bool matches = (rule.genre.empty() || rule.genre == voice->metadata.genre) &&
+                    (rule.category.empty() || rule.category == voice->concurrencyCategory) &&
+                    (rule.source.empty() || rule.source == voice->concurrencySource);
+                if (matches && (selected == nullptr || rule.priority > selected->priority)) selected = &rule;
+            }
+            routes.emplace_back(AudioVoice(voice), selected ? selected->targetBus : voice->baseBusName);
+        }
+    }
+    for (auto& route : routes) {
+        if (route.first.GetBus() == route.second) {
+            std::scoped_lock lock(m_state->mutex);
+            ++m_state->voiceRoutingStats.voicesUnchanged;
+        } else if (route.first.SetBus(route.second)) {
+            std::scoped_lock lock(m_state->mutex);
+            ++m_state->voiceRoutingStats.voicesRouted;
+        } else {
+            std::scoped_lock lock(m_state->mutex);
+            ++m_state->voiceRoutingStats.routingFailures;
+        }
+    }
+    return true;
+}
+AudioVoiceRoutingStats AudioEngine::GetVoiceRoutingStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->voiceRoutingStats;
 }
 
 bool AudioEngine::SetVoiceGroupMuted(const std::string& name, bool muted) {
