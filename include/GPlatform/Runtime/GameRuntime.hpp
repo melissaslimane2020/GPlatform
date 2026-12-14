@@ -2,6 +2,7 @@
 
 #include "GPlatform/Audio/AudioEngine.hpp"
 #include "GPlatform/Core/Configuration.hpp"
+#include "GPlatform/Core/ConfigurationProfiles.hpp"
 #include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
 #include "GPlatform/Input/InputSystem.hpp"
@@ -12,6 +13,7 @@
 #include "GPlatform/Scene/SceneSerializer.hpp"
 
 #include <cstddef>
+#include <cstdlib>
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
@@ -73,12 +75,31 @@ namespace GPlatform::Runtime
         GameRuntime(const GameRuntime&) = delete;
         GameRuntime& operator=(const GameRuntime&) = delete;
 
-        [[nodiscard]] bool Initialize(const std::filesystem::path& configurationPath = {})
+        [[nodiscard]] bool Initialize(const std::filesystem::path& configurationPath = {},
+            Core::ConfigurationProfile defaultProfile = Core::ConfigurationProfile::Editor)
         {
             if (m_state != GameRuntimeState::Uninitialized) return false;
             SetState(GameRuntimeState::Initializing);
 
             Core::Configuration candidate;
+            Core::ConfigurationProfile activeProfile = defaultProfile;
+            if (const char* requestedProfile = std::getenv("GPLATFORM_PROFILE");
+                requestedProfile && *requestedProfile &&
+                !Core::ConfigurationProfileManager::Parse(requestedProfile, activeProfile))
+            {
+                m_lastError = "GPLATFORM_PROFILE names an unknown configuration profile.";
+                SetState(GameRuntimeState::Uninitialized);
+                return false;
+            }
+            std::vector<Core::ConfigurationValidationIssue> profileIssues;
+            if (!Core::ConfigurationProfileManager::Load(activeProfile,
+                std::filesystem::current_path() / "Config" / "Profiles", candidate, &profileIssues))
+            {
+                m_lastError = "Selected runtime configuration profile could not be loaded.";
+                SetState(GameRuntimeState::Uninitialized);
+                return false;
+            }
+
             if (!configurationPath.empty())
             {
                 std::error_code error;
