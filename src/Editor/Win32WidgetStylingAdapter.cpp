@@ -92,6 +92,8 @@ namespace GPlatform::Editor
         m_bodyFont = m_titleFont = nullptr;
         m_windowBrush = m_panelBrush = m_controlBrush = m_buttonBrush = m_menuBrush = nullptr;
         m_widgetFonts.clear();
+        for (auto& [key, brush] : m_stateBrushes) { (void)key; if (brush) DeleteObject(brush); }
+        m_stateBrushes.clear();
         m_widgetBrushes.clear();
     }
 
@@ -129,6 +131,30 @@ namespace GPlatform::Editor
             }
         }
         catch (...) { /* Keep all successfully created resources owned and releasable. */ }
+    }
+
+    HBRUSH Win32WidgetStylingAdapter::BrushForState(const std::string& key, WidgetVisualState state, COLORREF color) noexcept
+    {
+        if (key.empty()) return nullptr;
+        try
+        {
+            const std::string cacheKey = key + "#" + std::to_string(static_cast<unsigned>(state));
+            const auto found = m_stateBrushes.find(cacheKey);
+            if (found != m_stateBrushes.end()) {
+                if (found->second && GetObjectType(found->second) == OBJ_BRUSH) {
+                    LOGBRUSH current{};
+                    if (GetObjectW(found->second, sizeof(current), &current) == sizeof(current) && current.lbColor == color)
+                        return found->second;
+                    DeleteObject(found->second);
+                }
+                m_stateBrushes.erase(found);
+            }
+            HBRUSH brush = CreateSolidBrush(color);
+            if (!brush) return nullptr;
+            m_stateBrushes.emplace(cacheKey, brush);
+            return brush;
+        }
+        catch (...) { return nullptr; }
     }
 
     WidgetVisualState Win32WidgetStylingAdapter::NativeState(HWND widget) const noexcept
@@ -285,20 +311,20 @@ namespace GPlatform::Editor
         const WidgetVisualState state = NativeState(control);
         const auto resolved = Resolve(control, resolver, state);
         const COLORREF foreground = resolved.foreground != CLR_INVALID ? resolved.foreground : StateForeground(m_palette, state);
+        const COLORREF inheritedBackground = message == WM_CTLCOLORBTN ? m_palette.buttonBackground :
+            (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX) ? m_palette.controlBackground :
+            message == WM_CTLCOLORMSGBOX ? m_palette.windowBackground : m_palette.panelBackground;
         const COLORREF background = resolved.background != CLR_INVALID ? resolved.background :
-            (style && style->background != CLR_INVALID ? style->background :
-                message == WM_CTLCOLORBTN ? m_palette.buttonBackground :
-                (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX) ? m_palette.controlBackground :
-                m_palette.panelBackground);
+            (style && style->background != CLR_INVALID ? style->background : inheritedBackground);
         SetTextColor(dc, foreground);
         SetBkColor(dc, background);
+        if (message == WM_CTLCOLORSTATIC && resolved.background == CLR_INVALID &&
+            (!style || style->background == CLR_INVALID)) SetBkMode(dc, TRANSPARENT);
+        if (HBRUSH stateBrush = BrushForState(key, state, background)) return stateBrush;
         if (brush != m_widgetBrushes.end() && style && style->background != CLR_INVALID) return brush->second;
-        if (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX) return m_controlBrush;
+        if (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX || message == WM_CTLCOLORSCROLLBAR) return m_controlBrush;
         if (message == WM_CTLCOLORBTN) return m_buttonBrush;
-        if (message == WM_CTLCOLORSTATIC || message == WM_CTLCOLORDLG) {
-            if (message == WM_CTLCOLORSTATIC && (!style || style->background == CLR_INVALID)) SetBkMode(dc, TRANSPARENT);
-            return m_panelBrush;
-        }
+        if (message == WM_CTLCOLORSTATIC || message == WM_CTLCOLORDLG) return m_panelBrush;
         return m_windowBrush;
         }
         catch (...) { return m_windowBrush; }
