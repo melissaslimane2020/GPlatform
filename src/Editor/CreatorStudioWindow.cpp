@@ -387,6 +387,7 @@ namespace
             break;
         case WM_CLOSE: StopRecording(); DestroyWindow(window); return 0;
         case WM_DESTROY:
+            ThemeManager::Instance().ClearRootIdentity(window);
             KillTimer(window, RefreshTimerId);
             g_window = nullptr; g_status = nullptr; g_details = nullptr; g_frameRate = nullptr;
             g_encoderPreference = nullptr; g_microphoneCombo = nullptr; g_systemAudioCheck = nullptr; g_microphoneCheck = nullptr; g_displayCombo = nullptr; g_audioOutputCombo = nullptr;
