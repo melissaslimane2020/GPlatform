@@ -626,9 +626,11 @@ static void PublishPlaybackEventLocked(AudioEngineState& engine,
     event.sourcePath = voice.sourcePath;
     event.engineFrame = engine.initialized
         ? ma_engine_get_time_in_pcm_frames(&engine.engine) : 0;
-    if (engine.initialized && voice.initialized.load(std::memory_order_acquire))
-        (void)ma_sound_get_cursor_in_pcm_frames(&voice.sound,
-            reinterpret_cast<ma_uint64*>(&event.sourceFrame));
+    if (engine.initialized && voice.initialized.load(std::memory_order_acquire)) {
+        ma_uint64 cursor = 0;
+        if (ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) == MA_SUCCESS)
+            event.sourceFrame = static_cast<std::uint64_t>(cursor);
+    }
     if (type == AudioPlaybackEventType::Failed) event.error = voice.lastError;
     ++engine.playbackEventStats.emitted;
     if (engine.playbackEvents.size() == AudioEngineState::MaxPlaybackEvents) {
