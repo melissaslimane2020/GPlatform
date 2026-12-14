@@ -39,6 +39,35 @@ int main()
         dpiRect.bottom - dpiRect.top != 40) { DestroyWindow(dpiParent); return 54; }
     DestroyWindow(dpiParent);
 
+    // The native preview uses the same HWND adapter path but an isolated stable key.
+    HWND previewRoot = CreateWindowExW(0, L"STATIC", L"theme-preview-test-root", WS_OVERLAPPED,
+        0, 0, 320, 180, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!previewRoot) return 60;
+    if (!manager.SetRootIdentity(previewRoot, "GPlatformThemeDesignerPreviewTestRoot")) {
+        DestroyWindow(previewRoot); return 61;
+    }
+    HWND previewButton = CreateWindowExW(0, L"BUTTON", L"Native preview", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        12, 12, 180, 36, previewRoot, reinterpret_cast<HMENU>(601), GetModuleHandleW(nullptr), nullptr);
+    if (!previewButton) { manager.ClearRootIdentity(previewRoot); DestroyWindow(previewRoot); return 62; }
+    if (!manager.SetWidgetLogicalIdentity(previewButton, "native-preview")) {
+        DestroyWindow(previewRoot); manager.ClearRootIdentity(previewRoot); return 63;
+    }
+    const auto previewKey = ThemeManager::BuildWidgetKey(previewButton);
+    ThemeWidgetStyle previewStyle{}; previewStyle.background = RGB(17, 27, 37);
+    if (previewKey.empty() || !manager.SetWidgetStyle(previewKey, previewStyle)) {
+        DestroyWindow(previewRoot); manager.ClearRootIdentity(previewRoot); return 64;
+    }
+    manager.ApplyToWindow(previewRoot);
+    if ((GetWindowLongPtrW(previewButton, GWL_STYLE) & BS_TYPEMASK) != BS_OWNERDRAW ||
+        !manager.FindWidgetStyle(previewKey) ||
+        manager.FindWidgetStyle(previewKey)->background != RGB(17, 27, 37)) {
+        DestroyWindow(previewRoot); manager.ClearRootIdentity(previewRoot);
+        (void)manager.RemoveWidgetStyle(previewKey); return 65;
+    }
+    DestroyWindow(previewRoot);
+    manager.ClearRootIdentity(previewRoot);
+    (void)manager.RemoveWidgetStyle(previewKey);
+
     ThemeTokenRegistry enumeratedRegistry;
     if (!enumeratedRegistry.Import(ThemePalette{}, ThemeMetrics{})) return 47;
     const auto registeredKeys = enumeratedRegistry.Keys();
