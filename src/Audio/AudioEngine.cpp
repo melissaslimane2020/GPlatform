@@ -2032,7 +2032,7 @@ bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexce
                         ++it;
                         if (voice->sourcePath == binding.targetId &&
                             voice->initialized.load(std::memory_order_acquire))
-                            targets.emplace_back(AudioVoice{std::move(voice)});
+                            targets.push_back(AudioVoice(std::move(voice)));
                     }
                 } catch (...) { ++failed; continue; }
             }
