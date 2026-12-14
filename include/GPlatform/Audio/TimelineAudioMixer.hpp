@@ -103,6 +103,16 @@ namespace GPlatform::Audio
             std::uint64_t queueFullEvents = 0;
         };
 
+        struct GainControlStats
+        {
+            float targetGain = 1.0f;
+            float appliedGain = 1.0f;
+            float peakBeforeLimiter = 0.0f;
+            float peakAfterLimiter = 0.0f;
+            float limiterReductionDb = 0.0f;
+            std::uint64_t limitedFrames = 0;
+        };
+
         TimelineAudioMixer();
         TimelineAudioMixer(const TimelineAudioMixer&) = delete;
         TimelineAudioMixer& operator=(const TimelineAudioMixer&) = delete;
@@ -191,6 +201,44 @@ namespace GPlatform::Audio
             std::copy_n(samples, static_cast<std::size_t>(frames) * OutputChannels, block.samples.data());
             source.write.store(write + 1, std::memory_order_release);
             return true;
+        }
+
+        // Master gain is applied in the real-time mix callback with a 10 ms
+        // ramp. Linear gain is bounded to 0..4 (+12.04 dB); invalid values
+        // are rejected without changing the current target.
+        [[nodiscard]] bool SetMasterGain(float gain) noexcept
+        {
+            if (!std::isfinite(gain) || gain < 0.0f || gain > 4.0f) return false;
+            m_masterGainTarget.store(gain, std::memory_order_release);
+            return true;
+        }
+
+        [[nodiscard]] bool SetMasterGainDb(float decibels) noexcept
+        {
+            if (!std::isfinite(decibels) || decibels < -60.0f || decibels > 12.0f) return false;
+            return SetMasterGain(std::pow(10.0f, decibels / 20.0f));
+        }
+
+        void SetLimiterEnabled(bool enabled) noexcept
+        {
+            m_limiterEnabled.store(enabled, std::memory_order_release);
+        }
+
+        [[nodiscard]] bool SetLimiterCeiling(float ceiling) noexcept
+        {
+            if (!std::isfinite(ceiling) || ceiling < 0.1f || ceiling > 1.0f) return false;
+            m_limiterCeiling.store(ceiling, std::memory_order_release);
+            return true;
+        }
+
+        [[nodiscard]] GainControlStats GetGainControlStats() const noexcept
+        {
+            return {m_masterGainTarget.load(std::memory_order_relaxed),
+                m_appliedGain.load(std::memory_order_relaxed),
+                m_peakBeforeLimiter.load(std::memory_order_relaxed),
+                m_peakAfterLimiter.load(std::memory_order_relaxed),
+                m_limiterReductionDb.load(std::memory_order_relaxed),
+                m_limitedFrames.load(std::memory_order_relaxed)};
         }
 
         // Device-clock driven mixer. The caller supplies the timeline PTS of
@@ -284,8 +332,75 @@ namespace GPlatform::Audio
                 source.readers.fetch_sub(1, std::memory_order_release);
             }
 
+            // Sanitize the summed bus before gain/limiting so NaN/Inf cannot
+            // poison the limiter envelope or escape to the device.
+            float blockPeakBefore = 0.0f;
             for (std::size_t i = 0; i < sampleCount; ++i)
+            {
                 if (!std::isfinite(output[i])) output[i] = 0.0f;
+                blockPeakBefore = (std::max)(blockPeakBefore, std::abs(output[i]));
+            }
+
+            const float requestedGain = m_masterGainTarget.load(std::memory_order_acquire);
+            if (requestedGain != m_masterGainObservedTarget)
+            {
+                m_masterGainObservedTarget = requestedGain;
+                m_masterGainRampRemaining = (std::max)(1u, sampleRate / 100u);
+                m_masterGainRampStep = (requestedGain - m_masterGainCurrent) /
+                    static_cast<float>(m_masterGainRampRemaining);
+            }
+
+            const bool limiterEnabled = m_limiterEnabled.load(std::memory_order_acquire);
+            const float ceiling = m_limiterCeiling.load(std::memory_order_relaxed);
+            const float releaseCoefficient = std::exp(-1.0f /
+                (static_cast<float>(sampleRate) * m_limiterReleaseSeconds));
+            std::uint64_t limitedFramesInBlock = 0;
+            float blockPeakAfter = 0.0f;
+            for (std::uint32_t frame = 0; frame < frames; ++frame)
+            {
+                if (m_masterGainRampRemaining != 0)
+                {
+                    m_masterGainCurrent += m_masterGainRampStep;
+                    if (--m_masterGainRampRemaining == 0)
+                        m_masterGainCurrent = m_masterGainObservedTarget;
+                }
+
+                const std::size_t offset = static_cast<std::size_t>(frame) * OutputChannels;
+                const float left = output[offset] * m_masterGainCurrent;
+                const float right = output[offset + 1] * m_masterGainCurrent;
+                const float framePeak = (std::max)(std::abs(left), std::abs(right));
+                float limiterTarget = 1.0f;
+                if (limiterEnabled && framePeak > ceiling)
+                    limiterTarget = ceiling / framePeak;
+
+                // Instant attack prevents overshoot; exponential release avoids
+                // pumping when the signal falls back below the ceiling.
+                if (limiterTarget < m_limiterGain)
+                    m_limiterGain = limiterTarget;
+                else
+                    m_limiterGain = 1.0f - (1.0f - m_limiterGain) * releaseCoefficient;
+
+                float limitedLeft = left * m_limiterGain;
+                float limitedRight = right * m_limiterGain;
+                if (limiterEnabled)
+                {
+                    limitedLeft = std::clamp(limitedLeft, -ceiling, ceiling);
+                    limitedRight = std::clamp(limitedRight, -ceiling, ceiling);
+                }
+                if (limiterTarget < 0.9999f) ++limitedFramesInBlock;
+                output[offset] = limitedLeft;
+                output[offset + 1] = limitedRight;
+                blockPeakAfter = (std::max)(blockPeakAfter,
+                    (std::max)(std::abs(limitedLeft), std::abs(limitedRight)));
+            }
+
+            m_masterGainCurrentPublished.store(m_masterGainCurrent, std::memory_order_relaxed);
+            m_appliedGain.store(m_masterGainCurrent * m_limiterGain, std::memory_order_relaxed);
+            m_peakBeforeLimiter.store(blockPeakBefore, std::memory_order_relaxed);
+            m_peakAfterLimiter.store(blockPeakAfter, std::memory_order_relaxed);
+            m_limiterReductionDb.store(m_limiterGain > 0.0f ?
+                -20.0f * std::log10(m_limiterGain) : 120.0f, std::memory_order_relaxed);
+            m_limitedFrames.fetch_add(limitedFramesInBlock, std::memory_order_relaxed);
             m_mixedFrames.fetch_add(frames, std::memory_order_relaxed);
             std::uint64_t uncovered = 0;
             for (std::uint32_t frame = 0; frame < frames; ++frame)
@@ -392,6 +507,20 @@ namespace GPlatform::Audio
         std::atomic<std::uint64_t> m_underrunFrames{0};
         std::atomic<std::uint64_t> m_rejectedBlocks{0};
         std::atomic<std::uint64_t> m_queueFullEvents{0};
+        std::atomic<float> m_masterGainTarget{1.0f};
+        std::atomic<float> m_appliedGain{1.0f};
+        std::atomic<float> m_peakBeforeLimiter{0.0f};
+        std::atomic<float> m_peakAfterLimiter{0.0f};
+        std::atomic<float> m_limiterReductionDb{0.0f};
+        std::atomic<std::uint64_t> m_limitedFrames{0};
+        std::atomic<bool> m_limiterEnabled{true};
+        std::atomic<float> m_limiterCeiling{0.98f};
+        float m_masterGainCurrent = 1.0f; // Audio callback thread only.
+        float m_masterGainObservedTarget = 1.0f;
+        float m_masterGainRampStep = 0.0f;
+        std::uint32_t m_masterGainRampRemaining = 0;
+        float m_limiterGain = 1.0f; // Audio callback thread only.
+        float m_limiterReleaseSeconds = 0.1f;
     };
 
     inline TimelineAudioMixer::TimelineAudioMixer()
