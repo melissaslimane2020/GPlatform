@@ -456,6 +456,8 @@ struct AudioVoiceState {
     float volume = 1.0f;
     float spatialBlend = 0.0f;
     std::array<float, 3> position{0.0f, 0.0f, 0.0f};
+    std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
+    std::array<float, 3> velocity{0.0f, 0.0f, 0.0f};
     float maxDistance = 100.0f;
     ma_uint64 pausedFrame = 0;
     ma_uint64 scheduledStartFrame = 0;
@@ -493,6 +495,9 @@ struct AudioEngineState {
     AudioConcurrencyStats concurrencyStats{};
     std::unordered_map<std::string, AudioConcurrencyRule> concurrencyRules;
     std::array<float, 3> listenerPosition{0.0f, 0.0f, 0.0f};
+    std::array<float, 3> listenerDirection{0.0f, 0.0f, -1.0f};
+    std::array<float, 3> listenerWorldUp{0.0f, 1.0f, 0.0f};
+    std::array<float, 3> listenerVelocity{0.0f, 0.0f, 0.0f};
     unsigned int nextCommandSlot = 0;
     std::uint64_t commandGeneration = 0;
     std::vector<std::weak_ptr<AudioVoiceState>> voices;
@@ -1144,7 +1149,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         options.dopplerFactor < 0.0f || options.dopplerFactor > 10.0f ||
         !std::isfinite(options.priority) || options.priority < 0.0f || options.priority > 1.0f ||
         !std::isfinite(options.spatialBlend) || options.spatialBlend < -1.0f || options.spatialBlend > 1.0f ||
-        !IsFiniteVector(options.position)) {
+        !IsFiniteVector(options.position) || !IsFiniteVector(options.direction) ||
+        !IsFiniteVector(options.velocity)) {
         if (m_state) { std::scoped_lock lock(m_state->mutex); m_state->lastError = "Invalid audio playback request or non-finite playback parameters."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::InvalidRequest, MA_INVALID_ARGS, m_state->lastError, path.string()}; }
         return {};
     }
@@ -1285,6 +1291,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->concurrencyCategory = options.concurrencyCategory;
     voice->concurrencyGroup = options.concurrencyGroup;
     voice->position = options.position;
+    voice->direction = options.direction;
+    voice->velocity = options.velocity;
     voice->maxDistance = options.maxDistance;
     voice->pitch = options.pitch;
     voice->startEngineFrame = options.startAtEngineFrame.value_or(currentEngineFrame);
@@ -1337,6 +1345,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     ma_sound_set_looping(&voice->sound, options.looping ? MA_TRUE : MA_FALSE);
     ma_sound_set_looping(&voice->nonSpatialSound, options.looping ? MA_TRUE : MA_FALSE);
     ma_sound_set_position(&voice->sound, options.position[0], options.position[1], options.position[2]);
+    ma_sound_set_direction(&voice->sound, options.direction[0], options.direction[1], options.direction[2]);
+    ma_sound_set_velocity(&voice->sound, options.velocity[0], options.velocity[1], options.velocity[2]);
     ma_sound_set_min_distance(&voice->sound, options.minDistance);
     ma_sound_set_max_distance(&voice->sound, options.maxDistance);
     ma_sound_set_doppler_factor(&voice->sound, options.dopplerFactor);
@@ -2268,12 +2278,26 @@ bool AudioEngine::SetMasterVolume(float volume) noexcept {
 }
 bool AudioEngine::SetListener(const std::array<float, 3>& p, const std::array<float, 3>& d,
     const std::array<float, 3>& up) noexcept {
-    if (!m_state || !IsFiniteVector(p) || !IsFiniteVector(d) || !IsFiniteVector(up)) return false;
-    std::scoped_lock lock(m_state->mutex); if (!m_state->initialized) return false;
+    return SetListener(p, d, up, {0.0f, 0.0f, 0.0f});
+}
+bool AudioEngine::SetListener(const std::array<float, 3>& p, const std::array<float, 3>& d,
+    const std::array<float, 3>& up, const std::array<float, 3>& velocity) noexcept {
+    if (!m_state || !IsFiniteVector(p) || !IsFiniteVector(d) || !IsFiniteVector(up) ||
+        !IsFiniteVector(velocity)) return false;
+    const float directionLength = d[0]*d[0] + d[1]*d[1] + d[2]*d[2];
+    const float upLength = up[0]*up[0] + up[1]*up[1] + up[2]*up[2];
+    if (directionLength <= 1.0e-12f || upLength <= 1.0e-12f) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
     m_state->listenerPosition = p;
+    m_state->listenerDirection = d;
+    m_state->listenerWorldUp = up;
+    m_state->listenerVelocity = velocity;
     ma_engine_listener_set_position(&m_state->engine, 0, p[0], p[1], p[2]);
     ma_engine_listener_set_direction(&m_state->engine, 0, d[0], d[1], d[2]);
-    ma_engine_listener_set_world_up(&m_state->engine, 0, up[0], up[1], up[2]); return true;
+    ma_engine_listener_set_world_up(&m_state->engine, 0, up[0], up[1], up[2]);
+    ma_engine_listener_set_velocity(&m_state->engine, 0, velocity[0], velocity[1], velocity[2]);
+    return true;
 }
 std::string AudioEngine::GetLastError() const {
     if (!m_state) return "Audio engine state is unavailable.";
@@ -2637,6 +2661,8 @@ bool AudioVoice::RecoverDecoder() noexcept {
     ma_sound_set_looping(&m_state->sound, m_state->looping ? MA_TRUE : MA_FALSE);
     ma_sound_set_looping(&m_state->nonSpatialSound, m_state->looping ? MA_TRUE : MA_FALSE);
     ma_sound_set_position(&m_state->sound, m_state->position[0], m_state->position[1], m_state->position[2]);
+    ma_sound_set_direction(&m_state->sound, m_state->direction[0], m_state->direction[1], m_state->direction[2]);
+    ma_sound_set_velocity(&m_state->sound, m_state->velocity[0], m_state->velocity[1], m_state->velocity[2]);
     ma_sound_set_min_distance(&m_state->sound, m_state->minDistance);
     ma_sound_set_max_distance(&m_state->sound, m_state->maxDistance);
     ma_sound_set_doppler_factor(&m_state->sound, m_state->dopplerFactor);
@@ -3076,6 +3102,8 @@ bool AudioVoice::SetPosition(const std::array<float, 3>& p) noexcept {
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
     ma_sound_set_position(&m_state->sound, p[0], p[1], p[2]);
+    if (m_state->nonSpatialInitialized)
+        ma_sound_set_position(&m_state->nonSpatialSound, p[0], p[1], p[2]);
     m_state->position = p;
     return true;
 }
@@ -3087,8 +3115,12 @@ bool AudioVoice::SetDirection(const std::array<float, 3>& direction) noexcept {
     const float inverseLength = 1.0f / std::sqrt(lengthSquared);
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
-    ma_sound_set_direction(&m_state->sound, direction[0] * inverseLength,
-        direction[1] * inverseLength, direction[2] * inverseLength);
+    const std::array<float, 3> normalized{
+        direction[0] * inverseLength, direction[1] * inverseLength, direction[2] * inverseLength};
+    ma_sound_set_direction(&m_state->sound, normalized[0], normalized[1], normalized[2]);
+    if (m_state->nonSpatialInitialized)
+        ma_sound_set_direction(&m_state->nonSpatialSound, normalized[0], normalized[1], normalized[2]);
+    m_state->direction = normalized;
     return true;
 }
 bool AudioVoice::SetVelocity(const std::array<float, 3>& velocity) noexcept {
@@ -3096,6 +3128,9 @@ bool AudioVoice::SetVelocity(const std::array<float, 3>& velocity) noexcept {
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
     ma_sound_set_velocity(&m_state->sound, velocity[0], velocity[1], velocity[2]);
+    if (m_state->nonSpatialInitialized)
+        ma_sound_set_velocity(&m_state->nonSpatialSound, velocity[0], velocity[1], velocity[2]);
+    m_state->velocity = velocity;
     return true;
 }
 }
