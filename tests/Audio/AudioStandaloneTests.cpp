@@ -1134,6 +1134,49 @@ int main()
         eventEngine.Shutdown();
     }
 
+    // Playback state snapshots preserve live/paused state and restore by explicit policy.
+    {
+        const auto statePath = wavePath.parent_path() / "gplatform-playback-state-test.dat";
+        std::error_code stateCleanup;
+        std::filesystem::remove(statePath, stateCleanup);
+        AudioEngine stateEngine;
+        AudioEngineConfig stateConfig{};
+        stateConfig.noDevice = true;
+        stateConfig.maxBuses = 1;
+        stateConfig.timelineBufferFrames = 256;
+        assert(stateEngine.Initialize(stateConfig));
+        AudioPlaybackOptions stateOptions{};
+        stateOptions.metadata.title = "Persisted Playing Voice";
+        AudioVoice playingVoice = stateEngine.PlayFile(wavePath, stateOptions);
+        assert(playingVoice);
+        AudioVoice pausedVoice = stateEngine.PlayFile(wavePath);
+        assert(pausedVoice);
+        std::vector<float> statePcm(600u * 2u);
+        std::uint64_t stateRead = 0;
+        assert(stateEngine.ReadPcmFrames(statePcm.data(), 600, stateRead));
+        assert(stateRead == 600);
+        assert(pausedVoice.Pause());
+        assert(stateEngine.SavePlaybackState(statePath));
+        playingVoice = {};
+        pausedVoice = {};
+        stateEngine.Shutdown();
+
+        AudioEngine restoreEngine;
+        assert(restoreEngine.Initialize(stateConfig));
+        auto restored = restoreEngine.RestorePlaybackState(statePath,
+            AudioPlaybackRestorePolicy::RestoreAllPaused);
+        assert(restored.size() == 2);
+        for (const auto& voice : restored) {
+            assert(voice);
+            assert(voice.GetPlaybackState() == AudioPlaybackState::Paused);
+        }
+        assert(restored[0].GetMetadata().title == "Persisted Playing Voice" ||
+            restored[1].GetMetadata().title == "Persisted Playing Voice");
+        restored.clear();
+        restoreEngine.Shutdown();
+        std::filesystem::remove(statePath, stateCleanup);
+    }
+
     // Playback history persists real PCM positions and resumes a matching source.
     {
         const auto historyPath = wavePath.parent_path() / "gplatform-playback-history-test.dat";
