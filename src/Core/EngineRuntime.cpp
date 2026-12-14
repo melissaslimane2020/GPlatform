@@ -3,6 +3,7 @@
 #include "GPlatform/Core/ConfigurationProfiles.hpp"
 #include "GPlatform/Core/ConfigurationLayerStack.hpp"
 #include "GPlatform/Core/ConfigurationSecurity.hpp"
+#include "GPlatform/Core/AtomicConfigurationStore.hpp"
 
 #include <algorithm>
 #include <system_error>
@@ -59,13 +60,6 @@ namespace GPlatform::Core
             }
             if (!exists) return true;
 
-            std::string securityError;
-            if (!ConfigurationSecurity::ApplyPrivateFilePermissions(path, &securityError))
-            {
-                Logger::Write(LogLevel::Error, L"Configuration file permissions could not be restricted; initialization was stopped.");
-                return false;
-            }
-
             ConfigurationMigrationManager migrations;
             ConfigurationMigrationReport report;
             if (!migrations.Migrate(path, ConfigurationMigrationManager::CurrentVersion,
@@ -74,6 +68,26 @@ namespace GPlatform::Core
                 Logger::Write(LogLevel::Error, L"Configuration migration failed; the original file was preserved.");
                 return false;
             }
+            std::string securityError;
+            if (!ConfigurationSecurity::ApplyPrivateFilePermissions(path, &securityError))
+            {
+                Logger::Write(LogLevel::Error, L"Configuration file permissions could not be restricted; initialization was stopped.");
+                return false;
+            }
+            const auto backupPath = AtomicConfigurationStore::BackupPath(path);
+            std::error_code backupError;
+            if (std::filesystem::exists(backupPath, backupError) &&
+                !ConfigurationSecurity::ApplyPrivateFilePermissions(backupPath, &securityError))
+            {
+                Logger::Write(LogLevel::Error, L"Configuration backup permissions could not be restricted; initialization was stopped.");
+                return false;
+            }
+            if (backupError)
+            {
+                Logger::Write(LogLevel::Error, L"Configuration backup path could not be inspected.");
+                return false;
+            }
+
             if (!report.appliedMigrations.empty())
                 Logger::Write(LogLevel::Info, layerName);
             return true;
