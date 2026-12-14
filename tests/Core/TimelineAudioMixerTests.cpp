@@ -38,6 +38,31 @@ int main()
         assert(std::abs(measuredFrequency - pitchTestFrequency) < 25.0);
         for (const float sample : stretched) assert(std::isfinite(sample));
     }
+    // Exercise decoder-sized packets as well as long-form material; adaptive
+    // WSOLA windows must retain the tone while producing the requested duration.
+    constexpr std::uint32_t packetFrames = 1024;
+    std::vector<float> packetInput(static_cast<std::size_t>(packetFrames) * 2);
+    for (std::uint32_t frame = 0; frame < packetFrames; ++frame)
+    {
+        const float sample = 0.35f * static_cast<float>(
+            std::sin(2.0 * 3.14159265358979323846 * pitchTestFrequency * frame / pitchSampleRate));
+        packetInput[frame * 2] = sample;
+        packetInput[frame * 2 + 1] = sample;
+    }
+    for (const double rate : {0.75, 1.5})
+    {
+        std::vector<float> stretched;
+        assert(Audio::PitchPreservationEngine::Process(packetInput.data(), packetFrames,
+            2, pitchSampleRate, rate, stretched));
+        const auto frames = static_cast<std::uint32_t>(std::llround(packetFrames / rate));
+        assert(stretched.size() == static_cast<std::size_t>(frames) * 2);
+        std::uint32_t crossings = 0;
+        for (std::uint32_t frame = 1; frame < frames; ++frame)
+            if (stretched[(frame - 1) * 2] <= 0.0f && stretched[frame * 2] > 0.0f)
+                ++crossings;
+        const double measured = static_cast<double>(crossings) * pitchSampleRate / frames;
+        assert(std::abs(measured - pitchTestFrequency) < 100.0);
+    }
     using namespace GPlatform;
     Audio::TimelineAudioMixer mixer;
     const int left = mixer.AcquireSource();
