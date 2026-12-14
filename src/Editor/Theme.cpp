@@ -96,10 +96,42 @@ namespace GPlatform::Editor
             if (!setting.starts_with(prefix)) return false;
             setting.remove_prefix(prefix.size());
             const auto separator = setting.find('.');
-            if (separator == std::string_view::npos || !DecodeWidgetKey(setting.substr(0, separator), id)) return false;
+            if (separator == std::string_view::npos) return false;
+            const auto encodedId = setting.substr(0, separator);
+            std::uint64_t legacyId = 0;
+            const auto legacyParsed = std::from_chars(encodedId.data(), encodedId.data() + encodedId.size(), legacyId);
+            if (legacyParsed.ec == std::errc{} && legacyParsed.ptr == encodedId.data() + encodedId.size() && legacyId > 0)
+                id = "legacy:" + std::to_string(legacyId);
+            else if (!DecodeWidgetKey(encodedId, id)) return false;
             field = setting.substr(separator + 1);
             return !field.empty();
         }
+        std::uint32_t LegacyWidgetId(HWND window) noexcept
+        {
+            if (!window || !IsWindow(window)) return 0;
+            HWND root = GetAncestor(window, GA_ROOT);
+            if (!root) return 0;
+            wchar_t rootClass[128]{}, childClass[128]{};
+            GetClassNameW(root, rootClass, static_cast<int>(std::size(rootClass)));
+            GetClassNameW(window, childClass, static_cast<int>(std::size(childClass)));
+            std::uint32_t hash = 2166136261u;
+            const auto add = [&](const wchar_t* value) {
+                for (const wchar_t* p = value; *p; ++p) { hash ^= static_cast<std::uint32_t>(*p); hash *= 16777619u; }
+                hash ^= 0xffu; hash *= 16777619u;
+            };
+            add(rootClass); add(childClass);
+            const auto controlId = static_cast<std::uint32_t>(GetDlgCtrlID(window));
+            hash ^= controlId; hash *= 16777619u;
+            int ordinal = 0;
+            for (HWND sibling = GetWindow(window, GW_HWNDFIRST); sibling && sibling != window; sibling = GetWindow(sibling, GW_HWNDNEXT)) {
+                wchar_t siblingClass[128]{};
+                GetClassNameW(sibling, siblingClass, static_cast<int>(std::size(siblingClass)));
+                if (GetDlgCtrlID(sibling) == GetDlgCtrlID(window) && _wcsicmp(siblingClass, childClass) == 0) ++ordinal;
+            }
+            hash ^= static_cast<std::uint32_t>(ordinal); hash *= 16777619u;
+            return (hash & 0x7fffffffu) ? (hash & 0x7fffffffu) : 1u;
+        }
+
         std::string StableWidgetKey(HWND window)
         {
             if (!window || !IsWindow(window)) return {};
@@ -470,7 +502,30 @@ namespace GPlatform::Editor
             if (ch == '/' || ch == 92 || ch == '=' || ch == 13 || ch == 10) return false;
         for (const auto& [registeredRoot, registeredId] : RootLogicalIdentities)
             if (registeredRoot != root && IsWindow(registeredRoot) && std::string_view(registeredId) == logicalId) return false;
-        try { RootLogicalIdentities[root] = std::string(logicalId); return true; }
+        try
+        {
+            RootLogicalIdentities[root] = std::string(logicalId);
+            struct MigrationContext { ThemeManager* manager; bool migrated = false; } context{ this };
+            EnumChildWindows(root, [](HWND child, LPARAM parameter) -> BOOL {
+                auto* state = reinterpret_cast<MigrationContext*>(parameter);
+                if (!state || !state->manager) return TRUE;
+                try {
+                    const auto legacyId = LegacyWidgetId(child);
+                    if (legacyId == 0) return TRUE;
+                    const auto oldKey = "legacy:" + std::to_string(legacyId);
+                    const auto oldStyle = state->manager->m_widgetStyles.find(oldKey);
+                    if (oldStyle == state->manager->m_widgetStyles.end()) return TRUE;
+                    const auto newKey = StableWidgetKey(child);
+                    if (!newKey.empty()) {
+                        state->manager->m_widgetStyles[newKey] = oldStyle->second;
+                        state->migrated = true;
+                    }
+                } catch (...) { }
+                return TRUE;
+            }, reinterpret_cast<LPARAM>(&context));
+            if (context.migrated) RebuildResources();
+            return true;
+        }
         catch (...) { return false; }
     }
     void ThemeManager::ClearRootIdentity(HWND root) noexcept { RootLogicalIdentities.erase(root); }
