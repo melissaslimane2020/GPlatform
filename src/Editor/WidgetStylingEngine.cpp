@@ -1,0 +1,70 @@
+#include "GPlatform/Editor/WidgetStylingEngine.hpp"
+
+namespace GPlatform::Editor
+{
+    namespace
+    {
+        bool ValidState(WidgetVisualState state) noexcept
+        {
+            return static_cast<unsigned>(state) < static_cast<unsigned>(WidgetVisualState::Count);
+        }
+    }
+
+    bool WidgetStylingEngine::SetStateStyle(const std::string& key, WidgetVisualState state,
+        const WidgetStylePatch& patch) noexcept
+    {
+        if (key.empty() || !ValidState(state) || patch.borderThickness < -1 || patch.borderThickness > 8 ||
+            patch.cornerRadius < -1 || patch.cornerRadius > 32 ||
+            (patch.background != CLR_INVALID && (patch.background & 0xFF000000u) != 0) ||
+            (patch.foreground != CLR_INVALID && (patch.foreground & 0xFF000000u) != 0) ||
+            (patch.border != CLR_INVALID && (patch.border & 0xFF000000u) != 0)) return false;
+        try { m_entries[key].styles[static_cast<std::size_t>(state)] = patch; return true; }
+        catch (...) { return false; }
+    }
+
+    bool WidgetStylingEngine::RemoveStateStyle(const std::string& key, WidgetVisualState state) noexcept
+    {
+        if (key.empty() || !ValidState(state)) return false;
+        const auto found = m_entries.find(key);
+        if (found == m_entries.end()) return false;
+        found->second.styles[static_cast<std::size_t>(state)] = {};
+        if (found->second.active == state) found->second.active = WidgetVisualState::Normal;
+        return true;
+    }
+
+    bool WidgetStylingEngine::SetState(const std::string& key, WidgetVisualState state) noexcept
+    {
+        if (key.empty() || !ValidState(state)) return false;
+        try { m_entries[key].active = state; return true; }
+        catch (...) { return false; }
+    }
+
+    WidgetVisualState WidgetStylingEngine::GetState(const std::string& key) const noexcept
+    {
+        const auto found = m_entries.find(key);
+        return found == m_entries.end() ? WidgetVisualState::Normal : found->second.active;
+    }
+
+    ThemeWidgetStyle WidgetStylingEngine::Resolve(const std::string& key,
+        const ThemeWidgetStyle& base) const noexcept
+    {
+        ThemeWidgetStyle result = base;
+        const auto found = m_entries.find(key);
+        if (found == m_entries.end()) return result;
+        const auto apply = [&result](const WidgetStylePatch& patch)
+        {
+            if (patch.background != CLR_INVALID) result.background = patch.background;
+            if (patch.foreground != CLR_INVALID) result.foreground = patch.foreground;
+            if (patch.border != CLR_INVALID) result.border = patch.border;
+            if (patch.borderThickness >= 0) result.borderThickness = patch.borderThickness;
+            if (patch.cornerRadius >= 0) result.cornerRadius = patch.cornerRadius;
+        };
+        // Disabled is an absolute state. Other states are mutually exclusive and resolved
+        // from the active native interaction state, preventing stale hover/press styles.
+        apply(found->second.styles[static_cast<std::size_t>(found->second.active)]);
+        return result;
+    }
+
+    void WidgetStylingEngine::RemoveWidget(const std::string& key) noexcept { m_entries.erase(key); }
+    void WidgetStylingEngine::Clear() noexcept { m_entries.clear(); }
+}
