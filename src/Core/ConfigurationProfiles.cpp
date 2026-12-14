@@ -118,6 +118,14 @@ namespace GPlatform::Core
         if (!schema || !candidate.AttachSchema(schema, true, issues))
             return false;
 
+        // Clear only profile-owned keys back to schema defaults before applying
+        // the next profile. Unrelated project/user keys remain untouched.
+        std::unordered_map<std::string, std::string> profileDefaults;
+        for (const auto& [key, definition] : schema->Definitions())
+            profileDefaults.emplace(key, definition.defaultValue);
+        if (!candidate.SetMany(profileDefaults, issues))
+            return false;
+
         const auto path = profilesDirectory / (std::string(Name(profile)) + ".cfg");
         if (!candidate.Load(path, issues))
             return false;
