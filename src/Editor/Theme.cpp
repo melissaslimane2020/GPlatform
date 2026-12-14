@@ -701,6 +701,24 @@ namespace GPlatform::Editor
         return m_stylingEngine ? m_stylingEngine->FindBaseStyle(controlId) : nullptr;
     }
 
+    const std::unordered_map<ThemeManager::WidgetKey, ThemeWidgetStyle>& ThemeManager::WidgetStyles() const noexcept
+    {
+        static const std::unordered_map<WidgetKey, ThemeWidgetStyle> empty;
+        return m_stylingEngine ? m_stylingEngine->BaseStyles() : empty;
+    }
+
+    const std::unordered_map<ThemeManager::WidgetKey, WidgetStylingEngine::Entry>& ThemeManager::WidgetStateEntries() const noexcept
+    {
+        static const std::unordered_map<WidgetKey, WidgetStylingEngine::Entry> empty;
+        return m_stylingEngine ? m_stylingEngine->StateEntries() : empty;
+    }
+
+    void ThemeManager::ClearWidgetStyles() noexcept
+    {
+        if (m_stylingEngine) m_stylingEngine->Clear();
+        RebuildResources();
+    }
+
     bool ThemeManager::Load(const std::filesystem::path& path) noexcept
     {
         if (path.empty()) { RebuildResources(); return false; }
