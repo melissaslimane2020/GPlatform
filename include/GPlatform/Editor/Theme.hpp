@@ -91,6 +91,7 @@ namespace GPlatform::Editor
         [[nodiscard]] bool RemoveWidgetStyle(int controlId) noexcept;
         [[nodiscard]] const ThemeWidgetStyle* FindWidgetStyle(int controlId) const noexcept;
         [[nodiscard]] bool EditPalette(HWND owner, const std::filesystem::path& path) noexcept;
+        [[nodiscard]] bool EditWidgetInspector(HWND owner, const std::filesystem::path& path) noexcept;
         void ApplyToWindow(HWND root) noexcept;
         [[nodiscard]] HBRUSH HandleColorMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept;
         [[nodiscard]] bool DrawButton(const DRAWITEMSTRUCT* item) noexcept;
