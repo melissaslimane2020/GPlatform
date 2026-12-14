@@ -2543,6 +2543,10 @@ namespace
             GPlatform::Editor::GetThemeChangeDispatcher().Subscribe(window,
                 [](HWND root, const GPlatform::Editor::ThemeChangeSet&) {
                     GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(root);
+                    RECT client{};
+                    if (GetClientRect(root, &client))
+                        SendMessageW(root, WM_SIZE, SIZE_RESTORED,
+                            MAKELPARAM(client.right - client.left, client.bottom - client.top));
                     InvalidateRect(root, nullptr, FALSE);
                 });
             GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(window);
