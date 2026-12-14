@@ -1,50 +1,79 @@
 #include "GPlatform/Runtime/RuntimePlugin.hpp"
 #include "RuntimePluginTestContract.hpp"
 
-#include <string>
+#include <cstring>
+#include <new>
 
 namespace
 {
-    class TestRuntimePlugin final : public GPlatform::Runtime::IRuntimePlugin
+    struct TestPluginState
     {
-    public:
-        bool OnLoad(GPlatform::Runtime::PluginContext& context, std::string& error) override
-        {
-            const auto token = context.RegisterSystem("CreateEntity", 5,
-                [](GPlatform::Scene::World& world, float)
-                {
-                    (void)world.CreateEntity("Runtime plugin tick");
-                });
-            if (token == 0)
-            {
-                error = "Runtime system registration was denied.";
-                return false;
-            }
-
-            if (!context.Subscribe<RuntimePluginTestEvent>(
-                [](const RuntimePluginTestEvent& event)
-                {
-                    if (event.observed) *event.observed += event.increment;
-                }))
-            {
-                error = "Event subscription was denied.";
-                return false;
-            }
-            return true;
-        }
-
-        void OnUnload() noexcept override {}
+        GPlatform::Runtime::RuntimePluginHostApiV1 host{};
     };
 
-    GPlatform::Runtime::IRuntimePlugin* CreatePlugin()
+    void Tick(void* userData, void* world, float) noexcept
     {
-        return new TestRuntimePlugin();
+        auto* state = static_cast<TestPluginState*>(userData);
+        if (!state || !state->host.entityCount || !state->host.createEntity) return;
+        if (state->host.entityCount(state->host.hostContext, world) == 0)
+            (void)state->host.createEntity(state->host.hostContext, world, "Runtime plugin tick");
     }
 
-    void DestroyPlugin(GPlatform::Runtime::IRuntimePlugin* plugin) noexcept
+    void OnTestEvent(void* userData, const char*, const void* payload, std::size_t payloadSize) noexcept
     {
-        delete plugin;
+        if (!userData || !payload || payloadSize != sizeof(RuntimePluginTestEvent)) return;
+        RuntimePluginTestEvent event{};
+        std::memcpy(&event, payload, sizeof(event));
+        if (event.observed) *event.observed += event.increment;
     }
+
+    void* CreatePlugin() noexcept
+    {
+        return new (std::nothrow) TestPluginState();
+    }
+
+    void DestroyPlugin(void* instance) noexcept
+    {
+        delete static_cast<TestPluginState*>(instance);
+    }
+
+    bool OnLoad(void* instance, const GPlatform::Runtime::RuntimePluginHostApiV1* host,
+        char* errorBuffer, std::size_t errorBufferCapacity) noexcept
+    {
+        auto* state = static_cast<TestPluginState*>(instance);
+        if (!state || !host || host->abiVersion != GPlatform::Runtime::RuntimePluginAbiVersion)
+            return false;
+        state->host = *host;
+
+        if (!host->registerSystem || !host->registerSystem(host->hostContext,
+            "CreateEntity", 5, &Tick, state))
+        {
+            if (errorBuffer && errorBufferCapacity > 0)
+            {
+                constexpr char message[] = "Runtime system registration was denied.";
+                const auto count = (std::min)(sizeof(message), errorBufferCapacity);
+                std::memcpy(errorBuffer, message, count);
+                errorBuffer[errorBufferCapacity - 1] = '\0';
+            }
+            return false;
+        }
+
+        if (!host->subscribeEvent || !host->subscribeEvent(host->hostContext,
+            "test.event", &OnTestEvent, state))
+        {
+            if (errorBuffer && errorBufferCapacity > 0)
+            {
+                constexpr char message[] = "Event subscription was denied.";
+                const auto count = (std::min)(sizeof(message), errorBufferCapacity);
+                std::memcpy(errorBuffer, message, count);
+                errorBuffer[errorBufferCapacity - 1] = '\0';
+            }
+            return false;
+        }
+        return true;
+    }
+
+    void OnUnload(void*) noexcept {}
 
     const GPlatform::Runtime::RuntimePluginDescriptorV1 descriptor{
         GPlatform::Runtime::RuntimePluginAbiVersion,
@@ -54,10 +83,14 @@ namespace
         1, 2, 0,
         nullptr,
         0,
-        static_cast<std::uint64_t>(GPlatform::Runtime::RuntimePluginCapability::RuntimeSystems) |
-            static_cast<std::uint64_t>(GPlatform::Runtime::RuntimePluginCapability::Events),
+        GPlatform::Runtime::PluginCapabilityBits(GPlatform::Runtime::RuntimePluginCapability::RuntimeSystems) |
+            GPlatform::Runtime::PluginCapabilityBits(GPlatform::Runtime::RuntimePluginCapability::Events) |
+            GPlatform::Runtime::PluginCapabilityBits(GPlatform::Runtime::RuntimePluginCapability::SceneRead) |
+            GPlatform::Runtime::PluginCapabilityBits(GPlatform::Runtime::RuntimePluginCapability::SceneWrite),
         &CreatePlugin,
-        &DestroyPlugin
+        &DestroyPlugin,
+        &OnLoad,
+        &OnUnload
     };
 }
 
