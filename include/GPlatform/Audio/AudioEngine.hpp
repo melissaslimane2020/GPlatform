@@ -540,6 +540,7 @@ public:
     [[nodiscard]] bool SetPriority(float priority) noexcept;
     [[nodiscard]] bool SetStealable(bool stealable) noexcept;
     [[nodiscard]] bool SetLooping(bool looping) noexcept;
+    [[nodiscard]] bool GetLooping() const noexcept;
     // Loop points are source PCM frames (end-exclusive) and are applied by the native data source.
     [[nodiscard]] bool SetLoopRegionInPcmFrames(std::uint64_t beginFrame, std::uint64_t endFrame) noexcept;
     [[nodiscard]] bool GetLoopRegionInPcmFrames(std::uint64_t& beginFrame, std::uint64_t& endFrame) const noexcept;
