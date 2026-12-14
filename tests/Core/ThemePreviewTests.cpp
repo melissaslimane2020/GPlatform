@@ -1,6 +1,7 @@
 #include "GPlatform/Editor/ThemePreviewSession.hpp"
 
 #include <filesystem>
+#include <array>
 #include <system_error>
 #include <thread>
 
@@ -47,7 +48,18 @@ int main()
         manager.ApplyToWindow(target);
         InvalidateRect(target, nullptr, FALSE);
     });
-    if (dispatcher.SubscriberCount() != 1) { DestroyWindow(root); return 3; }
+    std::array<HWND, 3> lifecycleRoots{};
+    std::array<unsigned int, 3> lifecycleNotifications{};
+    for (std::size_t i = 0; i < lifecycleRoots.size(); ++i)
+    {
+        lifecycleRoots[i] = CreateWindowExW(0, L"STATIC", L"Theme lifecycle test",
+            WS_OVERLAPPED, 0, 0, 160, 90, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!lifecycleRoots[i]) { DestroyWindow(root); return 26; }
+        dispatcher.Subscribe(lifecycleRoots[i], [&, i](HWND target, const ThemeChangeSet&) {
+            if (target == lifecycleRoots[i] && IsWindow(target)) ++lifecycleNotifications[i];
+        });
+    }
+    if (dispatcher.SubscriberCount() != 4) { DestroyWindow(root); return 3; }
 
     const COLORREF originalAccent = manager.Palette().accent;
     ThemePreviewSession session(manager, dispatcher);
@@ -94,8 +106,25 @@ int main()
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
-    if (notifications != 3 || !callbackOnUiThread)
+    if (notifications != 3 || !callbackOnUiThread ||
+        lifecycleNotifications[0] != 1 || lifecycleNotifications[1] != 1 ||
+        lifecycleNotifications[2] != 1)
     { DestroyWindow(root); return 21; }
+
+    // Destroy one subscriber, then publish again. Its stale HWND must not be
+    // called, while the other three windows continue receiving the update.
+    DestroyWindow(lifecycleRoots[1]);
+    if (dispatcher.SubscriberCount() != 3) { DestroyWindow(root); return 27; }
+    std::thread secondPublisher([&dispatcher, &workerChanges] { dispatcher.Publish(workerChanges); });
+    secondPublisher.join();
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+    {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    if (notifications != 4 || lifecycleNotifications[0] != 2 ||
+        lifecycleNotifications[1] != 1 || lifecycleNotifications[2] != 2)
+    { DestroyWindow(root); return 28; }
 
     // Force a failure after the base-style registry has been cleared. The
     // session must restore the exact prior style/state snapshot and publish it.
@@ -142,6 +171,8 @@ int main()
     if (!manager.Load(savePath) || manager.Palette().accent != RGB(91, 72, 53))
     { DestroyWindow(root); return 14; }
 
+    for (std::size_t i : {0u, 2u})
+        if (lifecycleRoots[i] && IsWindow(lifecycleRoots[i])) DestroyWindow(lifecycleRoots[i]);
     DestroyWindow(root);
     manager.ClearRootIdentity(root);
     if (dispatcher.SubscriberCount() != 0) return 15;
