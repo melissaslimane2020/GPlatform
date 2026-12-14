@@ -568,6 +568,7 @@ struct AudioEngineState {
     BoundedMpscQueue<AudioVoiceCommand, 1024> voiceCommandQueue;
     std::atomic<bool> acceptingVoiceCommands{false};
     std::atomic<std::uint32_t> activeVoiceCommandProducers{0}, activeVoiceCommandConsumers{0};
+    std::atomic<bool> voiceCommandConsumerActive{false};
     std::atomic<std::uint64_t> voiceCommandsSubmitted{0}, voiceCommandsExecuted{0}, voiceCommandsRejected{0};
     std::atomic<std::uint64_t> voiceCommandQueueFull{0}, voiceCommandProducerContention{0}, voiceCommandInvalidVoice{0};
     std::atomic<std::uint64_t> voiceCommandsCancelledOnShutdown{0}, voiceCommandDeferredBatches{0}, voiceCommandMaxOccupancy{0};
@@ -1057,6 +1058,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->acceptingVoiceCommands.store(false, std::memory_order_release);
     m_state->activeVoiceCommandProducers.store(0, std::memory_order_relaxed);
     m_state->activeVoiceCommandConsumers.store(0, std::memory_order_relaxed);
+    m_state->voiceCommandConsumerActive.store(false, std::memory_order_relaxed);
     m_state->voiceCommandsSubmitted.store(0, std::memory_order_relaxed);
     m_state->voiceCommandsExecuted.store(0, std::memory_order_relaxed);
     m_state->voiceCommandsRejected.store(0, std::memory_order_relaxed);
@@ -3062,10 +3064,16 @@ std::size_t AudioEngine::ProcessVoiceCommandQueue(std::size_t maxCommands) {
     if (!m_state || maxCommands == 0 ||
         !m_state->acceptingVoiceCommands.load(std::memory_order_seq_cst)) return 0;
     auto& state = *m_state;
+    bool expectedInactive = false;
+    if (!state.voiceCommandConsumerActive.compare_exchange_strong(expectedInactive, true,
+        std::memory_order_acq_rel, std::memory_order_relaxed)) return 0;
     state.activeVoiceCommandConsumers.fetch_add(1, std::memory_order_seq_cst);
     struct ConsumerGuard {
         Detail::AudioEngineState& state;
-        ~ConsumerGuard() { state.activeVoiceCommandConsumers.fetch_sub(1, std::memory_order_seq_cst); }
+        ~ConsumerGuard() {
+            state.activeVoiceCommandConsumers.fetch_sub(1, std::memory_order_seq_cst);
+            state.voiceCommandConsumerActive.store(false, std::memory_order_release);
+        }
     } consumerGuard{state};
     if (!state.acceptingVoiceCommands.load(std::memory_order_seq_cst)) return 0;
     const std::size_t pendingAtBoundary = state.voiceCommandQueue.ApproximateSize();
