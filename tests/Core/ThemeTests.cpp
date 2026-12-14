@@ -54,12 +54,12 @@ int main()
     widgetStyle.fontFace = L"Arial";
     widgetStyle.enabled = false;
     widgetStyle.visible = true;
-    if (!theme.SetWidgetStyle(4201, widgetStyle)) return 8;
+    if (!theme.SetWidgetStyle("test.widget.4201", widgetStyle)) return 8;
     if (!theme.Save(path)) return 14;
 
     theme.Reset();
     if (!theme.Load(path)) return 9;
-    const auto* restoredStyle = theme.FindWidgetStyle(4201);
+    const auto* restoredStyle = theme.FindWidgetStyle("test.widget.4201");
     if (!restoredStyle || restoredStyle->background != RGB(12, 34, 56) ||
         restoredStyle->foreground != RGB(240, 241, 242) || restoredStyle->border != RGB(70, 80, 90) ||
         restoredStyle->hover != RGB(30, 60, 90) || restoredStyle->pressed != RGB(10, 40, 70) ||
@@ -69,8 +69,8 @@ int main()
         restoredStyle->fontFace != L"Arial" || restoredStyle->enabled || !restoredStyle->visible) return 15;
     auto invalidStyle = widgetStyle;
     invalidStyle.width = 9000;
-    if (theme.SetWidgetStyle(4202, invalidStyle)) return 16;
-    if (!theme.RemoveWidgetStyle(4201) || theme.FindWidgetStyle(4201) != nullptr) return 17;
+    if (theme.SetWidgetStyle("test.widget.4202", invalidStyle)) return 16;
+    if (!theme.RemoveWidgetStyle("test.widget.4201") || theme.FindWidgetStyle("test.widget.4201") != nullptr) return 17;
     if (theme.Palette().windowBackground != static_cast<COLORREF>(0x00112233) ||
         theme.Metrics().margin != 14 || theme.Metrics().timelineTrackHeight != 48 ||
         theme.Metrics().timelineLabelWidth != 180 ||
@@ -91,15 +91,17 @@ int main()
     HWND rootA = CreateWindowW(testClass.lpszClassName, L"A", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
     HWND rootB = CreateWindowW(testClass.lpszClassName, L"B", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
     if (!rootA || !rootB) return 18;
+    auto& themeManager = GPlatform::Editor::ThemeManager::Instance();
+    if (!themeManager.SetRootIdentity(rootA, "test.root.a") || !themeManager.SetRootIdentity(rootB, "test.root.b")) return 24;
     HWND parentA = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootA, reinterpret_cast<HMENU>(static_cast<INT_PTR>(101)), instance, nullptr);
     HWND parentB = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootB, reinterpret_cast<HMENU>(static_cast<INT_PTR>(101)), instance, nullptr);
     HWND childA = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, parentA, reinterpret_cast<HMENU>(static_cast<INT_PTR>(77)), instance, nullptr);
     HWND childB = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, parentB, reinterpret_cast<HMENU>(static_cast<INT_PTR>(77)), instance, nullptr);
     HWND childNested = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, rootA, reinterpret_cast<HMENU>(static_cast<INT_PTR>(77)), instance, nullptr);
     if (!parentA || !parentB || !childA || !childB || !childNested) return 19;
-    const auto keyA = GPlatform::Editor::ThemeManager::WidgetIdentity(childA);
-    const auto keyB = GPlatform::Editor::ThemeManager::WidgetIdentity(childB);
-    const auto keyNested = GPlatform::Editor::ThemeManager::WidgetIdentity(childNested);
+    const auto keyA = GPlatform::Editor::ThemeManager::BuildWidgetKey(childA);
+    const auto keyB = GPlatform::Editor::ThemeManager::BuildWidgetKey(childB);
+    const auto keyNested = GPlatform::Editor::ThemeManager::BuildWidgetKey(childNested);
     if (keyA <= 0 || keyB <= 0 || keyNested <= 0 || keyA == keyB || keyA == keyNested || keyB == keyNested) return 20;
     GPlatform::Editor::ThemeWidgetStyle isolated{}; isolated.background = RGB(1, 2, 3);
     if (!theme.SetWidgetStyle(keyA, isolated) || !theme.FindWidgetStyle(keyA) ||
@@ -108,7 +110,19 @@ int main()
     theme.Reset();
     if (!theme.Load(path) || !theme.FindWidgetStyle(keyA) ||
         theme.FindWidgetStyle(keyB) || theme.FindWidgetStyle(keyNested)) return 23;
+    themeManager.ClearRootIdentity(rootA); themeManager.ClearRootIdentity(rootB);
     DestroyWindow(rootA); DestroyWindow(rootB);
+    HWND rootRecreated = CreateWindowW(testClass.lpszClassName, L"A2", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
+    if (!rootRecreated || !themeManager.SetRootIdentity(rootRecreated, "test.root.a")) return 25;
+    HWND parentRecreated = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootRecreated,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(101)), instance, nullptr);
+    HWND childRecreated = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, parentRecreated,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(77)), instance, nullptr);
+    if (!parentRecreated || !childRecreated) return 26;
+    const auto recreatedKey = GPlatform::Editor::ThemeManager::BuildWidgetKey(childRecreated);
+    if (recreatedKey != keyA || !theme.FindWidgetStyle(recreatedKey)) return 27;
+    themeManager.ClearRootIdentity(rootRecreated);
+    DestroyWindow(rootRecreated);
 
     std::filesystem::remove_all(root, error);
     return error ? 13 : 0;
