@@ -1,0 +1,313 @@
+#include "GPlatform/Core/AtomicConfigurationStore.hpp"
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <Windows.h>
+
+#include <array>
+#include <cstdint>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <system_error>
+
+namespace GPlatform::Core
+{
+    namespace
+    {
+        constexpr char HeaderPrefix[] = "# GPLATFORM_ATOMIC_V1 checksum=";
+
+        std::uint64_t Hash(std::string_view bytes)
+        {
+            std::uint64_t value = 14695981039346656037ull;
+            for (const unsigned char byte : bytes)
+            {
+                value ^= byte;
+                value *= 1099511628211ull;
+            }
+            return value;
+        }
+
+        std::string HexHash(std::string_view bytes)
+        {
+            std::ostringstream stream;
+            stream << std::hex << std::setfill('0') << std::setw(16) << Hash(bytes);
+            return stream.str();
+        }
+
+        bool DecodeAndVerify(const std::filesystem::path& path, std::string& bytes)
+        {
+            std::ifstream input(path, std::ios::binary);
+            if (!input) return false;
+            bytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+            if (input.bad()) return false;
+
+            const auto newline = bytes.find('\n');
+            if (newline == std::string::npos) return false;
+            const std::string_view firstLine(bytes.data(), newline);
+            if (firstLine.rfind(HeaderPrefix, 0) != 0) return false;
+            const auto expected = firstLine.substr(sizeof(HeaderPrefix) - 1);
+            const std::string_view payload(bytes.data() + newline + 1, bytes.size() - newline - 1);
+            if (expected.size() != 16 || expected != HexHash(payload)) return false;
+            return true;
+        }
+
+        std::filesystem::path TemporaryPath(const std::filesystem::path& target)
+        {
+            const auto suffix = L".tmp." + std::to_wstring(GetCurrentProcessId()) +
+                L"." + std::to_wstring(GetTickCount64());
+            return std::filesystem::path(target.native() + suffix);
+        }
+
+        bool FlushExistingFile(const std::filesystem::path& path)
+        {
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE) return false;
+            const bool ok = FlushFileBuffers(file) != FALSE;
+            CloseHandle(file);
+            return ok;
+        }
+
+        bool WriteDurable(const std::filesystem::path& path, std::string_view bytes)
+        {
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+                CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE) return false;
+
+            std::size_t offset = 0;
+            bool ok = true;
+            while (offset < bytes.size())
+            {
+                const DWORD chunk = static_cast<DWORD>(
+                    (bytes.size() - offset) > 1024u * 1024u ? 1024u * 1024u : bytes.size() - offset);
+                DWORD written = 0;
+                if (!WriteFile(file, bytes.data() + offset, chunk, &written, nullptr) ||
+                    written == 0)
+                {
+                    ok = false;
+                    break;
+                }
+                offset += written;
+            }
+            if (ok) ok = FlushFileBuffers(file) != FALSE;
+            CloseHandle(file);
+            if (!ok) DeleteFileW(path.c_str());
+            return ok;
+        }
+
+        bool AtomicReplace(const std::filesystem::path& temporary,
+            const std::filesystem::path& target)
+        {
+            if (GetFileAttributesW(target.c_str()) == INVALID_FILE_ATTRIBUTES)
+                return MoveFileExW(temporary.c_str(), target.c_str(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+            return ReplaceFileW(target.c_str(), temporary.c_str(), nullptr,
+                REPLACEFILE_WRITE_THROUGH, nullptr, nullptr) != FALSE;
+        }
+
+        void AddIssue(std::vector<ConfigurationValidationIssue>* issues,
+            const std::filesystem::path& path, std::string code, std::string message)
+        {
+            if (issues)
+            {
+                issues->clear();
+                issues->push_back({path.string(), std::move(message), {}, std::move(code)});
+            }
+        }
+
+        bool WriteVerifiedSnapshot(const std::filesystem::path& target,
+            std::string_view payload)
+        {
+            const std::string bytes = std::string(HeaderPrefix) + HexHash(payload) + "\n" +
+                std::string(payload);
+            const auto temporary = TemporaryPath(target);
+            if (!WriteDurable(temporary, bytes)) return false;
+            if (!AtomicReplace(temporary, target))
+            {
+                DeleteFileW(temporary.c_str());
+                return false;
+            }
+            return true;
+        }
+    }
+
+    std::filesystem::path AtomicConfigurationStore::BackupPath(const std::filesystem::path& path)
+    {
+        return std::filesystem::path(path.native() + L".bak");
+    }
+
+    bool AtomicConfigurationStore::Save(const Configuration& configuration,
+        const std::filesystem::path& path, AtomicConfigurationReport* report,
+        std::vector<ConfigurationValidationIssue>* issues) const
+    {
+        if (report)
+        {
+            *report = {};
+            report->primaryPath = path;
+            report->backupPath = BackupPath(path);
+        }
+        if (issues) issues->clear();
+
+        if (configuration.m_schema)
+        {
+            std::vector<ConfigurationValidationIssue> validation;
+            if (!configuration.m_schema->Validate(configuration.m_values, validation))
+            {
+                if (issues) *issues = std::move(validation);
+                if (report) report->message = "Configuration validation failed; no file was changed.";
+                return false;
+            }
+        }
+
+        std::error_code filesystemError;
+        const auto parent = path.parent_path();
+        if (!parent.empty())
+        {
+            std::filesystem::create_directories(parent, filesystemError);
+            if (filesystemError)
+            {
+                AddIssue(issues, path, "io.directory_failed", "Could not create the configuration directory.");
+                return false;
+            }
+        }
+
+        // Deterministic ordering makes snapshots and checksums stable across runs.
+        std::vector<std::pair<std::string, std::string>> entries(
+            configuration.m_values.begin(), configuration.m_values.end());
+        std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) {
+            return left.first < right.first;
+        });
+        std::string payload;
+        for (const auto& [key, value] : entries)
+            payload += key + " = " + value + "\n";
+
+        const auto backup = BackupPath(path);
+        std::string oldBytes;
+        if (DecodeAndVerify(path, oldBytes))
+        {
+            if (!CopyFileW(path.c_str(), backup.c_str(), FALSE) || !FlushExistingFile(backup))
+            {
+                AddIssue(issues, path, "io.backup_failed",
+                    "The previous verified configuration could not be backed up; save was aborted.");
+                if (report) report->message = "Backup creation failed; primary file was preserved.";
+                return false;
+            }
+            if (report) report->backupCreated = true;
+        }
+
+        if (!WriteVerifiedSnapshot(path, payload))
+        {
+            AddIssue(issues, path, "io.atomic_replace_failed",
+                "The durable temporary file could not atomically replace the configuration.");
+            if (report) report->message = "Atomic replacement failed; the previous primary remains intact.";
+            return false;
+        }
+        if (report) report->message = "Configuration snapshot committed atomically.";
+        return true;
+    }
+
+    bool AtomicConfigurationStore::Load(Configuration& configuration,
+        const std::filesystem::path& path, AtomicConfigurationReport* report,
+        std::vector<ConfigurationValidationIssue>* issues) const
+    {
+        if (report)
+        {
+            *report = {};
+            report->primaryPath = path;
+            report->backupPath = BackupPath(path);
+        }
+        if (issues) issues->clear();
+
+        const auto tryLoad = [&](const std::filesystem::path& candidatePath,
+            Configuration& destination) -> bool
+        {
+            std::string bytes;
+            if (!DecodeAndVerify(candidatePath, bytes)) return false;
+            Configuration candidate = destination;
+            if (!candidate.LoadDirect(candidatePath, issues)) return false;
+            destination = std::move(candidate);
+            return true;
+        };
+
+        if (tryLoad(path, configuration))
+        {
+            if (report)
+            {
+                report->source = AtomicConfigurationLoadSource::Primary;
+                report->message = "Primary configuration passed checksum and schema validation.";
+            }
+            return true;
+        }
+
+        const auto backup = BackupPath(path);
+        if (tryLoad(backup, configuration))
+        {
+            std::string backupBytes;
+            const bool readBackup = DecodeAndVerify(backup, backupBytes);
+            const bool restored = readBackup && WriteVerifiedSnapshot(path,
+                std::string_view(backupBytes).substr(backupBytes.find('\n') + 1));
+            if (report)
+            {
+                report->source = AtomicConfigurationLoadSource::Backup;
+                report->primaryRestored = restored;
+                report->message = restored
+                    ? "Primary was invalid; verified backup was loaded and restored."
+                    : "Primary was invalid; verified backup was loaded, but primary repair failed.";
+            }
+            if (!restored)
+                AddIssue(issues, path, "recovery.primary_restore_failed",
+                    "Backup was loaded successfully, but the primary file could not be restored.");
+            return true;
+        }
+
+        if (!std::filesystem::exists(path) && !std::filesystem::exists(backup))
+        {
+            if (report)
+            {
+                report->source = AtomicConfigurationLoadSource::NotFound;
+                report->message = "No persisted configuration or backup exists.";
+            }
+            AddIssue(issues, path, "io.not_found", "Configuration and backup files do not exist.");
+            return false;
+        }
+
+        if (report)
+        {
+            report->source = AtomicConfigurationLoadSource::Failed;
+            report->message = "Neither primary nor backup passed integrity and schema validation.";
+        }
+        AddIssue(issues, path, "recovery.no_valid_generation",
+            "Configuration and backup are both corrupt or invalid for the active schema.");
+        return false;
+    }
+
+    bool AtomicConfigurationStore::RestoreBackup(const std::filesystem::path& path,
+        AtomicConfigurationReport* report) const
+    {
+        if (report)
+        {
+            *report = {};
+            report->primaryPath = path;
+            report->backupPath = BackupPath(path);
+        }
+        std::string backupBytes;
+        if (!DecodeAndVerify(BackupPath(path), backupBytes))
+        {
+            if (report) report->message = "No checksum-valid backup is available.";
+            return false;
+        }
+        const auto payload = std::string_view(backupBytes).substr(backupBytes.find('\n') + 1);
+        const bool restored = WriteVerifiedSnapshot(path, payload);
+        if (report)
+        {
+            report->primaryRestored = restored;
+            report->source = restored ? AtomicConfigurationLoadSource::Backup :
+                AtomicConfigurationLoadSource::Failed;
+            report->message = restored ? "Backup restored atomically." :
+                "Backup was valid but atomic restoration failed.";
+        }
+        return restored;
+    }
+}
