@@ -403,6 +403,7 @@ struct AudioPlaybackOptions {
 struct AudioVoiceSpatialState {
     std::uint64_t voiceId = 0;
     std::uint64_t revision = 0;
+    std::uint32_t listenerIndex = (std::numeric_limits<std::uint32_t>::max)();
     AudioPlaybackState state = AudioPlaybackState::Ready;
     std::array<float, 3> position{};
     std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
