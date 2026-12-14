@@ -4,6 +4,7 @@ include(CMakePackageConfigHelpers)
 
 add_library(GPlatformRuntime STATIC
     Core/Configuration.cpp
+    Core/ConfigurationProfiles.cpp
     Scene/World.cpp
     Scene/SceneSerializer.cpp
     Scene/SceneManager.cpp
