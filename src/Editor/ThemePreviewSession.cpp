@@ -134,11 +134,26 @@ namespace GPlatform::Editor
 
         if (!applied)
         {
-            (void)Restore(before);
+            // A failed multi-part update must not leave a partially applied theme.
+            // Restore the exact pre-call state and notify subscribers of the restored
+            // data, not merely of an invalidation request.
+            if (Restore(before))
+                m_dispatcher->Publish(MakeChangeSet(before));
             return false;
         }
 
-        m_dispatcher->Publish(changes);
+        Snapshot after;
+        if (!Capture(after))
+        {
+            if (Restore(before))
+                m_dispatcher->Publish(MakeChangeSet(before));
+            return false;
+        }
+
+        // Publish an owned, complete description of the state that is now active.
+        // This includes token values, base widget styles and every state override,
+        // even when the initiating edit changed only one category.
+        m_dispatcher->Publish(MakeChangeSet(after));
         return true;
     }
 
