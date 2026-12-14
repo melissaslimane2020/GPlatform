@@ -104,8 +104,10 @@ namespace GPlatform::Core
             if (GetFileAttributesW(target.c_str()) == INVALID_FILE_ATTRIBUTES)
                 return MoveFileExW(temporary.c_str(), target.c_str(),
                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
-            return ReplaceFileW(target.c_str(), temporary.c_str(), nullptr,
-                REPLACEFILE_WRITE_THROUGH, nullptr, nullptr) != FALSE;
+            if (!ReplaceFileW(target.c_str(), temporary.c_str(), nullptr,
+                0, nullptr, nullptr))
+                return false;
+            return FlushExistingFile(target);
         }
 
         void AddIssue(std::vector<ConfigurationValidationIssue>* issues,
@@ -185,17 +187,41 @@ namespace GPlatform::Core
             payload += key + " = " + value + "\n";
 
         const auto backup = BackupPath(path);
-        std::string oldBytes;
-        if (DecodeAndVerify(path, oldBytes))
+        const bool primaryExists = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (primaryExists)
         {
-            if (!CopyFileW(path.c_str(), backup.c_str(), FALSE) || !FlushExistingFile(backup))
+            std::string oldBytes;
+            const bool checksumValid = DecodeAndVerify(path, oldBytes);
+            const auto newline = oldBytes.find('\n');
+            const std::string_view firstLine(oldBytes.data(),
+                newline == std::string::npos ? oldBytes.size() : newline);
+            const bool hasAtomicHeader = firstLine.rfind(HeaderPrefix, 0) == 0;
+
+            // Never promote a damaged atomic generation into the backup. Legacy
+            // pre-checksum .cfg files are parsed and schema-validated before backup.
+            if (checksumValid || !hasAtomicHeader)
             {
-                AddIssue(issues, path, "io.backup_failed",
-                    "The previous verified configuration could not be backed up; save was aborted.");
-                if (report) report->message = "Backup creation failed; primary file was preserved.";
-                return false;
+                Configuration previous = configuration;
+                if (previous.LoadDirect(path, nullptr))
+                {
+                    std::vector<std::pair<std::string, std::string>> previousEntries(
+                        previous.m_values.begin(), previous.m_values.end());
+                    std::sort(previousEntries.begin(), previousEntries.end(),
+                        [](const auto& left, const auto& right) { return left.first < right.first; });
+                    std::string previousPayload;
+                    for (const auto& [key, value] : previousEntries)
+                        previousPayload += key + " = " + value + "\n";
+
+                    if (!WriteVerifiedSnapshot(backup, previousPayload))
+                    {
+                        AddIssue(issues, path, "io.backup_failed",
+                            "The previous valid configuration could not be backed up; save was aborted.");
+                        if (report) report->message = "Backup creation failed; primary file was preserved.";
+                        return false;
+                    }
+                    if (report) report->backupCreated = true;
+                }
             }
-            if (report) report->backupCreated = true;
         }
 
         if (!WriteVerifiedSnapshot(path, payload))
