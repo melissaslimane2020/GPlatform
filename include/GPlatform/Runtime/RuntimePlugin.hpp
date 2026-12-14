@@ -30,9 +30,9 @@ namespace GPlatform::Runtime
         return static_cast<std::uint64_t>(value);
     }
 
-    using RuntimePluginUpdateFunction = void (*)(void* userData, void* world, float deltaSeconds) noexcept;
-    using RuntimePluginEventFunction = void (*)(void* userData, const char* eventName,
-        const void* payload, std::size_t payloadSize) noexcept;
+    using RuntimePluginUpdateFunction = bool (*)(void* userData, void* world, float deltaSeconds);
+    using RuntimePluginEventFunction = bool (*)(void* userData, const char* eventName,
+        const void* payload, std::size_t payloadSize);
 
     // This table is a C-compatible ABI boundary: no STL objects, exceptions,
     // ownership-bearing C++ types, or allocator-dependent values cross the DLL.
