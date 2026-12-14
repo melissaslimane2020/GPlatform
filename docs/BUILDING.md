@@ -64,6 +64,28 @@ Persisted `Project.cfg` and the user configuration file are migrated before eith
 
 Each migration step is schema-validated before any file replacement. A successful migration first creates a non-overwriting `.pre-migration-v1.bak` backup (a numbered suffix is used if that backup already exists), writes a temporary file, and then replaces the original. A replacement failure triggers restoration from the backup. Malformed files, missing migration steps, invalid version markers, schema-invalid results, and files from a newer engine version stop initialization with diagnostics; they are not silently reset or downgraded. Reopening a file already at the current version is a no-op.
 
+## Configuration security
+
+Sensitive configuration keys are protected automatically when persisted. Keys containing
+`secret`, `password`, `passwd`, `token`, `api_key`, `api-key`, `apikey`,
+`access_key`, `private_key`, `credential`, or `connection_string` are encrypted
+with Windows DPAPI for the current Windows user. The in-memory configuration API still
+returns the plaintext value to the engine after a successful load; the on-disk value uses
+a versioned `dpapi:v1:` envelope. A DPAPI value that cannot be decrypted for the current
+Windows user causes the load to fail rather than being treated as plaintext.
+
+Legacy plaintext secrets are upgraded to DPAPI envelopes on their first successful load.
+The atomic rolling backup and named pre-migration backup encrypt sensitive values too.
+Configuration snapshots and their rolling backups receive protected Windows DACLs granting
+full access only to the current user, LocalSystem, and the local Administrators group;
+the engine stops loading an existing configuration if it cannot apply the private ACL.
+Validation diagnostics redact values for keys classified as sensitive.
+
+This automatic classification is key-name based. New secret-bearing settings should use
+descriptive names containing one of the markers above; do not put credentials in ordinary
+keys or log values returned by `Configuration::Get`. DPAPI protection is scoped to the
+Windows user profile and is not a cross-machine secret synchronization mechanism.
+
 ## Runtime logs
 
 The editor logger writes to:
