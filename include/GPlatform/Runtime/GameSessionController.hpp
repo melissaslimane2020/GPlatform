@@ -61,7 +61,9 @@ namespace GPlatform::Runtime
         template<class ProcessInput, class Update, class Render>
         [[nodiscard]] FrameExecutionResult AdvanceFrame(double frameDeltaSeconds,
             Input::InputSystem& input, ProcessInput&& processInput,
-            Update&& update, Render&& render)
+            Update&& update, Render&& render,
+            Core::RuntimeTaskCoordinator* taskCoordinator = nullptr,
+            Core::JobSystem* jobSystem = nullptr)
         {
             if (!m_runtimeScene)
             {
@@ -71,7 +73,8 @@ namespace GPlatform::Runtime
             }
             auto result = m_pipeline.Execute(frameDeltaSeconds, m_runtimeScene->world,
                 m_scheduler, input, std::forward<ProcessInput>(processInput),
-                std::forward<Update>(update), std::forward<Render>(render));
+                std::forward<Update>(update), std::forward<Render>(render),
+                taskCoordinator, jobSystem);
             if (result.completed) m_lastInterpolationAlpha = result.timing.interpolationAlpha;
             return result;
         }
