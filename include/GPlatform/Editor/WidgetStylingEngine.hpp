@@ -15,7 +15,7 @@ namespace GPlatform::Editor
         [[nodiscard]] bool RemoveStateStyle(const std::string& widgetKey, WidgetVisualState state) noexcept;
         [[nodiscard]] bool SetState(const std::string& widgetKey, WidgetVisualState state) noexcept;
         [[nodiscard]] WidgetVisualState GetState(const std::string& widgetKey) const noexcept;
-        [[nodiscard]] ThemeWidgetStyle Resolve(const std::string& widgetKey,
+        [[nodiscard]] ResolvedWidgetStyle Resolve(const std::string& widgetKey,
             const ThemeWidgetStyle& base) const;
         void RemoveWidget(const std::string& widgetKey) noexcept;
         void Clear() noexcept;
