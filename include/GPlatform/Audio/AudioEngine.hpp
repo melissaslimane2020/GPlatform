@@ -33,8 +33,17 @@ struct AudioAcousticZone {
     float radius = 10.0f;
     AudioAcousticEnvironment environment{};
 };
+struct AudioVoiceOcclusionState {
+    float targetTransmission = 1.0f;
+    float currentTransmission = 1.0f;
+    std::uint32_t geometryHitCount = 0;
+    std::uint32_t listenerIndex = AudioClosestListenerIndex;
+    bool occluded = false;
+    std::uint64_t revision = 0;
+};
 struct AudioAcousticStats {
     std::uint64_t updatePasses=0, voicesEvaluated=0, occludedVoices=0, zoneTransitions=0, geometryHits=0;
+    std::uint64_t occlusionStateTransitions=0, smoothedGainUpdates=0;
 };
 struct AudioDspRuntimeStats {
     std::uint64_t callbackCount = 0;
@@ -505,6 +514,7 @@ public:
     [[nodiscard]] bool SetDirection(const std::array<float, 3>& direction) noexcept;
     [[nodiscard]] bool SetVelocity(const std::array<float, 3>& velocity) noexcept;
     [[nodiscard]] float GetAcousticOcclusionGain() const noexcept;
+    [[nodiscard]] bool GetAcousticOcclusionState(AudioVoiceOcclusionState& state) const noexcept;
     [[nodiscard]] std::string GetAcousticZone() const;
 private:
     friend class AudioEngine;
@@ -613,7 +623,9 @@ public:
     [[nodiscard]] bool ResetBusAcousticEnvironment(const std::string& name);
     [[nodiscard]] bool SetAcousticGeometry(std::vector<AudioAcousticTriangle> triangles);
     [[nodiscard]] bool SetAcousticZones(std::vector<AudioAcousticZone> zones);
-    [[nodiscard]] AudioAcousticStats UpdateVoiceAcoustics() noexcept;
+    // Re-evaluates geometry and zones, then exponentially smooths occlusion transmission.
+    // Call from the scene/audio update loop with elapsed seconds for frame-rate independent transitions.
+    [[nodiscard]] AudioAcousticStats UpdateVoiceAcoustics(float deltaSeconds = 1.0f / 60.0f) noexcept;
     [[nodiscard]] AudioAcousticStats GetAcousticStats() const noexcept;
     [[nodiscard]] bool AddBusDspEffect(const std::string& name, const AudioDspChain::EffectConfig& config, std::size_t& index);
     [[nodiscard]] bool SetBusDspEffect(const std::string& name, std::size_t index, const AudioDspChain::EffectConfig& config);
