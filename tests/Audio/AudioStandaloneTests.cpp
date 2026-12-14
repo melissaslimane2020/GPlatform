@@ -503,6 +503,7 @@ int main()
     assert(!voice.SeekToPcmFrame(durationFrames + 1));
     assert(voice.IsPlaying());
     assert(voice.GetPlaybackState() == AudioPlaybackState::Playing);
+    assert(voice.Play()); // Play is idempotent while the voice is already running.
     assert(voice.Pause());
     assert(voice.IsPaused());
     assert(voice.GetPlaybackState() == AudioPlaybackState::Paused);
