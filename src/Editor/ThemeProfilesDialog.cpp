@@ -176,7 +176,9 @@ namespace GPlatform::Editor
             if (success)
             {
                 state.changed = true;
-                Refresh(state, command == ActivateId ? selectedId : std::string_view{});
+                const std::string_view selectedAfterOperation =
+                    command == ActivateId ? std::string_view(selectedId) : std::string_view{};
+                Refresh(state, selectedAfterOperation);
                 SetStatus(state, L"Theme profile operation completed.");
             }
             else
