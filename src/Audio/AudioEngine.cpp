@@ -1930,6 +1930,32 @@ bool AudioEngine::SetPlaybackAutomationTracks(std::vector<AudioAutomationTrack> 
             const auto bus = m_state->buses.find(binding.targetId);
             if (bus == m_state->buses.end() || !bus->second->dspChain ||
                 binding.effectIndex >= bus->second->dspChain->EffectCount()) return false;
+            AudioDspChain::EffectConfig effect{};
+            if (!bus->second->dspChain->GetEffectConfig(binding.effectIndex, effect)) return false;
+            using Effect = AudioDspChain::EffectType;
+            const bool isEq = effect.type == Effect::ParametricEq || effect.type == Effect::LowPass ||
+                effect.type == Effect::HighPass || effect.type == Effect::LowShelf || effect.type == Effect::HighShelf;
+            const bool wetDry = effect.type == Effect::Reverb || effect.type == Effect::Delay ||
+                effect.type == Effect::Saturation || effect.type == Effect::RoomReverb;
+            bool compatible = false;
+            switch (binding.parameter) {
+            case AudioAutomationParameter::FrequencyHz:
+            case AudioAutomationParameter::GainDb: compatible = isEq; break;
+            case AudioAutomationParameter::Wet:
+            case AudioAutomationParameter::Dry: compatible = wetDry; break;
+            case AudioAutomationParameter::ThresholdDb:
+            case AudioAutomationParameter::Ratio: compatible = effect.type == Effect::Compressor; break;
+            case AudioAutomationParameter::CeilingDb: compatible = effect.type == Effect::Limiter; break;
+            case AudioAutomationParameter::DelaySeconds:
+            case AudioAutomationParameter::Feedback: compatible = effect.type == Effect::Delay; break;
+            case AudioAutomationParameter::Drive: compatible = effect.type == Effect::Saturation; break;
+            case AudioAutomationParameter::Pan: compatible = effect.type == Effect::StereoPan; break;
+            case AudioAutomationParameter::ModulationRateHz:
+            case AudioAutomationParameter::ModulationDepth: compatible = effect.type == Effect::Tremolo; break;
+            case AudioAutomationParameter::BitDepth: compatible = effect.type == Effect::BitCrusher; break;
+            default: break;
+            }
+            if (!compatible) return false;
         }
         float minimum = 0.0f, maximum = 4.0f;
         switch (binding.parameter) {
@@ -1971,6 +1997,7 @@ void AudioEngine::ClearPlaybackAutomationTracks() noexcept {
 
 bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexcept {
     if (!m_state) return false;
+    try {
     std::vector<AudioAutomationTrack> tracks;
     {
         std::scoped_lock lock(m_state->mutex);
@@ -2057,11 +2084,14 @@ bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexce
             }
             succeeded = true;
         }
-        if (succeeded && binding.targetKind != AudioAutomationTargetKind::AudioSource) ++applied;
-        else if (!succeeded && binding.targetKind != AudioAutomationTargetKind::AudioSource) ++failed;
+        if (binding.targetKind == AudioAutomationTargetKind::Bus) {
+            if (succeeded) ++applied;
+            else ++failed;
+        }
     }
     for (const auto& update : effects) {
-        if (!SetBusDspEffect(update.bus, update.index, update.config)) ++failed;
+        if (SetBusDspEffect(update.bus, update.index, update.config)) ++applied;
+        else ++failed;
     }
     {
         std::scoped_lock lock(m_state->mutex);
@@ -2069,6 +2099,11 @@ bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexce
         m_state->automationStats.failedApplications += failed;
     }
     return failed == 0;
+    } catch (...) {
+        std::scoped_lock lock(m_state->mutex);
+        ++m_state->automationStats.failedApplications;
+        return false;
+    }
 }
 
 AudioAutomationStats AudioEngine::GetPlaybackAutomationStats() const noexcept {
