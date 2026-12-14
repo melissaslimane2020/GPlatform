@@ -516,6 +516,8 @@ struct AudioVoiceState {
     bool virtualizable = true;
     bool isVirtualized = false;
     std::string concurrencySource, concurrencyCategory, concurrencyGroup;
+    float groupGain = 1.0f;
+    bool groupMuted = false;
     float volume = 1.0f;
     float acousticOcclusionGain = 1.0f;
     std::string baseBusName;
@@ -563,6 +565,8 @@ struct AudioEngineState {
     AudioVoiceStealingStats voiceStealingStats{};
     AudioVoiceVirtualizationStats voiceVirtualizationStats{};
     AudioConcurrencyStats concurrencyStats{};
+    struct VoiceGroupControl { float volume = 1.0f; bool muted = false; };
+    std::unordered_map<std::string, VoiceGroupControl> voiceGroups;
     std::unordered_map<std::string, AudioConcurrencyRule> concurrencyRules;
     std::array<float, 3> listenerPosition{0.0f, 0.0f, 0.0f};
     std::array<float, 3> listenerDirection{0.0f, 0.0f, -1.0f};
@@ -885,6 +889,7 @@ void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState
     playbackState = AudioPlaybackState::Ready; priority = 1.0f; stealable = true;
     virtualizable = true; isVirtualized = false;
     concurrencySource.clear(); concurrencyCategory.clear(); concurrencyGroup.clear();
+    groupGain = 1.0f; groupMuted = false;
     volume = 1.0f; acousticOcclusionGain = 1.0f; baseBusName.clear(); acousticZoneName.clear();
     spatialBlend = 0.0f; position = {0.0f,0.0f,0.0f}; direction = {0.0f,0.0f,-1.0f};
     velocity = {0.0f,0.0f,0.0f}; maxDistance = 100.0f;
@@ -956,9 +961,10 @@ bool IsFiniteVector(const std::array<float, 3>& v) noexcept {
 }
 void ApplySpatialBlendGains(Detail::AudioVoiceState& voice) noexcept {
     constexpr float halfPi = 1.57079632679489661923f;
-    ma_sound_set_volume(&voice.sound, voice.volume * voice.acousticOcclusionGain * std::sin(voice.spatialBlend * halfPi));
+    const float groupGain = voice.groupMuted ? 0.0f : voice.groupGain;
+    ma_sound_set_volume(&voice.sound, voice.volume * groupGain * voice.acousticOcclusionGain * std::sin(voice.spatialBlend * halfPi));
     if (voice.nonSpatialInitialized)
-        ma_sound_set_volume(&voice.nonSpatialSound, voice.volume * voice.acousticOcclusionGain * std::cos(voice.spatialBlend * halfPi));
+        ma_sound_set_volume(&voice.nonSpatialSound, voice.volume * groupGain * voice.acousticOcclusionGain * std::cos(voice.spatialBlend * halfPi));
 }
 }
 AudioEngine::AudioEngine() : m_state(std::make_shared<Detail::AudioEngineState>()) {}
@@ -1039,6 +1045,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->deviceRecoveryStats = {};
     m_state->stopDeviceRecoveryThread.store(true, std::memory_order_release);
     m_state->concurrencyRules.clear();
+    m_state->voiceGroups.clear();
     m_state->listenerPosition = {0.0f, 0.0f, 0.0f};
     m_state->nextCommandSlot = 0;
     ++m_state->commandGeneration;
@@ -1554,6 +1561,13 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->concurrencySource = options.concurrencySource;
     voice->concurrencyCategory = options.concurrencyCategory;
     voice->concurrencyGroup = options.concurrencyGroup;
+    if (!voice->concurrencyGroup.empty()) {
+        const auto group = m_state->voiceGroups.find(voice->concurrencyGroup);
+        if (group != m_state->voiceGroups.end()) {
+            voice->groupGain = group->second.volume;
+            voice->groupMuted = group->second.muted;
+        }
+    }
     voice->position = options.position;
     const float sourceDirectionLength = std::sqrt(options.direction[0]*options.direction[0] +
         options.direction[1]*options.direction[1] + options.direction[2]*options.direction[2]);
@@ -2515,6 +2529,88 @@ AudioConcurrencyStats AudioEngine::GetConcurrencyStats() const noexcept {
     if (!m_state) return {};
     std::scoped_lock lock(m_state->mutex);
     return m_state->concurrencyStats;
+}
+
+bool AudioEngine::GetVoiceGroupStats(const std::string& name, AudioVoiceGroupStats& stats) const noexcept {
+    stats = {};
+    if (!m_state || name.empty()) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    const auto control = m_state->voiceGroups.find(name);
+    if (control == m_state->voiceGroups.end()) return false;
+    stats.name = name;
+    stats.volume = control->second.volume;
+    stats.muted = control->second.muted;
+    for (const auto& weak : m_state->voices) {
+        const auto voice = weak.lock();
+        if (!voice || !voice->initialized.load(std::memory_order_acquire) ||
+            voice->concurrencyGroup != name ||
+            voice->playbackState == AudioPlaybackState::Finished ||
+            voice->playbackState == AudioPlaybackState::Stopped ||
+            voice->playbackState == AudioPlaybackState::Failed ||
+            voice->playbackState == AudioPlaybackState::Invalidated) continue;
+        ++stats.totalVoices;
+        switch (voice->playbackState) {
+        case AudioPlaybackState::Playing: ++stats.playingVoices; break;
+        case AudioPlaybackState::Paused: ++stats.pausedVoices; break;
+        case AudioPlaybackState::Scheduled: ++stats.scheduledVoices; break;
+        case AudioPlaybackState::Virtualized: ++stats.virtualizedVoices; break;
+        default: break;
+        }
+    }
+    return true;
+}
+
+bool AudioEngine::SetVoiceGroupVolume(const std::string& name, float volume) noexcept {
+    if (!m_state || name.empty() || !std::isfinite(volume) || volume < 0.0f || volume > 4.0f) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    auto& control = m_state->voiceGroups[name];
+    control.volume = volume;
+    for (const auto& weak : m_state->voices) {
+        const auto voice = weak.lock();
+        if (!voice || !voice->initialized.load(std::memory_order_acquire) ||
+            voice->concurrencyGroup != name) continue;
+        voice->groupGain = volume;
+        ApplySpatialBlendGains(*voice);
+    }
+    return true;
+}
+
+bool AudioEngine::SetVoiceGroupMuted(const std::string& name, bool muted) noexcept {
+    if (!m_state || name.empty()) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    auto& control = m_state->voiceGroups[name];
+    control.muted = muted;
+    for (const auto& weak : m_state->voices) {
+        const auto voice = weak.lock();
+        if (!voice || !voice->initialized.load(std::memory_order_acquire) ||
+            voice->concurrencyGroup != name) continue;
+        voice->groupMuted = muted;
+        ApplySpatialBlendGains(*voice);
+    }
+    return true;
+}
+
+std::size_t AudioEngine::StopVoiceGroup(const std::string& name) noexcept {
+    if (!m_state || name.empty()) return 0;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return 0;
+    std::size_t stopped = 0;
+    for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
+        auto voice = it->lock();
+        if (!voice) { it = m_state->voices.erase(it); continue; }
+        ++it;
+        if (!voice->initialized.load(std::memory_order_acquire) || voice->concurrencyGroup != name ||
+            voice->playbackState == AudioPlaybackState::Finished ||
+            voice->playbackState == AudioPlaybackState::Stopped ||
+            voice->playbackState == AudioPlaybackState::Failed ||
+            voice->playbackState == AudioPlaybackState::Invalidated) continue;
+        voice->DestroyLocked();
+        ++stopped;
+    }
+    return stopped;
 }
 
 AudioVoiceVirtualizationStats AudioEngine::GetVoiceVirtualizationStats() const noexcept {
