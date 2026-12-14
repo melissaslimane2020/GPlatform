@@ -10,6 +10,7 @@
 #include <utility>
 #include <cstdint>
 #include <limits>
+#include <functional>
 #include <vector>
 namespace GPlatform::Audio {
 inline constexpr std::uint32_t AudioClosestListenerIndex = (std::numeric_limits<std::uint32_t>::max)();
@@ -370,6 +371,18 @@ struct AudioPlaybackEventStats {
     std::uint64_t queued = 0;
     std::uint64_t peakQueued = 0;
 };
+using AudioPlaybackCallback = std::function<void(const AudioPlaybackEvent&)>;
+using AudioPlaybackCallbackHandle = std::uint64_t;
+struct AudioVoiceCallbackStats {
+    std::uint64_t registrations = 0;
+    std::uint64_t unregistrations = 0;
+    std::uint64_t dispatchPasses = 0;
+    std::uint64_t eventsDispatched = 0;
+    std::uint64_t callbackInvocations = 0;
+    std::uint64_t callbackFailures = 0;
+    std::uint64_t callbacksSkippedAfterUnregister = 0;
+    std::uint64_t activeCallbacks = 0;
+};
 struct AudioAutomationStats {
     std::uint64_t evaluationPasses = 0;
     std::uint64_t valuesApplied = 0;
@@ -716,6 +729,13 @@ public:
     // Drains up to maxEvents in FIFO order. Events are produced by actual voice state transitions.
     [[nodiscard]] std::vector<AudioPlaybackEvent> DrainPlaybackEvents(std::size_t maxEvents = 256);
     [[nodiscard]] AudioPlaybackEventStats GetPlaybackEventStats() const noexcept;
+    // Callbacks run only when DispatchPlaybackCallbacks is called, never on the audio thread.
+    // Invocation uses a snapshot: unregister prevents future snapshots; an already-snapshotted
+    // callback may complete once. Callbacks may safely register/unregister or call engine APIs.
+    [[nodiscard]] AudioPlaybackCallbackHandle RegisterPlaybackCallback(AudioPlaybackCallback callback);
+    [[nodiscard]] bool UnregisterPlaybackCallback(AudioPlaybackCallbackHandle handle) noexcept;
+    [[nodiscard]] std::size_t DispatchPlaybackCallbacks(std::size_t maxEvents = 256);
+    [[nodiscard]] AudioVoiceCallbackStats GetVoiceCallbackStats() const noexcept;
     // Installs frame-domain automation. AudioVoice targetId is the decimal GetId() of one live voice;
     // AudioSource targetId is an exact source path and applies to every live instance of that source.
     // DspEffect targetId is a bus name and effectIndex identifies the live effect slot.
