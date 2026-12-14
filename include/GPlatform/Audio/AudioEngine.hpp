@@ -163,6 +163,14 @@ struct AudioVoiceStealingStats {
     std::uint64_t protectedVoicesSkipped = 0;
     std::uint64_t pausedOrScheduledVoicesSkipped = 0;
     std::uint64_t peakActiveVoices = 0;
+    std::uint64_t candidateEvaluations = 0;
+    std::uint64_t eligibleVictims = 0;
+    std::uint64_t noEligibleVictimRejections = 0;
+    std::uint64_t selectedByLowerAudibility = 0;
+    std::uint64_t selectedByAgeTieBreak = 0;
+    float lastSelectedPriority = 0.0f;
+    float lastSelectedAudibility = 0.0f;
+    float lastSelectedDistance = 0.0f;
 };
 
 enum class AudioConcurrencyScope : std::uint8_t { Source, Category, Group };
