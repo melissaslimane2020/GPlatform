@@ -357,6 +357,10 @@ struct AudioBusState {
     std::uint32_t sampleRate = 48000;
     std::uint32_t channels = 2;
     std::unique_ptr<AudioDspChain> dspChain;
+    bool acousticEnvironmentConfigured = false;
+    std::size_t acousticReverbIndex = 0;
+    std::size_t acousticDampingIndex = 0;
+    AudioAcousticEnvironment acousticEnvironment{};
     // Retired chains are reclaimed only by control-thread maintenance. The
     // fixed capacity turns prolonged readers into explicit backpressure.
     static constexpr std::size_t RetiredChainCapacity = 8;
@@ -1571,6 +1575,91 @@ AudioBusId AudioEngine::CreateBus(const AudioBusConfig& config) {
     m_state->lastError.clear();
     return id;
 }
+bool AudioEngine::SetBusAcousticEnvironment(const std::string& name,
+    const AudioAcousticEnvironment& environment) {
+    if (!m_state || name.empty() || !std::isfinite(environment.wet) ||
+        !std::isfinite(environment.dry) || !std::isfinite(environment.decaySeconds) ||
+        !std::isfinite(environment.roomWidth) || !std::isfinite(environment.highFrequencyDampingHz) ||
+        environment.wet < 0.0f || environment.wet > 1.0f || environment.dry < 0.0f ||
+        environment.dry > 2.0f || environment.decaySeconds < 0.05f ||
+        environment.decaySeconds > 10.0f || environment.roomWidth < 0.0f ||
+        environment.roomWidth > 1.0f || environment.highFrequencyDampingHz < 20.0f)
+        return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    const auto found = m_state->buses.find(name);
+    if (found == m_state->buses.end()) return false;
+    auto& bus = *found->second;
+    const float nyquist = static_cast<float>(bus.sampleRate) * 0.49f;
+    if (environment.highFrequencyDampingHz >= nyquist) return false;
+    AudioDspChain::EffectConfig reverb{};
+    reverb.type = AudioDspChain::EffectType::RoomReverb;
+    reverb.enabled = environment.enabled;
+    reverb.wet = environment.wet;
+    reverb.dry = environment.dry;
+    reverb.decaySeconds = environment.decaySeconds;
+    reverb.roomWidth = environment.roomWidth;
+    AudioDspChain::EffectConfig damping{};
+    damping.type = AudioDspChain::EffectType::LowPass;
+    damping.enabled = environment.enabled;
+    damping.frequencyHz = environment.highFrequencyDampingHz;
+    damping.q = 0.707f;
+    try {
+        const bool replaced = Detail::ReplaceBusDspChain(bus, [&](AudioDspChain& chain) {
+            if (bus.acousticEnvironmentConfigured) {
+                return chain.SetEffect(bus.acousticReverbIndex, reverb) &&
+                    chain.SetEffect(bus.acousticDampingIndex, damping);
+            }
+            std::size_t reverbIndex = 0, dampingIndex = 0;
+            if (!chain.AddEffect(reverb, reverbIndex)) return false;
+            if (!chain.AddEffect(damping, dampingIndex)) {
+                (void)chain.RemoveEffect(reverbIndex);
+                return false;
+            }
+            bus.acousticReverbIndex = reverbIndex;
+            bus.acousticDampingIndex = dampingIndex;
+            return true;
+        });
+        if (!replaced) return false;
+        bus.acousticEnvironment = environment;
+        bus.acousticEnvironmentConfigured = true;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool AudioEngine::GetBusAcousticEnvironment(const std::string& name,
+    AudioAcousticEnvironment& environment) const noexcept {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    const auto found = m_state->buses.find(name);
+    if (found == m_state->buses.end() || !found->second->acousticEnvironmentConfigured) return false;
+    environment = found->second->acousticEnvironment;
+    return true;
+}
+
+bool AudioEngine::ResetBusAcousticEnvironment(const std::string& name) {
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    const auto found = m_state->buses.find(name);
+    if (found == m_state->buses.end() || !found->second->acousticEnvironmentConfigured) return false;
+    auto& bus = *found->second;
+    try {
+        const bool replaced = Detail::ReplaceBusDspChain(bus, [&](AudioDspChain& chain) {
+            return chain.SetEnabled(bus.acousticReverbIndex, false) &&
+                chain.SetEnabled(bus.acousticDampingIndex, false);
+        });
+        if (!replaced) return false;
+        bus.acousticEnvironment.enabled = false;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 bool AudioEngine::AddBusDspEffect(const std::string& name, const AudioDspChain::EffectConfig& config, std::size_t& index) {
     if (!m_state) return false;
     std::scoped_lock lock(m_state->mutex);
