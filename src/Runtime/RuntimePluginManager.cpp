@@ -450,6 +450,55 @@ namespace GPlatform::Runtime
         return true;
     }
 
+
+    bool RuntimePluginManager::Reload(const std::string& pluginId,
+        const std::filesystem::path& replacementLibrary, std::string* error)
+    {
+        if (!IsAtSafePoint())
+            return SetError("Plugins can only be reloaded at a runtime safe point.", error);
+
+        const auto found = std::find_if(m_plugins.begin(), m_plugins.end(),
+            [&](const LoadedPlugin& item) { return item.info.id == pluginId; });
+        if (found == m_plugins.end())
+            return SetError("Plugin is not loaded: " + pluginId, error);
+
+        const auto previousLibrary = found->info.libraryPath;
+        std::vector<std::string> previouslyLoaded;
+        previouslyLoaded.reserve(m_plugins.size());
+        for (const auto& item : m_plugins) previouslyLoaded.push_back(item.info.id);
+
+        if (!Unload(pluginId, error)) return false;
+
+        std::string replacementError;
+        if (Load(replacementLibrary, &replacementError))
+        {
+            if (IsLoaded(pluginId))
+            {
+                if (error) error->clear();
+                return true;
+            }
+
+            // A replacement must keep the stable plugin identifier so existing
+            // dependency declarations continue to refer to the same contract.
+            const auto current = LoadedPlugins();
+            for (const auto& item : current)
+            {
+                if (std::find(previouslyLoaded.begin(), previouslyLoaded.end(), item.id) ==
+                    previouslyLoaded.end())
+                    (void)Unload(item.id, nullptr);
+            }
+            replacementError = "Replacement library declared a different plugin identifier.";
+        }
+
+        std::string restoreError;
+        if (Load(previousLibrary, &restoreError))
+            return SetError("Plugin reload failed; the previous version was restored. " +
+                replacementError, error);
+
+        return SetError("Plugin reload failed and the previous version could not be restored. " +
+            replacementError + " Restore error: " + restoreError, error);
+    }
+
     bool RuntimePluginManager::UnloadAll(std::string* error)
     {
         if (m_scheduler.IsUpdating())
