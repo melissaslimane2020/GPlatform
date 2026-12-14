@@ -9,6 +9,7 @@
 #include <string>
 #include <utility>
 #include <cstdint>
+#include <limits>
 #include <vector>
 namespace GPlatform::Audio {
 namespace Detail { struct AudioEngineState; struct AudioVoiceState; }
