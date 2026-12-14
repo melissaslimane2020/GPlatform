@@ -3,6 +3,7 @@
 #include "GPlatform/Runtime/FixedTimestepLoop.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <functional>
