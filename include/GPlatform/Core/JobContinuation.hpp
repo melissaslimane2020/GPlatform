@@ -2,10 +2,13 @@
 
 #include "GPlatform/Core/JobSystem.hpp"
 
+#include <cstddef>
 #include <exception>
+#include <functional>
 #include <future>
 #include <memory>
 #include <type_traits>
+#include <vector>
 #include <utility>
 
 namespace GPlatform::Core
