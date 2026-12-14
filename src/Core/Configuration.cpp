@@ -1,6 +1,7 @@
 #include "GPlatform/Core/Configuration.hpp"
 #include "GPlatform/Core/AtomicConfigurationStore.hpp"
 #include "GPlatform/Core/EventBus.hpp"
+#include "GPlatform/Core/ConfigurationSecurity.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -46,7 +47,8 @@ namespace GPlatform::Core
         void AddIssue(std::vector<ConfigurationValidationIssue>& issues, std::string key,
             std::string value, std::string code, std::string message)
         {
-            issues.push_back({std::move(key), std::move(message), std::move(value), std::move(code)});
+            const auto safeValue = ConfigurationSecurity::Redact(key, value);
+            issues.push_back({std::move(key), std::move(message), safeValue, std::move(code)});
         }
     }
 
@@ -276,6 +278,22 @@ namespace GPlatform::Core
             if (issues) AddIssue(*issues, path.string(), {}, "io.read_failed", "An I/O error occurred while reading configuration.");
             return false;
         }
+        for (auto& [key, value] : parsed)
+        {
+            if (ConfigurationSecurity::IsSensitiveKey(key) && value.starts_with("dpapi:v1:"))
+            {
+                std::string plaintext;
+                std::string securityError;
+                if (!ConfigurationSecurity::UnprotectSecret(value, plaintext, &securityError))
+                {
+                    if (issues) AddIssue(*issues, key, value, "security.secret_decryption_failed",
+                        "A protected configuration secret could not be decrypted for the current Windows user.");
+                    return false;
+                }
+                value = std::move(plaintext);
+            }
+        }
+
         auto candidate = m_values;
         for (auto& [key, value] : parsed) candidate.insert_or_assign(key, value);
         if (m_schema)
@@ -294,7 +312,23 @@ namespace GPlatform::Core
     bool Configuration::Save(const std::filesystem::path& path,
         std::vector<ConfigurationValidationIssue>* issues) const
     {
-        return AtomicConfigurationStore{}.Save(*this, path, nullptr, issues);
+        Configuration protectedSnapshot = *this;
+        for (auto& [key, value] : protectedSnapshot.m_values)
+        {
+            if (!ConfigurationSecurity::IsSensitiveKey(key) || value.starts_with("dpapi:v1:"))
+                continue;
+            std::string protectedValue;
+            std::string securityError;
+            if (!ConfigurationSecurity::ProtectSecret(value, protectedValue, &securityError))
+            {
+                if (issues)
+                    AddIssue(*issues, key, value, "security.secret_encryption_failed",
+                        "A sensitive configuration value could not be encrypted; the file was not written.");
+                return false;
+            }
+            value = std::move(protectedValue);
+        }
+        return AtomicConfigurationStore{}.Save(protectedSnapshot, path, nullptr, issues);
     }
 
     bool Configuration::Set(std::string key, std::string value)
