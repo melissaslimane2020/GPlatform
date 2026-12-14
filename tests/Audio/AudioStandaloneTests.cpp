@@ -1867,7 +1867,7 @@ int main()
         assert(callbackStats.callbackInvocations == 4);
         assert(callbackStats.callbackFailures == 0);
         const auto throwingHandle = callbackEngine.RegisterPlaybackCallback(
-            [](const AudioPlaybackEvent&) { throw std::runtime_error("subscriber failure"); });
+            [](const AudioPlaybackEvent&) { throw 1; });
         const auto observingHandle = callbackEngine.RegisterPlaybackCallback(
             [&](const AudioPlaybackEvent& event) { callbackOrder.push_back(event.type); });
         assert(throwingHandle != 0 && observingHandle != 0);
