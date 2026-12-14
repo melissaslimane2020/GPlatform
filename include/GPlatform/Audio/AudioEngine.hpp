@@ -371,8 +371,17 @@ struct AudioPlaybackOptions {
     // Metadata supplied by the media/library layer and attached to this playback instance.
     AudioPlaybackMetadata metadata{};
 };
+struct AudioVoiceOwnershipStats {
+    std::uint64_t ownershipChecks = 0;
+    std::uint64_t acceptedOwnershipChecks = 0;
+    std::uint64_t rejectedForeignOwnership = 0;
+    std::uint64_t activeOwnedVoices = 0;
+    std::uint64_t ownerEngineId = 0;
+};
 class AudioVoice final {
 public:
+    // Immutable identity of the engine that created this voice; zero after invalidation.
+    [[nodiscard]] std::uint64_t GetOwnerEngineId() const noexcept;
     // Stable process-unique identity for this playback instance; zero means no identity.
     [[nodiscard]] std::uint64_t GetId() const noexcept;
     AudioVoice() = default;
@@ -464,6 +473,11 @@ public:
     [[nodiscard]] std::uint32_t GetChannels() const noexcept;
     // Engine mix/output format. The engine graph mixes float PCM at this rate/channel count.
     [[nodiscard]] AudioFormatInfo GetOutputFormat() const noexcept;
+    // Stable identity for this engine instance, including across shutdown/reinitialize.
+    [[nodiscard]] std::uint64_t GetId() const noexcept;
+    // Ownership is exclusive and immutable; foreign-engine handles are never adopted.
+    [[nodiscard]] bool OwnsVoice(const AudioVoice& voice) const noexcept;
+    [[nodiscard]] AudioVoiceOwnershipStats GetVoiceOwnershipStats() const noexcept;
     [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
     // Resolves only a currently live voice. Released, stale, and foreign IDs return an empty handle.
