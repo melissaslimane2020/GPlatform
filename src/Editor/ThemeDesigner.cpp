@@ -7,6 +7,7 @@
 #include <array>
 #include <charconv>
 #include <cwchar>
+#include <limits>
 #include <string>
 #include <vector>
 
