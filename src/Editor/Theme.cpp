@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <vector>
 #include <unordered_map>
+#include <utility>
 
 namespace GPlatform::Editor
 {
