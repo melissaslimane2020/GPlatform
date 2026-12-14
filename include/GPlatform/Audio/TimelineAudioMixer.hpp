@@ -441,6 +441,13 @@ namespace GPlatform::Audio
             return true;
         }
 
+        void ForceResynchronize(const Timeline::PlaybackSnapshot& snapshot) noexcept
+        {
+            if (!m_attached) return;
+            m_wasPlaying = false;
+            Synchronize(snapshot);
+        }
+
         void Synchronize(const Timeline::PlaybackSnapshot& snapshot) noexcept
         {
             if (!m_attached) return;
