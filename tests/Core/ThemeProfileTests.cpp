@@ -1,0 +1,132 @@
+#include "GPlatform/Editor/ThemeRepository.hpp"
+#include "GPlatform/Editor/Theme.hpp"
+#include "GPlatform/Editor/ThemeTokens.hpp"
+
+#include <Windows.h>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+namespace
+{
+    bool ReplaceVersion(const std::filesystem::path& path, const std::string& version)
+    {
+        std::ifstream input(path, std::ios::binary);
+        if (!input) return false;
+        std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        const auto marker = bytes.find("theme_version=");
+        if (marker == std::string::npos) return false;
+        const auto end = bytes.find('\n', marker);
+        bytes.replace(marker, end == std::string::npos ? bytes.size() - marker : end - marker,
+            "theme_version=" + version);
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        return static_cast<bool>(output);
+    }
+}
+
+int main()
+{
+    using namespace GPlatform::Editor;
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
+
+    const auto root = std::filesystem::temp_directory_path() /
+        ("GPlatformThemeProfiles_" + GPlatform::Core::NewGuid());
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+    auto& manager = ThemeManager::Instance();
+    manager.Reset();
+    ThemeChangeDispatcher dispatcher;
+    ThemeRepository repository(root, manager, dispatcher);
+
+    if (!repository.InitializeRepository()) return 2;
+    if (repository.ListProfiles().size() != 1 || repository.GetActiveProfile().name != "Default") return 3;
+    if (repository.CreateProfile("") || repository.CreateProfile("Default")) return 4;
+
+    ThemeTokenRegistry darkTokens;
+    if (!manager.ExportTokens(darkTokens) ||
+        !darkTokens.SetColor("accent", RGB(12, 34, 56)) ||
+        !manager.ImportTokens(darkTokens)) return 5;
+    ThemeWidgetStyle darkStyle{};
+    darkStyle.background = RGB(21, 31, 41);
+    if (!manager.SetWidgetStyle("profile.test.widget", darkStyle)) return 6;
+    WidgetStylePatch darkHover{};
+    darkHover.background = RGB(31, 41, 51);
+    if (!manager.SetWidgetStateStyle("profile.test.widget", WidgetVisualState::Hover, darkHover)) return 7;
+    if (!repository.CreateProfile("Dark")) return 8;
+    const auto profilesAfterDark = repository.ListProfiles();
+    const auto dark = std::find_if(profilesAfterDark.begin(), profilesAfterDark.end(),
+        [](const auto& item) { return item.name == "Dark"; });
+    if (dark == profilesAfterDark.end()) return 9;
+    const auto darkId = dark->profileId;
+
+    manager.Reset();
+    ThemeTokenRegistry lightTokens;
+    if (!manager.ExportTokens(lightTokens) ||
+        !lightTokens.SetColor("accent", RGB(220, 180, 90)) ||
+        !manager.ImportTokens(lightTokens)) return 10;
+    if (!repository.CreateProfile("Light")) return 11;
+    const auto profilesAfterLight = repository.ListProfiles();
+    const auto light = std::find_if(profilesAfterLight.begin(), profilesAfterLight.end(),
+        [](const auto& item) { return item.name == "Light"; });
+    if (light == profilesAfterLight.end()) return 12;
+    const auto lightId = light->profileId;
+
+    if (!repository.ActivateProfile(darkId)) return 13;
+    if (manager.Palette().accent != RGB(12, 34, 56)) return 14;
+    const auto* activeDarkStyle = manager.FindWidgetStyle("profile.test.widget");
+    const auto* activeDarkHover = manager.FindWidgetStateStyle("profile.test.widget", WidgetVisualState::Hover);
+    if (!activeDarkStyle || activeDarkStyle->background != RGB(21, 31, 41) ||
+        !activeDarkHover || activeDarkHover->background != RGB(31, 41, 51)) return 15;
+
+    if (repository.DeleteProfile(darkId)) return 16;
+    if (!repository.ActivateProfile(lightId)) return 17;
+    if (manager.Palette().accent != RGB(220, 180, 90) ||
+        manager.FindWidgetStyle("profile.test.widget") != nullptr ||
+        manager.FindWidgetStateStyle("profile.test.widget", WidgetVisualState::Hover) != nullptr) return 18;
+
+    // A profile edit remains isolated until explicitly saved to that profile.
+    ThemeTokenRegistry transient;
+    if (!manager.ExportTokens(transient) || !transient.SetColor("accent", RGB(1, 2, 3)) ||
+        !manager.ImportTokens(transient)) return 19;
+    if (!repository.ActivateProfile(darkId) || manager.Palette().accent != RGB(12, 34, 56)) return 20;
+
+    if (!repository.DuplicateProfile(darkId)) return 21;
+    auto profiles = repository.ListProfiles();
+    const auto duplicate = std::find_if(profiles.begin(), profiles.end(),
+        [](const auto& item) { return item.name == "Dark Copy"; });
+    if (duplicate == profiles.end()) return 22;
+    const auto duplicateId = duplicate->profileId;
+    if (!repository.RenameProfile(duplicateId, "Night") ||
+        !repository.RenameProfile(duplicateId, "Dark")) return 23;
+    if (!repository.DeleteProfile(duplicateId)) return 24;
+
+    const auto exported = root / L"dark-export.gtheme";
+    if (!repository.ExportProfile(darkId, exported)) return 25;
+    const auto legacyV3 = root / L"legacy-v3.gtheme";
+    std::filesystem::copy_file(exported, legacyV3, std::filesystem::copy_options::overwrite_existing, error);
+    if (error || !ReplaceVersion(legacyV3, "3") || !repository.ImportProfile(legacyV3)) return 26;
+
+    const auto future = root / L"future.gtheme";
+    std::filesystem::copy_file(exported, future, std::filesystem::copy_options::overwrite_existing, error);
+    if (error || !ReplaceVersion(future, "999") || repository.ImportProfile(future)) return 27;
+    const auto empty = root / L"empty.gtheme";
+    { std::ofstream output(empty, std::ios::binary); }
+    if (repository.ImportProfile(empty)) return 28;
+
+    if (!repository.SaveActiveProfile()) return 29;
+    const auto activeBeforeRestart = repository.GetActiveProfile().profileId;
+    {
+        ThemeRepository restarted(root, manager, dispatcher);
+        if (!restarted.InitializeRepository()) return 30;
+        if (restarted.GetActiveProfile().profileId != activeBeforeRestart) return 31;
+        if (manager.Palette().accent != RGB(12, 34, 56)) return 32;
+        if (!manager.FindWidgetStyle("profile.test.widget") ||
+            !manager.FindWidgetStateStyle("profile.test.widget", WidgetVisualState::Hover)) return 33;
+    }
+
+    std::filesystem::remove_all(root, error);
+    CoUninitialize();
+    return 0;
+}
