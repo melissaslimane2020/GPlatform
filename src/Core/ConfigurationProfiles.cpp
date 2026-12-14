@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <string>
+#include <utility>
 
 namespace GPlatform::Core
 {
@@ -18,7 +19,7 @@ namespace GPlatform::Core
     }
 
     bool ConfigurationProfileManager::Parse(std::string_view name,
-        ConfigurationProfile& profile) noexcept
+        ConfigurationProfile& profile
     {
         const auto normalized = Normalize(name);
         if (normalized == "development") profile = ConfigurationProfile::Development;
@@ -42,7 +43,7 @@ namespace GPlatform::Core
     }
 
     ConfigurationProfile ConfigurationProfileManager::Resolve(std::string_view requested,
-        ConfigurationProfile fallback) noexcept
+        ConfigurationProfile fallback
     {
         ConfigurationProfile profile{};
         return Parse(requested, profile) ? profile : fallback;
