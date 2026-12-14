@@ -676,6 +676,12 @@ int main()
         assert(gp_audio_voice_set_spatial_blend(apiEngine, apiVoice, 0.0f) == 1);
         assert(gp_audio_voice_set_priority(apiEngine, apiVoice, 0.8f) == 1);
         assert(gp_audio_voice_set_stealable(apiEngine, apiVoice, 0) == 1);
+        const float apiPosition[3] = {1.0f, 2.0f, 3.0f};
+        const float apiDirection[3] = {0.0f, 0.0f, -1.0f};
+        const float apiVelocity[3] = {0.5f, 0.0f, 0.0f};
+        assert(gp_audio_voice_set_position(apiEngine, apiVoice, apiPosition) == 1);
+        assert(gp_audio_voice_set_direction(apiEngine, apiVoice, apiDirection) == 1);
+        assert(gp_audio_voice_set_velocity(apiEngine, apiVoice, apiVelocity) == 1);
         GpAudioMetadata apiMetadata{};
         std::strncpy(apiMetadata.title, "Script Controlled Track", sizeof(apiMetadata.title)-1);
         apiMetadata.year = 2026;
@@ -696,6 +702,11 @@ int main()
         assert(gp_audio_engine_read_pcm(apiEngine, apiRender.data(), 128, &apiRenderedFrames) == 1);
         assert(apiRenderedFrames == 128);
         assert(gp_audio_voice_get_state(apiEngine, apiVoice, &apiState) == 1 && apiState == GP_AUDIO_STOPPED);
+        GpAudioPlaybackEvent apiEvents[16]{};
+        std::uint32_t apiEventCount = 0;
+        assert(gp_audio_engine_drain_events(apiEngine, apiEvents, 16, &apiEventCount) == 1);
+        assert(apiEventCount > 0 && apiEvents[0].sequence > 0);
+        assert(std::string(apiEvents[0].source_path).find("gplatform-audio-voice-transport.wav") != std::string::npos);
         assert(gp_audio_voice_stop(apiEngine, apiVoice) == 1);
         assert(gp_audio_voice_release(apiEngine, apiVoice) == 1);
         assert(gp_audio_voice_get_state(apiEngine, apiVoice, &apiState) == 0);
