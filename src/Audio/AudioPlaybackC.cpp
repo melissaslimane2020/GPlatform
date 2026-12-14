@@ -120,6 +120,17 @@ int32_t gp_audio_engine_get_mix_format(GpAudioPlaybackEngine* engine, GpAudioFor
     if (!engine || !out) return 0;
     return Guard([&] { std::scoped_lock lock(engine->mutex); *out = ConvertFormat(engine->engine.GetOutputFormat()); return out->sample_rate != 0; });
 }
+int32_t gp_audio_engine_get_voice_lifecycle_stats(GpAudioPlaybackEngine* engine, GpAudioVoiceLifecycleStats* out) {
+    if (!engine || !out) return 0;
+    return Guard([&] {
+        std::scoped_lock lock(engine->mutex);
+        const auto s = engine->engine.GetVoiceLifecycleStats();
+        *out = {s.voicesCreated,s.voicesReleased,s.activeVoices,s.peakActiveVoices,
+            s.readyVoices,s.scheduledVoices,s.playingVoices,s.pausedVoices,
+            s.virtualizedVoices,s.stoppedVoices,s.finishedVoices,s.failedVoices};
+        return true;
+    });
+}
 int32_t gp_audio_engine_set_master_volume(GpAudioPlaybackEngine* engine, float volume) {
     if (!engine) return 0;
     return Guard([&] { std::scoped_lock lock(engine->mutex); return engine->engine.SetMasterVolume(volume); });
