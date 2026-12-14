@@ -413,6 +413,29 @@ struct AudioPlaybackOptions {
     // Metadata supplied by the media/library layer and attached to this playback instance.
     AudioPlaybackMetadata metadata{};
 };
+enum class AudioVoiceEnvelopeStage : std::uint8_t { Off, Attack, Decay, Sustain, Release, Finished };
+struct AudioVoiceEnvelopeConfig {
+    float attackSeconds = 0.01f;
+    float decaySeconds = 0.08f;
+    float sustainLevel = 0.75f;
+    float releaseSeconds = 0.2f;
+    bool stopOnReleaseComplete = true;
+};
+struct AudioVoiceEnvelopeState {
+    AudioVoiceEnvelopeStage stage = AudioVoiceEnvelopeStage::Off;
+    float gain = 1.0f;
+    float elapsedSeconds = 0.0f;
+    bool active = false;
+    std::uint64_t revision = 0;
+};
+struct AudioVoiceEnvelopeStats {
+    std::uint64_t updatePasses = 0;
+    std::uint64_t voicesEvaluated = 0;
+    std::uint64_t stageTransitions = 0;
+    std::uint64_t completedReleases = 0;
+    std::uint64_t gainUpdates = 0;
+    std::uint64_t stoppedVoices = 0;
+};
 struct AudioVoiceSpatialState {
     std::uint64_t voiceId = 0;
     std::uint64_t revision = 0;
@@ -496,6 +519,11 @@ public:
     [[nodiscard]] bool GetLengthInPcmFrames(std::uint64_t& frames) const noexcept;
     [[nodiscard]] bool SetVolume(float volume) noexcept;
     [[nodiscard]] float GetVolume() const noexcept;
+    // Starts a per-instance ADSR envelope from silence.
+    [[nodiscard]] bool StartEnvelope(const AudioVoiceEnvelopeConfig& config) noexcept;
+    // Enters the release stage from the current envelope gain.
+    [[nodiscard]] bool ReleaseEnvelope() noexcept;
+    [[nodiscard]] bool GetEnvelopeState(AudioVoiceEnvelopeState& state) const noexcept;
     // Re-route both native spatial/non-spatial playback nodes to an existing mixer bus.
     // The previous route is restored if either native connection fails.
     [[nodiscard]] bool SetBus(const std::string& busName);
@@ -688,6 +716,9 @@ public:
     // Evaluate on the control/update thread using the same absolute PCM-frame domain as playback.
     [[nodiscard]] bool EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexcept;
     [[nodiscard]] AudioAutomationStats GetPlaybackAutomationStats() const noexcept;
+    // Advance active per-voice ADSR envelopes using elapsed wall-clock seconds.
+    [[nodiscard]] AudioVoiceEnvelopeStats UpdateVoiceEnvelopes(float deltaSeconds) noexcept;
+    [[nodiscard]] AudioVoiceEnvelopeStats GetVoiceEnvelopeStats() const noexcept;
     [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
 private:
     std::shared_ptr<Detail::AudioEngineState> m_state;
