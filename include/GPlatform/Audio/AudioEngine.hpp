@@ -540,9 +540,9 @@ public:
     [[nodiscard]] AudioConcurrencyStats GetConcurrencyStats() const noexcept;
     // Named groups are live control domains independent of buses and concurrency limits.
     // Settings persist for future voices assigned to the same concurrencyGroup name.
-    [[nodiscard]] bool GetVoiceGroupStats(const std::string& name, AudioVoiceGroupStats& stats) const noexcept;
-    [[nodiscard]] bool SetVoiceGroupVolume(const std::string& name, float volume) noexcept;
-    [[nodiscard]] bool SetVoiceGroupMuted(const std::string& name, bool muted) noexcept;
+    [[nodiscard]] bool GetVoiceGroupStats(const std::string& name, AudioVoiceGroupStats& stats) const;
+    [[nodiscard]] bool SetVoiceGroupVolume(const std::string& name, float volume);
+    [[nodiscard]] bool SetVoiceGroupMuted(const std::string& name, bool muted);
     [[nodiscard]] std::size_t StopVoiceGroup(const std::string& name) noexcept;
     // Installs or updates a live room-reflection and high-frequency damping stage on a bus.
     [[nodiscard]] bool SetBusAcousticEnvironment(const std::string& name, const AudioAcousticEnvironment& environment);
