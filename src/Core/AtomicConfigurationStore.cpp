@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <iterator>
+#include <mutex>
 #include <utility>
 
 #include <cstdint>
@@ -19,6 +20,10 @@ namespace GPlatform::Core
 {
     namespace
     {
+        // Serialize the complete read/backup/replace transaction within this process.
+        // This prevents concurrent Configuration instances from racing on the same .cfg/.bak pair.
+        std::mutex g_configurationPersistenceMutex;
+
         constexpr char HeaderPrefix[] = "# GPLATFORM_ATOMIC_V1 checksum=";
 
         std::uint64_t Hash(std::string_view bytes)
@@ -136,6 +141,7 @@ namespace GPlatform::Core
         const std::filesystem::path& path, AtomicConfigurationReport* report,
         std::vector<ConfigurationValidationIssue>* issues) const
     {
+        const std::lock_guard<std::mutex> persistenceLock(g_configurationPersistenceMutex);
         if (report)
         {
             *report = {};
@@ -263,6 +269,7 @@ namespace GPlatform::Core
         const std::filesystem::path& path, AtomicConfigurationReport* report,
         std::vector<ConfigurationValidationIssue>* issues) const
     {
+        const std::lock_guard<std::mutex> persistenceLock(g_configurationPersistenceMutex);
         if (report)
         {
             *report = {};
@@ -362,6 +369,7 @@ namespace GPlatform::Core
     bool AtomicConfigurationStore::RestoreBackup(const std::filesystem::path& path,
         AtomicConfigurationReport* report) const
     {
+        const std::lock_guard<std::mutex> persistenceLock(g_configurationPersistenceMutex);
         if (report)
         {
             *report = {};
