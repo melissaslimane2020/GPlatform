@@ -24,6 +24,17 @@ namespace GPlatform::Editor
         bool visible = true;
     };
 
+    struct ResolvedWidgetStyle
+    {
+        COLORREF background = CLR_INVALID;
+        COLORREF foreground = CLR_INVALID;
+        COLORREF border = CLR_INVALID;
+        COLORREF hover = CLR_INVALID;
+        COLORREF pressed = CLR_INVALID;
+        int borderThickness = -1;
+        int cornerRadius = -1;
+    };
+
     enum class WidgetVisualState : unsigned char { Normal, Hover, Pressed, Focus, Selected, Disabled, Count };
 
     struct WidgetStylePatch
