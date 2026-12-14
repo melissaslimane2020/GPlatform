@@ -43,7 +43,7 @@ int main()
     if (engine.GetState("windowA/button1") != WidgetVisualState::Normal) return 17;
     if (!engine.SetState("windowA/button1", WidgetVisualState::Hover) ||
         engine.Resolve("windowA/button1", base).background != hover.background) return 18;
-    engine.RemoveWidget("windowA/button1");
+    if (!engine.RemoveWidget("windowA/button1")) return 26;
     if (engine.Resolve("windowA/button1", base).background != base.background ||
         engine.GetState("windowA/button1") != WidgetVisualState::Normal ||
         engine.FindBaseStyle("windowA/button1") != nullptr ||
