@@ -506,6 +506,8 @@ struct AudioEngineState {
     AudioMemoryBudgetStats memoryBudgetStats{};
     std::vector<AudioPlaybackHistoryEntry> playbackHistory;
     std::vector<AudioPlaybackEvent> playbackEvents;
+    std::vector<AudioAutomationTrack> automationTracks;
+    AudioAutomationStats automationStats{};
     std::uint64_t nextPlaybackEventSequence = 1;
     AudioPlaybackEventStats playbackEventStats{};
     static constexpr std::size_t MaxPlaybackEvents = 1024;
@@ -1910,6 +1912,168 @@ AudioCommandQueueStats AudioEngine::GetCommandQueueStats() const noexcept {
     stats.approximateDepth = m_state->commandQueue.ApproximateSize();
     stats.capacity = m_state->commandQueue.Capacity();
     return stats;
+}
+
+bool AudioEngine::SetPlaybackAutomationTracks(std::vector<AudioAutomationTrack> tracks) {
+    if (!m_state || tracks.size() > 4096) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    const float nyquistLimit = static_cast<float>(ma_engine_get_sample_rate(&m_state->engine)) * 0.49f;
+    const float maxDelay = static_cast<float>(AudioDspChain::ReverbBufferFrames - 1) /
+        static_cast<float>(ma_engine_get_sample_rate(&m_state->engine));
+    for (const auto& track : tracks) {
+        if (!track.IsValid()) return false;
+        const auto& binding = track.binding;
+        if (binding.targetKind == AudioAutomationTargetKind::Bus &&
+            !m_state->buses.contains(binding.targetId)) return false;
+        if (binding.targetKind == AudioAutomationTargetKind::DspEffect) {
+            const auto bus = m_state->buses.find(binding.targetId);
+            if (bus == m_state->buses.end() || !bus->second->dspChain ||
+                binding.effectIndex >= bus->second->dspChain->EffectCount()) return false;
+        }
+        float minimum = 0.0f, maximum = 4.0f;
+        switch (binding.parameter) {
+        case AudioAutomationParameter::Volume: minimum = 0.0f; maximum = 4.0f; break;
+        case AudioAutomationParameter::Pitch: minimum = 0.05f; maximum = 8.0f; break;
+        case AudioAutomationParameter::SpatialBlend: minimum = 0.0f; maximum = 1.0f; break;
+        case AudioAutomationParameter::Priority: minimum = 0.0f; maximum = 1.0f; break;
+        case AudioAutomationParameter::DopplerFactor: minimum = 0.0f; maximum = 10.0f; break;
+        case AudioAutomationParameter::FrequencyHz: minimum = 20.0f; maximum = std::min(20000.0f, nyquistLimit); break;
+        case AudioAutomationParameter::GainDb: minimum = -24.0f; maximum = 24.0f; break;
+        case AudioAutomationParameter::Wet: minimum = 0.0f; maximum = 1.0f; break;
+        case AudioAutomationParameter::Dry: minimum = 0.0f; maximum = 2.0f; break;
+        case AudioAutomationParameter::ThresholdDb: minimum = -60.0f; maximum = 0.0f; break;
+        case AudioAutomationParameter::Ratio: minimum = 1.0f; maximum = 40.0f; break;
+        case AudioAutomationParameter::CeilingDb: minimum = -24.0f; maximum = 0.0f; break;
+        case AudioAutomationParameter::DelaySeconds: minimum = 0.001f; maximum = maxDelay; break;
+        case AudioAutomationParameter::Feedback: minimum = 0.0f; maximum = 0.95f; break;
+        case AudioAutomationParameter::Drive: minimum = 1.0f; maximum = 20.0f; break;
+        case AudioAutomationParameter::Pan: minimum = -1.0f; maximum = 1.0f; break;
+        case AudioAutomationParameter::ModulationRateHz: minimum = 0.1f; maximum = 20.0f; break;
+        case AudioAutomationParameter::ModulationDepth: minimum = 0.0f; maximum = 1.0f; break;
+        case AudioAutomationParameter::BitDepth: minimum = 2.0f; maximum = 16.0f; break;
+        default: return false;
+        }
+        for (const auto& key : track.lane.Keys())
+            if (!std::isfinite(key.value) || key.value < minimum || key.value > maximum) return false;
+    }
+    m_state->automationTracks = std::move(tracks);
+    m_state->automationStats.trackCount = m_state->automationTracks.size();
+    return true;
+}
+
+void AudioEngine::ClearPlaybackAutomationTracks() noexcept {
+    if (!m_state) return;
+    std::scoped_lock lock(m_state->mutex);
+    m_state->automationTracks.clear();
+    m_state->automationStats.trackCount = 0;
+}
+
+bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexcept {
+    if (!m_state) return false;
+    std::vector<AudioAutomationTrack> tracks;
+    {
+        std::scoped_lock lock(m_state->mutex);
+        if (!m_state->initialized) return false;
+        try { tracks = m_state->automationTracks; }
+        catch (...) { ++m_state->automationStats.failedApplications; return false; }
+        ++m_state->automationStats.evaluationPasses;
+        m_state->automationStats.lastEvaluatedFrame = playbackFrame;
+    }
+    struct EffectUpdate {
+        std::string bus;
+        std::size_t index = 0;
+        AudioDspChain::EffectConfig config{};
+    };
+    std::vector<EffectUpdate> effects;
+    std::uint64_t applied = 0, failed = 0;
+    for (const auto& track : tracks) {
+        const auto& binding = track.binding;
+        const float value = track.lane.Evaluate(playbackFrame);
+        bool succeeded = false;
+        if (binding.targetKind == AudioAutomationTargetKind::Bus) {
+            succeeded = SetBusVolume(binding.targetId, value);
+        } else if (binding.targetKind == AudioAutomationTargetKind::AudioSource) {
+            std::vector<AudioVoice> targets;
+            {
+                std::scoped_lock lock(m_state->mutex);
+                if (!m_state->initialized) return false;
+                try {
+                    for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
+                        auto voice = it->lock();
+                        if (!voice) { it = m_state->voices.erase(it); continue; }
+                        ++it;
+                        if (voice->sourcePath == binding.targetId &&
+                            voice->initialized.load(std::memory_order_acquire))
+                            targets.emplace_back(AudioVoice{std::move(voice)});
+                    }
+                } catch (...) { ++failed; continue; }
+            }
+            for (const auto& voice : targets) {
+                bool changed = false;
+                switch (binding.parameter) {
+                case AudioAutomationParameter::Volume: changed = voice.SetVolume(value); break;
+                case AudioAutomationParameter::Pitch: changed = voice.SetPitch(value); break;
+                case AudioAutomationParameter::SpatialBlend: changed = voice.SetSpatialBlend(value); break;
+                case AudioAutomationParameter::Priority: changed = voice.SetPriority(value); break;
+                case AudioAutomationParameter::DopplerFactor: changed = voice.SetDopplerFactor(value); break;
+                default: break;
+                }
+                if (changed) { ++applied; succeeded = true; }
+                else ++failed;
+            }
+        } else if (binding.targetKind == AudioAutomationTargetKind::DspEffect) {
+            auto update = std::find_if(effects.begin(), effects.end(), [&](const EffectUpdate& item) {
+                return item.bus == binding.targetId && item.index == binding.effectIndex;
+            });
+            if (update == effects.end()) {
+                EffectUpdate item;
+                item.bus = binding.targetId;
+                item.index = binding.effectIndex;
+                if (!GetBusDspEffectConfig(item.bus, item.index, item.config)) {
+                    ++failed;
+                    continue;
+                }
+                effects.push_back(std::move(item));
+                update = std::prev(effects.end());
+            }
+            switch (binding.parameter) {
+            case AudioAutomationParameter::FrequencyHz: update->config.frequencyHz = value; break;
+            case AudioAutomationParameter::GainDb: update->config.gainDb = value; break;
+            case AudioAutomationParameter::Wet: update->config.wet = value; break;
+            case AudioAutomationParameter::Dry: update->config.dry = value; break;
+            case AudioAutomationParameter::ThresholdDb: update->config.thresholdDb = value; break;
+            case AudioAutomationParameter::Ratio: update->config.ratio = value; break;
+            case AudioAutomationParameter::CeilingDb: update->config.ceilingDb = value; break;
+            case AudioAutomationParameter::DelaySeconds: update->config.delaySeconds = value; break;
+            case AudioAutomationParameter::Feedback: update->config.feedback = value; break;
+            case AudioAutomationParameter::Drive: update->config.drive = value; break;
+            case AudioAutomationParameter::Pan: update->config.pan = value; break;
+            case AudioAutomationParameter::ModulationRateHz: update->config.modulationRateHz = value; break;
+            case AudioAutomationParameter::ModulationDepth: update->config.modulationDepth = value; break;
+            case AudioAutomationParameter::BitDepth: update->config.bitDepth = value; break;
+            default: ++failed; break;
+            }
+            succeeded = true;
+        }
+        if (succeeded && binding.targetKind != AudioAutomationTargetKind::AudioSource) ++applied;
+        else if (!succeeded && binding.targetKind != AudioAutomationTargetKind::AudioSource) ++failed;
+    }
+    for (const auto& update : effects) {
+        if (!SetBusDspEffect(update.bus, update.index, update.config)) ++failed;
+    }
+    {
+        std::scoped_lock lock(m_state->mutex);
+        m_state->automationStats.valuesApplied += applied;
+        m_state->automationStats.failedApplications += failed;
+    }
+    return failed == 0;
+}
+
+AudioAutomationStats AudioEngine::GetPlaybackAutomationStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->automationStats;
 }
 
 bool AudioEngine::ReadPcmFrames(float* output, std::uint64_t frameCount, std::uint64_t& framesRead) noexcept {
