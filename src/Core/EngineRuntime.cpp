@@ -51,7 +51,15 @@ namespace GPlatform::Core
     }
     EngineRuntime::EngineRuntime()
         : m_faultRecovery((std::filesystem::current_path() / "Logs" / "runtime-faults.log").string()),
-          m_resources(&m_events) {}
+          m_resources(&m_events)
+    {
+        m_runtimeEvents.SetObserverFailureHandler(
+            [](const RuntimeEvent&, const std::string&)
+            {
+                Logger::Write(LogLevel::Error,
+                    L"Runtime event observer failed; dispatch continued for remaining observers.");
+            });
+    }
     EngineRuntime::~EngineRuntime() { Shutdown(); }
 
     bool EngineRuntime::Initialize(const std::filesystem::path& configPath,
