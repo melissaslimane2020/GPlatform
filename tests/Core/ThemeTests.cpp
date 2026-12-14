@@ -80,9 +80,11 @@ int main()
         restoredStyle->width != 188 || restoredStyle->height != 36 ||
         restoredStyle->fontFace != L"Arial" || restoredStyle->enabled || !restoredStyle->visible) return 15;
     // State-specific patches must survive a full theme save/reset/load cycle.
-    const std::array<WidgetVisualState, 6> persistedStates{{
+    const std::array<WidgetVisualState, 12> persistedStates{{
         WidgetVisualState::Normal, WidgetVisualState::Hover, WidgetVisualState::Pressed,
-        WidgetVisualState::Focus, WidgetVisualState::Selected, WidgetVisualState::Disabled
+        WidgetVisualState::Focus, WidgetVisualState::Selected, WidgetVisualState::Disabled,
+        WidgetVisualState::Checked, WidgetVisualState::Expanded, WidgetVisualState::Collapsed,
+        WidgetVisualState::Error, WidgetVisualState::Warning, WidgetVisualState::Loading
     }};
     for (std::size_t i = 0; i < persistedStates.size(); ++i)
     {
