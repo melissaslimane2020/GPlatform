@@ -4,6 +4,7 @@
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
+#include "GPlatform/Editor/ThemeDesigner.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectExportService.hpp"
@@ -95,7 +96,8 @@ namespace
         CommandTimelineSlideTool,
         CommandThemeSettings = 1200,
         CommandThemeReset = 1201,
-        CommandWidgetInspector = 1202
+        CommandWidgetInspector = 1202,
+        CommandThemeDesigner = 1203
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -2477,8 +2479,7 @@ namespace
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"Window");
 
         HMENU appearance = CreatePopupMenu();
-        AppendMenuW(appearance, MF_STRING, CommandThemeSettings, L"Customize Theme Colors...");
-        AppendMenuW(appearance, MF_STRING, CommandWidgetInspector, L"Widget Inspector...");
+        AppendMenuW(appearance, MF_STRING, CommandThemeDesigner, L"Theme Designer...");
         AppendMenuW(appearance, MF_STRING, CommandThemeReset, L"Reset Theme to Defaults");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(appearance), L"Appearance");
 
@@ -2682,10 +2683,10 @@ namespace
         {
             switch (LOWORD(wParam))
             {
+            case CommandThemeDesigner:
             case CommandThemeSettings:
             {
-                auto& theme = GPlatform::Editor::ThemeManager::Instance();
-                if (theme.EditPalette(window, GetThemeConfigPath()))
+                if (GPlatform::Editor::ThemeDesigner::Show(window, GetThemeConfigPath()))
                 {
                     ApplyThemeToOpenWindows(window);
                     ApplyMenuTheme(window);
@@ -2694,8 +2695,7 @@ namespace
             }
             case CommandWidgetInspector:
             {
-                auto& theme = GPlatform::Editor::ThemeManager::Instance();
-                if (theme.EditWidgetInspector(window, GetThemeConfigPath()))
+                if (GPlatform::Editor::ThemeDesigner::Show(window, GetThemeConfigPath()))
                 {
                     ApplyThemeToOpenWindows(window);
                     ApplyMenuTheme(window);
