@@ -70,6 +70,10 @@ int main()
     assert(playback.Snapshot().position == 5 * TicksPerSecond);
     assert(playback.BeginScrub());
     assert(playback.Snapshot().state == PlaybackState::Paused);
+    const auto scrubStart = PlaybackController::Clock::now();
+    const auto frozen = playback.AdvanceTo(scrubStart + 2s);
+    assert(frozen.state == PlaybackState::Paused);
+    assert(frozen.position == 5 * TicksPerSecond);
     assert(playback.ScrubTo(5 * TicksPerSecond + 123456, true));
     assert(playback.Snapshot().position == 5 * TicksPerSecond);
     assert(playback.ScrubToFrame(180));
