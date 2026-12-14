@@ -8,6 +8,11 @@ int main()
     WidgetStylingEngine engine;
     ThemeWidgetStyle base{};
     base.background = RGB(10, 20, 30);
+    if (!engine.SetBaseStyle("windowA/button1", base) ||
+        !engine.SetBaseStyle("windowA/button2", ThemeWidgetStyle{})) return 21;
+    if (!engine.FindBaseStyle("windowA/button1") ||
+        engine.FindBaseStyle("windowB/button1") ||
+        engine.BaseStyles().size() != 2) return 22;
     base.foreground = RGB(240, 240, 240);
     WidgetStylePatch hover{}; hover.background = RGB(40, 50, 60);
     WidgetStylePatch pressed{}; pressed.background = RGB(70, 80, 90);
@@ -40,8 +45,12 @@ int main()
         engine.Resolve("windowA/button1", base).background != hover.background) return 18;
     engine.RemoveWidget("windowA/button1");
     if (engine.Resolve("windowA/button1", base).background != base.background ||
-        engine.GetState("windowA/button1") != WidgetVisualState::Normal) return 19;
+        engine.GetState("windowA/button1") != WidgetVisualState::Normal ||
+        engine.FindBaseStyle("windowA/button1") != nullptr ||
+        engine.FindBaseStyle("windowA/button2") == nullptr) return 19;
     if (engine.SetState("", WidgetVisualState::Hover) ||
         engine.SetState("x", WidgetVisualState::Count)) return 20;
+    engine.Clear();
+    if (!engine.BaseStyles().empty() || engine.GetState("windowA/button2") != WidgetVisualState::Normal) return 23;
     return 0;
 }
