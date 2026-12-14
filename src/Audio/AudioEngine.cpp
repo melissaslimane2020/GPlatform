@@ -1388,8 +1388,8 @@ bool AudioVoice::Pause() noexcept {
             m_state->playbackState = AudioPlaybackState::Failed;
         return false;
     }
-    ma_sound_set_stop_time_in_pcm_frames(&m_state->sound, 0);
-    ma_sound_set_stop_time_in_pcm_frames(&m_state->nonSpatialSound, 0);
+    ma_sound_reset_stop_time_and_fade(&m_state->sound);
+    ma_sound_reset_stop_time_and_fade(&m_state->nonSpatialSound);
     m_state->scheduledStopFrame = 0;
     m_state->pausedFrame = cursor;
     m_state->playbackState = AudioPlaybackState::Paused;
@@ -1413,10 +1413,8 @@ bool AudioVoice::Stop() noexcept {
         m_state->playbackState = AudioPlaybackState::Failed;
         return false;
     }
-    ma_sound_set_start_time_in_pcm_frames(&m_state->sound, 0);
-    ma_sound_set_start_time_in_pcm_frames(&m_state->nonSpatialSound, 0);
-    ma_sound_set_stop_time_in_pcm_frames(&m_state->sound, 0);
-    ma_sound_set_stop_time_in_pcm_frames(&m_state->nonSpatialSound, 0);
+    ma_sound_reset_stop_time_and_fade(&m_state->sound);
+    ma_sound_reset_stop_time_and_fade(&m_state->nonSpatialSound);
     m_state->pausedFrame = 0;
     m_state->scheduledStartFrame = 0;
     m_state->scheduledStopFrame = 0;
@@ -1442,8 +1440,8 @@ bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept 
         m_state->playbackState = AudioPlaybackState::Failed;
         return false;
     }
-    ma_sound_set_stop_time_in_pcm_frames(&m_state->sound, 0);
-    ma_sound_set_stop_time_in_pcm_frames(&m_state->nonSpatialSound, 0);
+    ma_sound_reset_stop_time_and_fade(&m_state->sound);
+    ma_sound_reset_stop_time_and_fade(&m_state->nonSpatialSound);
     ma_sound_set_start_time_in_pcm_frames(&m_state->sound, engineFrame);
     ma_sound_set_start_time_in_pcm_frames(&m_state->nonSpatialSound, engineFrame);
     if (ma_sound_start(&m_state->sound) != MA_SUCCESS || ma_sound_start(&m_state->nonSpatialSound) != MA_SUCCESS) {
