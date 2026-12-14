@@ -627,6 +627,7 @@ int main()
     // Exercise the exported C ABI exactly as an external scripting FFI client does.
     {
         GpAudioEngineConfig apiConfig{};
+        gp_audio_engine_config_init(&apiConfig);
         apiConfig.sample_rate = 48000;
         apiConfig.channels = 2;
         apiConfig.max_voices = 8;
@@ -645,17 +646,9 @@ int main()
         assert(gp_audio_engine_set_master_volume(apiEngine, 0.8f) == 1);
 
         GpAudioPlayOptions apiOptions{};
+        gp_audio_play_options_init(&apiOptions);
         apiOptions.volume = 0.7f;
-        apiOptions.pitch = 1.0f;
         apiOptions.spatial_blend = 0.0f;
-        apiOptions.position[0] = apiOptions.position[1] = apiOptions.position[2] = 0.0f;
-        apiOptions.direction[2] = -1.0f;
-        apiOptions.min_distance = 1.0f;
-        apiOptions.max_distance = 100.0f;
-        apiOptions.doppler_factor = 1.0f;
-        apiOptions.priority = 1.0f;
-        apiOptions.stealable = 1;
-        apiOptions.virtualizable = 1;
         GpAudioVoiceId apiVoice = 0;
         assert(gp_audio_play_file(apiEngine, wavePath.string().c_str(), &apiOptions, &apiVoice) == 1);
         assert(apiVoice != 0);
