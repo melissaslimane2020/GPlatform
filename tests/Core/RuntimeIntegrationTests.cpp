@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -157,11 +158,13 @@ namespace
             "Runtime lifecycle observer could not be unsubscribed.");
 
         const std::vector<RuntimeEventKind> expected{
+            RuntimeEventKind::StateChanged,
             RuntimeEventKind::StartupBeginning,
             RuntimeEventKind::StateChanged,
             RuntimeEventKind::EngineStarted,
             RuntimeEventKind::FaultReported,
             RuntimeEventKind::SystemError,
+            RuntimeEventKind::StateChanged,
             RuntimeEventKind::ShutdownBeginning,
             RuntimeEventKind::StateChanged,
             RuntimeEventKind::EngineStopped
