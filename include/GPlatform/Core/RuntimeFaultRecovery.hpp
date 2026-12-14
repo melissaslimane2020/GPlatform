@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstddef>
 #include <fstream>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -75,6 +76,8 @@ namespace GPlatform::Core
             record.message = std::move(message);
             record.severity = severity;
             record.timestamp = std::chrono::system_clock::now();
+            m_subsystems[found->second].isolated = true;
+            record.isolated = true;
             m_history.push_back(record);
             Persist(m_history.back());
             if (severity == RuntimeFaultSeverity::Critical)
@@ -216,7 +219,10 @@ namespace GPlatform::Core
             if (m_historyFile.empty()) return;
             try
             {
-                std::ofstream output(m_historyFile, std::ios::app);
+                const std::filesystem::path path(m_historyFile);
+                if (!path.parent_path().empty())
+                    std::filesystem::create_directories(path.parent_path());
+                std::ofstream output(path, std::ios::app);
                 if (!output) return;
                 const auto time = std::chrono::duration_cast<std::chrono::milliseconds>(
                     record.timestamp.time_since_epoch()).count();
