@@ -131,7 +131,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     PlayerHost player;
-    if (!player.runtime.Initialize() || !LoadGame(player.runtime, contentPath) ||
+    if (!player.runtime.Initialize({}, GPlatform::Core::ConfigurationProfile::Player) || !LoadGame(player.runtime, contentPath) ||
         !RegisterGameInput(player.input) || !player.runtime.Start(player.input))
     {
         const std::string error = player.runtime.GetLastError();
@@ -144,6 +144,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         if (!extractedPackageRoot.empty()) { std::error_code cleanup; std::filesystem::remove_all(extractedPackageRoot, cleanup); }
         return EXIT_FAILURE;
     }
+
+    player.renderer.SetVSync(player.runtime.Config().GetBool("renderer.vsync", true));
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
