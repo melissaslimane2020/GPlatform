@@ -166,14 +166,11 @@ namespace GPlatform::Editor
         return WidgetVisualState::Normal;
     }
 
-    ResolvedWidgetStyle Win32WidgetStylingAdapter::Resolve(HWND widget, WidgetKeyResolver resolver,
-        WidgetVisualState state) noexcept
+    ResolvedWidgetStyle Win32WidgetStylingAdapter::ResolveKey(const std::string& key, WidgetVisualState state) noexcept
     {
-        if (!m_engine || !resolver) return {};
+        if (!m_engine || key.empty()) return {};
         try
         {
-            const std::string key = resolver(widget);
-            if (key.empty()) return {};
             (void)m_engine->SetState(key, state);
             const ThemeWidgetStyle empty{};
             const auto* base = m_engine->FindBaseStyle(key);
@@ -184,6 +181,14 @@ namespace GPlatform::Editor
                 resolved.background = resolved.pressed;
             return resolved;
         }
+        catch (...) { return {}; }
+    }
+
+    ResolvedWidgetStyle Win32WidgetStylingAdapter::Resolve(HWND widget, WidgetKeyResolver resolver,
+        WidgetVisualState state) noexcept
+    {
+        if (!resolver) return {};
+        try { return ResolveKey(resolver(widget), state); }
         catch (...) { return {}; }
     }
 
@@ -342,7 +347,27 @@ namespace GPlatform::Editor
         else if ((item->itemState & ODS_CHECKED) != 0) state = WidgetVisualState::Selected;
         else if ((item->itemState & ODS_HOTLIGHT) != 0) state = WidgetVisualState::Hover;
         else if ((item->itemState & ODS_FOCUS) != 0) state = WidgetVisualState::Focus;
-        const auto resolved = Resolve(item->hwndItem, resolver, state);
+        const auto resolved = item->CtlType == ODT_MENU ? ResolveKey(key, state) : Resolve(item->hwndItem, resolver, state);
+        if (item->CtlType == ODT_MENU)
+        {
+            const COLORREF background = resolved.background != CLR_INVALID ? resolved.background :
+                (state == WidgetVisualState::Normal ? m_palette.menuBackground : StateBackground(m_palette, state));
+            const COLORREF foreground = resolved.foreground != CLR_INVALID ? resolved.foreground : StateForeground(m_palette, state);
+            HBRUSH brush = CreateSolidBrush(background);
+            if (!brush) return false;
+            FillRect(item->hDC, &item->rcItem, brush);
+            DeleteObject(brush);
+            wchar_t text[512]{};
+            GetMenuStringW(reinterpret_cast<HMENU>(item->hwndItem), item->itemID, text,
+                static_cast<int>(std::size(text)), MF_BYCOMMAND);
+            SetBkMode(item->hDC, TRANSPARENT);
+            SetTextColor(item->hDC, foreground);
+            RECT bounds = item->rcItem;
+            InflateRect(&bounds, -8, 0);
+            DrawTextW(item->hDC, text, -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            if ((item->itemState & ODS_FOCUS) != 0) { InflateRect(&bounds, -2, -2); DrawFocusRect(item->hDC, &bounds); }
+            return true;
+        }
         if (item->CtlType == ODT_BUTTON)
         {
             DrawButtonSurface(*item, m_palette, m_metrics, resolved, state);
