@@ -2631,11 +2631,17 @@ bool AudioEngine::SetVoiceRoutingRules(std::vector<AudioVoiceRoutingRule> rules)
         }
     }
     for (auto& route : routes) {
+        std::string requestedBus;
+        {
+            std::scoped_lock lock(m_state->mutex);
+            if (route.first.m_state) requestedBus = route.first.m_state->requestedBusName;
+        }
         if (route.first.GetBus() == route.second) {
             std::scoped_lock lock(m_state->mutex);
             ++m_state->voiceRoutingStats.voicesUnchanged;
         } else if (route.first.SetBus(route.second)) {
             std::scoped_lock lock(m_state->mutex);
+            if (route.first.m_state) route.first.m_state->requestedBusName = requestedBus;
             ++m_state->voiceRoutingStats.voicesRouted;
         } else {
             std::scoped_lock lock(m_state->mutex);
