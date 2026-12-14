@@ -2,6 +2,7 @@
 #include "GPlatform/Runtime/RuntimeDiagnostics.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <condition_variable>
 #include <functional>
@@ -282,8 +283,17 @@ namespace GPlatform::Runtime
 
     bool RuntimePluginManager::SetEventBus(Core::EventBus* events) noexcept
     {
-        if (!IsAtSafePoint() || !m_plugins.empty()) return false;
+        if (!IsAtSafePoint()) return false;
+        for (const auto& plugin : m_plugins)
+        {
+            if (HasCapability(PluginCapabilityBits(plugin.info.capabilities),
+                RuntimePluginCapability::Events) && plugin.hostState &&
+                plugin.hostState->events != events)
+                return false;
+        }
         m_events = events;
+        for (auto& plugin : m_plugins)
+            if (plugin.hostState) plugin.hostState->events = events;
         return true;
     }
 
