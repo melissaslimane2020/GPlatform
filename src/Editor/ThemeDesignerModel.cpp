@@ -332,6 +332,27 @@ namespace GPlatform::Editor
             const auto found = m_saved.widgetStyles.find(key);
             if (found == m_saved.widgetStyles.end() || !SameStyle(style, found->second)) return true;
         }
+        const auto describeStateEntry = [](const WidgetStylingEngine::Entry& entry)
+        {
+            const auto color = [](COLORREF value)
+            {
+                return value == CLR_INVALID ? std::string("inherit") :
+                    ValueText(ThemeDesignerValue{value});
+            };
+            std::ostringstream out;
+            out << "active=" << static_cast<unsigned>(entry.active);
+            for (std::size_t i = 0; i < entry.styles.size(); ++i)
+            {
+                const auto& patch = entry.styles[i];
+                if (patch.IsEmpty()) continue;
+                out << ";state[" << i << "]={bg:" << color(patch.background)
+                    << ",fg:" << color(patch.foreground)
+                    << ",border:" << color(patch.border)
+                    << ",borderThickness:" << patch.borderThickness
+                    << ",cornerRadius:" << patch.cornerRadius << "}";
+            }
+            return out.str();
+        };
         for (const auto& [key, entry] : current.widgetStates)
         {
             const auto found = m_saved.widgetStates.find(key);
@@ -424,13 +445,13 @@ namespace GPlatform::Editor
             }
             if (changed)
                 differences.push_back({"widget_states:" + key, ThemeDesignerCategory::States,
-                    old == m_saved.widgetStates.end() ? "<default>" : "saved state patches",
-                    "current state patches"});
+                    old == m_saved.widgetStates.end() ? "<default>" : describeStateEntry(old->second),
+                    describeStateEntry(entry)});
         }
         for (const auto& [key, entry] : m_saved.widgetStates)
             if (!current.widgetStates.contains(key))
                 differences.push_back({"widget_states:" + key, ThemeDesignerCategory::States,
-                    "saved state patches", "<default>"});
+                    describeStateEntry(entry), "<default>"});
         return differences;
     }
 }
