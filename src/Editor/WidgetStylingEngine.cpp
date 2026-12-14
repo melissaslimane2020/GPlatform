@@ -86,6 +86,12 @@ namespace GPlatform::Editor
         return result;
     }
 
-    void WidgetStylingEngine::RemoveWidget(const std::string& key) noexcept { m_entries.erase(key); m_baseStyles.erase(key); }
+    bool WidgetStylingEngine::RemoveWidget(const std::string& key) noexcept
+    {
+        if (key.empty()) return false;
+        const bool stateRemoved = m_entries.erase(key) != 0;
+        const bool baseRemoved = m_baseStyles.erase(key) != 0;
+        return stateRemoved || baseRemoved;
+    }
     void WidgetStylingEngine::Clear() noexcept { m_entries.clear(); m_baseStyles.clear(); }
 }
