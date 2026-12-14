@@ -29,6 +29,7 @@ namespace GPlatform::Editor
         void Subscribe(HWND root, ThemeChangeCallback callback);
         void Unsubscribe(HWND root);
         void Publish(const ThemeChangeSet& changes);
+        [[nodiscard]] bool BindCurrentThread() noexcept { return EnsureDispatchWindow(); }
 
         [[nodiscard]] std::size_t SubscriberCount() const noexcept;
         [[nodiscard]] bool IsUiThread() const noexcept
