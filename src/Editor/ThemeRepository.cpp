@@ -260,6 +260,7 @@ namespace GPlatform::Editor
         std::ostringstream manifest;
         manifest << "manifest_version=1\n";
         manifest << "active_profile_id=" << m_activeProfileId << "\n";
+        manifest << "default_profile_id=" << m_defaultProfileId << "\n";
         manifest << "profile_count=" << m_profiles.size() << "\n";
         for (std::size_t index = 0; index < m_profiles.size(); ++index)
         {
@@ -288,7 +289,8 @@ namespace GPlatform::Editor
                     std::istreambuf_iterator<char>());
         }
         const std::string activeContents =
-            "active_theme_version=1\nactive_profile_id=" + m_activeProfileId + "\n";
+            "active_theme_version=1\nactive_profile_id=" + m_activeProfileId +
+            "\ndefault_profile_id=" + m_defaultProfileId + "\n";
         if (!AtomicWrite(activePath, activeContents))
         {
             SetError("Could not atomically update active-theme.cfg.");
@@ -346,11 +348,16 @@ namespace GPlatform::Editor
         }
 
         const auto active = values["active_profile_id"];
-        if (!IsSafeId(active) || std::none_of(profiles.begin(), profiles.end(),
-            [&](const auto& profile) { return profile.profileId == active; }))
+        const auto defaultProfile = values["default_profile_id"];
+        if (!IsSafeId(active) || !IsSafeId(defaultProfile) ||
+            std::none_of(profiles.begin(), profiles.end(),
+                [&](const auto& profile) { return profile.profileId == active; }) ||
+            std::none_of(profiles.begin(), profiles.end(),
+                [&](const auto& profile) { return profile.profileId == defaultProfile; }))
             return false;
         m_profiles = std::move(profiles);
         m_activeProfileId = active;
+        m_defaultProfileId = defaultProfile;
         return true;
     }
 
@@ -445,6 +452,7 @@ namespace GPlatform::Editor
 
         m_profiles = {initial};
         m_activeProfileId = initial.profileId;
+        m_defaultProfileId = initial.profileId;
         if (!WriteManifest())
         {
             std::filesystem::remove_all(destination.parent_path(), error);
@@ -509,16 +517,24 @@ namespace GPlatform::Editor
             std::filesystem::create_directories(file.parent_path(), error);
             if (error || !m_manager->Save(file)) { SetError("Could not reconstruct a Default profile."); return false; }
             recovered.push_back(std::move(info));
+            m_defaultProfileId = info.profileId;
         }
 
-        std::string requestedActive;
+        std::string requestedActive, requestedDefault;
         std::map<std::string, std::string> activeValues;
         if (ReadKeyValues(m_dataDirectory / L"active-theme.cfg", activeValues))
+        {
             requestedActive = activeValues["active_profile_id"];
+            requestedDefault = activeValues["default_profile_id"];
+        }
         m_profiles = std::move(recovered);
-        m_activeProfileId = std::any_of(m_profiles.begin(), m_profiles.end(),
-            [&](const auto& profile) { return profile.profileId == requestedActive; })
-            ? requestedActive : m_profiles.front().profileId;
+        const auto containsId = [&](std::string_view id) {
+            return std::any_of(m_profiles.begin(), m_profiles.end(),
+                [&](const auto& profile) { return profile.profileId == id; });
+        };
+        m_defaultProfileId = containsId(requestedDefault) ? requestedDefault :
+            (containsId(m_defaultProfileId) ? m_defaultProfileId : m_profiles.front().profileId);
+        m_activeProfileId = containsId(requestedActive) ? requestedActive : m_defaultProfileId;
         if (!WriteManifest()) return false;
         if (!m_manager->Load(ProfileFile(m_activeProfileId)))
         {
