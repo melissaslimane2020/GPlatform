@@ -211,7 +211,7 @@ namespace GPlatform::Editor
         }
 
         void DrawRoundedButton(const DRAWITEMSTRUCT& item, const ThemePalette& palette,
-            const ThemeMetrics& metrics, const ThemeWidgetStyle* style) noexcept
+            const ThemeMetrics& metrics, const ResolvedWidgetStyle* style) noexcept
         {
             const bool disabled = (item.itemState & ODS_DISABLED) != 0;
             const bool pressed = (item.itemState & ODS_SELECTED) != 0;
@@ -1360,8 +1360,11 @@ namespace GPlatform::Editor
             else if ((item->itemState & ODS_FOCUS) != 0) state = WidgetVisualState::Focus;
             if (m_stylingEngine) (void)m_stylingEngine->SetState(key, state);
             const auto* base = FindWidgetStyle(key);
-            const ThemeWidgetStyle inherited = base ? *base : ThemeWidgetStyle{};
-            auto resolved = m_stylingEngine ? m_stylingEngine->Resolve(key, inherited) : inherited;
+            const ThemeWidgetStyle emptyBase{};
+            const auto& inherited = base ? *base : emptyBase;
+            auto resolved = m_stylingEngine ? m_stylingEngine->Resolve(key, inherited) :
+                ResolvedWidgetStyle{inherited.background, inherited.foreground, inherited.border,
+                    inherited.hover, inherited.pressed, inherited.borderThickness, inherited.cornerRadius};
             if (state == WidgetVisualState::Hover && resolved.background != CLR_INVALID)
                 resolved.hover = resolved.background;
             if (state == WidgetVisualState::Pressed && resolved.background != CLR_INVALID)
@@ -1403,8 +1406,11 @@ namespace GPlatform::Editor
             else if ((draw->uItemState & CDIS_FOCUS) != 0) state = WidgetVisualState::Focus;
             if (m_stylingEngine) (void)m_stylingEngine->SetState(key, state);
             const auto* base = FindWidgetStyle(key);
-            const ThemeWidgetStyle inherited = base ? *base : ThemeWidgetStyle{};
-            const auto resolved = m_stylingEngine ? m_stylingEngine->Resolve(key, inherited) : inherited;
+            const ThemeWidgetStyle emptyBase{};
+            const auto& inherited = base ? *base : emptyBase;
+            const auto resolved = m_stylingEngine ? m_stylingEngine->Resolve(key, inherited) :
+                ResolvedWidgetStyle{inherited.background, inherited.foreground, inherited.border,
+                    inherited.hover, inherited.pressed, inherited.borderThickness, inherited.cornerRadius};
             auto* mutableDraw = const_cast<NMCUSTOMDRAW*>(draw);
             mutableDraw->clrText = resolved.foreground != CLR_INVALID ? resolved.foreground :
                 (state == WidgetVisualState::Disabled ? m_palette.textSecondary :
