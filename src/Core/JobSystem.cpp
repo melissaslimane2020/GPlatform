@@ -76,6 +76,8 @@ namespace GPlatform::Core
         for (auto& exited : m_workerExited) exited.store(true, std::memory_order_relaxed);
         m_nextQueue.store(0, std::memory_order_relaxed);
         m_pendingJobs.store(0, std::memory_order_relaxed);
+        m_blockedProducers.store(0, std::memory_order_relaxed);
+        m_backpressureActive.store(false, std::memory_order_relaxed);
         m_stealCount.store(0, std::memory_order_relaxed);
         m_accepting = true;
         try
@@ -124,6 +126,7 @@ namespace GPlatform::Core
         m_accepting = false;
         m_stopping = true;
         m_condition.notify_all();
+        m_spaceCondition.notify_all();
 
         const auto current = std::this_thread::get_id();
         const bool calledFromWorker = std::any_of(m_workers.begin(), m_workers.end(),
@@ -185,6 +188,51 @@ namespace GPlatform::Core
         return m_stealCount.load(std::memory_order_relaxed);
     }
 
+    bool JobSystem::ConfigureQueueBackpressure(const std::size_t maxPendingJobs,
+        const std::size_t highWatermarkPercent, const std::size_t lowWatermarkPercent) noexcept
+    {
+        if (maxPendingJobs == 0 || highWatermarkPercent == 0 ||
+            highWatermarkPercent > 100 || lowWatermarkPercent >= highWatermarkPercent)
+            return false;
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
+        std::scoped_lock lock(m_mutex);
+        if (m_accepting || !m_workers.empty())
+            return false;
+        m_maxPendingJobs = maxPendingJobs;
+        m_highWatermarkPercent = highWatermarkPercent;
+        m_lowWatermarkPercent = lowWatermarkPercent;
+        m_backpressureActive.store(false, std::memory_order_release);
+        m_blockedProducers.store(0, std::memory_order_relaxed);
+        m_rejectedSubmissions.store(0, std::memory_order_relaxed);
+        return true;
+    }
+
+    QueueBackpressureSnapshot JobSystem::BackpressureSnapshot() const noexcept
+    {
+        QueueBackpressureSnapshot snapshot;
+        snapshot.pendingJobs = m_pendingJobs.load(std::memory_order_acquire);
+        {
+            std::scoped_lock lock(m_mutex);
+            snapshot.capacity = m_maxPendingJobs;
+        }
+        snapshot.blockedProducers = m_blockedProducers.load(std::memory_order_relaxed);
+        snapshot.rejectedSubmissions = m_rejectedSubmissions.load(std::memory_order_relaxed);
+        snapshot.backpressured = m_backpressureActive.load(std::memory_order_acquire);
+        return snapshot;
+    }
+
+    void JobSystem::UpdateBackpressureState(const std::size_t pending) noexcept
+    {
+        const auto capacity = m_maxPendingJobs;
+        const auto highThreshold = (capacity * m_highWatermarkPercent + 99) / 100;
+        const auto lowThreshold = (capacity * m_lowWatermarkPercent) / 100;
+        const bool active = m_backpressureActive.load(std::memory_order_relaxed);
+        if (!active && pending >= highThreshold)
+            m_backpressureActive.store(true, std::memory_order_release);
+        else if (active && pending <= lowThreshold)
+            m_backpressureActive.store(false, std::memory_order_release);
+    }
+
     void JobSystem::SetFailureHandler(FailureHandler handler)
     {
         std::scoped_lock lock(m_failureMutex);
@@ -242,7 +290,9 @@ namespace GPlatform::Core
                         continue;
                     job = std::move(iterator->execute);
                     priorityQueue.erase(iterator);
-                    m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
+                    const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
+                    UpdateBackpressureState(pending);
+                    m_spaceCondition.notify_one();
                     return true;
                 }
         }
@@ -260,7 +310,9 @@ namespace GPlatform::Core
                         continue;
                     job = std::move(iterator->execute);
                     priorityQueue.erase(iterator);
-                    m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
+                    const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
+                    UpdateBackpressureState(pending);
+                    m_spaceCondition.notify_one();
                     m_stealCount.fetch_add(1, std::memory_order_relaxed);
                     return true;
                 }
