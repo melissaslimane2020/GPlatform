@@ -557,6 +557,85 @@ int main()
     const auto wavePath = std::filesystem::temp_directory_path() / "gplatform-audio-voice-transport.wav";
     WriteTestWave(wavePath);
 
+    // Deterministic playback regression: execute the same offline scenario on
+    // two independent engines and compare the actual rendered PCM and state trace.
+    {
+        struct DeterministicRun {
+            std::vector<float> pcm;
+            std::vector<AudioPlaybackEvent> events;
+            AudioPlaybackState finalState = AudioPlaybackState::Invalidated;
+            std::uint64_t finalCursor = 0;
+        };
+        const auto runDeterministicScenario = [&]() {
+            AudioEngine deterministicEngine;
+            AudioEngineConfig deterministicConfig{};
+            deterministicConfig.noDevice = true;
+            deterministicConfig.sampleRate = 48000;
+            deterministicConfig.channels = 2;
+            deterministicConfig.maxVoices = 4;
+            deterministicConfig.timelineBufferFrames = 512;
+            assert(deterministicEngine.Initialize(deterministicConfig));
+
+            AudioPlaybackOptions deterministicOptions{};
+            deterministicOptions.bus = "Master";
+            deterministicOptions.spatialBlend = 0.0f;
+            deterministicOptions.volume = 0.8f;
+            deterministicOptions.pitch = 1.0f;
+            deterministicOptions.metadata.title = "Deterministic Regression";
+            AudioVoice deterministicVoice = deterministicEngine.PlayFile(wavePath, deterministicOptions);
+            assert(deterministicVoice);
+
+            DeterministicRun result{};
+            const auto render = [&](std::uint64_t frames) {
+                const std::size_t oldSize = result.pcm.size();
+                result.pcm.resize(oldSize + static_cast<std::size_t>(frames) * deterministicConfig.channels);
+                std::uint64_t renderedFrames = 0;
+                assert(deterministicEngine.ReadPcmFrames(result.pcm.data() + oldSize,
+                    frames, renderedFrames));
+                assert(renderedFrames == frames);
+            };
+
+            render(257);
+            assert(deterministicVoice.Pause());
+            render(64);
+            assert(deterministicVoice.SeekToPcmFrame(128));
+            assert(deterministicVoice.SetVolume(0.375f));
+            assert(deterministicVoice.Play());
+            render(511);
+
+            const std::uint64_t scheduledStop = deterministicEngine.GetTimeInPcmFrames() + 97;
+            assert(deterministicVoice.ScheduleStopAtEngineFrame(scheduledStop));
+            render(128);
+            result.finalState = deterministicVoice.GetPlaybackState();
+            assert(deterministicVoice.GetCursorInPcmFrames(result.finalCursor));
+            result.events = deterministicEngine.DrainPlaybackEvents(64);
+            deterministicVoice = {};
+            deterministicEngine.Shutdown();
+            return result;
+        };
+
+        const DeterministicRun first = runDeterministicScenario();
+        const DeterministicRun second = runDeterministicScenario();
+        assert(first.pcm.size() == second.pcm.size());
+        assert(std::equal(first.pcm.begin(), first.pcm.end(), second.pcm.begin(),
+            [](float a, float b) {
+                std::uint32_t aBits = 0, bBits = 0;
+                std::memcpy(&aBits, &a, sizeof(aBits));
+                std::memcpy(&bBits, &b, sizeof(bBits));
+                return aBits == bBits;
+            }));
+        assert(first.finalState == second.finalState);
+        assert(first.finalCursor == second.finalCursor);
+        assert(first.events.size() == second.events.size());
+        for (std::size_t i = 0; i < first.events.size(); ++i) {
+            assert(first.events[i].type == second.events[i].type);
+            assert(first.events[i].sourcePath == second.events[i].sourcePath);
+            assert(first.events[i].engineFrame == second.events[i].engineFrame);
+            assert(first.events[i].sourceFrame == second.events[i].sourceFrame);
+            assert(first.events[i].metadata.title == second.events[i].metadata.title);
+        }
+    }
+
     // A minute-long source exercises the actual resource-manager streaming path:
     // playback starts without decoding the whole file, exposes its full duration,
     // and can seek well beyond the initially buffered region.
