@@ -176,6 +176,21 @@ struct AudioResourceOwnershipStats {
     std::uint64_t shutdownReleasedSounds = 0;
 };
 
+struct AudioPlaybackMetadata {
+    std::string title;
+    std::string artist;
+    std::string album;
+    std::string albumArtist;
+    std::string genre;
+    std::string comment;
+    std::string artworkUri;
+    std::uint32_t year = 0;
+    std::uint32_t trackNumber = 0;
+    std::uint32_t trackCount = 0;
+    std::uint32_t discNumber = 0;
+    std::uint32_t discCount = 0;
+    std::uint64_t durationMilliseconds = 0;
+};
 struct AudioPlaybackError {
     AudioPlaybackErrorCode code = AudioPlaybackErrorCode::None;
     std::int32_t nativeResult = 0;
@@ -193,6 +208,7 @@ struct AudioPlaybackEvent {
     std::uint64_t engineFrame = 0;
     std::uint64_t sourceFrame = 0;
     AudioPlaybackError error{};
+    AudioPlaybackMetadata metadata{};
 };
 struct AudioPlaybackEventStats {
     std::uint64_t emitted = 0;
@@ -222,6 +238,8 @@ struct AudioPlaybackOptions {
     std::string concurrencySource;
     std::string concurrencyCategory;
     std::string concurrencyGroup;
+    // Metadata supplied by the media/library layer and attached to this playback instance.
+    AudioPlaybackMetadata metadata{};
 };
 class AudioVoice final {
 public:
@@ -231,6 +249,8 @@ public:
     [[nodiscard]] bool IsPaused() const noexcept;
     // Native decoded source format, before miniaudio converts it to the engine mix format.
     [[nodiscard]] bool GetSourceFormat(AudioFormatInfo& format) const noexcept;
+    [[nodiscard]] AudioPlaybackMetadata GetMetadata() const;
+    [[nodiscard]] bool SetMetadata(const AudioPlaybackMetadata& metadata);
     // Reopens both playback paths and resumes from the last readable source frame.
     [[nodiscard]] bool RecoverDecoder() noexcept;
     [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
