@@ -3,6 +3,7 @@
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
 #include "GPlatform/Runtime/FixedTimestepLoop.hpp"
+#include "GPlatform/Runtime/RuntimeDiagnostics.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -66,6 +67,7 @@ namespace GPlatform::Runtime
             }
 
             m_executing = true;
+            const auto frameStarted = std::chrono::steady_clock::now();
             struct ExecutionGuard
             {
                 bool& executing;
@@ -78,6 +80,7 @@ namespace GPlatform::Runtime
 
             try
             {
+                auto phaseStarted = std::chrono::steady_clock::now();
                 m_currentPhase = FramePhase::Input;
                 input.SetActiveContext(Input::InputContext::Game);
                 if (!std::invoke(std::forward<ProcessInput>(processInput), input))
@@ -88,18 +91,24 @@ namespace GPlatform::Runtime
                     return result;
                 }
 
+                m_diagnostics.RecordPhase("Input", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - phaseStarted).count());
+                phaseStarted = std::chrono::steady_clock::now();
                 m_currentPhase = FramePhase::Update;
                 std::invoke(std::forward<Update>(update), acceptedDelta);
 
+                m_diagnostics.RecordPhase("Update", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - phaseStarted).count());
                 if ((taskCoordinator == nullptr) != (jobSystem == nullptr))
                     throw std::invalid_argument("Parallel frame execution requires both a task coordinator and a JobSystem.");
 
                 if (taskCoordinator)
                 {
+                    phaseStarted = std::chrono::steady_clock::now();
                     m_currentPhase = FramePhase::ParallelTasks;
                     result.parallelTasks = taskCoordinator->Execute(*jobSystem);
+                    m_diagnostics.RecordPhase("ParallelTasks", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - phaseStarted).count());
                 }
 
+                phaseStarted = std::chrono::steady_clock::now();
                 m_currentPhase = FramePhase::Simulation;
                 result.timing = m_fixedLoop.Advance(safeDelta, world, scheduler, input,
                     [this, &render](double interpolationAlpha)
@@ -108,10 +117,12 @@ namespace GPlatform::Runtime
                         std::invoke(std::forward<Render>(render), interpolationAlpha);
                     });
 
+                m_diagnostics.RecordPhase("SimulationAndRender", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - phaseStarted).count());
                 ++m_frameCount;
                 result.frameIndex = m_frameCount;
                 result.completed = true;
                 m_currentPhase = FramePhase::Complete;
+                m_diagnostics.RecordFrame(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStarted).count(), m_frameCount);
                 return result;
             }
             catch (const std::exception& exception)
@@ -126,10 +137,14 @@ namespace GPlatform::Runtime
             }
 
             m_currentPhase = FramePhase::Failed;
+            m_diagnostics.RecordSystemHealth("FrameExecution", false, result.error, m_frameCount);
+            m_diagnostics.RecordFrame(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStarted).count(), m_frameCount);
             return result;
         }
 
         [[nodiscard]] FramePhase GetCurrentPhase() const noexcept { return m_currentPhase; }
+        [[nodiscard]] RuntimeDiagnostics& Diagnostics() noexcept { return m_diagnostics; }
+        [[nodiscard]] const RuntimeDiagnostics& Diagnostics() const noexcept { return m_diagnostics; }
         [[nodiscard]] std::uint64_t GetFrameCount() const noexcept { return m_frameCount; }
         [[nodiscard]] bool IsExecuting() const noexcept { return m_executing; }
         [[nodiscard]] double GetAccumulatorSeconds() const noexcept
@@ -151,5 +166,6 @@ namespace GPlatform::Runtime
         std::uint64_t m_frameCount = 0;
         FramePhase m_currentPhase = FramePhase::Idle;
         bool m_executing = false;
+        RuntimeDiagnostics m_diagnostics;
     };
 }
