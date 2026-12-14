@@ -131,14 +131,14 @@ namespace GPlatform::Editor
         if (!Capture(loaded)) return false;
         m_path = path;
         m_saved = loaded;
-        m_current = std::move(loaded);
+        m_current = loaded;
         m_history.clear();
         m_historyCursor = 0;
         m_loaded = true;
         m_selectedToken.clear();
         m_selectedWidget.clear();
         if (!m_previewSession.Begin()) return false;
-        return ApplySnapshot(loaded);
+        return ApplySnapshot(m_current);
     }
 
     bool ThemeDesignerModel::Save(const std::filesystem::path& path)
