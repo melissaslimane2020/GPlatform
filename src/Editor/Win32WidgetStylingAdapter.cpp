@@ -95,6 +95,10 @@ namespace GPlatform::Editor
         for (auto& [key, brush] : m_stateBrushes) { (void)key; if (brush) DeleteObject(brush); }
         m_stateBrushes.clear();
         m_widgetBrushes.clear();
+        for (const auto& [key, window] : m_widgetWindows) {
+            (void)key;
+            if (IsWindow(window)) InvalidateRect(window, nullptr, TRUE);
+        }
     }
 
     void Win32WidgetStylingAdapter::RebuildResources(const ThemePalette& palette, const ThemeMetrics& metrics) noexcept
@@ -150,7 +154,7 @@ namespace GPlatform::Editor
             if (found != m_stateBrushes.end()) {
                 if (found->second && GetObjectType(found->second) == OBJ_BRUSH) {
                     LOGBRUSH current{};
-                    if (GetObjectW(found->second, sizeof(current), &current) == sizeof(current) && current.lbColor == color)
+                    if (GetObjectW(found->second, sizeof(current), &current) == static_cast<int>(sizeof(current)) && current.lbColor == color)
                         return found->second;
                     DeleteObject(found->second);
                 }
@@ -238,6 +242,14 @@ namespace GPlatform::Editor
             if (type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON)
                 SetWindowLongPtrW(child, GWL_STYLE, (nativeStyle & ~BS_TYPEMASK) | BS_OWNERDRAW);
         }
+        if (!key.empty()) {
+            auto range = self.m_widgetWindows.equal_range(key);
+            for (auto it = range.first; it != range.second;) {
+                if (it->second == child) it = self.m_widgetWindows.erase(it);
+                else ++it;
+            }
+            self.m_widgetWindows.emplace(key, child);
+        }
         InvalidateRect(child, nullptr, TRUE);
         }
         catch (...) {}
@@ -320,6 +332,16 @@ namespace GPlatform::Editor
         EnumChildWindows(root, ApplyChild, reinterpret_cast<LPARAM>(&context));
         InvalidateRect(root, nullptr, TRUE);
         RedrawWindow(root, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
+    }
+
+    void Win32WidgetStylingAdapter::InvalidateWidget(const std::string& key) noexcept
+    {
+        if (key.empty()) return;
+        try {
+            const auto range = m_widgetWindows.equal_range(key);
+            for (auto it = range.first; it != range.second; ++it)
+                if (IsWindow(it->second)) InvalidateRect(it->second, nullptr, TRUE);
+        } catch (...) {}
     }
 
     HBRUSH Win32WidgetStylingAdapter::HandleColorMessage(UINT message, WPARAM wParam, LPARAM lParam,
