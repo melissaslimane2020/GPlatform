@@ -1465,6 +1465,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             ++m_state->voiceStealingStats.noEligibleVictimRejections;
             ++m_state->voiceAllocationStats.voiceLimitRejections;
             m_state->lastError = "Audio voice budget is full; no eligible lower-priority voice can be stolen.";
+            m_state->lastErrorInfo = {AudioPlaybackErrorCode::VoiceLimitReached, 0, m_state->lastError, utf8Path};
             return {};
         }
     }
@@ -1495,7 +1496,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         ++m_state->voiceAllocationStats.memoryBudgetRejections;
         memoryBudget.withinBudget = false;
         m_state->lastError = "Audio memory budget exhausted; playback voice reservation was rejected.";
-        m_state->lastErrorInfo = {AudioPlaybackErrorCode::VoiceLimitReached, 0, m_state->lastError, utf8Path};
+        m_state->lastErrorInfo = {AudioPlaybackErrorCode::MemoryBudgetExceeded, 0, m_state->lastError, utf8Path};
         return {};
     }
     voice->memoryReservationBytes = reservationBytes;
