@@ -15,9 +15,9 @@ namespace GPlatform::Editor
 {
     using ThemeChangeCallback = std::function<void(HWND, const ThemeChangeSet&)>;
 
-    // UI-thread dispatcher. Subscriptions are bound to the creating UI thread;
-    // cross-thread delivery is deliberately rejected rather than invoking Win32
-    // callbacks on the wrong thread.
+    // UI-thread dispatcher. Subscriptions and HWND callbacks are owned by one UI
+    // thread; cross-thread publishers enqueue owned change sets to a private
+    // message-only window and never call subscriber procedures directly.
     class ThemeChangeDispatcher final
     {
     public:
