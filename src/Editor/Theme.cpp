@@ -600,17 +600,23 @@ namespace GPlatform::Editor
 
     bool ThemeManager::SetWidgetStateStyle(const WidgetKey& key, WidgetVisualState state, const WidgetStylePatch& patch) noexcept
     {
-        return m_stylingEngine && m_stylingEngine->SetStateStyle(key, state, patch);
+        if (!m_stylingEngine || !m_stylingEngine->SetStateStyle(key, state, patch)) return false;
+        if (m_win32Adapter) m_win32Adapter->InvalidateWidget(key);
+        return true;
     }
 
     bool ThemeManager::SetWidgetState(const WidgetKey& key, WidgetVisualState state) noexcept
     {
-        return m_stylingEngine && m_stylingEngine->SetState(key, state);
+        if (!m_stylingEngine || !m_stylingEngine->SetState(key, state)) return false;
+        if (m_win32Adapter) m_win32Adapter->InvalidateWidget(key);
+        return true;
     }
 
     bool ThemeManager::RemoveWidgetStateStyle(const std::string& key, WidgetVisualState state) noexcept
     {
-        return m_stylingEngine && m_stylingEngine->RemoveStateStyle(key, state);
+        if (!m_stylingEngine || !m_stylingEngine->RemoveStateStyle(key, state)) return false;
+        if (m_win32Adapter) m_win32Adapter->InvalidateWidget(key);
+        return true;
     }
 
     bool ThemeManager::SetWidgetStyle(const WidgetKey& controlId, const ThemeWidgetStyle& style) noexcept
@@ -622,13 +628,17 @@ namespace GPlatform::Editor
             return false;
         if (!m_stylingEngine || !m_stylingEngine->SetBaseStyle(controlId, style)) return false;
         RebuildResources();
+        if (m_win32Adapter) m_win32Adapter->InvalidateWidget(controlId);
         return true;
     }
 
     bool ThemeManager::RemoveWidgetStyle(const WidgetKey& controlId) noexcept
     {
         const bool removed = m_stylingEngine && m_stylingEngine->RemoveWidget(controlId);
-        if (removed) RebuildResources();
+        if (removed) {
+            RebuildResources();
+            if (m_win32Adapter) m_win32Adapter->InvalidateWidget(controlId);
+        }
         return removed;
     }
 
