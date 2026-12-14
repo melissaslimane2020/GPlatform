@@ -31,6 +31,7 @@ add_library(GPlatformRuntime STATIC
     Project/AssetCooker.cpp
     Project/ProjectExportService.cpp
     Project/DependencyExtractorRegistry.cpp
+    Runtime/RuntimePluginManager.cpp
 )
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
