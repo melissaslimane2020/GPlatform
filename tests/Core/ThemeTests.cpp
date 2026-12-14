@@ -102,7 +102,7 @@ int main()
     const auto keyA = GPlatform::Editor::ThemeManager::BuildWidgetKey(childA);
     const auto keyB = GPlatform::Editor::ThemeManager::BuildWidgetKey(childB);
     const auto keyNested = GPlatform::Editor::ThemeManager::BuildWidgetKey(childNested);
-    if (keyA <= 0 || keyB <= 0 || keyNested <= 0 || keyA == keyB || keyA == keyNested || keyB == keyNested) return 20;
+    if (keyA.empty() || keyB.empty() || keyNested.empty() || keyA == keyB || keyA == keyNested || keyB == keyNested) return 20;
     GPlatform::Editor::ThemeWidgetStyle isolated{}; isolated.background = RGB(1, 2, 3);
     if (!theme.SetWidgetStyle(keyA, isolated) || !theme.FindWidgetStyle(keyA) ||
         theme.FindWidgetStyle(keyB) || theme.FindWidgetStyle(keyNested)) return 21;
