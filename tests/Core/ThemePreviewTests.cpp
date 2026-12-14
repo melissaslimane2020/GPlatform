@@ -37,6 +37,7 @@ int main()
     unsigned int notifications = 0;
     bool receivedCompleteSnapshot = false;
     bool callbackOnUiThread = true;
+    bool triggerReentrantPublish = false;
     const DWORD uiThreadId = GetCurrentThreadId();
     dispatcher.Subscribe(root, [&](HWND target, const ThemeChangeSet& changes) {
         if (target != root || !IsWindow(target)) return;
@@ -47,6 +48,11 @@ int main()
             changes.widgetStates.contains("theme-preview-test-widget");
         manager.ApplyToWindow(target);
         InvalidateRect(target, nullptr, FALSE);
+        if (triggerReentrantPublish)
+        {
+            triggerReentrantPublish = false;
+            dispatcher.Publish(changes);
+        }
     });
     std::array<HWND, 3> lifecycleRoots{};
     std::array<unsigned int, 3> lifecycleNotifications{};
@@ -125,6 +131,13 @@ int main()
     if (notifications != 4 || lifecycleNotifications[0] != 2 ||
         lifecycleNotifications[1] != 1 || lifecycleNotifications[2] != 2)
     { DestroyWindow(root); return 28; }
+
+    // Reentrant publication is queued until the current subscriber pass ends.
+    triggerReentrantPublish = true;
+    dispatcher.Publish(workerChanges);
+    if (notifications != 6 || lifecycleNotifications[0] != 4 ||
+        lifecycleNotifications[1] != 1 || lifecycleNotifications[2] != 4)
+    { DestroyWindow(root); return 29; }
 
     // Force a failure after the base-style registry has been cleared. The
     // session must restore the exact prior style/state snapshot and publish it.
