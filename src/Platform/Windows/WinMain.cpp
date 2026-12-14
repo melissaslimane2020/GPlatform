@@ -684,10 +684,6 @@ namespace
             EndPaint(window, &paint);
             return 0;
         }
-        case GPlatform::Editor::ThemeDesignerThemeChangedMessage:
-            if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
-            if (g_timelineWindow) InvalidateRect(g_timelineWindow, nullptr, FALSE);
-            return 0;
         case WM_ERASEBKGND:
             return 1;
         case WM_MOUSEWHEEL:
