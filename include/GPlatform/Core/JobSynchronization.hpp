@@ -238,10 +238,11 @@ namespace GPlatform::Core
                 throw std::invalid_argument("JobBarrier requires at least one participant.");
         }
 
-        [[nodiscard]] bool ArriveAndWait(std::stop_token stop = {})
+        // Barrier participation is deliberately non-cancellable: allowing a
+        // participant to leave a phase would strand every other participant.
+        void ArriveAndWait()
         {
             std::unique_lock lock(m_mutex);
-            if (stop.stop_requested()) return false;
             const auto phase = m_phase;
             if (--m_remaining == 0)
             {
@@ -249,11 +250,9 @@ namespace GPlatform::Core
                 ++m_phase;
                 lock.unlock();
                 m_condition.notify_all();
-                return true;
+                return;
             }
-            std::stop_callback wake(stop, [this] { m_condition.notify_all(); });
-            m_condition.wait(lock, [&] { return m_phase != phase || stop.stop_requested(); });
-            return m_phase != phase && !stop.stop_requested();
+            m_condition.wait(lock, [&] { return m_phase != phase; });
         }
 
         void ArriveAndDrop()
