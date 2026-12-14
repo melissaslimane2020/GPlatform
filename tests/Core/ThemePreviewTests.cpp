@@ -97,6 +97,24 @@ int main()
     if (notifications != 3 || !callbackOnUiThread)
     { DestroyWindow(root); return 21; }
 
+    // Force a failure after the base-style registry has been cleared. The
+    // session must restore the exact prior style/state snapshot and publish it.
+    if (!session.Begin()) { DestroyWindow(root); return 22; }
+    ThemeChangeSet failingPreview;
+    failingPreview.replaceWidgetStylesAndStates = true;
+    failingPreview.widgetStyles = manager.WidgetStyles();
+    failingPreview.widgetStates = manager.WidgetStateEntries();
+    failingPreview.widgetStyles.at("theme-preview-test-widget").width = 9000;
+    if (session.ApplyPreview(failingPreview)) { DestroyWindow(root); return 23; }
+    const auto* afterFailedApply = manager.FindWidgetStyle("theme-preview-test-widget");
+    const auto afterFailedStates = manager.WidgetStateEntries();
+    if (!afterFailedApply || afterFailedApply->width != originalStyle.width ||
+        !afterFailedStates.contains("theme-preview-test-widget") ||
+        afterFailedStates.at("theme-preview-test-widget").styles[static_cast<std::size_t>(WidgetVisualState::Hover)].background != originalPatch.background ||
+        notifications != 4)
+    { DestroyWindow(root); return 24; }
+    if (!session.Cancel()) { DestroyWindow(root); return 25; }
+
     // A widget-style/state preview is also rolled back as a complete transaction.
     if (!session.Begin()) { DestroyWindow(root); return 19; }
     ThemeChangeSet widgetPreview;
