@@ -93,6 +93,7 @@ int main()
     if (!rootA || !rootB) return 18;
     auto& themeManager = GPlatform::Editor::ThemeManager::Instance();
     if (!themeManager.SetRootIdentity(rootA, "test.root.a") || !themeManager.SetRootIdentity(rootB, "test.root.b")) return 24;
+    if (themeManager.SetRootIdentity(rootB, "test.root.a")) return 28;
     HWND parentA = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootA, reinterpret_cast<HMENU>(static_cast<INT_PTR>(101)), instance, nullptr);
     HWND parentB = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootB, reinterpret_cast<HMENU>(static_cast<INT_PTR>(101)), instance, nullptr);
     HWND childA = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, parentA, reinterpret_cast<HMENU>(static_cast<INT_PTR>(77)), instance, nullptr);
