@@ -208,6 +208,9 @@ private:
         // the current voice before allocating the replacement, then report a
         // failed item explicitly instead of leaving a stale Playing state.
         if (m_voice.IsPlaying() || m_voice.IsPaused()) (void)m_voice.Stop();
+        // Drop the last strong handle so AudioEngine can reclaim the stopped
+        // native voice and free its configured voice-budget slot.
+        m_voice = {};
         AudioVoice next = m_engine.PlayFile(m_items[index].path, m_items[index].options);
         if (!next) {
             m_state = AudioQueueState::Failed;
