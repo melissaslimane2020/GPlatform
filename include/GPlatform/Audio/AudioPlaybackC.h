@@ -63,6 +63,8 @@ typedef struct GpAudioPlaybackEvent {
 } GpAudioPlaybackEvent;
 
 // Stable C ABI for native engine code and scripting-language FFI bindings.
+void gp_audio_engine_config_init(GpAudioEngineConfig* config);
+void gp_audio_play_options_init(GpAudioPlayOptions* options);
 // Handles are owned by the caller; destroy each engine exactly once.
 int32_t gp_audio_engine_create(const GpAudioEngineConfig* config, GpAudioPlaybackEngine** out_engine);
 void gp_audio_engine_destroy(GpAudioPlaybackEngine* engine);
