@@ -46,7 +46,7 @@ namespace GPlatform::Editor
     }
 
     ThemeWidgetStyle WidgetStylingEngine::Resolve(const std::string& key,
-        const ThemeWidgetStyle& base) const noexcept
+        const ThemeWidgetStyle& base) const
     {
         ThemeWidgetStyle result = base;
         const auto found = m_entries.find(key);
