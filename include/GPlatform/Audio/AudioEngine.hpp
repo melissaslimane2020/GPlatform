@@ -146,6 +146,19 @@ struct AudioInterruptionStats {
     std::uint32_t activeReasons = 0;
     bool interrupted = false;
 };
+enum class AudioPlaybackErrorCode : std::uint8_t {
+    None, InvalidRequest, FileNotFound, SourceFileRejected, EngineUnavailable,
+    BusUnavailable, VoiceLimitReached, DecoderInitializationFailed,
+    PlaybackStartFailed, RuntimePlaybackFailure, RecoveryFailed
+};
+struct AudioPlaybackError {
+    AudioPlaybackErrorCode code = AudioPlaybackErrorCode::None;
+    std::int32_t nativeResult = 0;
+    std::string message;
+    std::string sourcePath;
+    [[nodiscard]] bool HasError() const noexcept { return code != AudioPlaybackErrorCode::None; }
+};
+
 enum class AudioPlaybackState : std::uint8_t { Ready, Scheduled, Playing, Paused, Virtualized, Stopped, Finished, Failed, Invalidated };
 
 struct AudioPlaybackOptions {
@@ -178,7 +191,9 @@ public:
     // Native decoded source format, before miniaudio converts it to the engine mix format.
     [[nodiscard]] bool GetSourceFormat(AudioFormatInfo& format) const noexcept;
     // Reopens both playback paths and resumes from the last readable source frame.
-    [[nodiscard]] bool RecoverDecoder() noexcept;\n    [[nodiscard]] AudioPlaybackState GetPlaybackState() const noexcept;
+    [[nodiscard]] bool RecoverDecoder() noexcept;
+    [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
+    [[nodiscard]] AudioPlaybackState GetPlaybackState() const noexcept;
     [[nodiscard]] bool Play() noexcept;
     [[nodiscard]] bool Pause() noexcept;
     [[nodiscard]] bool Stop() noexcept;
@@ -221,7 +236,8 @@ public:
     [[nodiscard]] std::uint32_t GetSampleRate() const noexcept;
     [[nodiscard]] std::uint32_t GetChannels() const noexcept;
     // Engine mix/output format. The engine graph mixes float PCM at this rate/channel count.
-    [[nodiscard]] AudioFormatInfo GetOutputFormat() const noexcept;\n    [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
+    [[nodiscard]] AudioFormatInfo GetOutputFormat() const noexcept;
+    [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
     // Preloads the next source and schedules it at the current source's exact end frame.
     [[nodiscard]] AudioVoice QueueGaplessNext(const AudioVoice& current, const std::filesystem::path& nextPath,
@@ -285,6 +301,7 @@ public:
     [[nodiscard]] bool SetListener(const std::array<float, 3>& position,
         const std::array<float, 3>& direction, const std::array<float, 3>& worldUp) noexcept;
     [[nodiscard]] std::string GetLastError() const;
+    [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
 private:
     std::shared_ptr<Detail::AudioEngineState> m_state;
 };
