@@ -5,6 +5,7 @@
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeRepository.hpp"
+#include "GPlatform/Editor/ThemeProfilesDialog.hpp"
 #include "GPlatform/Editor/ThemeDesigner.hpp"
 #include "GPlatform/Editor/ThemeChangeDispatcher.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
@@ -99,7 +100,8 @@ namespace
         CommandThemeSettings = 1200,
         CommandThemeReset = 1201,
         CommandWidgetInspector = 1202,
-        CommandThemeDesigner = 1203
+        CommandThemeDesigner = 1203,
+        CommandThemeProfiles = 1204
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -2509,6 +2511,7 @@ namespace
 
         HMENU appearance = CreatePopupMenu();
         AppendMenuW(appearance, MF_STRING, CommandThemeDesigner, L"Theme Designer...");
+        AppendMenuW(appearance, MF_STRING, CommandThemeProfiles, L"Manage Theme Profiles...");
         AppendMenuW(appearance, MF_STRING, CommandThemeReset, L"Reset Theme to Defaults");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(appearance), L"Appearance");
 
@@ -2741,6 +2744,17 @@ namespace
             case CommandWidgetInspector:
             {
                 if (GPlatform::Editor::ThemeDesigner::Show(window, GetThemeConfigPath()))
+                {
+                    if (g_themeRepository) (void)g_themeRepository->SaveActiveProfile();
+                    ApplyThemeToOpenWindows(window);
+                    ApplyMenuTheme(window);
+                }
+                return 0;
+            }
+            case CommandThemeProfiles:
+            {
+                if (g_themeRepository &&
+                    GPlatform::Editor::ShowThemeProfilesDialog(window, *g_themeRepository))
                 {
                     ApplyThemeToOpenWindows(window);
                     ApplyMenuTheme(window);
