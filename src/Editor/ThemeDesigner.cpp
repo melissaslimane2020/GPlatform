@@ -355,7 +355,16 @@ namespace GPlatform::Editor
             return DefWindowProcW(window, message, wParam, lParam);
         }
 
-        std::filesystem::path ChooseThemeFile(HWND owner, bool save)
+        std::filesystem::path PresetDirectory(const std::filesystem::path& themePath)
+        {
+            const auto directory = themePath.parent_path() / L"ThemePresets";
+            std::error_code error;
+            std::filesystem::create_directories(directory, error);
+            return error ? std::filesystem::path{} : directory;
+        }
+
+        std::filesystem::path ChooseThemeFile(HWND owner, bool save,
+            const std::filesystem::path& initialDirectory = {})
         {
             wchar_t path[MAX_PATH]{};
             constexpr wchar_t filter[] = L"GPlatform Theme (*.gtheme;*.cfg)\\0*.gtheme;*.cfg\\0All Files (*.*)\\0*.*\\0\\0";
@@ -364,6 +373,8 @@ namespace GPlatform::Editor
             dialog.hwndOwner = owner;
             dialog.lpstrFilter = filter;
             dialog.lpstrFile = path;
+            const auto initialDirectoryText = initialDirectory.wstring();
+            if (!initialDirectoryText.empty()) dialog.lpstrInitialDir = initialDirectoryText.c_str();
             dialog.nMaxFile = static_cast<DWORD>(std::size(path));
             dialog.lpstrDefExt = L"gtheme";
             dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
@@ -548,7 +559,9 @@ namespace GPlatform::Editor
                 }
                 if (command == ApplyPresetId)
                 {
-                    const auto preset = ChooseThemeFile(window, false);
+                    const auto presetDirectory = PresetDirectory(state->path);
+                    if (presetDirectory.empty()) { SetStatus(*state, L"Could not create the ThemePresets directory.", true); return 0; }
+                    const auto preset = ChooseThemeFile(window, false, presetDirectory);
                     if (preset.empty()) return 0;
                     const bool applied = state->model.ApplyPreset(preset);
                     SetStatus(*state, applied ? L"Preset loaded into the live theme and added to Undo history." :
@@ -558,7 +571,11 @@ namespace GPlatform::Editor
                 }
                 if (command == SavePresetId || command == ExportId)
                 {
-                    const auto output = ChooseThemeFile(window, true);
+                    const bool savingPreset = command == SavePresetId;
+                    const auto initialDirectory = savingPreset ? PresetDirectory(state->path) : state->path.parent_path();
+                    if (savingPreset && initialDirectory.empty())
+                    { SetStatus(*state, L"Could not create the ThemePresets directory.", true); return 0; }
+                    const auto output = ChooseThemeFile(window, true, initialDirectory);
                     if (output.empty()) return 0;
                     const bool exported = state->model.Export(output);
                     SetStatus(*state, exported ? L"Complete theme (tokens, Widget overrides and State Styles) exported." :
