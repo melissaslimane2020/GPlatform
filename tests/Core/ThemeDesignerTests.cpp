@@ -99,6 +99,19 @@ int main()
     style.background = RGB(1, 2, 3);
     if (!model.UpdateWidgetStyle(style)) return 10;
     if (!manager.FindWidgetStyle("stable.test.widget")) return 11;
+
+    // Invalid candidate styles must fail before they become the live theme,
+    // and must not create an undo entry or corrupt the last accepted snapshot.
+    const auto* acceptedStyle = manager.FindWidgetStyle("stable.test.widget");
+    if (!acceptedStyle || acceptedStyle->background != style.background) return 66;
+    ThemeWidgetStyle invalidCandidate = style;
+    invalidCandidate.width = 9000;
+    const bool undoBeforeRejectedCandidate = model.CanUndo();
+    if (model.UpdateWidgetStyle(invalidCandidate)) return 67;
+    const auto* styleAfterRejectedCandidate = manager.FindWidgetStyle("stable.test.widget");
+    if (!styleAfterRejectedCandidate || styleAfterRejectedCandidate->width != style.width ||
+        styleAfterRejectedCandidate->background != style.background ||
+        model.CanUndo() != undoBeforeRejectedCandidate) return 68;
     if (!model.Undo() || manager.FindWidgetStyle("stable.test.widget")) return 12;
     if (!model.Redo() || !manager.FindWidgetStyle("stable.test.widget")) return 13;
 
