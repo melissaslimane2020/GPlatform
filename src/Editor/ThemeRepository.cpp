@@ -195,7 +195,7 @@ namespace GPlatform::Editor
 
         bool ReadProfileMetadata(const std::filesystem::path& profileDirectory,
             std::string_view expectedId, const std::filesystem::path& themeFile,
-            ThemeProfileInfo& info)
+            ThemeProfileInfo& info, bool& isDefault)
         {
             std::map<std::string, std::string> values;
             if (!ReadKeyValues(profileDirectory / L"profile.meta", values) || values.size() != 8 ||
@@ -226,6 +226,7 @@ namespace GPlatform::Editor
             info.name = std::move(name);
             info.createdUnixSeconds = created;
             info.modifiedUnixSeconds = modified;
+            isDefault = values["is_default"] == "1";
             return true;
         }
 
