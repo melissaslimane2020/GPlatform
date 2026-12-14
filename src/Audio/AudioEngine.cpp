@@ -64,6 +64,8 @@ void MiniaudioTrackedFree(void* pointer) noexcept {
 #include <thread>
 #include <chrono>
 #include <limits>
+#include <fstream>
+#include <iomanip>
 namespace GPlatform::Audio::Detail {
 struct AudioEngineState;
 enum class AudioCommandType : std::uint8_t { SetBusDspGain, SetBusDspEnabled };
@@ -502,6 +504,7 @@ struct AudioEngineState {
     AudioPlaybackError lastErrorInfo{};
     AudioResourceOwnershipStats resourceOwnershipStats{};
     AudioMemoryBudgetStats memoryBudgetStats{};
+    std::vector<AudioPlaybackHistoryEntry> playbackHistory;
     std::vector<AudioPlaybackEvent> playbackEvents;
     std::uint64_t nextPlaybackEventSequence = 1;
     AudioPlaybackEventStats playbackEventStats{};
@@ -2076,6 +2079,141 @@ AudioPlaybackEventStats AudioEngine::GetPlaybackEventStats() const noexcept {
     if (!m_state) return {};
     std::scoped_lock lock(m_state->mutex);
     return m_state->playbackEventStats;
+}
+
+bool AudioEngine::RecordPlaybackHistory(const AudioVoice& voice) {
+    if (!m_state || !voice.m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized || !voice.m_state->initialized.load(std::memory_order_acquire)) return false;
+    auto& state = *voice.m_state;
+    ma_uint64 cursor = 0, length = 0;
+    if (state.playbackState == AudioPlaybackState::Paused) cursor = state.pausedFrame;
+    else if (ma_sound_get_cursor_in_pcm_frames(&state.sound, &cursor) != MA_SUCCESS) return false;
+    if (ma_sound_get_length_in_pcm_frames(&state.sound, &length) != MA_SUCCESS) length = 0;
+    const auto rate = ma_engine_get_sample_rate(&m_state->engine);
+    auto it = std::find_if(m_state->playbackHistory.begin(), m_state->playbackHistory.end(),
+        [&](const AudioPlaybackHistoryEntry& item) { return item.sourcePath == state.sourcePath; });
+    if (it == m_state->playbackHistory.end()) {
+        AudioPlaybackHistoryEntry entry{};
+        entry.sourcePath = state.sourcePath;
+        entry.metadata = state.metadata;
+        entry.positionFrames = cursor;
+        entry.durationFrames = length;
+        entry.sampleRate = rate;
+        entry.playCount = 1;
+        entry.completed = state.playbackState == AudioPlaybackState::Finished;
+        m_state->playbackHistory.push_back(std::move(entry));
+    } else {
+        it->metadata = state.metadata;
+        it->positionFrames = cursor;
+        it->durationFrames = length;
+        it->sampleRate = rate;
+        ++it->playCount;
+        it->completed = state.playbackState == AudioPlaybackState::Finished;
+    }
+    return true;
+}
+std::vector<AudioPlaybackHistoryEntry> AudioEngine::GetPlaybackHistory() const {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->playbackHistory;
+}
+bool AudioEngine::SavePlaybackHistory(const std::filesystem::path& file) const {
+    if (!m_state || file.empty()) return false;
+    std::vector<AudioPlaybackHistoryEntry> snapshot;
+    { std::scoped_lock lock(m_state->mutex); snapshot = m_state->playbackHistory; }
+    try {
+        const auto temporary = std::filesystem::path(file.string() + ".tmp");
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out << "GPLATFORM_PLAYBACK_HISTORY 1 " << snapshot.size() << '\\n';
+        for (const auto& e : snapshot) {
+            out << std::quoted(e.sourcePath) << ' ' << e.positionFrames << ' ' << e.durationFrames
+                << ' ' << e.sampleRate << ' ' << e.playCount << ' ' << e.completed << '\\n'
+                << std::quoted(e.metadata.title) << ' ' << std::quoted(e.metadata.artist) << ' '
+                << std::quoted(e.metadata.album) << ' ' << std::quoted(e.metadata.albumArtist) << ' '
+                << std::quoted(e.metadata.genre) << ' ' << std::quoted(e.metadata.comment) << ' '
+                << std::quoted(e.metadata.artworkUri) << ' ' << e.metadata.year << ' '
+                << e.metadata.trackNumber << ' ' << e.metadata.trackCount << ' '
+                << e.metadata.discNumber << ' ' << e.metadata.discCount << ' '
+                << e.metadata.durationMilliseconds << '\\n';
+        }
+        out.flush();
+        if (!out.good()) { out.close(); std::error_code ec; std::filesystem::remove(temporary, ec); return false; }
+        out.close();
+        std::error_code ec;
+        std::filesystem::rename(temporary, file, ec);
+        if (ec) {
+            std::filesystem::remove(file, ec);
+            ec.clear();
+            std::filesystem::rename(temporary, file, ec);
+        }
+        if (ec) { std::filesystem::remove(temporary, ec); return false; }
+        return true;
+    } catch (...) { return false; }
+}
+bool AudioEngine::LoadPlaybackHistory(const std::filesystem::path& file) {
+    if (!m_state || file.empty()) return false;
+    try {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) return false;
+        std::string magic;
+        unsigned version = 0;
+        std::size_t count = 0;
+        if (!(in >> magic >> version >> count) || magic != "GPLATFORM_PLAYBACK_HISTORY" ||
+            version != 1 || count > 100000) return false;
+        std::vector<AudioPlaybackHistoryEntry> loaded;
+        loaded.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            AudioPlaybackHistoryEntry e{};
+            if (!(in >> std::quoted(e.sourcePath) >> e.positionFrames >> e.durationFrames >>
+                e.sampleRate >> e.playCount >> e.completed)) return false;
+            if (!(in >> std::quoted(e.metadata.title) >> std::quoted(e.metadata.artist) >>
+                std::quoted(e.metadata.album) >> std::quoted(e.metadata.albumArtist) >>
+                std::quoted(e.metadata.genre) >> std::quoted(e.metadata.comment) >>
+                std::quoted(e.metadata.artworkUri) >> e.metadata.year >>
+                e.metadata.trackNumber >> e.metadata.trackCount >> e.metadata.discNumber >>
+                e.metadata.discCount >> e.metadata.durationMilliseconds)) return false;
+            if (e.sourcePath.empty() || e.sampleRate == 0 ||
+                (e.durationFrames != 0 && e.positionFrames > e.durationFrames) ||
+                e.metadata.title.size() > 16384 || e.metadata.artist.size() > 16384 ||
+                e.metadata.album.size() > 16384 || e.metadata.albumArtist.size() > 16384 ||
+                e.metadata.genre.size() > 16384 || e.metadata.comment.size() > 16384 ||
+                e.metadata.artworkUri.size() > 16384 || e.metadata.year > 9999 ||
+                (e.metadata.trackCount && e.metadata.trackNumber > e.metadata.trackCount) ||
+                (e.metadata.discCount && e.metadata.discNumber > e.metadata.discCount)) return false;
+            loaded.push_back(std::move(e));
+        }
+        std::scoped_lock lock(m_state->mutex);
+        if (!m_state->initialized) return false;
+        m_state->playbackHistory = std::move(loaded);
+        return true;
+    } catch (...) { return false; }
+}
+AudioVoice AudioEngine::ResumeFromHistory(const std::filesystem::path& path,
+    const AudioPlaybackOptions& options) {
+    if (!m_state || path.empty()) return {};
+    const auto encoded = path.u8string();
+    const std::string utf8(reinterpret_cast<const char*>(encoded.data()), encoded.size());
+    AudioPlaybackHistoryEntry entry{};
+    bool found = false;
+    {
+        std::scoped_lock lock(m_state->mutex);
+        const auto it = std::find_if(m_state->playbackHistory.begin(), m_state->playbackHistory.end(),
+            [&](const AudioPlaybackHistoryEntry& item) { return item.sourcePath == utf8; });
+        if (it != m_state->playbackHistory.end()) { entry = *it; found = true; }
+    }
+    AudioPlaybackOptions resumed = options;
+    if (found && (resumed.metadata.title.empty() && resumed.metadata.artist.empty() &&
+        resumed.metadata.album.empty())) resumed.metadata = entry.metadata;
+    AudioVoice voice = PlayFile(path, resumed);
+    if (!voice) return {};
+    if (found && !entry.completed && entry.positionFrames != 0 &&
+        !voice.SeekToPcmFrame(entry.positionFrames)) {
+        (void)voice.Stop();
+        return {};
+    }
+    return voice;
 }
 AudioPlaybackError AudioVoice::GetLastErrorInfo() const {
     if (!m_state) return {AudioPlaybackErrorCode::InvalidRequest, 0, "Audio voice handle is invalid.", {}};
