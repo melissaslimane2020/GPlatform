@@ -98,9 +98,12 @@ namespace GPlatform::Editor
             HWND widgetVisible = nullptr;
             HWND previewState = nullptr;
             HWND preview = nullptr;
+            HWND nativePreview = nullptr;
+            std::string previewKey, previewSourceKey;
             HWND status = nullptr;
             std::vector<ThemeDesignerToken> visibleTokens;
             std::vector<std::string> widgetKeys;
+            std::vector<HWND> widgetWindows;
             std::vector<std::filesystem::path> presetPaths;
             ThemeDesignerCategory category = ThemeDesignerCategory::Colors;
             UINT dpi = 96;
@@ -249,6 +252,108 @@ namespace GPlatform::Editor
             SetStatus(state, L"Token values are read from the live ThemeTokenRegistry.");
         }
 
+        bool IsNativePreviewClass(const wchar_t* name) noexcept
+        {
+            constexpr const wchar_t* supported[] = { L"Button", L"Static", L"Edit", L"ListBox", L"ComboBox",
+                L"SysListView32", L"SysTreeView32", L"SysTabControl32", L"msctls_trackbar32",
+                L"msctls_progress32", L"ScrollBar" };
+            for (const auto* candidate : supported) if (_wcsicmp(name, candidate) == 0) return true;
+            return false;
+        }
+
+        DWORD PreviewControlStyle(HWND source) noexcept
+        {
+            constexpr DWORD windowFlags = WS_POPUP | WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_TABSTOP | WS_GROUP |
+                WS_BORDER | WS_DLGFRAME | WS_THICKFRAME | WS_MINIMIZE | WS_MAXIMIZE | WS_SYSMENU |
+                WS_CAPTION | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
+            return (static_cast<DWORD>(GetWindowLongPtrW(source, GWL_STYLE)) & ~windowFlags) |
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER;
+        }
+
+        void SyncNativePreview(DesignerState& state)
+        {
+            if (!state.preview || !IsWindow(state.preview)) return;
+            const auto& key = state.model.SelectedWidget();
+            const auto found = std::find(state.widgetKeys.begin(), state.widgetKeys.end(), key);
+            if (key.empty() || found == state.widgetKeys.end()) {
+                if (state.nativePreview && IsWindow(state.nativePreview)) DestroyWindow(state.nativePreview);
+                state.nativePreview = nullptr;
+                if (!state.previewKey.empty()) (void)ThemeManager::Instance().RemoveWidgetStyle(state.previewKey);
+                state.previewKey.clear(); state.previewSourceKey.clear();
+                SetStatus(state, L"Select a live Widget to create a native Win32 preview.");
+                return;
+            }
+            const auto index = static_cast<std::size_t>(std::distance(state.widgetKeys.begin(), found));
+            HWND source = index < state.widgetWindows.size() ? state.widgetWindows[index] : nullptr;
+            if (!IsWindow(source)) return;
+            wchar_t className[128]{}, caption[256]{}, currentClass[128]{};
+            if (GetClassNameW(source, className, 128) <= 0 || !IsNativePreviewClass(className)) {
+                SetStatus(state, L"Selected HWND class is not supported by the native styling preview.", true);
+                return;
+            }
+            GetWindowTextW(source, caption, 256);
+            auto& manager = ThemeManager::Instance();
+            const bool recreate = !state.nativePreview || !IsWindow(state.nativePreview) ||
+                state.previewSourceKey != key ||
+                GetClassNameW(state.nativePreview, currentClass, 128) <= 0 || _wcsicmp(currentClass, className) != 0;
+            if (recreate) {
+                if (state.nativePreview && IsWindow(state.nativePreview)) DestroyWindow(state.nativePreview);
+                state.nativePreview = nullptr;
+                if (!state.previewKey.empty()) (void)manager.RemoveWidgetStyle(state.previewKey);
+                state.previewKey.clear(); state.previewSourceKey.clear();
+                INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES |
+                    ICC_TAB_CLASSES | ICC_BAR_CLASSES };
+                (void)InitCommonControlsEx(&controls);
+                const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(source, GWL_EXSTYLE)) &
+                    (WS_EX_CLIENTEDGE | WS_EX_STATICEDGE);
+                state.nativePreview = CreateWindowExW(exStyle, className, caption[0] ? caption : L"Native preview",
+                    PreviewControlStyle(source), 18, 42, 430, 54, state.preview,
+                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(0x6F01)), GetModuleHandleW(nullptr), nullptr);
+                if (!state.nativePreview) { SetStatus(state, L"Win32 could not instantiate the selected native class.", true); return; }
+                if (!manager.SetWidgetLogicalIdentity(state.nativePreview, "ThemeDesignerNativePreview")) {
+                    DestroyWindow(state.nativePreview); state.nativePreview = nullptr;
+                    SetStatus(state, L"Could not assign an isolated logical identity to the preview HWND.", true); return;
+                }
+                state.previewKey = ThemeManager::BuildWidgetKey(state.nativePreview);
+                state.previewSourceKey = key;
+                if (state.previewKey.empty()) {
+                    DestroyWindow(state.nativePreview); state.nativePreview = nullptr;
+                    SetStatus(state, L"Could not resolve the preview's stable logical key.", true); return;
+                }
+                if (_wcsicmp(className, L"ListBox") == 0) {
+                    SendMessageW(state.nativePreview, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Preview item"));
+                    SendMessageW(state.nativePreview, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Second item"));
+                } else if (_wcsicmp(className, L"ComboBox") == 0) {
+                    SendMessageW(state.nativePreview, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Preview item"));
+                    SendMessageW(state.nativePreview, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Second item"));
+                    SendMessageW(state.nativePreview, CB_SETCURSEL, 0, 0);
+                } else if (_wcsicmp(className, L"SysTabControl32") == 0) {
+                    TCITEMW tab{}; tab.mask = TCIF_TEXT; tab.pszText = const_cast<wchar_t*>(L"Preview");
+                    TabCtrl_InsertItem(state.nativePreview, 0, &tab);
+                } else if (_wcsicmp(className, L"msctls_trackbar32") == 0) {
+                    SendMessageW(state.nativePreview, TBM_SETRANGE, TRUE, MAKELONG(0, 100));
+                    SendMessageW(state.nativePreview, TBM_SETPOS, TRUE, 55);
+                } else if (_wcsicmp(className, L"msctls_progress32") == 0) {
+                    SendMessageW(state.nativePreview, PBM_SETRANGE, 0, MAKELPARAM(0, 100));
+                    SendMessageW(state.nativePreview, PBM_SETPOS, 65, 0);
+                }
+            }
+            (void)manager.RemoveWidgetStyle(state.previewKey);
+            if (const auto* style = manager.FindWidgetStyle(key)) (void)manager.SetWidgetStyle(state.previewKey, *style);
+            const auto entries = manager.WidgetStateEntries().find(key);
+            if (entries != manager.WidgetStateEntries().end()) {
+                for (std::size_t i = 0; i < static_cast<std::size_t>(WidgetVisualState::Count); ++i)
+                    (void)manager.SetWidgetStateStyle(state.previewKey, static_cast<WidgetVisualState>(i), entries->second.styles[i]);
+                (void)manager.SetWidgetState(state.previewKey, entries->second.active);
+            }
+            const int selectedState = static_cast<int>(SendMessageW(state.previewState, CB_GETCURSEL, 0, 0));
+            if (selectedState >= 0 && selectedState < static_cast<int>(WidgetVisualState::Count))
+                (void)manager.SetWidgetState(state.previewKey, static_cast<WidgetVisualState>(selectedState));
+            manager.ApplyToWindow(state.preview);
+            InvalidateRect(state.nativePreview, nullptr, TRUE);
+            SetStatus(state, L"Native control preview uses ThemeManager and Win32WidgetStylingAdapter.");
+        }
+
         void PopulateWidgetFields(DesignerState& state)
         {
             const auto* selected = state.model.SelectedWidgetStyle();
@@ -267,6 +372,7 @@ namespace GPlatform::Editor
             SetText(state.widgetFontFace, style.fontFace);
             SendMessageW(state.widgetEnabled, BM_SETCHECK, style.enabled ? BST_CHECKED : BST_UNCHECKED, 0);
             SendMessageW(state.widgetVisible, BM_SETCHECK, style.visible ? BST_CHECKED : BST_UNCHECKED, 0);
+            SyncNativePreview(state);
             if (state.preview) InvalidateRect(state.preview, nullptr, TRUE);
             SetWindowTextW(state.owner, state.model.HasUnsavedChanges()
                 ? L"GPlatform — Theme Designer *" : L"GPlatform — Theme Designer");
@@ -297,8 +403,7 @@ namespace GPlatform::Editor
             label += L"]";
             const LRESULT index = SendMessageW(state.widgets, LB_ADDSTRING, 0,
                 reinterpret_cast<LPARAM>(label.c_str()));
-            if (index != LB_ERR && index != LB_ERRSPACE)
-                state.widgetKeys.push_back(key);
+            if (index != LB_ERR && index != LB_ERRSPACE) { state.widgetKeys.push_back(key); state.widgetWindows.push_back(child); }
             return TRUE;
         }
 
@@ -314,7 +419,7 @@ namespace GPlatform::Editor
         void RefreshWidgets(DesignerState& state)
         {
             SendMessageW(state.widgets, LB_RESETCONTENT, 0, 0);
-            state.widgetKeys.clear();
+            state.widgetKeys.clear(); state.widgetWindows.clear();
             WidgetEnumeration enumeration{ &state, state.owner };
             EnumThreadWindows(GetCurrentThreadId(), EnumerateTopLevel, reinterpret_cast<LPARAM>(&enumeration));
             if (!g_selectedWidgetAfterRecreate.empty())
@@ -395,13 +500,24 @@ namespace GPlatform::Editor
                 SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
                 return TRUE;
             }
-            if (message == WM_PAINT)
-            {
-                PAINTSTRUCT paint{};
-                HDC dc = BeginPaint(window, &paint);
-                if (state) DrawPreview(window, *state, dc);
-                EndPaint(window, &paint);
+            if (message == WM_SIZE && state && state->nativePreview && IsWindow(state->nativePreview)) {
+                const int width = LOWORD(lParam), height = HIWORD(lParam);
+                SetWindowPos(state->nativePreview, nullptr, 18, 42, (std::max)(120, width - 36),
+                    (std::max)(30, height - 54), SWP_NOZORDER | SWP_NOACTIVATE);
                 return 0;
+            }
+            if (message == WM_CTLCOLORMSGBOX || message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX ||
+                message == WM_CTLCOLORBTN || message == WM_CTLCOLORDLG || message == WM_CTLCOLORSCROLLBAR ||
+                message == WM_CTLCOLORSTATIC)
+                return reinterpret_cast<LRESULT>(ThemeManager::Instance().HandleColorMessage(message, wParam, lParam));
+            if (message == WM_DRAWITEM && ThemeManager::Instance().DrawButton(reinterpret_cast<const DRAWITEMSTRUCT*>(lParam))) return TRUE;
+            if (message == WM_NOTIFY)
+                if (const auto* notification = reinterpret_cast<const NMHDR*>(lParam); notification && notification->code == NM_CUSTOMDRAW)
+                    return ThemeManager::Instance().HandleCustomDraw(notification);
+            if (message == WM_PAINT) {
+                PAINTSTRUCT paint{}; HDC dc = BeginPaint(window, &paint);
+                if (state) DrawPreview(window, *state, dc);
+                EndPaint(window, &paint); return 0;
             }
             return DefWindowProcW(window, message, wParam, lParam);
         }
@@ -466,6 +582,7 @@ namespace GPlatform::Editor
             case WM_CREATE:
             {
                 const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
+                if (!ThemeManager::Instance().SetRootIdentity(window, "GPlatformThemeDesignerPreviewRoot")) return -1;
                 state->categories = AddControl(window, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL, 12, 34, 150, 235, CategoryListId);
                 state->tokens = AddControl(window, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL, 174, 34, 330, 235, TokenListId);
                 state->widgets = AddControl(window, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL | LBS_NOINTEGRALHEIGHT, 12, 300, 492, 360, WidgetListId);
@@ -639,6 +756,7 @@ namespace GPlatform::Editor
                 }
                 if (command == PreviewStateId && HIWORD(wParam) == CBN_SELCHANGE)
                 {
+                    SyncNativePreview(*state);
                     if (state->preview) InvalidateRect(state->preview, nullptr, TRUE);
                     return 0;
                 }
