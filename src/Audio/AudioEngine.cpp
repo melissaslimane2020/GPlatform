@@ -600,6 +600,16 @@ struct AudioEngineState {
         duckingRules.clear();
         if (initialized) { ma_engine_uninit(&engine); initialized = false; }
         (void)audioScratchPool.Reset();
+        std::vector<float>().swap(timelineSourceNode.ringBuffer);
+        timelineSourceNode.ringCapacityFrames = 0;
+        timelineSourceNode.ringChannels = 0;
+        memoryBudgetStats.engineOwnedBytes = 0;
+        memoryBudgetStats.committedBytes = 0;
+        memoryBudgetStats.reservedVoiceBytes = 0;
+        memoryBudgetStats.currentVoiceReservations = 0;
+        memoryBudgetStats.streamVoiceReservations = 0;
+        memoryBudgetStats.decodedVoiceReservations = 0;
+        memoryBudgetStats.withinBudget = true;
     }
     ~AudioEngineState() { Shutdown(); }
 };
