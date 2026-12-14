@@ -220,6 +220,19 @@ enum class AudioPlaybackErrorCode : std::uint8_t {
     BusUnavailable, VoiceLimitReached, DecoderInitializationFailed,
     PlaybackStartFailed, RuntimePlaybackFailure, RecoveryFailed
 };
+struct AudioVoiceAllocationStats {
+    std::uint64_t allocationRequests = 0;
+    std::uint64_t allocationsGranted = 0;
+    std::uint64_t allocationsRejected = 0;
+    std::uint64_t voiceLimitRejections = 0;
+    std::uint64_t memoryBudgetRejections = 0;
+    std::uint64_t voicesStolenForCapacity = 0;
+    std::uint64_t activeVoiceSlots = 0;
+    std::uint64_t availableVoiceSlots = 0;
+    std::uint64_t maxVoiceSlots = 0;
+    std::uint64_t peakActiveVoiceSlots = 0;
+    std::uint64_t availableMemoryBytes = 0;
+};
 struct AudioVoicePoolStats {
     std::uint64_t pooledSlots = 0;
     std::uint64_t availableSlots = 0;
@@ -500,6 +513,7 @@ public:
     // Lifetime counters plus a live snapshot of every registered voice state.
     [[nodiscard]] AudioVoiceLifecycleStats GetVoiceLifecycleStats() const noexcept;
     [[nodiscard]] AudioVoicePoolStats GetVoicePoolStats() const noexcept;
+    [[nodiscard]] AudioVoiceAllocationStats GetVoiceAllocationStats() const noexcept;
     // Exact accounting for engine-owned buffers plus admission reservations for
     // decoder resources whose internal allocations are not exposed by miniaudio.
     [[nodiscard]] AudioMemoryBudgetStats GetMemoryBudgetStats() const noexcept;
