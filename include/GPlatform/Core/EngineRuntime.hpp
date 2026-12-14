@@ -2,6 +2,7 @@
 
 #include "GPlatform/Core/Configuration.hpp"
 #include "GPlatform/Core/EventBus.hpp"
+#include "GPlatform/Core/RuntimeEventOrchestrator.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
@@ -35,26 +36,33 @@ namespace GPlatform::Core
         void SaveConfiguration() const noexcept;
         [[nodiscard]] bool IsInitialized() const noexcept { return m_initialized; }
         [[nodiscard]] bool IsSafeMode() const noexcept { return m_faultRecovery.IsSafeMode(); }
+        [[nodiscard]] RuntimeLifecycleState LifecycleState() const noexcept { return m_lifecycleState; }
 
         JobSystem& Jobs() noexcept { return m_jobs; }
         RuntimeTaskCoordinator& Tasks() noexcept { return m_tasks; }
         RuntimeFaultRecovery& Faults() noexcept { return m_faultRecovery; }
         EventBus& Events() noexcept { return m_events; }
+        RuntimeEventOrchestrator& RuntimeEvents() noexcept { return m_runtimeEvents; }
         ResourceManager& Resources() noexcept { return m_resources; }
         Configuration& Config() noexcept { return m_config; }
         LinearArena& FrameMemory() noexcept { return *m_frameArena; }
 
     private:
+        void PublishRuntimeEvent(RuntimeEventKind kind, RuntimeLifecycleState state,
+                                 std::string subsystem = {}, std::string message = {}) noexcept;
+
         SubsystemDependencyGraph m_subsystems;
         JobSystem m_jobs;
         RuntimeTaskCoordinator m_tasks;
         RuntimeFaultRecovery m_faultRecovery;
         EventBus m_events;
+        RuntimeEventOrchestrator m_runtimeEvents;
         ResourceManager m_resources;
         Configuration m_config;
         Configuration m_userConfig;
         std::unique_ptr<LinearArena> m_frameArena;
         std::filesystem::path m_configPath;
+        RuntimeLifecycleState m_lifecycleState = RuntimeLifecycleState::Cold;
         bool m_initialized = false;
     };
 }
