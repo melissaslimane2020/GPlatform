@@ -67,6 +67,15 @@ enum class AudioCommandSubmissionResult : std::uint8_t {
     InvalidTarget
 };
 
+struct AudioVoiceStealingStats {
+    std::uint64_t stealAttempts = 0;
+    std::uint64_t voicesStolen = 0;
+    std::uint64_t rejectedAtCapacity = 0;
+    std::uint64_t protectedVoicesSkipped = 0;
+    std::uint64_t pausedOrScheduledVoicesSkipped = 0;
+    std::uint64_t peakActiveVoices = 0;
+};
+
 struct AudioCommandQueueStats {
     std::uint64_t submitted = 0;
     std::uint64_t executed = 0;
@@ -92,6 +101,8 @@ struct AudioPlaybackOptions {
     // Optional absolute engine-clock frame. When set, PlayFile creates a real
     // scheduled voice and does not emit samples before this frame.
     std::optional<std::uint64_t> startAtEngineFrame;
+    // Protected voices are never selected as voice-stealing victims.
+    bool stealable = true;
 };
 class AudioVoice final {
 public:
@@ -114,6 +125,7 @@ public:
     [[nodiscard]] bool SetDopplerFactor(float factor) noexcept;
     [[nodiscard]] bool SetSpatialBlend(float blend) noexcept;
     [[nodiscard]] bool SetPriority(float priority) noexcept;
+    [[nodiscard]] bool SetStealable(bool stealable) noexcept;
     [[nodiscard]] bool SetLooping(bool looping) noexcept;
     // Loop points are source PCM frames (end-exclusive) and are applied by the native data source.
     [[nodiscard]] bool SetLoopRegionInPcmFrames(std::uint64_t beginFrame, std::uint64_t endFrame) noexcept;
@@ -166,6 +178,7 @@ public:
     [[nodiscard]] AudioCommandSubmissionResult SubmitBusDspEnabledCommand(
         AudioBusCommandHandle bus, bool enabled) noexcept;
     [[nodiscard]] AudioCommandQueueStats GetCommandQueueStats() const noexcept;
+    [[nodiscard]] AudioVoiceStealingStats GetVoiceStealingStats() const noexcept;
     [[nodiscard]] bool AddBusDspEffect(const std::string& name, const AudioDspChain::EffectConfig& config, std::size_t& index);
     [[nodiscard]] bool SetBusDspEffect(const std::string& name, std::size_t index, const AudioDspChain::EffectConfig& config);
     [[nodiscard]] bool SetBusDspEffectEnabled(const std::string& name, std::size_t index, bool enabled);
