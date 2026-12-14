@@ -216,7 +216,7 @@ namespace GPlatform::Core
                 }) &&
             m_subsystems.Register("job-system", {"frame-memory"},
                 [this, selectedWorkers]() { return m_jobs.Start(selectedWorkers); },
-                [this]() { m_jobs.Shutdown(); }); &&
+                [this]() { m_jobs.Shutdown(); }) &&
             m_subsystems.Register("resource-manager", {"job-system"},
                 [this]() { m_resources.BeginStartup(); return true; },
                 [this]() { m_resources.BeginShutdown(); m_resources.Clear(); });
