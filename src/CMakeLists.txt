@@ -169,6 +169,7 @@ add_executable(GPlatform WIN32
     Editor/EditorPanels.cpp
     Editor/Theme.cpp
     Editor/ThemeTokens.cpp
+    Editor/WidgetStylingEngine.cpp
     Editor/AudioEditorWindow.cpp
     Creator/ScreenRecorder.cpp
     Creator/Mp4Validator.cpp
