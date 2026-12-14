@@ -1,4 +1,5 @@
 #include "GPlatform/Audio/AudioEngine.hpp"
+#include "GPlatform/Audio/AudioPlaybackQueue.hpp"
 #include "GPlatform/Audio/AudioDspChain.hpp"
 #include "GPlatform/Audio/AudioWaveform.hpp"
 #include "GPlatform/Audio/AudioWaveformEditor.hpp"
@@ -692,6 +693,57 @@ int main()
     for (float sample : resumedPastCancelledStop) resumedPastCancelledStopEnergy += std::abs(sample);
     assert(resumedPastCancelledStopEnergy > 0.01f);
     scheduledVoice = {};
+
+    // The playlist owns stable item IDs, supports live reordering, and advances
+    // only after the actual engine voice reports completion.
+    {
+        AudioPlaybackQueue queue(engine);
+        AudioPlaybackOptions queueOptions{};
+        queueOptions.bus = "Effects";
+        queueOptions.spatialBlend = 0.0f;
+        const auto firstId = queue.Add(wavePath, queueOptions);
+        const auto thirdId = queue.Add(wavePath, queueOptions);
+        const auto secondId = queue.Insert(1, wavePath, queueOptions);
+        assert(firstId != 0 && secondId != 0 && thirdId != 0);
+        auto snapshot = queue.GetSnapshot();
+        assert(snapshot.items.size() == 3);
+        assert(snapshot.items[0].id == firstId && snapshot.items[1].id == secondId);
+        assert(queue.Move(2, 1));
+        snapshot = queue.GetSnapshot();
+        assert(snapshot.items[1].id == thirdId && snapshot.items[2].id == secondId);
+        assert(queue.Remove(thirdId));
+        assert(queue.Play());
+        assert(queue.GetSnapshot().currentItemId == firstId);
+        std::vector<float> firstTrackPcm(4800u * 2u);
+        std::uint64_t firstTrackFrames = 0;
+        assert(engine.ReadPcmFrames(firstTrackPcm.data(), 4800, firstTrackFrames));
+        assert(firstTrackFrames == 4800);
+        assert(queue.Update());
+        snapshot = queue.GetSnapshot();
+        assert(snapshot.currentItemId == secondId);
+        assert(snapshot.state == AudioQueueState::Playing);
+        assert(queue.Pause());
+        assert(queue.GetSnapshot().state == AudioQueueState::Paused);
+        assert(queue.Resume());
+        assert(queue.Stop());
+        assert(queue.GetSnapshot().state == AudioQueueState::Stopped);
+        assert(queue.Play());
+        std::vector<float> finalTrackPcm(4800u * 2u);
+        std::uint64_t finalTrackFrames = 0;
+        assert(engine.ReadPcmFrames(finalTrackPcm.data(), 4800, finalTrackFrames));
+        assert(finalTrackFrames == 4800);
+        assert(!queue.Update());
+        assert(queue.GetSnapshot().state == AudioQueueState::Finished);
+        queue.SetRepeatMode(AudioQueueRepeatMode::RepeatAll);
+        assert(queue.Play());
+        assert(queue.Next());
+        assert(queue.GetSnapshot().currentItemId == secondId);
+        assert(queue.Previous());
+        assert(queue.GetSnapshot().currentItemId == firstId);
+        queue.Clear();
+        assert(queue.GetSnapshot().state == AudioQueueState::Empty);
+        assert(queue.GetSnapshot().items.empty());
+    }
 
     std::error_code ignored;
     std::filesystem::remove(wavePath, ignored);
