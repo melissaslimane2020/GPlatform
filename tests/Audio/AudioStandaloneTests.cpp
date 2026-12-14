@@ -501,12 +501,28 @@ int main()
     assert(voice.IsPlaying());
     assert(voice.Pause());
     assert(voice.IsPaused());
+    // Pausing must silence the actual rendered signal, not merely flip state.
+    std::vector<float> pausedOutput(256u * 2u);
+    std::uint64_t pausedFramesRead = 0;
+    assert(engine.ReadPcmFrames(pausedOutput.data(), 256, pausedFramesRead));
+    assert(pausedFramesRead == 256);
+    float pausedEnergy = 0.0f;
+    for (float sample : pausedOutput) pausedEnergy += std::abs(sample);
+    assert(pausedEnergy < 1.0e-5f);
     std::uint64_t pausedFrame = 0;
     assert(voice.GetCursorInPcmFrames(pausedFrame));
     assert(voice.SeekToPcmFrame(2400));
     assert(voice.GetCursorInPcmFrames(pausedFrame) && pausedFrame == 2400);
     assert(voice.Play());
     assert(voice.IsPlaying() && !voice.IsPaused());
+    // Resume after a paused seek must produce non-silent PCM from the new cursor.
+    std::vector<float> resumedOutput(256u * 2u);
+    std::uint64_t resumedFramesRead = 0;
+    assert(engine.ReadPcmFrames(resumedOutput.data(), 256, resumedFramesRead));
+    assert(resumedFramesRead == 256);
+    float resumedEnergy = 0.0f;
+    for (float sample : resumedOutput) resumedEnergy += std::abs(sample);
+    assert(resumedEnergy > 0.01f);
     assert(voice.Stop());
     assert(voice.GetCursorInPcmFrames(pausedFrame) && pausedFrame == 0);
     voice = {};
