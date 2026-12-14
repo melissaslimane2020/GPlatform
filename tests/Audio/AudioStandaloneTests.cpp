@@ -558,6 +558,71 @@ int main()
     const auto wavePath = std::filesystem::temp_directory_path() / "gplatform-audio-voice-transport.wav";
     WriteTestWave(wavePath);
 
+    // Cross-platform conformance contract. This exact test is compiled from
+    // the shared audio source for Desktop and Android toolchains: source format,
+    // configured float-mix format, transport state transitions, seeking, and
+    // finite PCM output must obey the same public API contract on both targets.
+    {
+        const std::array<std::pair<std::uint32_t, std::uint32_t>, 3> outputProfiles{{
+            {44100u, 1u}, {48000u, 2u}, {96000u, 2u}
+        }};
+        for (const auto& [sampleRate, channels] : outputProfiles) {
+            AudioEngine conformanceEngine;
+            AudioEngineConfig conformanceConfig{};
+            conformanceConfig.noDevice = true;
+            conformanceConfig.sampleRate = sampleRate;
+            conformanceConfig.channels = channels;
+            conformanceConfig.maxBuses = 1;
+            conformanceConfig.maxVoices = 4;
+            conformanceConfig.timelineBufferFrames = 256;
+            assert(conformanceEngine.Initialize(conformanceConfig));
+
+            const AudioFormatInfo mixFormat = conformanceEngine.GetOutputFormat();
+            assert(mixFormat.IsValid());
+            assert(mixFormat.sampleFormat == AudioSampleFormat::Float32);
+            assert(mixFormat.sampleRate == sampleRate);
+            assert(mixFormat.channels == channels);
+
+            AudioPlaybackOptions conformanceOptions{};
+            conformanceOptions.spatialBlend = 0.0f;
+            conformanceOptions.volume = 0.75f;
+            conformanceOptions.metadata.title = "Cross-platform conformance";
+            AudioVoice conformanceVoice = conformanceEngine.PlayFile(wavePath, conformanceOptions);
+            assert(conformanceVoice);
+            AudioFormatInfo sourceFormat{};
+            assert(conformanceVoice.GetSourceFormat(sourceFormat));
+            assert(sourceFormat.IsValid());
+            assert(sourceFormat.sampleFormat == AudioSampleFormat::Signed16);
+            assert(sourceFormat.sampleRate == 48000);
+            assert(sourceFormat.channels == 1);
+            assert(conformanceVoice.GetPlaybackState() == AudioPlaybackState::Playing);
+
+            std::vector<float> conformancePcm(128u * channels, 0.0f);
+            std::uint64_t conformanceFrames = 0;
+            assert(conformanceEngine.ReadPcmFrames(conformancePcm.data(), 128, conformanceFrames));
+            assert(conformanceFrames == 128);
+            for (float sample : conformancePcm) assert(std::isfinite(sample));
+
+            assert(conformanceVoice.Pause());
+            assert(conformanceVoice.GetPlaybackState() == AudioPlaybackState::Paused);
+            assert(conformanceVoice.SeekToPcmFrame(480));
+            std::uint64_t seekCursor = 0;
+            assert(conformanceVoice.GetCursorInPcmFrames(seekCursor));
+            assert(seekCursor == 480);
+            assert(conformanceVoice.Play());
+            assert(conformanceVoice.GetPlaybackState() == AudioPlaybackState::Playing);
+
+            std::fill(conformancePcm.begin(), conformancePcm.end(), 0.0f);
+            assert(conformanceEngine.ReadPcmFrames(conformancePcm.data(), 128, conformanceFrames));
+            assert(conformanceFrames == 128);
+            for (float sample : conformancePcm) assert(std::isfinite(sample));
+            assert(conformanceVoice.Stop());
+            conformanceVoice = {};
+            assert(conformanceEngine.GetResourceOwnershipStats().activeNativeSounds == 0);
+            conformanceEngine.Shutdown();
+        }
+    }
+
     // Deterministic playback regression: execute the same offline scenario on
     // two independent engines and compare the actual rendered PCM and state trace.
     {
