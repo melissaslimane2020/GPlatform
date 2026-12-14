@@ -652,6 +652,31 @@ static void PublishPlaybackEventLocked(AudioEngineState& engine,
         ++engine.playbackEventStats.dropped;
     }
 }
+static void RecordPlaybackHistoryLocked(AudioEngineState& engine,
+    const AudioVoiceState& voice) noexcept {
+    try {
+        ma_uint64 cursor = 0, length = 0;
+        if (voice.playbackState == AudioPlaybackState::Paused) cursor = voice.pausedFrame;
+        else if (voice.initialized.load(std::memory_order_acquire) &&
+            ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) != MA_SUCCESS) return;
+        if (voice.initialized.load(std::memory_order_acquire))
+            (void)ma_sound_get_length_in_pcm_frames(&voice.sound, &length);
+        const auto it = std::find_if(engine.playbackHistory.begin(), engine.playbackHistory.end(),
+            [&](const AudioPlaybackHistoryEntry& item) { return item.sourcePath == voice.sourcePath; });
+        if (it == engine.playbackHistory.end()) {
+            AudioPlaybackHistoryEntry item{};
+            item.sourcePath = voice.sourcePath; item.metadata = voice.metadata;
+            item.positionFrames = cursor; item.durationFrames = length;
+            item.sampleRate = engine.initialized ? ma_engine_get_sample_rate(&engine.engine) : 0;
+            item.playCount = 1; item.completed = voice.playbackState == AudioPlaybackState::Finished;
+            engine.playbackHistory.push_back(std::move(item));
+        } else {
+            it->metadata = voice.metadata; it->positionFrames = cursor; it->durationFrames = length;
+            it->sampleRate = engine.initialized ? ma_engine_get_sample_rate(&engine.engine) : it->sampleRate;
+            ++it->playCount; it->completed = voice.playbackState == AudioPlaybackState::Finished;
+        }
+    } catch (...) {}
+}
 static void UpdateCommandHighWater(AudioEngineState& state) noexcept {
     const auto depth = static_cast<std::uint64_t>(state.commandQueue.ApproximateSize());
     auto observed = state.commandMaxOccupancy.load(std::memory_order_relaxed);
@@ -1156,6 +1181,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         // Reclaim completed one-shots even if callers retain their handles.
         if (existing->playbackState == AudioPlaybackState::Playing && ma_sound_at_end(&existing->sound)) {
             existing->playbackState = AudioPlaybackState::Finished;
+            RecordPlaybackHistoryLocked(*m_state, *existing);
             PublishPlaybackEventLocked(*m_state, *existing, AudioPlaybackEventType::Finished);
         }
         if (existing->playbackState == AudioPlaybackState::Finished)
@@ -2014,6 +2040,7 @@ void AudioEngine::StopAll() noexcept {
     for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
         if (auto voice = it->lock()) {
             if (voice->initialized.load(std::memory_order_acquire)) {
+                RecordPlaybackHistoryLocked(*m_state, *voice);
                 const ma_result primaryStop = ma_sound_stop(&voice->sound);
                 const ma_result secondaryStop = voice->nonSpatialInitialized
                     ? ma_sound_stop(&voice->nonSpatialSound) : MA_SUCCESS;
@@ -2404,6 +2431,7 @@ AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
     } else if (m_state->playbackState == AudioPlaybackState::Playing) {
         if (ma_sound_at_end(&m_state->sound)) {
             m_state->playbackState = AudioPlaybackState::Finished;
+            RecordPlaybackHistoryLocked(*owner, *m_state);
             PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Finished);
         } else if (m_state->scheduledStopFrame != 0 && engineFrame >= m_state->scheduledStopFrame &&
             !primaryPlaying && !secondaryPlaying) {
@@ -2492,6 +2520,7 @@ bool AudioVoice::Stop() noexcept {
     std::scoped_lock lock(owner->mutex);
     if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
         !m_state->nonSpatialInitialized) return false;
+    RecordPlaybackHistoryLocked(*owner, *m_state);
     const ma_result primaryStop = ma_sound_stop(&m_state->sound);
     const ma_result secondaryStop = ma_sound_stop(&m_state->nonSpatialSound);
     if (primaryStop != MA_SUCCESS || secondaryStop != MA_SUCCESS) {
