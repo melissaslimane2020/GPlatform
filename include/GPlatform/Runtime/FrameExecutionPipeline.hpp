@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GPlatform/Core/JobSystem.hpp"
+#include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
 #include "GPlatform/Runtime/FixedTimestepLoop.hpp"
 
 #include <algorithm>
@@ -7,6 +9,7 @@
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -17,6 +20,7 @@ namespace GPlatform::Runtime
         Idle,
         Input,
         Update,
+        ParallelTasks,
         Simulation,
         Render,
         Complete,
@@ -26,15 +30,16 @@ namespace GPlatform::Runtime
     struct FrameExecutionResult
     {
         FixedTimestepResult timing{};
+        Core::RuntimeTaskRunReport parallelTasks{};
         std::uint64_t frameIndex = 0;
         FramePhase failedPhase = FramePhase::Idle;
         bool completed = false;
         std::string error;
     };
 
-    // Owns the complete game-frame order. The host pumps platform messages in
-    // Input, frame-rate-dependent systems run in Update, the fixed-step scheduler
-    // runs in Simulation, and the renderer is invoked exactly once in Render.
+    // Owns the complete game-frame order. Optional parallel tasks execute after
+    // frame update and before fixed-step simulation; the coordinator enforces
+    // explicit dependencies and declared shared-resource hazards.
     class FrameExecutionPipeline final
     {
     public:
@@ -48,7 +53,9 @@ namespace GPlatform::Runtime
         [[nodiscard]] FrameExecutionResult Execute(double frameDeltaSeconds,
             Scene::World& world, Scene::SystemScheduler& scheduler,
             Input::InputSystem& input, ProcessInput&& processInput,
-            Update&& update, Render&& render)
+            Update&& update, Render&& render,
+            Core::RuntimeTaskCoordinator* taskCoordinator = nullptr,
+            Core::JobSystem* jobSystem = nullptr)
         {
             FrameExecutionResult result{};
             if (m_executing)
@@ -83,6 +90,15 @@ namespace GPlatform::Runtime
 
                 m_currentPhase = FramePhase::Update;
                 std::invoke(std::forward<Update>(update), acceptedDelta);
+
+                if ((taskCoordinator == nullptr) != (jobSystem == nullptr))
+                    throw std::invalid_argument("Parallel frame execution requires both a task coordinator and a JobSystem.");
+
+                if (taskCoordinator)
+                {
+                    m_currentPhase = FramePhase::ParallelTasks;
+                    result.parallelTasks = taskCoordinator->Execute(*jobSystem);
+                }
 
                 m_currentPhase = FramePhase::Simulation;
                 result.timing = m_fixedLoop.Advance(safeDelta, world, scheduler, input,
