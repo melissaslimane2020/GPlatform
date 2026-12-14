@@ -471,7 +471,14 @@ namespace GPlatform::Editor
     }
 
     ThemeManager::ThemeManager() : m_stylingEngine(std::make_unique<WidgetStylingEngine>()),
-        m_win32Adapter(std::make_unique<Win32WidgetStylingAdapter>(*m_stylingEngine)) {}
+        m_win32Adapter(std::make_unique<Win32WidgetStylingAdapter>(*m_stylingEngine))
+    {
+        // Keep the legacy dialog procedures linked for binary/source compatibility
+        // while EditPalette and EditWidgetInspector delegate to ThemeDesigner.
+        (void)AddWidgetToInspector;
+        (void)EnumerateWidgetTopLevels;
+        (void)ThemeDialogProcedure;
+    }
 
     ThemeManager& ThemeManager::Instance() noexcept
     {
