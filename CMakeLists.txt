@@ -271,6 +271,7 @@ if(GPLATFORM_BUILD_TESTS)
         tests/Core/Win32WidgetStylingAdapterTests.cpp
         src/Editor/Win32WidgetStylingAdapter.cpp
         src/Editor/WidgetStylingEngine.cpp
+        src/Editor/Win32WidgetStylingAdapter.cpp
     )
     target_include_directories(GPlatformWin32WidgetStylingAdapterTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWin32WidgetStylingAdapterTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
