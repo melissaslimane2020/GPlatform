@@ -203,6 +203,22 @@ int main()
         darkAfterRecovery->createdUnixSeconds != darkCreatedBeforeRecovery ||
         darkAfterRecovery->modifiedUnixSeconds != darkModifiedBeforeRecovery) return 52;
 
+    // Corrupt per-profile metadata must be rejected and rebuilt from the valid
+    // theme payload without allowing malformed metadata into the manifest.
+    const auto darkMetadata = root / L"Profiles" / std::filesystem::path(darkId) / L"profile.meta";
+    {
+        std::ofstream damaged(darkMetadata, std::ios::binary | std::ios::trunc);
+        damaged << "profile_metadata_version=broken\n";
+    }
+    ThemeRepository metadataRecovery(root, manager, dispatcher);
+    if (!metadataRecovery.InitializeRepository()) return 54;
+    const auto repairedProfiles = metadataRecovery.ListProfiles();
+    const auto repairedDark = std::find_if(repairedProfiles.begin(), repairedProfiles.end(),
+        [&](const auto& item) { return item.profileId == darkId; });
+    if (repairedDark == repairedProfiles.end() ||
+        repairedDark->name != "Recovered " + darkId.substr(0, 8) ||
+        !std::filesystem::exists(darkMetadata)) return 55;
+
     // If the last active profile is corrupt and active-theme.cfg is unavailable,
     // the per-profile Default marker remains sufficient to select the fallback.
     if (!ReplaceVersion(darkFile, "999")) return 47;
