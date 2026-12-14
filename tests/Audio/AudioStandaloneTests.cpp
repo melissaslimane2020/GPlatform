@@ -1950,6 +1950,48 @@ int main()
         fullQueueEngine.Shutdown();
     }
 
+    // Multiple producer threads can submit without taking the engine mutex; one consumer drains.
+    {
+        AudioEngine mpscEngine;
+        AudioEngineConfig mpscConfig{};
+        mpscConfig.noDevice = true;
+        mpscConfig.maxBuses = 1;
+        mpscConfig.commandQueueCapacity = 256;
+        mpscConfig.timelineBufferFrames = 256;
+        assert(mpscEngine.Initialize(mpscConfig));
+        AudioVoice mpscVoice = mpscEngine.PlayFile(wavePath);
+        assert(mpscVoice);
+        const auto mpscVoiceId = mpscVoice.GetId();
+        std::atomic<std::uint32_t> producerFailures{0};
+        std::vector<std::thread> producers;
+        for (std::uint32_t producer = 0; producer < 4; ++producer) {
+            producers.emplace_back([&, producer] {
+                for (std::uint32_t i = 0; i < 32; ++i) {
+                    AudioVoiceCommand command{};
+                    command.voiceId = mpscVoiceId;
+                    command.type = AudioVoiceCommandType::SetVolume;
+                    command.value = 0.25f + 0.1f * static_cast<float>(producer);
+                    auto result = mpscEngine.SubmitVoiceCommand(command);
+                    for (std::uint32_t retry = 0; result == AudioCommandSubmissionResult::QueueContended && retry < 32; ++retry)
+                        result = mpscEngine.SubmitVoiceCommand(command);
+                    if (result != AudioCommandSubmissionResult::Accepted)
+                        producerFailures.fetch_add(1, std::memory_order_relaxed);
+                }
+            });
+        }
+        for (auto& producer : producers) producer.join();
+        assert(producerFailures.load(std::memory_order_relaxed) == 0);
+        auto stats = mpscEngine.GetVoiceCommandQueueStats();
+        assert(stats.submitted == 128 && stats.approximateDepth == 128);
+        assert(mpscEngine.ProcessVoiceCommandQueue(64) == 64);
+        assert(mpscEngine.GetVoiceCommandQueueStats().approximateDepth == 64);
+        assert(mpscEngine.ProcessVoiceCommandQueue(128) == 64);
+        stats = mpscEngine.GetVoiceCommandQueueStats();
+        assert(stats.executed == 128 && stats.rejected == 0 && stats.approximateDepth == 0);
+        (void)mpscVoice.Release();
+        mpscEngine.Shutdown();
+    }
+
     // Callback dispatch is control-thread-only, reentrant, exception-isolated and removable.
     {
         AudioEngine callbackEngine;
