@@ -797,16 +797,48 @@ namespace GPlatform::Editor
                         wchar_t* end = nullptr; const auto parsed = wcstoul(value, &end, 16);
                         return end && *end == 0 && parsed <= 0xfffffful ? static_cast<COLORREF>(parsed) : fallback;
                     };
-                    const COLORREF fill = readColor(data->background, data->theme->Palette().buttonBackground);
+                    const COLORREF colors[] = {
+                        readColor(data->background, data->theme->Palette().buttonBackground),
+                        readColor(data->hover, data->theme->Palette().buttonHover),
+                        readColor(data->pressed, data->theme->Palette().buttonPressed)
+                    };
                     const COLORREF foreground = readColor(data->foreground, data->theme->Palette().textPrimary);
                     const COLORREF edge = readColor(data->border, data->theme->Palette().border);
-                    RECT rect = item->rcItem; InflateRect(&rect, -3, -3);
-                    HBRUSH brush = CreateSolidBrush(fill); HPEN pen = CreatePen(PS_SOLID, 1, edge);
-                    const auto oldBrush = SelectObject(item->hDC, brush); const auto oldPen = SelectObject(item->hDC, pen);
-                    RoundRect(item->hDC, rect.left, rect.top, rect.right, rect.bottom, 14, 14);
-                    SetBkMode(item->hDC, TRANSPARENT); SetTextColor(item->hDC, foreground);
-                    DrawTextW(item->hDC, L"Widget preview — Sample Button", -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-                    SelectObject(item->hDC, oldBrush); SelectObject(item->hDC, oldPen); DeleteObject(brush); DeleteObject(pen);
+                    const auto readInt = [](HWND edit, int fallback, int low, int high) {
+                        wchar_t value[32]{}; GetWindowTextW(edit, value, 32);
+                        if (!value[0]) return fallback;
+                        wchar_t* end = nullptr; const long parsed = wcstol(value, &end, 10);
+                        return end && *end == 0 && parsed >= low && parsed <= high ? static_cast<int>(parsed) : fallback;
+                    };
+                    const int points = readInt(data->fontPoints, 9, 1, 72);
+                    const int weight = readInt(data->fontWeight, FW_NORMAL, 0, 1000);
+                    const int thickness = readInt(data->borderThickness, 1, 1, 8);
+                    const int radius = readInt(data->cornerRadius, 7, 0, 32);
+                    wchar_t face[128]{}; GetWindowTextW(data->fontFace, face, 128);
+                    if (!face[0]) wcscpy_s(face, L"Segoe UI");
+                    HFONT previewFont = CreateFontW(-MulDiv(points, 96, 72), 0, 0, 0, weight, FALSE, FALSE, FALSE,
+                        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                        DEFAULT_PITCH | FF_DONTCARE, face);
+                    RECT bounds = item->rcItem; InflateRect(&bounds, -3, -3);
+                    const int gap = 8, sampleWidth = (bounds.right - bounds.left - gap * 2) / 3;
+                    const auto oldFont = SelectObject(item->hDC, previewFont ? previewFont : GetStockObject(DEFAULT_GUI_FONT));
+                    SetBkMode(item->hDC, TRANSPARENT);
+                    for (int state = 0; state < 3; ++state) {
+                        RECT rect{ bounds.left + state * (sampleWidth + gap), bounds.top,
+                            bounds.left + state * (sampleWidth + gap) + sampleWidth, bounds.bottom };
+                        HBRUSH brush = CreateSolidBrush(colors[state]);
+                        HPEN pen = CreatePen(PS_SOLID, thickness, edge);
+                        const auto oldBrush = SelectObject(item->hDC, brush);
+                        const auto oldPen = SelectObject(item->hDC, pen);
+                        RoundRect(item->hDC, rect.left, rect.top, rect.right, rect.bottom, radius * 2, radius * 2);
+                        SetTextColor(item->hDC, foreground);
+                        const wchar_t* caption = state == 0 ? L"Normal" : state == 1 ? L"Hover" : L"Pressed";
+                        DrawTextW(item->hDC, caption, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                        SelectObject(item->hDC, oldBrush); SelectObject(item->hDC, oldPen);
+                        DeleteObject(brush); DeleteObject(pen);
+                    }
+                    SelectObject(item->hDC, oldFont);
+                    if (previewFont) DeleteObject(previewFont);
                     return TRUE;
                 }
             }
@@ -828,7 +860,7 @@ namespace GPlatform::Editor
         }
         if (!registered) return false;
         HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME, className, L"GPlatform — Widget Inspector",
-            WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 760, 570,
+            WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 760, 620,
             owner, nullptr, GetModuleHandleW(nullptr), &state);
         if (!dialog) return false;
         state.list = create(dialog, L"LISTBOX", L"", LBS_NOTIFY | WS_BORDER | WS_VSCROLL, 12, 12, 350, 490, ListId);
@@ -850,7 +882,7 @@ namespace GPlatform::Editor
         state.visible = create(dialog, L"BUTTON", L"Visible", BS_AUTOCHECKBOX, 490, 448, 100, 24, VisibleId);
         create(dialog, L"BUTTON", L"Apply to selected", BS_PUSHBUTTON, 380, 486, 160, 30, ApplyId);
         create(dialog, L"BUTTON", L"Apply and Save Theme", BS_DEFPUSHBUTTON, 545, 486, 175, 30, SaveId);
-        state.preview = create(dialog, L"STATIC", L"", SS_OWNERDRAW | WS_BORDER, 380, 530, 340, 28, 5118);
+        state.preview = create(dialog, L"STATIC", L"", SS_OWNERDRAW | WS_BORDER, 380, 526, 340, 66, 5118);
         WidgetEnumeration enumeration{ state.list, dialog };
         EnumThreadWindows(GetCurrentThreadId(), EnumerateWidgetTopLevels, reinterpret_cast<LPARAM>(&enumeration));
         EnableWindow(owner, FALSE);
