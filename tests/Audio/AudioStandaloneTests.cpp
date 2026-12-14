@@ -444,6 +444,7 @@ int main()
     assert(engine.ReadPcmFrames(completionOutput.data(), 6000, completionFramesRead));
     assert(completionFramesRead == 6000);
     assert(!completedVoice.IsPlaying());
+    assert(completedVoice.GetPlaybackState() == AudioPlaybackState::Finished);
     AudioVoice afterCompletionVoice = engine.PlayFile(wavePath, completedOptions);
     assert(afterCompletionVoice);
     assert(afterCompletionVoice.GetPlaybackState() == AudioPlaybackState::Playing);
