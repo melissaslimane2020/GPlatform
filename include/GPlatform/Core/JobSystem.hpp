@@ -1,12 +1,13 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <future>
+#include <memory>
 #include <mutex>
-#include <queue>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
@@ -23,8 +24,9 @@ namespace GPlatform::Core
         std::size_t activeWorkersAtTimeout = 0;
     };
 
-    // Shutdown timeout is diagnostic only. C++ cannot safely force-terminate
-    // arbitrary running jobs; timed-out workers are still joined, never detached.
+    // A real work-stealing pool: submissions are distributed across per-worker
+    // deques, owners pop from the back (LIFO), and idle workers steal from the
+    // front (FIFO). No global job queue serializes normal scheduling.
     class JobSystem final
     {
     public:
@@ -42,6 +44,7 @@ namespace GPlatform::Core
         [[nodiscard]] bool IsRunning() const noexcept;
         [[nodiscard]] std::size_t PendingCount() const noexcept;
         [[nodiscard]] std::size_t WorkerCount() const noexcept;
+        [[nodiscard]] std::size_t StealCount() const noexcept;
 
         template<class Function, class... Args>
         auto Submit(Function&& function, Args&&... args)
@@ -51,29 +54,48 @@ namespace GPlatform::Core
             auto task = std::make_shared<std::packaged_task<Result()>>(
                 [fn = std::forward<Function>(function),
                  ... captured = std::forward<Args>(args)]() mutable -> Result
-                 {
-                     return std::invoke(std::move(fn), std::move(captured)...);
-                 });
+                {
+                    return std::invoke(std::move(fn), std::move(captured)...);
+                });
 
             auto result = task->get_future();
             {
                 std::scoped_lock lock(m_mutex);
-                if (!m_accepting)
+                if (!m_accepting || m_queues.empty())
                     throw std::logic_error("JobSystem is not accepting jobs");
-                m_jobs.emplace([task] { (*task)(); });
+
+                const auto index = m_nextQueue.fetch_add(1, std::memory_order_relaxed)
+                    % m_queues.size();
+                {
+                    std::scoped_lock queueLock(m_queues[index]->mutex);
+                    m_queues[index]->jobs.emplace_back([task] { (*task)(); });
+                    m_pendingJobs.fetch_add(1, std::memory_order_release);
+                }
             }
             m_condition.notify_one();
             return result;
         }
 
     private:
-        void WorkerLoop() noexcept;
+        struct WorkerQueue
+        {
+            std::mutex mutex;
+            std::vector<std::function<void()>> jobs;
+        };
+
+        [[nodiscard]] bool TryTakeJob(std::size_t workerIndex,
+            std::function<void()>& job) noexcept;
+        [[nodiscard]] bool HasPendingJobs() const noexcept;
+        void WorkerLoop(std::size_t workerIndex) noexcept;
 
         std::mutex m_lifecycleMutex;
         mutable std::mutex m_mutex;
         std::condition_variable m_condition;
-        std::queue<std::function<void()>> m_jobs;
+        std::vector<std::unique_ptr<WorkerQueue>> m_queues;
         std::vector<std::thread> m_workers;
+        std::atomic<std::size_t> m_nextQueue{0};
+        std::atomic<std::size_t> m_pendingJobs{0};
+        std::atomic<std::size_t> m_stealCount{0};
         bool m_accepting = false;
         bool m_stopping = false;
         std::size_t m_exitedWorkers = 0;
