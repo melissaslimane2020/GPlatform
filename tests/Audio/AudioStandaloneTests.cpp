@@ -719,6 +719,13 @@ int main()
     std::uint64_t decoderCursorAfterRecovery = 0;
     assert(voice.GetCursorInPcmFrames(decoderCursorAfterRecovery));
     assert(decoderCursorAfterRecovery >= decoderCursorBeforeRecovery);
+    assert(voice.Pause());
+    std::uint64_t pausedDecoderCursor = 0;
+    assert(voice.GetCursorInPcmFrames(pausedDecoderCursor));
+    assert(voice.RecoverDecoder());
+    assert(voice.IsPaused());
+    assert(voice.Play());
+    assert(voice.IsPlaying());
 
     // A malformed high-priority replacement must not steal the currently
     // playing voice when decoder initialization fails under a one-voice budget.
