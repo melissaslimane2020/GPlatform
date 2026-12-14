@@ -5,6 +5,7 @@ include(CMakePackageConfigHelpers)
 add_library(GPlatformRuntime STATIC
     Core/AtomicConfigurationStore.cpp
     Core/Configuration.cpp
+    Core/ConfigurationSecurity.cpp
     Core/ConfigurationProfiles.cpp
     Scene/World.cpp
     Scene/SceneSerializer.cpp
@@ -33,7 +34,7 @@ add_library(GPlatformRuntime STATIC
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
 
-target_link_libraries(GPlatformRuntime PUBLIC GPlatformAudio ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformAudio ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
 # Interchange import is a required engine capability. Fail configuration rather
 # than silently producing a build that cannot load FBX, glTF or GLB assets.
 find_package(assimp CONFIG REQUIRED)
