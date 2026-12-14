@@ -867,7 +867,7 @@ namespace GPlatform::Editor
                     const int identityLength = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
                         currentIdentity.c_str(), -1, nullptr, 0);
                     if (identityLength > 0) {
-                        std::wstring identityText(static_cast<std::size_t>(identityLength), L'\\0');
+                        std::wstring identityText(static_cast<std::size_t>(identityLength), L'\0');
                         MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, currentIdentity.c_str(), -1,
                             identityText.data(), identityLength);
                         SetWindowTextW(data->identity, identityText.c_str());
@@ -948,7 +948,7 @@ namespace GPlatform::Editor
                         wchar_t value[1024]{}; GetWindowTextW(data->identity, value, static_cast<int>(std::size(value)));
                         const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, nullptr, 0, nullptr, nullptr);
                         if (count <= 1) return std::string{};
-                        std::string result(static_cast<std::size_t>(count), '\\0');
+                        std::string result(static_cast<std::size_t>(count), '\0');
                         if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, result.data(), count, nullptr, nullptr)) return std::string{};
                         result.pop_back(); return result;
                     }();
