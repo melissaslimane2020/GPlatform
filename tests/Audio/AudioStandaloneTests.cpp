@@ -1039,6 +1039,45 @@ int main()
         assert(queue.GetSnapshot().items.empty());
     }
 
+    // Native miniaudio sound resources remain owned until the last voice
+    // handle releases them, or the engine explicitly shuts them down.
+    {
+        AudioEngine ownershipEngine;
+        AudioEngineConfig ownershipConfig{};
+        ownershipConfig.noDevice = true;
+        assert(ownershipEngine.Initialize(ownershipConfig));
+        AudioVoice firstOwner = ownershipEngine.PlayFile(wavePath);
+        assert(firstOwner);
+        auto ownership = ownershipEngine.GetResourceOwnershipStats();
+        assert(ownership.nativeSoundsAcquired == 2);
+        assert(ownership.nativeSoundsReleased == 0);
+        assert(ownership.activeNativeSounds == 2);
+        assert(ownership.peakActiveNativeSounds == 2);
+
+        AudioVoice sharedOwner = firstOwner;
+        firstOwner = {};
+        ownership = ownershipEngine.GetResourceOwnershipStats();
+        assert(ownership.activeNativeSounds == 2);
+        sharedOwner = {};
+        ownership = ownershipEngine.GetResourceOwnershipStats();
+        assert(ownership.nativeSoundsReleased == 2);
+        assert(ownership.activeNativeSounds == 0);
+
+        AudioVoice shutdownOwned = ownershipEngine.PlayFile(wavePath);
+        assert(shutdownOwned);
+        ownershipEngine.Shutdown();
+        ownership = ownershipEngine.GetResourceOwnershipStats();
+        assert(ownership.nativeSoundsAcquired == 4);
+        assert(ownership.nativeSoundsReleased == 4);
+        assert(ownership.activeNativeSounds == 0);
+        assert(ownership.shutdownReleasedSounds == 2);
+        assert(shutdownOwned.GetPlaybackState() == AudioPlaybackState::Invalidated);
+        shutdownOwned = {};
+        ownership = ownershipEngine.GetResourceOwnershipStats();
+        assert(ownership.nativeSoundsReleased == 4);
+        assert(ownership.activeNativeSounds == 0);
+    }
+
     std::error_code ignored;
     std::filesystem::remove(wavePath, ignored);
 
