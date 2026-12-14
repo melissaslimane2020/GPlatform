@@ -1193,7 +1193,8 @@ int main()
         engine.UpdateVoiceSpatialStates();
         assert(spatialVoice.GetSpatialState(spatialSnapshot));
         assert(spatialSnapshot.revision > previousSpatialRevision);
-        assert(spatialSnapshot.distanceToListener > 6.1f);
+        assert(spatialSnapshot.distanceToListener > 1.4f &&
+            spatialSnapshot.distanceToListener < 1.5f);
         AudioAcousticTriangle wall{};
         wall.a = {2.0f, -10.0f, -10.0f};
         wall.b = {2.0f, 10.0f, -10.0f};
