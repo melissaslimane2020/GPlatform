@@ -68,21 +68,23 @@ namespace GPlatform::Editor
     ResolvedWidgetStyle WidgetStylingEngine::Resolve(const std::string& key,
         const ThemeWidgetStyle& base) const
     {
+        return ResolveForState(key, base, GetState(key));
+    }
+
+    ResolvedWidgetStyle WidgetStylingEngine::ResolveForState(const std::string& key,
+        const ThemeWidgetStyle& base, WidgetVisualState state) const
+    {
         ResolvedWidgetStyle result{base.background, base.foreground, base.border, base.hover,
             base.pressed, base.borderThickness, base.cornerRadius};
+        if (!ValidState(state)) return result;
         const auto found = m_entries.find(key);
         if (found == m_entries.end()) return result;
-        const auto apply = [&result](const WidgetStylePatch& patch)
-        {
-            if (patch.background != CLR_INVALID) result.background = patch.background;
-            if (patch.foreground != CLR_INVALID) result.foreground = patch.foreground;
-            if (patch.border != CLR_INVALID) result.border = patch.border;
-            if (patch.borderThickness >= 0) result.borderThickness = patch.borderThickness;
-            if (patch.cornerRadius >= 0) result.cornerRadius = patch.cornerRadius;
-        };
-        // Disabled is an absolute state. Other states are mutually exclusive and resolved
-        // from the active native interaction state, preventing stale hover/press styles.
-        apply(found->second.styles[static_cast<std::size_t>(found->second.active)]);
+        const auto& patch = found->second.styles[static_cast<std::size_t>(state)];
+        if (patch.background != CLR_INVALID) result.background = patch.background;
+        if (patch.foreground != CLR_INVALID) result.foreground = patch.foreground;
+        if (patch.border != CLR_INVALID) result.border = patch.border;
+        if (patch.borderThickness >= 0) result.borderThickness = patch.borderThickness;
+        if (patch.cornerRadius >= 0) result.cornerRadius = patch.cornerRadius;
         return result;
     }
 
