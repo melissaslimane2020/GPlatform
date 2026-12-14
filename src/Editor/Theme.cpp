@@ -651,6 +651,30 @@ namespace GPlatform::Editor
     {
         try
         {
+            // Reject arbitrary/empty files before the permissive legacy parser
+            // applies its default values. Recognize the same persisted setting
+            // families written by ThemeManager::Save.
+            std::ifstream probe(path);
+            if (!probe) return false;
+            bool recognizedSetting = false;
+            ThemePalette probePalette{};
+            ThemeMetrics probeMetrics{};
+            std::string line;
+            while (std::getline(probe, line))
+            {
+                const auto separator = line.find('=');
+                if (separator == std::string::npos) continue;
+                const std::string_view key(line.data(), separator);
+                if (key == "theme_version" || PaletteColor(probePalette, key) ||
+                    MetricValue(probeMetrics, key) || key.starts_with("widget.") ||
+                    key.starts_with("widget_state.k") || key.starts_with("widget_identity.k"))
+                {
+                    recognizedSetting = true;
+                    break;
+                }
+            }
+            if (!recognizedSetting) return false;
+
             // Reuse the production .gtheme parser against an isolated manager.
             // The active manager, HWND adapters and current preview are untouched.
             ThemeManager candidate;
