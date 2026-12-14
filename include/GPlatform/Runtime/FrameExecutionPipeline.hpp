@@ -114,8 +114,11 @@ namespace GPlatform::Runtime
                 result.timing = m_fixedLoop.Advance(safeDelta, world, scheduler, input,
                     [this, &render](double interpolationAlpha)
                     {
+                        const auto renderStarted = std::chrono::steady_clock::now();
                         m_currentPhase = FramePhase::Render;
                         std::invoke(std::forward<Render>(render), interpolationAlpha);
+                        m_diagnostics.RecordPhase("Render", std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - renderStarted).count());
                     });
 
                 m_diagnostics.RecordPhase("SimulationAndRender", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - phaseStarted).count());
