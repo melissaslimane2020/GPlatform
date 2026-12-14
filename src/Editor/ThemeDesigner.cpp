@@ -1,0 +1,624 @@
+#include "GPlatform/Editor/ThemeDesigner.hpp"
+#include "GPlatform/Editor/Theme.hpp"
+#include "GPlatform/Editor/ThemeDesignerModel.hpp"
+#include "GPlatform/Editor/ThemeTokens.hpp"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cwchar>
+#include <string>
+#include <vector>
+
+namespace GPlatform::Editor
+{
+    namespace
+    {
+        constexpr wchar_t DesignerClass[] = L"GPlatform.ThemeDesigner.Workspace";
+        constexpr wchar_t PreviewClass[] = L"GPlatform.ThemeDesigner.Preview";
+        constexpr int CategoryListId = 100;
+        constexpr int TokenListId = 101;
+        constexpr int WidgetListId = 102;
+        constexpr int TokenValueId = 103;
+        constexpr int ApplyTokenId = 104;
+        constexpr int WidgetBackgroundId = 110;
+        constexpr int WidgetForegroundId = 111;
+        constexpr int WidgetBorderId = 112;
+        constexpr int WidgetRadiusId = 113;
+        constexpr int WidgetFontSizeId = 114;
+        constexpr int WidgetWidthId = 115;
+        constexpr int WidgetHeightId = 116;
+        constexpr int ApplyWidgetId = 117;
+        constexpr int PreviewStateId = 118;
+        constexpr int UndoId = 120;
+        constexpr int RedoId = 121;
+        constexpr int SaveId = 122;
+        constexpr int CancelId = 123;
+        constexpr int ResetWidgetId = 124;
+        constexpr int StatusId = 125;
+        constexpr int PreviewId = 126;
+
+        constexpr std::array<const wchar_t*, 8> CategoryNames{
+            L"Colors", L"Typography", L"Spacing", L"Components",
+            L"States", L"Windows", L"Timeline", L"Presets"
+        };
+        constexpr std::array<const wchar_t*, 12> StateNames{
+            L"Normal", L"Hover", L"Pressed", L"Focus", L"Selected", L"Disabled",
+            L"Checked", L"Expanded", L"Collapsed", L"Error", L"Warning", L"Loading"
+        };
+
+        std::string g_selectedWidgetAfterRecreate;
+
+        struct DesignerState
+        {
+            ThemeDesignerModel model;
+            std::filesystem::path path;
+            HWND owner = nullptr;
+            HWND categories = nullptr;
+            HWND tokens = nullptr;
+            HWND widgets = nullptr;
+            HWND tokenValue = nullptr;
+            HWND widgetBackground = nullptr;
+            HWND widgetForeground = nullptr;
+            HWND widgetBorder = nullptr;
+            HWND widgetRadius = nullptr;
+            HWND widgetFontSize = nullptr;
+            HWND widgetWidth = nullptr;
+            HWND widgetHeight = nullptr;
+            HWND previewState = nullptr;
+            HWND preview = nullptr;
+            HWND status = nullptr;
+            std::vector<ThemeDesignerToken> visibleTokens;
+            std::vector<std::string> widgetKeys;
+            ThemeDesignerCategory category = ThemeDesignerCategory::Colors;
+            bool accepted = false;
+            bool closing = false;
+
+            explicit DesignerState(const std::filesystem::path& themePath)
+                : model(ThemeManager::Instance()), path(themePath) {}
+        };
+
+        std::wstring Widen(const std::string& value)
+        {
+            if (value.empty()) return {};
+            const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()), nullptr, 0);
+            if (count <= 0) return {};
+            std::wstring result(static_cast<std::size_t>(count), L'\0');
+            if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()), result.data(), count)) return {};
+            return result;
+        }
+
+        std::string Narrow(const std::wstring& value)
+        {
+            if (value.empty()) return {};
+            const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+            if (count <= 0) return {};
+            std::string result(static_cast<std::size_t>(count), '\0');
+            if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()), result.data(), count, nullptr, nullptr)) return {};
+            return result;
+        }
+
+        std::wstring ReadText(HWND control)
+        {
+            const int length = GetWindowTextLengthW(control);
+            std::wstring value(static_cast<std::size_t>((std::max)(0, length)) + 1, L'\0');
+            const int copied = GetWindowTextW(control, value.data(), length + 1);
+            value.resize(static_cast<std::size_t>((std::max)(0, copied)));
+            return value;
+        }
+
+        void SetText(HWND control, const std::wstring& value)
+        {
+            if (control) SetWindowTextW(control, value.c_str());
+        }
+
+        std::wstring ColorText(COLORREF color)
+        {
+            wchar_t value[16]{};
+            swprintf_s(value, L"#%02X%02X%02X", GetRValue(color), GetGValue(color), GetBValue(color));
+            return value;
+        }
+
+        bool ParseColor(const std::wstring& input, COLORREF& color)
+        {
+            std::wstring value = input;
+            if (!value.empty() && value.front() == L'#') value.erase(value.begin());
+            if (value.size() != 6) return false;
+            unsigned long parsed = 0;
+            for (wchar_t ch : value)
+            {
+                parsed <<= 4;
+                if (ch >= L'0' && ch <= L'9') parsed |= static_cast<unsigned long>(ch - L'0');
+                else if (ch >= L'a' && ch <= L'f') parsed |= static_cast<unsigned long>(ch - L'a' + 10);
+                else if (ch >= L'A' && ch <= L'F') parsed |= static_cast<unsigned long>(ch - L'A' + 10);
+                else return false;
+            }
+            color = RGB((parsed >> 16) & 0xff, (parsed >> 8) & 0xff, parsed & 0xff);
+            return true;
+        }
+
+        bool ParseInteger(const std::wstring& value, int& number)
+        {
+            if (value.empty()) return false;
+            wchar_t* end = nullptr;
+            const long parsed = std::wcstol(value.c_str(), &end, 10);
+            if (end == value.c_str() || *end != L'\0' ||
+                parsed < (std::numeric_limits<int>::min)() ||
+                parsed > (std::numeric_limits<int>::max)()) return false;
+            number = static_cast<int>(parsed);
+            return true;
+        }
+
+        HWND AddControl(HWND parent, const wchar_t* cls, const wchar_t* text,
+            DWORD style, int x, int y, int width, int height, int id)
+        {
+            return CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style,
+                x, y, width, height, parent,
+                reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                GetModuleHandleW(nullptr), nullptr);
+        }
+
+        void SetStatus(DesignerState& state, const wchar_t* message, bool error = false)
+        {
+            SetText(state.status, message);
+            if (state.status)
+                SendMessageW(state.status, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(message));
+            if (error) MessageBeep(MB_ICONWARNING);
+        }
+
+        void PopulateTokens(DesignerState& state)
+        {
+            SendMessageW(state.tokens, LB_RESETCONTENT, 0, 0);
+            state.visibleTokens = state.model.Tokens(state.category);
+            for (const auto& token : state.visibleTokens)
+            {
+                const auto label = Widen(token.key);
+                SendMessageW(state.tokens, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+            }
+            if (state.visibleTokens.empty())
+            {
+                SetText(state.tokenValue, L"");
+                SetStatus(state, L"No registered tokens exist in this category. Unsupported categories are not fabricated.");
+                return;
+            }
+            SendMessageW(state.tokens, LB_SETCURSEL, 0, 0);
+            SendMessageW(state.tokens, LB_SETCURSEL, 0, 0);
+            const auto& token = state.visibleTokens.front();
+            state.model.SelectToken(token.key);
+            if (std::holds_alternative<COLORREF>(token.value))
+                SetText(state.tokenValue, ColorText(std::get<COLORREF>(token.value)));
+            else
+                SetText(state.tokenValue, std::to_wstring(std::get<int>(token.value)));
+            SetStatus(state, L"Token values are read from the live ThemeTokenRegistry.");
+        }
+
+        void PopulateWidgetFields(DesignerState& state)
+        {
+            const auto* selected = state.model.SelectedWidgetStyle();
+            const ThemeWidgetStyle style = selected ? *selected : ThemeWidgetStyle{};
+            SetText(state.widgetBackground, style.background == CLR_INVALID ? L"(inherited)" : ColorText(style.background));
+            SetText(state.widgetForeground, style.foreground == CLR_INVALID ? L"(inherited)" : ColorText(style.foreground));
+            SetText(state.widgetBorder, style.border == CLR_INVALID ? L"(inherited)" : ColorText(style.border));
+            SetText(state.widgetRadius, style.cornerRadius < 0 ? L"-1" : std::to_wstring(style.cornerRadius));
+            SetText(state.widgetFontSize, style.fontPoints < 0 ? L"-1" : std::to_wstring(style.fontPoints));
+            SetText(state.widgetWidth, style.width < 0 ? L"-1" : std::to_wstring(style.width));
+            SetText(state.widgetHeight, style.height < 0 ? L"-1" : std::to_wstring(style.height));
+            if (state.preview) InvalidateRect(state.preview, nullptr, TRUE);
+        }
+
+        struct WidgetEnumeration
+        {
+            DesignerState* state = nullptr;
+            HWND excluded = nullptr;
+        };
+
+        BOOL CALLBACK AddWidget(HWND child, LPARAM parameter)
+        {
+            auto* enumeration = reinterpret_cast<WidgetEnumeration*>(parameter);
+            if (!enumeration || !enumeration->state || !IsWindow(child)) return TRUE;
+            const auto key = ThemeManager::BuildWidgetKey(child);
+            if (key.empty()) return TRUE;
+            auto& state = *enumeration->state;
+            if (std::find(state.widgetKeys.begin(), state.widgetKeys.end(), key) != state.widgetKeys.end())
+                return TRUE;
+            wchar_t className[128]{}, caption[192]{};
+            GetClassNameW(child, className, static_cast<int>(std::size(className)));
+            GetWindowTextW(child, caption, static_cast<int>(std::size(caption)));
+            std::wstring label = className;
+            if (caption[0]) label += L" — " + std::wstring(caption);
+            label += L"  [";
+            label += Widen(key);
+            label += L"]";
+            const LRESULT index = SendMessageW(state.widgets, LB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(label.c_str()));
+            if (index != LB_ERR && index != LB_ERRSPACE)
+                state.widgetKeys.push_back(key);
+            return TRUE;
+        }
+
+        BOOL CALLBACK EnumerateTopLevel(HWND top, LPARAM parameter)
+        {
+            auto* enumeration = reinterpret_cast<WidgetEnumeration*>(parameter);
+            if (!enumeration || top == enumeration->excluded || !IsWindow(top)) return TRUE;
+            (void)ThemeManager::Instance().RegisterWidgetTreeLogicalIdentities(top);
+            EnumChildWindows(top, AddWidget, parameter);
+            return TRUE;
+        }
+
+        void RefreshWidgets(DesignerState& state)
+        {
+            SendMessageW(state.widgets, LB_RESETCONTENT, 0, 0);
+            state.widgetKeys.clear();
+            WidgetEnumeration enumeration{ &state, state.owner };
+            EnumThreadWindows(GetCurrentThreadId(), EnumerateTopLevel, reinterpret_cast<LPARAM>(&enumeration));
+            if (!g_selectedWidgetAfterRecreate.empty())
+            {
+                const auto found = std::find(state.widgetKeys.begin(), state.widgetKeys.end(),
+                    g_selectedWidgetAfterRecreate);
+                if (found != state.widgetKeys.end())
+                {
+                    const auto index = static_cast<int>(std::distance(state.widgetKeys.begin(), found));
+                    SendMessageW(state.widgets, LB_SETCURSEL, index, 0);
+                    (void)state.model.SelectWidget(*found);
+                }
+                else g_selectedWidgetAfterRecreate.clear();
+            }
+            if (SendMessageW(state.widgets, LB_GETCURSEL, 0, 0) == LB_ERR && !state.widgetKeys.empty())
+            {
+                SendMessageW(state.widgets, LB_SETCURSEL, 0, 0);
+                (void)state.model.SelectWidget(state.widgetKeys.front());
+            }
+            PopulateWidgetFields(state);
+        }
+
+        void DrawPreview(HWND window, DesignerState& state, HDC dc)
+        {
+            RECT client{};
+            GetClientRect(window, &client);
+            const auto& palette = ThemeManager::Instance().Palette();
+            HBRUSH background = CreateSolidBrush(palette.panelBackground);
+            FillRect(dc, &client, background);
+            DeleteObject(background);
+
+            const int selectedState = static_cast<int>(SendMessageW(state.previewState, CB_GETCURSEL, 0, 0));
+            const auto* base = state.model.SelectedWidgetStyle();
+            ThemeWidgetStyle style = base ? *base : ThemeWidgetStyle{};
+            COLORREF fill = style.background == CLR_INVALID ? palette.buttonBackground : style.background;
+            COLORREF text = style.foreground == CLR_INVALID ? palette.textPrimary : style.foreground;
+            COLORREF border = style.border == CLR_INVALID ? palette.border : style.border;
+            if (!state.model.SelectedWidget().empty() && selectedState >= 0 &&
+                selectedState < static_cast<int>(WidgetVisualState::Count))
+            {
+                const auto visualState = static_cast<WidgetVisualState>(selectedState);
+                if (const auto* patch = ThemeManager::Instance().FindWidgetStateStyle(
+                    state.model.SelectedWidget(), visualState))
+                {
+                    if (patch->background != CLR_INVALID) fill = patch->background;
+                    if (patch->foreground != CLR_INVALID) text = patch->foreground;
+                    if (patch->border != CLR_INVALID) border = patch->border;
+                }
+            }
+            RECT sample = client;
+            InflateRect(&sample, -28, -28);
+            HBRUSH fillBrush = CreateSolidBrush(fill);
+            HPEN pen = CreatePen(PS_SOLID, (std::max)(1, style.borderThickness), border);
+            HGDIOBJ oldBrush = SelectObject(dc, fillBrush);
+            HGDIOBJ oldPen = SelectObject(dc, pen);
+            const int radius = (std::max)(0, style.cornerRadius);
+            RoundRect(dc, sample.left, sample.top, sample.right, sample.bottom, radius * 2, radius * 2);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, text);
+            DrawTextW(dc, L"Component preview — resolved from current Theme / Widget styles",
+                -1, &sample, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            SelectObject(dc, oldBrush);
+            SelectObject(dc, oldPen);
+            DeleteObject(fillBrush);
+            DeleteObject(pen);
+        }
+
+        LRESULT CALLBACK PreviewProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+        {
+            auto* state = reinterpret_cast<DesignerState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+            if (message == WM_NCCREATE)
+            {
+                const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+                SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+                return TRUE;
+            }
+            if (message == WM_PAINT)
+            {
+                PAINTSTRUCT paint{};
+                HDC dc = BeginPaint(window, &paint);
+                if (state) DrawPreview(window, *state, dc);
+                EndPaint(window, &paint);
+                return 0;
+            }
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+
+        void UpdateActionState(DesignerState& state)
+        {
+            EnableWindow(GetDlgItem(state.owner, UndoId), state.model.CanUndo());
+            EnableWindow(GetDlgItem(state.owner, RedoId), state.model.CanRedo());
+            if (state.preview) InvalidateRect(state.preview, nullptr, TRUE);
+        }
+
+        LRESULT CALLBACK DesignerProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+        {
+            auto* state = reinterpret_cast<DesignerState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+            if (message == WM_NCCREATE)
+            {
+                const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+                state = static_cast<DesignerState*>(create->lpCreateParams);
+                state->owner = window;
+                SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+            }
+            switch (message)
+            {
+            case WM_CREATE:
+            {
+                const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
+                state->categories = AddControl(window, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL, 12, 34, 150, 235, CategoryListId);
+                state->tokens = AddControl(window, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL, 174, 34, 330, 235, TokenListId);
+                state->widgets = AddControl(window, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL | LBS_NOINTEGRALHEIGHT, 12, 300, 492, 360, WidgetListId);
+                AddControl(window, L"STATIC", L"Categories", SS_LEFT, 12, 10, 150, 20, -1);
+                AddControl(window, L"STATIC", L"Registered tokens", SS_LEFT, 174, 10, 330, 20, -1);
+                AddControl(window, L"STATIC", L"Live Widgets (stable logical keys)", SS_LEFT, 12, 276, 492, 20, -1);
+                AddControl(window, L"STATIC", L"Token value (#RRGGBB or integer)", SS_LEFT, 520, 34, 260, 20, -1);
+                state->tokenValue = AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 520, 58, 260, 26, TokenValueId);
+                AddControl(window, L"BUTTON", L"Apply Token", BS_PUSHBUTTON, 790, 56, 120, 30, ApplyTokenId);
+                AddControl(window, L"STATIC", L"Widget properties (inherited values are shown explicitly)", SS_LEFT, 520, 112, 520, 22, -1);
+                AddControl(window, L"STATIC", L"Background", SS_LEFT, 520, 148, 110, 20, -1);
+                state->widgetBackground = AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 635, 145, 140, 24, WidgetBackgroundId);
+                AddControl(window, L"STATIC", L"Foreground", SS_LEFT, 790, 148, 100, 20, -1);
+                state->widgetForeground = AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 890, 145, 140, 24, WidgetForegroundId);
+                AddControl(window, L"STATIC", L"Border", SS_LEFT, 520, 184, 110, 20, -1);
+                state->widgetBorder = AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 635, 181, 140, 24, WidgetBorderId);
+                AddControl(window, L"STATIC", L"Corner radius", SS_LEFT, 790, 184, 100, 20, -1);
+                state->widgetRadius = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 890, 181, 140, 24, WidgetRadiusId);
+                AddControl(window, L"STATIC", L"Font pt", SS_LEFT, 520, 220, 110, 20, -1);
+                state->widgetFontSize = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 635, 217, 140, 24, WidgetFontSizeId);
+                AddControl(window, L"STATIC", L"Width", SS_LEFT, 790, 220, 100, 20, -1);
+                state->widgetWidth = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 890, 217, 140, 24, WidgetWidthId);
+                AddControl(window, L"STATIC", L"Height", SS_LEFT, 520, 256, 110, 20, -1);
+                state->widgetHeight = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 635, 253, 140, 24, WidgetHeightId);
+                AddControl(window, L"BUTTON", L"Apply Widget Style", BS_PUSHBUTTON, 790, 251, 160, 30, ApplyWidgetId);
+                AddControl(window, L"BUTTON", L"Reset Widget", BS_PUSHBUTTON, 520, 294, 130, 30, ResetWidgetId);
+                AddControl(window, L"STATIC", L"Preview state", SS_LEFT, 520, 344, 110, 20, -1);
+                state->previewState = AddControl(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 635, 340, 180, 220, PreviewStateId);
+                state->preview = CreateWindowExW(WS_EX_CLIENTEDGE, PreviewClass, L"",
+                    WS_CHILD | WS_VISIBLE, 520, 380, 510, 210, window,
+                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(PreviewId)), instance, state);
+                state->status = AddControl(window, L"STATIC", L"Ready", SS_LEFT, 12, 674, 1020, 22, StatusId);
+                AddControl(window, L"BUTTON", L"Undo", BS_PUSHBUTTON, 520, 620, 90, 30, UndoId);
+                AddControl(window, L"BUTTON", L"Redo", BS_PUSHBUTTON, 618, 620, 90, 30, RedoId);
+                AddControl(window, L"BUTTON", L"Cancel", BS_PUSHBUTTON, 820, 620, 90, 30, CancelId);
+                AddControl(window, L"BUTTON", L"Save Theme", BS_DEFPUSHBUTTON, 918, 620, 112, 30, SaveId);
+                for (const auto* category : CategoryNames)
+                    SendMessageW(state->categories, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(category));
+                for (const auto* visualState : StateNames)
+                    SendMessageW(state->previewState, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(visualState));
+                SendMessageW(state->previewState, CB_SETCURSEL, 0, 0);
+                SendMessageW(state->categories, LB_SETCURSEL, 0, 0);
+                PopulateTokens(*state);
+                RefreshWidgets(*state);
+                UpdateActionState(*state);
+                return 0;
+            }
+            case WM_COMMAND:
+            {
+                if (!state) return 0;
+                const int command = LOWORD(wParam);
+                if (command == CategoryListId && HIWORD(wParam) == LBN_SELCHANGE)
+                {
+                    const int selected = static_cast<int>(SendMessageW(state->categories, LB_GETCURSEL, 0, 0));
+                    if (selected >= 0 && selected < static_cast<int>(CategoryNames.size()))
+                    {
+                        state->category = static_cast<ThemeDesignerCategory>(selected);
+                        PopulateTokens(*state);
+                    }
+                    return 0;
+                }
+                if (command == TokenListId && HIWORD(wParam) == LBN_SELCHANGE)
+                {
+                    const int selected = static_cast<int>(SendMessageW(state->tokens, LB_GETCURSEL, 0, 0));
+                    if (selected >= 0 && selected < static_cast<int>(state->visibleTokens.size()))
+                    {
+                        const auto& token = state->visibleTokens[static_cast<std::size_t>(selected)];
+                        (void)state->model.SelectToken(token.key);
+                        if (std::holds_alternative<COLORREF>(token.value))
+                            SetText(state->tokenValue, ColorText(std::get<COLORREF>(token.value)));
+                        else SetText(state->tokenValue, std::to_wstring(std::get<int>(token.value)));
+                    }
+                    return 0;
+                }
+                if (command == WidgetListId && HIWORD(wParam) == LBN_SELCHANGE)
+                {
+                    const int selected = static_cast<int>(SendMessageW(state->widgets, LB_GETCURSEL, 0, 0));
+                    if (selected >= 0 && selected < static_cast<int>(state->widgetKeys.size()))
+                    {
+                        g_selectedWidgetAfterRecreate = state->widgetKeys[static_cast<std::size_t>(selected)];
+                        (void)state->model.SelectWidget(g_selectedWidgetAfterRecreate);
+                        PopulateWidgetFields(*state);
+                    }
+                    return 0;
+                }
+                if (command == PreviewStateId && HIWORD(wParam) == CBN_SELCHANGE)
+                {
+                    if (state->preview) InvalidateRect(state->preview, nullptr, TRUE);
+                    return 0;
+                }
+                if (command == ApplyTokenId)
+                {
+                    const int selected = static_cast<int>(SendMessageW(state->tokens, LB_GETCURSEL, 0, 0));
+                    if (selected < 0 || selected >= static_cast<int>(state->visibleTokens.size()))
+                    { SetStatus(*state, L"Select a registered token first.", true); return 0; }
+                    const auto& token = state->visibleTokens[static_cast<std::size_t>(selected)];
+                    bool applied = false;
+                    if (std::holds_alternative<COLORREF>(token.value))
+                    {
+                        COLORREF color{};
+                        if (ParseColor(ReadText(state->tokenValue), color))
+                            applied = state->model.UpdateToken(token.key, ThemeDesignerValue{color});
+                    }
+                    else
+                    {
+                        int value{};
+                        if (ParseInteger(ReadText(state->tokenValue), value))
+                            applied = state->model.UpdateToken(token.key, ThemeDesignerValue{value});
+                    }
+                    SetStatus(*state, applied ? L"Token updated in the live ThemeManager." :
+                        L"Invalid value or rejected token. No change was committed.", !applied);
+                    if (applied) { PopulateTokens(*state); UpdateActionState(*state); }
+                    return 0;
+                }
+                if (command == ApplyWidgetId)
+                {
+                    if (state->model.SelectedWidget().empty())
+                    { SetStatus(*state, L"Select a live Widget before editing its style.", true); return 0; }
+                    ThemeWidgetStyle style = state->model.SelectedWidgetStyle()
+                        ? *state->model.SelectedWidgetStyle() : ThemeWidgetStyle{};
+                    const auto readColor = [](HWND edit, COLORREF& target, COLORREF inherited)
+                    {
+                        const auto value = ReadText(edit);
+                        if (value == L"(inherited)" || value == L"-1") { target = inherited; return true; }
+                        return ParseColor(value, target);
+                    };
+                    int radius{}, fontSize{}, width{}, height{};
+                    if (!readColor(state->widgetBackground, style.background, CLR_INVALID) ||
+                        !readColor(state->widgetForeground, style.foreground, CLR_INVALID) ||
+                        !readColor(state->widgetBorder, style.border, CLR_INVALID) ||
+                        !ParseInteger(ReadText(state->widgetRadius), radius) ||
+                        !ParseInteger(ReadText(state->widgetFontSize), fontSize) ||
+                        !ParseInteger(ReadText(state->widgetWidth), width) ||
+                        !ParseInteger(ReadText(state->widgetHeight), height))
+                    { SetStatus(*state, L"One or more Widget properties are invalid.", true); return 0; }
+                    style.cornerRadius = radius;
+                    style.fontPoints = fontSize;
+                    style.width = width;
+                    style.height = height;
+                    const bool applied = state->model.UpdateWidgetStyle(style);
+                    SetStatus(*state, applied ? L"Widget style applied to the selected stable key." :
+                        L"Widget style was rejected; no update was committed.", !applied);
+                    UpdateActionState(*state);
+                    if (state->preview) InvalidateRect(state->preview, nullptr, TRUE);
+                    return 0;
+                }
+                if (command == ResetWidgetId)
+                {
+                    const bool reset = state->model.ResetSelectedWidget();
+                    SetStatus(*state, reset ? L"Selected Widget overrides were removed." :
+                        L"No custom Widget override exists or the selection is invalid.", !reset);
+                    PopulateWidgetFields(*state);
+                    UpdateActionState(*state);
+                    return 0;
+                }
+                if (command == UndoId || command == RedoId)
+                {
+                    const bool changed = command == UndoId ? state->model.Undo() : state->model.Redo();
+                    SetStatus(*state, changed ? L"Theme transaction restored." : L"No transaction available.", !changed);
+                    PopulateTokens(*state);
+                    PopulateWidgetFields(*state);
+                    UpdateActionState(*state);
+                    return 0;
+                }
+                if (command == SaveId)
+                {
+                    if (!state->model.IsValid() || !state->model.Save(state->path))
+                    { SetStatus(*state, L"Save failed validation or atomic theme persistence.", true); return 0; }
+                    state->accepted = true;
+                    state->closing = true;
+                    DestroyWindow(window);
+                    return 0;
+                }
+                if (command == CancelId)
+                {
+                    if (!state->model.CancelChanges())
+                    { SetStatus(*state, L"Could not restore the editor's opening snapshot.", true); return 0; }
+                    state->closing = true;
+                    DestroyWindow(window);
+                    return 0;
+                }
+                break;
+            }
+            case WM_CLOSE:
+                if (state && !state->closing)
+                {
+                    if (!state->model.CancelChanges())
+                    { SetStatus(*state, L"Could not restore the opening snapshot.", true); return 0; }
+                }
+                DestroyWindow(window);
+                return 0;
+            }
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+
+        bool RegisterClass(const wchar_t* name, WNDPROC procedure, HBRUSH background)
+        {
+            WNDCLASSEXW type{};
+            type.cbSize = sizeof(type);
+            type.lpfnWndProc = procedure;
+            type.hInstance = GetModuleHandleW(nullptr);
+            type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            type.hbrBackground = background;
+            type.lpszClassName = name;
+            return RegisterClassExW(&type) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
+        }
+    }
+
+    bool ThemeDesigner::Show(HWND owner, const std::filesystem::path& themePath) noexcept
+    {
+        if (themePath.empty()) return false;
+        try
+        {
+            if (!RegisterClass(DesignerClass, DesignerProcedure, reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1)) ||
+                !RegisterClass(PreviewClass, PreviewProcedure, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1)))
+                return false;
+            DesignerState state(themePath);
+            if (owner && IsWindow(owner)) EnableWindow(owner, FALSE);
+            constexpr int width = 1080, height = 740;
+            HWND window = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
+                DesignerClass, L"GPlatform — Theme Designer",
+                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VISIBLE,
+                CW_USEDEFAULT, CW_USEDEFAULT, width, height, owner, nullptr,
+                GetModuleHandleW(nullptr), &state);
+            if (!window)
+            {
+                if (owner && IsWindow(owner)) EnableWindow(owner, TRUE);
+                return false;
+            }
+            RECT ownerRect{};
+            if (owner && GetWindowRect(owner, &ownerRect))
+            {
+                const int x = ownerRect.left + ((ownerRect.right - ownerRect.left) - width) / 2;
+                const int y = ownerRect.top + ((ownerRect.bottom - ownerRect.top) - height) / 2;
+                SetWindowPos(window, HWND_TOP, x, y, width, height, SWP_SHOWWINDOW);
+            }
+            MSG message{};
+            while (IsWindow(window) && GetMessageW(&message, nullptr, 0, 0) > 0)
+            {
+                if (!IsDialogMessageW(window, &message))
+                {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+            if (owner && IsWindow(owner))
+            {
+                EnableWindow(owner, TRUE);
+                SetForegroundWindow(owner);
+                ThemeManager::Instance().ApplyToWindow(owner);
+            }
+            return state.accepted;
+        }
+        catch (...)
+        {
+            if (owner && IsWindow(owner)) EnableWindow(owner, TRUE);
+            return false;
+        }
+    }
+}
