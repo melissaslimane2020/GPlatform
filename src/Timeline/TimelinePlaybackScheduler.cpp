@@ -328,8 +328,7 @@ namespace GPlatform::Timeline
                 std::vector<float> pitchPreservedSamples;
                 const float* outputSamples = sourceSamples;
                 std::uint64_t outputFrames = 0;
-                if (m_pitchPreservationEnabled &&
-                    std::abs(entry.activeClip.clip.playbackRate - 1.0) >= 1.0e-6)
+                if (m_pitchPreservationEnabled)
                 {
                     if (!Audio::PitchPreservationEngine::Process(sourceSamples, sourceFrames,
                         m_audioChannels, m_audioSampleRate, effectiveStretchRate,
