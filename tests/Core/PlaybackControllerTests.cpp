@@ -66,14 +66,14 @@ int main()
     playback.Stop();
 
     // Frame-accurate seek uses the timeline's rational frame rate.
-    assert(playback.SeekFrame(90));
+    assert(playback.SeekFrame(150));
     assert(playback.Snapshot().position == 5 * TicksPerSecond);
     assert(playback.BeginScrub());
     assert(playback.Snapshot().state == PlaybackState::Paused);
     assert(playback.ScrubTo(5 * TicksPerSecond + 123456, true));
     assert(playback.Snapshot().position == 5 * TicksPerSecond);
     assert(playback.ScrubToFrame(180));
-    assert(playback.Snapshot().position == 8 * TicksPerSecond);
+    assert(playback.Snapshot().position == 6 * TicksPerSecond);
     assert(!playback.ScrubTo(9 * TicksPerSecond));
     assert(playback.EndScrub(false));
     assert(playback.Snapshot().state == PlaybackState::Paused);
