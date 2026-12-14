@@ -25,23 +25,26 @@ int main()
     Require(jobs.WorkerCount() == 2);
 
     // Queue tasks behind a gate to verify real dequeue order deterministically.
+    GPlatform::Core::JobSystem priorityJobs;
+    Require(priorityJobs.Start(1));
     std::promise<void> releaseGate;
     auto gate = releaseGate.get_future().share();
     std::promise<void> gateStarted;
     auto started = gateStarted.get_future();
-    auto blocker = jobs.Submit([gate, &gateStarted] { gateStarted.set_value(); gate.wait(); });
+    auto blocker = priorityJobs.Submit([gate, &gateStarted] { gateStarted.set_value(); gate.wait(); });
     started.wait();
     std::vector<int> priorityOrder;
     std::mutex priorityMutex;
     auto record = [&](int value) { std::scoped_lock lock(priorityMutex); priorityOrder.push_back(value); };
-    auto low = jobs.Submit(GPlatform::Core::JobPriority::Low, record, 4);
-    auto normal = jobs.Submit(GPlatform::Core::JobPriority::Normal, record, 3);
-    auto critical = jobs.Submit(GPlatform::Core::JobPriority::Critical, record, 1);
-    auto background = jobs.Submit(GPlatform::Core::JobPriority::Background, record, 5);
-    auto high = jobs.Submit(GPlatform::Core::JobPriority::High, record, 2);
+    auto low = priorityJobs.Submit(GPlatform::Core::JobPriority::Low, record, 4);
+    auto normal = priorityJobs.Submit(GPlatform::Core::JobPriority::Normal, record, 3);
+    auto critical = priorityJobs.Submit(GPlatform::Core::JobPriority::Critical, record, 1);
+    auto background = priorityJobs.Submit(GPlatform::Core::JobPriority::Background, record, 5);
+    auto high = priorityJobs.Submit(GPlatform::Core::JobPriority::High, record, 2);
     releaseGate.set_value();
     blocker.get(); critical.get(); high.get(); normal.get(); low.get(); background.get();
     Require(priorityOrder == std::vector<int>({1, 2, 3, 4, 5}));
+    Require(priorityJobs.Shutdown().completed);
 
     auto sum = jobs.Submit([](int left, int right) { return left + right; }, 19, 23);
     Require(sum.get() == 42);
