@@ -33,7 +33,7 @@ namespace GPlatform::Editor
 
         [[nodiscard]] std::size_t SubscriberCount() const noexcept;
         [[nodiscard]] bool IsUiThread() const noexcept
-        { return m_uiThreadId != 0 && GetCurrentThreadId() == m_uiThreadId; }
+        { const DWORD owner = m_uiThreadId.load(std::memory_order_acquire); return owner != 0 && GetCurrentThreadId() == owner; }
 
     private:
         struct Subscription
@@ -58,7 +58,7 @@ namespace GPlatform::Editor
         static constexpr UINT DispatchMessage = WM_APP + 0x4B;
         static constexpr UINT ShutdownMessage = WM_APP + 0x4C;
         HWND m_dispatchWindow = nullptr;
-        DWORD m_uiThreadId = 0;
+        std::atomic<DWORD> m_uiThreadId{0};
         std::atomic<ULONG_PTR> m_nextPendingId{1};
         std::mutex m_pendingMutex;
         std::unordered_map<ULONG_PTR, ThemeChangeSet> m_pending;
