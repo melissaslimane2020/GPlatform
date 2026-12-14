@@ -2042,6 +2042,7 @@ int main()
         stateOptions.concurrencyGroup = "world";
         AudioVoice playingVoice = stateEngine.PlayFile(wavePath, stateOptions);
         assert(playingVoice);
+        assert(playingVoice.SetListenerIndex(1));
         AudioVoiceEnvelopeConfig snapshotEnvelope{};
         snapshotEnvelope.attackSeconds = 0.3f;
         snapshotEnvelope.decaySeconds = 0.2f;
@@ -2075,6 +2076,7 @@ int main()
         assert(std::abs(restored[restoredConfiguredIndex].GetPitch() - 1.25f) < 0.001f);
         assert(restored[restoredConfiguredIndex].GetLooping());
         assert(restored[restoredConfiguredIndex].GetBus() == "Master");
+        assert(restored[restoredConfiguredIndex].GetListenerIndex() == 1);
         const auto restoredSpatialStats = restoreEngine.UpdateVoiceSpatialStates();
         assert(restoredSpatialStats.voicesEvaluated >= 1);
         AudioVoiceSpatialState restoredSpatial{};
@@ -2087,9 +2089,21 @@ int main()
         assert(std::abs(restoredEnvelope.gain - 0.1f / 0.3f) < 0.01f);
         assert(restored[0].GetMetadata().title == "Persisted Playing Voice" ||
             restored[1].GetMetadata().title == "Persisted Playing Voice");
+        const auto corruptStatePath = statePath.parent_path() / "gplatform-playback-state-corrupt-test.dat";
+        {
+            std::ifstream sourceState(statePath, std::ios::binary);
+            std::ofstream corruptState(corruptStatePath, std::ios::binary | std::ios::trunc);
+            assert(sourceState && corruptState);
+            corruptState << sourceState.rdbuf();
+            corruptState << "UNEXPECTED_TRAILING_DATA";
+            assert(corruptState.good());
+        }
+        assert(restoreEngine.RestorePlaybackState(corruptStatePath,
+            AudioPlaybackRestorePolicy::RestoreAllPaused).empty());
         restored.clear();
         restoreEngine.Shutdown();
         std::filesystem::remove(statePath, stateCleanup);
+        std::filesystem::remove(corruptStatePath, stateCleanup);
     }
 
     // Playback history persists real PCM positions and resumes a matching source.
