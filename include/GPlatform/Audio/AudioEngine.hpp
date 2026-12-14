@@ -79,7 +79,7 @@ struct AudioCommandQueueStats {
     std::size_t approximateDepth = 0;
     std::size_t capacity = 0;
 };
-enum class AudioPlaybackState : std::uint8_t { Ready, Playing, Paused, Stopped, Finished, Failed, Invalidated };
+enum class AudioPlaybackState : std::uint8_t { Ready, Scheduled, Playing, Paused, Stopped, Finished, Failed, Invalidated };
 
 struct AudioPlaybackOptions {
     bool stream = false; bool looping = false; bool spatialized = false;
@@ -99,6 +99,9 @@ public:
     [[nodiscard]] bool Play() noexcept;
     [[nodiscard]] bool Pause() noexcept;
     [[nodiscard]] bool Stop() noexcept;
+    // Absolute engine-clock PCM frame positions; scheduling is sample-accurate.
+    [[nodiscard]] bool ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept;
+    [[nodiscard]] bool ScheduleStopAtEngineFrame(std::uint64_t engineFrame) noexcept;
     [[nodiscard]] bool SeekToPcmFrame(std::uint64_t frame) noexcept;
     [[nodiscard]] bool GetCursorInPcmFrames(std::uint64_t& frame) const noexcept;
     [[nodiscard]] bool GetLengthInPcmFrames(std::uint64_t& frames) const noexcept;
@@ -129,6 +132,7 @@ public:
     [[nodiscard]] bool IsInitialized() const noexcept;
     [[nodiscard]] std::uint32_t GetSampleRate() const noexcept;
     [[nodiscard]] std::uint32_t GetChannels() const noexcept;
+    [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
     void StopAll() noexcept;
     [[nodiscard]] AudioBusId CreateBus(const AudioBusConfig& config);
