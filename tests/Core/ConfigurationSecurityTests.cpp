@@ -1,4 +1,5 @@
 #include "GPlatform/Core/ConfigurationSecurity.hpp"
+#include "GPlatform/Core/Configuration.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -44,6 +45,25 @@ int main()
             "password was not redacted");
         Require(ConfigurationSecurity::Redact("renderer.vsync", "true") == "true",
             "non-sensitive configuration value was incorrectly redacted");
+
+        const auto persistedPath = std::filesystem::temp_directory_path() / "gplatform-sensitive-configuration-test.cfg";
+        GPlatform::Core::Configuration settings;
+        Require(settings.Set("service.api_token", secret), "could not set sensitive configuration value");
+        Require(settings.Save(persistedPath), "sensitive configuration could not be saved");
+        std::string persistedBytes;
+        {
+            std::ifstream input(persistedPath, std::ios::binary);
+            persistedBytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        }
+        Require(persistedBytes.find(secret) == std::string::npos,
+            "sensitive configuration was persisted in plaintext");
+        Require(persistedBytes.find("dpapi:v1:") != std::string::npos,
+            "sensitive configuration was not persisted as a DPAPI envelope");
+        GPlatform::Core::Configuration loaded;
+        Require(loaded.Load(persistedPath), "encrypted configuration could not be loaded");
+        Require(loaded.Get("service.api_token") == secret,
+            "encrypted configuration did not restore the original secret");
+        std::filesystem::remove(persistedPath);
 
         const auto path = std::filesystem::temp_directory_path() / "gplatform-configuration-security-test.cfg";
         {
