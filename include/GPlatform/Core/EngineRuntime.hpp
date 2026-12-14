@@ -5,6 +5,7 @@
 #include "GPlatform/Core/RuntimeEventOrchestrator.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Core/JobGroup.hpp"
+#include "GPlatform/Core/JobSynchronization.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
 #include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
