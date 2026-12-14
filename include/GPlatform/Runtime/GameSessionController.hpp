@@ -2,7 +2,7 @@
 
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Core/EventBus.hpp"
-#include "GPlatform/Runtime/FixedTimestepLoop.hpp"
+#include "GPlatform/Runtime/FrameExecutionPipeline.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
@@ -23,7 +23,7 @@ namespace GPlatform::Runtime
     {
     public:
         explicit GameSessionController(FixedTimestepConfig config = {})
-            : m_loop(config)
+            : m_pipeline(config)
         {
             RegisterCoreGameplaySystems(m_scheduler);
         }
@@ -44,7 +44,7 @@ namespace GPlatform::Runtime
             candidate->dirty = false;
             candidate->world.SetEventBus(events);
             m_runtimeScene = std::move(candidate);
-            m_loop.Reset();
+            m_pipeline.Reset();
             m_lastInterpolationAlpha = 0.0;
             input.SetActiveContext(Input::InputContext::Game);
             return true;
@@ -58,15 +58,33 @@ namespace GPlatform::Runtime
             input.SetActiveContext(Input::InputContext::Editor);
         }
 
+        template<class ProcessInput, class Update, class Render>
+        [[nodiscard]] FrameExecutionResult AdvanceFrame(double frameDeltaSeconds,
+            Input::InputSystem& input, ProcessInput&& processInput,
+            Update&& update, Render&& render)
+        {
+            if (!m_runtimeScene)
+            {
+                FrameExecutionResult result{};
+                result.error = "No runtime scene is active.";
+                return result;
+            }
+            auto result = m_pipeline.Execute(frameDeltaSeconds, m_runtimeScene->world,
+                m_scheduler, input, std::forward<ProcessInput>(processInput),
+                std::forward<Update>(update), std::forward<Render>(render));
+            if (result.completed) m_lastInterpolationAlpha = result.timing.interpolationAlpha;
+            return result;
+        }
+
         template<class Render>
         [[nodiscard]] FixedTimestepResult Advance(double frameDeltaSeconds,
             Input::InputSystem& input, Render&& render)
         {
-            if (!m_runtimeScene) return {};
-            auto result = m_loop.Advance(frameDeltaSeconds, m_runtimeScene->world,
-                m_scheduler, input, std::forward<Render>(render));
-            m_lastInterpolationAlpha = result.interpolationAlpha;
-            return result;
+            const auto result = AdvanceFrame(frameDeltaSeconds, input,
+                [](Input::InputSystem&) { return true; },
+                [](double) {},
+                std::forward<Render>(render));
+            return result.timing;
         }
 
         [[nodiscard]] bool IsPlaying() const noexcept { return static_cast<bool>(m_runtimeScene); }
@@ -86,7 +104,7 @@ namespace GPlatform::Runtime
                  std::to_string(sequence.fetch_add(1, std::memory_order_relaxed)) + ".gscene");
         }
 
-        FixedTimestepLoop m_loop;
+        FrameExecutionPipeline m_pipeline;
         Scene::SystemScheduler m_scheduler;
         std::unique_ptr<Scene::Scene> m_runtimeScene;
         double m_lastInterpolationAlpha = 0.0;
