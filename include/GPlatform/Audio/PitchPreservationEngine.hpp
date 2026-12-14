@@ -103,7 +103,24 @@ namespace GPlatform::Audio
                         if (candidate == high) break; // Avoid unsigned wrap at UINT32_MAX.
                     }
 
-                    const auto actualOverlap = (std::min)(availableOverlap, remaining);
+                    if (remaining <= availableOverlap)
+                    {
+                        for (std::uint32_t frame = 0; frame < remaining; ++frame)
+                        {
+                            const float blend = static_cast<float>(frame + 1) /
+                                static_cast<float>(remaining + 1);
+                            for (std::uint32_t channel = 0; channel < channels; ++channel)
+                            {
+                                const auto destination = static_cast<std::size_t>(outputPosition + frame) * channels + channel;
+                                const auto source = static_cast<std::size_t>(bestStart + frame) * channels + channel;
+                                output[destination] = output[destination] * (1.0f - blend) + input[source] * blend;
+                            }
+                        }
+                        outputPosition = outputFrames;
+                        break;
+                    }
+
+                    const auto actualOverlap = availableOverlap;
                     for (std::uint32_t frame = 0; frame < actualOverlap; ++frame)
                     {
                         const float blend = static_cast<float>(frame + 1) /
