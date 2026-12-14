@@ -17,8 +17,13 @@ namespace GPlatform::Editor
         {
             // Serialize teardown onto the owning UI thread so subclass callbacks
             // never retain a pointer to a destroyed dispatcher.
-            if (m_dispatchWindow && IsWindow(m_dispatchWindow))
-                SendMessageW(m_dispatchWindow, ShutdownMessage, 0, 0);
+            HWND dispatchWindow = nullptr;
+            {
+                std::lock_guard lock(m_pendingMutex);
+                dispatchWindow = m_dispatchWindow;
+            }
+            if (dispatchWindow && IsWindow(dispatchWindow))
+                SendMessageW(dispatchWindow, ShutdownMessage, 0, 0);
         }
         else ShutdownOnUiThread();
 
@@ -31,18 +36,26 @@ namespace GPlatform::Editor
         if (m_uiThreadId != 0 && GetCurrentThreadId() != m_uiThreadId) return;
         while (!m_subscriptions.empty())
             Unsubscribe(m_subscriptions.begin()->first);
-        if (m_dispatchWindow && IsWindow(m_dispatchWindow))
-            DestroyWindow(m_dispatchWindow);
-        m_dispatchWindow = nullptr;
+        HWND dispatchWindow = nullptr;
+        {
+            std::lock_guard lock(m_pendingMutex);
+            dispatchWindow = m_dispatchWindow;
+            m_dispatchWindow = nullptr;
+            m_pending.clear();
+        }
+        if (dispatchWindow && IsWindow(dispatchWindow))
+            DestroyWindow(dispatchWindow);
         m_reentrantQueue.clear();
         m_dispatching = false;
     }
 
     bool ThemeChangeDispatcher::EnsureDispatchWindow() noexcept
     {
-        if (m_dispatchWindow && IsWindow(m_dispatchWindow)) return true;
         if (m_uiThreadId == 0) m_uiThreadId = GetCurrentThreadId();
         if (m_uiThreadId != GetCurrentThreadId()) return false;
+
+        std::lock_guard lock(m_pendingMutex);
+        if (m_dispatchWindow && IsWindow(m_dispatchWindow)) return true;
 
         static const ATOM windowClass = []() noexcept {
             WNDCLASSEXW cls{};
@@ -115,19 +128,14 @@ namespace GPlatform::Editor
         if (id == 0) return;
         try
         {
-            {
-                std::lock_guard lock(m_pendingMutex);
-                m_pending.emplace(id, changes);
-            }
+            std::lock_guard lock(m_pendingMutex);
+            if (!m_dispatchWindow || !IsWindow(m_dispatchWindow)) return;
+            m_pending.emplace(id, changes);
             // Post to the dispatcher's private message-only HWND, not to each
-            // subscriber HWND. A destroyed/reused subscriber handle therefore
-            // cannot receive an old theme payload.
-            if (!m_dispatchWindow || !PostMessageW(m_dispatchWindow, DispatchMessage,
-                static_cast<WPARAM>(id), 0))
-            {
-                std::lock_guard lock(m_pendingMutex);
+            // subscriber HWND. The pending lock serializes posting against
+            // dispatcher teardown and prevents posting to a recycled handle.
+            if (!PostMessageW(m_dispatchWindow, DispatchMessage, static_cast<WPARAM>(id), 0))
                 m_pending.erase(id);
-            }
         }
         catch (...)
         {
@@ -228,12 +236,13 @@ namespace GPlatform::Editor
         }
         if (message == WM_NCDESTROY)
         {
-            if (owner && owner->m_dispatchWindow == window)
+            if (owner)
             {
                 while (!owner->m_subscriptions.empty())
                     owner->Unsubscribe(owner->m_subscriptions.begin()->first);
-                owner->m_dispatchWindow = nullptr;
                 std::lock_guard lock(owner->m_pendingMutex);
+                if (owner->m_dispatchWindow == window)
+                    owner->m_dispatchWindow = nullptr;
                 owner->m_pending.clear();
             }
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
