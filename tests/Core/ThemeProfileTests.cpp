@@ -151,6 +151,8 @@ int main()
     if (importedV3 == importedProfiles.end() ||
         !repository.ActivateProfile(importedV3->profileId) ||
         manager.Palette().accent != RGB(12, 34, 56) ||
+        !manager.FindWidgetStyle("profile.test.widget") ||
+        !manager.FindWidgetStateStyle("profile.test.widget", WidgetVisualState::Hover) ||
         !repository.ActivateProfile(darkId)) return 41;
 
     const auto future = root / L"future.gtheme";
