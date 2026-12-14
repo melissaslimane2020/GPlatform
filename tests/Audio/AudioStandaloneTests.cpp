@@ -597,6 +597,67 @@ int main()
         intelligenceEngine.Shutdown();
     }
 
+    // Priority scheduler dispatches due requests by descending priority,
+    // preserves FIFO order for ties, defers capacity failures, and supports cancellation.
+    {
+        AudioEngine schedulerEngine;
+        AudioEngineConfig schedulerConfig{};
+        schedulerConfig.noDevice = true;
+        schedulerConfig.maxBuses = 1;
+        schedulerConfig.maxVoices = 2;
+        schedulerConfig.maxPooledVoices = 4;
+        schedulerConfig.maxQueuedVoiceRequests = 8;
+        schedulerConfig.timelineBufferFrames = 256;
+        assert(schedulerEngine.Initialize(schedulerConfig));
+        AudioPlaybackOptions low{};
+        low.priority = 0.2f;
+        AudioPlaybackOptions high{};
+        high.priority = 0.9f;
+        AudioPlaybackOptions tied = high;
+        const auto lowId = schedulerEngine.QueueVoicePlayback(wavePath, low);
+        const auto highId = schedulerEngine.QueueVoicePlayback(wavePath, high);
+        const auto tiedId = schedulerEngine.QueueVoicePlayback(wavePath, tied);
+        assert(lowId && highId && tiedId);
+        auto firstBatch = schedulerEngine.ProcessVoicePriorityQueue(2);
+        assert(firstBatch.size() == 2);
+        assert(firstBatch[0].requestId == highId);
+        assert(firstBatch[1].requestId == tiedId);
+        auto schedulerStats = schedulerEngine.GetVoicePrioritySchedulerStats();
+        assert(schedulerStats.requestsQueued == 3 && schedulerStats.requestsDispatched == 2);
+        assert(schedulerStats.pendingRequests == 1);
+        assert(schedulerEngine.CancelVoicePlaybackRequest(lowId));
+        assert(!schedulerEngine.CancelVoicePlaybackRequest(lowId));
+        schedulerStats = schedulerEngine.GetVoicePrioritySchedulerStats();
+        assert(schedulerStats.requestsCancelled == 1 && schedulerStats.pendingRequests == 0);
+        schedulerEngine.Shutdown();
+    }
+    {
+        AudioEngine deferredEngine;
+        AudioEngineConfig deferredConfig{};
+        deferredConfig.noDevice = true;
+        deferredConfig.maxBuses = 1;
+        deferredConfig.maxVoices = 1;
+        deferredConfig.maxPooledVoices = 2;
+        deferredConfig.maxQueuedVoiceRequests = 4;
+        deferredConfig.timelineBufferFrames = 256;
+        assert(deferredEngine.Initialize(deferredConfig));
+        AudioPlaybackOptions protectedVoiceOptions{};
+        protectedVoiceOptions.stealable = false;
+        AudioVoice occupied = deferredEngine.PlayFile(wavePath, protectedVoiceOptions);
+        assert(occupied);
+        AudioPlaybackOptions waiting{};
+        waiting.priority = 0.8f;
+        const auto waitingId = deferredEngine.QueueVoicePlayback(wavePath, waiting);
+        assert(waitingId);
+        assert(deferredEngine.ProcessVoicePriorityQueue().empty());
+        auto stats = deferredEngine.GetVoicePrioritySchedulerStats();
+        assert(stats.requestsDeferred == 1 && stats.pendingRequests == 1);
+        assert(occupied.Release());
+        auto resumed = deferredEngine.ProcessVoicePriorityQueue();
+        assert(resumed.size() == 1 && resumed[0].requestId == waitingId);
+        deferredEngine.Shutdown();
+    }
+
     // Reuse retained state only after every stale handle copy is released.
     {
         AudioEngine poolEngine;
