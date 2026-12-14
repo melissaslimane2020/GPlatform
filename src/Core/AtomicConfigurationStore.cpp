@@ -304,7 +304,8 @@ namespace GPlatform::Core
             std::string backupBytes;
             const bool readBackup = DecodeAndVerify(backup, backupBytes);
             const bool restored = readBackup && WriteVerifiedSnapshot(path,
-                std::string_view(backupBytes).substr(backupBytes.find('\n') + 1));
+                std::string_view(backupBytes).substr(backupBytes.find('\n') + 1)) &&
+                ConfigurationSecurity::ApplyPrivateFilePermissions(path);
             if (report)
             {
                 report->source = AtomicConfigurationLoadSource::Backup;
@@ -360,7 +361,8 @@ namespace GPlatform::Core
             return false;
         }
         const auto payload = std::string_view(backupBytes).substr(backupBytes.find('\n') + 1);
-        const bool restored = WriteVerifiedSnapshot(path, payload);
+        const bool restored = WriteVerifiedSnapshot(path, payload) &&
+            ConfigurationSecurity::ApplyPrivateFilePermissions(path);
         if (report)
         {
             report->primaryRestored = restored;
