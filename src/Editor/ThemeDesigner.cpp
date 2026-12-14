@@ -10,6 +10,7 @@
 #include <commdlg.h>
 #include <sstream>
 #include <limits>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -381,6 +382,10 @@ namespace GPlatform::Editor
             EnableWindow(GetDlgItem(state.owner, UndoId), state.model.CanUndo());
             EnableWindow(GetDlgItem(state.owner, RedoId), state.model.CanRedo());
             if (state.preview) InvalidateRect(state.preview, nullptr, TRUE);
+            std::wstring title = L"GPlatform — Theme Designer";
+            if (!state.model.IsValid()) title += L" [Invalid]";
+            if (state.model.HasUnsavedChanges()) title += L" *";
+            SetWindowTextW(state.owner, title.c_str());
         }
 
         LRESULT CALLBACK DesignerProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
