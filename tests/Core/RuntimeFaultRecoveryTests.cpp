@@ -1,4 +1,5 @@
 #include "GPlatform/Core/RuntimeFaultRecovery.hpp"
+#include "GPlatform/Core/RuntimeEventOrchestrator.hpp"
 #include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 
@@ -64,5 +65,84 @@ int main()
     assert(critical.ReportFault("audio", "device failure", RuntimeFaultSeverity::Critical));
     assert(critical.IsSafeMode());
     assert(!critical.RegisterSubsystem("audio", {}, [] { return true; }, [] { return true; }));
+
+    // Runtime event orchestration serializes nested publications, preserves
+    // sequence order, isolates observer exceptions and supports safe unsubscribe.
+    {
+        RuntimeEventOrchestrator events;
+        std::vector<std::string> deliveryOrder;
+        std::size_t observerFailures = 0;
+        events.SetObserverFailureHandler(
+            [&](const RuntimeEvent&, const std::string&) { ++observerFailures; });
+
+        (void)events.Subscribe([&](const RuntimeEvent& event)
+        {
+            deliveryOrder.push_back("A" + std::to_string(event.sequence));
+            if (event.sequence == 1)
+            {
+                RuntimeEvent nested;
+                nested.kind = RuntimeEventKind::FaultReported;
+                nested.state = RuntimeLifecycleState::Starting;
+                nested.subsystem = "renderer";
+                nested.message = "nested fault";
+                assert(events.Publish(std::move(nested)));
+            }
+        });
+        (void)events.Subscribe([&](const RuntimeEvent& event)
+        {
+            deliveryOrder.push_back("B" + std::to_string(event.sequence));
+        });
+        (void)events.Subscribe([&](const RuntimeEvent& event)
+        {
+            if (event.sequence == 1) throw std::runtime_error("observer failure");
+        });
+
+        RuntimeEvent startup;
+        startup.kind = RuntimeEventKind::StartupBeginning;
+        startup.previousState = RuntimeLifecycleState::Cold;
+        startup.state = RuntimeLifecycleState::Starting;
+        assert(events.Publish(std::move(startup)));
+        assert((deliveryOrder == std::vector<std::string>{"A1", "B1", "A2", "B2"}));
+        assert(events.LastSequence() == 2);
+        assert(events.PendingCount() == 0);
+        assert(events.ObserverFailureCount() == 1 && observerFailures == 1);
+
+        int removedListenerCalls = 0;
+        const auto removedToken = events.Subscribe(
+            [&](const RuntimeEvent&) { ++removedListenerCalls; });
+        assert(removedToken != 0 && events.Unsubscribe(removedToken));
+        assert(!events.Unsubscribe(removedToken));
+        RuntimeEvent shutdown;
+        shutdown.kind = RuntimeEventKind::ShutdownBeginning;
+        shutdown.state = RuntimeLifecycleState::Stopping;
+        assert(events.Publish(std::move(shutdown)));
+        assert(removedListenerCalls == 0);
+        assert(events.LastSequence() == 3);
+    }
+
+    // The queue has a hard bound: recursive publishers receive a failure
+    // instead of allowing an unbounded event storm to exhaust runtime memory.
+    {
+        RuntimeEventOrchestrator bounded(1);
+        bool firstQueued = false;
+        bool overflowRejected = false;
+        (void)bounded.Subscribe([&](const RuntimeEvent& event)
+        {
+            if (event.sequence != 1) return;
+            RuntimeEvent queued;
+            queued.kind = RuntimeEventKind::StateChanged;
+            firstQueued = bounded.Publish(std::move(queued));
+            RuntimeEvent overflow;
+            overflow.kind = RuntimeEventKind::SystemError;
+            overflowRejected = !bounded.Publish(std::move(overflow));
+        });
+        RuntimeEvent initial;
+        initial.kind = RuntimeEventKind::StartupBeginning;
+        assert(bounded.Publish(std::move(initial)));
+        assert(firstQueued && overflowRejected);
+        assert(bounded.DroppedEventCount() == 1);
+        assert(bounded.LastSequence() == 2);
+    }
+
     return 0;
 }
