@@ -669,10 +669,40 @@ int main()
         assert(spatialVoice.SetDirection({0.0f, 0.0f, -3.0f}));
         assert(spatialVoice.SetVelocity({0.0f, 2.0f, 0.0f}));
         assert(!spatialVoice.SetDirection({0.0f, 0.0f, 0.0f}));
-        assert(engine.SetListener({1.0f, 2.0f, 3.0f}, {0.0f, 0.0f, -1.0f},
-            {0.0f, 1.0f, 0.0f}, {0.5f, 0.0f, 0.0f}));
+        assert(engine.SetListener({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f},
+            {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}));
         assert(!engine.SetListener({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f},
             {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}));
+        AudioAcousticTriangle wall{};
+        wall.a = {2.0f, -10.0f, -10.0f};
+        wall.b = {2.0f, 10.0f, -10.0f};
+        wall.c = {2.0f, 0.0f, 10.0f};
+        wall.absorption = 0.8f;
+        assert(engine.SetAcousticGeometry({wall}));
+        AudioAcousticZone room{};
+        room.name = "TestRoom";
+        room.busName = "Acoustic/TestRoom";
+        room.center = {5.0f, 1.0f, -2.0f};
+        room.radius = 4.0f;
+        room.environment.wet = 0.5f;
+        room.environment.decaySeconds = 2.0f;
+        room.environment.highFrequencyDampingHz = 5000.0f;
+        assert(engine.SetAcousticZones({room}));
+        const auto acousticStats = engine.UpdateVoiceAcoustics();
+        assert(acousticStats.voicesEvaluated >= 1);
+        assert(acousticStats.geometryHits >= 1);
+        assert(acousticStats.occludedVoices >= 1);
+        assert(spatialVoice.GetAcousticOcclusionGain() < 0.3f);
+        assert(spatialVoice.GetAcousticZone() == "TestRoom");
+        AudioAcousticEnvironment roomEnvironment{};
+        assert(engine.GetBusAcousticEnvironment("Acoustic/TestRoom", roomEnvironment));
+        assert(std::abs(roomEnvironment.wet - 0.5f) < 0.001f);
+        assert(engine.GetAcousticStats().zoneTransitions >= 1);
+        assert(spatialVoice.SetPosition({50.0f, 1.0f, -2.0f}));
+        const auto outsideStats = engine.UpdateVoiceAcoustics();
+        assert(outsideStats.zoneTransitions >= 1);
+        assert(spatialVoice.GetAcousticZone().empty());
+        assert(spatialVoice.GetAcousticOcclusionGain() > 0.99f);
         assert(spatialVoice.Stop());
     }
 
