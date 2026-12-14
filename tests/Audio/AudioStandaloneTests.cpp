@@ -333,6 +333,17 @@ int main()
     config.maxVoices = 1;
     assert(engine.Initialize(config));
     assert(engine.IsInitialized());
+    // Offline rendering has no physical output endpoint and must not launch a
+    // background device-recovery worker or report a fictitious recovered device.
+    {
+        const auto recovery = engine.GetDeviceRecoveryStats();
+        assert(!recovery.monitoring);
+        assert(!recovery.deviceStarted);
+        assert(recovery.detectionPasses == 0);
+        assert(recovery.recoveryAttempts == 0);
+        assert(recovery.successfulRecoveries == 0);
+        assert(recovery.failedRecoveries == 0);
+    }
 
     // Independent interruption causes compose: clearing focus must not resume
     // playback while the operating system is still suspending the application.
