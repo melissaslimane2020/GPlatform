@@ -13,6 +13,8 @@ namespace GPlatform::Editor
             ThemeManager& manager = ThemeManager::Instance(),
             ThemeChangeDispatcher& dispatcher = GetThemeChangeDispatcher()) noexcept;
 
+        ~ThemePreviewSession();
+
         ThemePreviewSession(const ThemePreviewSession&) = delete;
         ThemePreviewSession& operator=(const ThemePreviewSession&) = delete;
 
