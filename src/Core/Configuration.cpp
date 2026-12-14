@@ -234,6 +234,42 @@ namespace GPlatform::Core
     {
         const auto previousValues = m_values;
         if (!AtomicConfigurationStore{}.Load(*this, path, nullptr, issues)) return false;
+
+        // Upgrade legacy plaintext secrets immediately after a successful load.
+        // This also covers already-current Project.cfg files that do not need a
+        // schema migration but still contain credentials from older releases.
+        bool containsPlaintextSecret = false;
+        {
+            std::ifstream persisted(path);
+            std::string line;
+            while (std::getline(persisted, line))
+            {
+                line = Trim(std::move(line));
+                if (line.empty() || line.front() == '#' || line.front() == ';') continue;
+                const auto separator = line.find('=');
+                if (separator == std::string::npos) continue;
+                const auto key = Trim(line.substr(0, separator));
+                const auto value = Trim(line.substr(separator + 1));
+                if (ConfigurationSecurity::IsSensitiveKey(key) && !value.starts_with("dpapi:v1:"))
+                {
+                    containsPlaintextSecret = true;
+                    break;
+                }
+            }
+            if (persisted.bad())
+            {
+                m_values = previousValues;
+                if (issues)
+                    AddIssue(*issues, path.string(), {}, "security.scan_failed",
+                        "Configuration could not be inspected for plaintext secrets.");
+                return false;
+            }
+        }
+        if (containsPlaintextSecret && !Save(path, issues))
+        {
+            m_values = previousValues;
+            return false;
+        }
         PublishChanges(previousValues);
         return true;
     }
@@ -312,6 +348,7 @@ namespace GPlatform::Core
     bool Configuration::Save(const std::filesystem::path& path,
         std::vector<ConfigurationValidationIssue>* issues) const
     {
+        if (issues) issues->clear();
         if (m_schema)
         {
             std::vector<ConfigurationValidationIssue> validationIssues;
