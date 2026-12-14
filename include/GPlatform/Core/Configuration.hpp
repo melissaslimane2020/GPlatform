@@ -12,6 +12,7 @@
 namespace GPlatform::Core
 {
     class AtomicConfigurationStore;
+    class EventBus;
     enum class ConfigurationValueType { String, Integer, Number, Boolean, Enumeration };
 
     struct ConfigurationSettingDefinition
@@ -67,6 +68,25 @@ namespace GPlatform::Core
         std::vector<ConfigurationDependencyRule> m_dependencies;
     };
 
+    struct ConfigurationChange
+    {
+        std::string key;
+        std::string previousValue;
+        std::string newValue;
+    };
+
+    struct ConfigurationChangedEvent
+    {
+        ConfigurationChange change;
+        std::uint64_t revision = 0;
+    };
+
+    struct ConfigurationBatchChangedEvent
+    {
+        std::vector<ConfigurationChange> changes;
+        std::uint64_t revision = 0;
+    };
+
     class Configuration final
     {
     public:
@@ -77,6 +97,8 @@ namespace GPlatform::Core
         [[nodiscard]] bool Set(std::string key, std::string value);
         [[nodiscard]] bool SetMany(const std::unordered_map<std::string, std::string>& values,
             std::vector<ConfigurationValidationIssue>* issues = nullptr);
+        void SetEventBus(EventBus* eventBus) noexcept { m_eventBus = eventBus; }
+        [[nodiscard]] std::uint64_t Revision() const noexcept { return m_revision; }
         [[nodiscard]] std::string Get(std::string_view key, std::string fallback = {}) const;
         [[nodiscard]] int GetInt(std::string_view key, int fallback) const;
         [[nodiscard]] bool GetBool(std::string_view key, bool fallback) const;
@@ -95,5 +117,8 @@ namespace GPlatform::Core
             std::vector<ConfigurationValidationIssue>* issues = nullptr);
         std::unordered_map<std::string, std::string> m_values;
         std::shared_ptr<const ConfigurationSchema> m_schema;
+        EventBus* m_eventBus = nullptr;
+        std::uint64_t m_revision = 0;
+        void PublishChanges(const std::unordered_map<std::string, std::string>& previousValues);
     };
 }

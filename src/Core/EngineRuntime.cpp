@@ -145,6 +145,8 @@ namespace GPlatform::Core
             return false;
         }
 
+        // Startup layer composition is silent; live updates publish after readiness.
+        m_config.SetEventBus(&m_events);
         m_initialized = true;
         SaveConfiguration();
         m_events.Publish(EngineInitializedEvent{});
@@ -176,6 +178,7 @@ namespace GPlatform::Core
         m_jobs.Shutdown();
         try { m_events.Publish(EngineShutdownEvent{}); }
         catch (...) { Logger::Write(LogLevel::Warning, L"An engine shutdown event observer failed."); }
+        m_config.SetEventBus(nullptr);
         m_resources.Clear();
         m_events.Clear();
         if (m_frameArena) m_frameArena->Reset();

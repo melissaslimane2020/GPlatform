@@ -1,5 +1,6 @@
 #include "GPlatform/Core/Configuration.hpp"
 #include "GPlatform/Core/AtomicConfigurationStore.hpp"
+#include "GPlatform/Core/EventBus.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -229,7 +230,10 @@ namespace GPlatform::Core
     bool Configuration::Load(const std::filesystem::path& path,
         std::vector<ConfigurationValidationIssue>* issues)
     {
-        return AtomicConfigurationStore{}.Load(*this, path, nullptr, issues);
+        const auto previousValues = m_values;
+        if (!AtomicConfigurationStore{}.Load(*this, path, nullptr, issues)) return false;
+        PublishChanges(previousValues);
+        return true;
     }
 
     bool Configuration::LoadDirect(const std::filesystem::path& path,
@@ -322,8 +326,32 @@ namespace GPlatform::Core
                 return false;
             }
         }
+        const auto previousValues = m_values;
         m_values = std::move(candidate);
+        PublishChanges(previousValues);
         return true;
+    }
+
+    void Configuration::PublishChanges(
+        const std::unordered_map<std::string, std::string>& previousValues)
+    {
+        std::vector<ConfigurationChange> changes;
+        changes.reserve(m_values.size());
+        for (const auto& [key, newValue] : m_values)
+        {
+            const auto previous = previousValues.find(key);
+            if (previous == previousValues.end() || previous->second != newValue)
+                changes.push_back({key, previous == previousValues.end() ? std::string{} : previous->second, newValue});
+        }
+        if (changes.empty()) return;
+        std::sort(changes.begin(), changes.end(), [](const auto& left, const auto& right) {
+            return left.key < right.key;
+        });
+        ++m_revision;
+        if (!m_eventBus) return;
+        m_eventBus->Publish(ConfigurationBatchChangedEvent{changes, m_revision});
+        for (const auto& change : changes)
+            m_eventBus->Publish(ConfigurationChangedEvent{change, m_revision});
     }
 
     std::string Configuration::Get(std::string_view key, std::string fallback) const

@@ -1,4 +1,5 @@
 #include "GPlatform/Core/Configuration.hpp"
+#include "GPlatform/Core/EventBus.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -161,6 +162,49 @@ int main()
         unknownDependency.triggerValues = {"yes"};
         unknownDependency.dependentKey = "runtime.workers";
         Require(!schema->AddDependency(unknownDependency, &error), "unknown dependency key was registered");
+
+
+        // Real configuration notifications: committed diffs only, with observer isolation.
+        EventBus configurationEvents;
+        Configuration notified;
+        Require(notified.AttachSchema(schema, true, &issues), "notification configuration setup failed");
+        notified.SetEventBus(&configurationEvents);
+        int batchNotifications = 0;
+        int keyNotifications = 0;
+        std::uint64_t observedRevision = 0;
+        (void)configurationEvents.Subscribe<ConfigurationBatchChangedEvent>(
+            [](const ConfigurationBatchChangedEvent&) { throw std::runtime_error("observer failure"); });
+        (void)configurationEvents.Subscribe<ConfigurationBatchChangedEvent>(
+            [&](const ConfigurationBatchChangedEvent& event) {
+                ++batchNotifications;
+                observedRevision = event.revision;
+                Require(!event.changes.empty(), "empty configuration batch event");
+            });
+        (void)configurationEvents.Subscribe<ConfigurationChangedEvent>(
+            [&](const ConfigurationChangedEvent& event) {
+                ++keyNotifications;
+                Require(!event.change.key.empty(), "configuration key event omitted key");
+                Require(event.revision == observedRevision, "configuration event revision mismatch");
+            });
+
+        const auto initialRevision = notified.Revision();
+        Require(notified.Set("audio.master_volume", "0.45"), "notified setting update failed");
+        Require(notified.Revision() == initialRevision + 1, "configuration revision did not advance");
+        Require(batchNotifications == 1 && keyNotifications == 1,
+            "single update did not publish batch and key events");
+        Require(notified.Set("audio.master_volume", "0.45"), "idempotent update failed");
+        Require(batchNotifications == 1 && keyNotifications == 1, "no-op update emitted duplicate events");
+        Require(notified.SetMany({
+            {"audio.master_volume", "0.65"},
+            {"runtime.workers", "6"}
+        }, &issues), "notified batch update failed");
+        Require(batchNotifications == 2 && keyNotifications == 3,
+            "batch update did not emit one event per changed key");
+        Require(!notified.Set("audio.master_volume", "2.0"), "invalid notified update was accepted");
+        Require(batchNotifications == 2 && keyNotifications == 3,
+            "rejected update emitted a notification");
+        Require(observedRevision == notified.Revision(), "event revision differs from committed revision");
+        notified.SetEventBus(nullptr);
 
         std::cout << "Configuration validation engine tests passed.\n";
         return 0;

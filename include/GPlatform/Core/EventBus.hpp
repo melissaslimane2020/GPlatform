@@ -59,7 +59,12 @@ namespace GPlatform::Core
                     std::scoped_lock lock(m_mutex);
                     active = slot->active;
                 }
-                if (active) slot->callback(&event);
+                if (active)
+                {
+                    // Observer failures are isolated so remaining listeners still run.
+                    try { slot->callback(&event); }
+                    catch (...) {}
+                }
             }
         }
 
