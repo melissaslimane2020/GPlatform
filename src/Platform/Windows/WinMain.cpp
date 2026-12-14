@@ -2535,6 +2535,18 @@ namespace
         // than queued, so handle them at the window procedure boundary.
         if (message == WM_KILLFOCUS || message == WM_ACTIVATEAPP)
             g_input.ProcessWin32Message(message, wParam, lParam);
+        if (message == WM_ACTIVATEAPP)
+            (void)g_gameRuntime.Audio().SetInterruptionActive(
+                GPlatform::Audio::AudioInterruptionReason::ApplicationFocusLost, wParam == FALSE);
+        if (message == WM_POWERBROADCAST)
+        {
+            if (wParam == PBT_APMSUSPEND)
+                (void)g_gameRuntime.Audio().SetInterruptionActive(
+                    GPlatform::Audio::AudioInterruptionReason::SystemSuspended, true);
+            else if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND)
+                (void)g_gameRuntime.Audio().SetInterruptionActive(
+                    GPlatform::Audio::AudioInterruptionReason::SystemSuspended, false);
+        }
 
         switch (message)
         {
