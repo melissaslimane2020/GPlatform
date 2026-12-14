@@ -254,6 +254,18 @@ int main()
         return 6;
     }
     outputBridge.Synchronize(snapshot);
+    const auto bridgeSync = outputBridge.GetSynchronizationStats();
+    if (!bridgeSync.synchronized || bridgeSync.driftTicks != 0 ||
+        bridgeSync.resynchronizationCount == 0 || bridgeSync.correctionPpm != 0)
+    {
+        outputBridge.Detach();
+        audioEngine.Shutdown();
+        scheduler.Shutdown();
+        (void)MFShutdown();
+        if (comInitialized) CoUninitialize();
+        std::filesystem::remove_all(root);
+        return 7;
+    }
     outputBridge.Detach();
     audioEngine.Shutdown();
 
@@ -292,8 +304,11 @@ int main()
                     submittedVideo += update.videoFramesSubmitted;
                     std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 }
+                const auto runtimeStatus = runtime.Update();
                 unifiedRuntimePassed = submittedAudio > 0 && submittedVideo > 0 &&
-                    runtime.Snapshot().state == PlaybackState::Playing;
+                    runtime.Snapshot().state == PlaybackState::Playing &&
+                    runtimeStatus.synchronization.synchronized &&
+                    std::isfinite(runtimeStatus.synchronization.driftMilliseconds);
                 runtime.Stop();
                 (void)runtime.Update();
                 runtime.DetachViewport();
