@@ -111,6 +111,12 @@ int main()
     constexpr std::uint64_t framesPerSecond = 48000;
     constexpr std::uint64_t observationFrames = framesPerSecond / 4;
     constexpr std::uint64_t devicePpm = 120;
+    std::atomic<bool> syntheticLoadRunning{true};
+    std::atomic<std::uint64_t> syntheticLoadWork{0};
+    std::thread syntheticLoad([&] {
+        while (syntheticLoadRunning.load(std::memory_order_acquire))
+            syntheticLoadWork.fetch_add(1, std::memory_order_relaxed);
+    });
     for (std::uint64_t second = 1; second <= longRunSeconds; ++second)
     {
         for (std::uint64_t quarter = 1; quarter <= 4; ++quarter)
@@ -130,6 +136,10 @@ int main()
                 longRunClock.CorrectionPpm() <= 1000);
         }
     }
+
+    syntheticLoadRunning.store(false, std::memory_order_release);
+    syntheticLoad.join();
+    assert(syntheticLoadWork.load(std::memory_order_relaxed) > 0);
 
     Audio::AudioDeviceClockSynchronizer reverseClock;
     reverseClock.Anchor(0, 0, 48000);
