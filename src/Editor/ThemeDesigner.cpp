@@ -54,6 +54,12 @@ namespace GPlatform::Editor
         constexpr int RenamePresetId = 135;
         constexpr int DeletePresetId = 136;
         constexpr int RefreshPresetsId = 137;
+        constexpr int WidgetHoverId = 138;
+        constexpr int WidgetPressedId = 139;
+        constexpr int WidgetFontWeightId = 140;
+        constexpr int WidgetFontFaceId = 141;
+        constexpr int WidgetEnabledId = 142;
+        constexpr int WidgetVisibleId = 143;
 
         constexpr std::array<const wchar_t*, 8> CategoryNames{
             L"Colors", L"Typography", L"Spacing", L"Components",
@@ -84,6 +90,12 @@ namespace GPlatform::Editor
             HWND widgetWidth = nullptr;
             HWND widgetHeight = nullptr;
             HWND widgetBorderThickness = nullptr;
+            HWND widgetHover = nullptr;
+            HWND widgetPressed = nullptr;
+            HWND widgetFontWeight = nullptr;
+            HWND widgetFontFace = nullptr;
+            HWND widgetEnabled = nullptr;
+            HWND widgetVisible = nullptr;
             HWND previewState = nullptr;
             HWND preview = nullptr;
             HWND status = nullptr;
@@ -238,6 +250,12 @@ namespace GPlatform::Editor
             SetText(state.widgetWidth, style.width < 0 ? L"-1" : std::to_wstring(style.width));
             SetText(state.widgetHeight, style.height < 0 ? L"-1" : std::to_wstring(style.height));
             SetText(state.widgetBorderThickness, style.borderThickness < 0 ? L"-1" : std::to_wstring(style.borderThickness));
+            SetText(state.widgetHover, style.hover == CLR_INVALID ? L"(inherited)" : ColorText(style.hover));
+            SetText(state.widgetPressed, style.pressed == CLR_INVALID ? L"(inherited)" : ColorText(style.pressed));
+            SetText(state.widgetFontWeight, style.fontWeight < 0 ? L"-1" : std::to_wstring(style.fontWeight));
+            SetText(state.widgetFontFace, style.fontFace);
+            SendMessageW(state.widgetEnabled, BM_SETCHECK, style.enabled ? BST_CHECKED : BST_UNCHECKED, 0);
+            SendMessageW(state.widgetVisible, BM_SETCHECK, style.visible ? BST_CHECKED : BST_UNCHECKED, 0);
             if (state.preview) InvalidateRect(state.preview, nullptr, TRUE);
             SetWindowTextW(state.owner, state.model.HasUnsavedChanges()
                 ? L"GPlatform — Theme Designer *" : L"GPlatform — Theme Designer");
@@ -457,7 +475,7 @@ namespace GPlatform::Editor
                 AddControl(window, L"BUTTON", L"Reset Token", BS_PUSHBUTTON, 918, 56, 112, 30, ResetTokenId);
                 AddControl(window, L"BUTTON", L"Choose Color...", BS_PUSHBUTTON, 520, 84, 112, 26, TokenColorPickerId);
                 state->tokenSource = AddControl(window, L"STATIC", L"Source: Default", SS_LEFT, 642, 88, 300, 20, TokenSourceId);
-                AddControl(window, L"STATIC", L"Widget properties (inherited values are shown explicitly)", SS_LEFT, 520, 112, 520, 22, -1);
+                AddControl(window, L"STATIC", L"Widget properties — every ThemeWidgetStyle field", SS_LEFT, 520, 112, 520, 22, -1);
                 AddControl(window, L"STATIC", L"Background", SS_LEFT, 520, 148, 110, 20, -1);
                 state->widgetBackground = AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 635, 145, 140, 24, WidgetBackgroundId);
                 AddControl(window, L"STATIC", L"Foreground", SS_LEFT, 790, 148, 100, 20, -1);
@@ -468,19 +486,29 @@ namespace GPlatform::Editor
                 state->widgetRadius = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 890, 181, 140, 24, WidgetRadiusId);
                 AddControl(window, L"STATIC", L"Font pt", SS_LEFT, 520, 220, 110, 20, -1);
                 state->widgetFontSize = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 635, 217, 140, 24, WidgetFontSizeId);
-                AddControl(window, L"STATIC", L"Width", SS_LEFT, 790, 220, 100, 20, -1);
-                state->widgetWidth = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 890, 217, 140, 24, WidgetWidthId);
-                AddControl(window, L"STATIC", L"Height", SS_LEFT, 520, 256, 110, 20, -1);
-                state->widgetHeight = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 635, 253, 140, 24, WidgetHeightId);
-                AddControl(window, L"STATIC", L"Border px", SS_LEFT, 790, 256, 100, 20, -1);
-                state->widgetBorderThickness = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 890, 253, 140, 24, WidgetBorderThicknessId);
-                AddControl(window, L"BUTTON", L"Apply Widget Style", BS_PUSHBUTTON, 790, 291, 160, 30, ApplyWidgetId);
-                AddControl(window, L"BUTTON", L"Reset Widget", BS_PUSHBUTTON, 520, 294, 130, 30, ResetWidgetId);
-                AddControl(window, L"BUTTON", L"Apply State Patch", BS_PUSHBUTTON, 660, 294, 120, 30, ApplyStatePatchId);
-                AddControl(window, L"STATIC", L"Preview state", SS_LEFT, 520, 344, 110, 20, -1);
-                state->previewState = AddControl(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 635, 340, 180, 220, PreviewStateId);
+                AddControl(window, L"STATIC", L"Font weight", SS_LEFT, 790, 220, 100, 20, -1);
+                state->widgetFontWeight = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 890, 217, 140, 24, WidgetFontWeightId);
+                AddControl(window, L"STATIC", L"Width", SS_LEFT, 520, 256, 110, 20, -1);
+                state->widgetWidth = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 635, 253, 140, 24, WidgetWidthId);
+                AddControl(window, L"STATIC", L"Height", SS_LEFT, 790, 256, 100, 20, -1);
+                state->widgetHeight = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 890, 253, 140, 24, WidgetHeightId);
+                AddControl(window, L"STATIC", L"Border px", SS_LEFT, 520, 292, 110, 20, -1);
+                state->widgetBorderThickness = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 635, 289, 140, 24, WidgetBorderThicknessId);
+                AddControl(window, L"STATIC", L"Font face", SS_LEFT, 790, 292, 100, 20, -1);
+                state->widgetFontFace = AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 890, 289, 140, 24, WidgetFontFaceId);
+                AddControl(window, L"STATIC", L"Hover", SS_LEFT, 520, 328, 110, 20, -1);
+                state->widgetHover = AddControl(window, L"EDIT", L"(inherited)", WS_BORDER | ES_AUTOHSCROLL, 635, 325, 140, 24, WidgetHoverId);
+                AddControl(window, L"STATIC", L"Pressed", SS_LEFT, 790, 328, 100, 20, -1);
+                state->widgetPressed = AddControl(window, L"EDIT", L"(inherited)", WS_BORDER | ES_AUTOHSCROLL, 890, 325, 140, 24, WidgetPressedId);
+                state->widgetEnabled = AddControl(window, L"BUTTON", L"Enabled", BS_AUTOCHECKBOX, 520, 360, 120, 24, WidgetEnabledId);
+                state->widgetVisible = AddControl(window, L"BUTTON", L"Visible", BS_AUTOCHECKBOX, 660, 360, 120, 24, WidgetVisibleId);
+                AddControl(window, L"BUTTON", L"Reset Widget", BS_PUSHBUTTON, 520, 397, 130, 30, ResetWidgetId);
+                AddControl(window, L"BUTTON", L"Apply State Patch", BS_PUSHBUTTON, 660, 397, 120, 30, ApplyStatePatchId);
+                AddControl(window, L"BUTTON", L"Apply Widget Style", BS_PUSHBUTTON, 790, 397, 160, 30, ApplyWidgetId);
+                AddControl(window, L"STATIC", L"Preview state", SS_LEFT, 520, 444, 110, 20, -1);
+                state->previewState = AddControl(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 635, 440, 180, 220, PreviewStateId);
                 state->preview = CreateWindowExW(WS_EX_CLIENTEDGE, PreviewClass, L"",
-                    WS_CHILD | WS_VISIBLE, 520, 380, 510, 210, window,
+                    WS_CHILD | WS_VISIBLE, 520, 480, 510, 100, window,
                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(PreviewId)), instance, state);
                 state->status = AddControl(window, L"STATIC", L"Ready", SS_LEFT, 12, 674, 1020, 22, StatusId);
                 AddControl(window, L"BUTTON", L"Undo", BS_PUSHBUTTON, 520, 620, 90, 30, UndoId);
@@ -491,6 +519,8 @@ namespace GPlatform::Editor
                     !state->tokenSource || !state->widgetBackground || !state->widgetForeground ||
                     !state->widgetBorder || !state->widgetRadius || !state->widgetFontSize ||
                     !state->widgetWidth || !state->widgetHeight || !state->widgetBorderThickness ||
+                    !state->widgetHover || !state->widgetPressed || !state->widgetFontWeight ||
+                    !state->widgetFontFace || !state->widgetEnabled || !state->widgetVisible ||
                     !state->previewState || !state->preview || !state->status)
                     return -1;
                 for (const auto* category : CategoryNames)
@@ -729,20 +759,28 @@ namespace GPlatform::Editor
                         if (value == L"(inherited)" || value == L"-1") { target = inherited; return true; }
                         return ParseColor(value, target);
                     };
-                    int radius{}, fontSize{}, width{}, height{};
+                    int radius{}, fontSize{}, fontWeight{}, width{}, height{};
                     if (!readColor(state->widgetBackground, style.background, CLR_INVALID) ||
                         !readColor(state->widgetForeground, style.foreground, CLR_INVALID) ||
                         !readColor(state->widgetBorder, style.border, CLR_INVALID) ||
+                        !readColor(state->widgetHover, style.hover, CLR_INVALID) ||
+                        !readColor(state->widgetPressed, style.pressed, CLR_INVALID) ||
                         !ParseInteger(ReadText(state->widgetRadius), radius) ||
                         !ParseInteger(ReadText(state->widgetFontSize), fontSize) ||
+                        !ParseInteger(ReadText(state->widgetFontWeight), fontWeight) ||
                         !ParseInteger(ReadText(state->widgetWidth), width) ||
                         !ParseInteger(ReadText(state->widgetHeight), height) ||
-                        !ParseInteger(ReadText(state->widgetBorderThickness), style.borderThickness))
+                        !ParseInteger(ReadText(state->widgetBorderThickness), style.borderThickness) ||
+                        ReadText(state->widgetFontFace).size() > 64)
                     { SetStatus(*state, L"One or more Widget properties are invalid.", true); return 0; }
                     style.cornerRadius = radius;
                     style.fontPoints = fontSize;
+                    style.fontWeight = fontWeight;
+                    style.fontFace = ReadText(state->widgetFontFace);
                     style.width = width;
                     style.height = height;
+                    style.enabled = SendMessageW(state->widgetEnabled, BM_GETCHECK, 0, 0) == BST_CHECKED;
+                    style.visible = SendMessageW(state->widgetVisible, BM_GETCHECK, 0, 0) == BST_CHECKED;
                     const bool applied = state->model.UpdateWidgetStyle(style);
                     SetStatus(*state, applied ? L"Widget style applied to the selected stable key." :
                         L"Widget style was rejected; no update was committed.", !applied);
