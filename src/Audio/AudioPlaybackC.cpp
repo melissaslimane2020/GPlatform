@@ -36,6 +36,24 @@ void CopyText(char* target, std::size_t capacity, const std::string& value) {
     std::memcpy(target, value.data(), count);
     target[count] = '\0';
 }
+AudioPlaybackMetadata ConvertMetadata(const GpAudioMetadata& value) {
+    AudioPlaybackMetadata m{};
+    m.title=value.title; m.artist=value.artist; m.album=value.album; m.albumArtist=value.album_artist;
+    m.genre=value.genre; m.comment=value.comment; m.artworkUri=value.artwork_uri;
+    m.year=value.year; m.trackNumber=value.track_number; m.trackCount=value.track_count;
+    m.discNumber=value.disc_number; m.discCount=value.disc_count;
+    m.durationMilliseconds=value.duration_milliseconds; return m;
+}
+void ConvertMetadata(const AudioPlaybackMetadata& m, GpAudioMetadata& value) {
+    value = {};
+    CopyText(value.title,sizeof(value.title),m.title); CopyText(value.artist,sizeof(value.artist),m.artist);
+    CopyText(value.album,sizeof(value.album),m.album); CopyText(value.album_artist,sizeof(value.album_artist),m.albumArtist);
+    CopyText(value.genre,sizeof(value.genre),m.genre); CopyText(value.comment,sizeof(value.comment),m.comment);
+    CopyText(value.artwork_uri,sizeof(value.artwork_uri),m.artworkUri);
+    value.year=m.year; value.track_number=m.trackNumber; value.track_count=m.trackCount;
+    value.disc_number=m.discNumber; value.disc_count=m.discCount;
+    value.duration_milliseconds=m.durationMilliseconds;
+}
 GpAudioFormat ConvertFormat(const AudioFormatInfo& value) {
     return {static_cast<uint32_t>(value.sampleFormat), value.sampleRate, value.channels};
 }
@@ -169,6 +187,34 @@ int32_t gp_audio_voice_set_looping(GpAudioPlaybackEngine* e, GpAudioVoiceId id, 
 int32_t gp_audio_voice_set_loop_region(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t begin, uint64_t end) {
     if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetLoopRegionInPcmFrames(begin,end); });
 }
+int32_t gp_audio_voice_get_loop_region(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t* begin, uint64_t* end) {
+    if (!e || !begin || !end) return 0;
+    return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->GetLoopRegionInPcmFrames(*begin,*end); });
+}
+int32_t gp_audio_voice_clear_loop_region(GpAudioPlaybackEngine* e, GpAudioVoiceId id) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->ClearLoopRegion(); });
+}
+int32_t gp_audio_voice_set_doppler(GpAudioPlaybackEngine* e, GpAudioVoiceId id, float value) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetDopplerFactor(value); });
+}
+int32_t gp_audio_voice_set_spatial_blend(GpAudioPlaybackEngine* e, GpAudioVoiceId id, float value) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetSpatialBlend(value); });
+}
+int32_t gp_audio_voice_set_priority(GpAudioPlaybackEngine* e, GpAudioVoiceId id, float value) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetPriority(value); });
+}
+int32_t gp_audio_voice_set_stealable(GpAudioPlaybackEngine* e, GpAudioVoiceId id, int32_t value) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetStealable(value != 0); });
+}
+int32_t gp_audio_voice_set_direction(GpAudioPlaybackEngine* e, GpAudioVoiceId id, const float p[3]) {
+    if (!e || !p) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetDirection(Vector3(p)); });
+}
+int32_t gp_audio_voice_set_metadata(GpAudioPlaybackEngine* e, GpAudioVoiceId id, const GpAudioMetadata* metadata) {
+    if (!e || !metadata) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetMetadata(ConvertMetadata(*metadata)); });
+}
+int32_t gp_audio_voice_get_metadata(GpAudioPlaybackEngine* e, GpAudioVoiceId id, GpAudioMetadata* out) {
+    if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); if(!v)return false; ConvertMetadata(v->GetMetadata(),*out); return true; });
+}
 int32_t gp_audio_voice_set_position(GpAudioPlaybackEngine* e, GpAudioVoiceId id, const float p[3]) {
     if (!e || !p) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetPosition(Vector3(p)); });
 }
@@ -188,7 +234,7 @@ int32_t gp_audio_engine_drain_events(GpAudioPlaybackEngine* e, GpAudioPlaybackEv
             auto& dst=out[i]; const auto& src=events[i];
             dst.sequence=src.sequence; dst.type=static_cast<uint32_t>(src.type);
             dst.engine_frame=src.engineFrame; dst.source_frame=src.sourceFrame;
-            dst.voice_id=0; CopyText(dst.source_path,sizeof(dst.source_path),src.sourcePath);
+            CopyText(dst.source_path,sizeof(dst.source_path),src.sourcePath);
             CopyText(dst.error_message,sizeof(dst.error_message),src.error.message);
         }
         return true;
