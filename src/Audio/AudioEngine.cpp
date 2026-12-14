@@ -519,6 +519,9 @@ struct AudioVoiceState {
     float groupGain = 1.0f;
     bool groupMuted = false;
     float volume = 1.0f;
+    AudioVoiceEnvelopeConfig envelopeConfig{};
+    AudioVoiceEnvelopeState envelopeState{};
+    float envelopeReleaseStartGain = 1.0f;
     float acousticOcclusionGain = 1.0f;
     AudioVoiceOcclusionState occlusionState{};
     std::string baseBusName;
@@ -623,6 +626,7 @@ struct AudioEngineState {
     std::vector<AudioPlaybackEvent> playbackEvents;
     std::vector<AudioAutomationTrack> automationTracks;
     AudioAutomationStats automationStats{};
+    AudioVoiceEnvelopeStats envelopeStats{};
     std::uint64_t nextPlaybackEventSequence = 1;
     AudioPlaybackEventStats playbackEventStats{};
     static constexpr std::size_t MaxPlaybackEvents = 1024;
@@ -910,7 +914,8 @@ void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState
     virtualizable = true; isVirtualized = false;
     concurrencySource.clear(); concurrencyCategory.clear(); concurrencyGroup.clear();
     groupGain = 1.0f; groupMuted = false;
-    volume = 1.0f; acousticOcclusionGain = 1.0f; occlusionState = {}; baseBusName.clear(); acousticZoneName.clear();
+    volume = 1.0f; envelopeConfig = {}; envelopeState = {}; envelopeReleaseStartGain = 1.0f;
+    acousticOcclusionGain = 1.0f; occlusionState = {}; baseBusName.clear(); acousticZoneName.clear();
     spatialBlend = 0.0f; position = {0.0f,0.0f,0.0f}; direction = {0.0f,0.0f,-1.0f};
     velocity = {0.0f,0.0f,0.0f}; pinnedListenerIndex = (std::numeric_limits<std::uint32_t>::max)(); spatialRevision = 1;
     cachedSpatialRevision = cachedListenerRevision = 0; cachedSpatialState = {};
@@ -985,9 +990,11 @@ bool IsFiniteVector(const std::array<float, 3>& v) noexcept {
 void ApplySpatialBlendGains(Detail::AudioVoiceState& voice) noexcept {
     constexpr float halfPi = 1.57079632679489661923f;
     const float groupGain = voice.groupMuted ? 0.0f : voice.groupGain;
-    ma_sound_set_volume(&voice.sound, voice.volume * groupGain * voice.acousticOcclusionGain * std::sin(voice.spatialBlend * halfPi));
+    const float envelopeGain = voice.envelopeState.active ? voice.envelopeState.gain : 1.0f;
+    const float effectiveGain = voice.volume * groupGain * voice.acousticOcclusionGain * envelopeGain;
+    ma_sound_set_volume(&voice.sound, effectiveGain * std::sin(voice.spatialBlend * halfPi));
     if (voice.nonSpatialInitialized)
-        ma_sound_set_volume(&voice.nonSpatialSound, voice.volume * groupGain * voice.acousticOcclusionGain * std::cos(voice.spatialBlend * halfPi));
+        ma_sound_set_volume(&voice.nonSpatialSound, effectiveGain * std::cos(voice.spatialBlend * halfPi));
 }
 }
 AudioEngine::AudioEngine() : m_state(std::make_shared<Detail::AudioEngineState>()) {}
@@ -3084,6 +3091,93 @@ void AudioEngine::ClearPlaybackAutomationTracks() noexcept {
     m_state->automationStats.voiceTrackCount = 0;
 }
 
+AudioVoiceEnvelopeStats AudioEngine::UpdateVoiceEnvelopes(float deltaSeconds) noexcept {
+    AudioVoiceEnvelopeStats result{};
+    if (!m_state || !std::isfinite(deltaSeconds) || deltaSeconds <= 0.0f) return result;
+    deltaSeconds = std::clamp(deltaSeconds, 1.0e-5f, 0.25f);
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return result;
+    result.updatePasses = m_state->envelopeStats.updatePasses + 1;
+    for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
+        auto voice = it->lock();
+        if (!voice) { it = m_state->voices.erase(it); continue; }
+        ++it;
+        if (!voice->initialized.load(std::memory_order_acquire) || !voice->lifecycleRegistered ||
+            !voice->envelopeState.active || voice->playbackState != AudioPlaybackState::Playing) continue;
+        ++result.voicesEvaluated;
+        float remaining = deltaSeconds;
+        bool changed = false;
+        for (int transitionGuard = 0; transitionGuard < 4 && remaining > 0.0f &&
+            voice->envelopeState.active; ++transitionGuard) {
+            auto& envelope = voice->envelopeState;
+            float duration = 0.0f;
+            switch (envelope.stage) {
+            case AudioVoiceEnvelopeStage::Attack: duration = voice->envelopeConfig.attackSeconds; break;
+            case AudioVoiceEnvelopeStage::Decay: duration = voice->envelopeConfig.decaySeconds; break;
+            case AudioVoiceEnvelopeStage::Release: duration = voice->envelopeConfig.releaseSeconds; break;
+            default: remaining = 0.0f; continue;
+            }
+            if (duration <= 0.0f) {
+                envelope.elapsedSeconds = 0.0f;
+            } else {
+                const float step = std::min(remaining, duration - envelope.elapsedSeconds);
+                envelope.elapsedSeconds += step;
+                remaining -= step;
+            }
+            const float phase = duration <= 0.0f ? 1.0f :
+                std::clamp(envelope.elapsedSeconds / duration, 0.0f, 1.0f);
+            if (envelope.stage == AudioVoiceEnvelopeStage::Attack) {
+                envelope.gain = phase;
+                if (phase >= 1.0f) {
+                    envelope.gain = 1.0f;
+                    envelope.stage = voice->envelopeConfig.decaySeconds > 0.0f
+                        ? AudioVoiceEnvelopeStage::Decay : AudioVoiceEnvelopeStage::Sustain;
+                    envelope.elapsedSeconds = 0.0f;
+                    ++result.stageTransitions; ++envelope.revision; changed = true;
+                }
+            } else if (envelope.stage == AudioVoiceEnvelopeStage::Decay) {
+                envelope.gain = 1.0f + (voice->envelopeConfig.sustainLevel - 1.0f) * phase;
+                if (phase >= 1.0f) {
+                    envelope.gain = voice->envelopeConfig.sustainLevel;
+                    envelope.stage = AudioVoiceEnvelopeStage::Sustain;
+                    envelope.elapsedSeconds = 0.0f;
+                    ++result.stageTransitions; ++envelope.revision; changed = true;
+                }
+            } else if (envelope.stage == AudioVoiceEnvelopeStage::Release) {
+                envelope.gain = voice->envelopeReleaseStartGain * (1.0f - phase);
+                if (phase >= 1.0f) {
+                    envelope.gain = 0.0f;
+                    envelope.active = false;
+                    envelope.stage = AudioVoiceEnvelopeStage::Finished;
+                    envelope.elapsedSeconds = 0.0f;
+                    ++result.stageTransitions; ++result.completedReleases; ++envelope.revision;
+                    changed = true;
+                    if (voice->envelopeConfig.stopOnReleaseComplete) {
+                        const ma_result a = ma_sound_stop(&voice->sound);
+                        const ma_result b = voice->nonSpatialInitialized
+                            ? ma_sound_stop(&voice->nonSpatialSound) : MA_SUCCESS;
+                        if (a == MA_SUCCESS && b == MA_SUCCESS &&
+                            TransitionVoiceStateLocked(*m_state, *voice, AudioPlaybackState::Stopped))
+                            ++result.stoppedVoices;
+                    }
+                }
+            }
+            changed = true;
+        }
+        if (changed) {
+            ApplySpatialBlendGains(*voice);
+            ++result.gainUpdates;
+        }
+    }
+    m_state->envelopeStats = result;
+    return result;
+}
+AudioVoiceEnvelopeStats AudioEngine::GetVoiceEnvelopeStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->envelopeStats;
+}
+
 bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexcept {
     if (!m_state) return false;
     try {
@@ -4425,6 +4519,64 @@ float AudioVoice::GetPitch() const noexcept {
     return owner->initialized && m_state->initialized.load(std::memory_order_acquire)
         ? m_state->pitch : 0.0f;
 }
+bool AudioVoice::StartEnvelope(const AudioVoiceEnvelopeConfig& config) noexcept {
+    if (!m_state || !std::isfinite(config.attackSeconds) || !std::isfinite(config.decaySeconds) ||
+        !std::isfinite(config.sustainLevel) || !std::isfinite(config.releaseSeconds) ||
+        config.attackSeconds < 0.0f || config.decaySeconds < 0.0f ||
+        config.releaseSeconds < 0.0f || config.attackSeconds > 3600.0f ||
+        config.decaySeconds > 3600.0f || config.releaseSeconds > 3600.0f ||
+        config.sustainLevel < 0.0f || config.sustainLevel > 1.0f) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->lifecycleRegistered) return false;
+    m_state->envelopeConfig = config;
+    m_state->envelopeState = {};
+    m_state->envelopeState.gain = 0.0f;
+    m_state->envelopeState.active = true;
+    m_state->envelopeState.stage = config.attackSeconds > 0.0f
+        ? AudioVoiceEnvelopeStage::Attack
+        : (config.decaySeconds > 0.0f ? AudioVoiceEnvelopeStage::Decay : AudioVoiceEnvelopeStage::Sustain);
+    if (config.attackSeconds == 0.0f) {
+        m_state->envelopeState.gain = 1.0f;
+        if (config.decaySeconds == 0.0f) m_state->envelopeState.gain = config.sustainLevel;
+    }
+    m_state->envelopeState.revision = 1;
+    ApplySpatialBlendGains(*m_state);
+    return true;
+}
+bool AudioVoice::ReleaseEnvelope() noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->lifecycleRegistered || !m_state->envelopeState.active ||
+        m_state->envelopeState.stage == AudioVoiceEnvelopeStage::Release) return false;
+    m_state->envelopeReleaseStartGain = m_state->envelopeState.gain;
+    m_state->envelopeState.elapsedSeconds = 0.0f;
+    m_state->envelopeState.stage = m_state->envelopeConfig.releaseSeconds > 0.0f
+        ? AudioVoiceEnvelopeStage::Release : AudioVoiceEnvelopeStage::Finished;
+    if (m_state->envelopeConfig.releaseSeconds == 0.0f) {
+        m_state->envelopeState.gain = 0.0f;
+        m_state->envelopeState.active = false;
+    }
+    ++m_state->envelopeState.revision;
+    ApplySpatialBlendGains(*m_state);
+    return true;
+}
+bool AudioVoice::GetEnvelopeState(AudioVoiceEnvelopeState& state) const noexcept {
+    state = {};
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    state = m_state->envelopeState;
+    return true;
+}
+
 float AudioVoice::GetAcousticOcclusionGain() const noexcept {
     if (!m_state) return 1.0f;
     const auto owner=m_state->owner.lock(); if (!owner) return 1.0f;
