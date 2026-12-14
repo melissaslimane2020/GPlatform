@@ -91,101 +91,158 @@ namespace GPlatform::Core
         [[nodiscard]] bool Recover(const std::string& failedSubsystem,
             std::size_t maximumAttempts = 2)
         {
-            std::scoped_lock lock(m_mutex);
-            if (m_recovering || maximumAttempts == 0) return false;
-            const auto root = m_indices.find(failedSubsystem);
-            if (root == m_indices.end()) return false;
-            m_recovering = true;
-            struct Guard { bool& value; ~Guard() { value = false; } } guard{m_recovering};
-
-            std::vector<bool> affected(m_subsystems.size(), false);
-            affected[root->second] = true;
-            bool changed = true;
-            while (changed)
-            {
-                changed = false;
-                for (std::size_t i = 0; i < m_subsystems.size(); ++i)
-                {
-                    if (affected[i]) continue;
-                    for (const auto& dependency : m_subsystems[i].dependencies)
-                    {
-                        const auto dep = m_indices.find(dependency);
-                        if (dep == m_indices.end()) { m_safeMode = true; return false; }
-                        if (affected[dep->second]) { affected[i] = true; changed = true; break; }
-                    }
-                }
-            }
-
             std::vector<std::size_t> order;
-            std::vector<bool> visited(m_subsystems.size(), false);
-            while (order.size() < static_cast<std::size_t>(
-                std::count(affected.begin(), affected.end(), true)))
+            std::vector<Action> stops;
+            std::vector<Action> restarts;
+            std::size_t faultSequence = 0;
             {
-                bool progressed = false;
-                for (std::size_t i = 0; i < m_subsystems.size(); ++i)
+                std::unique_lock lock(m_mutex);
+                if (m_recovering || maximumAttempts == 0) return false;
+                const auto root = m_indices.find(failedSubsystem);
+                if (root == m_indices.end() || !m_subsystems[root->second].faulted) return false;
+
+                std::vector<bool> affected(m_subsystems.size(), false);
+                affected[root->second] = true;
+                bool changed = true;
+                while (changed)
                 {
-                    if (!affected[i] || visited[i]) continue;
-                    bool ready = true;
-                    for (const auto& dependency : m_subsystems[i].dependencies)
+                    changed = false;
+                    for (std::size_t i = 0; i < m_subsystems.size(); ++i)
                     {
-                        const auto dep = m_indices.find(dependency);
-                        if (dep == m_indices.end()) { m_safeMode = true; return false; }
-                        if (affected[dep->second] && !visited[dep->second]) { ready = false; break; }
+                        if (affected[i]) continue;
+                        for (const auto& dependency : m_subsystems[i].dependencies)
+                        {
+                            const auto dep = m_indices.find(dependency);
+                            if (dep == m_indices.end()) { m_safeMode = true; return false; }
+                            if (affected[dep->second]) { affected[i] = true; changed = true; break; }
+                        }
                     }
-                    if (ready) { visited[i] = true; order.push_back(i); progressed = true; }
                 }
-                if (!progressed) { m_safeMode = true; return false; }
+
+                const auto affectedCount = static_cast<std::size_t>(
+                    std::count(affected.begin(), affected.end(), true));
+                std::vector<bool> visited(m_subsystems.size(), false);
+                while (order.size() < affectedCount)
+                {
+                    bool progressed = false;
+                    for (std::size_t i = 0; i < m_subsystems.size(); ++i)
+                    {
+                        if (!affected[i] || visited[i]) continue;
+                        bool ready = true;
+                        for (const auto& dependency : m_subsystems[i].dependencies)
+                        {
+                            const auto dep = m_indices.find(dependency);
+                            if (dep == m_indices.end()) { m_safeMode = true; return false; }
+                            if (affected[dep->second] && !visited[dep->second])
+                            { ready = false; break; }
+                        }
+                        if (ready) { visited[i] = true; order.push_back(i); progressed = true; }
+                    }
+                    if (!progressed) { m_safeMode = true; return false; }
+                }
+
+                const auto record = std::find_if(m_history.rbegin(), m_history.rend(),
+                    [&](const RuntimeFaultRecord& item) { return item.subsystem == failedSubsystem && !item.recovered; });
+                if (record == m_history.rend()) return false;
+                faultSequence = record->sequence;
+
+                stops.reserve(order.size());
+                restarts.reserve(order.size());
+                for (const auto index : order)
+                {
+                    stops.push_back(m_subsystems[index].stop);
+                    restarts.push_back(m_subsystems[index].restart);
+                }
+                m_recovering = true;
             }
 
-            bool stopped = true;
-            for (auto it = order.rbegin(); it != order.rend(); ++it)
+            RecoveryFlagGuard recoveryGuard{*this};
+
+            const auto updateRecord = [&](const auto& update)
             {
-                try { if (!m_subsystems[*it].stop()) stopped = false; }
-                catch (...) { stopped = false; }
-                m_subsystems[*it].isolated = true;
-            }
-            if (!stopped) { m_safeMode = true; return false; }
+                std::scoped_lock lock(m_mutex);
+                const auto record = std::find_if(m_history.begin(), m_history.end(),
+                    [&](const RuntimeFaultRecord& item) { return item.sequence == faultSequence; });
+                if (record != m_history.end())
+                {
+                    update(*record);
+                    Persist(*record);
+                }
+            };
 
-            RuntimeFaultRecord* record = nullptr;
-            for (auto it = m_history.rbegin(); it != m_history.rend(); ++it)
-                if (it->subsystem == failedSubsystem) { record = &*it; break; }
-            if (!record) return false;
+            bool allStopped = true;
+            for (std::size_t reverse = order.size(); reverse > 0; --reverse)
+            {
+                const auto position = reverse - 1;
+                bool stopped = false;
+                try { stopped = stops[position](); } catch (...) {}
+                {
+                    std::scoped_lock lock(m_mutex);
+                    m_subsystems[order[position]].isolated = stopped;
+                }
+                if (!stopped) allStopped = false;
+            }
+            if (!allStopped)
+            {
+                updateRecord([](RuntimeFaultRecord& record) { record.isolated = true; });
+                std::scoped_lock lock(m_mutex);
+                m_safeMode = true;
+                return false;
+            }
 
             for (std::size_t attempt = 0; attempt < maximumAttempts; ++attempt)
             {
-                ++record->recoveryAttempts;
+                updateRecord([](RuntimeFaultRecord& record) { ++record.recoveryAttempts; });
                 bool restarted = true;
-                for (const auto index : order)
+                for (std::size_t i = 0; i < order.size(); ++i)
                 {
-                    try
-                    {
-                        if (!m_subsystems[index].restart()) { restarted = false; break; }
-                    }
-                    catch (...) { restarted = false; break; }
+                    bool started = false;
+                    try { started = restarts[i](); } catch (...) {}
+                    if (!started) { restarted = false; break; }
                 }
                 if (restarted)
                 {
-                    for (const auto index : order)
                     {
-                        m_subsystems[index].isolated = false;
-                        m_subsystems[index].faulted = false;
+                        std::scoped_lock lock(m_mutex);
+                        for (const auto index : order)
+                        {
+                            m_subsystems[index].isolated = false;
+                            m_subsystems[index].faulted = false;
+                        }
                     }
-                    record->recovered = true;
-                    record->isolated = false;
-                    Persist(*record);
+                    updateRecord([](RuntimeFaultRecord& record)
+                    {
+                        record.recovered = true;
+                        record.isolated = false;
+                    });
                     return true;
                 }
 
-                // Roll back partial restart before retrying; reverse dependency order.
-                for (auto it = order.rbegin(); it != order.rend(); ++it)
+                bool rollbackSucceeded = true;
+                for (std::size_t reverse = order.size(); reverse > 0; --reverse)
                 {
-                    try { (void)m_subsystems[*it].stop(); } catch (...) {}
-                    m_subsystems[*it].isolated = true;
+                    const auto position = reverse - 1;
+                    bool stopped = false;
+                    try { stopped = stops[position](); } catch (...) {}
+                    {
+                        std::scoped_lock lock(m_mutex);
+                        m_subsystems[order[position]].isolated = stopped;
+                    }
+                    if (!stopped) rollbackSucceeded = false;
+                }
+                if (!rollbackSucceeded)
+                {
+                    std::scoped_lock lock(m_mutex);
+                    m_safeMode = true;
+                    break;
                 }
             }
-            record->isolated = true;
-            Persist(*record);
-            m_safeMode = true;
+
+            updateRecord([](RuntimeFaultRecord& record) { record.isolated = true; });
+            {
+                std::scoped_lock lock(m_mutex);
+                m_safeMode = true;
+            }
             return false;
         }
 
@@ -225,6 +282,16 @@ namespace GPlatform::Core
         }
 
     private:
+        struct RecoveryFlagGuard
+        {
+            RuntimeFaultRecovery& owner;
+            ~RecoveryFlagGuard()
+            {
+                std::scoped_lock lock(owner.m_mutex);
+                owner.m_recovering = false;
+            }
+        };
+
         void Persist(const RuntimeFaultRecord& record) noexcept
         {
             if (m_historyFile.empty()) return;
