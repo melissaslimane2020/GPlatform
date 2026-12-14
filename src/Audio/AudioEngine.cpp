@@ -521,6 +521,7 @@ struct AudioVoiceState {
     ma_uint64 startEngineFrame = 0;
     float pitch = 1.0f;
     void DestroyLocked(bool duringEngineShutdown = false) noexcept;
+    void ResetForReuseLocked(const std::shared_ptr<AudioEngineState>& engine) noexcept;
     ~AudioVoiceState();
 };
 struct AudioEngineState {
@@ -560,6 +561,10 @@ struct AudioEngineState {
     unsigned int nextCommandSlot = 0;
     std::uint64_t commandGeneration = 0;
     std::vector<std::weak_ptr<AudioVoiceState>> voices;
+    // Pool ownership prevents reuse while any external AudioVoice copy is alive.
+    std::vector<std::shared_ptr<AudioVoiceState>> voicePool;
+    unsigned int maxPooledVoices = 256;
+    AudioVoicePoolStats voicePoolStats{};
     std::unordered_map<std::string, std::unique_ptr<AudioBusState>> buses;
     std::unordered_map<std::uint32_t, AudioDuckingState> duckingRules;
     AudioBusId nextBusId = MasterAudioBus + 1;
@@ -835,6 +840,23 @@ void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
         memoryReservationBytes = 0;
     }
 }
+void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState>& engine) noexcept {
+    sound = {};
+    nonSpatialSound = {};
+    owner = engine;
+    sourcePath.clear(); metadata = {}; lastError = {}; busName.clear();
+    streamSource = false; looping = false; minDistance = 1.0f; dopplerFactor = 1.0f;
+    initialized.store(false, std::memory_order_release); nonSpatialInitialized = false;
+    memoryReservationBytes = 0; memoryReservationActive = false; lifecycleRegistered = false;
+    playbackState = AudioPlaybackState::Ready; priority = 1.0f; stealable = true;
+    virtualizable = true; isVirtualized = false;
+    concurrencySource.clear(); concurrencyCategory.clear(); concurrencyGroup.clear();
+    volume = 1.0f; acousticOcclusionGain = 1.0f; baseBusName.clear(); acousticZoneName.clear();
+    spatialBlend = 0.0f; position = {0.0f,0.0f,0.0f}; direction = {0.0f,0.0f,-1.0f};
+    velocity = {0.0f,0.0f,0.0f}; maxDistance = 100.0f;
+    pausedFrame = scheduledStartFrame = scheduledStopFrame = startEngineFrame = 0;
+    pitch = 1.0f;
+}
 AudioVoiceState::~AudioVoiceState() {
     if (!initialized.load(std::memory_order_acquire) && !memoryReservationActive) return;
     if (auto engineState = owner.lock()) { std::scoped_lock lock(engineState->mutex); DestroyLocked(); }
@@ -861,7 +883,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         config.commandQueueCapacity > 1024 ||
         (config.commandQueueCapacity & (config.commandQueueCapacity - 1)) != 0 ||
         config.maxCommandsPerCallback == 0 || config.maxCommandsPerCallback > 256 ||
-        config.maxVoices == 0 || config.maxVoices > 4096 ||
+        config.maxVoices == 0 || config.maxVoices > 4096 || config.maxPooledVoices == 0 || config.maxPooledVoices > 4096 ||
         config.timelineBufferFrames == 0 || config.timelineBufferFrames > 1048576 ||
         config.memoryBudgetBytes == 0 || config.streamVoiceReservationBytes == 0 ||
         config.decodedVoiceReservationBytes == 0) return false;
@@ -911,6 +933,10 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     }
     m_state->maxBusSlots = config.maxBuses;
     m_state->maxVoices = config.maxVoices;
+    m_state->maxPooledVoices = config.maxPooledVoices;
+    m_state->voicePoolStats = {};
+    try { m_state->voicePool.reserve(config.maxPooledVoices); }
+    catch (...) { m_state->lastError = "Could not reserve voice pool storage."; return false; }
     m_state->voiceStealingStats = {};
     m_state->voiceVirtualizationStats = {};
     m_state->concurrencyStats = {};
@@ -1228,8 +1254,36 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     }
     const auto encodedPath = path.u8string();
     const std::string utf8Path(reinterpret_cast<const char*>(encodedPath.data()), encodedPath.size());
-    auto voice = std::make_shared<Detail::AudioVoiceState>();
-    voice->owner = m_state;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) { m_state->lastError = "Audio engine is not initialized."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::EngineUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
+    std::shared_ptr<Detail::AudioVoiceState> voice;
+    for (const auto& slot : m_state->voicePool) {
+        if (slot.use_count() == 1 && !slot->initialized.load(std::memory_order_acquire) &&
+            !slot->lifecycleRegistered) {
+            voice = slot;
+            ++m_state->voicePoolStats.reusedVoices;
+            break;
+        }
+    }
+    if (!voice) {
+        try {
+            voice = std::make_shared<Detail::AudioVoiceState>();
+            if (m_state->voicePool.size() < m_state->maxPooledVoices) {
+                m_state->voicePool.emplace_back(voice);
+                ++m_state->voicePoolStats.newlyAllocatedVoices;
+                m_state->voicePoolStats.pooledSlots = m_state->voicePool.size();
+                m_state->voicePoolStats.peakPooledSlots = (std::max)(
+                    m_state->voicePoolStats.peakPooledSlots, m_state->voicePoolStats.pooledSlots);
+            } else {
+                ++m_state->voicePoolStats.poolMisses;
+            }
+        } catch (...) {
+            m_state->lastError = "Voice pool could not allocate a state slot.";
+            m_state->lastErrorInfo = {AudioPlaybackErrorCode::EngineUnavailable, 0, m_state->lastError, utf8Path};
+            return {};
+        }
+    }
+    voice->ResetForReuseLocked(m_state);
     voice->sourcePath = utf8Path;
     voice->metadata = options.metadata;
     voice->busName = options.bus;
@@ -1238,8 +1292,6 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->looping = options.looping;
     voice->minDistance = options.minDistance;
     voice->dopplerFactor = options.dopplerFactor;
-    std::scoped_lock lock(m_state->mutex);
-    if (!m_state->initialized) { m_state->lastError = "Audio engine is not initialized."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::EngineUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
     const ma_uint64 currentEngineFrame = ma_engine_get_time_in_pcm_frames(&m_state->engine);
     if (options.startAtEngineFrame && *options.startAtEngineFrame < currentEngineFrame) {
         m_state->lastError = "Scheduled playback frame is earlier than the current engine clock.";
@@ -1439,8 +1491,11 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->scheduledStartFrame = options.startAtEngineFrame.value_or(0);
     if (!options.startAtEngineFrame)
         PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Started);
-    try { m_state->voices.emplace_back(voice); }
-    catch (...) { voice->DestroyLocked(); throw; }
+    try {
+        const bool alreadyTracked = std::any_of(m_state->voices.begin(), m_state->voices.end(),
+            [&](const auto& weak) { return weak.lock() == voice; });
+        if (!alreadyTracked) m_state->voices.emplace_back(voice);
+    } catch (...) { voice->DestroyLocked(); throw; }
     voice->lifecycleRegistered = true;
     ++m_state->voiceLifecycleStats.voicesCreated;
     ++m_state->voiceLifecycleStats.activeVoices;
@@ -2671,6 +2726,17 @@ AudioVoiceLifecycleStats AudioEngine::GetVoiceLifecycleStats() const noexcept {
         case AudioPlaybackState::Invalidated: break;
         }
     }
+    return stats;
+}
+AudioVoicePoolStats AudioEngine::GetVoicePoolStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    auto stats = m_state->voicePoolStats;
+    stats.pooledSlots = m_state->voicePool.size();
+    stats.availableSlots = 0;
+    for (const auto& slot : m_state->voicePool)
+        if (slot.use_count() == 1 && !slot->initialized.load(std::memory_order_acquire) &&
+            !slot->lifecycleRegistered) ++stats.availableSlots;
     return stats;
 }
 AudioResourceOwnershipStats AudioEngine::GetResourceOwnershipStats() const noexcept {
