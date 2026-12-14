@@ -3817,11 +3817,77 @@ bool AudioEngine::SavePlaybackState(const std::filesystem::path& file) const {
                 item.sourcePath = voice->sourcePath;
                 item.metadata = voice->metadata;
                 item.state = voice->playbackState;
+                item.options.stream = voice->streamSource;
+                item.options.looping = voice->looping;
+                item.options.spatialized = voice->spatialBlend > 0.0f;
+                item.options.bus = voice->requestedBusName.empty() ? voice->baseBusName : voice->requestedBusName;
+                item.options.volume = voice->volume;
+                item.options.pitch = voice->pitch;
+                item.options.position = voice->position;
+                item.options.direction = voice->direction;
+                item.options.velocity = voice->velocity;
+                item.options.minDistance = voice->minDistance;
+                item.options.maxDistance = voice->maxDistance;
+                item.options.dopplerFactor = voice->dopplerFactor;
+                item.options.priority = voice->priority;
+                item.options.spatialBlend = voice->spatialBlend;
+                item.options.stealable = voice->stealable;
+                item.options.virtualizable = voice->virtualizable;
+                item.options.concurrencySource = voice->concurrencySource;
+                item.options.concurrencyCategory = voice->concurrencyCategory;
+                item.options.concurrencyGroup = voice->concurrencyGroup;
+                item.options.metadata = voice->metadata;
+                item.listenerIndex = voice->pinnedListenerIndex;
+                item.envelopeConfig = voice->envelopeConfig;
+                item.envelopeState = voice->envelopeState;
+                item.envelopeReleaseStartGain = voice->envelopeReleaseStartGain;
                 if (item.state == AudioPlaybackState::Paused) item.positionFrames = voice->pausedFrame;
                 else if (ma_sound_get_cursor_in_pcm_frames(&voice->sound, &item.positionFrames) != MA_SUCCESS) continue;
                 if (item.state == AudioPlaybackState::Finished || item.state == AudioPlaybackState::Stopped ||
                     item.state == AudioPlaybackState::Failed || item.state == AudioPlaybackState::Invalidated) continue;
-                snapshots.push_back(std::move(item));
+                if (version == 2) {
+                auto& o = item.options;
+                auto& e = item.envelopeConfig;
+                auto& es = item.envelopeState;
+                unsigned envelopeStage = 0;
+                if (!(in >> o.stream >> o.looping >> o.spatialized >> std::quoted(o.bus) >>
+                    o.volume >> o.pitch >>
+                    o.position[0] >> o.position[1] >> o.position[2] >>
+                    o.direction[0] >> o.direction[1] >> o.direction[2] >>
+                    o.velocity[0] >> o.velocity[1] >> o.velocity[2] >>
+                    o.minDistance >> o.maxDistance >> o.dopplerFactor >> o.priority >>
+                    o.spatialBlend >> o.stealable >> o.virtualizable >>
+                    std::quoted(o.concurrencySource) >> std::quoted(o.concurrencyCategory) >>
+                    std::quoted(o.concurrencyGroup) >> item.listenerIndex >>
+                    e.attackSeconds >> e.decaySeconds >> e.sustainLevel >> e.releaseSeconds >>
+                    e.stopOnReleaseComplete >> envelopeStage >> es.gain >> es.elapsedSeconds >>
+                    es.active >> es.revision >> item.envelopeReleaseStartGain)) return {};
+                if (o.bus.empty() || !std::isfinite(o.volume) || o.volume < 0.0f ||
+                    !std::isfinite(o.pitch) || o.pitch <= 0.0f ||
+                    !std::isfinite(o.minDistance) || !std::isfinite(o.maxDistance) ||
+                    o.minDistance < 0.0f || o.maxDistance <= o.minDistance ||
+                    !std::isfinite(o.dopplerFactor) || o.dopplerFactor < 0.0f || o.dopplerFactor > 10.0f ||
+                    !std::isfinite(o.priority) || o.priority < 0.0f || o.priority > 1.0f ||
+                    !std::isfinite(o.spatialBlend) || o.spatialBlend < 0.0f || o.spatialBlend > 1.0f ||
+                    !IsFiniteVector(o.position) || !IsFiniteVector(o.direction) || !IsFiniteVector(o.velocity) ||
+                    (o.direction[0]*o.direction[0] + o.direction[1]*o.direction[1] + o.direction[2]*o.direction[2]) <= 1.0e-12f ||
+                    !std::isfinite(e.attackSeconds) || !std::isfinite(e.decaySeconds) ||
+                    !std::isfinite(e.sustainLevel) || !std::isfinite(e.releaseSeconds) ||
+                    e.attackSeconds < 0.0f || e.decaySeconds < 0.0f || e.releaseSeconds < 0.0f ||
+                    e.sustainLevel < 0.0f || e.sustainLevel > 1.0f ||
+                    envelopeStage > static_cast<unsigned>(AudioVoiceEnvelopeStage::Finished) ||
+                    !std::isfinite(es.gain) || es.gain < 0.0f || es.gain > 1.0f ||
+                    !std::isfinite(es.elapsedSeconds) || es.elapsedSeconds < 0.0f ||
+                    !std::isfinite(item.envelopeReleaseStartGain) ||
+                    item.envelopeReleaseStartGain < 0.0f || item.envelopeReleaseStartGain > 1.0f ||
+                    o.concurrencySource.size() > 4096 || o.concurrencyCategory.size() > 4096 ||
+                    o.concurrencyGroup.size() > 4096) return {};
+                es.stage = static_cast<AudioVoiceEnvelopeStage>(envelopeStage);
+                o.metadata = item.metadata;
+            } else {
+                item.options.metadata = item.metadata;
+            }
+            snapshots.push_back(std::move(item));
             }
         } catch (...) { return false; }
     }
@@ -3829,8 +3895,12 @@ bool AudioEngine::SavePlaybackState(const std::filesystem::path& file) const {
         const auto temporary = std::filesystem::path(file.string() + ".tmp");
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         if (!out) return false;
-        out << "GPLATFORM_PLAYBACK_STATE 1 " << snapshots.size() << '\n';
+        out << std::setprecision(std::numeric_limits<float>::max_digits10);
+        out << "GPLATFORM_PLAYBACK_STATE 2 " << snapshots.size() << '\n';
         for (const auto& item : snapshots) {
+            const auto& o = item.options;
+            const auto& e = item.envelopeConfig;
+            const auto& es = item.envelopeState;
             out << std::quoted(item.sourcePath) << ' ' << static_cast<unsigned>(item.state)
                 << ' ' << item.positionFrames << '\n'
                 << std::quoted(item.metadata.title) << ' ' << std::quoted(item.metadata.artist) << ' '
@@ -3839,7 +3909,20 @@ bool AudioEngine::SavePlaybackState(const std::filesystem::path& file) const {
                 << std::quoted(item.metadata.artworkUri) << ' ' << item.metadata.year << ' '
                 << item.metadata.trackNumber << ' ' << item.metadata.trackCount << ' '
                 << item.metadata.discNumber << ' ' << item.metadata.discCount << ' '
-                << item.metadata.durationMilliseconds << '\n';
+                << item.metadata.durationMilliseconds << '\n'
+                << o.stream << ' ' << o.looping << ' ' << o.spatialized << ' ' << std::quoted(o.bus) << ' '
+                << o.volume << ' ' << o.pitch << ' '
+                << o.position[0] << ' ' << o.position[1] << ' ' << o.position[2] << ' '
+                << o.direction[0] << ' ' << o.direction[1] << ' ' << o.direction[2] << ' '
+                << o.velocity[0] << ' ' << o.velocity[1] << ' ' << o.velocity[2] << ' '
+                << o.minDistance << ' ' << o.maxDistance << ' ' << o.dopplerFactor << ' '
+                << o.priority << ' ' << o.spatialBlend << ' ' << o.stealable << ' ' << o.virtualizable << ' '
+                << std::quoted(o.concurrencySource) << ' ' << std::quoted(o.concurrencyCategory) << ' '
+                << std::quoted(o.concurrencyGroup) << ' ' << item.listenerIndex << '\n'
+                << e.attackSeconds << ' ' << e.decaySeconds << ' ' << e.sustainLevel << ' '
+                << e.releaseSeconds << ' ' << e.stopOnReleaseComplete << ' '
+                << static_cast<unsigned>(es.stage) << ' ' << es.gain << ' ' << es.elapsedSeconds << ' '
+                << es.active << ' ' << es.revision << ' ' << item.envelopeReleaseStartGain << '\n';
         }
         out.flush();
         if (!out.good()) { out.close(); std::error_code ec; std::filesystem::remove(temporary, ec); return false; }
@@ -3865,7 +3948,7 @@ std::vector<AudioVoice> AudioEngine::RestorePlaybackState(const std::filesystem:
         unsigned version = 0;
         std::size_t count = 0;
         if (!(in >> magic >> version >> count) || magic != "GPLATFORM_PLAYBACK_STATE" ||
-            version != 1 || count > 4096) return restored;
+            (version != 1 && version != 2) || count > 4096) return restored;
         snapshots.reserve(count);
         for (std::size_t i = 0; i < count; ++i) {
             AudioPlaybackStateSnapshot item{};
@@ -3894,13 +3977,29 @@ std::vector<AudioVoice> AudioEngine::RestorePlaybackState(const std::filesystem:
         }
     } catch (...) { return {}; }
     for (const auto& item : snapshots) {
-        AudioPlaybackOptions options{};
+        AudioPlaybackOptions options = item.options;
         options.metadata = item.metadata;
         AudioVoice voice = PlayFile(std::filesystem::u8path(item.sourcePath), options);
         if (!voice) continue;
         if (item.positionFrames && !voice.SeekToPcmFrame(item.positionFrames)) {
             (void)voice.Stop();
             continue;
+        }
+        if (item.listenerIndex != AudioClosestListenerIndex &&
+            !voice.SetListenerIndex(item.listenerIndex)) {
+            (void)voice.Stop();
+            continue;
+        }
+        if (item.envelopeState.active || item.envelopeState.stage == AudioVoiceEnvelopeStage::Finished) {
+            std::scoped_lock lock(m_state->mutex);
+            if (!voice.m_state || !voice.m_state->initialized.load(std::memory_order_acquire)) {
+                (void)voice.Stop();
+                continue;
+            }
+            voice.m_state->envelopeConfig = item.envelopeConfig;
+            voice.m_state->envelopeState = item.envelopeState;
+            voice.m_state->envelopeReleaseStartGain = item.envelopeReleaseStartGain;
+            ApplySpatialBlendGains(*voice.m_state);
         }
         const bool shouldPause = policy == AudioPlaybackRestorePolicy::RestoreAllPaused ||
             item.state != AudioPlaybackState::Playing;
