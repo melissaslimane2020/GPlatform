@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cctype>
+#include <limits>
 #include <vector>
 
 namespace GPlatform::Core
@@ -140,6 +141,11 @@ namespace GPlatform::Core
     bool ConfigurationSecurity::ProtectSecret(
         std::string_view plaintext, std::string& protectedValue, std::string* error)
     {
+        if (plaintext.size() > static_cast<std::size_t>((std::numeric_limits<DWORD>::max)()))
+        {
+            SetError(error, "Configuration secret exceeds the Windows DPAPI size limit.");
+            return false;
+        }
         BYTE emptyInput = 0;
         DATA_BLOB input{static_cast<DWORD>(plaintext.size()),
             plaintext.empty() ? &emptyInput : reinterpret_cast<BYTE*>(const_cast<char*>(plaintext.data()))};
@@ -167,7 +173,8 @@ namespace GPlatform::Core
             return false;
         }
         std::vector<BYTE> encrypted;
-        if (!HexDecode(protectedValue.substr(prefix.size()), encrypted))
+        if (!HexDecode(protectedValue.substr(prefix.size()), encrypted) ||
+            encrypted.size() > static_cast<std::size_t>((std::numeric_limits<DWORD>::max)()))
         {
             SetError(error, "Protected secret envelope is malformed.");
             return false;
