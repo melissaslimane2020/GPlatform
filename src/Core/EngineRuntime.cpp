@@ -248,6 +248,8 @@ namespace GPlatform::Core
         if (!m_initialized) return;
         SaveConfiguration();
         m_subsystems.Shutdown();
+        m_faultRecovery.Clear();
+        m_tasks.SetFaultHandler({});
         try { m_events.Publish(EngineShutdownEvent{}); }
         catch (...) { Logger::Write(LogLevel::Warning, L"An engine shutdown event observer failed."); }
         m_config.SetEventBus(nullptr);
