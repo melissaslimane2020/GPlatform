@@ -159,7 +159,8 @@ namespace GPlatform::Editor
         }
 
         m_dispatching = true;
-        ThemeChangeSet currentChanges = changes;
+        const ThemeChangeSet* currentChanges = &changes;
+        ThemeChangeSet queuedChanges;
         do
         {
             std::vector<std::shared_ptr<Subscription>> snapshot;
@@ -186,13 +187,14 @@ namespace GPlatform::Editor
                     Unsubscribe(subscription->root);
                     continue;
                 }
-                try { subscription->callback(subscription->root, currentChanges); }
+                try { subscription->callback(subscription->root, *currentChanges); }
                 catch (...) { /* A faulty subscriber must not block other windows. */ }
             }
 
             if (m_reentrantQueue.empty()) break;
-            currentChanges = std::move(m_reentrantQueue.front());
+            queuedChanges = std::move(m_reentrantQueue.front());
             m_reentrantQueue.pop_front();
+            currentChanges = &queuedChanges;
         } while (true);
         m_dispatching = false;
     }
