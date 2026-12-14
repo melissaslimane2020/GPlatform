@@ -169,9 +169,11 @@ namespace GPlatform::Editor
             GetClassNameW(child, cls, static_cast<int>(std::size(cls)));
             GetWindowTextW(child, title, static_cast<int>(std::size(title)));
             GetWindowTextW(GetAncestor(child, GA_ROOT), rootTitle, static_cast<int>(std::size(rootTitle)));
-            wchar_t line[640]{};
-            swprintf_s(line, L"%s  |  %s  |  ID %d  |  %s  |  %p",
-                rootTitle, cls, GetDlgCtrlID(child), title, child);
+            const auto logicalIdentity = ThemeManager::Instance().GetWidgetLogicalIdentity(child);
+            const auto widgetKey = ThemeManager::BuildWidgetKey(child);
+            wchar_t line[1400]{};
+            swprintf_s(line, L"%s  |  %s  |  ID %d  |  %s  |  identity: %S  |  key: %S  |  %p",
+                rootTitle, cls, GetDlgCtrlID(child), title, logicalIdentity.c_str(), widgetKey.c_str(), child);
             const LRESULT index = SendMessageW(data->list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line));
             if (index != LB_ERR && index != LB_ERRSPACE)
                 SendMessageW(data->list, LB_SETITEMDATA, index, reinterpret_cast<LPARAM>(child));
@@ -779,6 +781,7 @@ namespace GPlatform::Editor
             HWND fontPoints = nullptr;
             HWND fontWeight = nullptr;
             HWND fontFace = nullptr;
+            HWND identity = nullptr;
             HWND borderThickness = nullptr;
             HWND cornerRadius = nullptr;
             HWND enabled = nullptr;
@@ -793,6 +796,7 @@ namespace GPlatform::Editor
         constexpr int FontWeightId = 5107, FontFaceId = 5108, EnabledId = 5109;
         constexpr int ApplyId = 5110, SaveId = 5111, BorderId = 5112, HoverId = 5113;
         constexpr int PressedId = 5114, BorderThicknessId = 5115, CornerRadiusId = 5116, VisibleId = 5117;
+        constexpr int IdentityId = 5119;
         const auto create = [](HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style,
             int x, int y, int w, int h, int id) -> HWND
         {
@@ -817,6 +821,7 @@ namespace GPlatform::Editor
                 {
                     const LRESULT index = SendMessageW(data->list, LB_GETCURSEL, 0, 0);
                     data->target = reinterpret_cast<HWND>(SendMessageW(data->list, LB_GETITEMDATA, index, 0));
+                    SetWindowTextA(data->identity, data->theme->GetWidgetLogicalIdentity(data->target).c_str());
                     const auto* style = data->theme->FindWidgetStyle(StableWidgetKey(data->target));
                     const auto color = [](COLORREF value, COLORREF fallback)
                     {
@@ -889,12 +894,36 @@ namespace GPlatform::Editor
                     style.fontFace = read(data->fontFace);
                     style.enabled = SendMessageW(data->enabled, BM_GETCHECK, 0, 0) == BST_CHECKED;
                     style.visible = SendMessageW(data->visible, BM_GETCHECK, 0, 0) == BST_CHECKED;
-                    data->saved = false;
-                    if (!data->theme->SetWidgetStyle(StableWidgetKey(data->target), style))
+                    const auto newIdentity = [&]() {
+                        wchar_t value[1024]{}; GetWindowTextW(data->identity, value, static_cast<int>(std::size(value)));
+                        const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, nullptr, 0, nullptr, nullptr);
+                        if (count <= 1) return std::string{};
+                        std::string result(static_cast<std::size_t>(count), '\\0');
+                        if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, result.data(), count, nullptr, nullptr)) return std::string{};
+                        result.pop_back(); return result;
+                    }();
+                    const auto oldIdentity = data->theme->GetWidgetLogicalIdentity(data->target);
+                    const auto oldKey = StableWidgetKey(data->target);
+                    if (newIdentity.empty())
                     {
+                        MessageBoxW(window, L"Logical identity is required. Use a unique stable identifier.", L"Widget Inspector", MB_OK | MB_ICONWARNING);
+                        return 0;
+                    }
+                    if (newIdentity != oldIdentity && !data->theme->SetWidgetLogicalIdentity(data->target, newIdentity))
+                    {
+                        MessageBoxW(window, L"Identity is invalid or already used by another widget in this window.", L"Widget Inspector", MB_OK | MB_ICONWARNING);
+                        return 0;
+                    }
+                    const auto newKey = StableWidgetKey(data->target);
+                    data->saved = false;
+                    if (!data->theme->SetWidgetStyle(newKey, style))
+                    {
+                        if (oldIdentity.empty()) data->theme->ClearWidgetLogicalIdentity(data->target);
+                        else (void)data->theme->SetWidgetLogicalIdentity(data->target, oldIdentity);
                         MessageBoxW(window, L"Could not apply this widget style.", L"Widget Inspector", MB_OK | MB_ICONERROR);
                         return 0;
                     }
+                    if (oldKey != newKey) (void)data->theme->RemoveWidgetStyle(oldKey);
                     HWND root = GetAncestor(data->target, GA_ROOT);
                     data->theme->ApplyToWindow(root);
                     InvalidateRect(root, nullptr, TRUE);
@@ -982,7 +1011,7 @@ namespace GPlatform::Editor
         }
         if (!registered) return false;
         HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME, className, L"GPlatform — Widget Inspector",
-            WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 760, 620,
+            WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 760, 680,
             owner, nullptr, GetModuleHandleW(nullptr), &state);
         if (!dialog) return false;
         state.list = create(dialog, L"LISTBOX", L"", LBS_NOTIFY | WS_BORDER | WS_VSCROLL, 12, 12, 350, 490, ListId);
@@ -1000,11 +1029,13 @@ namespace GPlatform::Editor
         label(L"Font family", 342); state.fontFace = edit(L"", 340, FontFaceId);
         label(L"Border thickness (-1 inherit)", 378); state.borderThickness = edit(L"", 376, BorderThicknessId);
         label(L"Corner radius (-1 inherit)", 414); state.cornerRadius = edit(L"", 412, CornerRadiusId);
-        state.enabled = create(dialog, L"BUTTON", L"Enabled", BS_AUTOCHECKBOX, 380, 448, 100, 24, EnabledId);
-        state.visible = create(dialog, L"BUTTON", L"Visible", BS_AUTOCHECKBOX, 490, 448, 100, 24, VisibleId);
-        create(dialog, L"BUTTON", L"Apply to selected", BS_PUSHBUTTON, 380, 486, 160, 30, ApplyId);
-        create(dialog, L"BUTTON", L"Apply and Save Theme", BS_DEFPUSHBUTTON, 545, 486, 175, 30, SaveId);
-        state.preview = create(dialog, L"STATIC", L"", SS_OWNERDRAW | WS_BORDER, 380, 526, 340, 66, 5118);
+        label(L"Permanent logical identity", 448);
+        state.identity = edit(L"", 446, IdentityId);
+        state.enabled = create(dialog, L"BUTTON", L"Enabled", BS_AUTOCHECKBOX, 380, 480, 100, 24, EnabledId);
+        state.visible = create(dialog, L"BUTTON", L"Visible", BS_AUTOCHECKBOX, 490, 480, 100, 24, VisibleId);
+        create(dialog, L"BUTTON", L"Apply to selected", BS_PUSHBUTTON, 380, 514, 160, 30, ApplyId);
+        create(dialog, L"BUTTON", L"Apply and Save Theme", BS_DEFPUSHBUTTON, 545, 514, 175, 30, SaveId);
+        state.preview = create(dialog, L"STATIC", L"", SS_OWNERDRAW | WS_BORDER, 380, 554, 340, 66, 5118);
         WidgetEnumeration enumeration{ state.list, dialog };
         EnumThreadWindows(GetCurrentThreadId(), EnumerateWidgetTopLevels, reinterpret_cast<LPARAM>(&enumeration));
         EnableWindow(owner, FALSE);
