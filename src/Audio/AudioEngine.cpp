@@ -580,6 +580,7 @@ struct AudioEngineState {
     AudioPlaybackError lastErrorInfo{};
     AudioResourceOwnershipStats resourceOwnershipStats{};
     AudioVoiceLifecycleStats voiceLifecycleStats{};
+    AudioVoiceStateMachineStats voiceStateMachineStats{};
     AudioMemoryBudgetStats memoryBudgetStats{};
     std::vector<AudioPlaybackHistoryEntry> playbackHistory;
     std::vector<AudioPlaybackEvent> playbackEvents;
@@ -869,6 +870,57 @@ void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState
     velocity = {0.0f,0.0f,0.0f}; maxDistance = 100.0f;
     pausedFrame = scheduledStartFrame = scheduledStopFrame = startEngineFrame = 0;
     pitch = 1.0f;
+}
+static bool IsValidVoiceStateTransition(AudioPlaybackState from, AudioPlaybackState to) noexcept {
+    if (from == to) return true;
+    switch (from) {
+    case AudioPlaybackState::Ready:
+        return to == AudioPlaybackState::Scheduled || to == AudioPlaybackState::Playing ||
+            to == AudioPlaybackState::Stopped || to == AudioPlaybackState::Failed ||
+            to == AudioPlaybackState::Invalidated;
+    case AudioPlaybackState::Scheduled:
+        return to == AudioPlaybackState::Playing || to == AudioPlaybackState::Stopped ||
+            to == AudioPlaybackState::Failed || to == AudioPlaybackState::Invalidated;
+    case AudioPlaybackState::Playing:
+        return to == AudioPlaybackState::Paused || to == AudioPlaybackState::Virtualized ||
+            to == AudioPlaybackState::Stopped || to == AudioPlaybackState::Finished ||
+            to == AudioPlaybackState::Failed || to == AudioPlaybackState::Invalidated;
+    case AudioPlaybackState::Paused:
+        return to == AudioPlaybackState::Playing || to == AudioPlaybackState::Scheduled ||
+            to == AudioPlaybackState::Stopped || to == AudioPlaybackState::Failed ||
+            to == AudioPlaybackState::Invalidated;
+    case AudioPlaybackState::Virtualized:
+        return to == AudioPlaybackState::Playing || to == AudioPlaybackState::Stopped ||
+            to == AudioPlaybackState::Failed || to == AudioPlaybackState::Invalidated;
+    case AudioPlaybackState::Stopped:
+        return to == AudioPlaybackState::Playing || to == AudioPlaybackState::Scheduled ||
+            to == AudioPlaybackState::Failed || to == AudioPlaybackState::Invalidated;
+    case AudioPlaybackState::Finished:
+    case AudioPlaybackState::Failed:
+        return to == AudioPlaybackState::Invalidated;
+    case AudioPlaybackState::Invalidated:
+        return false;
+    }
+    return false;
+}
+static bool TransitionVoiceStateLocked(AudioEngineState& engine, AudioVoiceState& voice,
+    AudioPlaybackState next) noexcept {
+    const auto from = voice.playbackState;
+    if (!IsValidVoiceStateTransition(from, next)) {
+        ++engine.voiceStateMachineStats.rejectedTransitions;
+        return false;
+    }
+    if (from == next) return true;
+    const auto fromIndex = static_cast<std::size_t>(from);
+    const auto toIndex = static_cast<std::size_t>(next);
+    if (fromIndex >= 9 || toIndex >= 9) {
+        ++engine.voiceStateMachineStats.rejectedTransitions;
+        return false;
+    }
+    ++engine.voiceStateMachineStats.acceptedTransitions;
+    ++engine.voiceStateMachineStats.transitions[fromIndex][toIndex];
+    voice.playbackState = next;
+    return true;
 }
 AudioVoiceState::~AudioVoiceState() {
     if (!initialized.load(std::memory_order_acquire) && !memoryReservationActive) return;
@@ -1340,7 +1392,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         }
         // Reclaim completed one-shots even if callers retain their handles.
         if (existing->playbackState == AudioPlaybackState::Playing && ma_sound_at_end(&existing->sound)) {
-            existing->playbackState = AudioPlaybackState::Finished;
+            (void)TransitionVoiceStateLocked(*m_state, *existing, AudioPlaybackState::Finished);
             RecordPlaybackHistoryLocked(*m_state, *existing);
             PublishPlaybackEventLocked(*m_state, *existing, AudioPlaybackEventType::Finished);
         }
@@ -2437,7 +2489,7 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
                 ma_sound_reset_stop_time_and_fade(&voice->sound);
                 ma_sound_reset_stop_time_and_fade(&voice->nonSpatialSound);
                 voice->pausedFrame = cursor;
-                voice->playbackState = AudioPlaybackState::Virtualized;
+                (void)TransitionVoiceStateLocked(*m_state, *voice, AudioPlaybackState::Virtualized);
                 voice->isVirtualized = true;
                 if (activeVoiceCount > 0) --activeVoiceCount;
                 ++stats.virtualized;
@@ -2459,7 +2511,7 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
                     ma_sound_start(&voice->nonSpatialSound) == MA_SUCCESS;
                 if (primaryStarted && secondaryStarted) {
                     voice->startEngineFrame = startFrame;
-                    voice->playbackState = AudioPlaybackState::Playing;
+                    (void)TransitionVoiceStateLocked(*m_state, *voice, AudioPlaybackState::Playing);
                     voice->isVirtualized = false;
                     ++activeVoiceCount;
                     ++stats.reactivated;
@@ -2830,11 +2882,11 @@ void AudioEngine::StopAll() noexcept {
                 const ma_result primaryStop = ma_sound_stop(&voice->sound);
                 const ma_result secondaryStop = voice->nonSpatialInitialized
                     ? ma_sound_stop(&voice->nonSpatialSound) : MA_SUCCESS;
-                voice->playbackState = primaryStop == MA_SUCCESS && secondaryStop == MA_SUCCESS
-                    ? AudioPlaybackState::Stopped : AudioPlaybackState::Failed;
+                (void)TransitionVoiceStateLocked(*m_state, *voice, primaryStop == MA_SUCCESS && secondaryStop == MA_SUCCESS
+                    ? AudioPlaybackState::Stopped : AudioPlaybackState::Failed);
                 voice->pausedFrame = 0;
             } else {
-                voice->playbackState = AudioPlaybackState::Invalidated;
+                (void)TransitionVoiceStateLocked(*m_state, *voice, AudioPlaybackState::Invalidated);
             }
             ++it;
         } else it = m_state->voices.erase(it);
@@ -2907,6 +2959,11 @@ AudioVoiceLifecycleStats AudioEngine::GetVoiceLifecycleStats() const noexcept {
         }
     }
     return stats;
+}
+AudioVoiceStateMachineStats AudioEngine::GetVoiceStateMachineStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->voiceStateMachineStats;
 }
 AudioVoiceAllocationStats AudioEngine::GetVoiceAllocationStats() const noexcept {
     if (!m_state) return {};
@@ -3333,7 +3390,7 @@ bool AudioVoice::RecoverDecoder() noexcept {
     ma_result result = ma_sound_init_from_file(&owner->engine, m_state->sourcePath.c_str(), flags,
         &busIt->second->group, nullptr, &m_state->sound);
     if (result != MA_SUCCESS) {
-        m_state->playbackState = AudioPlaybackState::Failed;
+        (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Failed);
         owner->lastError = std::string("Decoder recovery failed while reopening the spatial source: ") +
             ma_result_description(result);
         m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, static_cast<std::int32_t>(result), owner->lastError, m_state->sourcePath};
@@ -3346,7 +3403,7 @@ bool AudioVoice::RecoverDecoder() noexcept {
     if (result != MA_SUCCESS) {
         ma_sound_uninit(&m_state->sound);
         m_state->initialized.store(false, std::memory_order_release);
-        m_state->playbackState = AudioPlaybackState::Failed;
+        (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Failed);
         owner->lastError = std::string("Decoder recovery failed while reopening the non-spatial source: ") +
             ma_result_description(result);
         m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, static_cast<std::int32_t>(result), owner->lastError, m_state->sourcePath};
@@ -3375,7 +3432,7 @@ bool AudioVoice::RecoverDecoder() noexcept {
         if (result == MA_SUCCESS) result = ma_sound_start(&m_state->nonSpatialSound);
     }
     if (result != MA_SUCCESS) {
-        m_state->playbackState = AudioPlaybackState::Failed;
+        (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Failed);
         owner->lastError = std::string("Decoder recovery failed while restoring PCM position or playback: ") +
             ma_result_description(result);
         m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, static_cast<std::int32_t>(result), owner->lastError, m_state->sourcePath};
@@ -3384,7 +3441,7 @@ bool AudioVoice::RecoverDecoder() noexcept {
     }
     if (previousState == AudioPlaybackState::Paused) {
         m_state->pausedFrame = resumeFrame;
-        m_state->playbackState = AudioPlaybackState::Paused;
+        (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Paused);
     } else {
         m_state->playbackState = previousState == AudioPlaybackState::Playing
             ? AudioPlaybackState::Playing : AudioPlaybackState::Stopped;
@@ -3461,29 +3518,29 @@ AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
     const bool secondaryPlaying = ma_sound_is_playing(&m_state->nonSpatialSound) == MA_TRUE;
     if (m_state->playbackState == AudioPlaybackState::Scheduled) {
         if (primaryPlaying && secondaryPlaying) {
-            m_state->playbackState = AudioPlaybackState::Playing;
+            (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Playing);
             m_state->scheduledStartFrame = 0;
             PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Started);
         } else if (primaryPlaying != secondaryPlaying || engineFrame > m_state->scheduledStartFrame) {
-            m_state->playbackState = AudioPlaybackState::Failed;
+            (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Failed);
             m_state->lastError = {AudioPlaybackErrorCode::RuntimePlaybackFailure, 0, "Scheduled playback paths did not enter playback together.", m_state->sourcePath};
             PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         }
     } else if (m_state->playbackState == AudioPlaybackState::Playing) {
         if (ma_sound_at_end(&m_state->sound)) {
-            m_state->playbackState = AudioPlaybackState::Finished;
+            (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Finished);
             RecordPlaybackHistoryLocked(*owner, *m_state);
             PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Finished);
         } else if (m_state->scheduledStopFrame != 0 && engineFrame >= m_state->scheduledStopFrame &&
             !primaryPlaying && !secondaryPlaying) {
-            m_state->playbackState = AudioPlaybackState::Stopped;
+            (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Stopped);
             PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Stopped);
             m_state->scheduledStopFrame = 0;
             m_state->pausedFrame = 0;
         } else if (primaryPlaying != secondaryPlaying || (!primaryPlaying && !secondaryPlaying)) {
             // A native playback path stopped unexpectedly. Do not report the
             // logical voice as playing while its spatial pair is desynchronized.
-            m_state->playbackState = AudioPlaybackState::Failed;
+            (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Failed);
             m_state->lastError = {AudioPlaybackErrorCode::RuntimePlaybackFailure, 0, "A playback path stopped unexpectedly or the spatial playback pair became desynchronized.", m_state->sourcePath};
             PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         }
@@ -3524,7 +3581,7 @@ bool AudioVoice::Play() noexcept {
         (void)ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, targetFrame);
         return false;
     }
-    m_state->playbackState = AudioPlaybackState::Playing;
+    (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Playing);
     m_state->isVirtualized = false;
     PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Started);
     return true;
@@ -3541,7 +3598,7 @@ bool AudioVoice::Pause() noexcept {
     if (ma_sound_stop(&m_state->sound) != MA_SUCCESS) return false;
     if (ma_sound_stop(&m_state->nonSpatialSound) != MA_SUCCESS) {
         if (ma_sound_start(&m_state->sound) != MA_SUCCESS) {
-            m_state->playbackState = AudioPlaybackState::Failed;
+            (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Failed);
             m_state->lastError = {AudioPlaybackErrorCode::RuntimePlaybackFailure, 0,
                 "Failed to pause both native playback paths consistently.", m_state->sourcePath};
             PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
@@ -3552,7 +3609,7 @@ bool AudioVoice::Pause() noexcept {
     ma_sound_reset_stop_time_and_fade(&m_state->nonSpatialSound);
     m_state->scheduledStopFrame = 0;
     m_state->pausedFrame = cursor;
-    m_state->playbackState = AudioPlaybackState::Paused;
+    (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Paused);
     return true;
 }
 bool AudioVoice::Stop() noexcept {
@@ -3565,14 +3622,14 @@ bool AudioVoice::Stop() noexcept {
     const ma_result primaryStop = ma_sound_stop(&m_state->sound);
     const ma_result secondaryStop = ma_sound_stop(&m_state->nonSpatialSound);
     if (primaryStop != MA_SUCCESS || secondaryStop != MA_SUCCESS) {
-        m_state->playbackState = AudioPlaybackState::Failed;
+        (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Failed);
         if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
     const ma_result primarySeek = ma_sound_seek_to_pcm_frame(&m_state->sound, 0);
     const ma_result secondarySeek = ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, 0);
     if (primarySeek != MA_SUCCESS || secondarySeek != MA_SUCCESS) {
-        m_state->playbackState = AudioPlaybackState::Failed;
+        (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Failed);
         if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
@@ -3585,7 +3642,7 @@ bool AudioVoice::Stop() noexcept {
     m_state->scheduledStartFrame = 0;
     m_state->scheduledStopFrame = 0;
     m_state->startEngineFrame = stoppedAtFrame;
-    m_state->playbackState = AudioPlaybackState::Stopped;
+    (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Stopped);
     PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Stopped);
     return true;
 }
@@ -3605,7 +3662,7 @@ bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept 
     if (ma_sound_stop(&m_state->sound) != MA_SUCCESS || ma_sound_stop(&m_state->nonSpatialSound) != MA_SUCCESS ||
         ma_sound_seek_to_pcm_frame(&m_state->sound, sourceFrame) != MA_SUCCESS ||
         ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, sourceFrame) != MA_SUCCESS) {
-        m_state->playbackState = AudioPlaybackState::Failed;
+        (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Failed);
         if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
@@ -3617,7 +3674,7 @@ bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept 
     if (ma_sound_start(&m_state->sound) != MA_SUCCESS || ma_sound_start(&m_state->nonSpatialSound) != MA_SUCCESS) {
         (void)ma_sound_stop(&m_state->sound);
         (void)ma_sound_stop(&m_state->nonSpatialSound);
-        m_state->playbackState = AudioPlaybackState::Failed;
+        (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Failed);
         if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
@@ -3625,7 +3682,7 @@ bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept 
     m_state->scheduledStartFrame = engineFrame;
     m_state->startEngineFrame = engineFrame;
     m_state->scheduledStopFrame = 0;
-    m_state->playbackState = AudioPlaybackState::Scheduled;
+    (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Scheduled);
     return true;
 }
 bool AudioVoice::ScheduleStopAtEngineFrame(std::uint64_t engineFrame) noexcept {
