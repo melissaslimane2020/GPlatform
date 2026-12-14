@@ -558,8 +558,9 @@ namespace GPlatform::Editor
                 if (!value || !*value) return {};
                 const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, nullptr, 0, nullptr, nullptr);
                 if (count <= 1) return {};
-                std::string result(static_cast<std::size_t>(count - 1), '\\0');
+                std::string result(static_cast<std::size_t>(count), '\0');
                 if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, result.data(), count, nullptr, nullptr)) return {};
+                result.pop_back();
                 return result;
             };
             std::function<void(HWND, const std::string&)> visit = [&](HWND parent, const std::string& parentKey)
