@@ -104,6 +104,13 @@ namespace GPlatform::Timeline
             return true;
         }
 
+        const bool rateChanged = std::abs(snapshot.rate - m_timelinePlaybackRate) > 1.0e-6;
+        if (rateChanged)
+        {
+            for (auto& pair : m_entries)
+                if (pair.second) pair.second->pendingAudio.clear();
+            m_timelinePlaybackRate = snapshot.rate;
+        }
         const bool resumed = snapshot.state == PlaybackState::Playing && !m_playing;
         const bool forceSeek = m_forceSeek;
         m_forceSeek = false;
@@ -229,6 +236,24 @@ namespace GPlatform::Timeline
                 entry.mixerSource = mixer.AcquireSource();
                 if (entry.mixerSource < 0) { entry.failed = true; ++m_failedDecoders; continue; }
             }
+            std::uint32_t blockSampleRate = m_audioSampleRate;
+            const double effectiveStretchRate =
+                entry.activeClip.clip.playbackRate / m_timelinePlaybackRate;
+            if (m_pitchPreservationEnabled)
+            {
+                const long double adjustedRate =
+                    static_cast<long double>(m_audioSampleRate) * m_timelinePlaybackRate;
+                if (!std::isfinite(effectiveStretchRate) || effectiveStretchRate < 0.05 ||
+                    effectiveStretchRate > 8.0 ||
+                    adjustedRate < 1.0L ||
+                    adjustedRate > static_cast<long double>((std::numeric_limits<std::uint32_t>::max)()))
+                {
+                    entry.failed = true;
+                    ++m_failedDecoders;
+                    continue;
+                }
+                blockSampleRate = static_cast<std::uint32_t>(std::llround(adjustedRate));
+            }
             const auto submitPending = [&]() {
                 while (!entry.pendingAudio.empty())
                 {
@@ -247,7 +272,7 @@ namespace GPlatform::Timeline
                             localPosition, 0.0f) + entry.activeClip.track.pan,
                         -1.0f, 1.0f);
                     if (!mixer.Submit(entry.mixerSource, pending.pts, pending.samples.data(),
-                        pending.frames, m_audioSampleRate, m_audioChannels, volume, pan))
+                        pending.frames, blockSampleRate, m_audioChannels, volume, pan))
                         break;
                     ++submitted;
                     entry.pendingAudio.pop_front();
@@ -307,7 +332,7 @@ namespace GPlatform::Timeline
                     std::abs(entry.activeClip.clip.playbackRate - 1.0) >= 1.0e-6)
                 {
                     if (!Audio::PitchPreservationEngine::Process(sourceSamples, sourceFrames,
-                        m_audioChannels, m_audioSampleRate, entry.activeClip.clip.playbackRate,
+                        m_audioChannels, m_audioSampleRate, effectiveStretchRate,
                         pitchPreservedSamples))
                     {
                         entry.failed = true;
@@ -336,7 +361,7 @@ namespace GPlatform::Timeline
                         Audio::TimelineAudioMixer::MaxFramesPerBlock, outputFrames - outputOffset));
                     pending.frames = chunkFrames;
                     pending.pts = timelineStart + static_cast<Tick>(
-                        (outputOffset * static_cast<std::uint64_t>(TicksPerSecond)) / m_audioSampleRate);
+                        (outputOffset * static_cast<std::uint64_t>(TicksPerSecond)) / blockSampleRate);
                     const Tick localPosition = (std::max<Tick>)(0, pending.pts -
                         entry.activeClip.clip.timelineStart);
                     pending.volume = std::clamp(
