@@ -418,6 +418,7 @@ bool ShowCreatorStudioWindow(HWND owner, HINSTANCE instance,
         L"GPlatform Creator Studio — Screen Recording", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
         CW_USEDEFAULT, CW_USEDEFAULT, 820, 560, owner, nullptr, instance, nullptr);
     if (!g_window) return false;
+    ThemeManager::Instance().SetRootIdentity(g_window, "gplatform.creator-studio");
     ShowWindow(g_window, SW_SHOW); UpdateWindow(g_window);
     return true;
 }
