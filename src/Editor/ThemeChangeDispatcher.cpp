@@ -202,7 +202,7 @@ namespace GPlatform::Editor
 
     std::size_t ThemeChangeDispatcher::SubscriberCount() const noexcept
     {
-        return m_subscriptions.size();
+        return IsUiThread() ? m_subscriptions.size() : 0;
     }
 
     LRESULT CALLBACK ThemeChangeDispatcher::DispatchWindowProc(HWND window, UINT message,
@@ -229,7 +229,13 @@ namespace GPlatform::Editor
         if (message == WM_NCDESTROY)
         {
             if (owner && owner->m_dispatchWindow == window)
+            {
+                while (!owner->m_subscriptions.empty())
+                    owner->Unsubscribe(owner->m_subscriptions.begin()->first);
                 owner->m_dispatchWindow = nullptr;
+                std::lock_guard lock(owner->m_pendingMutex);
+                owner->m_pending.clear();
+            }
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
         }
         return DefWindowProcW(window, message, wParam, lParam);
