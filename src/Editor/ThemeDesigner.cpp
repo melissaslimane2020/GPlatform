@@ -27,6 +27,7 @@ namespace GPlatform::Editor
         constexpr int ApplyTokenId = 104;
         constexpr int ResetTokenId = 105;
         constexpr int TokenSourceId = 106;
+        constexpr int TokenColorPickerId = 107;
         constexpr int WidgetBackgroundId = 110;
         constexpr int WidgetForegroundId = 111;
         constexpr int WidgetBorderId = 112;
@@ -429,7 +430,8 @@ namespace GPlatform::Editor
                 state->tokenValue = AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 520, 58, 260, 26, TokenValueId);
                 AddControl(window, L"BUTTON", L"Apply Token", BS_PUSHBUTTON, 790, 56, 120, 30, ApplyTokenId);
                 AddControl(window, L"BUTTON", L"Reset Token", BS_PUSHBUTTON, 918, 56, 112, 30, ResetTokenId);
-                state->tokenSource = AddControl(window, L"STATIC", L"Source: Default", SS_LEFT, 520, 88, 300, 20, TokenSourceId);
+                AddControl(window, L"BUTTON", L"Choose Color...", BS_PUSHBUTTON, 520, 84, 112, 26, TokenColorPickerId);
+                state->tokenSource = AddControl(window, L"STATIC", L"Source: Default", SS_LEFT, 642, 88, 300, 20, TokenSourceId);
                 AddControl(window, L"STATIC", L"Widget properties (inherited values are shown explicitly)", SS_LEFT, 520, 112, 520, 22, -1);
                 AddControl(window, L"STATIC", L"Background", SS_LEFT, 520, 148, 110, 20, -1);
                 state->widgetBackground = AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 635, 145, 140, 24, WidgetBackgroundId);
@@ -460,6 +462,12 @@ namespace GPlatform::Editor
                 AddControl(window, L"BUTTON", L"Redo", BS_PUSHBUTTON, 618, 620, 90, 30, RedoId);
                 AddControl(window, L"BUTTON", L"Cancel", BS_PUSHBUTTON, 820, 620, 90, 30, CancelId);
                 AddControl(window, L"BUTTON", L"Save Theme", BS_DEFPUSHBUTTON, 918, 620, 112, 30, SaveId);
+                if (!state->categories || !state->tokens || !state->widgets || !state->tokenValue ||
+                    !state->tokenSource || !state->widgetBackground || !state->widgetForeground ||
+                    !state->widgetBorder || !state->widgetRadius || !state->widgetFontSize ||
+                    !state->widgetWidth || !state->widgetHeight || !state->widgetBorderThickness ||
+                    !state->previewState || !state->preview || !state->status)
+                    return -1;
                 for (const auto* category : CategoryNames)
                     SendMessageW(state->categories, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(category));
                 for (const auto* visualState : StateNames)
@@ -580,6 +588,23 @@ namespace GPlatform::Editor
                     const bool exported = state->model.Export(output);
                     SetStatus(*state, exported ? L"Complete theme (tokens, Widget overrides and State Styles) exported." :
                         L"Theme export failed validation or file persistence.", !exported);
+                    return 0;
+                }
+                if (command == TokenColorPickerId)
+                {
+                    const int selected = static_cast<int>(SendMessageW(state->tokens, LB_GETCURSEL, 0, 0));
+                    if (selected < 0 || selected >= static_cast<int>(state->visibleTokens.size()) ||
+                        !std::holds_alternative<COLORREF>(state->visibleTokens[static_cast<std::size_t>(selected)].value))
+                    { SetStatus(*state, L"The selected token is not a color token.", true); return 0; }
+                    static COLORREF customColors[16]{};
+                    CHOOSECOLORW chooser{};
+                    chooser.lStructSize = sizeof(chooser);
+                    chooser.hwndOwner = window;
+                    chooser.rgbResult = std::get<COLORREF>(state->visibleTokens[static_cast<std::size_t>(selected)].value);
+                    chooser.lpCustColors = customColors;
+                    chooser.Flags = CC_FULLOPEN | CC_RGBINIT;
+                    if (ChooseColorW(&chooser))
+                        SetText(state->tokenValue, ColorText(chooser.rgbResult));
                     return 0;
                 }
                 if (command == ApplyTokenId)
