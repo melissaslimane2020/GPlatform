@@ -26,6 +26,9 @@ int main()
     if (!engine.SetStateStyle("windowA/button1", WidgetVisualState::Disabled, disabled)) return 5;
     if (!engine.SetState("windowA/button1", WidgetVisualState::Hover)) return 6;
     if (engine.Resolve("windowA/button1", base).background != hover.background) return 7;
+    const auto drawOnlyPressed = engine.ResolveForState("windowA/button1", base, WidgetVisualState::Pressed);
+    if (drawOnlyPressed.background != pressed.background ||
+        engine.GetState("windowA/button1") != WidgetVisualState::Hover) return 27;
     if (engine.Resolve("windowA/button2", base).background != base.background) return 8;
     if (engine.Resolve("windowB/button1", base).background != base.background) return 9;
     if (!engine.SetState("windowA/button1", WidgetVisualState::Pressed) ||
