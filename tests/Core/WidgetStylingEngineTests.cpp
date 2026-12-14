@@ -50,6 +50,9 @@ int main()
         engine.FindBaseStyle("windowA/button2") == nullptr) return 19;
     if (engine.SetState("", WidgetVisualState::Hover) ||
         engine.SetState("x", WidgetVisualState::Count)) return 20;
+    if (!engine.SetStateStyle("state-only/widget", WidgetVisualState::Focus, focus) ||
+        !engine.RemoveWidget("state-only/widget")) return 24;
+    if (engine.RemoveWidget("state-only/widget")) return 25;
     engine.Clear();
     if (!engine.BaseStyles().empty() || engine.GetState("windowA/button2") != WidgetVisualState::Normal) return 23;
     return 0;
