@@ -441,6 +441,8 @@ struct AudioVoiceState {
     float dopplerFactor = 1.0f;
     std::atomic_bool initialized{false};
     bool nonSpatialInitialized = false;
+    std::uint64_t memoryReservationBytes = 0;
+    bool memoryReservationActive = false;
     AudioPlaybackState playbackState = AudioPlaybackState::Ready;
     float priority = 1.0f;
     bool stealable = true;
@@ -497,6 +499,9 @@ struct AudioEngineState {
     std::string lastError;
     AudioPlaybackError lastErrorInfo{};
     AudioResourceOwnershipStats resourceOwnershipStats{};
+    AudioMemoryBudgetStats memoryBudgetStats{};
+    std::uint64_t streamVoiceReservationBytes = 0;
+    std::uint64_t decodedVoiceReservationBytes = 0;
     bool initialized = false;
     bool noDevice = false;
     std::uint32_t interruptionMask = 0;
@@ -667,9 +672,25 @@ void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
             if (duringEngineShutdown) ++engineState->resourceOwnershipStats.shutdownReleasedSounds;
         }
     }
+    if (memoryReservationActive) {
+        if (engineState) {
+            auto& budget = engineState->memoryBudgetStats;
+            budget.committedBytes = budget.committedBytes >= memoryReservationBytes
+                ? budget.committedBytes - memoryReservationBytes : budget.engineOwnedBytes;
+            budget.reservedVoiceBytes = budget.reservedVoiceBytes >= memoryReservationBytes
+                ? budget.reservedVoiceBytes - memoryReservationBytes : 0;
+            if (budget.currentVoiceReservations != 0) --budget.currentVoiceReservations;
+            if (streamSource) {
+                if (budget.streamVoiceReservations != 0) --budget.streamVoiceReservations;
+            } else if (budget.decodedVoiceReservations != 0) --budget.decodedVoiceReservations;
+            budget.withinBudget = budget.committedBytes <= budget.budgetBytes;
+        }
+        memoryReservationActive = false;
+        memoryReservationBytes = 0;
+    }
 }
 AudioVoiceState::~AudioVoiceState() {
-    if (!initialized.load(std::memory_order_acquire)) return;
+    if (!initialized.load(std::memory_order_acquire) && !memoryReservationActive) return;
     if (auto engineState = owner.lock()) { std::scoped_lock lock(engineState->mutex); DestroyLocked(); }
 }
 }
@@ -695,9 +716,27 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         (config.commandQueueCapacity & (config.commandQueueCapacity - 1)) != 0 ||
         config.maxCommandsPerCallback == 0 || config.maxCommandsPerCallback > 256 ||
         config.maxVoices == 0 || config.maxVoices > 4096 ||
-        config.timelineBufferFrames == 0 || config.timelineBufferFrames > 1048576) return false;
+        config.timelineBufferFrames == 0 || config.timelineBufferFrames > 1048576 ||
+        config.memoryBudgetBytes == 0 || config.streamVoiceReservationBytes == 0 ||
+        config.decodedVoiceReservationBytes == 0) return false;
     std::scoped_lock lock(m_state->mutex);
     if (m_state->initialized || m_state->audioScratchPool.IsInitialized()) return false;
+    const std::uint64_t timelineBytes = static_cast<std::uint64_t>(config.timelineBufferFrames) *
+        config.channels * sizeof(float);
+    constexpr std::uint64_t scratchStrideBytes = 64; // 32-byte max-channel block aligned to 64.
+    const std::uint64_t scratchBytes = scratchStrideBytes * config.maxBuses;
+    if (timelineBytes > config.memoryBudgetBytes ||
+        scratchBytes > config.memoryBudgetBytes - timelineBytes) {
+        m_state->lastError = "Audio memory budget is too small for the configured timeline and DSP scratch buffers.";
+        return false;
+    }
+    m_state->memoryBudgetStats = {};
+    m_state->memoryBudgetStats.budgetBytes = config.memoryBudgetBytes;
+    m_state->memoryBudgetStats.engineOwnedBytes = timelineBytes + scratchBytes;
+    m_state->memoryBudgetStats.committedBytes = timelineBytes + scratchBytes;
+    m_state->memoryBudgetStats.peakCommittedBytes = timelineBytes + scratchBytes;
+    m_state->streamVoiceReservationBytes = config.streamVoiceReservationBytes;
+    m_state->decodedVoiceReservationBytes = config.decodedVoiceReservationBytes;
     if (!m_state->commandQueue.Initialize(config.commandQueueCapacity)) return false;
     m_state->maxCommandsPerCallback = config.maxCommandsPerCallback;
     m_state->timelineSourceNode.callback.store(nullptr, std::memory_order_relaxed);
@@ -1173,6 +1212,26 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     const ma_uint32 flags = options.stream ? MA_SOUND_FLAG_STREAM : 0;
     const auto busIt = m_state->buses.find(options.bus);
     if (busIt == m_state->buses.end() || !busIt->second->initialized) { m_state->lastError = "Requested audio bus does not exist."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::BusUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
+    const std::uint64_t reservationBytes = options.stream
+        ? m_state->streamVoiceReservationBytes : m_state->decodedVoiceReservationBytes;
+    auto& memoryBudget = m_state->memoryBudgetStats;
+    if (reservationBytes > memoryBudget.budgetBytes ||
+        memoryBudget.committedBytes > memoryBudget.budgetBytes - reservationBytes) {
+        ++memoryBudget.rejectedVoiceRequests;
+        memoryBudget.withinBudget = false;
+        m_state->lastError = "Audio memory budget exhausted; playback voice reservation was rejected.";
+        m_state->lastErrorInfo = {AudioPlaybackErrorCode::VoiceLimitReached, 0, m_state->lastError, utf8Path};
+        return {};
+    }
+    voice->memoryReservationBytes = reservationBytes;
+    voice->memoryReservationActive = true;
+    memoryBudget.committedBytes += reservationBytes;
+    memoryBudget.reservedVoiceBytes += reservationBytes;
+    ++memoryBudget.currentVoiceReservations;
+    if (options.stream) ++memoryBudget.streamVoiceReservations;
+    else ++memoryBudget.decodedVoiceReservations;
+    memoryBudget.peakCommittedBytes = (std::max)(memoryBudget.peakCommittedBytes, memoryBudget.committedBytes);
+    memoryBudget.withinBudget = true;
     ma_result result = ma_sound_init_from_file(&m_state->engine, utf8Path.c_str(), flags,
         &busIt->second->group, nullptr, &voice->sound);
     if (result != MA_SUCCESS) { m_state->lastError = std::string("Decoder rejected source file: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::SourceFileRejected, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
@@ -1942,6 +2001,11 @@ AudioResourceOwnershipStats AudioEngine::GetResourceOwnershipStats() const noexc
     if (!m_state) return {};
     std::scoped_lock lock(m_state->mutex);
     return m_state->resourceOwnershipStats;
+}
+AudioMemoryBudgetStats AudioEngine::GetMemoryBudgetStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->memoryBudgetStats;
 }
 AudioPlaybackError AudioVoice::GetLastErrorInfo() const {
     if (!m_state) return {AudioPlaybackErrorCode::InvalidRequest, 0, "Audio voice handle is invalid.", {}};
