@@ -456,10 +456,28 @@ struct AudioVoiceState {
     ma_uint64 scheduledStopFrame = 0;
     ma_uint64 startEngineFrame = 0;
     float pitch = 1.0f;
-    void DestroyLocked() noexcept {
+    void DestroyLocked(bool duringEngineShutdown = false) noexcept {
         if (playbackState != AudioPlaybackState::Finished) playbackState = AudioPlaybackState::Invalidated;
-        if (initialized.exchange(false, std::memory_order_acq_rel)) ma_sound_uninit(&sound);
-        if (nonSpatialInitialized) { ma_sound_uninit(&nonSpatialSound); nonSpatialInitialized = false; }
+        const auto engineState = owner.lock();
+        if (initialized.exchange(false, std::memory_order_acq_rel)) {
+            ma_sound_uninit(&sound);
+            if (engineState) {
+                ++engineState->resourceOwnershipStats.nativeSoundsReleased;
+                if (engineState->resourceOwnershipStats.activeNativeSounds != 0)
+                    --engineState->resourceOwnershipStats.activeNativeSounds;
+                if (duringEngineShutdown) ++engineState->resourceOwnershipStats.shutdownReleasedSounds;
+            }
+        }
+        if (nonSpatialInitialized) {
+            ma_sound_uninit(&nonSpatialSound);
+            nonSpatialInitialized = false;
+            if (engineState) {
+                ++engineState->resourceOwnershipStats.nativeSoundsReleased;
+                if (engineState->resourceOwnershipStats.activeNativeSounds != 0)
+                    --engineState->resourceOwnershipStats.activeNativeSounds;
+                if (duringEngineShutdown) ++engineState->resourceOwnershipStats.shutdownReleasedSounds;
+            }
+        }
     }
     ~AudioVoiceState();
 };
@@ -500,6 +518,7 @@ struct AudioEngineState {
     std::uint32_t nextDuckingId = 1;
     std::string lastError;
     AudioPlaybackError lastErrorInfo{};
+    AudioResourceOwnershipStats resourceOwnershipStats{};
     bool initialized = false;
     bool noDevice = false;
     std::uint32_t interruptionMask = 0;
@@ -573,7 +592,7 @@ struct AudioEngineState {
             commandBusGenerations[i].store(0, std::memory_order_relaxed);
         }
         nextCommandSlot = 0;
-        for (auto& weakVoice : voices) if (auto voice = weakVoice.lock()) voice->DestroyLocked();
+        for (auto& weakVoice : voices) if (auto voice = weakVoice.lock()) voice->DestroyLocked(true);
         voices.clear();
         while (!buses.empty()) {
             auto leaf = buses.end();
@@ -1157,10 +1176,20 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         &busIt->second->group, nullptr, &voice->sound);
     if (result != MA_SUCCESS) { m_state->lastError = std::string("Decoder rejected source file: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::SourceFileRejected, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
     voice->initialized.store(true, std::memory_order_release);
+    ++m_state->resourceOwnershipStats.nativeSoundsAcquired;
+    ++m_state->resourceOwnershipStats.activeNativeSounds;
+    m_state->resourceOwnershipStats.peakActiveNativeSounds =
+        (std::max)(m_state->resourceOwnershipStats.peakActiveNativeSounds,
+            m_state->resourceOwnershipStats.activeNativeSounds);
     result = ma_sound_init_from_file(&m_state->engine, utf8Path.c_str(),
         flags | MA_SOUND_FLAG_NO_SPATIALIZATION, &busIt->second->group, nullptr, &voice->nonSpatialSound);
     if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = std::string("Non-spatial decoder initialization failed: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::DecoderInitializationFailed, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
     voice->nonSpatialInitialized = true;
+    ++m_state->resourceOwnershipStats.nativeSoundsAcquired;
+    ++m_state->resourceOwnershipStats.activeNativeSounds;
+    m_state->resourceOwnershipStats.peakActiveNativeSounds =
+        (std::max)(m_state->resourceOwnershipStats.peakActiveNativeSounds,
+            m_state->resourceOwnershipStats.activeNativeSounds);
     voice->volume = options.volume;
     voice->spatialBlend = options.spatialBlend < 0.0f ? (options.spatialized ? 1.0f : 0.0f) : options.spatialBlend;
     voice->priority = options.priority;
@@ -1907,6 +1936,11 @@ AudioPlaybackError AudioEngine::GetLastErrorInfo() const {
     if (!m_state) return {AudioPlaybackErrorCode::EngineUnavailable, 0, "Audio engine state is unavailable.", {}};
     std::scoped_lock lock(m_state->mutex);
     return m_state->lastErrorInfo;
+}
+AudioResourceOwnershipStats AudioEngine::GetResourceOwnershipStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->resourceOwnershipStats;
 }
 AudioPlaybackError AudioVoice::GetLastErrorInfo() const {
     if (!m_state) return {AudioPlaybackErrorCode::InvalidRequest, 0, "Audio voice handle is invalid.", {}};
