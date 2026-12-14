@@ -209,14 +209,10 @@ namespace GPlatform::Editor
             {
             case WM_MOUSEMOVE:
                 state = WidgetVisualState::Hover;
-                if ((GetWindowLongPtrW(window, GWLP_USERDATA) & 1) == 0) {
-                    TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
-                    if (TrackMouseEvent(&track)) SetWindowLongPtrW(window, GWLP_USERDATA,
-                        GetWindowLongPtrW(window, GWLP_USERDATA) | 1);
-                }
+                TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+                (void)TrackMouseEvent(&track);
                 break;
             case WM_MOUSELEAVE:
-                SetWindowLongPtrW(window, GWLP_USERDATA, GetWindowLongPtrW(window, GWLP_USERDATA) & ~static_cast<LONG_PTR>(1));
                 state = IsWindowEnabled(window) ? WidgetVisualState::Normal : WidgetVisualState::Disabled;
                 break;
             case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
