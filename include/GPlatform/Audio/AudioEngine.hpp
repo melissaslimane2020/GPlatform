@@ -151,6 +151,14 @@ enum class AudioPlaybackErrorCode : std::uint8_t {
     BusUnavailable, VoiceLimitReached, DecoderInitializationFailed,
     PlaybackStartFailed, RuntimePlaybackFailure, RecoveryFailed
 };
+struct AudioResourceOwnershipStats {
+    std::uint64_t nativeSoundsAcquired = 0;
+    std::uint64_t nativeSoundsReleased = 0;
+    std::uint64_t activeNativeSounds = 0;
+    std::uint64_t peakActiveNativeSounds = 0;
+    std::uint64_t shutdownReleasedSounds = 0;
+};
+
 struct AudioPlaybackError {
     AudioPlaybackErrorCode code = AudioPlaybackErrorCode::None;
     std::int32_t nativeResult = 0;
@@ -301,6 +309,7 @@ public:
     [[nodiscard]] bool SetListener(const std::array<float, 3>& position,
         const std::array<float, 3>& direction, const std::array<float, 3>& worldUp) noexcept;
     [[nodiscard]] std::string GetLastError() const;
+    [[nodiscard]] AudioResourceOwnershipStats GetResourceOwnershipStats() const noexcept;
     [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
 private:
     std::shared_ptr<Detail::AudioEngineState> m_state;
