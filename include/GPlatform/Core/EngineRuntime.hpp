@@ -8,6 +8,8 @@
 
 #include <filesystem>
 #include <memory>
+#include <vector>
+#include <string>
 
 namespace GPlatform::Core
 {
@@ -23,7 +25,8 @@ namespace GPlatform::Core
         EngineRuntime& operator=(const EngineRuntime&) = delete;
 
         [[nodiscard]] bool Initialize(const std::filesystem::path& configPath = {},
-                                      std::size_t workerCount = 0);
+                                      std::size_t workerCount = 0,
+                                      const std::vector<std::string>& commandLineOverrides = {});
         void Shutdown() noexcept;
         void BeginFrame() noexcept { if (m_frameArena) m_frameArena->Reset(); }
         void SaveConfiguration() const noexcept;
@@ -40,6 +43,7 @@ namespace GPlatform::Core
         EventBus m_events;
         ResourceManager m_resources;
         Configuration m_config;
+        Configuration m_userConfig;
         std::unique_ptr<LinearArena> m_frameArena;
         std::filesystem::path m_configPath;
         bool m_initialized = false;
