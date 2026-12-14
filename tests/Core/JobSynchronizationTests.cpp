@@ -1,4 +1,5 @@
 #include "GPlatform/Core/JobSynchronization.hpp"
+#include "GPlatform/Core/JobSystem.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -100,6 +101,35 @@ int main()
     auto cancelledWait = std::async(std::launch::async, [&] { return cancellable.Wait(cancellation.get_token()); });
     cancellation.request_stop();
     Require(!cancelledWait.get());
+
+
+    // Exercise the primitives from actual JobSystem workers, not only raw threads.
+    JobSystem jobs;
+    Require(jobs.Start(4));
+    JobLatch jobLatch(12);
+    std::vector<std::future<void>> jobFutures;
+    for (int i = 0; i < 12; ++i)
+        jobFutures.push_back(jobs.Submit([&] { jobLatch.Arrive(); }));
+    Require(jobLatch.WaitFor(2s));
+    for (auto& future : jobFutures) future.get();
+
+    JobSemaphore permits(2, 2);
+    std::atomic<int> active{0};
+    std::atomic<int> peak{0};
+    jobFutures.clear();
+    for (int i = 0; i < 12; ++i)
+        jobFutures.push_back(jobs.Submit([&] {
+            Require(permits.Acquire());
+            const int now = active.fetch_add(1) + 1;
+            int observed = peak.load();
+            while (observed < now && !peak.compare_exchange_weak(observed, now)) {}
+            std::this_thread::sleep_for(2ms);
+            active.fetch_sub(1);
+            permits.Release();
+        }));
+    for (auto& future : jobFutures) future.get();
+    Require(peak == 2);
+    Require(jobs.Shutdown().completed);
 
     return 0;
 }
