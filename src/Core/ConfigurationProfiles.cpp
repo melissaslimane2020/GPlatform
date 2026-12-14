@@ -1,4 +1,5 @@
 #include "GPlatform/Core/ConfigurationProfiles.hpp"
+#include "GPlatform/Core/ConfigurationSecurity.hpp"
 
 #include <Windows.h>
 
@@ -291,14 +292,41 @@ namespace GPlatform::Core
         // Keep the named migration archive as well as the rolling atomic backup
         // created by Configuration::Save. The original remains untouched if
         // either backup creation or the atomic replacement fails.
+        std::vector<std::pair<std::string, std::string>> backupEntries(values.begin(), values.end());
+        std::sort(backupEntries.begin(), backupEntries.end(),
+            [](const auto& left, const auto& right) { return left.first < right.first; });
+        bool backupReady = true;
+        {
+            std::ofstream output(backup, std::ios::binary | std::ios::out | std::ios::trunc);
+            if (!output) backupReady = false;
+            for (const auto& [key, storedValue] : backupEntries)
+            {
+                if (!backupReady) break;
+                std::string value = storedValue;
+                if (ConfigurationSecurity::IsSensitiveKey(key) && !value.starts_with("dpapi:v1:"))
+                {
+                    std::string protectedValue;
+                    if (!ConfigurationSecurity::ProtectSecret(value, protectedValue))
+                    {
+                        backupReady = false;
+                        break;
+                    }
+                    value = std::move(protectedValue);
+                }
+                output << key << " = " << value << "\n";
+                if (!output) backupReady = false;
+            }
+            output.flush();
+            if (!output) backupReady = false;
+        }
         std::error_code error;
-        std::filesystem::copy_file(path, backup, std::filesystem::copy_options::none, error);
-        if (error || !FlushFileToDisk(backup))
+        if (!backupReady || !FlushFileToDisk(backup) ||
+            !ConfigurationSecurity::ApplyPrivateFilePermissions(backup))
         {
             std::error_code ignored;
             std::filesystem::remove(backup, ignored);
             return fail("migration.backup_failed",
-                "A durable pre-migration backup could not be created; original configuration was not changed.");
+                "A durable, encrypted and access-restricted pre-migration backup could not be created; original configuration was not changed.");
         }
         report.backupPath = backup;
 
