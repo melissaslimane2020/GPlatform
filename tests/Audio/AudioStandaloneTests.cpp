@@ -1177,6 +1177,12 @@ int main()
         assert(spatialSnapshot.listenerIndex == 1);
         assert(spatialSnapshot.distanceToListener > 0.99f &&
             spatialSnapshot.distanceToListener < 1.01f);
+        assert(spatialVoice.SetListenerIndex(AudioClosestListenerIndex));
+        assert(spatialVoice.GetListenerIndex() == AudioClosestListenerIndex);
+        engine.UpdateVoiceSpatialStates();
+        assert(spatialVoice.GetSpatialState(spatialSnapshot));
+        assert(spatialSnapshot.listenerIndex == 1);
+        assert(spatialVoice.SetListenerIndex(1));
         const auto previousSpatialRevision = spatialSnapshot.revision;
         assert(spatialVoice.SetPosition({6.0f, 1.0f, -2.0f}));
         engine.UpdateVoiceSpatialStates();
