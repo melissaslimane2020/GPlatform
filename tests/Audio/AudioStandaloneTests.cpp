@@ -2074,6 +2074,12 @@ int main()
         assert(restored[restoredConfiguredIndex].GetVolume() == 0.37f);
         assert(std::abs(restored[restoredConfiguredIndex].GetPitch() - 1.25f) < 0.001f);
         assert(restored[restoredConfiguredIndex].GetLooping());
+        assert(restored[restoredConfiguredIndex].GetBus() == "Master");
+        assert(restoreEngine.UpdateVoiceSpatialStates() >= 1);
+        AudioVoiceSpatialState restoredSpatial{};
+        assert(restored[restoredConfiguredIndex].GetSpatialState(restoredSpatial));
+        assert(std::abs(restoredSpatial.spatialBlend - 0.65f) < 0.001f);
+        assert(std::abs(restoredSpatial.position[0] - 3.0f) < 0.001f);
         AudioVoiceEnvelopeState restoredEnvelope{};
         assert(restored[restoredConfiguredIndex].GetEnvelopeState(restoredEnvelope));
         assert(restoredEnvelope.active && restoredEnvelope.stage == AudioVoiceEnvelopeStage::Attack);
