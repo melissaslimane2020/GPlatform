@@ -510,6 +510,33 @@ int main()
     assert(voice.Stop());
     assert(voice.GetCursorInPcmFrames(pausedFrame) && pausedFrame == 0);
     voice = {};
+
+    // StopAll must stop both internal playback paths. With a fully non-spatial
+    // blend, the secondary decoder is the audible path; verify rendered PCM
+    // becomes silent rather than checking only the primary voice handle.
+    AudioPlaybackOptions stopAllOptions{};
+    stopAllOptions.bus = "Effects";
+    stopAllOptions.spatialBlend = 0.0f;
+    AudioVoice stopAllVoice = engine.PlayFile(wavePath, stopAllOptions);
+    assert(stopAllVoice);
+    std::vector<float> audibleBeforeStop(512u * 2u);
+    std::uint64_t audibleFramesRead = 0;
+    assert(engine.ReadPcmFrames(audibleBeforeStop.data(), 512, audibleFramesRead));
+    assert(audibleFramesRead == 512);
+    float energyBeforeStop = 0.0f;
+    for (float sample : audibleBeforeStop) energyBeforeStop += std::abs(sample);
+    assert(energyBeforeStop > 0.01f);
+    engine.StopAll();
+    assert(!stopAllVoice.IsPlaying());
+    std::vector<float> silentAfterStop(512u * 2u);
+    std::uint64_t silentFramesRead = 0;
+    assert(engine.ReadPcmFrames(silentAfterStop.data(), 512, silentFramesRead));
+    assert(silentFramesRead == 512);
+    float energyAfterStop = 0.0f;
+    for (float sample : silentAfterStop) energyAfterStop += std::abs(sample);
+    assert(energyAfterStop < 1.0e-5f);
+    stopAllVoice = {};
+
     std::error_code ignored;
     std::filesystem::remove(wavePath, ignored);
 
