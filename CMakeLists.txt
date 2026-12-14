@@ -174,6 +174,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_include_directories(GPlatformFrameExecutionPipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformFrameExecutionPipelineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformFrameExecutionPipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformFrameExecutionPipelineTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.FrameExecutionPipeline COMMAND GPlatformFrameExecutionPipelineTests)
 
     add_executable(GPlatformAudioTests tests/Core/AudioTests.cpp)
