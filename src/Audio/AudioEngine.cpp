@@ -61,6 +61,7 @@ void MiniaudioTrackedFree(void* pointer) noexcept {
 #include <unordered_map>
 #include <thread>
 #include <chrono>
+#include <limits>
 namespace GPlatform::Audio::Detail {
 struct AudioEngineState;
 enum class AudioCommandType : std::uint8_t { SetBusDspGain, SetBusDspEnabled };
