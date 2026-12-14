@@ -37,7 +37,7 @@ void CopyText(char* target, std::size_t capacity, const std::string& value) {
     target[count] = '\0';
 }
 std::string ReadText(const char* value, std::size_t capacity) {
-    const char* end = std::find(value, value + capacity, '\\0');
+    const char* end = std::find(value, value + capacity, '\0');
     return std::string(value, end);
 }
 AudioPlaybackMetadata ConvertMetadata(const GpAudioMetadata& value) {
