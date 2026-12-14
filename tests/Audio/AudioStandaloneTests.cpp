@@ -1182,7 +1182,12 @@ int main()
         engine.UpdateVoiceSpatialStates();
         assert(spatialVoice.GetSpatialState(spatialSnapshot));
         assert(spatialSnapshot.listenerIndex == 1);
+        const auto associationStats = engine.GetVoiceSpatialManagerStats();
+        assert(associationStats.listenerCount == 4);
+        assert(associationStats.closestListenerVoices >= 1);
         assert(spatialVoice.SetListenerIndex(1));
+        engine.UpdateVoiceSpatialStates();
+        assert(engine.GetVoiceSpatialManagerStats().pinnedListenerVoices >= 1);
         const auto previousSpatialRevision = spatialSnapshot.revision;
         assert(spatialVoice.SetPosition({6.0f, 1.0f, -2.0f}));
         engine.UpdateVoiceSpatialStates();
