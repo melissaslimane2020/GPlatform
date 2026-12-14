@@ -572,6 +572,9 @@ int main()
     scheduledOptions.spatialBlend = 0.0f;
     const std::uint64_t startNow = engine.GetTimeInPcmFrames();
     assert(startNow > 0);
+    AudioPlaybackOptions staleScheduledOptions{};
+    staleScheduledOptions.startAtEngineFrame = startNow - 1;
+    assert(!engine.PlayFile(wavePath, staleScheduledOptions));
     scheduledOptions.startAtEngineFrame = startNow + 257;
     AudioVoice scheduledVoice = engine.PlayFile(wavePath, scheduledOptions);
     assert(scheduledVoice);
@@ -622,6 +625,24 @@ int main()
     assert(firstFrameAfterScheduledStopRead == 1);
     assert(std::abs(firstFrameAfterScheduledStop[0]) < 1.0e-5f);
     assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
+
+    // Stop cancels a pending future start; a later Play must start immediately.
+    AudioPlaybackOptions cancelledStartOptions{};
+    cancelledStartOptions.bus = "Effects";
+    cancelledStartOptions.spatialBlend = 0.0f;
+    cancelledStartOptions.startAtEngineFrame = engine.GetTimeInPcmFrames() + 257;
+    AudioVoice cancelledStartVoice = engine.PlayFile(wavePath, cancelledStartOptions);
+    assert(cancelledStartVoice);
+    assert(cancelledStartVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
+    assert(cancelledStartVoice.Stop());
+    assert(cancelledStartVoice.Play());
+    std::array<float, 2> immediateAfterCancel{};
+    std::uint64_t immediateAfterCancelRead = 0;
+    assert(engine.ReadPcmFrames(immediateAfterCancel.data(), 1, immediateAfterCancelRead));
+    assert(immediateAfterCancelRead == 1);
+    assert(std::abs(immediateAfterCancel[0]) > 0.01f);
+    assert(cancelledStartVoice.Stop());
+    cancelledStartVoice = {};
 
     // Pausing cancels a pending scheduled stop. Resuming after that old deadline
     // must keep producing PCM instead of inheriting the stale stop command.
