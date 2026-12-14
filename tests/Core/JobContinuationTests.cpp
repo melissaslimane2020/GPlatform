@@ -68,6 +68,22 @@ int main()
     voidContinuation.get();
     Require(stage.load(std::memory_order_acquire) == 3);
 
+
+    std::vector<std::function<int(int)>> stages;
+    stages.emplace_back([](int value) { return value + 3; });
+    stages.emplace_back([](int value) { return value * 4; });
+    stages.emplace_back([](int value) { return value - 2; });
+    auto chain = SubmitContinuationChain(jobs, [] { return 2; }, std::move(stages), JobPriority::High);
+    Require(chain.get() == 18);
+
+    std::vector<std::function<int(int)>> failedStages;
+    failedStages.emplace_back([](int) -> int { throw std::runtime_error("chain stage failed"); });
+    auto failedChain = SubmitContinuationChain(jobs, [] { return 1; }, std::move(failedStages));
+    bool chainFailurePropagated = false;
+    try { (void)failedChain.get(); }
+    catch (const std::runtime_error&) { chainFailurePropagated = true; }
+    Require(chainFailurePropagated);
+
     Require(jobs.Shutdown().completed);
     return 0;
 }
