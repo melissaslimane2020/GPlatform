@@ -1,7 +1,6 @@
 #include "GPlatform/Audio/AudioHeapInstrumentation.hpp"
 #include "GPlatform/Audio/AudioCommandQueue.hpp"
 #include <atomic>
-#include <condition_variable>
 #include <cstdlib>
 
 namespace GPlatform::Audio::Testing {
@@ -462,7 +461,7 @@ struct AudioEngineState {
         while (!stopDeviceRecoveryThread.load(std::memory_order_acquire)) {
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
             if (stopDeviceRecoveryThread.load(std::memory_order_acquire)) break;
-            std::scoped_lock lock(mutex);
+            std::unique_lock lock(mutex);
             if (!initialized || noDevice || interruptionMask != 0) continue;
             ma_device* device = ma_engine_get_device(&engine);
             if (device == nullptr) continue;
@@ -485,6 +484,7 @@ struct AudioEngineState {
                 ++deviceRecoveryStats.failedRecoveries;
                 deviceRecoveryStats.deviceStarted = false;
                 lastError = std::string("Audio output recovery failed: ") + ma_result_description(result);
+                lock.unlock();
                 std::this_thread::sleep_for(retryDelay);
                 retryDelay = std::min(retryDelay * 2, std::chrono::milliseconds(5000));
             }
@@ -494,6 +494,8 @@ struct AudioEngineState {
         stopDeviceRecoveryThread.store(true, std::memory_order_release);
         if (deviceRecoveryThread.joinable()) deviceRecoveryThread.join();
         std::scoped_lock lock(mutex);
+        deviceRecoveryStats.monitoring = false;
+        deviceRecoveryStats.deviceStarted = false;
         acceptingCommands.store(false, std::memory_order_seq_cst);
         interruptionMask = 0;
         interruptionStats = {};
