@@ -689,7 +689,13 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     timelineBuffer.overflowFrames.store(0, std::memory_order_relaxed);
     timelineBuffer.peakOccupancyFrames.store(0, std::memory_order_relaxed);
     try { timelineBuffer.ringBuffer.resize(static_cast<std::size_t>(config.timelineBufferFrames) * config.channels); }
-    catch (...) { timelineBuffer.ringCapacityFrames = 0; timelineBuffer.ringChannels = 0; return false; }
+    catch (...) {
+        timelineBuffer.ringCapacityFrames = 0;
+        timelineBuffer.ringChannels = 0;
+        timelineBuffer.ringBuffer.clear();
+        m_state->commandQueue.Reset();
+        return false;
+    }
     m_state->maxBusSlots = config.maxBuses;
     m_state->maxVoices = config.maxVoices;
     m_state->voiceStealingStats = {};
