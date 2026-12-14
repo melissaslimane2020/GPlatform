@@ -83,6 +83,8 @@ namespace GPlatform::Timeline
         [[nodiscard]] bool ScrubToFrame(std::uint64_t frame) noexcept;
         [[nodiscard]] bool EndScrub(bool resumePlayback = true) noexcept;
         [[nodiscard]] bool SetRate(double rate) noexcept;
+        [[nodiscard]] bool SetPitchPreservationEnabled(bool enabled) noexcept;
+        [[nodiscard]] bool IsPitchPreservationEnabled() const noexcept { return m_scheduler.IsPitchPreservationEnabled(); }
         void SetLooping(bool enabled) noexcept;
         [[nodiscard]] bool SetVisualEffects(std::vector<TimelineVisualEffect> effects) noexcept;
 
