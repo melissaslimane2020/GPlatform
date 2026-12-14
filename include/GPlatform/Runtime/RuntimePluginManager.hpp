@@ -14,6 +14,7 @@
 
 namespace GPlatform::Runtime
 {
+    class RuntimeDiagnostics;
     struct RuntimePluginHostState;
 
     struct RuntimePluginInfo
@@ -25,6 +26,8 @@ namespace GPlatform::Runtime
         std::uint32_t versionPatch = 0;
         std::filesystem::path libraryPath;
         RuntimePluginCapability capabilities = RuntimePluginCapability::None;
+        bool healthy = true;
+        std::string lastError;
     };
 
     // Native DLLs execute in-process. The public plugin boundary is C-compatible;
@@ -57,6 +60,8 @@ namespace GPlatform::Runtime
             const std::filesystem::path& replacementLibrary,
             std::string* error = nullptr);
         [[nodiscard]] bool UnloadAll(std::string* error = nullptr);
+        [[nodiscard]] std::size_t ProcessPendingFaults(RuntimeDiagnostics& diagnostics,
+            std::uint64_t frameIndex);
         [[nodiscard]] bool PublishEvent(const std::string& eventName,
             const void* payload = nullptr, std::size_t payloadSize = 0) const noexcept;
 
