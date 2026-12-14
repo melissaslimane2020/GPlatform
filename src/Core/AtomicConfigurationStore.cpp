@@ -1,4 +1,5 @@
 #include "GPlatform/Core/AtomicConfigurationStore.hpp"
+#include "GPlatform/Core/ConfigurationSecurity.hpp"
 
 #include <Windows.h>
 
@@ -201,10 +202,26 @@ namespace GPlatform::Core
                     std::sort(previousEntries.begin(), previousEntries.end(),
                         [](const auto& left, const auto& right) { return left.first < right.first; });
                     std::string previousPayload;
-                    for (const auto& [key, value] : previousEntries)
+                    for (const auto& [key, storedValue] : previousEntries)
+                    {
+                        std::string value = storedValue;
+                        if (ConfigurationSecurity::IsSensitiveKey(key) && !value.starts_with("dpapi:v1:"))
+                        {
+                            std::string protectedValue;
+                            if (!ConfigurationSecurity::ProtectSecret(value, protectedValue))
+                            {
+                                AddIssue(issues, path, "security.backup_encryption_failed",
+                                    "A sensitive value could not be encrypted for the configuration backup.");
+                                if (report) report->message = "Sensitive backup encryption failed; save was aborted.";
+                                return false;
+                            }
+                            value = std::move(protectedValue);
+                        }
                         previousPayload += key + " = " + value + "\n";
+                    }
 
-                    if (!WriteVerifiedSnapshot(backup, previousPayload))
+                    if (!WriteVerifiedSnapshot(backup, previousPayload) ||
+                        !ConfigurationSecurity::ApplyPrivateFilePermissions(backup))
                     {
                         AddIssue(issues, path, "io.backup_failed",
                             "The previous valid configuration could not be backed up; save was aborted.");
@@ -216,14 +233,15 @@ namespace GPlatform::Core
             }
         }
 
-        if (!WriteVerifiedSnapshot(path, payload))
+        if (!WriteVerifiedSnapshot(path, payload) ||
+            !ConfigurationSecurity::ApplyPrivateFilePermissions(path))
         {
             AddIssue(issues, path, "io.atomic_replace_failed",
-                "The durable temporary file could not atomically replace the configuration.");
-            if (report) report->message = "Atomic replacement or durability flush failed; the verified backup remains available.";
+                "The durable temporary file could not atomically replace the configuration or secure its permissions.");
+            if (report) report->message = "Atomic replacement or private permission enforcement failed; the verified backup remains available.";
             return false;
         }
-        if (report) report->message = "Configuration snapshot committed atomically.";
+        if (report) report->message = "Configuration snapshot committed atomically with private file permissions.";
         return true;
     }
 
