@@ -146,6 +146,8 @@ int main()
     hoverPatch.background = RGB(44, 55, 66);
     if (!model.UpdateWidgetStateStyle(WidgetVisualState::Hover, hoverPatch)) return 26;
     if (!manager.FindWidgetStateStyle("stable.widget.one", WidgetVisualState::Hover)) return 27;
+    if (!model.Undo() || manager.FindWidgetStateStyle("stable.widget.one", WidgetVisualState::Hover)) return 70;
+    if (!model.Redo() || !manager.FindWidgetStateStyle("stable.widget.one", WidgetVisualState::Hover)) return 71;
     if (model.Compare().empty()) return 28;
 
     const auto exportPath = std::filesystem::temp_directory_path() / L"GPlatformThemeDesignerRoundTrip.gtheme";
