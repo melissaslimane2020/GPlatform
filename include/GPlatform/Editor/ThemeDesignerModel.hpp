@@ -87,8 +87,9 @@ namespace GPlatform::Editor
         };
 
         [[nodiscard]] bool Capture(Snapshot& snapshot) const noexcept;
+        [[nodiscard]] bool ApplySnapshot(const Snapshot& snapshot) noexcept;
         [[nodiscard]] bool Restore(const Snapshot& snapshot) noexcept;
-        [[nodiscard]] bool CommitMutation(const Snapshot& before) noexcept;
+        [[nodiscard]] bool CommitMutation(const Snapshot& before, const Snapshot& candidate) noexcept;
         [[nodiscard]] static ThemeDesignerCategory CategoryFor(std::string_view key) noexcept;
         [[nodiscard]] static std::vector<std::string> AllTokenKeys();
 
