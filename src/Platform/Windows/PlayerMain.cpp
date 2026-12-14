@@ -181,21 +181,38 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     MSG message{};
     while (player.running)
     {
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
-        {
-            if (message.message == WM_QUIT) player.running = false;
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-        if (!player.running) break;
-
         const auto now = std::chrono::steady_clock::now();
         const double delta = std::chrono::duration<double>(now - previousFrame).count();
         previousFrame = now;
-        (void)player.runtime.Tick(delta, [&](double)
+
+        const auto frame = player.runtime.TickFrame(delta,
+            [&](GPlatform::Input::InputSystem&)
+            {
+                // Platform messages are drained inside the pipeline's Input phase,
+                // so no simulation or rendering can overtake this frame's input.
+                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+                {
+                    if (message.message == WM_QUIT) player.running = false;
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+                return player.running;
+            },
+            [&](double)
+            {
+                player.renderer.Render(player.runtime.GetRuntimeScene(), &player.runtime);
+            });
+
+        if (!player.running) break;
+        if (!frame.completed)
         {
-            player.renderer.Render(player.runtime.GetRuntimeScene(), &player.runtime);
-        });
+            const std::wstring error = frame.error.empty()
+                ? L"Frame execution failed."
+                : std::wstring(frame.error.begin(), frame.error.end());
+            MessageBoxW(window, error.c_str(), PlayerTitle, MB_OK | MB_ICONERROR);
+            player.running = false;
+            break;
+        }
         Sleep(1);
     }
 
