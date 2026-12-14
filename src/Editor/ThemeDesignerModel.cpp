@@ -164,14 +164,9 @@ namespace GPlatform::Editor
         if (!m_manager || path.empty()) return false;
         Snapshot before;
         if (!Capture(before)) return false;
-        // Load is currently the only parser for the persisted .gtheme format.
-        // Capture the parsed result, immediately put the live model back, then
-        // apply the candidate through the same preview transaction as every edit.
-        if (!m_manager->Load(path)) { (void)ApplySnapshot(before); return false; }
         Snapshot imported;
-        const bool captured = Capture(imported) && imported.tokens.Validate();
-        const bool restored = ApplySnapshot(before);
-        if (!captured || !restored) return false;
+        if (!m_manager->LoadSnapshot(path, imported.tokens, imported.widgetStyles, imported.widgetStates))
+            return false;
         return CommitMutation(before, imported);
     }
 
