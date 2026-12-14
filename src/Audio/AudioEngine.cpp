@@ -395,6 +395,8 @@ struct AudioVoiceState {
     float volume = 1.0f;
     float spatialBlend = 0.0f;
     ma_uint64 pausedFrame = 0;
+    ma_uint64 scheduledStartFrame = 0;
+    ma_uint64 scheduledStopFrame = 0;
     void DestroyLocked() noexcept {
         if (playbackState != AudioPlaybackState::Finished) playbackState = AudioPlaybackState::Invalidated;
         if (initialized.exchange(false, std::memory_order_acq_rel)) ma_sound_uninit(&sound);
@@ -700,6 +702,11 @@ std::uint32_t AudioEngine::GetChannels() const noexcept {
     if (!m_state) return 0;
     std::scoped_lock lock(m_state->mutex);
     return m_state->initialized ? ma_engine_get_channels(&m_state->engine) : 0;
+}
+std::uint64_t AudioEngine::GetTimeInPcmFrames() const noexcept {
+    if (!m_state) return 0;
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->initialized ? ma_engine_get_time_in_pcm_frames(&m_state->engine) : 0;
 }
 AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options) {
     if (!m_state || path.empty() || !std::isfinite(options.volume) || options.volume < 0.0f ||
@@ -1308,11 +1315,25 @@ AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
     if (!owner->initialized) return AudioPlaybackState::Invalidated;
     if (!m_state->initialized.load(std::memory_order_acquire))
         return m_state->playbackState == AudioPlaybackState::Finished ? AudioPlaybackState::Finished : AudioPlaybackState::Invalidated;
-    if (m_state->playbackState == AudioPlaybackState::Playing) {
+    const ma_uint64 engineFrame = ma_engine_get_time_in_pcm_frames(&owner->engine);
+    const bool primaryPlaying = ma_sound_is_playing(&m_state->sound) == MA_TRUE;
+    const bool secondaryPlaying = ma_sound_is_playing(&m_state->nonSpatialSound) == MA_TRUE;
+    if (m_state->playbackState == AudioPlaybackState::Scheduled) {
+        if (primaryPlaying && secondaryPlaying) {
+            m_state->playbackState = AudioPlaybackState::Playing;
+            m_state->scheduledStartFrame = 0;
+        } else if (primaryPlaying != secondaryPlaying || engineFrame > m_state->scheduledStartFrame) {
+            m_state->playbackState = AudioPlaybackState::Failed;
+        }
+    } else if (m_state->playbackState == AudioPlaybackState::Playing) {
         if (ma_sound_at_end(&m_state->sound)) {
             m_state->playbackState = AudioPlaybackState::Finished;
-        } else if (ma_sound_is_playing(&m_state->sound) != MA_TRUE ||
-            ma_sound_is_playing(&m_state->nonSpatialSound) != MA_TRUE) {
+        } else if (m_state->scheduledStopFrame != 0 && engineFrame >= m_state->scheduledStopFrame &&
+            !primaryPlaying && !secondaryPlaying) {
+            m_state->playbackState = AudioPlaybackState::Stopped;
+            m_state->scheduledStopFrame = 0;
+            m_state->pausedFrame = 0;
+        } else if (primaryPlaying != secondaryPlaying || (!primaryPlaying && !secondaryPlaying)) {
             // A native playback path stopped unexpectedly. Do not report the
             // logical voice as playing while its spatial pair is desynchronized.
             m_state->playbackState = AudioPlaybackState::Failed;
@@ -1388,8 +1409,61 @@ bool AudioVoice::Stop() noexcept {
         m_state->playbackState = AudioPlaybackState::Failed;
         return false;
     }
+    ma_sound_set_stop_time_in_pcm_frames(&m_state->sound, 0);
+    ma_sound_set_stop_time_in_pcm_frames(&m_state->nonSpatialSound, 0);
     m_state->pausedFrame = 0;
+    m_state->scheduledStartFrame = 0;
+    m_state->scheduledStopFrame = 0;
     m_state->playbackState = AudioPlaybackState::Stopped;
+    return true;
+}
+bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->nonSpatialInitialized || m_state->playbackState == AudioPlaybackState::Playing ||
+        m_state->playbackState == AudioPlaybackState::Scheduled ||
+        m_state->playbackState == AudioPlaybackState::Failed ||
+        m_state->playbackState == AudioPlaybackState::Invalidated ||
+        m_state->playbackState == AudioPlaybackState::Finished) return false;
+    const ma_uint64 now = ma_engine_get_time_in_pcm_frames(&owner->engine);
+    if (engineFrame < now) return false;
+    const ma_uint64 sourceFrame = m_state->playbackState == AudioPlaybackState::Paused ? m_state->pausedFrame : 0;
+    if (ma_sound_stop(&m_state->sound) != MA_SUCCESS || ma_sound_stop(&m_state->nonSpatialSound) != MA_SUCCESS ||
+        ma_sound_seek_to_pcm_frame(&m_state->sound, sourceFrame) != MA_SUCCESS ||
+        ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, sourceFrame) != MA_SUCCESS) {
+        m_state->playbackState = AudioPlaybackState::Failed;
+        return false;
+    }
+    ma_sound_set_stop_time_in_pcm_frames(&m_state->sound, 0);
+    ma_sound_set_stop_time_in_pcm_frames(&m_state->nonSpatialSound, 0);
+    ma_sound_set_start_time_in_pcm_frames(&m_state->sound, engineFrame);
+    ma_sound_set_start_time_in_pcm_frames(&m_state->nonSpatialSound, engineFrame);
+    if (ma_sound_start(&m_state->sound) != MA_SUCCESS || ma_sound_start(&m_state->nonSpatialSound) != MA_SUCCESS) {
+        (void)ma_sound_stop(&m_state->sound);
+        (void)ma_sound_stop(&m_state->nonSpatialSound);
+        m_state->playbackState = AudioPlaybackState::Failed;
+        return false;
+    }
+    m_state->pausedFrame = sourceFrame;
+    m_state->scheduledStartFrame = engineFrame;
+    m_state->scheduledStopFrame = 0;
+    m_state->playbackState = AudioPlaybackState::Scheduled;
+    return true;
+}
+bool AudioVoice::ScheduleStopAtEngineFrame(std::uint64_t engineFrame) noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->nonSpatialInitialized || m_state->playbackState != AudioPlaybackState::Playing) return false;
+    const ma_uint64 now = ma_engine_get_time_in_pcm_frames(&owner->engine);
+    if (engineFrame <= now || (m_state->scheduledStopFrame != 0 && engineFrame >= m_state->scheduledStopFrame))
+        return false;
+    ma_sound_set_stop_time_in_pcm_frames(&m_state->sound, engineFrame);
+    ma_sound_set_stop_time_in_pcm_frames(&m_state->nonSpatialSound, engineFrame);
+    m_state->scheduledStopFrame = engineFrame;
     return true;
 }
 bool AudioVoice::SeekToPcmFrame(std::uint64_t frame) noexcept {
