@@ -27,6 +27,7 @@ namespace GPlatform::Editor
         ThemeTokenRegistry tokens;
         std::unordered_map<ThemeManager::WidgetKey, ThemeWidgetStyle> widgetStyles;
         std::unordered_map<ThemeManager::WidgetKey, WidgetStylingEngine::Entry> widgetStates;
+        std::unordered_map<ThemeManager::WidgetKey, ThemeManager::WidgetKey> widgetIdentityOverrides;
 
         [[nodiscard]] bool IsValid() const noexcept;
         [[nodiscard]] bool Capture(const ThemeManager& manager) noexcept;
