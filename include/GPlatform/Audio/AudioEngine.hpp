@@ -58,6 +58,19 @@ struct AudioDspRuntimeStats {
     float peakLevel = 0.0f;
     float rmsLevel = 0.0f;
 };
+struct AudioArtifactDetectionStats {
+    std::uint64_t analyzedSamples = 0;
+    std::uint64_t analyzedBlocks = 0;
+    std::uint64_t clickCandidates = 0;
+    std::uint64_t clippedSamples = 0;
+    std::uint64_t nonFiniteSamples = 0;
+    std::uint64_t silentBlocks = 0;
+    std::uint64_t boundaryDiscontinuities = 0;
+    float maximumSamplePeak = 0.0f;
+    float maximumAdjacentDelta = 0.0f;
+    float clickThreshold = 0.8f;
+    float clippingThreshold = 0.999f;
+};
 struct AudioEngineConfig {
     unsigned int sampleRate = 48000;
     unsigned int channels = 2;
@@ -433,6 +446,8 @@ public:
     [[nodiscard]] std::size_t GetBusDspEffectCount(const std::string& name) const noexcept;
     [[nodiscard]] AudioDspChain::ProcessingStats GetBusDspProcessingStats(const std::string& name) const noexcept;
     [[nodiscard]] AudioDspRuntimeStats GetBusDspRuntimeStats(const std::string& name) const noexcept;
+    // Scans post-DSP PCM blocks for click-like jumps, clipping, invalid samples and silence.
+    [[nodiscard]] AudioArtifactDetectionStats GetBusArtifactDetectionStats(const std::string& name) const noexcept;
     [[nodiscard]] bool ReadPcmFrames(float* output, std::uint64_t frameCount, std::uint64_t& framesRead) noexcept;
     // External timeline PCM source. Replacing/clearing waits for in-flight callbacks on the control thread.
     [[nodiscard]] bool SetTimelinePcmCallback(AudioPcmCallback callback, void* context) noexcept;
