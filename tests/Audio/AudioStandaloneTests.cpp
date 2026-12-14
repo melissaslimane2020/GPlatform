@@ -1164,6 +1164,19 @@ int main()
         assert(spatialManagerStats.spatialVoices >= 1);
         const auto allSpatialStates = engine.GetVoiceSpatialStates();
         assert(!allSpatialStates.empty());
+        assert(engine.GetListenerCount() == 4);
+        assert(engine.SetListener(1, {5.0f, 1.0f, -1.0f}, {0.0f, 0.0f, -1.0f},
+            {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}));
+        assert(spatialVoice.SetListenerIndex(1));
+        assert(spatialVoice.GetListenerIndex() == 1);
+        assert(!spatialVoice.SetListenerIndex(4));
+        assert(!engine.SetListener(4, {0.0f,0.0f,0.0f}, {0.0f,0.0f,-1.0f},
+            {0.0f,1.0f,0.0f}, {0.0f,0.0f,0.0f}));
+        engine.UpdateVoiceSpatialStates();
+        assert(spatialVoice.GetSpatialState(spatialSnapshot));
+        assert(spatialSnapshot.listenerIndex == 1);
+        assert(spatialSnapshot.distanceToListener > 0.99f &&
+            spatialSnapshot.distanceToListener < 1.01f);
         const auto previousSpatialRevision = spatialSnapshot.revision;
         assert(spatialVoice.SetPosition({6.0f, 1.0f, -2.0f}));
         engine.UpdateVoiceSpatialStates();
