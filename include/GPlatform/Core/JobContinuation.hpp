@@ -89,4 +89,100 @@ namespace GPlatform::Core
 
         return result;
     }
+
+    namespace Detail
+    {
+        template<class Value>
+        struct ContinuationChainState
+        {
+            JobSystem* jobs = nullptr;
+            std::vector<std::function<Value(Value)>> continuations;
+            std::size_t next = 0;
+            JobPriority priority = JobPriority::Normal;
+            std::shared_ptr<std::promise<Value>> completion;
+        };
+
+        template<class Value>
+        void ScheduleNextContinuation(
+            const std::shared_ptr<ContinuationChainState<Value>>& state,
+            Value value) noexcept
+        {
+            if (state->next >= state->continuations.size())
+            {
+                try { state->completion->set_value(std::move(value)); }
+                catch (...) { }
+                return;
+            }
+
+            auto continuation = std::move(state->continuations[state->next++]);
+            try
+            {
+                (void)state->jobs->Submit(state->priority,
+                    [state, continuation = std::move(continuation),
+                        value = std::move(value)]() mutable
+                    {
+                        try
+                        {
+                            auto nextValue = std::invoke(continuation, std::move(value));
+                            ScheduleNextContinuation(state, std::move(nextValue));
+                        }
+                        catch (...)
+                        {
+                            try { state->completion->set_exception(std::current_exception()); }
+                            catch (...) { }
+                        }
+                    });
+            }
+            catch (...)
+            {
+                try { state->completion->set_exception(std::current_exception()); }
+                catch (...) { }
+            }
+        }
+    }
+
+    // A typed, non-blocking chain. Every continuation is submitted as a new
+    // scheduler job after the preceding stage completes; no worker waits on a future.
+    template<class Parent, class Value = std::invoke_result_t<std::decay_t<Parent>&>>
+    std::future<Value> SubmitContinuationChain(
+        JobSystem& jobs,
+        Parent&& parent,
+        std::vector<std::function<Value(Value)>> continuations,
+        JobPriority priority = JobPriority::Normal)
+    {
+        static_assert(!std::is_void_v<Value>,
+            "Continuation chains require a value type shared by all stages.");
+
+        auto state = std::make_shared<Detail::ContinuationChainState<Value>>();
+        state->jobs = &jobs;
+        state->continuations = std::move(continuations);
+        state->priority = priority;
+        state->completion = std::make_shared<std::promise<Value>>();
+        auto result = state->completion->get_future();
+
+        try
+        {
+            (void)jobs.Submit(priority,
+                [&jobs, state, parentTask = std::decay_t<Parent>(std::forward<Parent>(parent))]() mutable
+                {
+                    try
+                    {
+                        auto value = std::invoke(parentTask);
+                        Detail::ScheduleNextContinuation(state, std::move(value));
+                    }
+                    catch (...)
+                    {
+                        try { state->completion->set_exception(std::current_exception()); }
+                        catch (...) { }
+                    }
+                });
+        }
+        catch (...)
+        {
+            try { state->completion->set_exception(std::current_exception()); }
+            catch (...) { }
+        }
+
+        return result;
+    }
 }
