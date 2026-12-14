@@ -207,7 +207,8 @@ namespace GPlatform::Editor
         ThemeTokenRegistry candidate;
         const bool valid = loaded && m_manager->ExportTokens(candidate) && candidate.Validate();
         const bool restored = m_manager->Load(backupPath);
-        std::filesystem::remove(backupPath, error);
+        if (restored) std::filesystem::remove(backupPath, error);
+        // Keep the backup on disk if restoration fails; deleting the only recovery copy would be unsafe.
         return valid && restored;
     }
 
