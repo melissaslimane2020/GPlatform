@@ -1,6 +1,7 @@
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeTokens.hpp"
 #include "GPlatform/Editor/WidgetStylingEngine.hpp"
+#include "GPlatform/Editor/Win32WidgetStylingAdapter.hpp"
 
 #include <commctrl.h>
 #include <commdlg.h>
@@ -478,7 +479,8 @@ namespace GPlatform::Editor
         }
     }
 
-    ThemeManager::ThemeManager() : m_stylingEngine(std::make_unique<WidgetStylingEngine>()) {}
+    ThemeManager::ThemeManager() : m_stylingEngine(std::make_unique<WidgetStylingEngine>()),
+        m_win32Adapter(std::make_unique<Win32WidgetStylingAdapter>(*m_stylingEngine)) {}
 
     ThemeManager& ThemeManager::Instance() noexcept
     {
@@ -486,18 +488,7 @@ namespace GPlatform::Editor
         return instance;
     }
 
-    ThemeManager::~ThemeManager()
-    {
-        if (m_bodyFont) DeleteObject(m_bodyFont);
-        if (m_titleFont) DeleteObject(m_titleFont);
-        if (m_windowBrush) DeleteObject(m_windowBrush);
-        if (m_panelBrush) DeleteObject(m_panelBrush);
-        if (m_controlBrush) DeleteObject(m_controlBrush);
-        if (m_buttonBrush) DeleteObject(m_buttonBrush);
-        if (m_menuBrush) DeleteObject(m_menuBrush);
-        for (auto& [id, font] : m_widgetFonts) { (void)id; if (font) DeleteObject(font); }
-        for (auto& [id, brush] : m_widgetBrushes) { (void)id; if (brush) DeleteObject(brush); }
-    }
+    ThemeManager::~ThemeManager() = default;
 
     bool ThemeManager::SetRootIdentity(HWND root, std::string_view logicalId) noexcept
     {
@@ -1215,208 +1206,37 @@ namespace GPlatform::Editor
 
     void ThemeManager::RebuildResources() noexcept
     {
-        if (m_bodyFont) DeleteObject(m_bodyFont);
-        if (m_titleFont) DeleteObject(m_titleFont);
-        if (m_windowBrush) DeleteObject(m_windowBrush);
-        if (m_panelBrush) DeleteObject(m_panelBrush);
-        if (m_controlBrush) DeleteObject(m_controlBrush);
-        if (m_buttonBrush) DeleteObject(m_buttonBrush);
-        if (m_menuBrush) DeleteObject(m_menuBrush);
-        for (auto& [id, font] : m_widgetFonts) { (void)id; if (font) DeleteObject(font); }
-        for (auto& [id, brush] : m_widgetBrushes) { (void)id; if (brush) DeleteObject(brush); }
-        m_widgetFonts.clear();
-        m_widgetBrushes.clear();
-        m_bodyFont = CreateFontW(-MulDiv(m_metrics.bodyFontPoints, 96, 72), 0, 0, 0,
-            FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        m_titleFont = CreateFontW(-MulDiv(m_metrics.titleFontPoints, 96, 72), 0, 0, 0,
-            FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        m_windowBrush = CreateSolidBrush(m_palette.windowBackground);
-        m_panelBrush = CreateSolidBrush(m_palette.panelBackground);
-        m_controlBrush = CreateSolidBrush(m_palette.controlBackground);
-        m_buttonBrush = CreateSolidBrush(m_palette.buttonBackground);
-        m_menuBrush = CreateSolidBrush(m_palette.menuBackground);
-        for (const auto& [id, style] : m_stylingEngine->BaseStyles())
-        {
-            if (style.background != CLR_INVALID) m_widgetBrushes.emplace(id, CreateSolidBrush(style.background));
-            if (style.fontPoints < 0 && style.fontFace.empty() && style.fontWeight < 0) continue;
-            const int points = style.fontPoints >= 0 ? style.fontPoints : m_metrics.bodyFontPoints;
-            const int weight = style.fontWeight >= 0 ? style.fontWeight : FW_NORMAL;
-            const wchar_t* face = style.fontFace.empty() ? L"Segoe UI" : style.fontFace.c_str();
-            HFONT font = CreateFontW(-MulDiv(points, 96, 72), 0, 0, 0, weight, FALSE, FALSE, FALSE,
-                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                DEFAULT_PITCH | FF_DONTCARE, face);
-            if (font) m_widgetFonts.emplace(id, font);
-        }
-    }
-
-    BOOL CALLBACK ThemeManager::ApplyChildTheme(HWND child, LPARAM context) noexcept
-    {
-        auto* self = reinterpret_cast<ThemeManager*>(context);
-        if (!self || !IsWindow(child)) return TRUE;
-        const auto* style = self->FindWidgetStyle(StableWidgetKey(child));
-        const auto widgetId = StableWidgetKey(child);
-        const HFONT font = style && self->m_widgetFonts.contains(widgetId) ? self->m_widgetFonts.at(widgetId) :
-            (IsTitleControl(child) ? self->m_titleFont : self->m_bodyFont);
-        SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-        if (style)
-        {
-            EnableWindow(child, style->enabled ? TRUE : FALSE);
-            ShowWindow(child, style->visible ? SW_SHOWNA : SW_HIDE);
-            if (style->width > 0 || style->height > 0)
-            {
-                RECT bounds{};
-                if (GetWindowRect(child, &bounds))
-                {
-                    HWND parent = GetParent(child);
-                    POINT origin{ bounds.left, bounds.top };
-                    if (parent) ScreenToClient(parent, &origin);
-                    SetWindowPos(child, nullptr, origin.x, origin.y,
-                        style->width > 0 ? style->width : bounds.right - bounds.left,
-                        style->height > 0 ? style->height : bounds.bottom - bounds.top,
-                        SWP_NOZORDER | SWP_NOACTIVATE);
-                }
-            }
-        }
-        if (IsButtonControl(child))
-        {
-            const LONG_PTR style = GetWindowLongPtrW(child, GWL_STYLE);
-            const LONG_PTR type = style & BS_TYPEMASK;
-            if (type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON)
-                SetWindowLongPtrW(child, GWL_STYLE, (style & ~BS_TYPEMASK) | BS_OWNERDRAW);
-        }
-        InvalidateRect(child, nullptr, TRUE);
-        return TRUE;
+        if (m_win32Adapter) m_win32Adapter->RebuildResources(m_palette, m_metrics);
     }
 
     void ThemeManager::ApplyToWindow(HWND root) noexcept
     {
-        if (!root || !IsWindow(root)) return;
-        EnumChildWindows(root, ApplyChildTheme, reinterpret_cast<LPARAM>(this));
-        InvalidateRect(root, nullptr, TRUE);
-        RedrawWindow(root, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
+        if (m_win32Adapter) m_win32Adapter->ApplyToWindow(root, StableWidgetKey);
     }
 
     HBRUSH ThemeManager::HandleColorMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept
     {
-        HDC dc = reinterpret_cast<HDC>(wParam);
-        const HWND control = reinterpret_cast<HWND>(lParam);
-        const auto* style = FindWidgetStyle(StableWidgetKey(control));
-        const auto brush = m_widgetBrushes.find(StableWidgetKey(control));
-        if (style)
-        {
-            SetTextColor(dc, style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary);
-            if (style->background != CLR_INVALID)
-            {
-                SetBkColor(dc, style->background);
-                return brush != m_widgetBrushes.end() ? brush->second : m_controlBrush;
-            }
-        }
-        if (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX)
-        {
-            SetTextColor(dc, style && style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary);
-            const COLORREF background = style && style->background != CLR_INVALID ? style->background : m_palette.controlBackground;
-            SetBkColor(dc, background);
-            return style && brush != m_widgetBrushes.end() ? brush->second : m_controlBrush;
-        }
-        if (message == WM_CTLCOLORSTATIC)
-        {
-            SetTextColor(dc, style && style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary);
-            if (style && style->background != CLR_INVALID)
-            {
-                SetBkColor(dc, style->background);
-                return brush != m_widgetBrushes.end() ? brush->second : m_panelBrush;
-            }
-            SetBkMode(dc, TRANSPARENT);
-            return m_panelBrush;
-        }
-        if (message == WM_CTLCOLORBTN)
-        {
-            SetTextColor(dc, style && style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary);
-            const COLORREF background = style && style->background != CLR_INVALID ? style->background : m_palette.buttonBackground;
-            SetBkColor(dc, background);
-            return style && brush != m_widgetBrushes.end() ? brush->second : m_buttonBrush;
-        }
-        if (message == WM_CTLCOLORDLG)
-            return m_panelBrush;
-        return m_windowBrush;
+        return m_win32Adapter ? m_win32Adapter->HandleColorMessage(message, wParam, lParam, StableWidgetKey) : nullptr;
+    }
+
+    HBRUSH ThemeManager::MenuBrush() const noexcept
+    {
+        return m_win32Adapter ? m_win32Adapter->MenuBrush() : nullptr;
+    }
+
+    HBRUSH ThemeManager::WindowBrush() const noexcept
+    {
+        return m_win32Adapter ? m_win32Adapter->WindowBrush() : nullptr;
     }
 
     bool ThemeManager::DrawButton(const DRAWITEMSTRUCT* item) noexcept
     {
-        if (!item) return false;
-        if (item->CtlType == ODT_BUTTON)
-        {
-            const auto key = StableWidgetKey(item->hwndItem);
-            WidgetVisualState state = WidgetVisualState::Normal;
-            if ((item->itemState & ODS_DISABLED) != 0) state = WidgetVisualState::Disabled;
-            else if ((item->itemState & ODS_SELECTED) != 0) state = WidgetVisualState::Pressed;
-            else if ((item->itemState & ODS_CHECKED) != 0) state = WidgetVisualState::Selected;
-            else if ((item->itemState & ODS_HOTLIGHT) != 0) state = WidgetVisualState::Hover;
-            else if ((item->itemState & ODS_FOCUS) != 0) state = WidgetVisualState::Focus;
-            if (m_stylingEngine) (void)m_stylingEngine->SetState(key, state);
-            const auto* base = FindWidgetStyle(key);
-            const ThemeWidgetStyle emptyBase{};
-            const auto& inherited = base ? *base : emptyBase;
-            auto resolved = m_stylingEngine ? m_stylingEngine->Resolve(key, inherited) :
-                ResolvedWidgetStyle{inherited.background, inherited.foreground, inherited.border,
-                    inherited.hover, inherited.pressed, inherited.borderThickness, inherited.cornerRadius};
-            if (state == WidgetVisualState::Hover && resolved.background != CLR_INVALID)
-                resolved.hover = resolved.background;
-            if (state == WidgetVisualState::Pressed && resolved.background != CLR_INVALID)
-                resolved.pressed = resolved.background;
-            DrawRoundedButton(*item, m_palette, m_metrics, &resolved);
-            return true;
-        }
-        if (item->CtlType == ODT_STATIC)
-        {
-            HBRUSH brush = CreateSolidBrush(m_palette.panelBackground);
-            HPEN pen = CreatePen(PS_SOLID, m_metrics.borderThickness, m_palette.border);
-            const auto oldBrush = SelectObject(item->hDC, brush);
-            const auto oldPen = SelectObject(item->hDC, pen);
-            RECT rect = item->rcItem;
-            InflateRect(&rect, -1, -1);
-            const int radius = m_metrics.buttonCornerRadius * 2;
-            RoundRect(item->hDC, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
-            SelectObject(item->hDC, oldBrush);
-            SelectObject(item->hDC, oldPen);
-            DeleteObject(brush);
-            DeleteObject(pen);
-            return true;
-        }
-        return false;
+        return m_win32Adapter && m_win32Adapter->DrawItem(item, StableWidgetKey);
     }
 
     LRESULT ThemeManager::HandleCustomDraw(const NMHDR* notification) noexcept
     {
-        if (!notification || notification->code != NM_CUSTOMDRAW) return 0;
-        const auto* draw = reinterpret_cast<const NMCUSTOMDRAW*>(notification);
-        if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
-        if (draw->dwDrawStage == CDDS_ITEMPREPAINT)
-        {
-            const auto key = StableWidgetKey(notification->hwndFrom);
-            WidgetVisualState state = WidgetVisualState::Normal;
-            if ((draw->uItemState & CDIS_DISABLED) != 0) state = WidgetVisualState::Disabled;
-            else if ((draw->uItemState & CDIS_SELECTED) != 0) state = WidgetVisualState::Selected;
-            else if ((draw->uItemState & CDIS_HOT) != 0) state = WidgetVisualState::Hover;
-            else if ((draw->uItemState & CDIS_FOCUS) != 0) state = WidgetVisualState::Focus;
-            if (m_stylingEngine) (void)m_stylingEngine->SetState(key, state);
-            const auto* base = FindWidgetStyle(key);
-            const ThemeWidgetStyle emptyBase{};
-            const auto& inherited = base ? *base : emptyBase;
-            const auto resolved = m_stylingEngine ? m_stylingEngine->Resolve(key, inherited) :
-                ResolvedWidgetStyle{inherited.background, inherited.foreground, inherited.border,
-                    inherited.hover, inherited.pressed, inherited.borderThickness, inherited.cornerRadius};
-            auto* mutableDraw = const_cast<NMCUSTOMDRAW*>(draw);
-            mutableDraw->clrText = resolved.foreground != CLR_INVALID ? resolved.foreground :
-                (state == WidgetVisualState::Disabled ? m_palette.textSecondary :
-                    state == WidgetVisualState::Selected ? m_palette.selectionText : m_palette.textPrimary);
-            mutableDraw->clrTextBk = resolved.background != CLR_INVALID ? resolved.background :
-                (state == WidgetVisualState::Disabled ? m_palette.panelHeader :
-                    state == WidgetVisualState::Selected ? m_palette.selectionBackground : m_palette.panelBackground);
-            return CDRF_DODEFAULT;
-        }
-        return CDRF_DODEFAULT;
+        return m_win32Adapter ? m_win32Adapter->HandleCustomDraw(notification, StableWidgetKey) : 0;
     }
+
 }
