@@ -104,7 +104,6 @@ int main()
     for (std::size_t i = 1; i < persistedStates.size(); ++i)
     {
         const auto* patch = theme.FindWidgetStateStyle("test.widget.4201", persistedStates[i]);
-        const auto index = static_cast<BYTE>(i);
         if (!patch ||
             patch->background != RGB(static_cast<BYTE>(10 + i), static_cast<BYTE>(20 + i), static_cast<BYTE>(30 + i)) ||
             patch->foreground != RGB(static_cast<BYTE>(40 + i), static_cast<BYTE>(50 + i), static_cast<BYTE>(60 + i)) ||
