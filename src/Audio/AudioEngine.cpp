@@ -2349,7 +2349,7 @@ std::vector<AudioVoice> AudioEngine::RestorePlaybackState(const std::filesystem:
             continue;
         }
         const bool shouldPause = policy == AudioPlaybackRestorePolicy::RestoreAllPaused ||
-            item.state == AudioPlaybackState::Paused;
+            item.state != AudioPlaybackState::Playing;
         if (shouldPause && !voice.Pause()) {
             (void)voice.Stop();
             continue;
