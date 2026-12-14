@@ -559,6 +559,44 @@ int main()
     const auto wavePath = std::filesystem::temp_directory_path() / "gplatform-audio-voice-transport.wav";
     WriteTestWave(wavePath);
 
+    // Voice lifecycle: registration, state accounting, explicit release and
+    // engine-shutdown invalidation must each release native resources once.
+    {
+        AudioEngine lifecycleEngine;
+        AudioEngineConfig lifecycleConfig{};
+        lifecycleConfig.noDevice = true;
+        lifecycleConfig.maxBuses = 1;
+        lifecycleConfig.maxVoices = 4;
+        lifecycleConfig.timelineBufferFrames = 256;
+        assert(lifecycleEngine.Initialize(lifecycleConfig));
+        AudioVoice lifecycleVoice = lifecycleEngine.PlayFile(wavePath);
+        assert(lifecycleVoice);
+        auto lifecycle = lifecycleEngine.GetVoiceLifecycleStats();
+        assert(lifecycle.voicesCreated == 1 && lifecycle.activeVoices == 1);
+        assert(lifecycle.playingVoices == 1 && lifecycle.peakActiveVoices == 1);
+        assert(lifecycleVoice.Pause());
+        lifecycle = lifecycleEngine.GetVoiceLifecycleStats();
+        assert(lifecycle.pausedVoices == 1 && lifecycle.activeVoices == 1);
+        assert(lifecycleVoice.Play());
+        assert(lifecycleVoice.Stop());
+        lifecycle = lifecycleEngine.GetVoiceLifecycleStats();
+        assert(lifecycle.stoppedVoices == 1);
+        assert(lifecycleVoice.Release());
+        assert(!lifecycleVoice);
+        assert(!lifecycleVoice.Release());
+        lifecycle = lifecycleEngine.GetVoiceLifecycleStats();
+        assert(lifecycle.voicesReleased == 1 && lifecycle.activeVoices == 0);
+        assert(lifecycleEngine.GetResourceOwnershipStats().activeNativeSounds == 0);
+
+        AudioVoice shutdownVoice = lifecycleEngine.PlayFile(wavePath);
+        assert(shutdownVoice);
+        lifecycleEngine.Shutdown();
+        assert(shutdownVoice.GetPlaybackState() == AudioPlaybackState::Invalidated);
+        lifecycle = lifecycleEngine.GetVoiceLifecycleStats();
+        assert(lifecycle.voicesCreated == 2 && lifecycle.voicesReleased == 2);
+        assert(lifecycle.activeVoices == 0);
+    }
+
     // Cross-platform conformance contract. This exact test is compiled from
     // the shared audio source for Desktop and Android toolchains: source format,
     // configured float-mix format, transport state transitions, seeking, and
