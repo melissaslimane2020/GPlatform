@@ -185,6 +185,22 @@ struct AudioPlaybackError {
 };
 
 enum class AudioPlaybackState : std::uint8_t { Ready, Scheduled, Playing, Paused, Virtualized, Stopped, Finished, Failed, Invalidated };
+enum class AudioPlaybackEventType : std::uint8_t { Started, Finished, Stopped, Failed };
+struct AudioPlaybackEvent {
+    std::uint64_t sequence = 0;
+    AudioPlaybackEventType type = AudioPlaybackEventType::Started;
+    std::string sourcePath;
+    std::uint64_t engineFrame = 0;
+    std::uint64_t sourceFrame = 0;
+    AudioPlaybackError error{};
+};
+struct AudioPlaybackEventStats {
+    std::uint64_t emitted = 0;
+    std::uint64_t drained = 0;
+    std::uint64_t dropped = 0;
+    std::uint64_t queued = 0;
+    std::uint64_t peakQueued = 0;
+};
 
 struct AudioPlaybackOptions {
     // Uses miniaudio's resource-manager streaming decoder (background decode and bounded PCM buffering)
@@ -330,6 +346,9 @@ public:
     // Exact accounting for engine-owned buffers plus admission reservations for
     // decoder resources whose internal allocations are not exposed by miniaudio.
     [[nodiscard]] AudioMemoryBudgetStats GetMemoryBudgetStats() const noexcept;
+    // Drains up to maxEvents in FIFO order. Events are produced by actual voice state transitions.
+    [[nodiscard]] std::vector<AudioPlaybackEvent> DrainPlaybackEvents(std::size_t maxEvents = 256);
+    [[nodiscard]] AudioPlaybackEventStats GetPlaybackEventStats() const noexcept;
     [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
 private:
     std::shared_ptr<Detail::AudioEngineState> m_state;
