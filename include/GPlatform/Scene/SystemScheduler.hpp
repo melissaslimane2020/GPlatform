@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <chrono>
 #include <vector>
 
 namespace GPlatform::Scene
@@ -23,6 +24,13 @@ namespace GPlatform::Scene
     {
     public:
         using UpdateFunction = std::function<void(World&, float)>;
+        using ExecutionObserver = std::function<void(const std::string&, double, bool, const std::string&)>;
+
+        void SetExecutionObserver(ExecutionObserver observer)
+        {
+            EnsureMutable();
+            m_executionObserver = std::move(observer);
+        }
 
         [[nodiscard]] SystemToken RegisterSystem(std::string name, int priority, UpdateFunction update)
         {
@@ -88,7 +96,40 @@ namespace GPlatform::Scene
             } guard{m_isUpdating};
 
             for (auto& system : m_systems)
-                if (system.enabled) system.update(world, deltaSeconds);
+            {
+                if (!system.enabled) continue;
+                const auto started = std::chrono::steady_clock::now();
+                try
+                {
+                    system.update(world, deltaSeconds);
+                    if (m_executionObserver)
+                    {
+                        const double elapsed = std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - started).count();
+                        try { m_executionObserver(system.name, elapsed, true, {}); } catch (...) {}
+                    }
+                }
+                catch (const std::exception& error)
+                {
+                    if (m_executionObserver)
+                    {
+                        const double elapsed = std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - started).count();
+                        try { m_executionObserver(system.name, elapsed, false, error.what()); } catch (...) {}
+                    }
+                    throw;
+                }
+                catch (...)
+                {
+                    if (m_executionObserver)
+                    {
+                        const double elapsed = std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - started).count();
+                        try { m_executionObserver(system.name, elapsed, false, "Unknown system exception."); } catch (...) {}
+                    }
+                    throw;
+                }
+            }
         }
 
         [[nodiscard]] std::size_t SystemCount() const noexcept { return m_systems.size(); }
@@ -108,6 +149,7 @@ namespace GPlatform::Scene
         SystemToken m_nextToken = 1;
         bool m_isUpdating = false;
         const Input::InputSystem* m_inputSystem = nullptr;
+        ExecutionObserver m_executionObserver;
 
         void EnsureMutable() const
         {
