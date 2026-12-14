@@ -2,6 +2,7 @@
 #include "GPlatform/Core/Logger.hpp"
 #include "GPlatform/Core/ConfigurationProfiles.hpp"
 #include "GPlatform/Core/ConfigurationLayerStack.hpp"
+#include "GPlatform/Core/ConfigurationSecurity.hpp"
 
 #include <algorithm>
 #include <system_error>
@@ -57,6 +58,13 @@ namespace GPlatform::Core
                 return false;
             }
             if (!exists) return true;
+
+            std::string securityError;
+            if (!ConfigurationSecurity::ApplyPrivateFilePermissions(path, &securityError))
+            {
+                Logger::Write(LogLevel::Error, L"Configuration file permissions could not be restricted; initialization was stopped.");
+                return false;
+            }
 
             ConfigurationMigrationManager migrations;
             ConfigurationMigrationReport report;
@@ -164,6 +172,12 @@ namespace GPlatform::Core
             if (!parent.empty()) std::filesystem::create_directories(parent, error);
             if (error || !m_userConfig.Save(m_configPath))
                 Logger::Write(LogLevel::Warning, L"User configuration layer could not be saved.");
+            else
+            {
+                std::string securityError;
+                if (!ConfigurationSecurity::ApplyPrivateFilePermissions(m_configPath, &securityError))
+                    Logger::Write(LogLevel::Error, L"Saved configuration permissions could not be restricted.");
+            }
         }
         catch (...)
         {
