@@ -698,6 +698,7 @@ int main()
         assert(engine.GetBusAcousticEnvironment("Acoustic/TestRoom", roomEnvironment));
         assert(std::abs(roomEnvironment.wet - 0.5f) < 0.001f);
         assert(engine.GetAcousticStats().zoneTransitions >= 1);
+        assert(engine.SetAcousticGeometry({}));
         assert(spatialVoice.SetPosition({50.0f, 1.0f, -2.0f}));
         const auto outsideStats = engine.UpdateVoiceAcoustics();
         assert(outsideStats.zoneTransitions >= 1);
