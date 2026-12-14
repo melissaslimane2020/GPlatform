@@ -559,6 +559,9 @@ struct AudioEngineState {
     AudioVoiceOwnershipStats ownershipStats{};
     ma_engine engine{};
     AudioTimelineSourceNode timelineSourceNode{};
+    // Serializes all control-plane mutations/queries of engine and voice state, including
+    // both native sound nodes belonging to a logical voice. Never acquire this mutex from
+    // an audio processing callback.
     mutable std::mutex mutex;
     FixedMemoryPool audioScratchPool;
     BoundedMpscQueue<AudioCommand, 1024> commandQueue;
@@ -4154,17 +4157,13 @@ bool AudioVoice::Release() noexcept {
     if (!m_state) return false;
     const auto state = m_state;
     const auto owner = state->owner.lock();
-    if (!owner) { m_state.reset(); return false; }
+    if (!owner) return false;
     std::scoped_lock lock(owner->mutex);
     if (!state->lifecycleRegistered || !owner->initialized ||
-        !state->initialized.load(std::memory_order_acquire)) {
-        m_state.reset();
-        return false;
-    }
+        !state->initialized.load(std::memory_order_acquire)) return false;
     RecordPlaybackHistoryLocked(*owner, *state);
     PublishPlaybackEventLocked(*owner, *state, AudioPlaybackEventType::Released);
     state->DestroyLocked();
-    m_state.reset();
     return true;
 }
 bool AudioVoice::IsPlaying() const noexcept {
