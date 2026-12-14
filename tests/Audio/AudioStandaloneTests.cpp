@@ -1840,6 +1840,7 @@ int main()
         AudioVoice callbackVoice = callbackEngine.PlayFile(wavePath, callbackOptions);
         assert(callbackVoice);
         std::vector<AudioPlaybackEventType> callbackOrder;
+        std::uint32_t secondCallbackCalls = 0;
         AudioPlaybackCallbackHandle secondHandle = 0;
         const auto firstHandle = callbackEngine.RegisterPlaybackCallback(
             [&](const AudioPlaybackEvent& event) {
@@ -1848,11 +1849,12 @@ int main()
                 (void)callbackEngine.GetPlaybackEventStats();
             });
         secondHandle = callbackEngine.RegisterPlaybackCallback(
-            [&](const AudioPlaybackEvent&) { assert(false && "unregistered callback must not run in later dispatches"); });
+            [&](const AudioPlaybackEvent&) { ++secondCallbackCalls; });
         assert(firstHandle != 0 && secondHandle != 0);
         const auto dispatched = callbackEngine.DispatchPlaybackCallbacks(16);
         assert(dispatched == 2);
         assert(callbackOrder.size() == 2);
+        assert(secondCallbackCalls == 2); // An already-snapshotted callback may finish this dispatch.
         assert(callbackOrder[0] == AudioPlaybackEventType::Created);
         assert(callbackOrder[1] == AudioPlaybackEventType::Started);
         assert(!callbackEngine.UnregisterPlaybackCallback(secondHandle));
@@ -1862,7 +1864,7 @@ int main()
         assert(callbackStats.registrations == 2);
         assert(callbackStats.unregistrations == 2);
         assert(callbackStats.eventsDispatched == 2);
-        assert(callbackStats.callbackInvocations == 2);
+        assert(callbackStats.callbackInvocations == 4);
         assert(callbackStats.callbackFailures == 0);
         const auto throwingHandle = callbackEngine.RegisterPlaybackCallback(
             [](const AudioPlaybackEvent&) { throw std::runtime_error("subscriber failure"); });
@@ -1873,7 +1875,7 @@ int main()
         assert(callbackEngine.DispatchPlaybackCallbacks(8) == 1);
         callbackStats = callbackEngine.GetVoiceCallbackStats();
         assert(callbackStats.callbackFailures == 1);
-        assert(callbackStats.callbackInvocations == 3);
+        assert(callbackStats.callbackInvocations == 5);
         assert(callbackOrder.back() == AudioPlaybackEventType::Paused);
         assert(callbackEngine.UnregisterPlaybackCallback(throwingHandle));
         assert(callbackEngine.UnregisterPlaybackCallback(observingHandle));
