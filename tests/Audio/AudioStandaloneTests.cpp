@@ -1517,6 +1517,10 @@ int main()
         assert(profile.memoryBudgetBytes == profilingConfig.memoryBudgetBytes);
         assert(profile.nativeSoundResources >= 2);
         assert(profile.callbackCount > 0);
+        const auto artifactStats = profilingEngine.GetBusArtifactDetectionStats("Master");
+        assert(artifactStats.analyzedBlocks > 0);
+        assert(artifactStats.analyzedSamples > 0);
+        assert(artifactStats.maximumSamplePeak >= 0.0f);
         profilingPlaying = {};
         profilingPaused = {};
         profilingEngine.Shutdown();
