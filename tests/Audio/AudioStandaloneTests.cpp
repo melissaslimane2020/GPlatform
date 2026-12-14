@@ -582,12 +582,13 @@ int main()
     float beforeScheduledStartEnergy = 0.0f;
     for (float sample : beforeScheduledStart) beforeScheduledStartEnergy += std::abs(sample);
     assert(beforeScheduledStartEnergy < 1.0e-5f);
-    assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Playing);
+    assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
     std::array<float, 2> firstScheduledFrame{};
     std::uint64_t firstScheduledFrameRead = 0;
     assert(engine.ReadPcmFrames(firstScheduledFrame.data(), 1, firstScheduledFrameRead));
     assert(firstScheduledFrameRead == 1);
     assert(std::abs(firstScheduledFrame[0]) > 0.01f);
+    assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Playing);
 
     // A scheduled stop is also applied on its exact engine PCM frame.
     const std::uint64_t stopFrame = engine.GetTimeInPcmFrames() + 257;
