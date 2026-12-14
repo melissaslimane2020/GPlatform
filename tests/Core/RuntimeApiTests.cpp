@@ -42,10 +42,16 @@ int main()
     runtime.Events().Subscribe<Core::ResourceLoadedEvent>(
         [&](const Core::ResourceLoadedEvent&) { ++resourceLoadedEvents; });
     Require(runtime.GetState() == Runtime::GameRuntimeState::Uninitialized);
+    Require(runtime.CanTransitionTo(Runtime::GameRuntimeState::Initializing));
+    Require(!runtime.CanTransitionTo(Runtime::GameRuntimeState::Playing));
+    Require(runtime.GetStateTransitionCount() == 0);
     Require(!runtime.Start(input));
+    Require(runtime.GetStateTransitionCount() == 0);
     const auto configurationPath = root / L"runtime.cfg";
     Require(runtime.Initialize(configurationPath));
     Require(runtime.GetState() == Runtime::GameRuntimeState::Ready);
+    Require(runtime.GetStateTransitionCount() == 2);
+    Require(runtime.CanTransitionTo(Runtime::GameRuntimeState::Playing));
     runtime.Config().Set("runtime.test_value", "42");
     Require(runtime.Config().GetInt("runtime.test_value", 0) == 42);
     auto context = runtime.GetContext();
@@ -57,6 +63,7 @@ int main()
 
     Require(runtime.LoadProject(manifestPath));
     Require(runtime.GetState() == Runtime::GameRuntimeState::SceneLoaded);
+    Require(runtime.GetStateTransitionCount() == 3);
     Require(runtime.GetProject().IsOpen());
     Require(runtime.GetCurrentScene() != nullptr);
     Require(runtime.GetAssets().size() == 1);
@@ -67,6 +74,7 @@ int main()
 
     Require(runtime.Start(input));
     Require(runtime.IsPlaying());
+    Require(runtime.GetStateTransitionCount() == 4);
     Require(input.GetActiveContext() == Input::InputContext::Game);
     int renderCalls = 0;
     const auto tick = runtime.Tick(1.0 / 60.0, [&](double alpha)
@@ -78,6 +86,7 @@ int main()
     Require(renderCalls == 1);
     runtime.Stop();
     Require(runtime.GetState() == Runtime::GameRuntimeState::SceneLoaded);
+    Require(runtime.GetStateTransitionCount() == 5);
     Require(input.GetActiveContext() == Input::InputContext::Editor);
 
     Scene::Scene editorScene;
