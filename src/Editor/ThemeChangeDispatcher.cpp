@@ -12,17 +12,29 @@ namespace GPlatform::Editor
 
     ThemeChangeDispatcher::~ThemeChangeDispatcher()
     {
-        // HWND subclassing and message-only window destruction are UI-thread
-        // operations. All owners must release the dispatcher on its UI thread.
         if (m_uiThreadId != 0 && GetCurrentThreadId() != m_uiThreadId)
-            return;
+        {
+            // Serialize teardown onto the owning UI thread so subclass callbacks
+            // never retain a pointer to a destroyed dispatcher.
+            if (m_dispatchWindow && IsWindow(m_dispatchWindow))
+                SendMessageW(m_dispatchWindow, ShutdownMessage, 0, 0);
+        }
+        else ShutdownOnUiThread();
+
+        std::lock_guard lock(m_pendingMutex);
+        m_pending.clear();
+    }
+
+    void ThemeChangeDispatcher::ShutdownOnUiThread() noexcept
+    {
+        if (m_uiThreadId != 0 && GetCurrentThreadId() != m_uiThreadId) return;
         while (!m_subscriptions.empty())
             Unsubscribe(m_subscriptions.begin()->first);
         if (m_dispatchWindow && IsWindow(m_dispatchWindow))
             DestroyWindow(m_dispatchWindow);
         m_dispatchWindow = nullptr;
-        std::lock_guard lock(m_pendingMutex);
-        m_pending.clear();
+        m_reentrantQueue.clear();
+        m_dispatching = false;
     }
 
     bool ThemeChangeDispatcher::EnsureDispatchWindow() noexcept
@@ -139,29 +151,50 @@ namespace GPlatform::Editor
     void ThemeChangeDispatcher::DispatchOnUiThread(const ThemeChangeSet& changes) noexcept
     {
         if (GetCurrentThreadId() != m_uiThreadId) return;
-        std::vector<std::shared_ptr<Subscription>> snapshot;
-        try
+        if (m_dispatching)
         {
-            snapshot.reserve(m_subscriptions.size());
-            for (const auto& entry : m_subscriptions) snapshot.push_back(entry.second);
+            try { m_reentrantQueue.push_back(changes); }
+            catch (...) { /* Preserve the active delivery if queuing fails. */ }
+            return;
         }
-        catch (...) { return; }
 
-        for (const auto& subscription : snapshot)
+        m_dispatching = true;
+        ThemeChangeSet currentChanges = changes;
+        do
         {
-            if (!subscription || !subscription->root) continue;
-            const auto current = m_subscriptions.find(subscription->root);
-            if (current == m_subscriptions.end() || current->second != subscription)
-                continue;
-            if (!IsWindow(subscription->root) ||
-                GetWindowThreadProcessId(subscription->root, nullptr) != subscription->threadId)
+            std::vector<std::shared_ptr<Subscription>> snapshot;
+            try
             {
-                Unsubscribe(subscription->root);
-                continue;
+                snapshot.reserve(m_subscriptions.size());
+                for (const auto& entry : m_subscriptions) snapshot.push_back(entry.second);
             }
-            try { subscription->callback(subscription->root, changes); }
-            catch (...) { /* A faulty subscriber must not block other windows. */ }
-        }
+            catch (...)
+            {
+                m_reentrantQueue.clear();
+                break;
+            }
+
+            for (const auto& subscription : snapshot)
+            {
+                if (!subscription || !subscription->root) continue;
+                const auto current = m_subscriptions.find(subscription->root);
+                if (current == m_subscriptions.end() || current->second != subscription)
+                    continue;
+                if (!IsWindow(subscription->root) ||
+                    GetWindowThreadProcessId(subscription->root, nullptr) != subscription->threadId)
+                {
+                    Unsubscribe(subscription->root);
+                    continue;
+                }
+                try { subscription->callback(subscription->root, currentChanges); }
+                catch (...) { /* A faulty subscriber must not block other windows. */ }
+            }
+
+            if (m_reentrantQueue.empty()) break;
+            currentChanges = std::move(m_reentrantQueue.front());
+            m_reentrantQueue.pop_front();
+        } while (true);
+        m_dispatching = false;
     }
 
     std::size_t ThemeChangeDispatcher::SubscriberCount() const noexcept
@@ -185,8 +218,17 @@ namespace GPlatform::Editor
             owner->DispatchPending(static_cast<ULONG_PTR>(wParam));
             return 0;
         }
+        if (owner && message == ShutdownMessage)
+        {
+            owner->ShutdownOnUiThread();
+            return 0;
+        }
         if (message == WM_NCDESTROY)
+        {
+            if (owner && owner->m_dispatchWindow == window)
+                owner->m_dispatchWindow = nullptr;
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+        }
         return DefWindowProcW(window, message, wParam, lParam);
     }
 
