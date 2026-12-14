@@ -52,6 +52,12 @@ The `GPlatform-build-diagnostics` artifact is uploaded even when checkout, confi
 
 The workflow also reports which stage failed (checkout, Visual Studio setup, configure, build, packaging, or upload). Compiler errors and warnings are retained in the logs with file paths and line numbers whenever the toolchain emits them.
 
+## Configuration profiles
+
+The engine loads one required profile from `Config/Profiles` in the application's working directory before applying the user's persisted configuration. The portable package includes all four profile files. The default is `Editor`; set the `GPLATFORM_PROFILE` environment variable to `Development`, `Production`, `Editor`, or `Player` to select another profile. Unknown names and missing or malformed profile files stop engine initialization instead of silently falling back.
+
+The precedence is: engine defaults -> selected environment profile -> persisted user configuration. User configuration therefore overrides profile defaults without modifying the shipped profile file.
+
 ## Runtime logs
 
 The editor logger writes to:
