@@ -1,6 +1,9 @@
 #include "GPlatform/Editor/ThemeRepository.hpp"
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeTokens.hpp"
+#include "GPlatform/Core/Guid.hpp"
+
+#include <algorithm>
 
 #include <Windows.h>
 #include <filesystem>
@@ -99,7 +102,7 @@ int main()
     if (duplicate == profiles.end()) return 22;
     const auto duplicateId = duplicate->profileId;
     if (!repository.RenameProfile(duplicateId, "Night") ||
-        !repository.RenameProfile(duplicateId, "Dark")) return 23;
+        repository.RenameProfile(duplicateId, "Dark")) return 23;
     if (!repository.DeleteProfile(duplicateId)) return 24;
 
     const auto exported = root / L"dark-export.gtheme";
