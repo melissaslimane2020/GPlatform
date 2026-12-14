@@ -722,6 +722,7 @@ int main()
     assert(voice.Pause());
     std::uint64_t pausedDecoderCursor = 0;
     assert(voice.GetCursorInPcmFrames(pausedDecoderCursor));
+    assert(pausedDecoderCursor >= decoderCursorBeforeRecovery);
     assert(voice.RecoverDecoder());
     assert(voice.IsPaused());
     assert(voice.Play());
