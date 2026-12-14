@@ -71,7 +71,7 @@ namespace GPlatform::Timeline
         ZoomIn, ZoomOut, BlurDissolve, LumaFade
     };
     enum class Interpolation : std::uint8_t { Constant, Linear, EaseIn, EaseOut, EaseInOut };
-    enum class ClipProperty : std::uint8_t { Opacity, Volume, Pan, PositionX, PositionY, ScaleX, ScaleY, Rotation };
+    enum class ClipProperty : std::uint8_t { Opacity, Volume, Pan, PositionX, PositionY, ScaleX, ScaleY, Rotation, AudioFadeIn, AudioFadeOut };
 
     struct Keyframe
     {
@@ -1177,6 +1177,41 @@ namespace GPlatform::Timeline
             });
         }
 
+        // Audio fades are stored as clip automation lanes, so they participate
+        // in undo/redo and the existing project serialization path.
+        [[nodiscard]] bool SetAudioFadeIn(const std::string& clipId, Tick fadeDuration,
+            Interpolation interpolation = Interpolation::EaseInOut)
+        {
+            return SetAudioFade(clipId, ClipProperty::AudioFadeIn, fadeDuration, interpolation);
+        }
+
+        [[nodiscard]] bool SetAudioFadeOut(const std::string& clipId, Tick fadeDuration,
+            Interpolation interpolation = Interpolation::EaseInOut)
+        {
+            return SetAudioFade(clipId, ClipProperty::AudioFadeOut, fadeDuration, interpolation);
+        }
+
+        [[nodiscard]] bool ClearAudioFades(const std::string& clipId)
+        {
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                if (!track || track->locked || track->type != TrackType::Audio) return false;
+                const auto before = found->automation.size();
+                for (auto it = found->automation.begin(); it != found->automation.end();)
+                {
+                    if (it->property == ClipProperty::AudioFadeIn ||
+                        it->property == ClipProperty::AudioFadeOut)
+                        it = found->automation.erase(it);
+                    else ++it;
+                }
+                return found->automation.size() != before;
+            });
+        }
+
         [[nodiscard]] bool SetColorCorrection(const std::string& clipId, ColorCorrectionParameters correction)
         {
             if (!ColorScience::Valid(correction)) return false;
@@ -1297,6 +1332,43 @@ namespace GPlatform::Timeline
                 state.tracks[i].order = static_cast<std::uint32_t>(i);
         }
 
+        [[nodiscard]] bool SetAudioFade(const std::string& clipId, ClipProperty property,
+            Tick fadeDuration, Interpolation interpolation)
+        {
+            if (fadeDuration < 0 ||
+                (property != ClipProperty::AudioFadeIn && property != ClipProperty::AudioFadeOut) ||
+                static_cast<std::uint8_t>(interpolation) >
+                    static_cast<std::uint8_t>(Interpolation::EaseInOut)) return false;
+            return Mutate([&](TimelineState& state)
+            {
+                auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                const auto* track = FindTrack(state, found->trackId);
+                const auto duration = found->Duration();
+                if (!track || track->locked || track->type != TrackType::Audio || !duration ||
+                    fadeDuration > *duration) return false;
+                auto lane = std::find_if(found->automation.begin(), found->automation.end(),
+                    [&](const AutomationLane& value) { return value.property == property; });
+                if (fadeDuration == 0)
+                {
+                    if (lane == found->automation.end()) return true;
+                    found->automation.erase(lane);
+                    return true;
+                }
+                AutomationLane envelope;
+                envelope.property = property;
+                if (property == ClipProperty::AudioFadeIn)
+                    envelope.keys = {{0, 0.0, interpolation}, {fadeDuration, 1.0, Interpolation::Linear}};
+                else
+                    envelope.keys = {{*duration - fadeDuration, 1.0, interpolation},
+                        {*duration, 0.0, Interpolation::Linear}};
+                if (lane == found->automation.end()) found->automation.push_back(std::move(envelope));
+                else *lane = std::move(envelope);
+                return true;
+            });
+        }
+
         static bool Validate(const TimelineState& state)
         {
             if (state.id.empty() || state.name.empty() || state.name.size() > 256 ||
@@ -1335,7 +1407,7 @@ namespace GPlatform::Timeline
                 for (const auto& lane : clip.automation)
                 {
                     const auto property = static_cast<std::uint8_t>(lane.property);
-                    if (property > static_cast<std::uint8_t>(ClipProperty::Rotation) ||
+                    if (property > static_cast<std::uint8_t>(ClipProperty::AudioFadeOut) ||
                         !properties.insert(property).second)
                         return false;
                     Tick previousPosition = -1;
