@@ -520,6 +520,7 @@ struct AudioVoiceState {
     bool groupMuted = false;
     float volume = 1.0f;
     float acousticOcclusionGain = 1.0f;
+    AudioVoiceOcclusionState occlusionState{};
     std::string baseBusName;
     std::string requestedBusName;
     std::string acousticZoneName;
@@ -909,7 +910,7 @@ void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState
     virtualizable = true; isVirtualized = false;
     concurrencySource.clear(); concurrencyCategory.clear(); concurrencyGroup.clear();
     groupGain = 1.0f; groupMuted = false;
-    volume = 1.0f; acousticOcclusionGain = 1.0f; baseBusName.clear(); acousticZoneName.clear();
+    volume = 1.0f; acousticOcclusionGain = 1.0f; occlusionState = {}; baseBusName.clear(); acousticZoneName.clear();
     spatialBlend = 0.0f; position = {0.0f,0.0f,0.0f}; direction = {0.0f,0.0f,-1.0f};
     velocity = {0.0f,0.0f,0.0f}; pinnedListenerIndex = (std::numeric_limits<std::uint32_t>::max)(); spatialRevision = 1;
     cachedSpatialRevision = cachedListenerRevision = 0; cachedSpatialState = {};
@@ -2225,9 +2226,10 @@ bool AudioEngine::SetAcousticZones(std::vector<AudioAcousticZone> zones) {
     m_state->acousticZones=std::move(zones);
     return true;
 }
-AudioAcousticStats AudioEngine::UpdateVoiceAcoustics() noexcept {
+AudioAcousticStats AudioEngine::UpdateVoiceAcoustics(float deltaSeconds) noexcept {
     AudioAcousticStats stats{};
-    if (!m_state) return stats;
+    if (!m_state || !std::isfinite(deltaSeconds) || deltaSeconds <= 0.0f) return stats;
+    deltaSeconds = std::clamp(deltaSeconds, 1.0e-4f, 0.25f);
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) return stats;
     stats.updatePasses=m_state->acousticStats.updatePasses+1;
@@ -2239,9 +2241,24 @@ AudioAcousticStats AudioEngine::UpdateVoiceAcoustics() noexcept {
             v->playbackState==AudioPlaybackState::Failed || v->playbackState==AudioPlaybackState::Stopped ||
             v->playbackState==AudioPlaybackState::Finished) continue;
         ++stats.voicesEvaluated;
-        const float dx=v->position[0]-m_state->listenerPosition[0],dy=v->position[1]-m_state->listenerPosition[1],dz=v->position[2]-m_state->listenerPosition[2];
+        std::uint32_t listenerIndex = v->pinnedListenerIndex;
+        if (listenerIndex == AudioClosestListenerIndex || listenerIndex >= m_state->listenerCount) {
+            listenerIndex = 0;
+            float nearestDistanceSquared = std::numeric_limits<float>::max();
+            for (std::uint32_t candidate = 0; candidate < m_state->listenerCount; ++candidate) {
+                const auto& listener = m_state->listeners[candidate];
+                const float x = v->position[0] - listener.position[0];
+                const float y = v->position[1] - listener.position[1];
+                const float z = v->position[2] - listener.position[2];
+                const float d2 = x*x + y*y + z*z;
+                if (d2 < nearestDistanceSquared) { nearestDistanceSquared = d2; listenerIndex = candidate; }
+            }
+        }
+        const auto& listener = m_state->listeners[listenerIndex];
+        const float dx=v->position[0]-listener.position[0],dy=v->position[1]-listener.position[1],dz=v->position[2]-listener.position[2];
         const float dist2=dx*dx+dy*dy+dz*dz;
         float transmission=1.0f;
+        std::uint32_t voiceGeometryHits = 0;
         if (dist2>1.0e-8f) {
             const float distance=std::sqrt(dist2), invDistance=1.0f/distance;
             const std::array<float,3> d{dx*invDistance,dy*invDistance,dz*invDistance};
@@ -2251,21 +2268,43 @@ AudioAcousticStats AudioEngine::UpdateVoiceAcoustics() noexcept {
                 const float px=d[1]*e2z-d[2]*e2y,py=d[2]*e2x-d[0]*e2z,pz=d[0]*e2y-d[1]*e2x;
                 const float det=e1x*px+e1y*py+e1z*pz;
                 if (std::abs(det)<1.0e-7f) continue;
-                const float inv=1.0f/det,tx=m_state->listenerPosition[0]-t.a[0],ty=m_state->listenerPosition[1]-t.a[1],tz=m_state->listenerPosition[2]-t.a[2];
+                const float inv=1.0f/det,tx=listener.position[0]-t.a[0],ty=listener.position[1]-t.a[1],tz=listener.position[2]-t.a[2];
                 const float u=(tx*px+ty*py+tz*pz)*inv;
                 if (u<0.0f||u>1.0f) continue;
                 const float qx=ty*e1z-tz*e1y,qy=tz*e1x-tx*e1z,qz=tx*e1y-ty*e1x;
                 const float w=(d[0]*qx+d[1]*qy+d[2]*qz)*inv;
                 if (w<0.0f||u+w>1.0f) continue;
                 const float hit=(e2x*qx+e2y*qy+e2z*qz)*inv;
-                if (hit>0.02f&&hit<distance-0.02f) { ++stats.geometryHits; transmission*=1.0f-t.absorption; }
+                if (hit>0.02f&&hit<distance-0.02f) { ++stats.geometryHits; ++voiceGeometryHits; transmission*=1.0f-t.absorption; }
             }
         }
-        const float gain=std::clamp(transmission,0.02f,1.0f);
-        if (gain<0.999f) ++stats.occludedVoices;
-        if (std::abs(gain-v->acousticOcclusionGain)>0.001f) {
-            v->acousticOcclusionGain=gain;
+        const float targetTransmission=std::clamp(transmission,0.02f,1.0f);
+        const bool wasOccluded = v->occlusionState.occluded;
+        const bool isOccluded = targetTransmission < 0.999f;
+        if (isOccluded) ++stats.occludedVoices;
+        if (wasOccluded != isOccluded) ++stats.occlusionStateTransitions;
+        // Fast attack when a blocker enters the path; slower release avoids audible pumping
+        // when geometry or transforms fluctuate around a triangle edge.
+        constexpr float attackSeconds = 0.035f;
+        constexpr float releaseSeconds = 0.18f;
+        const float timeConstant = targetTransmission < v->acousticOcclusionGain
+            ? attackSeconds : releaseSeconds;
+        const float smoothing = 1.0f - std::exp(-deltaSeconds / timeConstant);
+        const float smoothedTransmission = std::clamp(
+            v->acousticOcclusionGain + (targetTransmission - v->acousticOcclusionGain) * smoothing,
+            0.02f, 1.0f);
+        v->occlusionState.targetTransmission = targetTransmission;
+        v->occlusionState.currentTransmission = smoothedTransmission;
+        v->occlusionState.geometryHitCount = voiceGeometryHits;
+        v->occlusionState.listenerIndex = listenerIndex;
+        v->occlusionState.occluded = isOccluded;
+        if (wasOccluded != isOccluded ||
+            std::abs(smoothedTransmission - v->acousticOcclusionGain) > 1.0e-5f ||
+            v->occlusionState.revision == 0) ++v->occlusionState.revision;
+        if (std::abs(smoothedTransmission - v->acousticOcclusionGain) > 1.0e-5f) {
+            v->acousticOcclusionGain = smoothedTransmission;
             ApplySpatialBlendGains(*v);
+            ++stats.smoothedGainUpdates;
         }
         const AudioAcousticZone* selected=nullptr;
         float bestRadius=std::numeric_limits<float>::max();
@@ -4347,6 +4386,15 @@ float AudioVoice::GetAcousticOcclusionGain() const noexcept {
     const auto owner=m_state->owner.lock(); if (!owner) return 1.0f;
     std::scoped_lock lock(owner->mutex);
     return m_state->initialized.load(std::memory_order_acquire)?m_state->acousticOcclusionGain:1.0f;
+}
+bool AudioVoice::GetAcousticOcclusionState(AudioVoiceOcclusionState& state) const noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!m_state->initialized.load(std::memory_order_acquire)) return false;
+    state = m_state->occlusionState;
+    return true;
 }
 std::string AudioVoice::GetAcousticZone() const {
     if (!m_state) return {};
