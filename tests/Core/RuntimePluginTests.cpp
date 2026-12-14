@@ -47,17 +47,20 @@ int main(int argc, char** argv)
     Require(info[0].id == "test.runtime");
     Require(info[0].versionMajor == 1 && info[0].versionMinor == 2 && info[0].versionPatch == 0);
 
-    // The DLL contributes a real SystemScheduler callback that mutates the live World.
+    // The DLL registers a real scheduler callback that mutates the live World
+    // only through the host capability table.
+    scheduler.Update(world, 1.0f / 60.0f);
+    Require(world.EntityCount() == 1);
     scheduler.Update(world, 1.0f / 60.0f);
     Require(world.EntityCount() == 1);
 
-    // The plugin's typed EventBus subscription is live and receives host events.
+    // The plugin's event callback is registered through the host EventBus bridge.
     int observed = 0;
-    events.Publish(RuntimePluginTestEvent{&observed, 7});
+    const RuntimePluginTestEvent event{&observed, 7};
+    Require(manager.PublishEvent("test.event", &event, sizeof(event)));
     Require(observed == 7);
 
-    // Unload is rejected while the scheduler is executing, preventing code unload
-    // while a scheduler callback can still be on the stack.
+    // Unload is rejected while the scheduler is executing.
     bool unloadRejectedDuringUpdate = false;
     const auto guardToken = scheduler.RegisterSystem("PluginUnloadGuard", 100,
         [&](Scene::World&, float)
@@ -69,7 +72,7 @@ int main(int argc, char** argv)
     Require(manager.IsLoaded("test.runtime"));
     Require(scheduler.UnregisterSystem(guardToken));
 
-    // Unload removes the registered system and event subscription before FreeLibrary.
+    // Unload unregisters systems and event callbacks before FreeLibrary.
     Require(manager.Unload("test.runtime", &error));
     Require(error.empty());
     Require(!manager.IsLoaded("test.runtime"));
@@ -78,7 +81,8 @@ int main(int argc, char** argv)
     const auto entityCountAfterUnload = world.EntityCount();
     scheduler.Update(world, 1.0f / 60.0f);
     Require(world.EntityCount() == entityCountAfterUnload);
-    events.Publish(RuntimePluginTestEvent{&observed, 11});
+    const RuntimePluginTestEvent afterUnload{&observed, 11};
+    Require(manager.PublishEvent("test.event", &afterUnload, sizeof(afterUnload)));
     Require(observed == 7);
 
     Require(!manager.Unload("test.runtime", &error));
