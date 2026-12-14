@@ -257,6 +257,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformThemeTests
         tests/Core/ThemeTests.cpp
         src/Editor/Theme.cpp
+        src/Editor/ThemeTokens.cpp
     )
     target_include_directories(GPlatformThemeTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformThemeTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -280,7 +281,7 @@ if(GPLATFORM_BUILD_TESTS)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
-    foreach(target IN ITEMS GPlatformCoreTests GPlatformCoreSystemsTests GPlatformRuntimeSystemsTests GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformScreenRecorderConfigTests GPlatformMediaLibraryTests GPlatformProjectPersistenceTests GPlatformMediaProcessingTests GPlatformTimelineEngineTests GPlatformPlaybackControllerTests GPlatformMediaFoundationDecoderTests GPlatformTimelineAudioMixerTests GPlatformTimelinePlaybackIntegrationTests GPlatformTimelineExportIntegrationTests GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests GPlatformTimelineColorGradingTests GPlatformThemeTests GPlatformThemeLayoutTests)
+    foreach(target IN ITEMS GPlatformCoreTests GPlatformCoreSystemsTests GPlatformRuntimeSystemsTests GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformScreenRecorderConfigTests GPlatformMediaLibraryTests GPlatformProjectPersistenceTests GPlatformMediaProcessingTests GPlatformTimelineEngineTests GPlatformPlaybackControllerTests GPlatformMediaFoundationDecoderTests GPlatformTimelineAudioMixerTests GPlatformTimelinePlaybackIntegrationTests GPlatformTimelineExportIntegrationTests GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests GPlatformTimelineColorGradingTests GPlatformThemeTests GPlatformThemeLayoutTests GPlatformThemeTokenTests)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             target_link_options(${target} PRIVATE /fsanitize=address)
