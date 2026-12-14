@@ -2987,6 +2987,7 @@ namespace
         }
 
         GPlatform::Editor::ThemeManager::Instance().SetRootIdentity(window, "gplatform.main-editor");
+        GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(window);
         ShowWindow(window, showCommand);
         UpdateWindow(window);
         MSG message{};
