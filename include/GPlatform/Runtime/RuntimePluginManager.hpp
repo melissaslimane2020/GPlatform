@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,11 +33,14 @@ namespace GPlatform::Runtime
     class RuntimePluginManager final
     {
     public:
+        using SafePointPredicate = std::function<bool()>;
+
         explicit RuntimePluginManager(Scene::SystemScheduler& scheduler,
             Core::EventBus* events = nullptr,
             RuntimePluginCapability allowedCapabilities =
                 RuntimePluginCapability::RuntimeSystems | RuntimePluginCapability::Events |
-                RuntimePluginCapability::SceneRead | RuntimePluginCapability::SceneWrite);
+                RuntimePluginCapability::SceneRead | RuntimePluginCapability::SceneWrite,
+            SafePointPredicate safePoint = {});
         ~RuntimePluginManager();
 
         RuntimePluginManager(const RuntimePluginManager&) = delete;
@@ -68,11 +72,13 @@ namespace GPlatform::Runtime
         };
 
         void Cleanup(LoadedPlugin& plugin) noexcept;
+        [[nodiscard]] bool IsAtSafePoint() const noexcept;
         [[nodiscard]] bool SetError(const std::string& message, std::string* error) const;
 
         Scene::SystemScheduler& m_scheduler;
         Core::EventBus* m_events;
         RuntimePluginCapability m_allowedCapabilities;
+        SafePointPredicate m_safePoint;
         std::vector<LoadedPlugin> m_plugins;
     };
 }
