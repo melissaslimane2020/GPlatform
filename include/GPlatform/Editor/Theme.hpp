@@ -9,13 +9,12 @@
 #include <unordered_map>
 #include <string_view>
 #include <memory>
+#include "GPlatform/Editor/WidgetStyleTypes.hpp"
 
 namespace GPlatform::Editor
 {
     class ThemeTokenRegistry;
     class WidgetStylingEngine;
-    struct WidgetStylePatch;
-    enum class WidgetVisualState : unsigned char;
     // One authoritative set of visual tokens for the Windows editor.
     struct ThemePalette
     {
@@ -62,25 +61,6 @@ namespace GPlatform::Editor
         int timelineLabelWidth = 150;
         int buttonCornerRadius = 7;
         int borderThickness = 1;
-    };
-
-    // Per-control overrides. CLR_INVALID means inherit the shared token.
-    struct ThemeWidgetStyle
-    {
-        COLORREF background = CLR_INVALID;
-        COLORREF foreground = CLR_INVALID;
-        COLORREF border = CLR_INVALID;
-        COLORREF hover = CLR_INVALID;
-        COLORREF pressed = CLR_INVALID;
-        int borderThickness = -1;
-        int cornerRadius = -1;
-        int fontPoints = -1;
-        int fontWeight = -1;
-        int width = -1;
-        int height = -1;
-        std::wstring fontFace;
-        bool enabled = true;
-        bool visible = true;
     };
 
     class ThemeManager final
