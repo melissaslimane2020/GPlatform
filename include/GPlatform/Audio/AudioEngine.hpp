@@ -115,6 +115,10 @@ public:
     [[nodiscard]] bool SetSpatialBlend(float blend) noexcept;
     [[nodiscard]] bool SetPriority(float priority) noexcept;
     [[nodiscard]] bool SetLooping(bool looping) noexcept;
+    // Loop points are source PCM frames (end-exclusive) and are applied by the native data source.
+    [[nodiscard]] bool SetLoopRegionInPcmFrames(std::uint64_t beginFrame, std::uint64_t endFrame) noexcept;
+    [[nodiscard]] bool GetLoopRegionInPcmFrames(std::uint64_t& beginFrame, std::uint64_t& endFrame) const noexcept;
+    [[nodiscard]] bool ClearLoopRegion() noexcept;
     [[nodiscard]] bool SetPosition(const std::array<float, 3>& position) noexcept;
     [[nodiscard]] bool SetDirection(const std::array<float, 3>& direction) noexcept;
     [[nodiscard]] bool SetVelocity(const std::array<float, 3>& velocity) noexcept;
