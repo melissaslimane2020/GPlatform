@@ -10,22 +10,28 @@ namespace
     struct TestPluginState
     {
         GPlatform::Runtime::RuntimePluginHostApiV1 host{};
+        bool failNextTick = false;
     };
 
-    void Tick(void* userData, void* world, float) noexcept
+    bool Tick(void* userData, void* world, float) noexcept
     {
         auto* state = static_cast<TestPluginState*>(userData);
-        if (!state || !state->host.entityCount || !state->host.createEntity) return;
-        if (state->host.entityCount(state->host.hostContext, world) == 0)
-            (void)state->host.createEntity(state->host.hostContext, world, "Runtime plugin tick");
+        if (!state || !state->host.entityCount || !state->host.createEntity) return false;
+        if (state->failNextTick) return false;
+        if (state->host.entityCount(state->host.hostContext, world) == 0 &&
+            state->host.createEntity(state->host.hostContext, world, "Runtime plugin tick") == 0)
+            return false;
+        return true;
     }
 
-    void OnTestEvent(void* userData, const char*, const void* payload, std::size_t payloadSize) noexcept
+    bool OnTestEvent(void* userData, const char*, const void* payload, std::size_t payloadSize) noexcept
     {
-        if (!userData || !payload || payloadSize != sizeof(RuntimePluginTestEvent)) return;
+        if (!userData || !payload || payloadSize != sizeof(RuntimePluginTestEvent)) return false;
         RuntimePluginTestEvent event{};
         std::memcpy(&event, payload, sizeof(event));
         if (event.observed) *event.observed += event.increment;
+        static_cast<TestPluginState*>(userData)->failNextTick = event.requestFailure;
+        return true;
     }
 
     void* CreatePlugin() noexcept
