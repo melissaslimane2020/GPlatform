@@ -44,6 +44,13 @@ namespace GPlatform::Core
     {
     public:
         using TaskFunction = std::function<void()>;
+        using FaultHandler = std::function<void(const std::string&, const std::string&)>;
+
+        void SetFaultHandler(FaultHandler handler)
+        {
+            std::scoped_lock lock(m_mutex);
+            if (!m_executing.load(std::memory_order_acquire)) m_faultHandler = std::move(handler);
+        }
 
         [[nodiscard]] bool RegisterTask(std::string name,
             std::vector<std::string> dependencies,
@@ -106,10 +113,12 @@ namespace GPlatform::Core
             } guard{m_executing};
 
             std::vector<Task> tasks;
+            FaultHandler faultHandler;
             {
                 std::scoped_lock lock(m_mutex);
                 for (const auto& task : m_tasks)
                     if (task.enabled) tasks.push_back(task);
+                faultHandler = m_faultHandler;
             }
 
             if (!jobs.IsRunning())
@@ -207,9 +216,20 @@ namespace GPlatform::Core
                 {
                     try
                     {
-                        futures.push_back(jobs.Submit([task = tasks[index].execute]
+                        futures.push_back(jobs.Submit([task = tasks[index].execute,
+                            taskName = tasks[index].name, faultHandler]
                         {
-                            task();
+                            try { task(); }
+                            catch (const std::exception& error)
+                            {
+                                if (faultHandler) faultHandler(taskName, error.what());
+                                throw;
+                            }
+                            catch (...)
+                            {
+                                if (faultHandler) faultHandler(taskName, "Unknown non-standard task exception.");
+                                throw;
+                            }
                         }));
                     }
                     catch (...)
@@ -273,6 +293,7 @@ namespace GPlatform::Core
 
         mutable std::mutex m_mutex;
         std::vector<Task> m_tasks;
+        FaultHandler m_faultHandler;
         std::atomic_bool m_executing{false};
     };
 }
