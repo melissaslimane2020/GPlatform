@@ -79,6 +79,8 @@ struct AudioEngineConfig {
     unsigned int commandQueueCapacity = 256; // Power of two, range 2..1024.
     unsigned int maxCommandsPerCallback = 32;
     unsigned int maxVoices = 256;
+    // Native miniaudio listener count (1..4). Sounds may pin to one listener or use closest-listener mode.
+    unsigned int maxListeners = 4;
     // Maximum number of inactive voice-state objects retained for reuse.
     unsigned int maxPooledVoices = 256;
     // Bounded control-thread queue for priority-ordered voice requests.
@@ -491,6 +493,8 @@ public:
     [[nodiscard]] bool GetLoopRegionInPcmFrames(std::uint64_t& beginFrame, std::uint64_t& endFrame) const noexcept;
     [[nodiscard]] bool ClearLoopRegion() noexcept;
     [[nodiscard]] bool SetPosition(const std::array<float, 3>& position) noexcept;
+    [[nodiscard]] bool SetListenerIndex(std::uint32_t listenerIndex) noexcept;
+    [[nodiscard]] std::uint32_t GetListenerIndex() const noexcept;
     [[nodiscard]] bool GetSpatialState(AudioVoiceSpatialState& state) const;
     [[nodiscard]] bool SetDirection(const std::array<float, 3>& direction) noexcept;
     [[nodiscard]] bool SetVelocity(const std::array<float, 3>& velocity) noexcept;
@@ -635,6 +639,10 @@ public:
     [[nodiscard]] bool SetListener(const std::array<float, 3>& position,
         const std::array<float, 3>& direction, const std::array<float, 3>& worldUp,
         const std::array<float, 3>& velocity) noexcept;
+    [[nodiscard]] bool SetListener(std::uint32_t listenerIndex,
+        const std::array<float, 3>& position, const std::array<float, 3>& direction,
+        const std::array<float, 3>& worldUp, const std::array<float, 3>& velocity) noexcept;
+    [[nodiscard]] std::uint32_t GetListenerCount() const noexcept;
     [[nodiscard]] std::string GetLastError() const;
     [[nodiscard]] AudioResourceOwnershipStats GetResourceOwnershipStats() const noexcept;
     // Lifetime counters plus a live snapshot of every registered voice state.
