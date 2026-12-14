@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cwchar>
+#include <iterator>
 #include <vector>
 
 namespace GPlatform::Editor
