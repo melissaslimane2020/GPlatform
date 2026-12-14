@@ -607,6 +607,33 @@ int main()
     assert(std::abs(firstScheduledFrame[0]) > 0.01f);
     assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Playing);
 
+    // Gapless queue preloads the next decoder and schedules its first PCM frame
+    // at the exact end of the current source on the engine's absolute frame clock.
+    AudioPlaybackOptions gaplessOptions{};
+    gaplessOptions.bus = "Effects";
+    gaplessOptions.spatialBlend = 0.0f;
+    AudioVoice gaplessCurrent = engine.PlayFile(wavePath, gaplessOptions);
+    assert(gaplessCurrent);
+    std::uint64_t gaplessLength = 0;
+    assert(gaplessCurrent.GetLengthInPcmFrames(gaplessLength) && gaplessLength == 4800);
+    AudioVoice gaplessNext = engine.QueueGaplessNext(gaplessCurrent, wavePath, gaplessOptions);
+    assert(gaplessNext);
+    assert(gaplessNext.GetPlaybackState() == AudioPlaybackState::Scheduled);
+    std::vector<float> beforeGaplessBoundary(4799u * 2u);
+    std::uint64_t beforeGaplessRead = 0;
+    assert(engine.ReadPcmFrames(beforeGaplessBoundary.data(), 4799, beforeGaplessRead));
+    assert(beforeGaplessRead == 4799);
+    std::array<float, 2> gaplessBoundaryFrame{};
+    std::uint64_t gaplessBoundaryRead = 0;
+    assert(engine.ReadPcmFrames(gaplessBoundaryFrame.data(), 1, gaplessBoundaryRead));
+    assert(gaplessBoundaryRead == 1);
+    assert(std::abs(gaplessBoundaryFrame[0]) > 0.1f);
+    assert(gaplessNext.GetPlaybackState() == AudioPlaybackState::Playing);
+    assert(gaplessCurrent.GetPlaybackState() == AudioPlaybackState::Finished);
+    assert(gaplessNext.Stop());
+    gaplessCurrent = {};
+    gaplessNext = {};
+
     // A scheduled stop is also applied on its exact engine PCM frame.
     const std::uint64_t stopNow = engine.GetTimeInPcmFrames();
     assert(!scheduledVoice.ScheduleStopAtEngineFrame(stopNow));

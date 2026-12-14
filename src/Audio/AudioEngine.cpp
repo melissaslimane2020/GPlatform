@@ -397,6 +397,8 @@ struct AudioVoiceState {
     ma_uint64 pausedFrame = 0;
     ma_uint64 scheduledStartFrame = 0;
     ma_uint64 scheduledStopFrame = 0;
+    ma_uint64 startEngineFrame = 0;
+    float pitch = 1.0f;
     void DestroyLocked() noexcept {
         if (playbackState != AudioPlaybackState::Finished) playbackState = AudioPlaybackState::Invalidated;
         if (initialized.exchange(false, std::memory_order_acq_rel)) ma_sound_uninit(&sound);
@@ -769,6 +771,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         }
     }
     voice->priority = options.priority;
+    voice->pitch = options.pitch;
+    voice->startEngineFrame = options.startAtEngineFrame.value_or(currentEngineFrame);
     const ma_uint32 flags = options.stream ? MA_SOUND_FLAG_STREAM : 0;
     const auto busIt = m_state->buses.find(options.bus);
     if (busIt == m_state->buses.end() || !busIt->second->initialized) { m_state->lastError = "Requested audio bus does not exist."; return {}; }
@@ -814,6 +818,76 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         lowestPriorityVoice->DestroyLocked();
     m_state->lastError.clear();
     return AudioVoice(std::move(voice));
+}
+
+AudioVoice AudioEngine::QueueGaplessNext(const AudioVoice& current, const std::filesystem::path& nextPath,
+    const AudioPlaybackOptions& options) {
+    if (!m_state || !current.m_state || current.m_state->owner.lock() != m_state ||
+        options.startAtEngineFrame.has_value() || options.looping) {
+        if (m_state) { std::scoped_lock lock(m_state->mutex); m_state->lastError = "Gapless queue requires a voice from this engine, a non-looping next source, and no explicit start frame."; }
+        return {};
+    }
+
+    std::uint64_t nextStartFrame = 0;
+    {
+        std::scoped_lock lock(m_state->mutex);
+        const auto& source = *current.m_state;
+        if (!m_state->initialized || !source.initialized.load(std::memory_order_acquire) ||
+            !source.nonSpatialInitialized || source.playbackState == AudioPlaybackState::Finished ||
+            source.playbackState == AudioPlaybackState::Failed ||
+            source.playbackState == AudioPlaybackState::Stopped ||
+            source.playbackState == AudioPlaybackState::Paused ||
+            source.playbackState == AudioPlaybackState::Invalidated ||
+            ma_sound_is_looping(&source.sound) == MA_TRUE ||
+            source.scheduledStopFrame != 0 || !std::isfinite(source.pitch) || source.pitch <= 0.0f) {
+            m_state->lastError = "The current voice cannot provide a finite gapless boundary.";
+            return {};
+        }
+
+        ma_uint64 lengthFrames = 0;
+        ma_uint64 cursorFrames = 0;
+        ma_format format = ma_format_unknown;
+        ma_uint32 sourceChannels = 0;
+        ma_uint32 sourceSampleRate = 0;
+        ma_channel channelMap[MA_MAX_CHANNELS]{};
+        if (ma_sound_get_length_in_pcm_frames(&source.sound, &lengthFrames) != MA_SUCCESS ||
+            ma_sound_get_cursor_in_pcm_frames(&source.sound, &cursorFrames) != MA_SUCCESS ||
+            ma_sound_get_data_format(&source.sound, &format, &sourceChannels, &sourceSampleRate,
+                channelMap, MA_MAX_CHANNELS) != MA_SUCCESS ||
+            sourceSampleRate == 0 || lengthFrames == 0 || cursorFrames > lengthFrames) {
+            m_state->lastError = "The current source does not expose a finite PCM duration and format.";
+            return {};
+        }
+
+        const ma_uint64 engineNow = ma_engine_get_time_in_pcm_frames(&m_state->engine);
+        const bool isScheduled = source.playbackState == AudioPlaybackState::Scheduled;
+        const ma_uint64 baseFrame = isScheduled ? source.startEngineFrame : engineNow;
+        const ma_uint64 remainingSourceFrames = isScheduled ? lengthFrames : (lengthFrames - cursorFrames);
+        const long double engineFramesExact =
+            (static_cast<long double>(remainingSourceFrames) *
+             static_cast<long double>(ma_engine_get_sample_rate(&m_state->engine))) /
+            (static_cast<long double>(sourceSampleRate) * static_cast<long double>(source.pitch));
+        if (!std::isfinite(static_cast<double>(engineFramesExact)) || engineFramesExact < 1.0L ||
+            engineFramesExact > static_cast<long double>((std::numeric_limits<ma_uint64>::max)() - baseFrame)) {
+            m_state->lastError = "The current source duration cannot be represented on the engine PCM clock.";
+            return {};
+        }
+        const ma_uint64 durationFrames = static_cast<ma_uint64>(std::ceil(engineFramesExact));
+        nextStartFrame = baseFrame + durationFrames;
+        if (nextStartFrame <= engineNow) {
+            m_state->lastError = "The current source ended before the next source could be scheduled.";
+            return {};
+        }
+    }
+
+    AudioPlaybackOptions nextOptions = options;
+    nextOptions.startAtEngineFrame = nextStartFrame;
+    AudioVoice next = PlayFile(nextPath, nextOptions);
+    if (!next && m_state) {
+        std::scoped_lock lock(m_state->mutex);
+        if (m_state->lastError.empty()) m_state->lastError = "The next source could not be preloaded for gapless playback.";
+    }
+    return next;
 }
 
 std::vector<std::string> AudioEngine::GetBusNames() const {
@@ -1379,6 +1453,7 @@ bool AudioVoice::Play() noexcept {
     const ma_uint64 immediateStartFrame = ma_engine_get_time_in_pcm_frames(&owner->engine);
     ma_sound_set_start_time_in_pcm_frames(&m_state->sound, immediateStartFrame);
     ma_sound_set_start_time_in_pcm_frames(&m_state->nonSpatialSound, immediateStartFrame);
+    m_state->startEngineFrame = immediateStartFrame;
     if (ma_sound_start(&m_state->sound) != MA_SUCCESS) return false;
     if (ma_sound_start(&m_state->nonSpatialSound) != MA_SUCCESS) {
         (void)ma_sound_stop(&m_state->sound);
@@ -1438,6 +1513,7 @@ bool AudioVoice::Stop() noexcept {
     m_state->pausedFrame = 0;
     m_state->scheduledStartFrame = 0;
     m_state->scheduledStopFrame = 0;
+    m_state->startEngineFrame = stoppedAtFrame;
     m_state->playbackState = AudioPlaybackState::Stopped;
     return true;
 }
@@ -1473,6 +1549,7 @@ bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept 
     }
     m_state->pausedFrame = sourceFrame;
     m_state->scheduledStartFrame = engineFrame;
+    m_state->startEngineFrame = engineFrame;
     m_state->scheduledStopFrame = 0;
     m_state->playbackState = AudioPlaybackState::Scheduled;
     return true;
@@ -1547,7 +1624,7 @@ bool AudioVoice::SetPitch(float pitch) noexcept {
     if (!m_state || !std::isfinite(pitch) || pitch <= 0.0f) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
-    ma_sound_set_pitch(&m_state->sound, pitch); ma_sound_set_pitch(&m_state->nonSpatialSound, pitch); return true;
+    ma_sound_set_pitch(&m_state->sound, pitch); ma_sound_set_pitch(&m_state->nonSpatialSound, pitch); m_state->pitch = pitch; return true;
 }
 bool AudioVoice::SetSpatialBlend(float blend) noexcept {
     if (!m_state || !std::isfinite(blend) || blend < 0.0f || blend > 1.0f) return false;

@@ -138,6 +138,9 @@ public:
     [[nodiscard]] std::uint32_t GetChannels() const noexcept;
     [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
+    // Preloads the next source and schedules it at the current source's exact end frame.
+    [[nodiscard]] AudioVoice QueueGaplessNext(const AudioVoice& current, const std::filesystem::path& nextPath,
+        const AudioPlaybackOptions& options = {});
     void StopAll() noexcept;
     [[nodiscard]] AudioBusId CreateBus(const AudioBusConfig& config);
     [[nodiscard]] std::vector<std::string> GetBusNames() const;
