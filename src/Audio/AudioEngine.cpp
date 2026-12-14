@@ -658,6 +658,9 @@ struct AudioEngineState {
         nextCommandSlot = 0;
         for (auto& weakVoice : voices) if (auto voice = weakVoice.lock()) voice->DestroyLocked(true);
         voices.clear();
+        voicePool.clear();
+        voicePoolStats.pooledSlots = 0;
+        voicePoolStats.availableSlots = 0;
         while (!buses.empty()) {
             auto leaf = buses.end();
             for (auto candidate = buses.begin(); candidate != buses.end(); ++candidate) {
@@ -841,8 +844,6 @@ void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
     }
 }
 void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState>& engine) noexcept {
-    sound = {};
-    nonSpatialSound = {};
     owner = engine;
     sourcePath.clear(); metadata = {}; lastError = {}; busName.clear();
     streamSource = false; looping = false; minDistance = 1.0f; dopplerFactor = 1.0f;
