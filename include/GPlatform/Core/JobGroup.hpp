@@ -112,14 +112,14 @@ namespace GPlatform::Core
                         {
                             std::apply([&](auto&... values)
                                 { std::invoke(fn, token, values...); }, captured);
-                            Complete(state, Completion::Succeeded);
+                            Complete(state, token.stop_requested() ? Completion::Cancelled : Completion::Succeeded);
                             return;
                         }
                         else
                         {
                             auto result = std::apply([&](auto&... values)
                                 { return std::invoke(fn, token, values...); }, captured);
-                            Complete(state, Completion::Succeeded);
+                            Complete(state, token.stop_requested() ? Completion::Cancelled : Completion::Succeeded);
                             return result;
                         }
                     }
@@ -132,14 +132,14 @@ namespace GPlatform::Core
                         {
                             std::apply([&](auto&... values)
                                 { std::invoke(fn, values...); }, captured);
-                            Complete(state, Completion::Succeeded);
+                            Complete(state, token.stop_requested() ? Completion::Cancelled : Completion::Succeeded);
                             return;
                         }
                         else
                         {
                             auto result = std::apply([&](auto&... values)
                                 { return std::invoke(fn, values...); }, captured);
-                            Complete(state, Completion::Succeeded);
+                            Complete(state, token.stop_requested() ? Completion::Cancelled : Completion::Succeeded);
                             return result;
                         }
                     }
