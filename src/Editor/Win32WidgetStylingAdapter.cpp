@@ -340,10 +340,12 @@ namespace GPlatform::Editor
         if (!item || !resolver) return false;
         try
         {
+        const std::string key = item->CtlType == ODT_MENU ? "system/menu" : resolver(item->hwndItem);
         WidgetVisualState state = WidgetVisualState::Normal;
         if ((item->itemState & ODS_DISABLED) != 0) state = WidgetVisualState::Disabled;
         else if ((item->itemState & ODS_SELECTED) != 0)
-            state = IsListOrCombo(item->CtlType) ? WidgetVisualState::Selected : WidgetVisualState::Pressed;
+            state = (IsListOrCombo(item->CtlType) || item->CtlType == ODT_MENU) ?
+                WidgetVisualState::Selected : WidgetVisualState::Pressed;
         else if ((item->itemState & ODS_CHECKED) != 0) state = WidgetVisualState::Selected;
         else if ((item->itemState & ODS_HOTLIGHT) != 0) state = WidgetVisualState::Hover;
         else if ((item->itemState & ODS_FOCUS) != 0) state = WidgetVisualState::Focus;
