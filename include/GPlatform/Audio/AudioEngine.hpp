@@ -112,6 +112,14 @@ struct AudioCommandQueueStats {
     std::size_t capacity = 0;
 };
 enum class AudioInterruptionReason : std::uint8_t { ApplicationFocusLost = 1, SystemSuspended = 2 };
+struct AudioDeviceRecoveryStats {
+    std::uint64_t detectionPasses = 0;
+    std::uint64_t recoveryAttempts = 0;
+    std::uint64_t successfulRecoveries = 0;
+    std::uint64_t failedRecoveries = 0;
+    bool monitoring = false;
+    bool deviceStarted = false;
+};
 struct AudioInterruptionStats {
     std::uint64_t interruptionsStarted = 0;
     std::uint64_t interruptionsEnded = 0;
@@ -197,6 +205,8 @@ public:
     // Audio resumes only after every active cause has been cleared.
     [[nodiscard]] bool SetInterruptionActive(AudioInterruptionReason reason, bool active) noexcept;
     [[nodiscard]] AudioInterruptionStats GetInterruptionStats() const noexcept;
+    // Background monitor retries the native output device after an unexpected stop.
+    [[nodiscard]] AudioDeviceRecoveryStats GetDeviceRecoveryStats() const noexcept;
     [[nodiscard]] AudioBusId CreateBus(const AudioBusConfig& config);
     [[nodiscard]] std::vector<std::string> GetBusNames() const;
     [[nodiscard]] bool GetBusDspEffectConfig(const std::string& name, std::size_t index,
