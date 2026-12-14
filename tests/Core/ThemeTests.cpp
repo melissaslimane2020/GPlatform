@@ -1,4 +1,5 @@
 #include "GPlatform/Editor/Theme.hpp"
+#include "GPlatform/Editor/ThemeTokens.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -39,6 +40,16 @@ int main()
         theme.Metrics().timelineTrackHeight != 48 || theme.Metrics().timelineLabelWidth != 180 ||
         theme.Metrics().buttonCornerRadius != 9 ||
         theme.Metrics().borderThickness != 2) return 7;
+
+    ThemeTokenRegistry exportedTokens;
+    if (!theme.ExportTokens(exportedTokens) || !exportedTokens.Validate()) return 53;
+    if (!exportedTokens.SetColor("color.accent", RGB(1, 2, 3)) ||
+        !exportedTokens.SetMetric("metric.margin", 16) ||
+        !theme.ImportTokens(exportedTokens)) return 54;
+    if (theme.Palette().accent != RGB(1, 2, 3) || theme.Metrics().margin != 16) return 55;
+    if (!exportedTokens.SetColor("color.accent", RGB(0, 160, 255)) ||
+        !exportedTokens.SetMetric("metric.margin", 14) ||
+        !theme.ImportTokens(exportedTokens)) return 56;
     GPlatform::Editor::ThemeWidgetStyle widgetStyle{};
     widgetStyle.background = RGB(12, 34, 56);
     widgetStyle.foreground = RGB(240, 241, 242);
