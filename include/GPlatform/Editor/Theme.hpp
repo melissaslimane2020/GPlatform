@@ -96,7 +96,7 @@ namespace GPlatform::Editor
         void ApplyToWindow(HWND root) noexcept;
         [[nodiscard]] HBRUSH HandleColorMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept;
         [[nodiscard]] bool DrawButton(const DRAWITEMSTRUCT* item) noexcept;
-        [[nodiscard]] LRESULT HandleCustomDraw(const NMHDR* notification) const noexcept;
+        [[nodiscard]] LRESULT HandleCustomDraw(const NMHDR* notification) noexcept;
 
         ThemeManager(const ThemeManager&) = delete;
         ThemeManager& operator=(const ThemeManager&) = delete;
