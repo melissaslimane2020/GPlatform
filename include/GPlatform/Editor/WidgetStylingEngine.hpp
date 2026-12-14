@@ -10,6 +10,10 @@ namespace GPlatform::Editor
     class WidgetStylingEngine final
     {
     public:
+        [[nodiscard]] bool SetBaseStyle(const std::string& widgetKey, const ThemeWidgetStyle& style) noexcept;
+        [[nodiscard]] ThemeWidgetStyle& EditBaseStyle(const std::string& widgetKey);
+        [[nodiscard]] const ThemeWidgetStyle* FindBaseStyle(const std::string& widgetKey) const noexcept;
+        [[nodiscard]] const std::unordered_map<std::string, ThemeWidgetStyle>& BaseStyles() const noexcept { return m_baseStyles; }
         [[nodiscard]] bool SetStateStyle(const std::string& widgetKey, WidgetVisualState state,
             const WidgetStylePatch& patch) noexcept;
         [[nodiscard]] bool RemoveStateStyle(const std::string& widgetKey, WidgetVisualState state) noexcept;
@@ -27,5 +31,6 @@ namespace GPlatform::Editor
             WidgetVisualState active = WidgetVisualState::Normal;
         };
         std::unordered_map<std::string, Entry> m_entries;
+        std::unordered_map<std::string, ThemeWidgetStyle> m_baseStyles;
     };
 }
