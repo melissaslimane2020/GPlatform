@@ -10,6 +10,7 @@
 #include <iterator>
 #include <string_view>
 #include <charconv>
+#include <cstdint>
 
 namespace GPlatform::Editor
 {
@@ -73,6 +74,34 @@ namespace GPlatform::Editor
             if (parsed.ec != std::errc{} || parsed.ptr != key.data() + separator || id <= 0) return false;
             field = key.substr(separator + 1);
             return !field.empty();
+        }
+
+        int StableWidgetId(HWND window) noexcept
+        {
+            if (!window || !IsWindow(window)) return 0;
+            HWND root = GetAncestor(window, GA_ROOT);
+            wchar_t rootClass[128]{}, rootTitle[256]{}, childClass[128]{};
+            GetClassNameW(root, rootClass, static_cast<int>(std::size(rootClass)));
+            GetWindowTextW(root, rootTitle, static_cast<int>(std::size(rootTitle)));
+            GetClassNameW(window, childClass, static_cast<int>(std::size(childClass)));
+            std::uint32_t hash = 2166136261u;
+            const auto add = [&](const wchar_t* value)
+            {
+                for (const wchar_t* p = value; *p; ++p) { hash ^= static_cast<std::uint32_t>(*p); hash *= 16777619u; }
+                hash ^= 0xffu; hash *= 16777619u;
+            };
+            add(rootClass); add(rootTitle); add(childClass);
+            const auto controlId = static_cast<std::uint32_t>(GetDlgCtrlID(window));
+            hash ^= controlId; hash *= 16777619u;
+            int ordinal = 0;
+            for (HWND sibling = GetWindow(window, GW_HWNDFIRST); sibling && sibling != window; sibling = GetWindow(sibling, GW_HWNDNEXT))
+            {
+                wchar_t siblingClass[128]{};
+                GetClassNameW(sibling, siblingClass, static_cast<int>(std::size(siblingClass)));
+                if (GetDlgCtrlID(sibling) == GetDlgCtrlID(window) && _wcsicmp(siblingClass, childClass) == 0) ++ordinal;
+            }
+            hash ^= static_cast<std::uint32_t>(ordinal); hash *= 16777619u;
+            return static_cast<int>((hash & 0x7fffffffu) ? (hash & 0x7fffffffu) : 1u);
         }
 
         bool IsButtonControl(HWND window) noexcept
@@ -658,7 +687,7 @@ namespace GPlatform::Editor
         auto* self = reinterpret_cast<ThemeManager*>(context);
         if (!self || !IsWindow(child)) return TRUE;
         const int controlId = GetDlgCtrlID(child);
-        const auto* style = self->FindWidgetStyle(controlId);
+        const auto* style = self->FindWidgetStyle(StableWidgetId(child));
         const HFONT font = style && self->m_widgetFonts.contains(controlId) ? self->m_widgetFonts.at(controlId) :
             (IsTitleControl(child) ? self->m_titleFont : self->m_bodyFont);
         SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
@@ -705,7 +734,7 @@ namespace GPlatform::Editor
         HDC dc = reinterpret_cast<HDC>(wParam);
         const HWND control = reinterpret_cast<HWND>(lParam);
         const int controlId = control ? GetDlgCtrlID(control) : 0;
-        const auto* style = FindWidgetStyle(controlId);
+        const auto* style = FindWidgetStyle(StableWidgetId(control));
         const auto brush = m_widgetBrushes.find(controlId);
         if (style)
         {
@@ -751,7 +780,7 @@ namespace GPlatform::Editor
         if (!item) return false;
         if (item->CtlType == ODT_BUTTON)
         {
-            DrawRoundedButton(*item, m_palette, m_metrics, FindWidgetStyle(GetDlgCtrlID(item->hwndItem)));
+            DrawRoundedButton(*item, m_palette, m_metrics, FindWidgetStyle(StableWidgetId(item->hwndItem)));
             return true;
         }
         if (item->CtlType == ODT_STATIC)
@@ -777,7 +806,7 @@ namespace GPlatform::Editor
     {
         if (!notification || notification->code != NM_CUSTOMDRAW) return 0;
         const auto* draw = reinterpret_cast<const NMCUSTOMDRAW*>(notification);
-        const auto* style = FindWidgetStyle(GetDlgCtrlID(notification->hwndFrom));
+        const auto* style = FindWidgetStyle(StableWidgetId(notification->hwndFrom));
         if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
         if (draw->dwDrawStage == CDDS_ITEMPREPAINT)
         {
