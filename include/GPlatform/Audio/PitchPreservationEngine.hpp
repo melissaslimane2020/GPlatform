@@ -119,18 +119,24 @@ namespace GPlatform::Audio
 
                     if (remaining <= availableOverlap)
                     {
-                        for (std::uint32_t frame = 0; frame < remaining; ++frame)
+                        for (std::uint32_t frame = 0; frame < availableOverlap; ++frame)
                         {
                             const float blend = static_cast<float>(frame + 1) /
-                                static_cast<float>(remaining + 1);
+                                static_cast<float>(availableOverlap + 1);
                             for (std::uint32_t channel = 0; channel < channels; ++channel)
                             {
-                                const auto destination = static_cast<std::size_t>(outputPosition + frame) * channels + channel;
+                                const auto destination = static_cast<std::size_t>(
+                                    outputPosition - availableOverlap + frame) * channels + channel;
                                 const auto source = static_cast<std::size_t>(bestStart + frame) * channels + channel;
                                 output[destination] = output[destination] * (1.0f - blend) + input[source] * blend;
                             }
                         }
-                        outputPosition = outputFrames;
+                        const auto appendFrames = (std::min)(remaining, availableGrain - availableOverlap);
+                        for (std::uint32_t frame = 0; frame < appendFrames; ++frame)
+                            for (std::uint32_t channel = 0; channel < channels; ++channel)
+                                output[static_cast<std::size_t>(outputPosition + frame) * channels + channel] =
+                                    input[static_cast<std::size_t>(bestStart + availableOverlap + frame) * channels + channel];
+                        outputPosition += appendFrames;
                         break;
                     }
 
