@@ -16,6 +16,10 @@ GPlatform is a native Windows x64 game-studio foundation built with C++20, Win32
 
 See [docs/BUILDING.md](docs/BUILDING.md). Requires Windows 10/11 x64, Visual Studio 2022 C++ workload, Windows SDK, and CMake 3.25+.
 
+## Runtime plugins
+
+See [docs/RUNTIME_PLUGINS.md](docs/RUNTIME_PLUGINS.md) for the native DLL ABI, host capabilities, lifecycle, safe-point rules, reload behavior, and integration test.
+
 ## Scope
 
 This is an actively developing editor foundation, not yet a complete game engine. Rendering, viewport, physics, audio, scripting, asset importers, and game packaging remain future work. No Windows build or runtime test is claimed until verified with MSVC on Windows.
