@@ -501,8 +501,9 @@ int main()
     assert(engine.GetBusDspEffectConfig("Effects", 0, roomEffect));
     assert(std::abs(roomEffect.wet - 0.6f) < 0.001f);
     assert(engine.ResetBusAcousticEnvironment("Effects"));
-    assert(engine.GetBusDspEffectConfig("Effects", 0, roomEffect) && !roomEffect.enabled);
-    assert(engine.GetBusDspEffectConfig("Effects", 1, dampingEffect) && !dampingEffect.enabled);
+    assert(engine.GetBusDspEffectCount("Effects") == 0);
+    assert(!engine.GetBusDspEffectConfig("Effects", 0, roomEffect));
+    assert(!engine.GetBusAcousticEnvironment("Effects", loadedAcoustic));
     assert(!engine.SetBusAcousticEnvironment("Missing Bus", acoustic));
     assert(!engine.SetBusAcousticEnvironment("Effects", AudioAcousticEnvironment{true, 2.0f, 1.0f, 1.0f, 0.5f, 6000.0f}));
 
