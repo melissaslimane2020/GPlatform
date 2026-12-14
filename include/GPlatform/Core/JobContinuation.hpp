@@ -147,6 +147,7 @@ namespace GPlatform::Core
     // A typed, non-blocking chain. Every continuation is submitted as a new
     // scheduler job after the preceding stage completes; no worker waits on a future.
     template<class Parent, class Value = std::invoke_result_t<std::decay_t<Parent>&>>
+        requires (!std::is_void_v<Value>)
     std::future<Value> SubmitContinuationChain(
         JobSystem& jobs,
         Parent&& parent,
@@ -166,7 +167,7 @@ namespace GPlatform::Core
         try
         {
             (void)jobs.Submit(priority,
-                [&jobs, state, parentTask = std::decay_t<Parent>(std::forward<Parent>(parent))]() mutable
+                [state, parentTask = std::decay_t<Parent>(std::forward<Parent>(parent))]() mutable
                 {
                     try
                     {
