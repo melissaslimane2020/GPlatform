@@ -52,7 +52,18 @@ int main()
     const auto* twoAfterRedo = manager.FindWidgetStyle("stable.widget.two");
     if (!twoAfterRedo || twoAfterRedo->background != RGB(70, 80, 90)) return 24;
 
+    const auto exportPath = std::filesystem::temp_directory_path() / L"GPlatformThemeDesignerRoundTrip.gtheme";
+    const auto expectedAccent = manager.Palette().accent;
+    if (!model.Export(exportPath)) return 25;
+    manager.Reset();
+    ThemeDesignerModel presetModel(manager);
+    if (!presetModel.ApplyPreset(exportPath)) return 26;
+    if (manager.Palette().accent != expectedAccent) return 27;
+    if (!presetModel.Undo() || manager.Palette().accent != ThemePalette{}.accent) return 28;
+
     std::error_code error;
     std::filesystem::remove(path, error);
+    error.clear();
+    std::filesystem::remove(exportPath, error);
     return 0;
 }
