@@ -2126,10 +2126,10 @@ bool AudioVoice::RecoverDecoder() noexcept {
         &busIt->second->group, nullptr, &m_state->sound);
     if (result != MA_SUCCESS) {
         m_state->playbackState = AudioPlaybackState::Failed;
-        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         owner->lastError = std::string("Decoder recovery failed while reopening the spatial source: ") +
             ma_result_description(result);
         m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, static_cast<std::int32_t>(result), owner->lastError, m_state->sourcePath};
+        PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
     m_state->initialized.store(true, std::memory_order_release);
@@ -2139,10 +2139,10 @@ bool AudioVoice::RecoverDecoder() noexcept {
         ma_sound_uninit(&m_state->sound);
         m_state->initialized.store(false, std::memory_order_release);
         m_state->playbackState = AudioPlaybackState::Failed;
-        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         owner->lastError = std::string("Decoder recovery failed while reopening the non-spatial source: ") +
             ma_result_description(result);
         m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, static_cast<std::int32_t>(result), owner->lastError, m_state->sourcePath};
+        PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
     m_state->nonSpatialInitialized = true;
@@ -2166,9 +2166,10 @@ bool AudioVoice::RecoverDecoder() noexcept {
     }
     if (result != MA_SUCCESS) {
         m_state->playbackState = AudioPlaybackState::Failed;
-        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         owner->lastError = std::string("Decoder recovery failed while restoring PCM position or playback: ") +
             ma_result_description(result);
+        m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, static_cast<std::int32_t>(result), owner->lastError, m_state->sourcePath};
+        PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
     if (previousState == AudioPlaybackState::Paused) {
@@ -2300,9 +2301,12 @@ bool AudioVoice::Pause() noexcept {
     if (ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &cursor) != MA_SUCCESS) return false;
     if (ma_sound_stop(&m_state->sound) != MA_SUCCESS) return false;
     if (ma_sound_stop(&m_state->nonSpatialSound) != MA_SUCCESS) {
-        if (ma_sound_start(&m_state->sound) != MA_SUCCESS)
+        if (ma_sound_start(&m_state->sound) != MA_SUCCESS) {
             m_state->playbackState = AudioPlaybackState::Failed;
-        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
+            m_state->lastError = {AudioPlaybackErrorCode::RuntimePlaybackFailure, 0,
+                "Failed to pause both native playback paths consistently.", m_state->sourcePath};
+            PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
+        }
         return false;
     }
     ma_sound_reset_stop_time_and_fade(&m_state->sound);
