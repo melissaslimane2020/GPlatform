@@ -432,6 +432,12 @@ struct AudioVoiceState {
     ma_sound sound{};
     ma_sound nonSpatialSound{};
     std::weak_ptr<AudioEngineState> owner;
+    std::string sourcePath;
+    std::string busName;
+    bool streamSource = false;
+    bool looping = false;
+    float minDistance = 1.0f;
+    float dopplerFactor = 1.0f;
     std::atomic_bool initialized{false};
     bool nonSpatialInitialized = false;
     AudioPlaybackState playbackState = AudioPlaybackState::Ready;
@@ -1011,6 +1017,12 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     const std::string utf8Path(reinterpret_cast<const char*>(encodedPath.data()), encodedPath.size());
     auto voice = std::make_shared<Detail::AudioVoiceState>();
     voice->owner = m_state;
+    voice->sourcePath = utf8Path;
+    voice->busName = options.bus;
+    voice->streamSource = options.stream;
+    voice->looping = options.looping;
+    voice->minDistance = options.minDistance;
+    voice->dopplerFactor = options.dopplerFactor;
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) { m_state->lastError = "Audio engine is not initialized."; return {}; }
     const ma_uint64 currentEngineFrame = ma_engine_get_time_in_pcm_frames(&m_state->engine);
@@ -1894,6 +1906,99 @@ bool AudioVoice::IsPlaying() const noexcept {
 }
 bool AudioVoice::IsPaused() const noexcept {
     return GetPlaybackState() == AudioPlaybackState::Paused;
+}
+bool AudioVoice::RecoverDecoder() noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || m_state->sourcePath.empty()) return false;
+
+    ma_uint64 resumeFrame = 0;
+    const AudioPlaybackState previousState = m_state->playbackState;
+    if (m_state->initialized.load(std::memory_order_acquire) &&
+        ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &resumeFrame) != MA_SUCCESS) {
+        owner->lastError = "Decoder recovery could not read the current PCM cursor.";
+        return false;
+    }
+    const auto busIt = owner->buses.find(m_state->busName);
+    if (busIt == owner->buses.end() || !busIt->second || !busIt->second->initialized) {
+        owner->lastError = "Decoder recovery failed: the original audio bus is no longer available.";
+        return false;
+    }
+
+    if (m_state->initialized.exchange(false, std::memory_order_acq_rel))
+        ma_sound_uninit(&m_state->sound);
+    if (m_state->nonSpatialInitialized) {
+        ma_sound_uninit(&m_state->nonSpatialSound);
+        m_state->nonSpatialInitialized = false;
+    }
+
+    const ma_uint32 flags = m_state->streamSource ? MA_SOUND_FLAG_STREAM : 0;
+    ma_result result = ma_sound_init_from_file(&owner->engine, m_state->sourcePath.c_str(), flags,
+        &busIt->second->group, nullptr, &m_state->sound);
+    if (result != MA_SUCCESS) {
+        m_state->playbackState = AudioPlaybackState::Failed;
+        owner->lastError = std::string("Decoder recovery failed while reopening the spatial source: ") +
+            ma_result_description(result);
+        return false;
+    }
+    m_state->initialized.store(true, std::memory_order_release);
+    result = ma_sound_init_from_file(&owner->engine, m_state->sourcePath.c_str(),
+        flags | MA_SOUND_FLAG_NO_SPATIALIZATION, &busIt->second->group, nullptr, &m_state->nonSpatialSound);
+    if (result != MA_SUCCESS) {
+        ma_sound_uninit(&m_state->sound);
+        m_state->initialized.store(false, std::memory_order_release);
+        m_state->playbackState = AudioPlaybackState::Failed;
+        owner->lastError = std::string("Decoder recovery failed while reopening the non-spatial source: ") +
+            ma_result_description(result);
+        return false;
+    }
+    m_state->nonSpatialInitialized = true;
+
+    ma_sound_set_pitch(&m_state->sound, m_state->pitch);
+    ma_sound_set_pitch(&m_state->nonSpatialSound, m_state->pitch);
+    ma_sound_set_looping(&m_state->sound, m_state->looping ? MA_TRUE : MA_FALSE);
+    ma_sound_set_looping(&m_state->nonSpatialSound, m_state->looping ? MA_TRUE : MA_FALSE);
+    ma_sound_set_position(&m_state->sound, m_state->position[0], m_state->position[1], m_state->position[2]);
+    ma_sound_set_min_distance(&m_state->sound, m_state->minDistance);
+    ma_sound_set_max_distance(&m_state->sound, m_state->maxDistance);
+    ma_sound_set_doppler_factor(&m_state->sound, m_state->dopplerFactor);
+    if (resumeFrame != 0) {
+        result = ma_sound_seek_to_pcm_frame(&m_state->sound, resumeFrame);
+        if (result == MA_SUCCESS)
+            result = ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, resumeFrame);
+    }
+    if (result == MA_SUCCESS && (previousState == AudioPlaybackState::Playing ||
+        previousState == AudioPlaybackState::Paused)) {
+        result = ma_sound_start(&m_state->sound);
+        if (result == MA_SUCCESS) result = ma_sound_start(&m_state->nonSpatialSound);
+        if (result == MA_SUCCESS && previousState == AudioPlaybackState::Paused) {
+            ma_sound_stop(&m_state->sound);
+            ma_sound_stop(&m_state->nonSpatialSound);
+            result = ma_sound_seek_to_pcm_frame(&m_state->sound, resumeFrame);
+            if (result == MA_SUCCESS)
+                result = ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, resumeFrame);
+            if (result == MA_SUCCESS) {
+                // Preserve the paused state without advancing the recovered decoder.
+                m_state->playbackState = AudioPlaybackState::Paused;
+                ApplySpatialBlendGains(*m_state);
+                owner->lastError.clear();
+                return true;
+            }
+        }
+    }
+    if (result != MA_SUCCESS) {
+        m_state->playbackState = AudioPlaybackState::Failed;
+        owner->lastError = std::string("Decoder recovery failed while restoring PCM position or playback: ") +
+            ma_result_description(result);
+        return false;
+    }
+    m_state->playbackState = previousState == AudioPlaybackState::Playing
+        ? AudioPlaybackState::Playing : AudioPlaybackState::Stopped;
+    ApplySpatialBlendGains(*m_state);
+    owner->lastError.clear();
+    return true;
 }
 bool AudioVoice::GetSourceFormat(AudioFormatInfo& format) const noexcept {
     format = {};
