@@ -22,8 +22,10 @@ int main()
 
     WidgetStylePatch hover{}; hover.background = RGB(101, 111, 121);
     WidgetStylePatch disabled{}; disabled.background = RGB(8, 9, 10); disabled.foreground = RGB(20, 21, 22);
+    WidgetStylePatch selected{}; selected.background = RGB(31, 41, 51); selected.foreground = RGB(61, 71, 81);
     if (!engine.SetStateStyle("adapter/button", WidgetVisualState::Hover, hover)) return 1;
     if (!engine.SetStateStyle("adapter/button", WidgetVisualState::Disabled, disabled)) return 2;
+    if (!engine.SetStateStyle("adapter/button", WidgetVisualState::Selected, selected)) return 16;
 
     HDC screen = GetDC(nullptr);
     if (!screen) return 3;
@@ -64,13 +66,35 @@ int main()
     HWND button = CreateWindowExW(0, L"BUTTON", L"test", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         0, 0, 100, 30, root, reinterpret_cast<HMENU>(101), GetModuleHandleW(nullptr), nullptr);
     if (!button) { DestroyWindow(root); return 12; }
+    HWND list = CreateWindowExW(0, L"LISTBOX", L"", WS_CHILD | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
+        0, 32, 120, 60, root, reinterpret_cast<HMENU>(102), GetModuleHandleW(nullptr), nullptr);
+    HWND combo = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS,
+        0, 95, 120, 80, root, reinterpret_cast<HMENU>(103), GetModuleHandleW(nullptr), nullptr);
+    if (!list || !combo) { DestroyWindow(root); return 17; }
+    SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"List row"));
+    SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Combo row"));
     adapter.ApplyToWindow(root, ResolveTestWidget);
+    DRAWITEMSTRUCT listItem{};
+    listItem.CtlType = ODT_LISTBOX; listItem.hwndItem = list; listItem.hDC = dc;
+    listItem.rcItem = RECT{0, 0, 120, 24}; listItem.itemID = 0; listItem.itemState = ODS_SELECTED;
+    if (!adapter.DrawItem(&listItem, ResolveTestWidget)) { DestroyWindow(root); return 18; }
+    if (GetPixel(dc, 15, 12) != selected.background) { DestroyWindow(root); return 19; }
+    DRAWITEMSTRUCT comboItem = listItem;
+    comboItem.CtlType = ODT_COMBOBOX; comboItem.hwndItem = combo;
+    if (!adapter.DrawItem(&comboItem, ResolveTestWidget)) { DestroyWindow(root); return 20; }
+    if (GetPixel(dc, 15, 12) != selected.background) { DestroyWindow(root); return 21; }
     SendMessageW(button, WM_MOUSEMOVE, 0, 0);
     if (engine.GetState("adapter/button") != WidgetVisualState::Hover) { DestroyWindow(root); return 13; }
     SendMessageW(button, WM_LBUTTONDOWN, MK_LBUTTON, 0);
     if (engine.GetState("adapter/button") != WidgetVisualState::Pressed) { DestroyWindow(root); return 14; }
     SendMessageW(button, WM_ENABLE, FALSE, 0);
     if (engine.GetState("adapter/button") != WidgetVisualState::Disabled) { DestroyWindow(root); return 15; }
+    HBRUSH dynamicBrush = adapter.HandleColorMessage(WM_CTLCOLORSTATIC,
+        reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(button), ResolveTestWidget);
+    if (!dynamicBrush) { DestroyWindow(root); return 22; }
+    RECT brushRect{0, 0, 20, 20};
+    FillRect(dc, &brushRect, dynamicBrush);
+    if (GetPixel(dc, 5, 5) != disabled.background) { DestroyWindow(root); return 23; }
     DestroyWindow(root);
     return 0;
 }
