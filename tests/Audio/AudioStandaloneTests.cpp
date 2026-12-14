@@ -18,6 +18,8 @@
 #include <limits>
 #include <vector>
 #include <system_error>
+#include <atomic>
+#include <thread>
 
 
 namespace
@@ -1825,6 +1827,56 @@ int main()
         events = eventEngine.DrainPlaybackEvents();
         assert(events.size() == 1 && events[0].type == AudioPlaybackEventType::Released);
         eventEngine.Shutdown();
+    }
+
+    // Voice handles serialize concurrent control operations and remain safe when Release races them.
+    {
+        AudioEngine threadEngine;
+        AudioEngineConfig threadConfig{};
+        threadConfig.noDevice = true;
+        threadConfig.maxBuses = 1;
+        threadConfig.timelineBufferFrames = 256;
+        assert(threadEngine.Initialize(threadConfig));
+        AudioVoice sharedVoice = threadEngine.PlayFile(wavePath);
+        assert(sharedVoice);
+        const std::uint64_t sharedVoiceId = sharedVoice.GetId();
+        assert(sharedVoiceId != 0);
+        std::atomic<bool> beginWorkers{false};
+        std::atomic<std::uint64_t> successfulMutations{0};
+        std::vector<std::thread> workers;
+        for (std::uint32_t worker = 0; worker < 4; ++worker) {
+            workers.emplace_back([&, worker] {
+                while (!beginWorkers.load(std::memory_order_acquire)) std::this_thread::yield();
+                for (std::uint32_t iteration = 0; iteration < 500; ++iteration) {
+                    (void)sharedVoice.GetPlaybackState();
+                    (void)sharedVoice.GetVolume();
+                    (void)sharedVoice.GetPitch();
+                    (void)sharedVoice.GetId();
+                    if (sharedVoice.SetVolume(0.2f + 0.1f * static_cast<float>(worker)))
+                        successfulMutations.fetch_add(1, std::memory_order_relaxed);
+                    (void)sharedVoice.SetPitch(0.75f + 0.05f * static_cast<float>(worker));
+                    std::uint64_t cursor = 0;
+                    (void)sharedVoice.GetCursorInPcmFrames(cursor);
+                }
+            });
+        }
+        std::thread releaser([&] {
+            while (!beginWorkers.load(std::memory_order_acquire)) std::this_thread::yield();
+            for (std::uint32_t i = 0; i < 50; ++i) {
+                (void)sharedVoice.GetPlaybackState();
+                std::this_thread::yield();
+            }
+            assert(sharedVoice.Release());
+        });
+        beginWorkers.store(true, std::memory_order_release);
+        for (auto& worker : workers) worker.join();
+        releaser.join();
+        assert(successfulMutations.load(std::memory_order_relaxed) > 0);
+        assert(!sharedVoice);
+        assert(sharedVoice.GetId() == 0);
+        assert(!sharedVoice.SetVolume(1.0f));
+        assert(!sharedVoice.Release());
+        threadEngine.Shutdown();
     }
 
     // Callback dispatch is control-thread-only, reentrant, exception-isolated and removable.
