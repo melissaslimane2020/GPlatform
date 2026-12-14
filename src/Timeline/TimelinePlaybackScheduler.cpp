@@ -105,6 +105,8 @@ namespace GPlatform::Timeline
         }
 
         const bool resumed = snapshot.state == PlaybackState::Playing && !m_playing;
+        const bool forceSeek = m_forceSeek;
+        m_forceSeek = false;
         m_playing = snapshot.state == PlaybackState::Playing;
         std::vector<std::string> activeKeys;
         activeKeys.reserve(snapshot.activeClips.size());
@@ -154,7 +156,7 @@ namespace GPlatform::Timeline
                 static_cast<long double>(timelineNow - entry.lastTimelinePosition) * clip.clip.playbackRate;
             const long double difference = std::abs(expected - static_cast<long double>(clip.sourcePosition));
             constexpr Tick discontinuityTolerance = TicksPerSecond / 20;
-            if (difference > static_cast<long double>(discontinuityTolerance) ||
+            if (forceSeek || difference > static_cast<long double>(discontinuityTolerance) ||
                 clip.sourcePosition < entry.lastSourcePosition)
             {
                 entry.pendingAudio.clear();
