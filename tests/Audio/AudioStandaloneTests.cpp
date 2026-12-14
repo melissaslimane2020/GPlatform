@@ -454,6 +454,56 @@ int main()
     completedVoice = {};
     afterCompletionVoice = {};
 
+    // Concurrency is enforced independently by source, category and group.
+    AudioConcurrencyRule sourceRule{AudioConcurrencyScope::Source, "ui-click", 1,
+        AudioConcurrencyPolicy::RejectNew};
+    assert(engine.SetConcurrencyRule(sourceRule));
+    AudioPlaybackOptions concurrencyOptions = completedOptions;
+    concurrencyOptions.concurrencySource = "ui-click";
+    AudioVoice concurrencyFirst = engine.PlayFile(wavePath, concurrencyOptions);
+    assert(concurrencyFirst);
+    AudioVoice concurrencyRejected = engine.PlayFile(wavePath, concurrencyOptions);
+    assert(!concurrencyRejected);
+    assert(concurrencyFirst.IsPlaying());
+    assert(engine.GetConcurrencyStats().ruleRejections == 1);
+    assert(engine.RemoveConcurrencyRule(AudioConcurrencyScope::Source, "ui-click"));
+    assert(concurrencyFirst.Stop());
+    concurrencyFirst = {};
+
+    AudioConcurrencyRule categoryRule{AudioConcurrencyScope::Category, "weapon", 1,
+        AudioConcurrencyPolicy::ReplaceOldest};
+    assert(engine.SetConcurrencyRule(categoryRule));
+    concurrencyOptions.concurrencySource.clear();
+    concurrencyOptions.concurrencyCategory = "weapon";
+    AudioVoice categoryFirst = engine.PlayFile(wavePath, concurrencyOptions);
+    assert(categoryFirst);
+    AudioVoice categoryReplacement = engine.PlayFile(wavePath, concurrencyOptions);
+    assert(categoryReplacement && !categoryFirst.IsPlaying());
+    assert(engine.GetConcurrencyStats().replacements == 1);
+    assert(engine.RemoveConcurrencyRule(AudioConcurrencyScope::Category, "weapon"));
+    assert(categoryReplacement.Stop());
+    categoryFirst = {};
+    categoryReplacement = {};
+
+    AudioConcurrencyRule groupRule{AudioConcurrencyScope::Group, "dialogue", 1,
+        AudioConcurrencyPolicy::ReplaceLowestPriority};
+    assert(engine.SetConcurrencyRule(groupRule));
+    concurrencyOptions.concurrencyCategory.clear();
+    concurrencyOptions.concurrencyGroup = "dialogue";
+    concurrencyOptions.priority = 0.9f;
+    AudioVoice groupFirst = engine.PlayFile(wavePath, concurrencyOptions);
+    assert(groupFirst);
+    concurrencyOptions.priority = 0.5f;
+    AudioVoice lowerReplacement = engine.PlayFile(wavePath, concurrencyOptions);
+    assert(!lowerReplacement && groupFirst.IsPlaying());
+    concurrencyOptions.priority = 1.0f;
+    AudioVoice higherReplacement = engine.PlayFile(wavePath, concurrencyOptions);
+    assert(higherReplacement && !groupFirst.IsPlaying());
+    assert(engine.RemoveConcurrencyRule(AudioConcurrencyScope::Group, "dialogue"));
+    assert(higherReplacement.Stop());
+    groupFirst = {};
+    higherReplacement = {};
+
     // Spatial voices outside their audible range become virtual while retaining
     // their decoder cursor, then resume from that exact position when audible.
     assert(engine.SetListener({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}));
