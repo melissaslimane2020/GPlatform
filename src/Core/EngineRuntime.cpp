@@ -224,7 +224,15 @@ namespace GPlatform::Core
                 }) &&
             m_subsystems.Register("job-system", {"frame-memory"},
                 [this, selectedWorkers]() { return m_jobs.Start(selectedWorkers); },
-                [this]() { m_jobs.Shutdown(); }) &&
+                [this]() {
+                    const auto report = m_jobs.Shutdown();
+                    if (report.exceededTimeout)
+                        Logger::Write(LogLevel::Warning,
+                            L"Job-system shutdown exceeded its grace period; safely waiting for active jobs to finish.");
+                    if (!report.completed)
+                        Logger::Write(LogLevel::Error,
+                            L"Job-system shutdown was requested from a worker; the owning runtime must complete the join.");
+                }) &&
             m_subsystems.Register("resource-manager", {"job-system"},
                 [this]() { m_resources.BeginStartup(); return true; },
                 [this]() { m_resources.BeginShutdown(); m_resources.Clear(); });
