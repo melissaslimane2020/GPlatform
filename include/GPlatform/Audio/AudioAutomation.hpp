@@ -83,7 +83,7 @@ namespace GPlatform::Audio
         std::vector<AudioAutomationKey> m_keys;
     };
 
-    enum class AudioAutomationTargetKind : std::uint8_t { Bus, DspEffect, AudioSource };
+    enum class AudioAutomationTargetKind : std::uint8_t { Bus, DspEffect, AudioSource, AudioVoice };
     enum class AudioAutomationParameter : std::uint8_t {
         Volume, Pitch, SpatialBlend, Priority, DopplerFactor,
         FrequencyHz, GainDb, Wet, Dry, ThresholdDb, Ratio, CeilingDb,
@@ -102,7 +102,8 @@ namespace GPlatform::Audio
             if (targetKind == AudioAutomationTargetKind::DspEffect)
                 return parameter >= AudioAutomationParameter::FrequencyHz &&
                     parameter <= AudioAutomationParameter::BitDepth;
-            if (targetKind == AudioAutomationTargetKind::AudioSource)
+            if (targetKind == AudioAutomationTargetKind::AudioSource ||
+                targetKind == AudioAutomationTargetKind::AudioVoice)
                 return parameter == AudioAutomationParameter::Volume ||
                     parameter == AudioAutomationParameter::Pitch ||
                     parameter == AudioAutomationParameter::SpatialBlend ||
