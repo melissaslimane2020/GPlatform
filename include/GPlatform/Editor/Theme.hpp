@@ -73,6 +73,9 @@ namespace GPlatform::Editor
         [[nodiscard]] const ThemePalette& Palette() const noexcept { return m_palette; }
         [[nodiscard]] const ThemeMetrics& Metrics() const noexcept { return m_metrics; }
         [[nodiscard]] bool ExportTokens(ThemeTokenRegistry& destination) const noexcept;
+        [[nodiscard]] bool LoadSnapshot(const std::filesystem::path& path, ThemeTokenRegistry& tokens,
+            std::unordered_map<WidgetKey, ThemeWidgetStyle>& widgetStyles,
+            std::unordered_map<WidgetKey, WidgetStylingEngine::Entry>& widgetStates) const noexcept;
         [[nodiscard]] bool ImportTokens(const ThemeTokenRegistry& source) noexcept;
         [[nodiscard]] bool SetWidgetStateStyle(const std::string& key, WidgetVisualState state, const WidgetStylePatch& patch) noexcept;
         [[nodiscard]] const WidgetStylePatch* FindWidgetStateStyle(const std::string& key, WidgetVisualState state) const noexcept;
