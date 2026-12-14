@@ -39,6 +39,18 @@ namespace
         }
         if (player && (message == WM_KILLFOCUS || message == WM_ACTIVATEAPP))
             player->input.ProcessWin32Message(message, wParam, lParam);
+        if (player && message == WM_ACTIVATEAPP)
+            (void)player->runtime.Audio().SetInterruptionActive(
+                GPlatform::Audio::AudioInterruptionReason::ApplicationFocusLost, wParam == FALSE);
+        if (player && message == WM_POWERBROADCAST)
+        {
+            if (wParam == PBT_APMSUSPEND)
+                (void)player->runtime.Audio().SetInterruptionActive(
+                    GPlatform::Audio::AudioInterruptionReason::SystemSuspended, true);
+            else if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND)
+                (void)player->runtime.Audio().SetInterruptionActive(
+                    GPlatform::Audio::AudioInterruptionReason::SystemSuspended, false);
+        }
 
         switch (message)
         {
