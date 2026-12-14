@@ -121,16 +121,16 @@ namespace GPlatform::Editor
         {
             Snapshot after;
             if (!Capture(after)) { (void)Restore(before); return false; }
-            if (m_historyCursor < m_history.size())
-                m_history.erase(m_history.begin() + static_cast<std::ptrdiff_t>(m_historyCursor), m_history.end());
-            m_history.emplace_back(before, after);
-            m_historyCursor = m_history.size();
-            m_current = std::move(after);
             if (!PublishCurrentTheme(*m_manager, m_previewSession))
             {
                 (void)Restore(before);
                 return false;
             }
+            if (m_historyCursor < m_history.size())
+                m_history.erase(m_history.begin() + static_cast<std::ptrdiff_t>(m_historyCursor), m_history.end());
+            m_history.emplace_back(before, after);
+            m_historyCursor = m_history.size();
+            m_current = std::move(after);
             return true;
         }
         catch (...)
