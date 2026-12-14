@@ -52,6 +52,13 @@ int main()
     const auto* twoAfterRedo = manager.FindWidgetStyle("stable.widget.two");
     if (!twoAfterRedo || twoAfterRedo->background != RGB(70, 80, 90)) return 24;
 
+    if (!model.SelectWidget("stable.widget.one")) return 25;
+    WidgetStylePatch hoverPatch{};
+    hoverPatch.background = RGB(44, 55, 66);
+    if (!model.UpdateWidgetStateStyle(WidgetVisualState::Hover, hoverPatch)) return 26;
+    if (!manager.FindWidgetStateStyle("stable.widget.one", WidgetVisualState::Hover)) return 27;
+    if (model.Compare().empty()) return 28;
+
     const auto exportPath = std::filesystem::temp_directory_path() / L"GPlatformThemeDesignerRoundTrip.gtheme";
     const auto expectedAccent = manager.Palette().accent;
     if (!model.Export(exportPath)) return 29;
