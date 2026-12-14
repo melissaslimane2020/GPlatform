@@ -252,6 +252,8 @@ struct AudioPlaybackOptions {
     std::string bus = "Master";
     float volume = 1.0f; float pitch = 1.0f;
     std::array<float, 3> position{0.0f, 0.0f, 0.0f};
+    std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
+    std::array<float, 3> velocity{0.0f, 0.0f, 0.0f};
     float minDistance = 1.0f; float maxDistance = 100.0f;
     float dopplerFactor = 1.0f; float priority = 1.0f; float spatialBlend = -1.0f;
     // Optional absolute engine-clock frame. When set, PlayFile creates a real
@@ -401,6 +403,10 @@ public:
     [[nodiscard]] bool SetMasterVolume(float volume) noexcept;
     [[nodiscard]] bool SetListener(const std::array<float, 3>& position,
         const std::array<float, 3>& direction, const std::array<float, 3>& worldUp) noexcept;
+    // Supplies listener linear velocity for physically meaningful relative-motion Doppler.
+    [[nodiscard]] bool SetListener(const std::array<float, 3>& position,
+        const std::array<float, 3>& direction, const std::array<float, 3>& worldUp,
+        const std::array<float, 3>& velocity) noexcept;
     [[nodiscard]] std::string GetLastError() const;
     [[nodiscard]] AudioResourceOwnershipStats GetResourceOwnershipStats() const noexcept;
     // Exact accounting for engine-owned buffers plus admission reservations for
