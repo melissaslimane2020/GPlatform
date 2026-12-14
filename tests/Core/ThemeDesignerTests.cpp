@@ -40,8 +40,10 @@ int main()
     if (!model.SelectWidget("stable.widget.two")) return 18;
     ThemeWidgetStyle second{}; second.background = RGB(70, 80, 90);
     if (!model.UpdateWidgetStyle(second)) return 19;
-    if (manager.FindWidgetStyle("stable.widget.one")->background != RGB(9, 8, 7) ||
-        manager.FindWidgetStyle("stable.widget.two")->background != RGB(70, 80, 90)) return 20;
+    const auto* firstStored = manager.FindWidgetStyle("stable.widget.one");
+    const auto* secondStored = manager.FindWidgetStyle("stable.widget.two");
+    if (!firstStored || !secondStored || firstStored->background != RGB(9, 8, 7) ||
+        secondStored->background != RGB(70, 80, 90)) return 20;
     if (!model.Undo()) return 21;
     const auto* oneAfterUndo = manager.FindWidgetStyle("stable.widget.one");
     const auto* twoAfterUndo = manager.FindWidgetStyle("stable.widget.two");
