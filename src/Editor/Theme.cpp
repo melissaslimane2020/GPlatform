@@ -166,7 +166,7 @@ namespace GPlatform::Editor
         BOOL CALLBACK AddWidgetToInspector(HWND child, LPARAM parameter) noexcept
         {
             auto* data = reinterpret_cast<WidgetEnumeration*>(parameter);
-            if (!data || !IsWindowVisible(child)) return TRUE;
+            if (!data || !IsWindow(child)) return TRUE;
             wchar_t cls[128]{}, title[256]{}, rootTitle[128]{};
             GetClassNameW(child, cls, static_cast<int>(std::size(cls)));
             GetWindowTextW(child, title, static_cast<int>(std::size(title)));
