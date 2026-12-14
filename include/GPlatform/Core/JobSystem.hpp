@@ -39,6 +39,15 @@ namespace GPlatform::Core
         }
     };
 
+    struct QueueBackpressureSnapshot
+    {
+        std::size_t pendingJobs = 0;
+        std::size_t capacity = 0;
+        std::size_t blockedProducers = 0;
+        std::uint64_t rejectedSubmissions = 0;
+        bool backpressured = false;
+    };
+
     struct JobFailure
     {
         std::uint64_t jobId = 0;
@@ -82,6 +91,13 @@ namespace GPlatform::Core
         [[nodiscard]] std::size_t PendingCount() const noexcept;
         [[nodiscard]] std::size_t WorkerCount() const noexcept;
         [[nodiscard]] std::size_t StealCount() const noexcept;
+        // Must be configured before Start. Submit blocks external producers at
+        // capacity; worker-originated submissions execute inline when necessary
+        // to avoid exhausting every worker while waiting for queue space.
+        [[nodiscard]] bool ConfigureQueueBackpressure(std::size_t maxPendingJobs,
+            std::size_t highWatermarkPercent = 80,
+            std::size_t lowWatermarkPercent = 50) noexcept;
+        [[nodiscard]] QueueBackpressureSnapshot BackpressureSnapshot() const noexcept;
         using FailureHandler = std::function<void(const JobFailure&)>;
         void SetFailureHandler(FailureHandler handler);
         [[nodiscard]] std::uint64_t FailureCount() const noexcept;
@@ -131,7 +147,7 @@ namespace GPlatform::Core
                 });
             auto result = task->get_future();
             {
-                std::scoped_lock lock(m_mutex);
+                std::unique_lock lock(m_mutex);
                 if (!m_accepting || m_queues.empty())
                     throw std::logic_error("JobSystem is not accepting jobs");
                 const auto activeCount = m_activeWorkerCount.load(std::memory_order_acquire);
@@ -144,6 +160,38 @@ namespace GPlatform::Core
                 const auto eligibleMask = allowedMask & activeMask;
                 if (allowedMask == 0 || eligibleMask == 0)
                     throw std::invalid_argument("Job affinity does not include an active worker");
+
+                bool executeInline = false;
+                if (m_pendingJobs.load(std::memory_order_acquire) >= m_maxPendingJobs)
+                {
+                    const auto currentWorker = CurrentWorkerIndex();
+                    if (currentWorker < activeCount &&
+                        (eligibleMask & (std::uint32_t{1} << currentWorker)) != 0)
+                    {
+                        // A worker must never block waiting for work that only
+                        // this saturated pool can execute.
+                        executeInline = true;
+                    }
+                    else
+                    {
+                        m_blockedProducers.fetch_add(1, std::memory_order_relaxed);
+                        UpdateBackpressureState(m_pendingJobs.load(std::memory_order_acquire));
+                        m_spaceCondition.wait(lock, [this]
+                        {
+                            return !m_accepting ||
+                                m_pendingJobs.load(std::memory_order_acquire) < m_maxPendingJobs;
+                        });
+                        m_blockedProducers.fetch_sub(1, std::memory_order_relaxed);
+                        if (!m_accepting)
+                            throw std::logic_error("JobSystem stopped while waiting for queue capacity");
+                    }
+                }
+                if (executeInline)
+                {
+                    lock.unlock();
+                    (*task)();
+                    return result;
+                }
                 const auto start = m_nextQueue.fetch_add(1, std::memory_order_relaxed) % activeCount;
                 std::size_t target = activeCount;
                 for (std::size_t offset = 0; offset < activeCount; ++offset)
@@ -159,7 +207,8 @@ namespace GPlatform::Core
                     std::scoped_lock queueLock(m_queues[target]->mutex);
                     m_queues[target]->jobs[priorityIndex].emplace_back(
                         ScheduledJob{[task] { (*task)(); }, allowedMask});
-                    m_pendingJobs.fetch_add(1, std::memory_order_release);
+                    const auto pending = m_pendingJobs.fetch_add(1, std::memory_order_acq_rel) + 1;
+                    UpdateBackpressureState(pending);
                 }
             }
             MaybeScaleUp();
@@ -185,6 +234,7 @@ namespace GPlatform::Core
         [[nodiscard]] bool HasPendingJobs() const noexcept;
         [[nodiscard]] bool HasRunnableJob(std::size_t workerIndex) const noexcept;
         void MaybeScaleUp() noexcept;
+        void UpdateBackpressureState(std::size_t pending) noexcept;
         void ReportFailure(std::uint64_t jobId, JobPriority priority,
             std::exception_ptr exception) noexcept;
         void WorkerLoop(std::size_t workerIndex) noexcept;
@@ -192,6 +242,7 @@ namespace GPlatform::Core
         std::mutex m_lifecycleMutex;
         mutable std::mutex m_mutex;
         std::condition_variable m_condition;
+        std::condition_variable m_spaceCondition;
         // Queue slots remain stable for the entire Start cycle, even when their
         // worker threads retire, so queued affinity masks cannot dangle.
         std::vector<std::unique_ptr<WorkerQueue>> m_queues;
@@ -206,6 +257,12 @@ namespace GPlatform::Core
         std::chrono::milliseconds m_idleRetirementTimeout{750};
         std::atomic<std::size_t> m_nextQueue{0};
         std::atomic<std::size_t> m_pendingJobs{0};
+        std::size_t m_maxPendingJobs = 4096;
+        std::size_t m_highWatermarkPercent = 80;
+        std::size_t m_lowWatermarkPercent = 50;
+        std::atomic<std::size_t> m_blockedProducers{0};
+        std::atomic<std::uint64_t> m_rejectedSubmissions{0};
+        std::atomic<bool> m_backpressureActive{false};
         std::atomic<std::size_t> m_stealCount{0};
         std::atomic<std::uint64_t> m_nextJobId{1};
         std::atomic<std::uint64_t> m_failureCount{0};
