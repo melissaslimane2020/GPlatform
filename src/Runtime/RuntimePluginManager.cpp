@@ -340,28 +340,46 @@ namespace GPlatform::Runtime
             return SetError("Plugin factory returned a null instance.", error);
         }
 
+        try { m_plugins.reserve(m_plugins.size() + 1); }
+        catch (...)
+        {
+            descriptor->destroy(instance);
+            releaseModule();
+            return SetError("The runtime could not reserve a plugin registry slot.", error);
+        }
+
         LoadedPlugin candidate;
-        candidate.info.id = descriptor->id;
-        candidate.info.name = descriptor->name;
-        candidate.info.versionMajor = descriptor->versionMajor;
-        candidate.info.versionMinor = descriptor->versionMinor;
-        candidate.info.versionPatch = descriptor->versionPatch;
-        candidate.info.libraryPath = absolutePath;
-        candidate.info.capabilities = static_cast<RuntimePluginCapability>(required);
-        candidate.module = module;
-        candidate.instance = instance;
-        candidate.destroy = descriptor->destroy;
-        candidate.onUnload = descriptor->onUnload;
-        candidate.dependencies = std::move(dependencies);
-        candidate.hostState = std::make_shared<RuntimePluginHostState>();
-        candidate.hostState->pluginId = candidate.info.id;
-        candidate.hostState->scheduler = &m_scheduler;
-        candidate.hostState->events = m_events;
-        candidate.hostState->grantedCapabilities = required;
-        candidate.hostState->api = RuntimePluginHostApiV1{
-            RuntimePluginAbiVersion, required, candidate.hostState.get(),
-            &RegisterSystem, &SubscribeEvent, &PublishEvent, &CreateEntity, &EntityCount
-        };
+        try
+        {
+            candidate.info.id = descriptor->id;
+            candidate.info.name = descriptor->name;
+            candidate.info.versionMajor = descriptor->versionMajor;
+            candidate.info.versionMinor = descriptor->versionMinor;
+            candidate.info.versionPatch = descriptor->versionPatch;
+            candidate.info.libraryPath = absolutePath;
+            candidate.info.capabilities = static_cast<RuntimePluginCapability>(required);
+            candidate.module = module;
+            candidate.instance = instance;
+            candidate.destroy = descriptor->destroy;
+            candidate.onUnload = descriptor->onUnload;
+            candidate.dependencies = std::move(dependencies);
+            candidate.hostState = std::make_shared<RuntimePluginHostState>();
+            candidate.hostState->pluginId = candidate.info.id;
+            candidate.hostState->scheduler = &m_scheduler;
+            candidate.hostState->events = m_events;
+            candidate.hostState->grantedCapabilities = required;
+            candidate.hostState->api = RuntimePluginHostApiV1{
+                RuntimePluginAbiVersion, required, candidate.hostState.get(),
+                &RegisterSystem, &SubscribeEvent, &PublishEvent, &CreateEntity, &EntityCount
+            };
+        }
+        catch (...)
+        {
+            if (candidate.hostState) Cleanup(candidate);
+            descriptor->destroy(instance);
+            releaseModule();
+            return SetError("The runtime could not allocate plugin lifecycle state.", error);
+        }
 
         std::array<char, 512> errorBuffer{};
         const bool initialized = descriptor->onLoad(instance, &candidate.hostState->api,
@@ -377,19 +395,8 @@ namespace GPlatform::Runtime
             return SetError("Plugin '" + candidate.info.id + "' failed to initialize: " + detail, error);
         }
 
-        try
-        {
-            m_plugins.push_back(std::move(candidate));
-            module = nullptr;
-        }
-        catch (...)
-        {
-            Cleanup(candidate);
-            candidate.destroy(candidate.instance);
-            candidate.instance = nullptr;
-            releaseModule();
-            return SetError("The runtime could not store the loaded plugin record.", error);
-        }
+        m_plugins.push_back(std::move(candidate));
+        module = nullptr;
 
         if (error) error->clear();
         return true;
