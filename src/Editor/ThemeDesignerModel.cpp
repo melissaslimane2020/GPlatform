@@ -90,8 +90,6 @@ namespace GPlatform::Editor
             if (!m_manager->SetWidgetStyle(key, style)) return false;
         for (const auto& [key, entry] : snapshot.widgetStates)
         {
-            if (!snapshot.widgetStyles.contains(key) && !m_manager->SetWidgetStyle(key, ThemeWidgetStyle{}))
-                return false;
             for (std::size_t i = 0; i < entry.styles.size(); ++i)
             {
                 const auto state = static_cast<WidgetVisualState>(i);
