@@ -265,48 +265,30 @@ namespace GPlatform::Core
             backup = path;
             backup += ".pre-migration-v" + std::to_string(sourceVersion) + "-" + std::to_string(suffix) + ".bak";
         }
-        auto temporary = path;
-        temporary += ".migration.tmp";
-        if (std::filesystem::exists(temporary))
-            return fail("migration.temp_exists", "A previous migration temporary file exists; manual recovery is required.");
+        // Build and validate the complete migrated snapshot before touching disk.
+        std::unordered_map<std::string, std::string> migratedValues(
+            migrated.begin(), migrated.end());
+        Configuration migratedConfiguration;
+        if (!migratedConfiguration.SetMany(migratedValues, issues))
+            return fail("migration.snapshot_invalid",
+                "Migrated settings could not be assembled into a configuration snapshot.");
+        if (schema && !migratedConfiguration.AttachSchema(schema, false, issues))
+            return fail("migration.validation_failed",
+                "Migrated configuration does not satisfy the current schema.");
 
-        {
-            std::ofstream output(temporary, std::ios::trunc);
-            if (!output) return fail("migration.temp_create_failed", "Migration temporary file could not be created.");
-            for (const auto& [key, value] : migrated) output << key << " = " << value << '\n';
-            output.flush();
-            if (!output) {
-                std::error_code ignored;
-                std::filesystem::remove(temporary, ignored);
-                return fail("migration.temp_write_failed", "Migration temporary file could not be written completely.");
-            }
-        }
-
+        // Keep the named migration archive as well as the rolling atomic backup
+        // created by Configuration::Save. The original remains untouched if
+        // either backup creation or the atomic replacement fails.
         std::error_code error;
         std::filesystem::copy_file(path, backup, std::filesystem::copy_options::none, error);
-        if (error) {
-            std::error_code ignored;
-            std::filesystem::remove(temporary, ignored);
-            return fail("migration.backup_failed", "A verified backup could not be created; original configuration was not changed.");
-        }
+        if (error)
+            return fail("migration.backup_failed",
+                "A pre-migration backup could not be created; original configuration was not changed.");
         report.backupPath = backup;
 
-        std::filesystem::remove(path, error);
-        if (error) {
-            std::error_code ignored;
-            std::filesystem::remove(temporary, ignored);
-            return fail("migration.replace_failed", "Original configuration could not be replaced; backup was retained.");
-        }
-        std::filesystem::rename(temporary, path, error);
-        if (error) {
-            std::error_code restoreError;
-            std::filesystem::copy_file(backup, path, std::filesystem::copy_options::none, restoreError);
-            std::error_code ignored;
-            std::filesystem::remove(temporary, ignored);
-            return fail(restoreError ? "migration.rollback_failed" : "migration.replace_failed",
-                restoreError ? "Migration replacement failed and automatic restoration failed; the backup must be restored manually."
-                             : "Migration replacement failed; original configuration was restored from backup.");
-        }
+        if (!migratedConfiguration.Save(path, issues))
+            return fail("migration.persist_failed",
+                "Atomic persistence of the migrated configuration failed; the original file and migration backup were retained.");
         return true;
     }
 }
