@@ -261,8 +261,15 @@ namespace GPlatform::Editor
 
         const auto activePath = m_dataDirectory / L"active-theme.cfg";
         const auto manifestPath = m_dataDirectory / L"manifest.cfg";
-        const auto previousActive = m_activeProfileId;
-        std::string activeContents = "active_theme_version=1\nactive_profile_id=" + previousActive + "\n";
+        std::string previousActiveContents;
+        {
+            std::ifstream previous(activePath, std::ios::binary);
+            if (previous)
+                previousActiveContents.assign(std::istreambuf_iterator<char>(previous),
+                    std::istreambuf_iterator<char>());
+        }
+        const std::string activeContents =
+            "active_theme_version=1\nactive_profile_id=" + m_activeProfileId + "\n";
         if (!AtomicWrite(activePath, activeContents))
         {
             SetError("Could not atomically update active-theme.cfg.");
@@ -270,8 +277,13 @@ namespace GPlatform::Editor
         }
         if (!AtomicWrite(manifestPath, manifest.str()))
         {
-            // manifest.cfg is authoritative; restore its companion pointer to the
-            // same active ID that was already committed before this attempt.
+            if (!previousActiveContents.empty())
+                (void)AtomicWrite(activePath, previousActiveContents);
+            else
+            {
+                std::error_code ignored;
+                std::filesystem::remove(activePath, ignored);
+            }
             SetError("Could not atomically update manifest.cfg.");
             return false;
         }
