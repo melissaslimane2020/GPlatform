@@ -281,7 +281,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_include_directories(GPlatformThemeDesignerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformThemeDesignerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformThemeDesignerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformThemeDesignerTests PRIVATE comctl32 comdlg32 user32 gdi32)
+    target_link_libraries(GPlatformThemeDesignerTests PRIVATE comctl32 comdlg32 user32 gdi32 ole32)
     add_test(NAME GPlatform.ThemeDesigner COMMAND GPlatformThemeDesignerTests)
 
     add_executable(GPlatformWin32WidgetStylingAdapterTests
