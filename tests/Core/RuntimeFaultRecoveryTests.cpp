@@ -21,11 +21,11 @@ int main()
         [&] { ++workerStarts; return true; }));
 
     assert(recovery.ReportFault("memory", "allocation invariant failed"));
-    assert(recovery.IsIsolated("memory"));
+    assert(recovery.IsFaulted("memory") && !recovery.IsIsolated("memory"));
     assert(recovery.Recover("memory"));
     assert(memoryStops == 1 && workerStops == 1);
     assert(memoryStarts == 1 && workerStarts == 1);
-    assert(!recovery.IsIsolated("memory") && !recovery.IsIsolated("workers"));
+    assert(!recovery.IsFaulted("memory") && !recovery.IsIsolated("memory") && !recovery.IsIsolated("workers"));
     assert(recovery.History().size() == 1 && recovery.History()[0].recovered);
 
     RuntimeFaultRecovery failing;
@@ -36,7 +36,7 @@ int main()
     assert(failing.ReportFault("renderer", "device removed", RuntimeFaultSeverity::Serious));
     assert(!failing.Recover("renderer", 3));
     assert(attempts == 3);
-    assert(failing.IsIsolated("renderer") && failing.IsSafeMode());
+    assert(failing.IsFaulted("renderer") && failing.IsIsolated("renderer") && failing.IsSafeMode());
 
     RuntimeFaultRecovery critical;
     assert(critical.RegisterSubsystem("audio", {}, [] { return true; }, [] { return true; }));
