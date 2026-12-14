@@ -1763,6 +1763,42 @@ int main()
         automationEngine.Shutdown();
     }
 
+    // Voice identities are unique across live instances, resolve only while active,
+    // and cannot resolve after release even when a copied stale handle remains.
+    {
+        AudioEngine identityEngine;
+        AudioEngineConfig identityConfig{};
+        identityConfig.noDevice = true;
+        identityConfig.maxBuses = 1;
+        identityConfig.timelineBufferFrames = 256;
+        assert(identityEngine.Initialize(identityConfig));
+        AudioVoice identityA = identityEngine.PlayFile(wavePath);
+        AudioVoice identityB = identityEngine.PlayFile(wavePath);
+        assert(identityA && identityB);
+        const std::uint64_t idA = identityA.GetId();
+        const std::uint64_t idB = identityB.GetId();
+        assert(idA != 0 && idB != 0 && idA != idB);
+        AudioVoice staleCopy = identityA;
+        AudioVoice resolved = identityEngine.FindVoiceById(idA);
+        assert(resolved && resolved.GetId() == idA);
+        assert(!identityEngine.FindVoiceById(0));
+        assert(identityA.Release());
+        assert(identityA.GetId() == 0);
+        assert(!identityEngine.FindVoiceById(idA));
+        assert(staleCopy.GetPlaybackState() == AudioPlaybackState::Invalidated);
+        AudioVoice identityC = identityEngine.PlayFile(wavePath);
+        assert(identityC);
+        const std::uint64_t idC = identityC.GetId();
+        assert(idC != 0 && idC != idA && idC != idB);
+        assert(!identityEngine.FindVoiceById(idA));
+        assert(identityEngine.FindVoiceById(idC));
+        resolved = {};
+        staleCopy = {};
+        identityB = {};
+        identityC = {};
+        identityEngine.Shutdown();
+    }
+
     // Playback state snapshots preserve live/paused state and restore by explicit policy.
     {
         const auto statePath = wavePath.parent_path() / "gplatform-playback-state-test.dat";
