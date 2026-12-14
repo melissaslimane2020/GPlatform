@@ -59,5 +59,6 @@ namespace GPlatform::Timeline
         bool m_playing = false;
         bool m_forceSeek = false;
         bool m_pitchPreservationEnabled = true;
+        double m_timelinePlaybackRate = 1.0;
     };
 }
