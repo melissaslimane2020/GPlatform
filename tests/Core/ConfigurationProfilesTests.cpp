@@ -154,6 +154,13 @@ int main()
             "unknown plugin setting was lost during migration");
         Require(migrated.Get("configuration.version") == "2", "new version marker was not written");
         Require(std::filesystem::exists(report.backupPath), "pre-migration backup does not exist");
+        std::ifstream migratedFile(legacy, std::ios::binary);
+        std::string atomicHeader;
+        std::getline(migratedFile, atomicHeader);
+        Require(atomicHeader.rfind("# GPLATFORM_ATOMIC_V1 checksum=", 0) == 0,
+            "migration output was not committed through atomic persistence");
+        Require(std::filesystem::exists(legacy.string() + ".bak"),
+            "migration did not retain the rolling atomic backup");
 
         ConfigurationMigrationReport repeated;
         Require(migrations.Migrate(legacy, ConfigurationMigrationManager::CurrentVersion,
