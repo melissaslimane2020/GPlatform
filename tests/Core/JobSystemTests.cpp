@@ -25,6 +25,29 @@ int main()
     Require(jobs.IsRunning());
     Require(jobs.WorkerCount() == 2);
 
+    // Real automatic worker scaling: queued pressure grows the pool and an
+    // idle grace period shrinks it back to the configured minimum.
+    GPlatform::Core::JobSystem scalingJobs;
+    Require(scalingJobs.ConfigureWorkerScaling(1, 4, 1, std::chrono::milliseconds(80)));
+    Require(scalingJobs.Start(1));
+    std::promise<void> scalingGate;
+    auto scalingRelease = scalingGate.get_future().share();
+    std::vector<std::future<void>> scalingTasks;
+    scalingTasks.reserve(24);
+    for (int index = 0; index < 24; ++index)
+        scalingTasks.push_back(scalingJobs.Submit([scalingRelease] { scalingRelease.wait(); }));
+    const auto scaleDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (scalingJobs.WorkerCount() < 2 && std::chrono::steady_clock::now() < scaleDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    Require(scalingJobs.WorkerCount() >= 2);
+    scalingGate.set_value();
+    for (auto& task : scalingTasks) task.get();
+    const auto shrinkDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (scalingJobs.WorkerCount() > 1 && std::chrono::steady_clock::now() < shrinkDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    Require(scalingJobs.WorkerCount() == 1);
+    Require(scalingJobs.Shutdown().completed);
+
     // Queue tasks behind a gate to verify real dequeue order deterministically.
     GPlatform::Core::JobSystem priorityJobs;
     Require(priorityJobs.Start(1));
