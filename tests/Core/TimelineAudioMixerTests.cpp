@@ -104,7 +104,7 @@ int main()
 
     // Deterministic long-run clock-drift regression: simulate one hour of device
     // frames with a +120 ppm device/master mismatch, applying correction every
-    // 250 ms while synthetic scheduler load varies the observation cadence.
+    // 250 ms while a concurrent CPU-load worker runs.
     Audio::AudioDeviceClockSynchronizer longRunClock;
     longRunClock.Anchor(0, 0, 48000);
     constexpr std::uint64_t longRunSeconds = 60 * 60;
