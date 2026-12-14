@@ -333,6 +333,35 @@ int main()
     config.maxVoices = 1;
     assert(engine.Initialize(config));
     assert(engine.IsInitialized());
+    // The timeline source has a bounded SPSC PCM ring. A full ring rejects
+    // excess frames without overwriting unread audio; an empty ring is zero-filled.
+    {
+        const auto initial = engine.GetTimelinePcmBufferStats();
+        assert(initial.capacityFrames == config.timelineBufferFrames);
+        std::vector<float> pcm(8u * config.channels);
+        for (std::size_t i = 0; i < pcm.size(); ++i) pcm[i] = 0.25f;
+        std::uint64_t written = 0;
+        assert(engine.WriteTimelinePcmFrames(pcm.data(), 8, written) && written == 8);
+        auto stats = engine.GetTimelinePcmBufferStats();
+        assert(stats.framesWritten == 8 && stats.currentOccupancyFrames == 8);
+        assert(stats.peakOccupancyFrames == 8 && stats.overflowFrames == 0);
+        assert(engine.ClearTimelinePcmBuffer());
+        stats = engine.GetTimelinePcmBufferStats();
+        assert(stats.currentOccupancyFrames == 0);
+        std::vector<float> tooLarge((config.timelineBufferFrames + 4u) * config.channels, 0.5f);
+        assert(!engine.WriteTimelinePcmFrames(tooLarge.data(), config.timelineBufferFrames + 4u, written));
+        assert(written == config.timelineBufferFrames);
+        stats = engine.GetTimelinePcmBufferStats();
+        assert(stats.currentOccupancyFrames == config.timelineBufferFrames);
+        assert(stats.overflowEvents == 1 && stats.overflowFrames == 4);
+        assert(engine.ClearTimelinePcmBuffer());
+        std::vector<float> silence(64u * config.channels, 1.0f);
+        std::uint64_t rendered = 0;
+        assert(engine.ReadPcmFrames(silence.data(), 64, rendered) && rendered == 64);
+        for (float sample : silence) assert(sample == 0.0f);
+        stats = engine.GetTimelinePcmBufferStats();
+        assert(stats.underflowEvents > 0 && stats.underflowFrames >= 64);
+    }
     // Offline rendering has no physical output endpoint and must not launch a
     // background device-recovery worker or report a fictitious recovered device.
     {
