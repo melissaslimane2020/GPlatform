@@ -124,7 +124,6 @@ int32_t name(GpAudioPlaybackEngine* engine, GpAudioVoiceId id) { \
 GP_VOICE_CALL(gp_audio_voice_play, voice->Play())
 GP_VOICE_CALL(gp_audio_voice_pause, voice->Pause())
 GP_VOICE_CALL(gp_audio_voice_stop, voice->Stop())
-GP_VOICE_CALL(gp_audio_voice_set_looping, voice->SetLooping(true))
 #undef GP_VOICE_CALL
 int32_t gp_audio_voice_schedule_start(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t frame) {
     if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->ScheduleStartAtEngineFrame(frame); });
