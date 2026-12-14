@@ -123,6 +123,8 @@ int main()
     int resourceUnloadedEvents = 0;
     events.Subscribe<GPlatform::Core::ResourceLoadedEvent>([&](const auto&) { ++resourceLoadedEvents; });
     events.Subscribe<GPlatform::Core::ResourceUnloadedEvent>([&](const auto&) { ++resourceUnloadedEvents; });
+    int resourceReloadedEvents = 0;
+    events.Subscribe<GPlatform::Core::ResourceReloadedEvent>([&](const auto&) { ++resourceReloadedEvents; });
     GPlatform::Core::ResourceManager resources(&events);
     int loadCount = 0;
     auto resource = resources.Load<std::string>("Assets/example.txt",
@@ -140,6 +142,29 @@ int main()
     Require(resources.Unload("Assets/example.txt"));
     Require(resources.Count() == 0);
     Require(resourceLoadedEvents == 2 && resourceUnloadedEvents == 1);
+
+    // Reload replaces the cache entry atomically while existing handles keep the
+    // previous object alive; failed reloads preserve the current cached object.
+    auto reloaded = resources.Reload<std::string>("Assets/example.txt",
+        [&](const std::filesystem::path&) { return std::make_shared<std::string>("reloaded"); });
+    Require(reloaded && *reloaded == "reloaded");
+    Require(resources.Find<std::string>("Assets/example.txt") == reloaded);
+    Require(*resource == "loaded");
+    Require(resourceReloadedEvents == 0); // The original path was explicitly unloaded.
+    auto failedReload = resources.Reload<std::string>("Assets/example.txt",
+        [&](const std::filesystem::path&) { return std::shared_ptr<std::string>{}; });
+    Require(!failedReload && resources.Find<std::string>("Assets/example.txt") == reloaded);
+    Require(resourceReloadedEvents == 1);
+    resources.BeginShutdown();
+    Require(!resources.Load<std::string>("Assets/rejected.txt",
+        [&](const std::filesystem::path&) { return std::make_shared<std::string>("must-not-load"); }));
+    resources.Clear();
+    Require(resources.Count() == 0 && resourceUnloadedEvents == 2);
+    resources.BeginStartup();
+    Require(resources.IsAcceptingLoads());
+    auto afterRestart = resources.Load<std::string>("Assets/restarted.txt",
+        [&](const std::filesystem::path&) { return std::make_shared<std::string>("restarted"); });
+    Require(afterRestart && *afterRestart == "restarted");
 
     const auto projectRoot = std::filesystem::temp_directory_path() / "gplatform-asset-registry-test";
     std::error_code ignored;
