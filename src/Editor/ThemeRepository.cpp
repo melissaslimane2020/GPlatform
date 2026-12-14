@@ -660,6 +660,17 @@ namespace GPlatform::Editor
         std::filesystem::create_directories(profilesRoot, error);
         if (error) { SetError("Could not access the Profiles directory during recovery."); return false; }
 
+        // A valid older manifest is a secondary metadata source when upgrading
+        // repositories created before profile.meta existed. Its theme checksum
+        // must match before any name or timestamp is trusted.
+        std::map<std::string, std::string> previousManifest;
+        std::int64_t previousManifestCount = 0;
+        const bool previousManifestUsable =
+            ReadKeyValues(m_dataDirectory / L"manifest.cfg", previousManifest) &&
+            previousManifest["manifest_version"] == "1" &&
+            ParseInt64(previousManifest["profile_count"], previousManifestCount) &&
+            previousManifestCount > 0 && previousManifestCount <= 4096;
+
         for (std::filesystem::directory_iterator it(profilesRoot, error), end;
             !error && it != end; it.increment(error))
         {
@@ -671,11 +682,45 @@ namespace GPlatform::Editor
             bool isDefault = false;
             if (!ReadProfileMetadata(it->path(), id, themeFile, info, isDefault))
             {
-                // Older repositories had no per-profile metadata. Preserve the
-                // theme bytes and synthesize explicit metadata exactly once.
-                info.profileId = id;
-                info.name = "Recovered " + id.substr(0, 8);
-                info.createdUnixSeconds = info.modifiedUnixSeconds = NowSeconds();
+                bool recoveredFromManifest = false;
+                if (previousManifestUsable)
+                {
+                    std::string actualThemeChecksum;
+                    if (FileChecksum(themeFile, actualThemeChecksum))
+                    {
+                        for (std::int64_t index = 0; index < previousManifestCount; ++index)
+                        {
+                            const auto itemPrefix = "profile_" + std::to_string(index) + "_";
+                            if (previousManifest[itemPrefix + "id"] != id ||
+                                previousManifest[itemPrefix + "checksum_fnv1a64"] != actualThemeChecksum)
+                                continue;
+                            std::string name;
+                            ThemeProfileInfo manifestInfo;
+                            if (HexDecode(previousManifest[itemPrefix + "name_hex"], name) &&
+                                ValidateName(name, &manifestInfo.name) &&
+                                ParseInt64(previousManifest[itemPrefix + "created"], manifestInfo.createdUnixSeconds) &&
+                                ParseInt64(previousManifest[itemPrefix + "modified"], manifestInfo.modifiedUnixSeconds) &&
+                                manifestInfo.createdUnixSeconds >= 0 &&
+                                manifestInfo.modifiedUnixSeconds >= manifestInfo.createdUnixSeconds)
+                            {
+                                manifestInfo.profileId = id;
+                                info = std::move(manifestInfo);
+                                isDefault = previousManifest["default_profile_id"] == id;
+                                recoveredFromManifest = true;
+                            }
+                            break;
+                        }
+                    }
+                }
+                if (!recoveredFromManifest)
+                {
+                    // Older repositories without a usable manifest or profile
+                    // metadata retain their theme data with an explicit recovery name.
+                    info.profileId = id;
+                    info.name = "Recovered " + id.substr(0, 8);
+                    info.createdUnixSeconds = info.modifiedUnixSeconds = NowSeconds();
+                    isDefault = false;
+                }
             }
             if (isDefault && m_defaultProfileId.empty()) m_defaultProfileId = id;
             const auto baseName = info.name;
