@@ -1134,6 +1134,53 @@ int main()
         eventEngine.Shutdown();
     }
 
+    // Playback automation evaluates frame-interpolated bus, source, and live DSP parameters.
+    {
+        AudioEngine automationEngine;
+        AudioEngineConfig automationConfig{};
+        automationConfig.noDevice = true;
+        automationConfig.maxBuses = 2;
+        automationConfig.timelineBufferFrames = 256;
+        assert(automationEngine.Initialize(automationConfig));
+        AudioPlaybackOptions automationOptions{};
+        automationOptions.spatialBlend = 0.0f;
+        AudioVoice automatedVoice = automationEngine.PlayFile(wavePath, automationOptions);
+        assert(automatedVoice);
+        AudioDspChain::EffectConfig eq{};
+        eq.type = AudioDspChain::EffectType::ParametricEq;
+        std::size_t eqIndex = 0;
+        assert(automationEngine.AddBusDspEffect("Master", eq, eqIndex));
+        AudioAutomationTrack busTrack{};
+        busTrack.binding = {AudioAutomationTargetKind::Bus, "Master", 0, AudioAutomationParameter::Volume};
+        assert(busTrack.lane.Insert(0, 0.25f, 0.0f, 4.0f));
+        assert(busTrack.lane.Insert(4800, 0.75f, 0.0f, 4.0f));
+        AudioAutomationTrack pitchTrack{};
+        pitchTrack.binding = {AudioAutomationTargetKind::AudioSource, wavePath.string(), 0, AudioAutomationParameter::Pitch};
+        assert(pitchTrack.lane.Insert(0, 1.0f, 0.05f, 8.0f));
+        assert(pitchTrack.lane.Insert(4800, 2.0f, 0.05f, 8.0f));
+        AudioAutomationTrack eqTrack{};
+        eqTrack.binding = {AudioAutomationTargetKind::DspEffect, "Master", static_cast<std::uint32_t>(eqIndex), AudioAutomationParameter::FrequencyHz};
+        assert(eqTrack.lane.Insert(0, 500.0f, 20.0f, 20000.0f));
+        assert(eqTrack.lane.Insert(4800, 1500.0f, 20.0f, 20000.0f));
+        std::vector<AudioAutomationTrack> tracks;
+        tracks.push_back(std::move(busTrack));
+        tracks.push_back(std::move(pitchTrack));
+        tracks.push_back(std::move(eqTrack));
+        assert(automationEngine.SetPlaybackAutomationTracks(std::move(tracks)));
+        assert(automationEngine.EvaluatePlaybackAutomation(2400));
+        assert(std::abs(automationEngine.GetBusVolume("Master") - 0.5f) < 0.001f);
+        AudioDspChain::EffectConfig automatedEq{};
+        assert(automationEngine.GetBusDspEffectConfig("Master", eqIndex, automatedEq));
+        assert(std::abs(automatedEq.frequencyHz - 1000.0f) < 0.01f);
+        const auto automationStats = automationEngine.GetPlaybackAutomationStats();
+        assert(automationStats.trackCount == 3);
+        assert(automationStats.evaluationPasses == 1);
+        assert(automationStats.valuesApplied == 3);
+        assert(automationStats.failedApplications == 0);
+        automatedVoice = {};
+        automationEngine.Shutdown();
+    }
+
     // Playback state snapshots preserve live/paused state and restore by explicit policy.
     {
         const auto statePath = wavePath.parent_path() / "gplatform-playback-state-test.dat";
