@@ -1183,6 +1183,7 @@ namespace
                 CW_USEDEFAULT, CW_USEDEFAULT, 900, 640, owner, nullptr, instance, nullptr);
         if (g_timelineWindow)
         {
+            GPlatform::Editor::ThemeManager::Instance().SetRootIdentity(g_timelineWindow, "gplatform.timeline");
             ShowWindow(g_timelineWindow, SW_SHOW);
             SetForegroundWindow(g_timelineWindow);
         }
@@ -2984,6 +2985,7 @@ namespace
             return static_cast<int>(GetLastError());
         }
 
+        GPlatform::Editor::ThemeManager::Instance().SetRootIdentity(window, "gplatform.main-editor");
         ShowWindow(window, showCommand);
         UpdateWindow(window);
         MSG message{};
