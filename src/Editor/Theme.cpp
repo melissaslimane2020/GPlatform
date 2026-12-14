@@ -66,6 +66,7 @@ namespace GPlatform::Editor
         }
 
         std::unordered_map<HWND, std::string> RootLogicalIdentities;
+        std::unordered_map<HWND, std::string> WidgetLogicalIdentities;
         std::string EncodeWidgetKey(std::string_view value)
         {
             static constexpr char digits[] = "0123456789ABCDEF";
@@ -123,11 +124,16 @@ namespace GPlatform::Editor
             for (HWND node = window; node && node != root; node = GetParent(node)) ancestry.push_back(node);
             std::reverse(ancestry.begin(), ancestry.end());
             for (HWND node : ancestry) {
+                const auto logical = WidgetLogicalIdentities.find(node);
+                if (logical != WidgetLogicalIdentities.end()) {
+                    key += "/!"; key += EncodeWidgetKey(logical->second);
+                    continue;
+                }
                 wchar_t className[256]{};
-                GetClassNameW(node, className, static_cast<int>(std::size(className)));
+                if (GetClassNameW(node, className, static_cast<int>(std::size(className))) <= 0) return {};
                 const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, className, -1, nullptr, 0, nullptr, nullptr);
                 if (count <= 1) return {};
-                std::string utf8(static_cast<std::size_t>(count), '\0');
+                std::string utf8(static_cast<std::size_t>(count), '\\0');
                 if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, className, -1, utf8.data(), count, nullptr, nullptr)) return {};
                 utf8.pop_back();
                 key += "/" + EncodeWidgetKey(utf8) + ":" + std::to_string(static_cast<std::uint32_t>(GetDlgCtrlID(node)));
@@ -484,7 +490,37 @@ namespace GPlatform::Editor
         try { RootLogicalIdentities[root] = std::string(logicalId); return true; }
         catch (...) { return false; }
     }
-    void ThemeManager::ClearRootIdentity(HWND root) noexcept { RootLogicalIdentities.erase(root); }
+    void ThemeManager::ClearRootIdentity(HWND root) noexcept
+    {
+        RootLogicalIdentities.erase(root);
+        for (auto it = WidgetLogicalIdentities.begin(); it != WidgetLogicalIdentities.end();) {
+            if (!IsWindow(it->first) || GetAncestor(it->first, GA_ROOT) == root) it = WidgetLogicalIdentities.erase(it);
+            else ++it;
+        }
+    }
+
+    bool ThemeManager::SetWidgetLogicalIdentity(HWND widget, std::string_view logicalId) noexcept
+    {
+        if (!widget || !IsWindow(widget) || logicalId.empty() || logicalId.size() > 256) return false;
+        const HWND root = GetAncestor(widget, GA_ROOT);
+        if (!root || root == widget || !RootLogicalIdentities.contains(root)) return false;
+        for (const unsigned char ch : logicalId)
+            if (ch == '/' || ch == 92 || ch == '=' || ch < 32 || ch == 127) return false;
+        for (auto it = WidgetLogicalIdentities.begin(); it != WidgetLogicalIdentities.end();) {
+            if (!IsWindow(it->first)) { it = WidgetLogicalIdentities.erase(it); continue; }
+            if (it->first != widget && GetAncestor(it->first, GA_ROOT) == root &&
+                std::string_view(it->second) == logicalId) return false;
+            ++it;
+        }
+        try { WidgetLogicalIdentities[widget] = std::string(logicalId); return true; }
+        catch (...) { return false; }
+    }
+
+    void ThemeManager::ClearWidgetLogicalIdentity(HWND widget) noexcept
+    {
+        WidgetLogicalIdentities.erase(widget);
+    }
+
     ThemeManager::WidgetKey ThemeManager::BuildWidgetKey(HWND window) noexcept { try { return StableWidgetKey(window); } catch (...) { return {}; } }
 
     void ThemeManager::Reset() noexcept
