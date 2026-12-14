@@ -1815,6 +1815,55 @@ int main()
         eventEngine.Shutdown();
     }
 
+    // Per-voice ADSR envelope drives the native voice gain and stops after release.
+    {
+        AudioEngine envelopeEngine;
+        AudioEngineConfig envelopeConfig{};
+        envelopeConfig.noDevice = true;
+        assert(envelopeEngine.Initialize(envelopeConfig));
+        AudioPlaybackOptions envelopeOptions{};
+        envelopeOptions.spatialBlend = 0.0f;
+        AudioVoice envelopeVoice = envelopeEngine.PlayFile(wavePath, envelopeOptions);
+        assert(envelopeVoice);
+        AudioVoiceEnvelopeConfig adsr{};
+        adsr.attackSeconds = 0.1f;
+        adsr.decaySeconds = 0.1f;
+        adsr.sustainLevel = 0.4f;
+        adsr.releaseSeconds = 0.2f;
+        adsr.stopOnReleaseComplete = true;
+        assert(envelopeVoice.StartEnvelope(adsr));
+        AudioVoiceEnvelopeState envelopeState{};
+        assert(envelopeVoice.GetEnvelopeState(envelopeState));
+        assert(envelopeState.stage == AudioVoiceEnvelopeStage::Attack);
+        assert(envelopeEngine.UpdateVoiceEnvelopes(0.05f).voicesEvaluated == 1);
+        assert(envelopeVoice.GetEnvelopeState(envelopeState));
+        assert(envelopeState.stage == AudioVoiceEnvelopeStage::Attack);
+        assert(std::abs(envelopeState.gain - 0.5f) < 0.01f);
+        auto envelopeStats = envelopeEngine.UpdateVoiceEnvelopes(0.1f);
+        assert(envelopeStats.stageTransitions >= 1);
+        assert(envelopeVoice.GetEnvelopeState(envelopeState));
+        assert(envelopeState.stage == AudioVoiceEnvelopeStage::Decay);
+        envelopeEngine.UpdateVoiceEnvelopes(0.1f);
+        assert(envelopeVoice.GetEnvelopeState(envelopeState));
+        assert(envelopeState.stage == AudioVoiceEnvelopeStage::Sustain);
+        assert(std::abs(envelopeState.gain - 0.4f) < 0.01f);
+        assert(envelopeVoice.ReleaseEnvelope());
+        assert(envelopeEngine.UpdateVoiceEnvelopes(0.1f).voicesEvaluated == 1);
+        assert(envelopeVoice.GetEnvelopeState(envelopeState));
+        assert(envelopeState.stage == AudioVoiceEnvelopeStage::Release);
+        envelopeStats = envelopeEngine.UpdateVoiceEnvelopes(0.11f);
+        assert(envelopeStats.completedReleases == 1);
+        assert(envelopeStats.stoppedVoices == 1);
+        assert(envelopeVoice.GetEnvelopeState(envelopeState));
+        assert(envelopeState.stage == AudioVoiceEnvelopeStage::Finished);
+        assert(!envelopeState.active && envelopeState.gain == 0.0f);
+        assert(envelopeVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
+        assert(!envelopeVoice.StartEnvelope(AudioVoiceEnvelopeConfig{
+            -1.0f, 0.1f, 0.5f, 0.1f, true}));
+        envelopeVoice = {};
+        envelopeEngine.Shutdown();
+    }
+
     // Playback automation evaluates frame-interpolated bus, source, and live DSP parameters.
     {
         AudioEngine automationEngine;
