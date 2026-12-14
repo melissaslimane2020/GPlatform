@@ -2510,6 +2510,10 @@ namespace
 
         switch (message)
         {
+        case GPlatform::Editor::ThemeDesignerThemeChangedMessage:
+            if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
+            if (g_timelineWindow) InvalidateRect(g_timelineWindow, nullptr, FALSE);
+            return 0;
         case WM_ERASEBKGND:
         {
             RECT client{};
