@@ -1,16 +1,20 @@
 #pragma once
 
 #include "GPlatform/Runtime/RuntimePlugin.hpp"
+#include "GPlatform/Core/EventBus.hpp"
+#include "GPlatform/Scene/SystemScheduler.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace GPlatform::Runtime
 {
+    struct RuntimePluginHostState;
+
     struct RuntimePluginInfo
     {
         std::string id;
@@ -22,29 +26,30 @@ namespace GPlatform::Runtime
         RuntimePluginCapability capabilities = RuntimePluginCapability::None;
     };
 
-    // Loads native plugin DLLs on Windows. Load/unload must occur at a runtime
-    // safe point (never from inside SystemScheduler::Update). A plugin may only
-    // be unloaded after every plugin depending on it has been unloaded.
+    // Native DLLs execute in-process. The public plugin boundary is C-compatible;
+    // the host owns all C++ objects and keeps DLL callbacks alive only while loaded.
+    // Load/unload must occur at a runtime safe point, never inside a system update.
     class RuntimePluginManager final
     {
     public:
         explicit RuntimePluginManager(Scene::SystemScheduler& scheduler,
             Core::EventBus* events = nullptr,
             RuntimePluginCapability allowedCapabilities =
-                RuntimePluginCapability::RuntimeSystems | RuntimePluginCapability::Events);
+                RuntimePluginCapability::RuntimeSystems | RuntimePluginCapability::Events |
+                RuntimePluginCapability::SceneRead | RuntimePluginCapability::SceneWrite);
         ~RuntimePluginManager();
 
         RuntimePluginManager(const RuntimePluginManager&) = delete;
         RuntimePluginManager& operator=(const RuntimePluginManager&) = delete;
 
-        // The event source may change only while no plugins are loaded.
         [[nodiscard]] bool SetEventBus(Core::EventBus* events) noexcept;
-
         [[nodiscard]] bool Load(const std::filesystem::path& libraryPath,
             std::string* error = nullptr);
         [[nodiscard]] bool Unload(const std::string& pluginId,
             std::string* error = nullptr);
         [[nodiscard]] bool UnloadAll(std::string* error = nullptr);
+        [[nodiscard]] bool PublishEvent(const std::string& eventName,
+            const void* payload = nullptr, std::size_t payloadSize = 0) const noexcept;
 
         [[nodiscard]] bool IsLoaded(const std::string& pluginId) const noexcept;
         [[nodiscard]] std::size_t LoadedCount() const noexcept { return m_plugins.size(); }
@@ -55,11 +60,10 @@ namespace GPlatform::Runtime
         {
             RuntimePluginInfo info;
             void* module = nullptr;
-            IRuntimePlugin* instance = nullptr;
-            void (*destroy)(IRuntimePlugin*) noexcept = nullptr;
-            std::vector<Scene::SystemToken> systemTokens;
-            std::vector<std::function<void()>> cleanup;
-            std::shared_ptr<RuntimePluginCallbackGate> callbackGate;
+            void* instance = nullptr;
+            void (*destroy)(void*) noexcept = nullptr;
+            void (*onUnload)(void*) noexcept = nullptr;
+            std::shared_ptr<RuntimePluginHostState> hostState;
             std::vector<std::string> dependencies;
         };
 
