@@ -200,14 +200,21 @@ namespace GPlatform::Core
         std::exception_ptr exception) noexcept
     {
         m_failureCount.fetch_add(1, std::memory_order_acq_rel);
-        FailureHandler handler;
+        try
         {
-            std::scoped_lock lock(m_failureMutex);
-            handler = m_failureHandler;
+            FailureHandler handler;
+            {
+                std::scoped_lock lock(m_failureMutex);
+                handler = m_failureHandler;
+            }
+            if (handler)
+                handler(JobFailure{jobId, priority, CurrentWorkerIndex(), std::move(exception)});
         }
-        if (!handler) return;
-        try { handler(JobFailure{jobId, priority, CurrentWorkerIndex(), std::move(exception)}); }
-        catch (...) { /* Failure reporting must never escape into the worker loop. */ }
+        catch (...)
+        {
+            // Includes handler-copy/allocation failures and exceptions thrown by the handler.
+            // Reporting is best-effort and must never terminate a worker.
+        }
     }
 
     std::size_t JobSystem::CurrentWorkerIndex() const noexcept
