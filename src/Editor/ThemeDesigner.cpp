@@ -22,6 +22,8 @@ namespace GPlatform::Editor
         constexpr int WidgetListId = 102;
         constexpr int TokenValueId = 103;
         constexpr int ApplyTokenId = 104;
+        constexpr int ResetTokenId = 105;
+        constexpr int TokenSourceId = 106;
         constexpr int WidgetBackgroundId = 110;
         constexpr int WidgetForegroundId = 111;
         constexpr int WidgetBorderId = 112;
@@ -38,6 +40,8 @@ namespace GPlatform::Editor
         constexpr int ResetWidgetId = 124;
         constexpr int StatusId = 125;
         constexpr int PreviewId = 126;
+        constexpr int ApplyStatePatchId = 127;
+        constexpr int WidgetBorderThicknessId = 128;
 
         constexpr std::array<const wchar_t*, 8> CategoryNames{
             L"Colors", L"Typography", L"Spacing", L"Components",
@@ -59,6 +63,7 @@ namespace GPlatform::Editor
             HWND tokens = nullptr;
             HWND widgets = nullptr;
             HWND tokenValue = nullptr;
+            HWND tokenSource = nullptr;
             HWND widgetBackground = nullptr;
             HWND widgetForeground = nullptr;
             HWND widgetBorder = nullptr;
@@ -66,6 +71,7 @@ namespace GPlatform::Editor
             HWND widgetFontSize = nullptr;
             HWND widgetWidth = nullptr;
             HWND widgetHeight = nullptr;
+            HWND widgetBorderThickness = nullptr;
             HWND previewState = nullptr;
             HWND preview = nullptr;
             HWND status = nullptr;
@@ -183,6 +189,7 @@ namespace GPlatform::Editor
             if (state.visibleTokens.empty())
             {
                 SetText(state.tokenValue, L"");
+                SetText(state.tokenSource, L"Source: no registered token");
                 SetStatus(state, L"No registered tokens exist in this category. Unsupported categories are not fabricated.");
                 return;
             }
@@ -194,6 +201,9 @@ namespace GPlatform::Editor
                 SetText(state.tokenValue, ColorText(std::get<COLORREF>(token.value)));
             else
                 SetText(state.tokenValue, std::to_wstring(std::get<int>(token.value)));
+            const wchar_t* source = token.source == ThemeDesignerValueSource::Default ? L"Source: Default" :
+                token.source == ThemeDesignerValueSource::Inherited ? L"Source: Inherited" : L"Source: Custom";
+            SetText(state.tokenSource, source);
             SetStatus(state, L"Token values are read from the live ThemeTokenRegistry.");
         }
 
@@ -208,6 +218,7 @@ namespace GPlatform::Editor
             SetText(state.widgetFontSize, style.fontPoints < 0 ? L"-1" : std::to_wstring(style.fontPoints));
             SetText(state.widgetWidth, style.width < 0 ? L"-1" : std::to_wstring(style.width));
             SetText(state.widgetHeight, style.height < 0 ? L"-1" : std::to_wstring(style.height));
+            SetText(state.widgetBorderThickness, style.borderThickness < 0 ? L"-1" : std::to_wstring(style.borderThickness));
             if (state.preview) InvalidateRect(state.preview, nullptr, TRUE);
         }
 
@@ -288,21 +299,19 @@ namespace GPlatform::Editor
             const int selectedState = static_cast<int>(SendMessageW(state.previewState, CB_GETCURSEL, 0, 0));
             const auto* base = state.model.SelectedWidgetStyle();
             ThemeWidgetStyle style = base ? *base : ThemeWidgetStyle{};
-            COLORREF fill = style.background == CLR_INVALID ? palette.buttonBackground : style.background;
-            COLORREF text = style.foreground == CLR_INVALID ? palette.textPrimary : style.foreground;
-            COLORREF border = style.border == CLR_INVALID ? palette.border : style.border;
-            if (!state.model.SelectedWidget().empty() && selectedState >= 0 &&
-                selectedState < static_cast<int>(WidgetVisualState::Count))
-            {
-                const auto visualState = static_cast<WidgetVisualState>(selectedState);
-                if (const auto* patch = ThemeManager::Instance().FindWidgetStateStyle(
-                    state.model.SelectedWidget(), visualState))
-                {
-                    if (patch->background != CLR_INVALID) fill = patch->background;
-                    if (patch->foreground != CLR_INVALID) text = patch->foreground;
-                    if (patch->border != CLR_INVALID) border = patch->border;
-                }
-            }
+            if (style.background == CLR_INVALID) style.background = palette.buttonBackground;
+            if (style.foreground == CLR_INVALID) style.foreground = palette.textPrimary;
+            if (style.border == CLR_INVALID) style.border = palette.border;
+            const auto visualState = selectedState >= 0 && selectedState < static_cast<int>(WidgetVisualState::Count)
+                ? static_cast<WidgetVisualState>(selectedState) : WidgetVisualState::Normal;
+            const auto resolved = ThemeManager::Instance().ResolveWidgetStyle(
+                state.model.SelectedWidget(), style, visualState);
+            COLORREF fill = resolved.background;
+            if (visualState == WidgetVisualState::Hover && resolved.hover != CLR_INVALID) fill = resolved.hover;
+            if (visualState == WidgetVisualState::Pressed && resolved.pressed != CLR_INVALID) fill = resolved.pressed;
+            if (fill == CLR_INVALID) fill = palette.buttonBackground;
+            COLORREF text = resolved.foreground == CLR_INVALID ? palette.textPrimary : resolved.foreground;
+            COLORREF border = resolved.border == CLR_INVALID ? palette.border : resolved.border;
             RECT sample = client;
             InflateRect(&sample, -28, -28);
             HBRUSH fillBrush = CreateSolidBrush(fill);
@@ -372,6 +381,8 @@ namespace GPlatform::Editor
                 AddControl(window, L"STATIC", L"Token value (#RRGGBB or integer)", SS_LEFT, 520, 34, 260, 20, -1);
                 state->tokenValue = AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 520, 58, 260, 26, TokenValueId);
                 AddControl(window, L"BUTTON", L"Apply Token", BS_PUSHBUTTON, 790, 56, 120, 30, ApplyTokenId);
+                AddControl(window, L"BUTTON", L"Reset Token", BS_PUSHBUTTON, 918, 56, 112, 30, ResetTokenId);
+                state->tokenSource = AddControl(window, L"STATIC", L"Source: Default", SS_LEFT, 520, 88, 300, 20, TokenSourceId);
                 AddControl(window, L"STATIC", L"Widget properties (inherited values are shown explicitly)", SS_LEFT, 520, 112, 520, 22, -1);
                 AddControl(window, L"STATIC", L"Background", SS_LEFT, 520, 148, 110, 20, -1);
                 state->widgetBackground = AddControl(window, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 635, 145, 140, 24, WidgetBackgroundId);
@@ -387,8 +398,11 @@ namespace GPlatform::Editor
                 state->widgetWidth = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 890, 217, 140, 24, WidgetWidthId);
                 AddControl(window, L"STATIC", L"Height", SS_LEFT, 520, 256, 110, 20, -1);
                 state->widgetHeight = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 635, 253, 140, 24, WidgetHeightId);
-                AddControl(window, L"BUTTON", L"Apply Widget Style", BS_PUSHBUTTON, 790, 251, 160, 30, ApplyWidgetId);
+                AddControl(window, L"STATIC", L"Border px", SS_LEFT, 790, 256, 100, 20, -1);
+                state->widgetBorderThickness = AddControl(window, L"EDIT", L"-1", WS_BORDER | ES_AUTOHSCROLL, 890, 253, 140, 24, WidgetBorderThicknessId);
+                AddControl(window, L"BUTTON", L"Apply Widget Style", BS_PUSHBUTTON, 790, 291, 160, 30, ApplyWidgetId);
                 AddControl(window, L"BUTTON", L"Reset Widget", BS_PUSHBUTTON, 520, 294, 130, 30, ResetWidgetId);
+                AddControl(window, L"BUTTON", L"Apply State Patch", BS_PUSHBUTTON, 660, 294, 120, 30, ApplyStatePatchId);
                 AddControl(window, L"STATIC", L"Preview state", SS_LEFT, 520, 344, 110, 20, -1);
                 state->previewState = AddControl(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 635, 340, 180, 220, PreviewStateId);
                 state->preview = CreateWindowExW(WS_EX_CLIENTEDGE, PreviewClass, L"",
@@ -434,6 +448,8 @@ namespace GPlatform::Editor
                         if (std::holds_alternative<COLORREF>(token.value))
                             SetText(state->tokenValue, ColorText(std::get<COLORREF>(token.value)));
                         else SetText(state->tokenValue, std::to_wstring(std::get<int>(token.value)));
+                        SetText(state->tokenSource, token.source == ThemeDesignerValueSource::Default ? L"Source: Default" :
+                            token.source == ThemeDesignerValueSource::Inherited ? L"Source: Inherited" : L"Source: Custom");
                     }
                     return 0;
                 }
@@ -477,6 +493,18 @@ namespace GPlatform::Editor
                     if (applied) { PopulateTokens(*state); UpdateActionState(*state); }
                     return 0;
                 }
+                if (command == ResetTokenId)
+                {
+                    const int selected = static_cast<int>(SendMessageW(state->tokens, LB_GETCURSEL, 0, 0));
+                    if (selected < 0 || selected >= static_cast<int>(state->visibleTokens.size()))
+                    { SetStatus(*state, L"Select a registered token first.", true); return 0; }
+                    const auto key = state->visibleTokens[static_cast<std::size_t>(selected)].key;
+                    const bool reset = state->model.ResetToken(key);
+                    SetStatus(*state, reset ? L"Token restored to its canonical default." :
+                        L"Token could not be reset.", !reset);
+                    if (reset) { PopulateTokens(*state); UpdateActionState(*state); }
+                    return 0;
+                }
                 if (command == ApplyWidgetId)
                 {
                     if (state->model.SelectedWidget().empty())
@@ -496,7 +524,8 @@ namespace GPlatform::Editor
                         !ParseInteger(ReadText(state->widgetRadius), radius) ||
                         !ParseInteger(ReadText(state->widgetFontSize), fontSize) ||
                         !ParseInteger(ReadText(state->widgetWidth), width) ||
-                        !ParseInteger(ReadText(state->widgetHeight), height))
+                        !ParseInteger(ReadText(state->widgetHeight), height) ||
+                        !ParseInteger(ReadText(state->widgetBorderThickness), style.borderThickness))
                     { SetStatus(*state, L"One or more Widget properties are invalid.", true); return 0; }
                     style.cornerRadius = radius;
                     style.fontPoints = fontSize;
@@ -505,6 +534,34 @@ namespace GPlatform::Editor
                     const bool applied = state->model.UpdateWidgetStyle(style);
                     SetStatus(*state, applied ? L"Widget style applied to the selected stable key." :
                         L"Widget style was rejected; no update was committed.", !applied);
+                    UpdateActionState(*state);
+                    if (state->preview) InvalidateRect(state->preview, nullptr, TRUE);
+                    return 0;
+                }
+                if (command == ApplyStatePatchId)
+                {
+                    if (state->model.SelectedWidget().empty())
+                    { SetStatus(*state, L"Select a live Widget before editing a state.", true); return 0; }
+                    const int selectedState = static_cast<int>(SendMessageW(state->previewState, CB_GETCURSEL, 0, 0));
+                    if (selectedState < 0 || selectedState >= static_cast<int>(WidgetVisualState::Count))
+                    { SetStatus(*state, L"Select a valid visual state.", true); return 0; }
+                    WidgetStylePatch patch{};
+                    const auto readPatchColor = [](HWND edit, COLORREF& target)
+                    {
+                        const auto value = ReadText(edit);
+                        if (value == L"(inherited)" || value == L"-1") { target = CLR_INVALID; return true; }
+                        return ParseColor(value, target);
+                    };
+                    if (!readPatchColor(state->widgetBackground, patch.background) ||
+                        !readPatchColor(state->widgetForeground, patch.foreground) ||
+                        !readPatchColor(state->widgetBorder, patch.border) ||
+                        !ParseInteger(ReadText(state->widgetRadius), patch.cornerRadius) ||
+                        !ParseInteger(ReadText(state->widgetBorderThickness), patch.borderThickness))
+                    { SetStatus(*state, L"Invalid state patch values.", true); return 0; }
+                    const bool applied = state->model.UpdateWidgetStateStyle(
+                        static_cast<WidgetVisualState>(selectedState), patch);
+                    SetStatus(*state, applied ? L"State override committed to WidgetStylingEngine." :
+                        L"State override was rejected.", !applied);
                     UpdateActionState(*state);
                     if (state->preview) InvalidateRect(state->preview, nullptr, TRUE);
                     return 0;
