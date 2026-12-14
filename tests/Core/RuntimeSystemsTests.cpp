@@ -3,10 +3,12 @@
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Runtime/FixedTimestepLoop.hpp"
 #include "GPlatform/Runtime/GameSessionController.hpp"
+#include "GPlatform/Runtime/GameRuntime.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cmath>
 #include <limits>
@@ -522,6 +524,34 @@ int main()
     Require(!reopenedProject.SetStartTimeline(std::filesystem::path(L"../outside.gtimeline")));
     std::error_code projectCleanupError;
     std::filesystem::remove_all(projectTestRoot, projectCleanupError);
+
+    // The standalone GameRuntime owns and drains its worker pool, and its
+    // frame pipeline executes registered parallel work before simulation.
+    {
+        GPlatform::Runtime::GameRuntime runtime;
+        Require(runtime.Initialize());
+        Require(runtime.Jobs().IsRunning());
+        std::atomic<int> parallelTaskRuns{0};
+        Require(runtime.Tasks().RegisterTask("runtime-frame-preparation", {},
+            {{"runtime-frame-data", GPlatform::Core::RuntimeResourceAccessMode::Write}},
+            [&] { parallelTaskRuns.fetch_add(1, std::memory_order_relaxed); }));
+
+        GPlatform::Scene::Scene runtimeScene;
+        runtimeScene.id = "multithreaded-runtime";
+        runtimeScene.name = L"Multithreaded Runtime";
+        (void)runtimeScene.world.CreateEntity("Runtime Entity");
+        GPlatform::Input::InputSystem runtimeInput;
+        Require(runtime.Start(&runtimeScene, runtimeInput));
+        const auto coordinatedFrame = runtime.TickFrame(1.0 / 60.0,
+            [](GPlatform::Input::InputSystem&) { return true; },
+            [](double) {});
+        Require(coordinatedFrame.completed);
+        Require(coordinatedFrame.parallelTasks.completedTasks == 1);
+        Require(parallelTaskRuns.load(std::memory_order_relaxed) == 1);
+        runtime.Stop();
+        runtime.Shutdown();
+        Require(!runtime.Jobs().IsRunning());
+    }
 
     return 0;
 }
