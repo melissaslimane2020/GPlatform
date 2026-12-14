@@ -434,6 +434,7 @@ struct AudioVoiceState {
     ma_sound nonSpatialSound{};
     std::weak_ptr<AudioEngineState> owner;
     std::string sourcePath;
+    AudioPlaybackMetadata metadata{};
     AudioPlaybackError lastError{};
     std::string busName;
     bool streamSource = false;
@@ -626,6 +627,7 @@ static void PublishPlaybackEventLocked(AudioEngineState& engine,
         event.sequence = engine.nextPlaybackEventSequence++;
         event.type = type;
         event.sourcePath = voice.sourcePath;
+        event.metadata = voice.metadata;
         event.engineFrame = engine.initialized
             ? ma_engine_get_time_in_pcm_frames(&engine.engine) : 0;
         if (engine.initialized && voice.initialized.load(std::memory_order_acquire)) {
@@ -1125,6 +1127,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     auto voice = std::make_shared<Detail::AudioVoiceState>();
     voice->owner = m_state;
     voice->sourcePath = utf8Path;
+    voice->metadata = options.metadata;
     voice->busName = options.bus;
     voice->streamSource = options.stream;
     voice->looping = options.looping;
@@ -2207,6 +2210,34 @@ bool AudioVoice::GetSourceFormat(AudioFormatInfo& format) const noexcept {
     }
     format = { mapped, sampleRate, channels };
     return format.IsValid();
+}
+AudioPlaybackMetadata AudioVoice::GetMetadata() const {
+    if (!m_state) return {};
+    const auto owner = m_state->owner.lock();
+    if (!owner) return {};
+    std::scoped_lock lock(owner->mutex);
+    return m_state->metadata;
+}
+bool AudioVoice::SetMetadata(const AudioPlaybackMetadata& metadata) {
+    constexpr std::size_t maxFieldBytes = 16384;
+    if (metadata.title.size() > maxFieldBytes || metadata.artist.size() > maxFieldBytes ||
+        metadata.album.size() > maxFieldBytes || metadata.albumArtist.size() > maxFieldBytes ||
+        metadata.genre.size() > maxFieldBytes || metadata.comment.size() > maxFieldBytes ||
+        metadata.artworkUri.size() > maxFieldBytes || metadata.year > 9999 ||
+        (metadata.trackCount != 0 && metadata.trackNumber > metadata.trackCount) ||
+        (metadata.discCount != 0 && metadata.discNumber > metadata.discCount))
+        return false;
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    try {
+        std::scoped_lock lock(owner->mutex);
+        if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+        m_state->metadata = metadata;
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
     if (!m_state) return AudioPlaybackState::Invalidated;
