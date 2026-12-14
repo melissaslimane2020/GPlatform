@@ -1192,6 +1192,10 @@ namespace
             GPlatform::Editor::GetThemeChangeDispatcher().Subscribe(g_timelineWindow,
                 [](HWND root, const GPlatform::Editor::ThemeChangeSet&) {
                     GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(root);
+                    RECT client{};
+                    if (GetClientRect(root, &client))
+                        SendMessageW(root, WM_SIZE, SIZE_RESTORED,
+                            MAKELPARAM(client.right - client.left, client.bottom - client.top));
                     InvalidateRect(root, nullptr, FALSE);
                     if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
                     if (g_timelineList) InvalidateRect(g_timelineList, nullptr, FALSE);
