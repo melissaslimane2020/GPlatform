@@ -748,10 +748,12 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->acceptingCommands.store(true, std::memory_order_release);
     if (!m_state->noDevice) {
         m_state->stopDeviceRecoveryThread.store(false, std::memory_order_release);
-        m_state->deviceRecoveryStats.monitoring = true;
-        m_state->deviceRecoveryStats.deviceStarted = ma_device_get_state(
-            ma_engine_get_device(&m_state->engine)) == ma_device_state_started;
+        ma_device* outputDevice = ma_engine_get_device(&m_state->engine);
+        m_state->deviceRecoveryStats.monitoring = outputDevice != nullptr;
+        m_state->deviceRecoveryStats.deviceStarted = outputDevice != nullptr &&
+            ma_device_get_state(outputDevice) == ma_device_state_started;
         try {
+            if (outputDevice == nullptr) throw std::runtime_error("No native output device.");
             m_state->deviceRecoveryThread = std::thread([state = m_state.get()] {
                 state->RunDeviceRecoveryMonitor();
             });
