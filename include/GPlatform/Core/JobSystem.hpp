@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <deque>
 #include <functional>
+#include <exception>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -36,6 +37,14 @@ namespace GPlatform::Core
         {
             return {mask};
         }
+    };
+
+    struct JobFailure
+    {
+        std::uint64_t jobId = 0;
+        JobPriority priority = JobPriority::Normal;
+        std::size_t workerIndex = static_cast<std::size_t>(-1);
+        std::exception_ptr exception;
     };
 
     struct JobSystemShutdownReport
@@ -73,6 +82,9 @@ namespace GPlatform::Core
         [[nodiscard]] std::size_t PendingCount() const noexcept;
         [[nodiscard]] std::size_t WorkerCount() const noexcept;
         [[nodiscard]] std::size_t StealCount() const noexcept;
+        using FailureHandler = std::function<void(const JobFailure&)>;
+        void SetFailureHandler(FailureHandler handler);
+        [[nodiscard]] std::uint64_t FailureCount() const noexcept;
         // Returns the executing worker index, or ExternalThreadIndex outside this pool.
         [[nodiscard]] std::size_t CurrentWorkerIndex() const noexcept;
         static constexpr std::size_t ExternalThreadIndex = static_cast<std::size_t>(-1);
@@ -109,10 +121,14 @@ namespace GPlatform::Core
             const auto priorityIndex = static_cast<std::size_t>(priority);
             if (priorityIndex >= PriorityCount) throw std::invalid_argument("Invalid job priority");
             using Result = std::invoke_result_t<Function, Args...>;
+            const auto jobId = m_nextJobId.fetch_add(1, std::memory_order_relaxed);
             auto task = std::make_shared<std::packaged_task<Result()>>(
-                [fn = std::forward<Function>(function),
+                [this, jobId, priority, fn = std::forward<Function>(function),
                  ... captured = std::forward<Args>(args)]() mutable -> Result
-                { return std::invoke(std::move(fn), std::move(captured)...); });
+                {
+                    try { return std::invoke(std::move(fn), std::move(captured)...); }
+                    catch (...) { ReportFailure(jobId, priority, std::current_exception()); throw; }
+                });
             auto result = task->get_future();
             {
                 std::scoped_lock lock(m_mutex);
@@ -169,6 +185,8 @@ namespace GPlatform::Core
         [[nodiscard]] bool HasPendingJobs() const noexcept;
         [[nodiscard]] bool HasRunnableJob(std::size_t workerIndex) const noexcept;
         void MaybeScaleUp() noexcept;
+        void ReportFailure(std::uint64_t jobId, JobPriority priority,
+            std::exception_ptr exception) noexcept;
         void WorkerLoop(std::size_t workerIndex) noexcept;
 
         std::mutex m_lifecycleMutex;
@@ -189,6 +207,10 @@ namespace GPlatform::Core
         std::atomic<std::size_t> m_nextQueue{0};
         std::atomic<std::size_t> m_pendingJobs{0};
         std::atomic<std::size_t> m_stealCount{0};
+        std::atomic<std::uint64_t> m_nextJobId{1};
+        std::atomic<std::uint64_t> m_failureCount{0};
+        mutable std::mutex m_failureMutex;
+        FailureHandler m_failureHandler;
         bool m_accepting = false;
         bool m_stopping = false;
         std::size_t m_exitedWorkers = 0;
