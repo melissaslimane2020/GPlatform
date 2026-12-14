@@ -192,27 +192,34 @@ namespace GPlatform::Core
         // External handles remain valid until their owners release them.
         void Clear() noexcept
         {
-            std::vector<std::string> paths;
+            try
             {
-                std::unique_lock lock(m_mutex);
-                m_idle.wait(lock, [this] { return m_activeLoads == 0; });
-                paths.reserve(m_resources.size());
-                for (const auto& [key, entry] : m_resources)
+                std::vector<std::string> paths;
                 {
-                    (void)key;
-                    paths.push_back(entry.path);
+                    std::unique_lock lock(m_mutex);
+                    m_idle.wait(lock, [this] { return m_activeLoads == 0; });
+                    paths.reserve(m_resources.size());
+                    for (const auto& [key, entry] : m_resources)
+                    {
+                        (void)key;
+                        paths.push_back(entry.path);
+                    }
+                    m_resources.clear();
                 }
-                m_resources.clear();
+                if (m_events)
+                {
+                    std::sort(paths.begin(), paths.end());
+                    paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+                    for (const auto& path : paths)
+                        m_events->Publish(ResourceUnloadedEvent{path});
+                }
             }
-            if (m_events)
+            catch (...)
             {
-                std::sort(paths.begin(), paths.end());
-                paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
-                for (const auto& path : paths)
-                {
-                    try { m_events->Publish(ResourceUnloadedEvent{path}); }
-                    catch (...) {}
-                }
+                // Shutdown must remain noexcept even if notification bookkeeping
+                // cannot allocate; the cache is still released when possible.
+                std::scoped_lock lock(m_mutex);
+                m_resources.clear();
             }
         }
 
