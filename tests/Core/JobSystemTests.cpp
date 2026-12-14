@@ -111,5 +111,16 @@ int main()
     catch (const std::runtime_error&) { propagated = true; }
     Require(propagated);
     jobs.Shutdown();
+
+    GPlatform::Core::JobSystem slowJobs;
+    Require(slowJobs.Start(1));
+    auto slowJob = slowJobs.Submit([] { std::this_thread::sleep_for(std::chrono::milliseconds(40)); });
+    const auto shutdownReport = slowJobs.Shutdown(std::chrono::milliseconds(1));
+    Require(shutdownReport.completed);
+    Require(shutdownReport.exceededTimeout);
+    Require(shutdownReport.activeWorkersAtTimeout == 1);
+    slowJob.get();
+    Require(slowJobs.WorkerCount() == 0);
+    Require(slowJobs.Shutdown().completed);
     return 0;
 }
