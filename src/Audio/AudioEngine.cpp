@@ -937,6 +937,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->maxVoices = config.maxVoices;
     m_state->maxPooledVoices = config.maxPooledVoices;
     m_state->voicePoolStats = {};
+    m_state->voiceAllocationStats = {};
     try { m_state->voicePool.reserve(config.maxPooledVoices); }
     catch (...) { m_state->lastError = "Could not reserve voice pool storage."; return false; }
     m_state->voiceStealingStats = {};
@@ -1525,8 +1526,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         ++m_state->voiceStealingStats.voicesStolen;
         ++m_state->voiceAllocationStats.voicesStolenForCapacity;
     }
-    const auto liveVoiceCount = activeVoiceCount >= m_state->maxVoices
-        ? activeVoiceCount : activeVoiceCount + 1;
+    const auto liveVoiceCount = activeVoiceCount + 1 - (concurrencyVictim ? 1u : 0u)
+        - ((activeVoiceCount >= m_state->maxVoices && !concurrencyVictim && lowestPriorityVoice) ? 1u : 0u);
     m_state->voiceStealingStats.peakActiveVoices =
         (std::max)(m_state->voiceStealingStats.peakActiveVoices,
             static_cast<std::uint64_t>(liveVoiceCount));
