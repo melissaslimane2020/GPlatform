@@ -644,6 +644,26 @@ namespace GPlatform::Editor
         return destination.Import(m_palette, m_metrics);
     }
 
+    bool ThemeManager::LoadSnapshot(const std::filesystem::path& path, ThemeTokenRegistry& tokens,
+        std::unordered_map<WidgetKey, ThemeWidgetStyle>& widgetStyles,
+        std::unordered_map<WidgetKey, WidgetStylingEngine::Entry>& widgetStates) const noexcept
+    {
+        try
+        {
+            // Reuse the production .gtheme parser against an isolated manager.
+            // The active manager, HWND adapters and current preview are untouched.
+            ThemeManager candidate;
+            if (!candidate.Load(path) || !candidate.ExportTokens(tokens) || !tokens.Validate())
+                return false;
+            auto styles = candidate.WidgetStyles();
+            auto states = candidate.WidgetStateEntries();
+            widgetStyles = std::move(styles);
+            widgetStates = std::move(states);
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
     bool ThemeManager::ImportTokens(const ThemeTokenRegistry& source) noexcept
     {
         ThemePalette palette = m_palette;
