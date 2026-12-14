@@ -97,17 +97,6 @@ namespace GPlatform::Editor
             return result;
         }
 
-        std::string Narrow(const std::wstring& value)
-        {
-            if (value.empty()) return {};
-            const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
-                value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
-            if (count <= 0) return {};
-            std::string result(static_cast<std::size_t>(count), '\0');
-            if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
-                value.data(), static_cast<int>(value.size()), result.data(), count, nullptr, nullptr)) return {};
-            return result;
-        }
 
         std::wstring ReadText(HWND control)
         {
