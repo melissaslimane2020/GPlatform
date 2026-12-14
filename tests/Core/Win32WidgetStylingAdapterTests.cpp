@@ -83,6 +83,10 @@ int main()
     if (engine.GetState("adapter/button") != WidgetVisualState::Hover) { DestroyWindow(root); return 13; }
     SendMessageW(button, WM_LBUTTONDOWN, MK_LBUTTON, 0);
     if (engine.GetState("adapter/button") != WidgetVisualState::Pressed) { DestroyWindow(root); return 14; }
+    SendMessageW(button, WM_KEYDOWN, VK_SPACE, 0);
+    if (engine.GetState("adapter/button") != WidgetVisualState::Pressed) { DestroyWindow(root); return 24; }
+    SendMessageW(button, BM_SETCHECK, BST_CHECKED, 0);
+    if (engine.GetState("adapter/button") != WidgetVisualState::Selected) { DestroyWindow(root); return 25; }
     SendMessageW(button, WM_ENABLE, FALSE, 0);
     if (engine.GetState("adapter/button") != WidgetVisualState::Disabled) { DestroyWindow(root); return 15; }
     HBRUSH dynamicBrush = adapter.HandleColorMessage(WM_CTLCOLORSTATIC,
