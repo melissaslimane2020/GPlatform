@@ -362,6 +362,11 @@ namespace GPlatform::Editor
             SetError("Theme repository requires a valid application data directory and ThemeManager.");
             return false;
         }
+        if (!m_dispatcher || !m_dispatcher->BindCurrentThread() || !m_dispatcher->IsUiThread())
+        {
+            SetError("Theme repository initialization must run on the editor UI thread.");
+            return false;
+        }
         std::error_code error;
         std::filesystem::create_directories(m_dataDirectory / L"Profiles", error);
         if (error) { SetError("Could not create the theme repository directory."); return false; }
@@ -528,6 +533,8 @@ namespace GPlatform::Editor
         std::lock_guard lock(m_mutex);
         if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
         { SetError("Theme repository must be initialized before creating profiles."); return false; }
+        if (!m_dispatcher || !m_dispatcher->IsUiThread())
+        { SetError("Profile capture must run on the editor UI thread."); return false; }
 
         std::string normalized;
         if (ThemePreviewSession::HasActiveSession(*m_manager))
@@ -742,6 +749,8 @@ namespace GPlatform::Editor
         std::lock_guard lock(m_mutex);
         if (m_activeProfileId.empty() || !m_manager)
         { SetError("There is no active theme profile to save."); return false; }
+        if (!m_dispatcher || !m_dispatcher->IsUiThread())
+        { SetError("Active profile persistence must run on the editor UI thread."); return false; }
         if (ThemePreviewSession::HasActiveSession(*m_manager))
         { SetError("The active profile cannot be persisted while Live Preview is uncommitted."); return false; }
         auto* active = FindProfile(m_activeProfileId);
