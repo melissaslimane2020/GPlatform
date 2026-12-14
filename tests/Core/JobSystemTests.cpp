@@ -93,7 +93,7 @@ int main()
     const auto cancelledSnapshot = cancellableGroup.Snapshot();
     Require(cancelledSnapshot.stopRequested);
     Require(cancelledSnapshot.outstanding == 0);
-    Require(cancelledSnapshot.succeeded == 1);
+    Require(cancelledSnapshot.cancelled == 1);
 
     auto sum = jobs.Submit([](int left, int right) { return left + right; }, 19, 23);
     Require(sum.get() == 42);
