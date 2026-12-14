@@ -336,6 +336,26 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::WriteManifest()
     {
+        struct PreviousMetadata
+        {
+            std::filesystem::path path;
+            bool existed = false;
+            std::string contents;
+        };
+        std::vector<PreviousMetadata> previousMetadata;
+        previousMetadata.reserve(m_profiles.size());
+        const auto restoreMetadata = [&]() {
+            for (auto it = previousMetadata.rbegin(); it != previousMetadata.rend(); ++it)
+            {
+                if (it->existed) (void)AtomicWrite(it->path, it->contents);
+                else
+                {
+                    std::error_code ignored;
+                    std::filesystem::remove(it->path, ignored);
+                }
+            }
+        };
+
         std::ostringstream manifest;
         manifest << "manifest_version=1\n";
         manifest << "active_profile_id=" << m_activeProfileId << "\n";
@@ -344,6 +364,33 @@ namespace GPlatform::Editor
         for (std::size_t index = 0; index < m_profiles.size(); ++index)
         {
             const auto& profile = m_profiles[index];
+            const auto profileDirectory = ProfileFile(profile.profileId).parent_path();
+            const auto metadataPath = profileDirectory / L"profile.meta";
+            PreviousMetadata previous;
+            previous.path = metadataPath;
+            {
+                std::ifstream input(metadataPath, std::ios::binary);
+                if (input)
+                {
+                    previous.existed = true;
+                    previous.contents.assign(std::istreambuf_iterator<char>(input),
+                        std::istreambuf_iterator<char>());
+                    if (input.bad())
+                    {
+                        restoreMetadata();
+                        SetError("Could not preserve existing profile metadata before updating it.");
+                        return false;
+                    }
+                }
+            }
+            previousMetadata.push_back(std::move(previous));
+            if (!WriteProfileMetadata(profileDirectory, profile, ProfileFile(profile.profileId)))
+            {
+                restoreMetadata();
+                SetError("Could not atomically persist metadata for profile " + profile.profileId + ".");
+                return false;
+            }
+
             const auto prefix = "profile_" + std::to_string(index) + "_";
             manifest << prefix << "id=" << profile.profileId << "\n";
             manifest << prefix << "name_hex=" << HexEncode(profile.name) << "\n";
@@ -352,6 +399,7 @@ namespace GPlatform::Editor
             std::string checksum;
             if (!ComputeFileChecksum(ProfileFile(profile.profileId), checksum))
             {
+                restoreMetadata();
                 SetError("A profile file could not be checksummed while writing the manifest.");
                 return false;
             }
@@ -366,12 +414,19 @@ namespace GPlatform::Editor
             if (previous)
                 previousActiveContents.assign(std::istreambuf_iterator<char>(previous),
                     std::istreambuf_iterator<char>());
+            if (previous.bad())
+            {
+                restoreMetadata();
+                SetError("Could not preserve active-theme.cfg before updating it.");
+                return false;
+            }
         }
         const std::string activeContents =
             "active_theme_version=1\nactive_profile_id=" + m_activeProfileId +
             "\ndefault_profile_id=" + m_defaultProfileId + "\n";
         if (!AtomicWrite(activePath, activeContents))
         {
+            restoreMetadata();
             SetError("Could not atomically update active-theme.cfg.");
             return false;
         }
@@ -384,6 +439,7 @@ namespace GPlatform::Editor
                 std::error_code ignored;
                 std::filesystem::remove(activePath, ignored);
             }
+            restoreMetadata();
             SetError("Could not atomically update manifest.cfg.");
             return false;
         }
