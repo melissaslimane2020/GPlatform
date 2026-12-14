@@ -1,4 +1,5 @@
 #include "GPlatform/Editor/Theme.hpp"
+#include "GPlatform/Editor/ThemeTokens.hpp"
 
 #include <commctrl.h>
 #include <commdlg.h>
@@ -644,6 +645,22 @@ namespace GPlatform::Editor
         m_widgetStyles.clear();
         m_widgetIdentityOverrides.clear();
         RebuildResources();
+    }
+
+    bool ThemeManager::ExportTokens(ThemeTokenRegistry& destination) const noexcept
+    {
+        return destination.Import(m_palette, m_metrics);
+    }
+
+    bool ThemeManager::ImportTokens(const ThemeTokenRegistry& source) noexcept
+    {
+        ThemePalette palette = m_palette;
+        ThemeMetrics metrics = m_metrics;
+        if (!source.Apply(palette, metrics)) return false;
+        m_palette = palette;
+        m_metrics = metrics;
+        RebuildResources();
+        return true;
     }
 
     bool ThemeManager::SetWidgetStyle(const WidgetKey& controlId, const ThemeWidgetStyle& style) noexcept
