@@ -151,9 +151,15 @@ int main()
     Require(resources.Find<std::string>("Assets/example.txt") == reloaded);
     Require(*resource == "loaded");
     Require(resourceReloadedEvents == 0); // The original path was explicitly unloaded.
+    auto replacedAgain = resources.Reload<std::string>("Assets/example.txt",
+        [&](const std::filesystem::path&) { return std::make_shared<std::string>("reloaded-again"); });
+    Require(replacedAgain && *replacedAgain == "reloaded-again");
+    Require(resources.Find<std::string>("Assets/example.txt") == replacedAgain);
+    Require(*reloaded == "reloaded");
+    Require(resourceReloadedEvents == 1);
     auto failedReload = resources.Reload<std::string>("Assets/example.txt",
         [&](const std::filesystem::path&) { return std::shared_ptr<std::string>{}; });
-    Require(!failedReload && resources.Find<std::string>("Assets/example.txt") == reloaded);
+    Require(!failedReload && resources.Find<std::string>("Assets/example.txt") == replacedAgain);
     Require(resourceReloadedEvents == 1);
     resources.BeginShutdown();
     Require(!resources.Load<std::string>("Assets/rejected.txt",
