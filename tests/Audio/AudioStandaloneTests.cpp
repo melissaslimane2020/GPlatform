@@ -1884,6 +1884,14 @@ int main()
         invalidTracks.push_back(std::move(invalidEqTrack));
         assert(!automationEngine.SetPlaybackAutomationTracks(std::move(invalidTracks)));
         assert(automationEngine.GetPlaybackAutomationStats().trackCount == 5);
+        AudioAutomationTrack staleVoiceTrack{};
+        staleVoiceTrack.binding = {AudioAutomationTargetKind::AudioVoice, "18446744073709551615", 0,
+            AudioAutomationParameter::Pitch};
+        assert(staleVoiceTrack.lane.Insert(0, 1.0f, 0.05f, 8.0f));
+        std::vector<AudioAutomationTrack> staleVoiceTracks;
+        staleVoiceTracks.push_back(std::move(staleVoiceTrack));
+        assert(!automationEngine.SetPlaybackAutomationTracks(std::move(staleVoiceTracks)));
+        assert(automationEngine.GetPlaybackAutomationStats().trackCount == 5);
         automatedVoice = {};
         untouchedVoice = {};
         automationEngine.Shutdown();
