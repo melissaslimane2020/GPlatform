@@ -696,6 +696,11 @@ struct AudioEngineState {
         stopDeviceRecoveryThread.store(true, std::memory_order_release);
         deviceRecoveryWaitCv.notify_all();
         if (deviceRecoveryThread.joinable()) deviceRecoveryThread.join();
+        // Stop voice-command producers/consumer before taking the engine mutex: the
+        // consumer executes AudioVoice methods that acquire this mutex themselves.
+        acceptingVoiceCommands.store(false, std::memory_order_seq_cst);
+        while (activeVoiceCommandProducers.load(std::memory_order_seq_cst) != 0 ||
+            activeVoiceCommandConsumers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
         std::scoped_lock lock(mutex);
         deviceRecoveryStats.monitoring = false;
         deviceRecoveryStats.deviceStarted = false;
@@ -713,9 +718,6 @@ struct AudioEngineState {
         }
         commandCancelledOnShutdown.fetch_add(commandQueue.ApproximateSize(), std::memory_order_relaxed);
         commandQueue.Reset();
-        acceptingVoiceCommands.store(false, std::memory_order_seq_cst);
-        while (activeVoiceCommandProducers.load(std::memory_order_seq_cst) != 0 ||
-            activeVoiceCommandConsumers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
         voiceCommandsCancelledOnShutdown.fetch_add(voiceCommandQueue.ApproximateSize(), std::memory_order_relaxed);
         voiceCommandQueue.Reset();
         for (std::size_t i = 0; i < commandBusNodes.size(); ++i) {
