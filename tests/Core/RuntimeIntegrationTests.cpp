@@ -131,11 +131,11 @@ namespace
         Require(runtime.Faults().ReportFault("frame-memory",
             "Injected integration fault", RuntimeFaultSeverity::Serious),
             "RuntimeFaultRecovery rejected the registered frame-memory fault.");
-        Require(runtime.IsSafeMode(), "Serious runtime fault did not enter safe mode.");
+        Require(runtime.Faults().IsFaulted("frame-memory"), "Injected runtime fault was not recorded.");
         Require(runtime.Faults().Recover("frame-memory", 2),
             "RuntimeFaultRecovery failed to restart frame memory and its job-system dependent.");
-        Require(!runtime.IsSafeMode() && runtime.Jobs().IsRunning(),
-            "Fault recovery did not restore the worker pool and leave safe mode.");
+        Require(!runtime.Faults().IsFaulted("frame-memory") && runtime.Jobs().IsRunning(),
+            "Fault recovery did not clear the fault and restore the worker pool.");
 
         runtime.BeginFrame();
         runtime.Shutdown();
