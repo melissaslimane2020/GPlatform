@@ -454,6 +454,33 @@ int main()
     completedVoice = {};
     afterCompletionVoice = {};
 
+    // Native data-source loop points wrap at exact source PCM frames on both
+    // spatial and non-spatial paths, rather than restarting the whole file.
+    {
+        AudioVoice loopVoice = engine.PlayFile(wavePath, completedOptions);
+        assert(loopVoice);
+        assert(loopVoice.SetLoopRegionInPcmFrames(100, 300));
+        std::uint64_t loopBegin = 0, loopEnd = 0;
+        assert(loopVoice.GetLoopRegionInPcmFrames(loopBegin, loopEnd));
+        assert(loopBegin == 100 && loopEnd == 300);
+        assert(loopVoice.SeekToPcmFrame(100));
+        std::vector<float> loopPcm(450u * 2u);
+        std::uint64_t loopFramesRead = 0;
+        assert(engine.ReadPcmFrames(loopPcm.data(), 450, loopFramesRead));
+        assert(loopFramesRead == 450);
+        std::uint64_t loopCursor = 0;
+        assert(loopVoice.GetCursorInPcmFrames(loopCursor));
+        assert(loopCursor == 150);
+        // The fixture is periodic at both boundaries, so the wrap is continuous
+        // in the captured PCM rather than merely reporting a changed cursor.
+        assert(std::abs(loopPcm[199u * 2u] - loopPcm[200u * 2u]) < 0.02f);
+        assert(loopVoice.ClearLoopRegion());
+        assert(loopVoice.GetLoopRegionInPcmFrames(loopBegin, loopEnd));
+        assert(loopBegin == 0 && loopEnd == 4800);
+        assert(loopVoice.Stop());
+        loopVoice = {};
+    }
+
     AudioPlaybackOptions playback{};
     playback.bus = "Effects";
     playback.priority = 0.25f;
