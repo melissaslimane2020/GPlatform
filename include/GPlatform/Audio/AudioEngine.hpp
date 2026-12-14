@@ -81,6 +81,7 @@ struct AudioVoiceVirtualizationStats {
     std::uint64_t reactivated = 0;
     std::uint64_t currentlyVirtualized = 0;
     std::uint64_t updatePasses = 0;
+    std::uint64_t reactivationDeferredByVoiceBudget = 0;
 };
 
 struct AudioCommandQueueStats {
