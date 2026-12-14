@@ -625,6 +625,26 @@ int main()
     groupFirst = {};
     higherReplacement = {};
 
+    // Source and listener transforms carry position, orientation and velocity into native spatial playback.
+    {
+        AudioPlaybackOptions spatialOptions = completedOptions;
+        spatialOptions.spatialized = true;
+        spatialOptions.position = {3.0f, 2.0f, -4.0f};
+        spatialOptions.direction = {0.0f, 0.0f, -2.0f};
+        spatialOptions.velocity = {4.0f, 0.0f, 0.0f};
+        AudioVoice spatialVoice = engine.PlayFile(wavePath, spatialOptions);
+        assert(spatialVoice);
+        assert(spatialVoice.SetPosition({5.0f, 1.0f, -2.0f}));
+        assert(spatialVoice.SetDirection({0.0f, 0.0f, -3.0f}));
+        assert(spatialVoice.SetVelocity({0.0f, 2.0f, 0.0f}));
+        assert(!spatialVoice.SetDirection({0.0f, 0.0f, 0.0f}));
+        assert(engine.SetListener({1.0f, 2.0f, 3.0f}, {0.0f, 0.0f, -1.0f},
+            {0.0f, 1.0f, 0.0f}, {0.5f, 0.0f, 0.0f}));
+        assert(!engine.SetListener({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f},
+            {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}));
+        assert(spatialVoice.Stop());
+    }
+
     // Spatial voices outside their audible range become virtual while retaining
     // their decoder cursor, then resume from that exact position when audible.
     assert(engine.SetListener({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}));
