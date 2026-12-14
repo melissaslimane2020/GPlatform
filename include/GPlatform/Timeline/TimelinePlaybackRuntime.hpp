@@ -77,6 +77,11 @@ namespace GPlatform::Timeline
         void Pause() noexcept;
         void Stop() noexcept;
         [[nodiscard]] bool Seek(Tick position) noexcept;
+        [[nodiscard]] bool SeekFrame(std::uint64_t frame) noexcept;
+        [[nodiscard]] bool BeginScrub() noexcept;
+        [[nodiscard]] bool ScrubTo(Tick position, bool snapToFrame = false) noexcept;
+        [[nodiscard]] bool ScrubToFrame(std::uint64_t frame) noexcept;
+        [[nodiscard]] bool EndScrub(bool resumePlayback = true) noexcept;
         [[nodiscard]] bool SetRate(double rate) noexcept;
         void SetLooping(bool enabled) noexcept;
         [[nodiscard]] bool SetVisualEffects(std::vector<TimelineVisualEffect> effects) noexcept;
