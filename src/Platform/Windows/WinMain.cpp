@@ -94,7 +94,8 @@ namespace
         CommandTimelineSlipTool,
         CommandTimelineSlideTool,
         CommandThemeSettings = 1200,
-        CommandThemeReset = 1201
+        CommandThemeReset = 1201,
+        CommandWidgetInspector = 1202
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -2680,6 +2681,16 @@ namespace
             {
                 auto& theme = GPlatform::Editor::ThemeManager::Instance();
                 if (theme.EditPalette(window, GetThemeConfigPath()))
+                {
+                    ApplyThemeToOpenWindows(window);
+                    ApplyMenuTheme(window);
+                }
+                return 0;
+            }
+            case CommandWidgetInspector:
+            {
+                auto& theme = GPlatform::Editor::ThemeManager::Instance();
+                if (theme.EditWidgetInspector(window, GetThemeConfigPath()))
                 {
                     ApplyThemeToOpenWindows(window);
                     ApplyMenuTheme(window);
