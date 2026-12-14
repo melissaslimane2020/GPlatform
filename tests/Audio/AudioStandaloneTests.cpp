@@ -1529,6 +1529,62 @@ int main()
         assert(stoppedProfile.activeVoices == 0);
     }
 
+    // Sustained offline stress: repeated ring wraparound, voice/decoder churn,
+    // streaming and decoded sources, and bounded resource accounting.
+    {
+        AudioEngine stressEngine;
+        AudioEngineConfig stressConfig{};
+        stressConfig.noDevice = true;
+        stressConfig.sampleRate = 48000;
+        stressConfig.channels = 2;
+        stressConfig.maxVoices = 8;
+        stressConfig.maxBuses = 1;
+        stressConfig.timelineBufferFrames = 512;
+        assert(stressEngine.Initialize(stressConfig));
+
+        std::vector<float> stressInput(128u * stressConfig.channels, 0.125f);
+        std::vector<float> stressOutput(128u * stressConfig.channels, 0.0f);
+        std::uint64_t stressFrames = 0;
+        constexpr std::uint32_t ringIterations = 10000;
+        for (std::uint32_t iteration = 0; iteration < ringIterations; ++iteration) {
+            assert(stressEngine.WriteTimelinePcmFrames(stressInput.data(), 128, stressFrames));
+            assert(stressFrames == 128);
+            assert(stressEngine.ReadPcmFrames(stressOutput.data(), 128, stressFrames));
+            assert(stressFrames == 128);
+            for (float sample : stressOutput) assert(std::isfinite(sample));
+        }
+        const auto ringStats = stressEngine.GetTimelinePcmBufferStats();
+        assert(ringStats.framesWritten >= static_cast<std::uint64_t>(ringIterations) * 128);
+        assert(ringStats.framesConsumed >= static_cast<std::uint64_t>(ringIterations) * 128);
+        assert(ringStats.currentOccupancyFrames == 0);
+        assert(ringStats.overflowEvents == 0);
+
+        constexpr std::uint32_t voiceChurnIterations = 512;
+        for (std::uint32_t iteration = 0; iteration < voiceChurnIterations; ++iteration) {
+            AudioPlaybackOptions stressOptions{};
+            stressOptions.stream = (iteration % 2u) == 0u;
+            AudioVoice stressVoice = stressEngine.PlayFile(wavePath, stressOptions);
+            assert(stressVoice);
+            assert(stressEngine.ReadPcmFrames(stressOutput.data(), 128, stressFrames));
+            assert(stressFrames == 128);
+            assert(stressVoice.Stop());
+            stressVoice = {};
+            const auto ownership = stressEngine.GetResourceOwnershipStats();
+            assert(ownership.activeNativeSounds == 0);
+            const auto memory = stressEngine.GetMemoryBudgetStats();
+            assert(memory.currentVoiceReservations == 0);
+            assert(memory.committedBytes <= memory.budgetBytes);
+        }
+        const auto beforeShutdown = stressEngine.GetResourceOwnershipStats();
+        assert(beforeShutdown.nativeSoundsAcquired == static_cast<std::uint64_t>(voiceChurnIterations) * 2);
+        assert(beforeShutdown.nativeSoundsReleased == beforeShutdown.nativeSoundsAcquired);
+        assert(beforeShutdown.activeNativeSounds == 0);
+        stressEngine.Shutdown();
+        const auto afterShutdown = stressEngine.GetMemoryBudgetStats();
+        assert(afterShutdown.engineOwnedBytes == 0);
+        assert(afterShutdown.committedBytes == 0);
+    }
+
     std::error_code ignored;
     std::filesystem::remove(wavePath, ignored);
 
