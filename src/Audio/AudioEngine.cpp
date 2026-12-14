@@ -3841,7 +3841,8 @@ bool AudioEngine::SavePlaybackState(const std::filesystem::path& file) const {
                 item.envelopeConfig = voice->envelopeConfig;
                 item.envelopeState = voice->envelopeState;
                 item.envelopeReleaseStartGain = voice->envelopeReleaseStartGain;
-                if (item.state == AudioPlaybackState::Paused) item.positionFrames = voice->pausedFrame;
+                if (item.state == AudioPlaybackState::Paused || item.state == AudioPlaybackState::Virtualized)
+                    item.positionFrames = voice->pausedFrame;
                 else if (ma_sound_get_cursor_in_pcm_frames(&voice->sound, &item.positionFrames) != MA_SUCCESS) continue;
                 if (item.state == AudioPlaybackState::Finished || item.state == AudioPlaybackState::Stopped ||
                     item.state == AudioPlaybackState::Failed || item.state == AudioPlaybackState::Invalidated) continue;
@@ -4537,7 +4538,10 @@ bool AudioVoice::SetStealable(bool stealable) noexcept {
 bool AudioVoice::SetLooping(bool looping) noexcept {
     if (!m_state) return false; const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
-    ma_sound_set_looping(&m_state->sound, looping ? MA_TRUE : MA_FALSE); ma_sound_set_looping(&m_state->nonSpatialSound, looping ? MA_TRUE : MA_FALSE); return true;
+    ma_sound_set_looping(&m_state->sound, looping ? MA_TRUE : MA_FALSE);
+    ma_sound_set_looping(&m_state->nonSpatialSound, looping ? MA_TRUE : MA_FALSE);
+    m_state->looping = looping;
+    return true;
 }
 bool AudioVoice::GetLooping() const noexcept {
     if (!m_state) return false;
