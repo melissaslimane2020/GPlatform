@@ -83,6 +83,20 @@ int main()
     }
     if (theme.Load(path)) return 12;
 
+    // Preserve v1 numeric widget entries without guessing which colliding control they belonged to.
+    const auto legacyPath = root / L"legacy-theme.cfg";
+    {
+        std::ofstream output(legacyPath, std::ios::trunc);
+        if (!output) return 29;
+        output << "theme_version=1\\nwidget.123456.background=00010203\\n";
+    }
+    if (!theme.Load(legacyPath)) return 30;
+    const auto* legacyStyle = theme.FindWidgetStyle("legacy:123456");
+    if (!legacyStyle || legacyStyle->background != RGB(1, 2, 3)) return 31;
+    if (!theme.Save(legacyPath)) return 32;
+    theme.Reset();
+    if (!theme.Load(legacyPath) || !theme.FindWidgetStyle("legacy:123456")) return 33;
+
     // Same native IDs in distinct roots and parent paths must resolve to independent styles.
     const auto instance = GetModuleHandleW(nullptr);
     WNDCLASSW testClass{}; testClass.lpfnWndProc = DefWindowProcW;
