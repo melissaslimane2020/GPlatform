@@ -89,28 +89,26 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformConfigurationValidationTests
         tests/Core/ConfigurationValidationTests.cpp
-        src/Core/Configuration.cpp
     )
     target_include_directories(GPlatformConfigurationValidationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformConfigurationValidationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformConfigurationValidationTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ConfigurationValidation COMMAND GPlatformConfigurationValidationTests)
 
     add_executable(GPlatformConfigurationProfilesTests
         tests/Core/ConfigurationProfilesTests.cpp
-        src/Core/Configuration.cpp
-        src/Core/ConfigurationProfiles.cpp
     )
     target_include_directories(GPlatformConfigurationProfilesTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformConfigurationProfilesTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformConfigurationProfilesTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ConfigurationProfiles COMMAND GPlatformConfigurationProfilesTests)
 
     add_executable(GPlatformConfigurationLayerStackTests
         tests/Core/ConfigurationLayerStackTests.cpp
-        src/Core/Configuration.cpp
-        src/Core/ConfigurationProfiles.cpp
     )
     target_include_directories(GPlatformConfigurationLayerStackTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformConfigurationLayerStackTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformConfigurationLayerStackTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ConfigurationLayerStack COMMAND GPlatformConfigurationLayerStackTests)
 
     add_executable(GPlatformAtomicConfigurationPersistenceTests
