@@ -1690,8 +1690,10 @@ bool AudioEngine::SetAcousticGeometry(std::vector<AudioAcousticTriangle> triangl
 bool AudioEngine::SetAcousticZones(std::vector<AudioAcousticZone> zones) {
     if (!m_state) return false;
     std::unordered_set<std::string> unique;
+    std::unordered_set<std::string> uniqueBuses;
     for (const auto& z : zones) {
-        if (z.name.empty() || z.busName.empty() || !unique.insert(z.name).second ||
+        if (z.name.empty() || z.busName.empty() || z.busName == "Master" ||
+            !unique.insert(z.name).second || !uniqueBuses.insert(z.busName).second ||
             !IsFiniteVector(z.center) || !std::isfinite(z.radius) || z.radius<=0.0f ||
             !std::isfinite(z.environment.wet) || !std::isfinite(z.environment.dry) ||
             !std::isfinite(z.environment.decaySeconds) || !std::isfinite(z.environment.roomWidth) ||
