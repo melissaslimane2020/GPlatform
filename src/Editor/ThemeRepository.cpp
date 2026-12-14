@@ -687,24 +687,26 @@ namespace GPlatform::Editor
 
         m_activeProfileId = std::string(profileId);
         target->modifiedUnixSeconds = NowSeconds();
-        if (!WriteManifest())
-        {
-            m_activeProfileId = previousActive;
-            (void)transaction.Cancel();
-            (void)m_manager->Load(backupPath);
-            m_dispatcher->Publish(CaptureChangeSet(*m_manager));
-            return false;
-        }
-
         transaction.SetCommitPath(ProfileFile(profileId));
         if (!transaction.Commit())
         {
             m_activeProfileId = previousActive;
-            (void)WriteManifest();
             (void)transaction.Cancel();
             (void)m_manager->Load(backupPath);
             m_dispatcher->Publish(CaptureChangeSet(*m_manager));
             SetError("Could not commit the activated profile to durable storage.");
+            return false;
+        }
+        // Commit may migrate a legacy v3 profile to the current v4 writer.
+        // Write the manifest only after the final profile bytes are durable so
+        // its integrity checksum always describes the exact persisted file.
+        if (!WriteManifest())
+        {
+            m_activeProfileId = previousActive;
+            (void)m_manager->Load(backupPath);
+            m_dispatcher->Publish(CaptureChangeSet(*m_manager));
+            (void)WriteManifest();
+            SetError("The active profile changed in memory but its manifest could not be committed; the previous theme was restored.");
             return false;
         }
         std::error_code ignored;
