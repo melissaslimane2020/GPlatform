@@ -117,6 +117,14 @@ struct AudioTimelineSourceNode
     std::atomic<void*> context{nullptr};
     std::atomic<std::uint32_t> activeReaders{0};
     std::atomic<std::uint64_t> deviceFrames{0};
+    std::vector<float> ringBuffer;
+    std::uint64_t ringCapacityFrames = 0;
+    std::uint32_t ringChannels = 0;
+    std::atomic<std::uint64_t> ringReadFrame{0}, ringWriteFrame{0};
+    std::atomic<std::uint64_t> framesWritten{0}, framesConsumed{0};
+    std::atomic<std::uint64_t> underflowEvents{0}, underflowFrames{0};
+    std::atomic<std::uint64_t> overflowEvents{0}, overflowFrames{0};
+    std::atomic<std::uint64_t> peakOccupancyFrames{0};
     std::uint32_t sampleRate = 48000;
     bool initialized = false;
 };
@@ -134,10 +142,39 @@ static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* 
     source->activeReaders.fetch_add(1, std::memory_order_acq_rel);
     const auto callback = source->callback.load(std::memory_order_acquire);
     void* context = callback != nullptr ? source->context.load(std::memory_order_acquire) : nullptr;
-    if (callback != nullptr && context != nullptr)
+    if (callback != nullptr && context != nullptr) {
         callback(context, output[0], frames, channels, source->sampleRate, firstDeviceFrame);
-    else
+    } else if (source->ringCapacityFrames != 0 && source->ringChannels == channels) {
+        const std::uint64_t readFrame = source->ringReadFrame.load(std::memory_order_relaxed);
+        const std::uint64_t writeFrame = source->ringWriteFrame.load(std::memory_order_acquire);
+        const std::uint64_t available = writeFrame >= readFrame
+            ? (std::min<std::uint64_t>)(writeFrame - readFrame, source->ringCapacityFrames) : 0;
+        const std::uint64_t consumed = (std::min<std::uint64_t>)(available, frames);
+        const std::size_t firstFrames = static_cast<std::size_t>(
+            (std::min<std::uint64_t>)(consumed, source->ringCapacityFrames -
+                (readFrame % source->ringCapacityFrames)));
+        const std::size_t secondFrames = static_cast<std::size_t>(consumed) - firstFrames;
+        const std::size_t channelCount = channels;
+        if (firstFrames != 0)
+            std::memcpy(output[0], source->ringBuffer.data() +
+                static_cast<std::size_t>(readFrame % source->ringCapacityFrames) * channelCount,
+                firstFrames * channelCount * sizeof(float));
+        if (secondFrames != 0)
+            std::memcpy(output[0] + firstFrames * channelCount, source->ringBuffer.data(),
+                secondFrames * channelCount * sizeof(float));
+        if (consumed < frames)
+            std::memset(output[0] + static_cast<std::size_t>(consumed) * channelCount, 0,
+                (static_cast<std::size_t>(frames) - static_cast<std::size_t>(consumed)) *
+                    channelCount * sizeof(float));
+        source->ringReadFrame.store(readFrame + consumed, std::memory_order_release);
+        source->framesConsumed.fetch_add(consumed, std::memory_order_relaxed);
+        if (consumed < frames) {
+            source->underflowEvents.fetch_add(1, std::memory_order_relaxed);
+            source->underflowFrames.fetch_add(frames - consumed, std::memory_order_relaxed);
+        }
+    } else {
         std::memset(output[0], 0, static_cast<std::size_t>(frames) * channels * sizeof(float));
+    }
     source->activeReaders.fetch_sub(1, std::memory_order_release);
     if (inputFrames != nullptr) *inputFrames = 0;
     *outputFrames = frames;
@@ -624,7 +661,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         config.commandQueueCapacity > 1024 ||
         (config.commandQueueCapacity & (config.commandQueueCapacity - 1)) != 0 ||
         config.maxCommandsPerCallback == 0 || config.maxCommandsPerCallback > 256 ||
-        config.maxVoices == 0 || config.maxVoices > 4096) return false;
+        config.maxVoices == 0 || config.maxVoices > 4096 ||
+        config.timelineBufferFrames == 0 || config.timelineBufferFrames > 1048576) return false;
     std::scoped_lock lock(m_state->mutex);
     if (m_state->initialized || m_state->audioScratchPool.IsInitialized()) return false;
     if (!m_state->commandQueue.Initialize(config.commandQueueCapacity)) return false;
@@ -632,6 +670,21 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->timelineSourceNode.callback.store(nullptr, std::memory_order_relaxed);
     m_state->timelineSourceNode.context.store(nullptr, std::memory_order_relaxed);
     m_state->timelineSourceNode.deviceFrames.store(0, std::memory_order_relaxed);
+    auto& timelineBuffer = m_state->timelineSourceNode;
+    timelineBuffer.ringBuffer.clear();
+    timelineBuffer.ringCapacityFrames = config.timelineBufferFrames;
+    timelineBuffer.ringChannels = config.channels;
+    timelineBuffer.ringReadFrame.store(0, std::memory_order_relaxed);
+    timelineBuffer.ringWriteFrame.store(0, std::memory_order_relaxed);
+    timelineBuffer.framesWritten.store(0, std::memory_order_relaxed);
+    timelineBuffer.framesConsumed.store(0, std::memory_order_relaxed);
+    timelineBuffer.underflowEvents.store(0, std::memory_order_relaxed);
+    timelineBuffer.underflowFrames.store(0, std::memory_order_relaxed);
+    timelineBuffer.overflowEvents.store(0, std::memory_order_relaxed);
+    timelineBuffer.overflowFrames.store(0, std::memory_order_relaxed);
+    timelineBuffer.peakOccupancyFrames.store(0, std::memory_order_relaxed);
+    try { timelineBuffer.ringBuffer.resize(static_cast<std::size_t>(config.timelineBufferFrames) * config.channels); }
+    catch (...) { timelineBuffer.ringCapacityFrames = 0; timelineBuffer.ringChannels = 0; return false; }
     m_state->maxBusSlots = config.maxBuses;
     m_state->maxVoices = config.maxVoices;
     m_state->voiceStealingStats = {};
@@ -830,6 +883,74 @@ bool AudioEngine::SetTimelinePcmCallback(AudioPcmCallback callback, void* contex
     while (source.activeReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
     source.context.store(callback != nullptr ? context : nullptr, std::memory_order_release);
     source.callback.store(callback, std::memory_order_release);
+    return true;
+}
+bool AudioEngine::WriteTimelinePcmFrames(const float* input, std::uint64_t frameCount,
+    std::uint64_t& framesWritten) noexcept
+{
+    framesWritten = 0;
+    if (!m_state || input == nullptr || frameCount == 0) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized || !m_state->timelineSourceNode.initialized) return false;
+    auto& source = m_state->timelineSourceNode;
+    if (source.ringCapacityFrames == 0 || source.ringChannels == 0) return false;
+    const std::uint64_t writeFrame = source.ringWriteFrame.load(std::memory_order_relaxed);
+    const std::uint64_t readFrame = source.ringReadFrame.load(std::memory_order_acquire);
+    const std::uint64_t occupied = writeFrame >= readFrame ? writeFrame - readFrame : source.ringCapacityFrames;
+    const std::uint64_t available = occupied < source.ringCapacityFrames
+        ? source.ringCapacityFrames - occupied : 0;
+    framesWritten = (std::min)(frameCount, available);
+    if (framesWritten != 0) {
+        const std::uint64_t offset = writeFrame % source.ringCapacityFrames;
+        const std::uint64_t firstFrames = (std::min)(framesWritten, source.ringCapacityFrames - offset);
+        const std::size_t channels = source.ringChannels;
+        std::memcpy(source.ringBuffer.data() + static_cast<std::size_t>(offset) * channels,
+            input, static_cast<std::size_t>(firstFrames) * channels * sizeof(float));
+        const std::uint64_t secondFrames = framesWritten - firstFrames;
+        if (secondFrames != 0)
+            std::memcpy(source.ringBuffer.data(),
+                input + static_cast<std::size_t>(firstFrames) * channels,
+                static_cast<std::size_t>(secondFrames) * channels * sizeof(float));
+        source.ringWriteFrame.store(writeFrame + framesWritten, std::memory_order_release);
+        source.framesWritten.fetch_add(framesWritten, std::memory_order_relaxed);
+        const std::uint64_t newOccupancy = occupied + framesWritten;
+        auto peak = source.peakOccupancyFrames.load(std::memory_order_relaxed);
+        while (newOccupancy > peak && !source.peakOccupancyFrames.compare_exchange_weak(
+            peak, newOccupancy, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+    }
+    if (framesWritten < frameCount) {
+        source.overflowEvents.fetch_add(1, std::memory_order_relaxed);
+        source.overflowFrames.fetch_add(frameCount - framesWritten, std::memory_order_relaxed);
+    }
+    return framesWritten == frameCount;
+}
+AudioPcmBufferStats AudioEngine::GetTimelinePcmBufferStats() const noexcept
+{
+    AudioPcmBufferStats stats;
+    if (!m_state) return stats;
+    std::scoped_lock lock(m_state->mutex);
+    const auto& source = m_state->timelineSourceNode;
+    stats.framesWritten = source.framesWritten.load(std::memory_order_relaxed);
+    stats.framesConsumed = source.framesConsumed.load(std::memory_order_relaxed);
+    stats.underflowEvents = source.underflowEvents.load(std::memory_order_relaxed);
+    stats.underflowFrames = source.underflowFrames.load(std::memory_order_relaxed);
+    stats.overflowEvents = source.overflowEvents.load(std::memory_order_relaxed);
+    stats.overflowFrames = source.overflowFrames.load(std::memory_order_relaxed);
+    stats.peakOccupancyFrames = source.peakOccupancyFrames.load(std::memory_order_relaxed);
+    stats.capacityFrames = source.ringCapacityFrames;
+    const std::uint64_t readFrame = source.ringReadFrame.load(std::memory_order_acquire);
+    const std::uint64_t writeFrame = source.ringWriteFrame.load(std::memory_order_acquire);
+    stats.currentOccupancyFrames = writeFrame >= readFrame
+        ? (std::min<std::uint64_t>)(writeFrame - readFrame, stats.capacityFrames) : 0;
+    return stats;
+}
+bool AudioEngine::ClearTimelinePcmBuffer() noexcept
+{
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized || !m_state->timelineSourceNode.initialized) return false;
+    auto& source = m_state->timelineSourceNode;
+    source.ringReadFrame.store(source.ringWriteFrame.load(std::memory_order_acquire), std::memory_order_release);
     return true;
 }
 std::uint64_t AudioEngine::GetTimelineDeviceFramePosition() const noexcept
