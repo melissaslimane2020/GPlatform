@@ -72,14 +72,69 @@ namespace GPlatform::Timeline
         [[nodiscard]] bool Seek(Tick position)
         {
             std::lock_guard lock(m_mutex);
+            return SeekLocked(position);
+        }
+
+        [[nodiscard]] bool SeekFrame(std::uint64_t frame)
+        {
             const auto state = m_timeline.Snapshot();
-            const Tick in = EffectiveInPoint(state), out = EffectiveOutPoint(state);
-            if (position < in || position > out) return false;
-            m_position = position;
+            const auto position = state.frameRate.FrameToTicks(frame);
+            return position && Seek(*position);
+        }
+
+        // Scrubbing freezes the master clock while allowing repeated precise seeks.
+        // The previous play/pause state is restored only when EndScrub requests it.
+        [[nodiscard]] bool BeginScrub()
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_scrubbing) return true;
+            if (m_state == PlaybackState::Playing) AdvanceLocked(Clock::now());
+            m_resumeAfterScrub = m_state == PlaybackState::Playing;
+            if (m_state == PlaybackState::Playing) m_state = PlaybackState::Paused;
+            m_scrubbing = true;
             m_lastUpdate = Clock::now();
-            if (position == out && m_state == PlaybackState::Playing) m_state = PlaybackState::Ended;
-            else if (m_state == PlaybackState::Ended) m_state = PlaybackState::Paused;
-            return m_timeline.SetPlaybackPosition(position);
+            return true;
+        }
+
+        [[nodiscard]] bool ScrubTo(Tick position, bool snapToFrame = false)
+        {
+            std::lock_guard lock(m_mutex);
+            if (!m_scrubbing) return false;
+            if (snapToFrame)
+            {
+                const auto state = m_timeline.Snapshot();
+                const auto frame = state.frameRate.TicksToFrame(position);
+                if (!frame) return false;
+                const auto snapped = state.frameRate.FrameToTicks(*frame);
+                if (!snapped) return false;
+                position = *snapped;
+            }
+            return SeekLocked(position);
+        }
+
+        [[nodiscard]] bool ScrubToFrame(std::uint64_t frame)
+        {
+            const auto state = m_timeline.Snapshot();
+            const auto position = state.frameRate.FrameToTicks(frame);
+            return position && ScrubTo(*position, false);
+        }
+
+        [[nodiscard]] bool EndScrub(bool resumePlayback = true)
+        {
+            std::lock_guard lock(m_mutex);
+            if (!m_scrubbing) return false;
+            m_scrubbing = false;
+            const auto state = m_timeline.Snapshot();
+            const Tick out = EffectiveOutPoint(state);
+            if (resumePlayback && m_resumeAfterScrub && m_position < out)
+            {
+                m_lastUpdate = Clock::now();
+                m_state = PlaybackState::Playing;
+            }
+            else if (m_state != PlaybackState::Ended)
+                m_state = PlaybackState::Paused;
+            m_resumeAfterScrub = false;
+            return true;
         }
 
         [[nodiscard]] bool SetRate(double rate)
@@ -122,6 +177,18 @@ namespace GPlatform::Timeline
         static Tick EffectiveOutPoint(const TimelineState& state) noexcept
         {
             return state.outPoint > state.inPoint ? state.outPoint : state.duration;
+        }
+
+        [[nodiscard]] bool SeekLocked(Tick position)
+        {
+            const auto state = m_timeline.Snapshot();
+            const Tick in = EffectiveInPoint(state), out = EffectiveOutPoint(state);
+            if (position < in || position > out) return false;
+            m_position = position;
+            m_lastUpdate = Clock::now();
+            if (position == out && m_state == PlaybackState::Playing) m_state = PlaybackState::Ended;
+            else if (m_state == PlaybackState::Ended) m_state = PlaybackState::Paused;
+            return m_timeline.SetPlaybackPosition(position);
         }
 
         void AdvanceLocked(TimePoint now)
@@ -177,6 +244,8 @@ namespace GPlatform::Timeline
         Tick m_position = 0;
         double m_rate = 1.0;
         bool m_looping = false;
+        bool m_scrubbing = false;
+        bool m_resumeAfterScrub = false;
         TimePoint m_lastUpdate = Clock::now();
     };
 }
