@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
 #include <cstring>
 #include <exception>
-#include <limits>
 #include <system_error>
 #include <utility>
 
@@ -209,9 +211,10 @@ namespace GPlatform::Runtime
     }
 
     RuntimePluginManager::RuntimePluginManager(Scene::SystemScheduler& scheduler,
-        Core::EventBus* events, RuntimePluginCapability allowedCapabilities)
+        Core::EventBus* events, RuntimePluginCapability allowedCapabilities,
+        SafePointPredicate safePoint)
         : m_scheduler(scheduler), m_events(events),
-          m_allowedCapabilities(allowedCapabilities)
+          m_allowedCapabilities(allowedCapabilities), m_safePoint(std::move(safePoint))
     {
     }
 
@@ -228,16 +231,23 @@ namespace GPlatform::Runtime
         return false;
     }
 
+    bool RuntimePluginManager::IsAtSafePoint() const noexcept
+    {
+        if (m_scheduler.IsUpdating()) return false;
+        if (!m_safePoint) return true;
+        try { return m_safePoint(); } catch (...) { return false; }
+    }
+
     bool RuntimePluginManager::SetEventBus(Core::EventBus* events) noexcept
     {
-        if (m_scheduler.IsUpdating() || !m_plugins.empty()) return false;
+        if (!IsAtSafePoint() || !m_plugins.empty()) return false;
         m_events = events;
         return true;
     }
 
     bool RuntimePluginManager::Load(const std::filesystem::path& libraryPath, std::string* error)
     {
-        if (m_scheduler.IsUpdating())
+        if (!IsAtSafePoint())
             return SetError("Plugins can only be loaded at a runtime safe point.", error);
 
 #if !defined(_WIN32)
@@ -407,7 +417,7 @@ namespace GPlatform::Runtime
 
     bool RuntimePluginManager::Unload(const std::string& pluginId, std::string* error)
     {
-        if (m_scheduler.IsUpdating())
+        if (!IsAtSafePoint())
             return SetError("Plugins can only be unloaded at a runtime safe point.", error);
 
         const auto found = std::find_if(m_plugins.begin(), m_plugins.end(),
