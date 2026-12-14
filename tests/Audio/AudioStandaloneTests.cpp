@@ -578,6 +578,18 @@ int main()
     const std::uint64_t startFrame = startNow + 257;
     assert(scheduledVoice.ScheduleStartAtEngineFrame(startFrame));
     assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
+    // An explicit Stop cancels a pending future start; a later Play is immediate.
+    assert(scheduledVoice.Stop());
+    assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
+    assert(scheduledVoice.Play());
+    std::array<float, 2> immediateAfterCancel{};
+    std::uint64_t immediateAfterCancelRead = 0;
+    assert(engine.ReadPcmFrames(immediateAfterCancel.data(), 1, immediateAfterCancelRead));
+    assert(immediateAfterCancelRead == 1);
+    assert(std::abs(immediateAfterCancel[0]) > 0.01f);
+    assert(scheduledVoice.Stop());
+    const std::uint64_t restartedScheduleNow = engine.GetTimeInPcmFrames();
+    assert(scheduledVoice.ScheduleStartAtEngineFrame(restartedScheduleNow + 257));
     std::vector<float> beforeScheduledStart(257u * 2u);
     std::uint64_t beforeScheduledStartRead = 0;
     assert(engine.ReadPcmFrames(beforeScheduledStart.data(), 257, beforeScheduledStartRead));
