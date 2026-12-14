@@ -319,7 +319,6 @@ namespace GPlatform::Core
             output.flush();
             if (!output) backupReady = false;
         }
-        std::error_code error;
         if (!backupReady || !FlushFileToDisk(backup) ||
             !ConfigurationSecurity::ApplyPrivateFilePermissions(backup))
         {
