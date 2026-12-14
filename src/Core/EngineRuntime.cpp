@@ -61,7 +61,7 @@ namespace GPlatform::Core
             ConfigurationMigrationManager migrations;
             ConfigurationMigrationReport report;
             if (!migrations.Migrate(path, ConfigurationMigrationManager::CurrentVersion,
-                report, &layerIssues))
+                report, &layerIssues, m_config.GetSchema()))
             {
                 Logger::Write(LogLevel::Error, L"Configuration migration failed; the original file was preserved.");
                 return false;
