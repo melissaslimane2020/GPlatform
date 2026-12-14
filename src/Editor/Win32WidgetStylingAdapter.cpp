@@ -151,7 +151,12 @@ namespace GPlatform::Editor
             (void)m_engine->SetState(key, state);
             const ThemeWidgetStyle empty{};
             const auto* base = m_engine->FindBaseStyle(key);
-            return m_engine->Resolve(key, base ? *base : empty);
+            auto resolved = m_engine->Resolve(key, base ? *base : empty);
+            if (state == WidgetVisualState::Hover && resolved.background == CLR_INVALID && resolved.hover != CLR_INVALID)
+                resolved.background = resolved.hover;
+            if (state == WidgetVisualState::Pressed && resolved.background == CLR_INVALID && resolved.pressed != CLR_INVALID)
+                resolved.background = resolved.pressed;
+            return resolved;
         }
         catch (...) { return {}; }
     }
@@ -161,6 +166,8 @@ namespace GPlatform::Editor
         auto* context = reinterpret_cast<ApplyContext*>(parameter);
         if (!context || !context->adapter || !IsWindow(child)) return TRUE;
         auto& self = *context->adapter;
+        try
+        {
         const std::string key = context->resolver ? context->resolver(child) : std::string{};
         const ThemeWidgetStyle* style = self.m_engine && !key.empty() ? self.m_engine->FindBaseStyle(key) : nullptr;
         const auto font = style && self.m_widgetFonts.contains(key) ? self.m_widgetFonts.at(key) :
@@ -194,6 +201,8 @@ namespace GPlatform::Editor
                 SetWindowLongPtrW(child, GWL_STYLE, (nativeStyle & ~BS_TYPEMASK) | BS_OWNERDRAW);
         }
         InvalidateRect(child, nullptr, TRUE);
+        }
+        catch (...) {}
         return TRUE;
     }
 
@@ -205,6 +214,10 @@ namespace GPlatform::Editor
         {
             WidgetVisualState state = self->m_engine->GetState(self->m_resolver(window));
             bool update = true;
+            if (!IsWindowEnabled(window) && message != WM_ENABLE && message != WM_NCDESTROY) {
+                state = WidgetVisualState::Disabled;
+                update = false;
+            }
             switch (message)
             {
             case WM_MOUSEMOVE:
@@ -239,6 +252,10 @@ namespace GPlatform::Editor
                 try { (void)self->m_engine->SetState(self->m_resolver(window), state); InvalidateRect(window, nullptr, FALSE); }
                 catch (...) {}
             }
+            else if (!IsWindowEnabled(window)) {
+                try { (void)self->m_engine->SetState(self->m_resolver(window), WidgetVisualState::Disabled); }
+                catch (...) {}
+            }
         }
         if (message == WM_NCDESTROY) RemoveWindowSubclass(window, WidgetInputProc, subclassId);
         return DefSubclassProc(window, message, wParam, lParam);
@@ -260,6 +277,8 @@ namespace GPlatform::Editor
         const HDC dc = reinterpret_cast<HDC>(wParam);
         const HWND control = reinterpret_cast<HWND>(lParam);
         if (!dc) return m_windowBrush;
+        try
+        {
         const std::string key = resolver ? resolver(control) : std::string{};
         const auto* style = m_engine && !key.empty() ? m_engine->FindBaseStyle(key) : nullptr;
         const auto brush = m_widgetBrushes.find(key);
@@ -281,12 +300,15 @@ namespace GPlatform::Editor
             return m_panelBrush;
         }
         return m_windowBrush;
+        }
+        catch (...) { return m_windowBrush; }
     }
 
     bool Win32WidgetStylingAdapter::DrawItem(const DRAWITEMSTRUCT* item, WidgetKeyResolver resolver) noexcept
     {
         if (!item || !resolver) return false;
-        const std::string key = resolver(item->hwndItem);
+        try
+        {
         WidgetVisualState state = WidgetVisualState::Normal;
         if ((item->itemState & ODS_DISABLED) != 0) state = WidgetVisualState::Disabled;
         else if ((item->itemState & ODS_SELECTED) != 0) state = WidgetVisualState::Pressed;
@@ -327,6 +349,8 @@ namespace GPlatform::Editor
             return true;
         }
         return false;
+        }
+        catch (...) { return false; }
     }
 
     LRESULT Win32WidgetStylingAdapter::HandleCustomDraw(const NMHDR* notification, WidgetKeyResolver resolver) noexcept
