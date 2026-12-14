@@ -1259,6 +1259,14 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
     if (!m_state->initialized) return result;
     auto& stats = m_state->voiceVirtualizationStats;
     ++stats.updatePasses;
+    stats.currentlyVirtualized = 0;
+    std::size_t activeVoiceCount = 0;
+    for (const auto& weakActive : m_state->voices) {
+        if (auto active = weakActive.lock(); active &&
+            active->initialized.load(std::memory_order_acquire) &&
+            active->playbackState == AudioPlaybackState::Playing)
+            ++activeVoiceCount;
+    }
     for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
         auto voice = it->lock();
         if (!voice || !voice->initialized.load(std::memory_order_acquire)) {
@@ -1296,15 +1304,10 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
                 voice->pausedFrame = cursor;
                 voice->playbackState = AudioPlaybackState::Virtualized;
                 voice->isVirtualized = true;
+                if (activeVoiceCount > 0) --activeVoiceCount;
                 ++stats.virtualized;
             }
         } else if (voice->isVirtualized && shouldReactivate) {
-            std::size_t activeVoiceCount = 0;
-            for (const auto& weakActive : m_state->voices) {
-                if (auto active = weakActive.lock(); active && active->initialized.load(std::memory_order_acquire) &&
-                    active->playbackState == AudioPlaybackState::Playing)
-                    ++activeVoiceCount;
-            }
             if (activeVoiceCount >= m_state->maxVoices) {
                 ++stats.reactivationDeferredByVoiceBudget;
                 ++stats.currentlyVirtualized;
@@ -1323,6 +1326,7 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
                     voice->startEngineFrame = startFrame;
                     voice->playbackState = AudioPlaybackState::Playing;
                     voice->isVirtualized = false;
+                    ++activeVoiceCount;
                     ++stats.reactivated;
                 } else {
                     (void)ma_sound_stop(&voice->sound);
