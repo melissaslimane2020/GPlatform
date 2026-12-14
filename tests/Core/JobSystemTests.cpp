@@ -66,6 +66,21 @@ int main()
     Require(writers.executionBatches == 2);
     Require(maximumActiveWriters.load(std::memory_order_relaxed) == 1);
 
+    // A failed batch is fully joined and prevents dependent batches from running.
+    GPlatform::Core::RuntimeTaskCoordinator failing;
+    std::atomic<bool> dependentRan{false};
+    Require(failing.RegisterTask("failure", {}, {}, []
+    {
+        throw std::runtime_error("runtime task failure");
+    }));
+    Require(failing.RegisterTask("must-not-run", {"failure"}, {},
+        [&] { dependentRan.store(true, std::memory_order_relaxed); }));
+    bool taskFailurePropagated = false;
+    try { (void)failing.Execute(jobs); }
+    catch (const std::runtime_error&) { taskFailurePropagated = true; }
+    Require(taskFailurePropagated && !dependentRan.load(std::memory_order_relaxed));
+    Require(!failing.IsExecuting());
+
     // Cyclic task dependencies are rejected instead of deadlocking worker threads.
     GPlatform::Core::RuntimeTaskCoordinator cyclic;
     Require(cyclic.RegisterTask("cycle-a", {"cycle-b"}, {}, [] {}));
