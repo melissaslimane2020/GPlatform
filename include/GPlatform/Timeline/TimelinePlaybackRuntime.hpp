@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Audio/TimelineAudioMixer.hpp"
+#include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Renderer/D3D11Viewport.hpp"
 #include "GPlatform/Timeline/TimelinePlaybackScheduler.hpp"
@@ -33,6 +34,13 @@ namespace GPlatform::Timeline
         AssetOrDecoderFailure
     };
 
+    struct TimelineGameplayMarkerEvent
+    {
+        std::string markerId;
+        std::string name;
+        Tick position = 0;
+    };
+
     struct TimelinePlaybackRuntimeStatus
     {
         PlaybackSnapshot playback;
@@ -58,7 +66,7 @@ namespace GPlatform::Timeline
             const Project::AssetRegistry& assets, std::filesystem::path projectRoot,
             Audio::AudioEngine& audioEngine, Audio::TimelineAudioMixer& mixer,
             Renderer::D3D11Viewport& viewport,
-            TimelinePlaybackRuntimeConfig config = {});
+            TimelinePlaybackRuntimeConfig config = {}, Core::EventBus* gameplayEvents = nullptr);
         ~TimelinePlaybackRuntime();
 
         TimelinePlaybackRuntime(const TimelinePlaybackRuntime&) = delete;
@@ -98,6 +106,8 @@ namespace GPlatform::Timeline
         Audio::TimelineAudioMixer& m_mixer;
         Renderer::D3D11Viewport* m_viewport = nullptr;
         TimelinePlaybackRuntimeConfig m_config;
+        Core::EventBus* m_gameplayEvents = nullptr;
+        Tick m_lastGameplayEventPosition = 0;
         PlaybackController m_controller;
         TimelinePlaybackScheduler m_scheduler;
         TimelineVideoCompositionRuntime m_videoComposer;
