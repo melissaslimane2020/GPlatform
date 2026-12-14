@@ -4,6 +4,7 @@
 #include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Runtime/FrameExecutionPipeline.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
+#include "GPlatform/Runtime/RuntimePluginManager.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
 
@@ -23,7 +24,7 @@ namespace GPlatform::Runtime
     {
     public:
         explicit GameSessionController(FixedTimestepConfig config = {})
-            : m_pipeline(config)
+            : m_pipeline(config), m_plugins(m_scheduler)
         {
             RegisterCoreGameplaySystems(m_scheduler);
             m_scheduler.SetExecutionObserver([this](const std::string& name, double milliseconds,
@@ -33,6 +34,12 @@ namespace GPlatform::Runtime
                 const auto frame = m_pipeline.GetFrameCount();
                 m_pipeline.Diagnostics().RecordSystemHealth(name, healthy, error, frame);
             });
+        }
+
+        ~GameSessionController()
+        {
+            std::string ignored;
+            (void)m_plugins.UnloadAll(&ignored);
         }
 
         [[nodiscard]] bool Start(const Scene::Scene* editorScene, Input::InputSystem& input, Core::EventBus* events = nullptr)
@@ -48,6 +55,7 @@ namespace GPlatform::Runtime
             std::filesystem::remove(snapshotPath, ignored);
             if (!loaded) return false;
 
+            if (!m_plugins.SetEventBus(events)) return false;
             candidate->dirty = false;
             candidate->world.SetEventBus(events);
             m_runtimeScene = std::move(candidate);
@@ -59,6 +67,9 @@ namespace GPlatform::Runtime
 
         void Stop(Input::InputSystem& input) noexcept
         {
+            std::string ignored;
+            (void)m_plugins.UnloadAll(&ignored);
+            (void)m_plugins.SetEventBus(nullptr);
             m_runtimeScene.reset();
             m_pipeline.Reset();
             m_lastInterpolationAlpha = 0.0;
@@ -102,6 +113,8 @@ namespace GPlatform::Runtime
         [[nodiscard]] const Scene::Scene* GetRuntimeScene() const noexcept { return m_runtimeScene.get(); }
         [[nodiscard]] Scene::SystemScheduler& Systems() noexcept { return m_scheduler; }
         [[nodiscard]] const Scene::SystemScheduler& Systems() const noexcept { return m_scheduler; }
+        [[nodiscard]] RuntimePluginManager& Plugins() noexcept { return m_plugins; }
+        [[nodiscard]] const RuntimePluginManager& Plugins() const noexcept { return m_plugins; }
         [[nodiscard]] double GetInterpolationAlpha() const noexcept { return m_lastInterpolationAlpha; }
         [[nodiscard]] RuntimeDiagnostics& Diagnostics() noexcept { return m_pipeline.Diagnostics(); }
         [[nodiscard]] const RuntimeDiagnostics& Diagnostics() const noexcept { return m_pipeline.Diagnostics(); }
@@ -118,6 +131,7 @@ namespace GPlatform::Runtime
 
         FrameExecutionPipeline m_pipeline;
         Scene::SystemScheduler m_scheduler;
+        RuntimePluginManager m_plugins;
         std::unique_ptr<Scene::Scene> m_runtimeScene;
         double m_lastInterpolationAlpha = 0.0;
     };
