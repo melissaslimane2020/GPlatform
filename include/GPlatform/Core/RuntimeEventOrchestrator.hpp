@@ -104,7 +104,7 @@ namespace GPlatform::Core
             m_failureHandler = std::move(handler);
         }
 
-        [[nodiscard]] bool Publish(RuntimeEvent event) noexcept
+        [[nodiscard]] bool Publish(RuntimeEvent event)
         {
             {
                 std::scoped_lock lock(m_mutex);
@@ -161,7 +161,7 @@ namespace GPlatform::Core
         }
 
     private:
-        void DispatchPending() noexcept
+        void DispatchPending()
         {
             for (;;)
             {
