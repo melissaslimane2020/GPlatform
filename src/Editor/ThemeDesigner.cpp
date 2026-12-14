@@ -288,9 +288,20 @@ namespace GPlatform::Editor
             }
             const auto index = static_cast<std::size_t>(std::distance(state.widgetKeys.begin(), found));
             HWND source = index < state.widgetWindows.size() ? state.widgetWindows[index] : nullptr;
-            if (!IsWindow(source)) return;
+            if (!IsWindow(source)) {
+                if (state.nativePreview && IsWindow(state.nativePreview)) DestroyWindow(state.nativePreview);
+                state.nativePreview = nullptr;
+                if (!state.previewKey.empty()) (void)ThemeManager::Instance().RemoveWidgetStyle(state.previewKey);
+                state.previewKey.clear(); state.previewSourceKey.clear();
+                SetStatus(state, L"The selected HWND no longer exists; refresh the Widget list.", true);
+                return;
+            }
             wchar_t className[128]{}, caption[256]{}, currentClass[128]{};
             if (GetClassNameW(source, className, 128) <= 0 || !IsNativePreviewClass(className)) {
+                if (state.nativePreview && IsWindow(state.nativePreview)) DestroyWindow(state.nativePreview);
+                state.nativePreview = nullptr;
+                if (!state.previewKey.empty()) (void)ThemeManager::Instance().RemoveWidgetStyle(state.previewKey);
+                state.previewKey.clear(); state.previewSourceKey.clear();
                 SetStatus(state, L"Selected HWND class is not supported by the native styling preview.", true);
                 return;
             }
