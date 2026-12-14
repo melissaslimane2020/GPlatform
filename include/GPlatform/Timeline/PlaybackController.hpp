@@ -39,6 +39,7 @@ namespace GPlatform::Timeline
         [[nodiscard]] bool Play()
         {
             std::lock_guard lock(m_mutex);
+            if (m_scrubbing) return false;
             if (m_state == PlaybackState::Playing) return true;
             const auto state = m_timeline.Snapshot();
             const Tick end = EffectiveOutPoint(state);
@@ -64,6 +65,8 @@ namespace GPlatform::Timeline
         {
             std::lock_guard lock(m_mutex);
             m_state = PlaybackState::Stopped;
+            m_scrubbing = false;
+            m_resumeAfterScrub = false;
             m_position = EffectiveInPoint(m_timeline.Snapshot());
             m_lastUpdate = Clock::now();
             (void)m_timeline.SetPlaybackPosition(m_position);
@@ -90,7 +93,7 @@ namespace GPlatform::Timeline
             if (m_scrubbing) return true;
             if (m_state == PlaybackState::Playing) AdvanceLocked(Clock::now());
             m_resumeAfterScrub = m_state == PlaybackState::Playing;
-            if (m_state == PlaybackState::Playing) m_state = PlaybackState::Paused;
+            m_state = PlaybackState::Paused;
             m_scrubbing = true;
             m_lastUpdate = Clock::now();
             return true;
