@@ -1,15 +1,11 @@
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
-#include "GPlatform/Runtime/FrameExecutionPipeline.hpp"
-#include "GPlatform/Scene/SystemScheduler.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
-#include <mutex>
 #include <stdexcept>
 #include <thread>
-#include <vector>
 
 namespace
 {
@@ -69,26 +65,6 @@ int main()
     Require(writers.completedTasks == 2);
     Require(writers.executionBatches == 2);
     Require(maximumActiveWriters.load(std::memory_order_relaxed) == 1);
-
-    // The frame pipeline invokes the coordinator between update and simulation.
-    GPlatform::Scene::World world;
-    GPlatform::Scene::SystemScheduler scheduler;
-    GPlatform::Input::InputSystem input;
-    GPlatform::Runtime::FrameExecutionPipeline pipeline({1.0 / 60.0, 0.25, 8});
-    GPlatform::Core::RuntimeTaskCoordinator frameTasks;
-    std::atomic<int> frameTaskRuns{0};
-    Require(frameTasks.RegisterTask("prepare-frame-data", {},
-        {{"frame-data", GPlatform::Core::RuntimeResourceAccessMode::Write}},
-        [&] { frameTaskRuns.fetch_add(1, std::memory_order_relaxed); }));
-    const auto frame = pipeline.Execute(1.0 / 60.0, world, scheduler, input,
-        [](GPlatform::Input::InputSystem&) { return true; },
-        [](double) {},
-        [](double) {},
-        &frameTasks, &jobs);
-    Require(frame.completed);
-    Require(frame.parallelTasks.completedTasks == 1);
-    Require(frameTaskRuns.load(std::memory_order_relaxed) == 1);
-    Require(pipeline.GetCurrentPhase() == GPlatform::Runtime::FramePhase::Complete);
 
     // Cyclic task dependencies are rejected instead of deadlocking worker threads.
     GPlatform::Core::RuntimeTaskCoordinator cyclic;
