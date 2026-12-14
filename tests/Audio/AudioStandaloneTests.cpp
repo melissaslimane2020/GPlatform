@@ -446,7 +446,9 @@ int main()
     assert(!completedVoice.IsPlaying());
     AudioVoice afterCompletionVoice = engine.PlayFile(wavePath, completedOptions);
     assert(afterCompletionVoice);
+    assert(afterCompletionVoice.GetPlaybackState() == AudioPlaybackState::Playing);
     assert(afterCompletionVoice.Stop());
+    assert(afterCompletionVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
     completedVoice = {};
     afterCompletionVoice = {};
 
@@ -499,8 +501,11 @@ int main()
     assert(durationFrames == 4800);
     assert(!voice.SeekToPcmFrame(durationFrames + 1));
     assert(voice.IsPlaying());
+    assert(voice.GetPlaybackState() == AudioPlaybackState::Playing);
     assert(voice.Pause());
     assert(voice.IsPaused());
+    assert(voice.GetPlaybackState() == AudioPlaybackState::Paused);
+    assert(!voice.Pause());
     // Pausing must silence the actual rendered signal, not merely flip state.
     std::vector<float> pausedOutput(256u * 2u);
     std::uint64_t pausedFramesRead = 0;
@@ -515,6 +520,7 @@ int main()
     assert(voice.GetCursorInPcmFrames(pausedFrame) && pausedFrame == 2400);
     assert(voice.Play());
     assert(voice.IsPlaying() && !voice.IsPaused());
+    assert(voice.GetPlaybackState() == AudioPlaybackState::Playing);
     // Resume after a paused seek must produce non-silent PCM from the new cursor.
     std::vector<float> resumedOutput(256u * 2u);
     std::uint64_t resumedFramesRead = 0;
@@ -524,7 +530,11 @@ int main()
     for (float sample : resumedOutput) resumedEnergy += std::abs(sample);
     assert(resumedEnergy > 0.01f);
     assert(voice.Stop());
+    assert(voice.GetPlaybackState() == AudioPlaybackState::Stopped);
     assert(voice.GetCursorInPcmFrames(pausedFrame) && pausedFrame == 0);
+    assert(voice.Play()); // Stopped voices restart from frame zero.
+    assert(voice.GetPlaybackState() == AudioPlaybackState::Playing);
+    assert(voice.Stop());
     voice = {};
 
     // StopAll must stop both internal playback paths. With a fully non-spatial
