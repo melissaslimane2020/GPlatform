@@ -209,6 +209,16 @@ struct AudioPlaybackError {
 };
 
 enum class AudioPlaybackState : std::uint8_t { Ready, Scheduled, Playing, Paused, Virtualized, Stopped, Finished, Failed, Invalidated };
+enum class AudioPlaybackRestorePolicy : std::uint8_t {
+    ResumePreviouslyPlaying,
+    RestoreAllPaused
+};
+struct AudioPlaybackStateSnapshot {
+    std::string sourcePath;
+    AudioPlaybackMetadata metadata{};
+    AudioPlaybackState state = AudioPlaybackState::Stopped;
+    std::uint64_t positionFrames = 0;
+};
 enum class AudioPlaybackEventType : std::uint8_t { Started, Finished, Stopped, Failed };
 struct AudioPlaybackEvent {
     std::uint64_t sequence = 0;
@@ -270,6 +280,11 @@ public:
     // Opens a source and seeks to its last recorded position when a matching entry exists.
     [[nodiscard]] AudioVoice ResumeFromHistory(const std::filesystem::path& path,
         const AudioPlaybackOptions& options = {});
+    // Captures all live voices atomically from the engine's perspective.
+    [[nodiscard]] bool SavePlaybackState(const std::filesystem::path& file) const;
+    // Recreates voices from a state snapshot. RestoreAllPaused is the safe default.
+    [[nodiscard]] std::vector<AudioVoice> RestorePlaybackState(const std::filesystem::path& file,
+        AudioPlaybackRestorePolicy policy = AudioPlaybackRestorePolicy::RestoreAllPaused);
     [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
     [[nodiscard]] AudioPlaybackState GetPlaybackState() const noexcept;
     [[nodiscard]] bool Play() noexcept;
