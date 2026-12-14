@@ -677,6 +677,11 @@ namespace GPlatform::Editor
         return m_stylingEngine && m_stylingEngine->SetState(key, state);
     }
 
+    bool ThemeManager::RemoveWidgetStateStyle(const std::string& key, WidgetVisualState state) noexcept
+    {
+        return m_stylingEngine && m_stylingEngine->RemoveStateStyle(key, state);
+    }
+
     bool ThemeManager::SetWidgetStyle(const WidgetKey& controlId, const ThemeWidgetStyle& style) noexcept
     {
         if (controlId.empty() || style.borderThickness < -1 || style.borderThickness > 8 ||
