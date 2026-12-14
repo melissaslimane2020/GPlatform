@@ -4,6 +4,7 @@
 #include <array>
 #include <sstream>
 #include <utility>
+#include <cctype>
 
 namespace GPlatform::Editor
 {
@@ -164,6 +165,78 @@ namespace GPlatform::Editor
             return false;
         }
         return CommitMutation(before);
+    }
+
+    std::vector<std::filesystem::path> ThemeDesignerModel::ListPresets(const std::filesystem::path& directory) const
+    {
+        std::vector<std::filesystem::path> result;
+        if (directory.empty()) return result;
+        std::error_code error;
+        if (!std::filesystem::is_directory(directory, error) || error) return result;
+        for (std::filesystem::directory_iterator it(directory, error), end; !error && it != end; it.increment(error))
+        {
+            std::error_code itemError;
+            if (!it->is_regular_file(itemError) || itemError) continue;
+            auto extension = it->path().extension().wstring();
+            std::transform(extension.begin(), extension.end(), extension.begin(),
+                [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+            if (extension == L".gtheme") result.push_back(it->path());
+        }
+        std::sort(result.begin(), result.end());
+        return result;
+    }
+
+    bool ThemeDesignerModel::ValidatePreset(const std::filesystem::path& path)
+    {
+        if (!m_manager || path.empty()) return false;
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error) || error) return false;
+        auto extension = path.extension().wstring();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+            [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+        if (extension != L".gtheme") return false;
+        Snapshot before;
+        if (!Capture(before)) return false;
+        const bool loaded = m_manager->Load(path);
+        Snapshot candidate;
+        const bool valid = loaded && Capture(candidate) && candidate.tokens.Validate();
+        const bool restored = Restore(before);
+        return valid && restored;
+    }
+
+    bool ThemeDesignerModel::RenamePreset(const std::filesystem::path& path, std::string_view newName) const
+    {
+        if (path.empty() || newName.empty() || newName.size() > 96) return false;
+        const std::filesystem::path name = std::filesystem::u8path(newName);
+        if (name.has_parent_path() || name.filename() != name || name == L"." || name == L"..") return false;
+        std::filesystem::path destination = name;
+        if (destination.extension().empty()) destination += L".gtheme";
+        auto extension = destination.extension().wstring();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+            [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+        if (extension != L".gtheme") return false;
+        std::error_code error;
+        const auto sourceParent = std::filesystem::weakly_canonical(path.parent_path(), error);
+        if (error) return false;
+        const auto destinationParent = std::filesystem::weakly_canonical(path.parent_path(), error);
+        if (error || sourceParent != destinationParent ||
+            !std::filesystem::is_regular_file(path, error) || error) return false;
+        const auto target = path.parent_path() / destination;
+        if (std::filesystem::exists(target, error) || error) return false;
+        std::filesystem::rename(path, target, error);
+        return !error;
+    }
+
+    bool ThemeDesignerModel::DeletePreset(const std::filesystem::path& path) const
+    {
+        if (path.empty()) return false;
+        auto extension = path.extension().wstring();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+            [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+        if (extension != L".gtheme") return false;
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error) || error) return false;
+        return std::filesystem::remove(path, error) && !error;
     }
 
     bool ThemeDesignerModel::CancelChanges()

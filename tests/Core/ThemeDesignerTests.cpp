@@ -83,6 +83,28 @@ int main()
         manager.FindWidgetStyle("stable.widget.one") ||
         manager.FindWidgetStateStyle("stable.widget.one", WidgetVisualState::Hover)) return 33;
 
+    // Preset Manager validates, enumerates, renames and deletes real theme files.
+    const auto presetDirectory = std::filesystem::temp_directory_path() / L"GPlatformThemePresetManagerTests";
+    std::error_code presetError;
+    std::filesystem::remove_all(presetDirectory, presetError);
+    presetError.clear();
+    std::filesystem::create_directories(presetDirectory, presetError);
+    if (presetError) return 38;
+    const auto managedPreset = presetDirectory / L"original.gtheme";
+    if (!model.Export(managedPreset)) return 39;
+    const auto listedPresets = model.ListPresets(presetDirectory);
+    if (listedPresets.size() != 1 || listedPresets.front() != managedPreset) return 40;
+    if (!model.ValidatePreset(managedPreset)) return 41;
+    const auto invalidPreset = presetDirectory / L"invalid.gtheme";
+    { std::ofstream invalid(invalidPreset, std::ios::binary); invalid << "not a theme"; }
+    if (model.ValidatePreset(invalidPreset)) return 42;
+    if (!model.RenamePreset(managedPreset, "renamed")) return 43;
+    const auto renamedPreset = presetDirectory / L"renamed.gtheme";
+    if (!std::filesystem::exists(renamedPreset) || std::filesystem::exists(managedPreset)) return 44;
+    if (!model.DeletePreset(renamedPreset) || std::filesystem::exists(renamedPreset)) return 45;
+    if (model.DeletePreset(presetDirectory / L"../outside.gtheme")) return 46;
+    std::filesystem::remove_all(presetDirectory, presetError);
+
     std::error_code error;
     std::filesystem::remove(path, error);
     error.clear();

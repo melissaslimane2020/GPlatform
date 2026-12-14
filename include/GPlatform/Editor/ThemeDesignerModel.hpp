@@ -49,6 +49,11 @@ namespace GPlatform::Editor
         [[nodiscard]] bool Save(const std::filesystem::path& path);
         [[nodiscard]] bool Export(const std::filesystem::path& path) const;
         [[nodiscard]] bool ApplyPreset(const std::filesystem::path& path);
+        // Preset Manager filesystem operations. Only regular .gtheme files in the selected directory are accepted.
+        [[nodiscard]] std::vector<std::filesystem::path> ListPresets(const std::filesystem::path& directory) const;
+        [[nodiscard]] bool ValidatePreset(const std::filesystem::path& path);
+        [[nodiscard]] bool RenamePreset(const std::filesystem::path& path, std::string_view newName) const;
+        [[nodiscard]] bool DeletePreset(const std::filesystem::path& path) const;
         [[nodiscard]] bool CancelChanges();
 
         [[nodiscard]] std::vector<ThemeDesignerToken> Tokens(ThemeDesignerCategory category) const;
