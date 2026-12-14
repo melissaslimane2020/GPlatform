@@ -17,6 +17,9 @@ int main()
     palette.buttonBackground = RGB(12, 22, 32);
     palette.buttonHover = RGB(42, 52, 62);
     palette.buttonPressed = RGB(72, 82, 92);
+    palette.accent = RGB(90, 100, 110);
+    palette.error = RGB(190, 30, 40);
+    palette.warning = RGB(200, 140, 20);
     palette.textPrimary = RGB(240, 240, 240);
     adapter.RebuildResources(palette, metrics);
 
@@ -26,6 +29,8 @@ int main()
     if (!engine.SetStateStyle("adapter/button", WidgetVisualState::Hover, hover)) return 1;
     if (!engine.SetStateStyle("adapter/button", WidgetVisualState::Disabled, disabled)) return 2;
     if (!engine.SetStateStyle("adapter/button", WidgetVisualState::Selected, selected)) return 16;
+    WidgetStylePatch checked{}; checked.background = RGB(91, 92, 93);
+    if (!engine.SetStateStyle("adapter/button", WidgetVisualState::Checked, checked)) return 29;
 
     HDC screen = GetDC(nullptr);
     if (!screen) return 3;
@@ -67,7 +72,7 @@ int main()
     HWND root = CreateWindowExW(0, L"STATIC", L"adapter-test-root", WS_OVERLAPPED,
         0, 0, 180, 80, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!root) return 11;
-    HWND button = CreateWindowExW(0, L"BUTTON", L"test", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    HWND button = CreateWindowExW(0, L"BUTTON", L"test", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
         0, 0, 100, 30, root, reinterpret_cast<HMENU>(101), GetModuleHandleW(nullptr), nullptr);
     if (!button) { DestroyWindow(root); return 12; }
     HWND list = CreateWindowExW(0, L"LISTBOX", L"", WS_CHILD | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
@@ -94,7 +99,17 @@ int main()
     SendMessageW(button, WM_KEYDOWN, VK_SPACE, 0);
     if (engine.GetState("adapter/button") != WidgetVisualState::Pressed) { DestroyWindow(root); return 24; }
     SendMessageW(button, BM_SETCHECK, BST_CHECKED, 0);
-    if (engine.GetState("adapter/button") != WidgetVisualState::Selected) { DestroyWindow(root); return 25; }
+    if (engine.GetState("adapter/button") != WidgetVisualState::Checked) { DestroyWindow(root); return 25; }
+    SendMessageW(button, BM_SETCHECK, BST_CHECKED, 0);
+    if (adapter.HandleColorMessage(WM_CTLCOLORBTN, reinterpret_cast<WPARAM>(dc),
+        reinterpret_cast<LPARAM>(button), ResolveTestWidget) == nullptr) { DestroyWindow(root); return 30; }
+    const WidgetVisualState semanticStates[] = { WidgetVisualState::Error, WidgetVisualState::Warning, WidgetVisualState::Loading,
+        WidgetVisualState::Expanded, WidgetVisualState::Collapsed };
+    for (const auto state : semanticStates) {
+        if (!engine.SetState("adapter/button", state)) { DestroyWindow(root); return 31; }
+        const auto resolvedState = engine.ResolveForState("adapter/button", ThemeWidgetStyle{}, state);
+        if (resolvedState.background == CLR_INVALID) { DestroyWindow(root); return 32; }
+    }
     SendMessageW(button, WM_ENABLE, FALSE, 0);
     if (engine.GetState("adapter/button") != WidgetVisualState::Disabled) { DestroyWindow(root); return 15; }
     HBRUSH dynamicBrush = adapter.HandleColorMessage(WM_CTLCOLORSTATIC,

@@ -33,6 +33,12 @@ namespace GPlatform::Editor
             case WidgetVisualState::Hover: return palette.buttonHover;
             case WidgetVisualState::Pressed: return palette.buttonPressed;
             case WidgetVisualState::Selected: return palette.selectionBackground;
+            case WidgetVisualState::Checked: return palette.accent;
+            case WidgetVisualState::Expanded: return palette.panelHeader;
+            case WidgetVisualState::Collapsed: return palette.panelHeader;
+            case WidgetVisualState::Error: return palette.error;
+            case WidgetVisualState::Warning: return palette.warning;
+            case WidgetVisualState::Loading: return palette.accent;
             case WidgetVisualState::Disabled: return palette.panelHeader;
             default: return palette.buttonBackground;
             }
@@ -42,6 +48,9 @@ namespace GPlatform::Editor
         {
             if (state == WidgetVisualState::Disabled) return palette.textSecondary;
             if (state == WidgetVisualState::Selected) return palette.selectionText;
+            if (state == WidgetVisualState::Error || state == WidgetVisualState::Warning ||
+                state == WidgetVisualState::Loading || state == WidgetVisualState::Checked)
+                return palette.textPrimary;
             return palette.textPrimary;
         }
 
@@ -184,7 +193,24 @@ namespace GPlatform::Editor
         if (GetCapture() == widget && (GetKeyState(VK_LBUTTON) & 0x8000) != 0) return WidgetVisualState::Pressed;
         const WidgetVisualState current = m_engine && m_resolver ?
             m_engine->GetState(m_resolver(widget)) : WidgetVisualState::Normal;
-        if (current == WidgetVisualState::Selected || current == WidgetVisualState::Pressed) return current;
+        // Priority: Disabled > Pressed > native Checked > explicit semantic/selection
+        // state > Focus > Hover > Normal. Explicit Error/Warning/Loading and
+        // tree expansion states are retained until the owning control changes them.
+        if (current == WidgetVisualState::Pressed) return current;
+        wchar_t className[32]{};
+        if (GetClassNameW(widget, className, static_cast<int>(std::size(className))) > 0 &&
+            _wcsicmp(className, L"Button") == 0) {
+            const LONG_PTR type = GetWindowLongPtrW(widget, GWL_STYLE) & BS_TYPEMASK;
+            const bool checkable = type == BS_CHECKBOX || type == BS_AUTOCHECKBOX ||
+                type == BS_RADIOBUTTON || type == BS_AUTORADIOBUTTON || type == BS_3STATE ||
+                type == BS_AUTO3STATE;
+            if (checkable && SendMessageW(widget, BM_GETCHECK, 0, 0) != BST_UNCHECKED)
+                return WidgetVisualState::Checked;
+        }
+        if (current == WidgetVisualState::Checked || current == WidgetVisualState::Selected ||
+            current == WidgetVisualState::Error || current == WidgetVisualState::Warning ||
+            current == WidgetVisualState::Loading || current == WidgetVisualState::Expanded ||
+            current == WidgetVisualState::Collapsed) return current;
         if (GetFocus() == widget) return WidgetVisualState::Focus;
         return current;
     }
@@ -319,7 +345,7 @@ namespace GPlatform::Editor
                 else update = false;
                 break;
             case BM_SETCHECK:
-                state = wParam == BST_UNCHECKED ? WidgetVisualState::Normal : WidgetVisualState::Selected;
+                state = wParam == BST_UNCHECKED ? WidgetVisualState::Normal : WidgetVisualState::Checked;
                 break;
             case WM_KILLFOCUS:
                 state = IsWindowEnabled(window) ? WidgetVisualState::Normal : WidgetVisualState::Disabled;
@@ -418,7 +444,7 @@ namespace GPlatform::Editor
         else if ((item->itemState & ODS_SELECTED) != 0)
             state = (IsListOrCombo(item->CtlType) || item->CtlType == ODT_MENU) ?
                 WidgetVisualState::Selected : WidgetVisualState::Pressed;
-        else if ((item->itemState & ODS_CHECKED) != 0) state = WidgetVisualState::Selected;
+        else if ((item->itemState & ODS_CHECKED) != 0) state = WidgetVisualState::Checked;
         else if ((item->itemState & ODS_HOTLIGHT) != 0) state = WidgetVisualState::Hover;
         else if ((item->itemState & ODS_FOCUS) != 0) state = WidgetVisualState::Focus;
         const auto resolved = item->CtlType == ODT_MENU ? ResolveKey(key, state) : Resolve(item->hwndItem, resolver, state);
