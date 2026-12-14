@@ -958,6 +958,7 @@ static bool TransitionVoiceStateLocked(AudioEngineState& engine, AudioVoiceState
     ++engine.voiceStateMachineStats.acceptedTransitions;
     ++engine.voiceStateMachineStats.transitions[fromIndex][toIndex];
     voice.playbackState = next;
+    ++voice.spatialRevision;
     return true;
 }
 AudioVoiceState::~AudioVoiceState() {
@@ -2275,7 +2276,7 @@ AudioAcousticStats AudioEngine::UpdateVoiceAcoustics() noexcept {
             v->busName=target;
             ++stats.zoneTransitions;
         }
-        v->acousticZoneName=zone;
+        if (v->acousticZoneName != zone) { v->acousticZoneName=zone; ++v->spatialRevision; }
     }
     m_state->acousticStats=stats;
     return stats;
@@ -4167,6 +4168,7 @@ bool AudioVoice::SetBus(const std::string& busName) {
     m_state->baseBusName = busName;
     m_state->requestedBusName = busName;
     m_state->acousticZoneName.clear();
+    ++m_state->spatialRevision;
     return true;
 }
 std::string AudioVoice::GetBus() const {
