@@ -111,6 +111,13 @@ struct AudioCommandQueueStats {
     std::size_t approximateDepth = 0;
     std::size_t capacity = 0;
 };
+enum class AudioInterruptionReason : std::uint8_t { ApplicationFocusLost = 1, SystemSuspended = 2 };
+struct AudioInterruptionStats {
+    std::uint64_t interruptionsStarted = 0;
+    std::uint64_t interruptionsEnded = 0;
+    std::uint32_t activeReasons = 0;
+    bool interrupted = false;
+};
 enum class AudioPlaybackState : std::uint8_t { Ready, Scheduled, Playing, Paused, Virtualized, Stopped, Finished, Failed, Invalidated };
 
 struct AudioPlaybackOptions {
@@ -186,6 +193,10 @@ public:
     [[nodiscard]] AudioVoice QueueGaplessNext(const AudioVoice& current, const std::filesystem::path& nextPath,
         const AudioPlaybackOptions& options = {});
     void StopAll() noexcept;
+    // Multiple independent interruption causes are reference-counted as reason bits.
+    // Audio resumes only after every active cause has been cleared.
+    [[nodiscard]] bool SetInterruptionActive(AudioInterruptionReason reason, bool active) noexcept;
+    [[nodiscard]] AudioInterruptionStats GetInterruptionStats() const noexcept;
     [[nodiscard]] AudioBusId CreateBus(const AudioBusConfig& config);
     [[nodiscard]] std::vector<std::string> GetBusNames() const;
     [[nodiscard]] bool GetBusDspEffectConfig(const std::string& name, std::size_t index,
