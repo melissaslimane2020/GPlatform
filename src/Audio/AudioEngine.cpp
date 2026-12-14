@@ -500,6 +500,10 @@ struct AudioEngineState {
     AudioPlaybackError lastErrorInfo{};
     AudioResourceOwnershipStats resourceOwnershipStats{};
     AudioMemoryBudgetStats memoryBudgetStats{};
+    std::vector<AudioPlaybackEvent> playbackEvents;
+    std::uint64_t nextPlaybackEventSequence = 1;
+    AudioPlaybackEventStats playbackEventStats{};
+    static constexpr std::size_t MaxPlaybackEvents = 1024;
     std::uint64_t streamVoiceReservationBytes = 0;
     std::uint64_t decodedVoiceReservationBytes = 0;
     bool initialized = false;
@@ -614,6 +618,28 @@ struct AudioEngineState {
     ~AudioEngineState() { Shutdown(); }
 };
 
+static void PublishPlaybackEventLocked(AudioEngineState& engine,
+    const AudioVoiceState& voice, AudioPlaybackEventType type) noexcept {
+    AudioPlaybackEvent event{};
+    event.sequence = engine.nextPlaybackEventSequence++;
+    event.type = type;
+    event.sourcePath = voice.sourcePath;
+    event.engineFrame = engine.initialized
+        ? ma_engine_get_time_in_pcm_frames(&engine.engine) : 0;
+    if (engine.initialized && voice.initialized.load(std::memory_order_acquire))
+        (void)ma_sound_get_cursor_in_pcm_frames(&voice.sound,
+            reinterpret_cast<ma_uint64*>(&event.sourceFrame));
+    if (type == AudioPlaybackEventType::Failed) event.error = voice.lastError;
+    ++engine.playbackEventStats.emitted;
+    if (engine.playbackEvents.size() == AudioEngineState::MaxPlaybackEvents) {
+        engine.playbackEvents.erase(engine.playbackEvents.begin());
+        ++engine.playbackEventStats.dropped;
+    }
+    engine.playbackEvents.push_back(std::move(event));
+    engine.playbackEventStats.queued = engine.playbackEvents.size();
+    engine.playbackEventStats.peakQueued = (std::max)(engine.playbackEventStats.peakQueued,
+        engine.playbackEventStats.queued);
+}
 static void UpdateCommandHighWater(AudioEngineState& state) noexcept {
     const auto depth = static_cast<std::uint64_t>(state.commandQueue.ApproximateSize());
     auto observed = state.commandMaxOccupancy.load(std::memory_order_relaxed);
@@ -1286,6 +1312,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = std::string("Playback start failed: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::PlaybackStartFailed, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
     voice->playbackState = options.startAtEngineFrame ? AudioPlaybackState::Scheduled : AudioPlaybackState::Playing;
     voice->scheduledStartFrame = options.startAtEngineFrame.value_or(0);
+    if (!options.startAtEngineFrame)
+        PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Started);
     try { m_state->voices.emplace_back(voice); }
     catch (...) { voice->DestroyLocked(); throw; }
     // Commit concurrency and global voice-budget replacements only after the
@@ -2017,6 +2045,26 @@ AudioMemoryBudgetStats AudioEngine::GetMemoryBudgetStats() const noexcept {
     std::scoped_lock lock(m_state->mutex);
     return m_state->memoryBudgetStats;
 }
+std::vector<AudioPlaybackEvent> AudioEngine::DrainPlaybackEvents(std::size_t maxEvents) {
+    std::vector<AudioPlaybackEvent> drained;
+    if (!m_state || maxEvents == 0) return drained;
+    std::scoped_lock lock(m_state->mutex);
+    const std::size_t count = (std::min)(maxEvents, m_state->playbackEvents.size());
+    drained.reserve(count);
+    drained.insert(drained.end(),
+        std::make_move_iterator(m_state->playbackEvents.begin()),
+        std::make_move_iterator(m_state->playbackEvents.begin() + count));
+    m_state->playbackEvents.erase(m_state->playbackEvents.begin(),
+        m_state->playbackEvents.begin() + count);
+    m_state->playbackEventStats.drained += count;
+    m_state->playbackEventStats.queued = m_state->playbackEvents.size();
+    return drained;
+}
+AudioPlaybackEventStats AudioEngine::GetPlaybackEventStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->playbackEventStats;
+}
 AudioPlaybackError AudioVoice::GetLastErrorInfo() const {
     if (!m_state) return {AudioPlaybackErrorCode::InvalidRequest, 0, "Audio voice handle is invalid.", {}};
     const auto owner = m_state->owner.lock();
@@ -2165,16 +2213,20 @@ AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
         if (primaryPlaying && secondaryPlaying) {
             m_state->playbackState = AudioPlaybackState::Playing;
             m_state->scheduledStartFrame = 0;
+            PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Started);
         } else if (primaryPlaying != secondaryPlaying || engineFrame > m_state->scheduledStartFrame) {
             m_state->playbackState = AudioPlaybackState::Failed;
             m_state->lastError = {AudioPlaybackErrorCode::RuntimePlaybackFailure, 0, "Scheduled playback paths did not enter playback together.", m_state->sourcePath};
+            PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         }
     } else if (m_state->playbackState == AudioPlaybackState::Playing) {
         if (ma_sound_at_end(&m_state->sound)) {
             m_state->playbackState = AudioPlaybackState::Finished;
+            PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Finished);
         } else if (m_state->scheduledStopFrame != 0 && engineFrame >= m_state->scheduledStopFrame &&
             !primaryPlaying && !secondaryPlaying) {
             m_state->playbackState = AudioPlaybackState::Stopped;
+            PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Stopped);
             m_state->scheduledStopFrame = 0;
             m_state->pausedFrame = 0;
         } else if (primaryPlaying != secondaryPlaying || (!primaryPlaying && !secondaryPlaying)) {
@@ -2182,6 +2234,7 @@ AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
             // logical voice as playing while its spatial pair is desynchronized.
             m_state->playbackState = AudioPlaybackState::Failed;
             m_state->lastError = {AudioPlaybackErrorCode::RuntimePlaybackFailure, 0, "A playback path stopped unexpectedly or the spatial playback pair became desynchronized.", m_state->sourcePath};
+            PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         }
     }
     return m_state->playbackState;
@@ -2222,6 +2275,7 @@ bool AudioVoice::Play() noexcept {
     }
     m_state->playbackState = AudioPlaybackState::Playing;
     m_state->isVirtualized = false;
+    PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Started);
     return true;
 }
 bool AudioVoice::Pause() noexcept {
@@ -2274,6 +2328,7 @@ bool AudioVoice::Stop() noexcept {
     m_state->scheduledStopFrame = 0;
     m_state->startEngineFrame = stoppedAtFrame;
     m_state->playbackState = AudioPlaybackState::Stopped;
+    PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Stopped);
     return true;
 }
 bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept {
