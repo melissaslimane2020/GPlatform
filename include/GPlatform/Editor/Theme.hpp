@@ -94,6 +94,7 @@ namespace GPlatform::Editor
         [[nodiscard]] bool SetWidgetStyle(const WidgetKey& key, const ThemeWidgetStyle& style) noexcept;
         [[nodiscard]] bool RemoveWidgetStyle(const WidgetKey& key) noexcept;
         [[nodiscard]] const ThemeWidgetStyle* FindWidgetStyle(const WidgetKey& key) const noexcept;
+        [[nodiscard]] ResolvedWidgetStyle ResolveWidgetStyle(const WidgetKey& key, const ThemeWidgetStyle& base, WidgetVisualState state) const noexcept;
         [[nodiscard]] const std::unordered_map<WidgetKey, ThemeWidgetStyle>& WidgetStyles() const noexcept;
         [[nodiscard]] const std::unordered_map<WidgetKey, WidgetStylingEngine::Entry>& WidgetStateEntries() const noexcept;
         void ClearWidgetStyles() noexcept;
