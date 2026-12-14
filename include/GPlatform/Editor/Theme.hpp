@@ -92,6 +92,8 @@ namespace GPlatform::Editor
         using WidgetKey = std::string;
         [[nodiscard]] bool SetRootIdentity(HWND root, std::string_view logicalId) noexcept;
         void ClearRootIdentity(HWND root) noexcept;
+        [[nodiscard]] bool SetWidgetLogicalIdentity(HWND widget, std::string_view logicalId) noexcept;
+        void ClearWidgetLogicalIdentity(HWND widget) noexcept;
         [[nodiscard]] static WidgetKey BuildWidgetKey(HWND window) noexcept;
         [[nodiscard]] bool SetWidgetStyle(const WidgetKey& key, const ThemeWidgetStyle& style) noexcept;
         [[nodiscard]] bool RemoveWidgetStyle(const WidgetKey& key) noexcept;
