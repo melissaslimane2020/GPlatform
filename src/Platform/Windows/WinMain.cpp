@@ -2928,6 +2928,7 @@ namespace
             }
             break;
         case WM_DESTROY:
+            GPlatform::Editor::ThemeManager::Instance().ClearRootIdentity(window);
             GPlatform::Editor::CloseAudioEditorWindow();
             GPlatform::Editor::CloseCreatorStudioWindow();
             if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
