@@ -159,7 +159,8 @@ namespace GPlatform::Editor
         HWND AddControl(HWND parent, const wchar_t* cls, const wchar_t* text,
             DWORD style, int x, int y, int width, int height, int id)
         {
-            return CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style,
+            const DWORD tabStop = _wcsicmp(cls, L"STATIC") == 0 ? 0 : WS_TABSTOP;
+            return CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | tabStop | style,
                 x, y, width, height, parent,
                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
                 GetModuleHandleW(nullptr), nullptr);
@@ -459,6 +460,30 @@ namespace GPlatform::Editor
                 UpdateActionState(*state);
                 return 0;
             }
+            case WM_ERASEBKGND:
+            {
+                RECT client{};
+                GetClientRect(window, &client);
+                FillRect(reinterpret_cast<HDC>(wParam), &client, ThemeManager::Instance().WindowBrush());
+                return TRUE;
+            }
+            case WM_CTLCOLORMSGBOX:
+            case WM_CTLCOLOREDIT:
+            case WM_CTLCOLORLISTBOX:
+            case WM_CTLCOLORBTN:
+            case WM_CTLCOLORDLG:
+            case WM_CTLCOLORSCROLLBAR:
+            case WM_CTLCOLORSTATIC:
+                return reinterpret_cast<LRESULT>(ThemeManager::Instance().HandleColorMessage(message, wParam, lParam));
+            case WM_DRAWITEM:
+                if (ThemeManager::Instance().DrawButton(reinterpret_cast<const DRAWITEMSTRUCT*>(lParam)))
+                    return TRUE;
+                break;
+            case WM_NOTIFY:
+                if (const auto* notification = reinterpret_cast<const NMHDR*>(lParam);
+                    notification && notification->code == NM_CUSTOMDRAW)
+                    return ThemeManager::Instance().HandleCustomDraw(notification);
+                break;
             case WM_COMMAND:
             {
                 if (!state) return 0;
@@ -712,7 +737,7 @@ namespace GPlatform::Editor
             constexpr int width = 1080, height = 740;
             HWND window = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
                 DesignerClass, L"GPlatform — Theme Designer",
-                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VISIBLE,
+                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
                 CW_USEDEFAULT, CW_USEDEFAULT, width, height, owner, nullptr,
                 GetModuleHandleW(nullptr), &state);
             if (!window)
@@ -720,6 +745,7 @@ namespace GPlatform::Editor
                 if (owner && IsWindow(owner)) EnableWindow(owner, TRUE);
                 return false;
             }
+            ThemeManager::Instance().ApplyToWindow(window);
             RECT ownerRect{};
             if (owner && GetWindowRect(owner, &ownerRect))
             {
