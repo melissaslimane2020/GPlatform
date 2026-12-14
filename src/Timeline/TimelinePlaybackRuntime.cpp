@@ -14,7 +14,7 @@ namespace GPlatform::Timeline
         Renderer::D3D11Viewport& viewport, TimelinePlaybackRuntimeConfig config)
         : m_timeline(timeline), m_assets(assets), m_projectRoot(std::move(projectRoot)),
           m_audioEngine(audioEngine), m_mixer(mixer), m_viewport(&viewport),
-          m_config(config), m_controller(m_timeline),
+          m_config(config), m_gameplayEvents(gameplayEvents), m_controller(m_timeline),
           m_scheduler([this](const std::string& assetId)
           {
               return ResolveAssetPath(m_assets, m_projectRoot, assetId);
@@ -131,14 +131,14 @@ namespace GPlatform::Timeline
     void TimelinePlaybackRuntime::Stop() noexcept
     {
         if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return; }
-        try { m_controller.Stop(); }
+        try { m_controller.Stop(); m_lastGameplayEventPosition = m_controller.Snapshot().position; }
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; }
     }
 
     bool TimelinePlaybackRuntime::Seek(Tick position) noexcept
     {
         if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
-        try { return m_controller.Seek(position); }
+        try { const bool sought = m_controller.Seek(position); if (sought) m_lastGameplayEventPosition = position; return sought; }
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
     }
 
@@ -211,6 +211,43 @@ namespace GPlatform::Timeline
         try
         {
             status.playback = m_controller.Update();
+
+            // Timeline point markers are dispatched on the playback control thread.
+            // Seeking deliberately re-anchors the cursor (Seek()) and does not synthesize events.
+            if (m_gameplayEvents != nullptr && status.playback.state == PlaybackState::Playing)
+            {
+                const auto timelineState = m_timeline.Snapshot();
+                const Tick current = status.playback.position;
+                const Tick previous = m_lastGameplayEventPosition;
+                const auto publishCrossed = [&](Tick beginExclusive, Tick endInclusive)
+                {
+                    if (endInclusive < beginExclusive) return;
+                    for (const auto& marker : timelineState.markers)
+                    {
+                        if (marker.duration == 0 && marker.position > beginExclusive &&
+                            marker.position <= endInclusive)
+                            m_gameplayEvents->Publish(TimelineGameplayMarkerEvent{
+                                marker.id, marker.name, marker.position});
+                    }
+                };
+                if (current >= previous)
+                    publishCrossed(previous, current);
+                else
+                {
+                    // A wrapped playhead crosses the end of the range and resumes at its in-point.
+                    const Tick inPoint = timelineState.outPoint > timelineState.inPoint
+                        ? timelineState.inPoint : 0;
+                    const Tick outPoint = timelineState.outPoint > timelineState.inPoint
+                        ? timelineState.outPoint : timelineState.duration;
+                    publishCrossed(previous, outPoint);
+                    for (const auto& marker : timelineState.markers)
+                        if (marker.duration == 0 && marker.position >= inPoint &&
+                            marker.position <= current)
+                            m_gameplayEvents->Publish(TimelineGameplayMarkerEvent{
+                                marker.id, marker.name, marker.position});
+                }
+                m_lastGameplayEventPosition = current;
+            }
 
             // Quiesce the audio callback before the scheduler retires mixer source
             // handles on terminal states. The ordered update/synchronize/pump
