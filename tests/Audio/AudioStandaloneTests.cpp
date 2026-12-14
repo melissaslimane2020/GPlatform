@@ -728,6 +728,18 @@ int main()
     assert(voice.Play());
     assert(voice.IsPlaying());
 
+    // Missing and malformed files produce typed, path-specific diagnostics.
+    const auto missingPath = std::filesystem::temp_directory_path() / "gplatform-audio-file-that-does-not-exist.wav";
+    std::filesystem::remove(missingPath);
+    assert(!engine.PlayFile(missingPath, playback));
+    auto missingError = engine.GetLastErrorInfo();
+    assert(missingError.code == AudioPlaybackErrorCode::FileNotFound);
+    assert(missingError.sourcePath == missingPath.string());
+    AudioPlaybackOptions invalidPlayback = playback;
+    invalidPlayback.pitch = 0.0f;
+    assert(!engine.PlayFile(wavePath, invalidPlayback));
+    assert(engine.GetLastErrorInfo().code == AudioPlaybackErrorCode::InvalidRequest);
+
     // A malformed high-priority replacement must not steal the currently
     // playing voice when decoder initialization fails under a one-voice budget.
     const auto malformedPath = std::filesystem::temp_directory_path() / "gplatform-audio-malformed-replacement.wav";
@@ -742,6 +754,10 @@ int main()
     replacementOptions.priority = 1.0f;
     assert(!engine.PlayFile(malformedPath, replacementOptions));
     assert(!engine.GetLastError().empty());
+    const auto malformedError = engine.GetLastErrorInfo();
+    assert(malformedError.code == AudioPlaybackErrorCode::SourceFileRejected);
+    assert(malformedError.nativeResult != 0);
+    assert(malformedError.sourcePath == malformedPath.string());
     assert(voice.IsPlaying());
 
     // Protected voices and paused/scheduled reservations are not stealable.
