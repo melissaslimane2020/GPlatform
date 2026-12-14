@@ -119,7 +119,10 @@ namespace GPlatform::Editor
             for (const auto& [key, style] : m_engine->BaseStyles())
             {
                 if (style.background != CLR_INVALID) {
-                    if (HBRUSH brush = CreateSolidBrush(style.background)) m_widgetBrushes.emplace(key, brush);
+                    if (HBRUSH brush = CreateSolidBrush(style.background)) {
+                        try { m_widgetBrushes.emplace(key, brush); }
+                        catch (...) { DeleteObject(brush); throw; }
+                    }
                 }
                 if (style.fontPoints < 0 && style.fontFace.empty() && style.fontWeight < 0) continue;
                 const int points = style.fontPoints >= 0 ? style.fontPoints : metrics.bodyFontPoints;
@@ -127,7 +130,10 @@ namespace GPlatform::Editor
                 const wchar_t* face = style.fontFace.empty() ? L"Segoe UI" : style.fontFace.c_str();
                 if (HFONT font = CreateFontW(-MulDiv(points, 96, 72), 0, 0, 0, weight, FALSE, FALSE, FALSE,
                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                    DEFAULT_PITCH | FF_DONTCARE, face)) m_widgetFonts.emplace(key, font);
+                    DEFAULT_PITCH | FF_DONTCARE, face)) {
+                    try { m_widgetFonts.emplace(key, font); }
+                    catch (...) { DeleteObject(font); throw; }
+                }
             }
         }
         catch (...) { /* Keep all successfully created resources owned and releasable. */ }
@@ -136,6 +142,7 @@ namespace GPlatform::Editor
     HBRUSH Win32WidgetStylingAdapter::BrushForState(const std::string& key, WidgetVisualState state, COLORREF color) noexcept
     {
         if (key.empty()) return nullptr;
+        HBRUSH created = nullptr;
         try
         {
             const std::string cacheKey = key + "#" + std::to_string(static_cast<unsigned>(state));
@@ -149,12 +156,12 @@ namespace GPlatform::Editor
                 }
                 m_stateBrushes.erase(found);
             }
-            HBRUSH brush = CreateSolidBrush(color);
-            if (!brush) return nullptr;
-            m_stateBrushes.emplace(cacheKey, brush);
-            return brush;
+            created = CreateSolidBrush(color);
+            if (!created) return nullptr;
+            m_stateBrushes.emplace(cacheKey, created);
+            return created;
         }
-        catch (...) { return nullptr; }
+        catch (...) { if (created) DeleteObject(created); return nullptr; }
     }
 
     WidgetVisualState Win32WidgetStylingAdapter::NativeState(HWND widget) const noexcept
