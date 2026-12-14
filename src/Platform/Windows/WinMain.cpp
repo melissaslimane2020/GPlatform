@@ -4,6 +4,7 @@
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
+#include "GPlatform/Editor/ThemeRepository.hpp"
 #include "GPlatform/Editor/ThemeDesigner.hpp"
 #include "GPlatform/Editor/ThemeChangeDispatcher.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
@@ -153,6 +154,7 @@ namespace
     TimelineCanvasDrag g_timelineCanvasDrag;
     std::chrono::steady_clock::time_point g_lastFrameTime{};
     HWND g_mainWindow = nullptr;
+    std::unique_ptr<GPlatform::Editor::ThemeRepository> g_themeRepository;
     ULONGLONG g_lastAutoSaveTick = 0;
 
     std::filesystem::path ChooseFile(HWND owner, bool save, const wchar_t* filter, const wchar_t* extension)
@@ -194,8 +196,22 @@ namespace
         return std::filesystem::path(localAppData.data()) / L"GPlatform" / L"editor.cfg";
     }
 
+    std::filesystem::path GetThemeRepositoryPath()
+    {
+        std::array<wchar_t, MAX_PATH> localAppData{};
+        const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData.data(),
+            static_cast<DWORD>(localAppData.size()));
+        if (length == 0 || length >= localAppData.size()) return {};
+        return std::filesystem::path(localAppData.data()) / L"GPlatform" / L"Themes";
+    }
+
     std::filesystem::path GetThemeConfigPath()
     {
+        if (g_themeRepository)
+        {
+            const auto activePath = g_themeRepository->ActiveProfilePath();
+            if (!activePath.empty()) return activePath;
+        }
         std::array<wchar_t, MAX_PATH> localAppData{};
         const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData.data(),
             static_cast<DWORD>(localAppData.size()));
@@ -2714,6 +2730,9 @@ namespace
             {
                 if (GPlatform::Editor::ThemeDesigner::Show(window, GetThemeConfigPath()))
                 {
+                    if (g_themeRepository && !g_themeRepository->SaveActiveProfile())
+                        GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Error,
+                            L"Active theme profile could not be saved after Theme Designer commit.");
                     ApplyThemeToOpenWindows(window);
                     ApplyMenuTheme(window);
                 }
@@ -2732,7 +2751,8 @@ namespace
             {
                 auto& theme = GPlatform::Editor::ThemeManager::Instance();
                 theme.Reset();
-                (void)theme.Save(GetThemeConfigPath());
+                if (g_themeRepository) (void)g_themeRepository->SaveActiveProfile();
+                else (void)theme.Save(GetThemeConfigPath());
                 ApplyThemeToOpenWindows(window);
                 ApplyMenuTheme(window);
                 return 0;
@@ -2957,6 +2977,9 @@ namespace
         case WM_DESTROY:
             GPlatform::Editor::GetThemeChangeDispatcher().Unsubscribe(window);
             GPlatform::Editor::ThemeManager::Instance().ClearRootIdentity(window);
+            if (g_themeRepository && !g_themeRepository->SaveActiveProfile())
+                GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Error,
+                    L"Active theme profile could not be saved during editor shutdown.");
             GPlatform::Editor::CloseAudioEditorWindow();
             GPlatform::Editor::CloseCreatorStudioWindow();
             if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
@@ -2986,10 +3009,29 @@ namespace
     int RunEditor(HINSTANCE instance, int showCommand)
     {
         auto& startupTheme = GPlatform::Editor::ThemeManager::Instance();
-        if (!startupTheme.Load(GetThemeConfigPath()))
+        const auto legacyThemePath = GetThemeConfigPath();
+        try
         {
-            startupTheme.Reset();
-            (void)startupTheme.Save(GetThemeConfigPath());
+            g_themeRepository = std::make_unique<GPlatform::Editor::ThemeRepository>(
+                GetThemeRepositoryPath(), startupTheme);
+        }
+        catch (...)
+        {
+            GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Error,
+                L"Theme profile repository could not be allocated.");
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        if (!g_themeRepository->InitializeRepository(legacyThemePath))
+        {
+            GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Error,
+                L"Theme profile repository initialization failed; attempting recovery.");
+            if (!g_themeRepository->RecoverRepository())
+            {
+                GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Error,
+                    L"Theme profile repository recovery failed.");
+                g_themeRepository.reset();
+                return ERROR_INVALID_DATA;
+            }
         }
         WNDCLASSEXW windowClass{};
         windowClass.cbSize = sizeof(windowClass);
