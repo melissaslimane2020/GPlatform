@@ -42,6 +42,7 @@ namespace GPlatform::Editor
         void ReleaseResources() noexcept;
 
         WidgetStylingEngine* m_engine = nullptr;
+        WidgetKeyResolver m_resolver = nullptr;
         ThemePalette m_palette{};
         ThemeMetrics m_metrics{};
         HFONT m_bodyFont = nullptr;
