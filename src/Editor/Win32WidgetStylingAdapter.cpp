@@ -398,8 +398,10 @@ namespace GPlatform::Editor
         if (item->CtlType == ODT_STATIC || IsListOrCombo(item->CtlType))
         {
             const bool selected = state == WidgetVisualState::Pressed || state == WidgetVisualState::Selected;
+            const COLORREF defaultBackground = item->CtlType == ODT_STATIC ? m_palette.panelBackground :
+                state == WidgetVisualState::Normal ? m_palette.controlBackground : StateBackground(m_palette, state);
             const COLORREF background = resolved.background != CLR_INVALID ? resolved.background :
-                (selected ? m_palette.selectionBackground : StateBackground(m_palette, state));
+                (selected ? m_palette.selectionBackground : defaultBackground);
             const COLORREF foreground = resolved.foreground != CLR_INVALID ? resolved.foreground :
                 (selected ? m_palette.selectionText : StateForeground(m_palette, state));
             HBRUSH brush = CreateSolidBrush(background);
