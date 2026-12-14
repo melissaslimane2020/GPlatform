@@ -12,7 +12,9 @@
 
 namespace GPlatform::Core
 {
-    EngineRuntime::EngineRuntime() : m_resources(&m_events) {}
+    EngineRuntime::EngineRuntime()
+        : m_resources(&m_events),
+          m_faultRecovery((std::filesystem::current_path() / "Logs" / "runtime-faults.log").string()) {}
     EngineRuntime::~EngineRuntime() { Shutdown(); }
 
     bool EngineRuntime::Initialize(const std::filesystem::path& configPath,
@@ -203,6 +205,11 @@ namespace GPlatform::Core
             Logger::Shutdown();
             return false;
         }
+
+        m_tasks.SetFaultHandler([this](const std::string& taskName, const std::string& message)
+        {
+            (void)m_faultRecovery.ReportFault(taskName, message, RuntimeFaultSeverity::Serious);
+        });
 
         // Startup layer composition is silent; live updates publish after readiness.
         m_config.SetEventBus(&m_events);
