@@ -88,7 +88,7 @@ int main()
     {
         std::ofstream output(legacyPath, std::ios::trunc);
         if (!output) return 29;
-        output << "theme_version=1\nwidget.123456.background=00010203\n";
+        output << "theme_version=1\nwidget.123456.background=00030201\n";
     }
     if (!theme.Load(legacyPath)) return 30;
     const auto* legacyStyle = theme.FindWidgetStyle("legacy:123456");
