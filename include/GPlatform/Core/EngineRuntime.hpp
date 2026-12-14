@@ -34,6 +34,7 @@ namespace GPlatform::Core
         void BeginFrame() noexcept { if (m_frameArena) m_frameArena->Reset(); }
         void SaveConfiguration() const noexcept;
         [[nodiscard]] bool IsInitialized() const noexcept { return m_initialized; }
+        [[nodiscard]] bool IsSafeMode() const noexcept { return m_faultRecovery.IsSafeMode(); }
 
         JobSystem& Jobs() noexcept { return m_jobs; }
         RuntimeTaskCoordinator& Tasks() noexcept { return m_tasks; }
