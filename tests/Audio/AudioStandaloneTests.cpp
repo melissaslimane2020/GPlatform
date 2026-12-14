@@ -697,6 +697,18 @@ int main()
     playback.priority = 0.25f;
     AudioVoice voice = engine.PlayFile(wavePath, playback);
     assert(voice);
+    // The decoder reports the file's native PCM format while the engine exposes
+    // its negotiated float mix format; miniaudio performs the conversion between them.
+    AudioFormatInfo sourceFormat{};
+    assert(voice.GetSourceFormat(sourceFormat));
+    assert(sourceFormat.IsValid());
+    assert(sourceFormat.sampleFormat == AudioSampleFormat::Signed16);
+    assert(sourceFormat.sampleRate == 48000 && sourceFormat.channels == 2);
+    const AudioFormatInfo outputFormat = engine.GetOutputFormat();
+    assert(outputFormat.IsValid());
+    assert(outputFormat.sampleFormat == AudioSampleFormat::Float32);
+    assert(outputFormat.sampleRate == engine.GetSampleRate());
+    assert(outputFormat.channels == engine.GetChannels());
     std::array<float, 256> meterOutput{};
     std::uint64_t meterFramesRead = 0;
     assert(engine.ReadPcmFrames(meterOutput.data(), 128, meterFramesRead));
