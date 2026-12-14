@@ -211,6 +211,7 @@ namespace GPlatform::Core
         {
             const auto state = m_state;
             bool changed = false;
+            bool requestStop = false;
             {
                 std::scoped_lock lock(state->mutex);
                 if (state->accepting)
@@ -220,11 +221,14 @@ namespace GPlatform::Core
                 }
                 if (!state->stopSource.stop_requested())
                 {
-                    state->stopSource.request_stop();
+                    requestStop = true;
                     changed = true;
                 }
                 if (state->outstanding == 0) state->completed = true;
             }
+            // stop callbacks are user code; never invoke them while holding the
+            // group mutex, otherwise a callback querying Snapshot() can deadlock.
+            if (requestStop) state->stopSource.request_stop();
             state->condition.notify_all();
             return changed;
         }
