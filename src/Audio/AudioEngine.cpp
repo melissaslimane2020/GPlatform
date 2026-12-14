@@ -1260,14 +1260,15 @@ void AudioEngine::StopAll() noexcept {
     for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
         if (auto voice = it->lock()) {
             if (voice->initialized.load(std::memory_order_acquire)) {
-                (void)ma_sound_stop(&voice->sound);
-                if (voice->nonSpatialInitialized) (void)ma_sound_stop(&voice->nonSpatialSound);
+                const ma_result primaryStop = ma_sound_stop(&voice->sound);
+                const ma_result secondaryStop = voice->nonSpatialInitialized
+                    ? ma_sound_stop(&voice->nonSpatialSound) : MA_SUCCESS;
+                voice->playbackState = primaryStop == MA_SUCCESS && secondaryStop == MA_SUCCESS
+                    ? AudioPlaybackState::Stopped : AudioPlaybackState::Failed;
+                voice->pausedFrame = 0;
+            } else {
+                voice->playbackState = AudioPlaybackState::Invalidated;
             }
-            const ma_result primaryStop = ma_sound_stop(&voice->sound);
-            const ma_result secondaryStop = voice->nonSpatialInitialized ? ma_sound_stop(&voice->nonSpatialSound) : MA_SUCCESS;
-            voice->playbackState = primaryStop == MA_SUCCESS && secondaryStop == MA_SUCCESS
-                ? AudioPlaybackState::Stopped : AudioPlaybackState::Failed;
-            voice->pausedFrame = 0;
             ++it;
         } else it = m_state->voices.erase(it);
     }
