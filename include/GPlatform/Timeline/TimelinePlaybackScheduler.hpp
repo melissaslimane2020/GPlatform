@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Audio/TimelineAudioMixer.hpp"
+#include "GPlatform/Audio/PitchPreservationEngine.hpp"
 #include "GPlatform/Media/MediaFoundationDecoder.hpp"
 #include "GPlatform/Timeline/PlaybackController.hpp"
 
@@ -32,6 +33,8 @@ namespace GPlatform::Timeline
         // Forces every active decoder to seek to the next supplied snapshot, even
         // when the requested jump is smaller than the normal drift tolerance.
         void InvalidateForSeek() noexcept { m_forceSeek = true; }
+        void SetPitchPreservationEnabled(bool enabled) noexcept { m_pitchPreservationEnabled = enabled; }
+        [[nodiscard]] bool IsPitchPreservationEnabled() const noexcept { return m_pitchPreservationEnabled; }
         [[nodiscard]] bool TryGetVideoFrame(const ActiveClip& clip, Media::DecodedSample& frame);
         [[nodiscard]] std::size_t PumpAudio(Audio::TimelineAudioMixer& mixer,
             std::size_t maxBlocksPerClip = 4);
@@ -55,5 +58,6 @@ namespace GPlatform::Timeline
         std::size_t m_failedDecoders = 0;
         bool m_playing = false;
         bool m_forceSeek = false;
+        bool m_pitchPreservationEnabled = true;
     };
 }
