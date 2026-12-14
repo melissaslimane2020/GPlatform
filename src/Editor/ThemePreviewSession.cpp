@@ -81,7 +81,7 @@ namespace GPlatform::Editor
 
     bool ThemePreviewSession::Begin()
     {
-        if (m_active || !m_manager || !m_dispatcher) return false;
+        if (m_active || !m_manager || !m_dispatcher || !m_dispatcher->IsUiThread()) return false;
         std::lock_guard lock(g_previewSessionMutex);
         if (g_activePreviewManagers.contains(m_manager)) return false;
         Snapshot original;
@@ -98,7 +98,8 @@ namespace GPlatform::Editor
 
     bool ThemePreviewSession::ApplyPreview(const ThemeChangeSet& changes)
     {
-        if (!m_active || !m_manager || !m_dispatcher || changes.IsEmpty() || !changes.IsValid())
+        if (!m_active || !m_manager || !m_dispatcher || !m_dispatcher->IsUiThread() ||
+            changes.IsEmpty() || !changes.IsValid())
             return false;
 
         Snapshot before;
@@ -159,7 +160,8 @@ namespace GPlatform::Editor
 
     bool ThemePreviewSession::Commit()
     {
-        if (!m_active || !m_manager || m_commitPath.empty()) return false;
+        if (!m_active || !m_manager || !m_dispatcher || !m_dispatcher->IsUiThread() ||
+            m_commitPath.empty()) return false;
         // Keep the session active if persistence fails so the caller can retry
         // or Cancel and restore the pre-preview state.
         if (!m_manager->Save(m_commitPath)) return false;
@@ -170,7 +172,7 @@ namespace GPlatform::Editor
 
     bool ThemePreviewSession::Cancel()
     {
-        if (!m_active || !m_manager || !m_dispatcher) return false;
+        if (!m_active || !m_manager || !m_dispatcher || !m_dispatcher->IsUiThread()) return false;
         if (!Restore(m_original)) return false;
         const ThemeChangeSet restored = MakeChangeSet(m_original);
         m_dispatcher->Publish(restored);
