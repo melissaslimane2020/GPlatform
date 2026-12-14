@@ -394,8 +394,12 @@ struct AudioVoiceState {
     AudioPlaybackState playbackState = AudioPlaybackState::Ready;
     float priority = 1.0f;
     bool stealable = true;
+    bool virtualizable = true;
+    bool isVirtualized = false;
     float volume = 1.0f;
     float spatialBlend = 0.0f;
+    std::array<float, 3> position{0.0f, 0.0f, 0.0f};
+    float maxDistance = 100.0f;
     ma_uint64 pausedFrame = 0;
     ma_uint64 scheduledStartFrame = 0;
     ma_uint64 scheduledStopFrame = 0;
@@ -432,6 +436,8 @@ struct AudioEngineState {
     unsigned int maxBusSlots = 64;
     unsigned int maxVoices = 256;
     AudioVoiceStealingStats voiceStealingStats{};
+    AudioVoiceVirtualizationStats voiceVirtualizationStats{};
+    std::array<float, 3> listenerPosition{0.0f, 0.0f, 0.0f};
     unsigned int nextCommandSlot = 0;
     std::uint64_t commandGeneration = 0;
     std::vector<std::weak_ptr<AudioVoiceState>> voices;
@@ -574,6 +580,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->maxBusSlots = config.maxBuses;
     m_state->maxVoices = config.maxVoices;
     m_state->voiceStealingStats = {};
+    m_state->voiceVirtualizationStats = {};
+    m_state->listenerPosition = {0.0f, 0.0f, 0.0f};
     m_state->nextCommandSlot = 0;
     ++m_state->commandGeneration;
     if (m_state->commandGeneration == 0) ++m_state->commandGeneration;
@@ -789,6 +797,9 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     }
     voice->priority = options.priority;
     voice->stealable = options.stealable;
+    voice->virtualizable = options.virtualizable;
+    voice->position = options.position;
+    voice->maxDistance = options.maxDistance;
     voice->pitch = options.pitch;
     voice->startEngineFrame = options.startAtEngineFrame.value_or(currentEngineFrame);
     const ma_uint32 flags = options.stream ? MA_SOUND_FLAG_STREAM : 0;
@@ -1234,6 +1245,86 @@ AudioVoiceStealingStats AudioEngine::GetVoiceStealingStats() const noexcept {
     std::scoped_lock lock(m_state->mutex);
     return m_state->voiceStealingStats;
 }
+AudioVoiceVirtualizationStats AudioEngine::GetVoiceVirtualizationStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->voiceVirtualizationStats;
+}
+
+AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept {
+    AudioVoiceVirtualizationStats result;
+    if (!m_state) return result;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return result;
+    auto& stats = m_state->voiceVirtualizationStats;
+    ++stats.updatePasses;
+    for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
+        auto voice = it->lock();
+        if (!voice || !voice->initialized.load(std::memory_order_acquire)) {
+            it = m_state->voices.erase(it);
+            continue;
+        }
+        ++it;
+        if (!voice->virtualizable || voice->spatialBlend <= 0.0f ||
+            voice->playbackState == AudioPlaybackState::Finished ||
+            voice->playbackState == AudioPlaybackState::Failed ||
+            voice->playbackState == AudioPlaybackState::Invalidated ||
+            voice->playbackState == AudioPlaybackState::Stopped ||
+            voice->playbackState == AudioPlaybackState::Ready ||
+            voice->playbackState == AudioPlaybackState::Scheduled ||
+            voice->playbackState == AudioPlaybackState::Paused) {
+            if (voice->isVirtualized) ++stats.currentlyVirtualized;
+            continue;
+        }
+        const float dx = voice->position[0] - m_state->listenerPosition[0];
+        const float dy = voice->position[1] - m_state->listenerPosition[1];
+        const float dz = voice->position[2] - m_state->listenerPosition[2];
+        const float distanceSquared = dx * dx + dy * dy + dz * dz;
+        const float farLimit = voice->maxDistance * 1.05f;
+        const float nearLimit = voice->maxDistance * 0.95f;
+        const bool shouldVirtualize = distanceSquared > farLimit * farLimit;
+        const bool shouldReactivate = distanceSquared < nearLimit * nearLimit;
+        if (!voice->isVirtualized && voice->playbackState == AudioPlaybackState::Playing &&
+            shouldVirtualize) {
+            ma_uint64 cursor = 0;
+            if (ma_sound_get_cursor_in_pcm_frames(&voice->sound, &cursor) == MA_SUCCESS &&
+                ma_sound_stop(&voice->sound) == MA_SUCCESS &&
+                ma_sound_stop(&voice->nonSpatialSound) == MA_SUCCESS) {
+                ma_sound_reset_stop_time_and_fade(&voice->sound);
+                ma_sound_reset_stop_time_and_fade(&voice->nonSpatialSound);
+                voice->pausedFrame = cursor;
+                voice->playbackState = AudioPlaybackState::Virtualized;
+                voice->isVirtualized = true;
+                ++stats.virtualized;
+            }
+        } else if (voice->isVirtualized && shouldReactivate) {
+            const ma_uint64 cursor = voice->pausedFrame;
+            const ma_uint64 startFrame = ma_engine_get_time_in_pcm_frames(&m_state->engine);
+            if (ma_sound_seek_to_pcm_frame(&voice->sound, cursor) == MA_SUCCESS &&
+                ma_sound_seek_to_pcm_frame(&voice->nonSpatialSound, cursor) == MA_SUCCESS) {
+                ma_sound_set_start_time_in_pcm_frames(&voice->sound, startFrame);
+                ma_sound_set_start_time_in_pcm_frames(&voice->nonSpatialSound, startFrame);
+                const ma_result primary = ma_sound_start(&voice->sound);
+                const ma_result secondary = primary == MA_SUCCESS
+                    ? ma_sound_start(&voice->nonSpatialSound) : MA_ERROR;
+                if (primary == MA_SUCCESS && secondary == MA_SUCCESS) {
+                    voice->startEngineFrame = startFrame;
+                    voice->playbackState = AudioPlaybackState::Playing;
+                    voice->isVirtualized = false;
+                    ++stats.reactivated;
+                } else {
+                    (void)ma_sound_stop(&voice->sound);
+                    (void)ma_sound_stop(&voice->nonSpatialSound);
+                    (void)ma_sound_seek_to_pcm_frame(&voice->sound, cursor);
+                    (void)ma_sound_seek_to_pcm_frame(&voice->nonSpatialSound, cursor);
+                }
+            }
+        }
+        if (voice->isVirtualized) ++stats.currentlyVirtualized;
+    }
+    return stats;
+}
+
 AudioCommandQueueStats AudioEngine::GetCommandQueueStats() const noexcept {
     AudioCommandQueueStats stats;
     if (!m_state) return stats;
@@ -1408,6 +1499,7 @@ bool AudioEngine::SetListener(const std::array<float, 3>& p, const std::array<fl
     const std::array<float, 3>& up) noexcept {
     if (!m_state || !IsFiniteVector(p) || !IsFiniteVector(d) || !IsFiniteVector(up)) return false;
     std::scoped_lock lock(m_state->mutex); if (!m_state->initialized) return false;
+    m_state->listenerPosition = p;
     ma_engine_listener_set_position(&m_state->engine, 0, p[0], p[1], p[2]);
     ma_engine_listener_set_direction(&m_state->engine, 0, d[0], d[1], d[2]);
     ma_engine_listener_set_world_up(&m_state->engine, 0, up[0], up[1], up[2]); return true;
@@ -1469,7 +1561,8 @@ bool AudioVoice::Play() noexcept {
         m_state->playbackState == AudioPlaybackState::Failed ||
         m_state->playbackState == AudioPlaybackState::Invalidated) return false;
     if (m_state->playbackState == AudioPlaybackState::Playing) return true;
-    const bool resuming = m_state->playbackState == AudioPlaybackState::Paused;
+    const bool resuming = m_state->playbackState == AudioPlaybackState::Paused ||
+        m_state->playbackState == AudioPlaybackState::Virtualized;
     const ma_uint64 targetFrame = resuming ? m_state->pausedFrame : 0;
     if (ma_sound_seek_to_pcm_frame(&m_state->sound, targetFrame) != MA_SUCCESS ||
         ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, targetFrame) != MA_SUCCESS) {
@@ -1494,6 +1587,7 @@ bool AudioVoice::Play() noexcept {
         return false;
     }
     m_state->playbackState = AudioPlaybackState::Playing;
+    m_state->isVirtualized = false;
     return true;
 }
 bool AudioVoice::Pause() noexcept {
@@ -1757,7 +1851,9 @@ bool AudioVoice::SetPosition(const std::array<float, 3>& p) noexcept {
     if (!m_state || !IsFiniteVector(p)) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
-    ma_sound_set_position(&m_state->sound, p[0], p[1], p[2]); return true;
+    ma_sound_set_position(&m_state->sound, p[0], p[1], p[2]);
+    m_state->position = p;
+    return true;
 }
 bool AudioVoice::SetDirection(const std::array<float, 3>& direction) noexcept {
     if (!m_state || !IsFiniteVector(direction)) return false;
