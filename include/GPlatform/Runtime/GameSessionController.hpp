@@ -96,6 +96,8 @@ namespace GPlatform::Runtime
         [[nodiscard]] Scene::SystemScheduler& Systems() noexcept { return m_scheduler; }
         [[nodiscard]] const Scene::SystemScheduler& Systems() const noexcept { return m_scheduler; }
         [[nodiscard]] double GetInterpolationAlpha() const noexcept { return m_lastInterpolationAlpha; }
+        [[nodiscard]] RuntimeDiagnostics& Diagnostics() noexcept { return m_pipeline.Diagnostics(); }
+        [[nodiscard]] const RuntimeDiagnostics& Diagnostics() const noexcept { return m_pipeline.Diagnostics(); }
 
     private:
         static std::filesystem::path MakeSnapshotPath()
