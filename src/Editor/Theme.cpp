@@ -466,7 +466,9 @@ namespace GPlatform::Editor
     bool ThemeManager::SetRootIdentity(HWND root, std::string_view logicalId) noexcept
     {
         if (!root || !IsWindow(root) || GetAncestor(root, GA_ROOT) != root || logicalId.empty()) return false;
-        if (logicalId.find_first_of("/\\r\\n=") != std::string_view::npos) return false;
+        if (logicalId.find('/') != std::string_view::npos || logicalId.find('\\\\') != std::string_view::npos ||
+            logicalId.find('=') != std::string_view::npos || logicalId.find('\\r') != std::string_view::npos ||
+            logicalId.find('\\n') != std::string_view::npos) return false;
         try { RootLogicalIdentities[root] = std::string(logicalId); return true; }
         catch (...) { return false; }
     }
