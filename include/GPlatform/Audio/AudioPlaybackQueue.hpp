@@ -211,7 +211,12 @@ private:
         // Drop the last strong handle so AudioEngine can reclaim the stopped
         // native voice and free its configured voice-budget slot.
         m_voice = {};
-        AudioVoice next = m_engine.PlayFile(m_items[index].path, m_items[index].options);
+        AudioVoice next;
+        try { next = m_engine.PlayFile(m_items[index].path, m_items[index].options); }
+        catch (...) {
+            m_state = AudioQueueState::Failed;
+            return false;
+        }
         if (!next) {
             m_state = AudioQueueState::Failed;
             return false;
