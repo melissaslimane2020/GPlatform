@@ -131,6 +131,14 @@ int main()
     const auto duplicateId = duplicate->profileId;
     if (!repository.RenameProfile(duplicateId, "Night") ||
         repository.RenameProfile(duplicateId, "Dark")) return 23;
+    {
+        const auto metadataPath = root / L"Profiles" / std::filesystem::path(duplicateId) / L"profile.meta";
+        std::ifstream metadataInput(metadataPath, std::ios::binary);
+        const std::string metadataBytes((std::istreambuf_iterator<char>(metadataInput)),
+            std::istreambuf_iterator<char>());
+        if (metadataBytes.find("name_hex=4E69676874") == std::string::npos ||
+            metadataBytes.find("metadata_checksum_fnv1a64=") == std::string::npos) return 56;
+    }
     if (!repository.ActivateProfile(duplicateId)) return 42;
     ThemeTokenRegistry duplicateTokens;
     if (!manager.ExportTokens(duplicateTokens) ||
