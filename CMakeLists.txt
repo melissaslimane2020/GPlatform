@@ -92,6 +92,15 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformConfigurationValidationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ConfigurationValidation COMMAND GPlatformConfigurationValidationTests)
 
+    add_executable(GPlatformConfigurationProfilesTests
+        tests/Core/ConfigurationProfilesTests.cpp
+        src/Core/Configuration.cpp
+        src/Core/ConfigurationProfiles.cpp
+    )
+    target_include_directories(GPlatformConfigurationProfilesTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformConfigurationProfilesTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.ConfigurationProfiles COMMAND GPlatformConfigurationProfilesTests)
+
     add_executable(GPlatformCoreSystemsTests
         tests/Core/CoreSystemsTests.cpp
         src/Modeling/Geometry/MeshOperations.cpp
