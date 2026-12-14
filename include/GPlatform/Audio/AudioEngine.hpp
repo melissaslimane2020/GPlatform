@@ -434,6 +434,10 @@ public:
     [[nodiscard]] bool GetCursorInPcmFrames(std::uint64_t& frame) const noexcept;
     [[nodiscard]] bool GetLengthInPcmFrames(std::uint64_t& frames) const noexcept;
     [[nodiscard]] bool SetVolume(float volume) noexcept;
+    // Re-route both native spatial/non-spatial playback nodes to an existing mixer bus.
+    // The previous route is restored if either native connection fails.
+    [[nodiscard]] bool SetBus(const std::string& busName) noexcept;
+    [[nodiscard]] std::string GetBus() const;
     [[nodiscard]] bool SetPitch(float pitch) noexcept;
     [[nodiscard]] bool SetDopplerFactor(float factor) noexcept;
     [[nodiscard]] bool SetSpatialBlend(float blend) noexcept;
