@@ -146,6 +146,84 @@ namespace GPlatform::Editor
             catch (...) { return false; }
         }
 
+        std::string Fnv1a64(std::string_view bytes)
+        {
+            std::uint64_t hash = 14695981039346656037ull;
+            for (const unsigned char byte : bytes)
+            {
+                hash ^= byte;
+                hash *= 1099511628211ull;
+            }
+            std::ostringstream output;
+            output << std::hex << std::setfill('0') << std::setw(16) << hash;
+            return output.str();
+        }
+
+        bool FileChecksum(const std::filesystem::path& path, std::string& checksum)
+        {
+            std::ifstream input(path, std::ios::binary);
+            if (!input) return false;
+            std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            if (input.bad()) return false;
+            checksum = Fnv1a64(bytes);
+            return true;
+        }
+
+        std::string BuildProfileMetadataBody(const ThemeProfileInfo& info,
+            std::string_view themeChecksum)
+        {
+            return "profile_metadata_version=1\\nprofile_id=" + info.profileId +
+                "\\nname_hex=" + HexEncode(info.name) +
+                "\\ncreated=" + std::to_string(info.createdUnixSeconds) +
+                "\\nmodified=" + std::to_string(info.modifiedUnixSeconds) +
+                "\\ntheme_checksum_fnv1a64=" + std::string(themeChecksum) + "\\n";
+        }
+
+        bool WriteProfileMetadata(const std::filesystem::path& profileDirectory,
+            const ThemeProfileInfo& info, const std::filesystem::path& themeFile)
+        {
+            std::string themeChecksum;
+            if (!IsSafeId(info.profileId) || info.name.empty() ||
+                !FileChecksum(themeFile, themeChecksum)) return false;
+            const auto body = BuildProfileMetadataBody(info, themeChecksum);
+            return AtomicWrite(profileDirectory / L"profile.meta",
+                body + "metadata_checksum_fnv1a64=" + Fnv1a64(body) + "\\n");
+        }
+
+        bool ReadProfileMetadata(const std::filesystem::path& profileDirectory,
+            std::string_view expectedId, const std::filesystem::path& themeFile,
+            ThemeProfileInfo& info)
+        {
+            std::map<std::string, std::string> values;
+            if (!ReadKeyValues(profileDirectory / L"profile.meta", values) || values.size() != 7 ||
+                values["profile_metadata_version"] != "1" ||
+                values["profile_id"] != expectedId || !IsSafeId(expectedId)) return false;
+            std::string name;
+            std::int64_t created = 0, modified = 0;
+            if (!HexDecode(values["name_hex"], name) || name.empty() ||
+                !ParseInt64(values["created"], created) || created < 0 ||
+                !ParseInt64(values["modified"], modified) || modified < created)
+                return false;
+            std::wstring wideName;
+            if (!ToWideUtf8(name, wideName)) return false;
+            for (const unsigned char ch : name)
+                if (ch < 32 || ch == 127 || ch == '=' || ch == '/' || ch == '\\\\') return false;
+            const auto body = "profile_metadata_version=1\\nprofile_id=" + std::string(expectedId) +
+                "\\nname_hex=" + values["name_hex"] +
+                "\\ncreated=" + values["created"] +
+                "\\nmodified=" + values["modified"] +
+                "\\ntheme_checksum_fnv1a64=" + values["theme_checksum_fnv1a64"] + "\\n";
+            if (Fnv1a64(body) != values["metadata_checksum_fnv1a64"]) return false;
+            std::string actualThemeChecksum;
+            if (!FileChecksum(themeFile, actualThemeChecksum) ||
+                actualThemeChecksum != values["theme_checksum_fnv1a64"]) return false;
+            info.profileId = std::string(expectedId);
+            info.name = std::move(name);
+            info.createdUnixSeconds = created;
+            info.modifiedUnixSeconds = modified;
+            return true;
+        }
+
         ThemeChangeSet CaptureChangeSet(const ThemeManager& manager)
         {
             ThemeChangeSet changes;
