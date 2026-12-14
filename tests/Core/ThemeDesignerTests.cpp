@@ -2,6 +2,7 @@
 #include "GPlatform/Editor/ThemeDesigner.hpp"
 
 #include <filesystem>
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -43,6 +44,15 @@ int main()
     const auto registeredKeys = enumeratedRegistry.Keys();
     if (registeredKeys.size() != enumeratedRegistry.Size() || registeredKeys.size() !=
         ThemeTokenRegistry::ColorTokenCount() + ThemeTokenRegistry::MetricTokenCount()) return 48;
+    const auto originalTimelineBackground = manager.Palette().timelineBackground;
+    const auto timelineTokens = model.Tokens(ThemeDesignerCategory::Timeline);
+    if (timelineTokens.empty()) return 55;
+    const auto timelineBackgroundToken = std::find_if(timelineTokens.begin(), timelineTokens.end(),
+        [](const ThemeDesignerToken& token) { return token.key == "color.timeline.background"; });
+    if (timelineBackgroundToken == timelineTokens.end()) return 56;
+    if (!model.UpdateToken("color.timeline.background", ThemeDesignerValue{RGB(13, 17, 23)})) return 57;
+    if (manager.Palette().timelineBackground != RGB(13, 17, 23)) return 58;
+    if (!model.Undo() || manager.Palette().timelineBackground != originalTimelineBackground) return 59;
     const auto original = manager.Palette().accent;
     if (!model.UpdateToken("color.accent", ThemeDesignerValue{RGB(12, 34, 56)})) return 3;
     if (manager.Palette().accent != RGB(12, 34, 56) || !model.HasUnsavedChanges()) return 4;
