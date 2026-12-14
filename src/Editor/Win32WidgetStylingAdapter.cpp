@@ -76,7 +76,15 @@ namespace GPlatform::Editor
 
     Win32WidgetStylingAdapter::Win32WidgetStylingAdapter(WidgetStylingEngine& engine) noexcept : m_engine(&engine) {}
 
-    Win32WidgetStylingAdapter::~Win32WidgetStylingAdapter() { ReleaseResources(); }
+    Win32WidgetStylingAdapter::~Win32WidgetStylingAdapter()
+    {
+        for (const auto& [key, window] : m_widgetWindows) {
+            (void)key;
+            if (IsWindow(window)) RemoveWindowSubclass(window, WidgetInputProc, InputSubclassId);
+        }
+        m_widgetWindows.clear();
+        ReleaseResources();
+    }
 
     void Win32WidgetStylingAdapter::ReleaseResources() noexcept
     {
@@ -95,10 +103,6 @@ namespace GPlatform::Editor
         for (auto& [key, brush] : m_stateBrushes) { (void)key; if (brush) DeleteObject(brush); }
         m_stateBrushes.clear();
         m_widgetBrushes.clear();
-        for (const auto& [key, window] : m_widgetWindows) {
-            (void)key;
-            if (IsWindow(window)) InvalidateRect(window, nullptr, TRUE);
-        }
     }
 
     void Win32WidgetStylingAdapter::RebuildResources(const ThemePalette& palette, const ThemeMetrics& metrics) noexcept
@@ -141,6 +145,10 @@ namespace GPlatform::Editor
             }
         }
         catch (...) { /* Keep all successfully created resources owned and releasable. */ }
+        for (const auto& [key, window] : m_widgetWindows) {
+            (void)key;
+            if (IsWindow(window)) InvalidateRect(window, nullptr, TRUE);
+        }
     }
 
     HBRUSH Win32WidgetStylingAdapter::BrushForState(const std::string& key, WidgetVisualState state, COLORREF color) noexcept
