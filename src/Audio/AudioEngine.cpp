@@ -3689,15 +3689,16 @@ bool AudioEngine::UnregisterPlaybackCallback(AudioPlaybackCallbackHandle handle)
     return true;
 }
 std::size_t AudioEngine::DispatchPlaybackCallbacks(std::size_t maxEvents) {
-    if (!m_state || maxEvents == 0) return 0;
+    const auto state = m_state;
+    if (!state || maxEvents == 0) return 0;
     auto events = DrainPlaybackEvents(maxEvents);
     if (events.empty()) return 0;
     std::vector<AudioPlaybackCallback> callbacks;
     {
-        std::scoped_lock lock(m_state->callbackMutex);
-        ++m_state->voiceCallbackStats.dispatchPasses;
-        callbacks.reserve(m_state->playbackCallbacks.size());
-        for (const auto& entry : m_state->playbackCallbacks) callbacks.push_back(entry.second);
+        std::scoped_lock lock(state->callbackMutex);
+        ++state->voiceCallbackStats.dispatchPasses;
+        callbacks.reserve(state->playbackCallbacks.size());
+        for (const auto& entry : state->playbackCallbacks) callbacks.push_back(entry.second);
     }
     std::uint64_t invocations = 0, failures = 0;
     for (const auto& event : events) {
@@ -3711,10 +3712,10 @@ std::size_t AudioEngine::DispatchPlaybackCallbacks(std::size_t maxEvents) {
         }
     }
     {
-        std::scoped_lock lock(m_state->callbackMutex);
-        m_state->voiceCallbackStats.eventsDispatched += events.size();
-        m_state->voiceCallbackStats.callbackInvocations += invocations;
-        m_state->voiceCallbackStats.callbackFailures += failures;
+        std::scoped_lock lock(state->callbackMutex);
+        state->voiceCallbackStats.eventsDispatched += events.size();
+        state->voiceCallbackStats.callbackInvocations += invocations;
+        state->voiceCallbackStats.callbackFailures += failures;
     }
     return events.size();
 }
