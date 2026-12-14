@@ -4,6 +4,8 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -34,6 +36,9 @@ namespace GPlatform::Runtime
 
         RuntimePluginManager(const RuntimePluginManager&) = delete;
         RuntimePluginManager& operator=(const RuntimePluginManager&) = delete;
+
+        // The event source may change only while no plugins are loaded.
+        [[nodiscard]] bool SetEventBus(Core::EventBus* events) noexcept;
 
         [[nodiscard]] bool Load(const std::filesystem::path& libraryPath,
             std::string* error = nullptr);
