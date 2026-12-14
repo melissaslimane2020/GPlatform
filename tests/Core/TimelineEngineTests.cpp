@@ -39,6 +39,27 @@ int main()
         20 * TicksPerSecond, 0);
     assert(baseClip && overlayClip && audioClip);
 
+    // Per-clip audio fade envelopes use independent automation lanes,
+    // retain their selected curve and reject invalid track/duration requests.
+    assert(timeline.SetAudioFadeIn(*audioClip, 2 * TicksPerSecond, Interpolation::EaseIn));
+    assert(timeline.SetAudioFadeOut(*audioClip, 4 * TicksPerSecond, Interpolation::EaseOut));
+    auto fadeState = timeline.Snapshot();
+    const auto fadedClip = std::find_if(fadeState.clips.begin(), fadeState.clips.end(),
+        [&](const Clip& clip) { return clip.id == *audioClip; });
+    assert(fadedClip != fadeState.clips.end());
+    const auto fadeInLane = std::find_if(fadedClip->automation.begin(), fadedClip->automation.end(),
+        [](const AutomationLane& lane) { return lane.property == ClipProperty::AudioFadeIn; });
+    const auto fadeOutLane = std::find_if(fadedClip->automation.begin(), fadedClip->automation.end(),
+        [](const AutomationLane& lane) { return lane.property == ClipProperty::AudioFadeOut; });
+    assert(fadeInLane != fadedClip->automation.end() && fadeOutLane != fadedClip->automation.end());
+    assert(std::abs(*fadeInLane->Evaluate(TicksPerSecond) - 0.25) < 0.0001);
+    assert(std::abs(*fadeOutLane->Evaluate(18 * TicksPerSecond) - 0.75) < 0.0001);
+    assert(!timeline.SetAudioFadeIn(*overlayClip, TicksPerSecond));
+    assert(!timeline.SetAudioFadeOut(*audioClip, 21 * TicksPerSecond));
+    assert(timeline.ClearAudioFades(*audioClip));
+    assert(timeline.SetAudioFadeIn(*audioClip, 2 * TicksPerSecond));
+    assert(timeline.SetAudioFadeOut(*audioClip, 4 * TicksPerSecond));
+
     auto active = timeline.Evaluate(3 * TicksPerSecond);
     assert(active.size() == 3);
     assert(active.front().track.order < active.back().track.order);
