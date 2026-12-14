@@ -109,6 +109,13 @@ namespace GPlatform::Editor
             return true;
         }
 
+        std::string FoldName(std::string value)
+        {
+            std::transform(value.begin(), value.end(), value.begin(),
+                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            return value;
+        }
+
         bool ParseInt64(const std::string& text, std::int64_t& value)
         {
             try
@@ -297,7 +304,7 @@ namespace GPlatform::Editor
                 return false;
             if (std::any_of(profiles.begin(), profiles.end(), [&](const auto& existing) {
                 return existing.profileId == info.profileId ||
-                    _stricmp(existing.name.c_str(), info.name.c_str()) == 0;
+                    FoldName(existing.name) == FoldName(info.name);
             })) return false;
             profiles.push_back(std::move(info));
         }
@@ -313,7 +320,7 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::InitializeRepository(const std::filesystem::path& legacyThemePath)
     {
-        std::lock_guard lock(m_mutex);
+        std::unique_lock lock(m_mutex);
         if (!m_manager || m_dataDirectory.empty())
         {
             SetError("Theme repository requires a valid application data directory and ThemeManager.");
@@ -327,14 +334,16 @@ namespace GPlatform::Editor
         {
             if (!ReadManifest())
             {
-                SetError("The theme manifest is invalid; repository recovery is required.");
-                return false;
+                SetError("The theme manifest is invalid; attempting profile recovery.");
+                lock.unlock();
+                return RecoverRepository();
             }
             const auto activePath = ProfileFile(m_activeProfileId);
             if (!m_manager->Load(activePath))
             {
-                SetError("The active theme profile could not be loaded.");
-                return false;
+                SetError("The active theme profile could not be loaded; attempting recovery.");
+                lock.unlock();
+                return RecoverRepository();
             }
             return true;
         }
