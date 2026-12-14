@@ -608,12 +608,18 @@ namespace GPlatform::Editor
             HWND list = nullptr;
             HWND background = nullptr;
             HWND foreground = nullptr;
+            HWND border = nullptr;
+            HWND hover = nullptr;
+            HWND pressed = nullptr;
             HWND width = nullptr;
             HWND height = nullptr;
             HWND fontPoints = nullptr;
             HWND fontWeight = nullptr;
             HWND fontFace = nullptr;
+            HWND borderThickness = nullptr;
+            HWND cornerRadius = nullptr;
             HWND enabled = nullptr;
+            HWND visible = nullptr;
             HWND target = nullptr;
             bool saved = false;
         };
@@ -621,7 +627,8 @@ namespace GPlatform::Editor
         constexpr int ListId = 5101, BackgroundId = 5102, ForegroundId = 5103;
         constexpr int WidthId = 5104, HeightId = 5105, FontPointsId = 5106;
         constexpr int FontWeightId = 5107, FontFaceId = 5108, EnabledId = 5109;
-        constexpr int ApplyId = 5110, SaveId = 5111;
+        constexpr int ApplyId = 5110, SaveId = 5111, BorderId = 5112, HoverId = 5113;
+        constexpr int PressedId = 5114, BorderThicknessId = 5115, CornerRadiusId = 5116, VisibleId = 5117;
         const auto create = [](HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style,
             int x, int y, int w, int h, int id) -> HWND
         {
@@ -658,12 +665,18 @@ namespace GPlatform::Editor
                     const auto& value = style ? *style : defaults;
                     set(data->background, color(value.background, data->theme->Palette().controlBackground));
                     set(data->foreground, color(value.foreground, data->theme->Palette().textPrimary));
+                    set(data->border, color(value.border, data->theme->Palette().border));
+                    set(data->hover, color(value.hover, data->theme->Palette().buttonHover));
+                    set(data->pressed, color(value.pressed, data->theme->Palette().buttonPressed));
                     set(data->width, std::to_wstring(value.width));
                     set(data->height, std::to_wstring(value.height));
                     set(data->fontPoints, std::to_wstring(value.fontPoints));
                     set(data->fontWeight, std::to_wstring(value.fontWeight));
                     set(data->fontFace, value.fontFace);
+                    set(data->borderThickness, std::to_wstring(value.borderThickness));
+                    set(data->cornerRadius, std::to_wstring(value.cornerRadius));
                     SendMessageW(data->enabled, BM_SETCHECK, value.enabled ? BST_CHECKED : BST_UNCHECKED, 0);
+                    SendMessageW(data->visible, BM_SETCHECK, value.visible ? BST_CHECKED : BST_UNCHECKED, 0);
                     return 0;
                 }
                 if (id == ApplyId || id == SaveId)
@@ -679,7 +692,9 @@ namespace GPlatform::Editor
                         output = static_cast<COLORREF>(parsed); return true;
                     };
                     ThemeWidgetStyle style{};
-                    if (!parseColor(data->background, style.background) || !parseColor(data->foreground, style.foreground))
+                    if (!parseColor(data->background, style.background) || !parseColor(data->foreground, style.foreground) ||
+                        !parseColor(data->border, style.border) || !parseColor(data->hover, style.hover) ||
+                        !parseColor(data->pressed, style.pressed))
                     {
                         MessageBoxW(window, L"Colors must be six hexadecimal digits (RRGGBB).", L"Widget Inspector", MB_OK | MB_ICONWARNING);
                         return 0;
@@ -697,7 +712,9 @@ namespace GPlatform::Editor
                         if (!integer(data->width, style.width, 0, 8192) ||
                             !integer(data->height, style.height, 0, 8192) ||
                             !integer(data->fontPoints, style.fontPoints, -1, 72) ||
-                            !integer(data->fontWeight, style.fontWeight, -1, 1000))
+                            !integer(data->fontWeight, style.fontWeight, -1, 1000) ||
+                            !integer(data->borderThickness, style.borderThickness, -1, 8) ||
+                            !integer(data->cornerRadius, style.cornerRadius, -1, 32))
                         {
                             MessageBoxW(window, L"Invalid numeric value. Dimensions: 0-8192, font size: -1-72, weight: -1-1000.", L"Widget Inspector", MB_OK | MB_ICONWARNING);
                             return 0;
@@ -706,6 +723,7 @@ namespace GPlatform::Editor
                     catch (...) { MessageBoxW(window, L"Invalid numeric value.", L"Widget Inspector", MB_OK | MB_ICONWARNING); return 0; }
                     style.fontFace = read(data->fontFace);
                     style.enabled = SendMessageW(data->enabled, BM_GETCHECK, 0, 0) == BST_CHECKED;
+                    style.visible = SendMessageW(data->visible, BM_GETCHECK, 0, 0) == BST_CHECKED;
                     if (!data->theme->SetWidgetStyle(StableWidgetId(data->target), style))
                     {
                         MessageBoxW(window, L"Could not apply this widget style.", L"Widget Inspector", MB_OK | MB_ICONERROR);
@@ -748,14 +766,20 @@ namespace GPlatform::Editor
         const auto edit = [&](const wchar_t* text, int y, int id) { return create(dialog, L"EDIT", text, WS_BORDER | ES_AUTOHSCROLL, 515, y, 205, 24, id); };
         label(L"Background (hex RGB)", 18); state.background = edit(L"", 16, BackgroundId);
         label(L"Text color (hex RGB)", 54); state.foreground = edit(L"", 52, ForegroundId);
-        label(L"Width (blank = inherit)", 90); state.width = edit(L"", 88, WidthId);
-        label(L"Height (blank = inherit)", 126); state.height = edit(L"", 124, HeightId);
-        label(L"Font size (blank = inherit)", 162); state.fontPoints = edit(L"", 160, FontPointsId);
-        label(L"Font weight (400 normal)", 198); state.fontWeight = edit(L"", 196, FontWeightId);
-        label(L"Font family", 234); state.fontFace = edit(L"", 232, FontFaceId);
-        state.enabled = create(dialog, L"BUTTON", L"Enabled", BS_AUTOCHECKBOX, 380, 274, 140, 24, EnabledId);
-        create(dialog, L"BUTTON", L"Apply to selected", BS_PUSHBUTTON, 380, 330, 160, 30, ApplyId);
-        create(dialog, L"BUTTON", L"Apply and Save Theme", BS_DEFPUSHBUTTON, 545, 330, 175, 30, SaveId);
+        label(L"Border color (hex RGB)", 90); state.border = edit(L"", 88, BorderId);
+        label(L"Hover color (hex RGB)", 126); state.hover = edit(L"", 124, HoverId);
+        label(L"Pressed color (hex RGB)", 162); state.pressed = edit(L"", 160, PressedId);
+        label(L"Width (blank = inherit)", 198); state.width = edit(L"", 196, WidthId);
+        label(L"Height (blank = inherit)", 234); state.height = edit(L"", 232, HeightId);
+        label(L"Font size (blank = inherit)", 270); state.fontPoints = edit(L"", 268, FontPointsId);
+        label(L"Font weight (400 normal)", 306); state.fontWeight = edit(L"", 304, FontWeightId);
+        label(L"Font family", 342); state.fontFace = edit(L"", 340, FontFaceId);
+        label(L"Border thickness (-1 inherit)", 378); state.borderThickness = edit(L"", 376, BorderThicknessId);
+        label(L"Corner radius (-1 inherit)", 414); state.cornerRadius = edit(L"", 412, CornerRadiusId);
+        state.enabled = create(dialog, L"BUTTON", L"Enabled", BS_AUTOCHECKBOX, 380, 448, 100, 24, EnabledId);
+        state.visible = create(dialog, L"BUTTON", L"Visible", BS_AUTOCHECKBOX, 490, 448, 100, 24, VisibleId);
+        create(dialog, L"BUTTON", L"Apply to selected", BS_PUSHBUTTON, 380, 486, 160, 30, ApplyId);
+        create(dialog, L"BUTTON", L"Apply and Save Theme", BS_DEFPUSHBUTTON, 545, 486, 175, 30, SaveId);
         WidgetEnumeration enumeration{ state.list, dialog };
         EnumThreadWindows(GetCurrentThreadId(), EnumerateWidgetTopLevels, reinterpret_cast<LPARAM>(&enumeration));
         EnableWindow(owner, FALSE);
