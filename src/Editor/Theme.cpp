@@ -524,6 +524,8 @@ namespace GPlatform::Editor
         if (!root || root == widget || !RootLogicalIdentities.contains(root)) return false;
         for (const unsigned char ch : logicalId)
             if (ch == '/' || ch == 92 || ch == '=' || ch < 32 || ch == 127) return false;
+        if (!WidgetDescriptors.contains(widget))
+            (void)RegisterWidgetTreeLogicalIdentities(root);
         for (auto it = WidgetLogicalIdentities.begin(); it != WidgetLogicalIdentities.end();) {
             if (!IsWindow(it->first)) { it = WidgetLogicalIdentities.erase(it); continue; }
             if (it->first != widget && GetAncestor(it->first, GA_ROOT) == root &&
@@ -580,7 +582,8 @@ namespace GPlatform::Editor
                 result.pop_back();
                 return result;
             };
-            std::function<void(HWND, const std::string&)> visit = [&](HWND parent, const std::string& parentKey)
+            std::function<void(HWND, const std::string&, const std::string&)> visit =
+                [&](HWND parent, const std::string& parentIdentity, const std::string& parentDescriptor)
             {
                 std::unordered_map<std::string, unsigned> duplicates;
                 for (HWND child = GetWindow(parent, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
@@ -599,21 +602,26 @@ namespace GPlatform::Editor
                     }
                     const std::string encodedPart = EncodeWidgetKey(identityPart);
                     unsigned& occurrence = duplicates[encodedPart];
-                    std::string logicalId = parentKey + "." + encodedPart;
-                    if (occurrence != 0) logicalId += ".duplicate." + std::to_string(occurrence);
+                    std::string generatedIdentity = parentIdentity + "." + encodedPart;
+                    std::string descriptor = parentDescriptor + "." + encodedPart;
+                    if (occurrence != 0) {
+                        const auto suffix = ".duplicate." + std::to_string(occurrence);
+                        generatedIdentity += suffix;
+                        descriptor += suffix;
+                    }
                     ++occurrence;
-                    WidgetDescriptors[child] = logicalId;
-                    const auto existingIdentity = GetWidgetLogicalIdentity(child);
-                    if (!existingIdentity.empty()) logicalId = existingIdentity;
-                    else {
-                        const auto override = m_widgetIdentityOverrides.find(WidgetDescriptors[child]);
-                        if (override != m_widgetIdentityOverrides.end()) logicalId = override->second;
+                    WidgetDescriptors[child] = descriptor;
+                    std::string logicalId = GetWidgetLogicalIdentity(child);
+                    if (logicalId.empty()) {
+                        const auto override = m_widgetIdentityOverrides.find(descriptor);
+                        logicalId = override == m_widgetIdentityOverrides.end() ? generatedIdentity : override->second;
                         if (SetWidgetLogicalIdentity(child, logicalId)) ++registered;
                     }
-                    visit(child, logicalId);
+                    visit(child, logicalId, descriptor);
                 }
             };
-            visit(root, RootLogicalIdentities.at(root));
+            const auto rootIdentity = RootLogicalIdentities.at(root);
+            visit(root, rootIdentity, rootIdentity);
         }
         catch (...) { return registered; }
         return registered;
