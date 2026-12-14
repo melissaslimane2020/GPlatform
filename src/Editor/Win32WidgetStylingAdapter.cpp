@@ -1,0 +1,354 @@
+#include "GPlatform/Editor/Win32WidgetStylingAdapter.hpp"
+
+#include <algorithm>
+#include <array>
+#include <vector>
+
+namespace GPlatform::Editor
+{
+    namespace
+    {
+        bool IsButton(HWND window) noexcept
+        {
+            wchar_t name[32]{};
+            return GetClassNameW(window, name, static_cast<int>(std::size(name))) > 0 &&
+                _wcsicmp(name, L"Button") == 0;
+        }
+
+        bool IsTitle(HWND window) noexcept
+        {
+            wchar_t name[32]{};
+            if (GetClassNameW(window, name, static_cast<int>(std::size(name))) <= 0 ||
+                _wcsicmp(name, L"Static") != 0) return false;
+            RECT rect{};
+            return GetWindowRect(window, &rect) && rect.right - rect.left >= 160 && rect.bottom - rect.top <= 30;
+        }
+
+        COLORREF StateBackground(const ThemePalette& palette, WidgetVisualState state) noexcept
+        {
+            switch (state)
+            {
+            case WidgetVisualState::Hover: return palette.buttonHover;
+            case WidgetVisualState::Pressed: return palette.buttonPressed;
+            case WidgetVisualState::Selected: return palette.selectionBackground;
+            case WidgetVisualState::Disabled: return palette.panelHeader;
+            default: return palette.buttonBackground;
+            }
+        }
+
+        COLORREF StateForeground(const ThemePalette& palette, WidgetVisualState state) noexcept
+        {
+            if (state == WidgetVisualState::Disabled) return palette.textSecondary;
+            if (state == WidgetVisualState::Selected) return palette.selectionText;
+            return palette.textPrimary;
+        }
+
+        void DrawButtonSurface(const DRAWITEMSTRUCT& item, const ThemePalette& palette,
+            const ThemeMetrics& metrics, const ResolvedWidgetStyle& style, WidgetVisualState state) noexcept
+        {
+            const COLORREF fill = style.background != CLR_INVALID ? style.background : StateBackground(palette, state);
+            const COLORREF border = style.border != CLR_INVALID ? style.border : palette.border;
+            const COLORREF foreground = style.foreground != CLR_INVALID ? style.foreground : StateForeground(palette, state);
+            const int thickness = style.borderThickness >= 0 ? style.borderThickness : metrics.borderThickness;
+            const int radius = style.cornerRadius >= 0 ? style.cornerRadius : metrics.buttonCornerRadius;
+            HBRUSH brush = CreateSolidBrush(fill);
+            HPEN pen = CreatePen(PS_SOLID, (std::max)(1, thickness), border);
+            if (!brush || !pen) { if (brush) DeleteObject(brush); if (pen) DeleteObject(pen); return; }
+            const HGDIOBJ oldBrush = SelectObject(item.hDC, brush);
+            const HGDIOBJ oldPen = SelectObject(item.hDC, pen);
+            RECT rect = item.rcItem;
+            InflateRect(&rect, -1, -1);
+            RoundRect(item.hDC, rect.left, rect.top, rect.right, rect.bottom, radius * 2, radius * 2);
+            SetBkMode(item.hDC, TRANSPARENT);
+            SetTextColor(item.hDC, foreground);
+            wchar_t text[512]{};
+            GetWindowTextW(item.hwndItem, text, static_cast<int>(std::size(text)));
+            DrawTextW(item.hDC, text, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            if ((item.itemState & ODS_FOCUS) != 0) { InflateRect(&rect, -5, -5); DrawFocusRect(item.hDC, &rect); }
+            SelectObject(item.hDC, oldBrush);
+            SelectObject(item.hDC, oldPen);
+            DeleteObject(brush);
+            DeleteObject(pen);
+        }
+
+        bool IsListOrCombo(UINT type) noexcept { return type == ODT_LISTBOX || type == ODT_COMBOBOX; }
+    }
+
+    Win32WidgetStylingAdapter::Win32WidgetStylingAdapter(WidgetStylingEngine& engine) noexcept : m_engine(&engine) {}
+
+    Win32WidgetStylingAdapter::~Win32WidgetStylingAdapter() { ReleaseResources(); }
+
+    void Win32WidgetStylingAdapter::ReleaseResources() noexcept
+    {
+        if (m_bodyFont) DeleteObject(m_bodyFont);
+        if (m_titleFont) DeleteObject(m_titleFont);
+        if (m_windowBrush) DeleteObject(m_windowBrush);
+        if (m_panelBrush) DeleteObject(m_panelBrush);
+        if (m_controlBrush) DeleteObject(m_controlBrush);
+        if (m_buttonBrush) DeleteObject(m_buttonBrush);
+        if (m_menuBrush) DeleteObject(m_menuBrush);
+        for (auto& [key, font] : m_widgetFonts) { (void)key; if (font) DeleteObject(font); }
+        for (auto& [key, brush] : m_widgetBrushes) { (void)key; if (brush) DeleteObject(brush); }
+        m_bodyFont = m_titleFont = nullptr;
+        m_windowBrush = m_panelBrush = m_controlBrush = m_buttonBrush = m_menuBrush = nullptr;
+        m_widgetFonts.clear();
+        m_widgetBrushes.clear();
+    }
+
+    void Win32WidgetStylingAdapter::RebuildResources(const ThemePalette& palette, const ThemeMetrics& metrics) noexcept
+    {
+        ReleaseResources();
+        m_palette = palette;
+        m_metrics = metrics;
+        m_bodyFont = CreateFontW(-MulDiv(metrics.bodyFontPoints, 96, 72), 0, 0, 0, FW_NORMAL,
+            FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        m_titleFont = CreateFontW(-MulDiv(metrics.titleFontPoints, 96, 72), 0, 0, 0, FW_SEMIBOLD,
+            FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        m_windowBrush = CreateSolidBrush(palette.windowBackground);
+        m_panelBrush = CreateSolidBrush(palette.panelBackground);
+        m_controlBrush = CreateSolidBrush(palette.controlBackground);
+        m_buttonBrush = CreateSolidBrush(palette.buttonBackground);
+        m_menuBrush = CreateSolidBrush(palette.menuBackground);
+        if (!m_engine) return;
+        try
+        {
+            for (const auto& [key, style] : m_engine->BaseStyles())
+            {
+                if (style.background != CLR_INVALID) {
+                    if (HBRUSH brush = CreateSolidBrush(style.background)) m_widgetBrushes.emplace(key, brush);
+                }
+                if (style.fontPoints < 0 && style.fontFace.empty() && style.fontWeight < 0) continue;
+                const int points = style.fontPoints >= 0 ? style.fontPoints : metrics.bodyFontPoints;
+                const int weight = style.fontWeight >= 0 ? style.fontWeight : FW_NORMAL;
+                const wchar_t* face = style.fontFace.empty() ? L"Segoe UI" : style.fontFace.c_str();
+                if (HFONT font = CreateFontW(-MulDiv(points, 96, 72), 0, 0, 0, weight, FALSE, FALSE, FALSE,
+                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                    DEFAULT_PITCH | FF_DONTCARE, face)) m_widgetFonts.emplace(key, font);
+            }
+        }
+        catch (...) { /* Keep all successfully created resources owned and releasable. */ }
+    }
+
+    WidgetVisualState Win32WidgetStylingAdapter::NativeState(HWND widget) const noexcept
+    {
+        if (!IsWindowEnabled(widget)) return WidgetVisualState::Disabled;
+        if (GetCapture() == widget && (GetKeyState(VK_LBUTTON) & 0x8000) != 0) return WidgetVisualState::Pressed;
+        if (GetFocus() == widget) return WidgetVisualState::Focus;
+        if (m_engine && m_resolver) return m_engine->GetState(m_resolver(widget));
+        return WidgetVisualState::Normal;
+    }
+
+    ResolvedWidgetStyle Win32WidgetStylingAdapter::Resolve(HWND widget, WidgetKeyResolver resolver,
+        WidgetVisualState state) noexcept
+    {
+        if (!m_engine || !resolver) return {};
+        try
+        {
+            const std::string key = resolver(widget);
+            if (key.empty()) return {};
+            (void)m_engine->SetState(key, state);
+            const ThemeWidgetStyle empty{};
+            const auto* base = m_engine->FindBaseStyle(key);
+            return m_engine->Resolve(key, base ? *base : empty);
+        }
+        catch (...) { return {}; }
+    }
+
+    BOOL CALLBACK Win32WidgetStylingAdapter::ApplyChild(HWND child, LPARAM parameter) noexcept
+    {
+        auto* context = reinterpret_cast<ApplyContext*>(parameter);
+        if (!context || !context->adapter || !IsWindow(child)) return TRUE;
+        auto& self = *context->adapter;
+        const std::string key = context->resolver ? context->resolver(child) : std::string{};
+        const ThemeWidgetStyle* style = self.m_engine && !key.empty() ? self.m_engine->FindBaseStyle(key) : nullptr;
+        const auto font = style && self.m_widgetFonts.contains(key) ? self.m_widgetFonts.at(key) :
+            (IsTitle(child) ? self.m_titleFont : self.m_bodyFont);
+        if (font) SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        if (style)
+        {
+            EnableWindow(child, style->enabled ? TRUE : FALSE);
+            ShowWindow(child, style->visible ? SW_SHOWNA : SW_HIDE);
+            if (style->width > 0 || style->height > 0)
+            {
+                RECT bounds{};
+                if (GetWindowRect(child, &bounds))
+                {
+                    HWND parent = GetParent(child);
+                    POINT origin{bounds.left, bounds.top};
+                    if (parent) ScreenToClient(parent, &origin);
+                    SetWindowPos(child, nullptr, origin.x, origin.y,
+                        style->width > 0 ? style->width : bounds.right - bounds.left,
+                        style->height > 0 ? style->height : bounds.bottom - bounds.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+            }
+        }
+        (void)SetWindowSubclass(child, WidgetInputProc, InputSubclassId, reinterpret_cast<DWORD_PTR>(&self));
+        if (IsButton(child))
+        {
+            const LONG_PTR nativeStyle = GetWindowLongPtrW(child, GWL_STYLE);
+            const LONG_PTR type = nativeStyle & BS_TYPEMASK;
+            if (type == BS_PUSHBUTTON || type == BS_DEFPUSHBUTTON)
+                SetWindowLongPtrW(child, GWL_STYLE, (nativeStyle & ~BS_TYPEMASK) | BS_OWNERDRAW);
+        }
+        InvalidateRect(child, nullptr, TRUE);
+        return TRUE;
+    }
+
+    LRESULT CALLBACK Win32WidgetStylingAdapter::WidgetInputProc(HWND window, UINT message,
+        WPARAM wParam, LPARAM lParam, UINT_PTR subclassId, DWORD_PTR referenceData) noexcept
+    {
+        auto* self = reinterpret_cast<Win32WidgetStylingAdapter*>(referenceData);
+        if (self && self->m_engine && self->m_resolver)
+        {
+            WidgetVisualState state = self->m_engine->GetState(self->m_resolver(window));
+            bool update = true;
+            switch (message)
+            {
+            case WM_MOUSEMOVE:
+                state = WidgetVisualState::Hover;
+                if ((GetWindowLongPtrW(window, GWLP_USERDATA) & 1) == 0) {
+                    TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+                    if (TrackMouseEvent(&track)) SetWindowLongPtrW(window, GWLP_USERDATA,
+                        GetWindowLongPtrW(window, GWLP_USERDATA) | 1);
+                }
+                break;
+            case WM_MOUSELEAVE:
+                SetWindowLongPtrW(window, GWLP_USERDATA, GetWindowLongPtrW(window, GWLP_USERDATA) & ~static_cast<LONG_PTR>(1));
+                state = IsWindowEnabled(window) ? WidgetVisualState::Normal : WidgetVisualState::Disabled;
+                break;
+            case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
+                state = WidgetVisualState::Pressed;
+                break;
+            case WM_LBUTTONUP: case WM_RBUTTONUP: case WM_MBUTTONUP:
+                state = IsWindowEnabled(window) ? WidgetVisualState::Hover : WidgetVisualState::Disabled;
+                break;
+            case WM_SETFOCUS:
+                state = WidgetVisualState::Focus;
+                break;
+            case WM_KILLFOCUS:
+                state = IsWindowEnabled(window) ? WidgetVisualState::Normal : WidgetVisualState::Disabled;
+                break;
+            case WM_ENABLE:
+                state = wParam ? WidgetVisualState::Normal : WidgetVisualState::Disabled;
+                break;
+            case WM_CAPTURECHANGED:
+                state = IsWindowEnabled(window) ? WidgetVisualState::Normal : WidgetVisualState::Disabled;
+                break;
+            default: update = false; break;
+            }
+            if (update) {
+                try { (void)self->m_engine->SetState(self->m_resolver(window), state); InvalidateRect(window, nullptr, FALSE); }
+                catch (...) {}
+            }
+        }
+        if (message == WM_NCDESTROY) RemoveWindowSubclass(window, WidgetInputProc, subclassId);
+        return DefSubclassProc(window, message, wParam, lParam);
+    }
+
+    void Win32WidgetStylingAdapter::ApplyToWindow(HWND root, WidgetKeyResolver resolver) noexcept
+    {
+        if (!root || !IsWindow(root) || !resolver) return;
+        m_resolver = resolver;
+        ApplyContext context{this, resolver};
+        EnumChildWindows(root, ApplyChild, reinterpret_cast<LPARAM>(&context));
+        InvalidateRect(root, nullptr, TRUE);
+        RedrawWindow(root, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
+    }
+
+    HBRUSH Win32WidgetStylingAdapter::HandleColorMessage(UINT message, WPARAM wParam, LPARAM lParam,
+        WidgetKeyResolver resolver) noexcept
+    {
+        const HDC dc = reinterpret_cast<HDC>(wParam);
+        const HWND control = reinterpret_cast<HWND>(lParam);
+        if (!dc) return m_windowBrush;
+        const std::string key = resolver ? resolver(control) : std::string{};
+        const auto* style = m_engine && !key.empty() ? m_engine->FindBaseStyle(key) : nullptr;
+        const auto brush = m_widgetBrushes.find(key);
+        const WidgetVisualState state = NativeState(control);
+        const auto resolved = Resolve(control, resolver, state);
+        const COLORREF foreground = resolved.foreground != CLR_INVALID ? resolved.foreground : StateForeground(m_palette, state);
+        const COLORREF background = resolved.background != CLR_INVALID ? resolved.background :
+            (style && style->background != CLR_INVALID ? style->background :
+                message == WM_CTLCOLORBTN ? m_palette.buttonBackground :
+                (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX) ? m_palette.controlBackground :
+                m_palette.panelBackground);
+        SetTextColor(dc, foreground);
+        SetBkColor(dc, background);
+        if (brush != m_widgetBrushes.end() && style && style->background != CLR_INVALID) return brush->second;
+        if (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX) return m_controlBrush;
+        if (message == WM_CTLCOLORBTN) return m_buttonBrush;
+        if (message == WM_CTLCOLORSTATIC || message == WM_CTLCOLORDLG) {
+            if (message == WM_CTLCOLORSTATIC && (!style || style->background == CLR_INVALID)) SetBkMode(dc, TRANSPARENT);
+            return m_panelBrush;
+        }
+        return m_windowBrush;
+    }
+
+    bool Win32WidgetStylingAdapter::DrawItem(const DRAWITEMSTRUCT* item, WidgetKeyResolver resolver) noexcept
+    {
+        if (!item || !resolver) return false;
+        const std::string key = resolver(item->hwndItem);
+        WidgetVisualState state = WidgetVisualState::Normal;
+        if ((item->itemState & ODS_DISABLED) != 0) state = WidgetVisualState::Disabled;
+        else if ((item->itemState & ODS_SELECTED) != 0) state = WidgetVisualState::Pressed;
+        else if ((item->itemState & ODS_CHECKED) != 0) state = WidgetVisualState::Selected;
+        else if ((item->itemState & ODS_HOTLIGHT) != 0) state = WidgetVisualState::Hover;
+        else if ((item->itemState & ODS_FOCUS) != 0) state = WidgetVisualState::Focus;
+        const auto resolved = Resolve(item->hwndItem, resolver, state);
+        if (item->CtlType == ODT_BUTTON)
+        {
+            DrawButtonSurface(*item, m_palette, m_metrics, resolved, state);
+            return true;
+        }
+        if (item->CtlType == ODT_STATIC || IsListOrCombo(item->CtlType))
+        {
+            const bool selected = state == WidgetVisualState::Pressed || state == WidgetVisualState::Selected;
+            const COLORREF background = resolved.background != CLR_INVALID ? resolved.background :
+                (selected ? m_palette.selectionBackground : StateBackground(m_palette, state));
+            const COLORREF foreground = resolved.foreground != CLR_INVALID ? resolved.foreground :
+                (selected ? m_palette.selectionText : StateForeground(m_palette, state));
+            HBRUSH brush = CreateSolidBrush(background);
+            if (!brush) return false;
+            FillRect(item->hDC, &item->rcItem, brush);
+            DeleteObject(brush);
+            if (item->CtlType == ODT_STATIC) return true;
+            if (item->itemID == static_cast<UINT>(-1)) return true;
+            std::vector<wchar_t> text(4096, L'\0');
+            const UINT message = item->CtlType == ODT_LISTBOX ? LB_GETTEXT : CB_GETLBTEXT;
+            const LRESULT length = SendMessageW(item->hwndItem, message, item->itemID, reinterpret_cast<LPARAM>(text.data()));
+            if (length >= 0) {
+                SetBkMode(item->hDC, TRANSPARENT);
+                SetTextColor(item->hDC, foreground);
+                RECT bounds = item->rcItem;
+                InflateRect(&bounds, -4, 0);
+                DrawTextW(item->hDC, text.data(), static_cast<int>((std::min)(static_cast<LRESULT>(text.size() - 1), length)),
+                    &bounds, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            }
+            if ((item->itemState & ODS_FOCUS) != 0) { RECT bounds = item->rcItem; InflateRect(&bounds, -2, -2); DrawFocusRect(item->hDC, &bounds); }
+            return true;
+        }
+        return false;
+    }
+
+    LRESULT Win32WidgetStylingAdapter::HandleCustomDraw(const NMHDR* notification, WidgetKeyResolver resolver) noexcept
+    {
+        if (!notification || notification->code != NM_CUSTOMDRAW || !resolver) return 0;
+        const auto* draw = reinterpret_cast<const NMCUSTOMDRAW*>(notification);
+        if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+        if (draw->dwDrawStage != CDDS_ITEMPREPAINT) return CDRF_DODEFAULT;
+        WidgetVisualState state = WidgetVisualState::Normal;
+        if ((draw->uItemState & CDIS_DISABLED) != 0) state = WidgetVisualState::Disabled;
+        else if ((draw->uItemState & CDIS_SELECTED) != 0) state = WidgetVisualState::Selected;
+        else if ((draw->uItemState & CDIS_HOT) != 0) state = WidgetVisualState::Hover;
+        else if ((draw->uItemState & CDIS_FOCUS) != 0) state = WidgetVisualState::Focus;
+        const auto resolved = Resolve(notification->hwndFrom, resolver, state);
+        auto* mutableDraw = const_cast<NMCUSTOMDRAW*>(draw);
+        mutableDraw->clrText = resolved.foreground != CLR_INVALID ? resolved.foreground : StateForeground(m_palette, state);
+        mutableDraw->clrTextBk = resolved.background != CLR_INVALID ? resolved.background :
+            (state == WidgetVisualState::Selected ? m_palette.selectionBackground : StateBackground(m_palette, state));
+        return CDRF_DODEFAULT;
+    }
+}
