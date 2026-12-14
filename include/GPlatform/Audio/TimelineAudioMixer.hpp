@@ -418,7 +418,7 @@ namespace GPlatform::Audio
                     limitedLeft = std::clamp(limitedLeft, -ceiling, ceiling);
                     limitedRight = std::clamp(limitedRight, -ceiling, ceiling);
                 }
-                if (limiterTarget < 0.9999f) ++limitedFramesInBlock;
+                if (limiterEnabled && m_limiterGain < 0.9999f) ++limitedFramesInBlock;
                 output[offset] = limitedLeft;
                 output[offset + 1] = limitedRight;
                 blockPeakAfter = (std::max)(blockPeakAfter,
