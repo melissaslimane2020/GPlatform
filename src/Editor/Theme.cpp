@@ -691,6 +691,7 @@ namespace GPlatform::Editor
     bool ThemeManager::RemoveWidgetStyle(const WidgetKey& controlId) noexcept
     {
         const auto removed = m_widgetStyles.erase(controlId) != 0;
+        if (m_stylingEngine) m_stylingEngine->RemoveWidget(controlId);
         if (removed) RebuildResources();
         return removed;
     }
@@ -709,6 +710,7 @@ namespace GPlatform::Editor
         ThemePalette palette{};
         ThemeMetrics metrics{};
         m_widgetStyles.clear();
+        if (m_stylingEngine) m_stylingEngine->Clear();
         m_widgetIdentityOverrides.clear();
         std::string line;
         while (std::getline(input, line))
@@ -1354,7 +1356,11 @@ namespace GPlatform::Editor
             if (m_stylingEngine) (void)m_stylingEngine->SetState(key, state);
             const auto* base = FindWidgetStyle(key);
             const ThemeWidgetStyle inherited = base ? *base : ThemeWidgetStyle{};
-            const auto resolved = m_stylingEngine ? m_stylingEngine->Resolve(key, inherited) : inherited;
+            auto resolved = m_stylingEngine ? m_stylingEngine->Resolve(key, inherited) : inherited;
+            if (state == WidgetVisualState::Hover && resolved.background != CLR_INVALID)
+                resolved.hover = resolved.background;
+            if (state == WidgetVisualState::Pressed && resolved.background != CLR_INVALID)
+                resolved.pressed = resolved.background;
             DrawRoundedButton(*item, m_palette, m_metrics, &resolved);
             return true;
         }
