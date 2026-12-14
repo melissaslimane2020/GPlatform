@@ -63,6 +63,36 @@ int main()
         const double measured = static_cast<double>(crossings) * pitchSampleRate / frames;
         assert(std::abs(measured - pitchTestFrequency) < 100.0);
     }
+    // Advanced playback gain: master gain changes are ramped, while a
+    // linked-channel peak limiter prevents summed sources from clipping.
+    {
+        Audio::TimelineAudioMixer gainMixer;
+        const int gainSource = gainMixer.AcquireSource();
+        assert(gainSource >= 0);
+        std::array<float, 256> hotSignal{};
+        hotSignal.fill(1.5f);
+        assert(gainMixer.Submit(gainSource, 0, hotSignal.data(), 128,
+            48000, 2, 1.0f, 0.0f));
+        std::array<float, 256> limitedOutput{};
+        gainMixer.Mix(limitedOutput.data(), 128, 48000, 0);
+        for (const float sample : limitedOutput)
+            assert(std::isfinite(sample) && std::abs(sample) <= 0.98001f);
+        auto gainStats = gainMixer.GetGainControlStats();
+        assert(gainStats.peakBeforeLimiter > 1.0f);
+        assert(gainStats.peakAfterLimiter <= 0.98001f);
+        assert(gainStats.limitedFrames > 0);
+        assert(gainStats.limiterReductionDb > 0.0f);
+
+        assert(gainMixer.SetMasterGainDb(-6.0f));
+        assert(!gainMixer.SetMasterGainDb(13.0f));
+        assert(!gainMixer.SetMasterGain(std::numeric_limits<float>::quiet_NaN()));
+        assert(gainMixer.SetLimiterCeiling(0.9f));
+        assert(!gainMixer.SetLimiterCeiling(1.1f));
+        assert(gainMixer.SetLimiterEnabled(false));
+        assert(gainMixer.SetMasterGain(1.0f));
+        gainMixer.ReleaseSource(gainSource);
+    }
+
     using namespace GPlatform;
     Audio::TimelineAudioMixer mixer;
     const int left = mixer.AcquireSource();
