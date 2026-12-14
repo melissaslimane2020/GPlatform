@@ -50,6 +50,10 @@ namespace GPlatform::Editor
         constexpr int ApplyPresetId = 131;
         constexpr int SavePresetId = 132;
         constexpr int ExportId = 133;
+        constexpr int ValidatePresetId = 134;
+        constexpr int RenamePresetId = 135;
+        constexpr int DeletePresetId = 136;
+        constexpr int RefreshPresetsId = 137;
 
         constexpr std::array<const wchar_t*, 8> CategoryNames{
             L"Colors", L"Typography", L"Spacing", L"Components",
@@ -85,6 +89,7 @@ namespace GPlatform::Editor
             HWND status = nullptr;
             std::vector<ThemeDesignerToken> visibleTokens;
             std::vector<std::string> widgetKeys;
+            std::vector<std::filesystem::path> presetPaths;
             ThemeDesignerCategory category = ThemeDesignerCategory::Colors;
             bool accepted = false;
             bool closing = false;
@@ -175,9 +180,25 @@ namespace GPlatform::Editor
             if (error) MessageBeep(MB_ICONWARNING);
         }
 
+        std::filesystem::path PresetDirectory(const std::filesystem::path& themePath);
+
         void PopulateTokens(DesignerState& state)
         {
             SendMessageW(state.tokens, LB_RESETCONTENT, 0, 0);
+            if (state.category == ThemeDesignerCategory::Presets)
+            {
+                state.presetPaths = state.model.ListPresets(PresetDirectory(state.path));
+                for (const auto& preset : state.presetPaths)
+                {
+                    const auto label = preset.filename().wstring();
+                    SendMessageW(state.tokens, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+                }
+                SetText(state.tokenValue, L"");
+                SetText(state.tokenSource, L"Preset files are validated before applying.");
+                SetStatus(state, state.presetPaths.empty() ? L"No .gtheme presets found. Use Save Preset to create one." : L"Preset directory loaded; select a file to validate, rename, delete or apply.");
+                return;
+            }
+            state.presetPaths.clear();
             state.visibleTokens = state.model.Tokens(state.category);
             for (const auto& token : state.visibleTokens)
             {
@@ -423,6 +444,10 @@ namespace GPlatform::Editor
                 AddControl(window, L"BUTTON", L"Apply Preset", BS_PUSHBUTTON, 610, 8, 100, 26, ApplyPresetId);
                 AddControl(window, L"BUTTON", L"Save Preset", BS_PUSHBUTTON, 718, 8, 100, 26, SavePresetId);
                 AddControl(window, L"BUTTON", L"Export", BS_PUSHBUTTON, 826, 8, 82, 26, ExportId);
+                AddControl(window, L"BUTTON", L"Validate", BS_PUSHBUTTON, 520, 584, 90, 26, ValidatePresetId);
+                AddControl(window, L"BUTTON", L"Rename", BS_PUSHBUTTON, 618, 584, 90, 26, RenamePresetId);
+                AddControl(window, L"BUTTON", L"Delete", BS_PUSHBUTTON, 716, 584, 90, 26, DeletePresetId);
+                AddControl(window, L"BUTTON", L"Refresh", BS_PUSHBUTTON, 814, 584, 90, 26, RefreshPresetsId);
                 AddControl(window, L"STATIC", L"Categories", SS_LEFT, 12, 10, 150, 20, -1);
                 AddControl(window, L"STATIC", L"Registered tokens", SS_LEFT, 174, 10, 330, 20, -1);
                 AddControl(window, L"STATIC", L"Live Widgets (stable logical keys)", SS_LEFT, 12, 276, 492, 20, -1);
@@ -520,6 +545,16 @@ namespace GPlatform::Editor
                 if (command == TokenListId && HIWORD(wParam) == LBN_SELCHANGE)
                 {
                     const int selected = static_cast<int>(SendMessageW(state->tokens, LB_GETCURSEL, 0, 0));
+                    if (state->category == ThemeDesignerCategory::Presets)
+                    {
+                        if (selected >= 0 && selected < static_cast<int>(state->presetPaths.size()))
+                        {
+                            SetText(state->tokenValue, state->presetPaths[static_cast<std::size_t>(selected)].wstring());
+                            SetText(state->tokenSource, L"Source: Preset file");
+                            SetStatus(*state, L"Preset selected. Run Validate before applying it.");
+                        }
+                        return 0;
+                    }
                     if (selected >= 0 && selected < static_cast<int>(state->visibleTokens.size()))
                     {
                         const auto& token = state->visibleTokens[static_cast<std::size_t>(selected)];
@@ -569,12 +604,51 @@ namespace GPlatform::Editor
                 {
                     const auto presetDirectory = PresetDirectory(state->path);
                     if (presetDirectory.empty()) { SetStatus(*state, L"Could not create the ThemePresets directory.", true); return 0; }
-                    const auto preset = ChooseThemeFile(window, false, presetDirectory);
+                    const int selectedPreset = static_cast<int>(SendMessageW(state->tokens, LB_GETCURSEL, 0, 0));
+                    const auto preset = state->category == ThemeDesignerCategory::Presets && selectedPreset >= 0 &&
+                        selectedPreset < static_cast<int>(state->presetPaths.size())
+                        ? state->presetPaths[static_cast<std::size_t>(selectedPreset)]
+                        : ChooseThemeFile(window, false, presetDirectory);
                     if (preset.empty()) return 0;
+                    if (!state->model.ValidatePreset(preset)) { SetStatus(*state, L"Preset validation failed; live theme was restored.", true); return 0; }
                     const bool applied = state->model.ApplyPreset(preset);
                     SetStatus(*state, applied ? L"Preset loaded into the live theme and added to Undo history." :
                         L"Preset import failed; the previous theme snapshot was restored.", !applied);
                     if (applied) { PopulateTokens(*state); PopulateWidgetFields(*state); UpdateActionState(*state); }
+                    return 0;
+                }
+                if (command == ValidatePresetId || command == RenamePresetId || command == DeletePresetId || command == RefreshPresetsId)
+                {
+                    const auto directory = PresetDirectory(state->path);
+                    const int selected = static_cast<int>(SendMessageW(state->tokens, LB_GETCURSEL, 0, 0));
+                    if (command == RefreshPresetsId) { PopulateTokens(*state); return 0; }
+                    if (state->category != ThemeDesignerCategory::Presets || selected < 0 || selected >= static_cast<int>(state->presetPaths.size()))
+                    { SetStatus(*state, L"Select a preset in the Presets category first.", true); return 0; }
+                    const auto selectedPath = state->presetPaths[static_cast<std::size_t>(selected)];
+                    if (command == ValidatePresetId)
+                    {
+                        const bool valid = state->model.ValidatePreset(selectedPath);
+                        SetStatus(*state, valid ? L"Preset file is valid and the active theme was restored after inspection." : L"Preset file is invalid or could not be loaded.", !valid);
+                    }
+                    else if (command == DeletePresetId)
+                    {
+                        if (MessageBoxW(window, L"Delete the selected preset file permanently?", L"Delete Theme Preset", MB_YESNO | MB_ICONWARNING) == IDYES)
+                        {
+                            const bool removed = state->model.DeletePreset(directory, selectedPath);
+                            SetStatus(*state, removed ? L"Preset file deleted." : L"Preset deletion failed.", !removed);
+                            PopulateTokens(*state);
+                        }
+                    }
+                    else
+                    {
+                        const auto target = ChooseThemeFile(window, true, directory);
+                        if (!target.empty() && target.parent_path() == directory)
+                        {
+                            const bool renamed = state->model.RenamePreset(directory, selectedPath, target.filename().string());
+                            SetStatus(*state, renamed ? L"Preset renamed." : L"Preset rename failed or target already exists.", !renamed);
+                            PopulateTokens(*state);
+                        }
+                    }
                     return 0;
                 }
                 if (command == SavePresetId || command == ExportId)

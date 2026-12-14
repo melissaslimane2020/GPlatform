@@ -98,11 +98,11 @@ int main()
     const auto invalidPreset = presetDirectory / L"invalid.gtheme";
     { std::ofstream invalid(invalidPreset, std::ios::binary); invalid << "not a theme"; }
     if (model.ValidatePreset(invalidPreset)) return 42;
-    if (!model.RenamePreset(managedPreset, "renamed")) return 43;
+    if (!model.RenamePreset(presetDirectory, managedPreset, "renamed")) return 43;
     const auto renamedPreset = presetDirectory / L"renamed.gtheme";
     if (!std::filesystem::exists(renamedPreset) || std::filesystem::exists(managedPreset)) return 44;
-    if (!model.DeletePreset(renamedPreset) || std::filesystem::exists(renamedPreset)) return 45;
-    if (model.DeletePreset(presetDirectory / L"../outside.gtheme")) return 46;
+    if (!model.DeletePreset(presetDirectory, renamedPreset) || std::filesystem::exists(renamedPreset)) return 45;
+    if (model.DeletePreset(presetDirectory, presetDirectory / L"../outside.gtheme")) return 46;
     std::filesystem::remove_all(presetDirectory, presetError);
 
     std::error_code error;

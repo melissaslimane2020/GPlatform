@@ -5,6 +5,7 @@
 #include <sstream>
 #include <utility>
 #include <cctype>
+#include <cwctype>
 
 namespace GPlatform::Editor
 {
@@ -204,10 +205,11 @@ namespace GPlatform::Editor
         return valid && restored;
     }
 
-    bool ThemeDesignerModel::RenamePreset(const std::filesystem::path& path, std::string_view newName) const
+    bool ThemeDesignerModel::RenamePreset(const std::filesystem::path& directory, const std::filesystem::path& path, std::string_view newName) const
     {
         if (path.empty() || newName.empty() || newName.size() > 96) return false;
-        const std::filesystem::path name = std::filesystem::u8path(newName);
+        if (directory.empty()) return false;
+        const std::filesystem::path name{ std::string(newName) };
         if (name.has_parent_path() || name.filename() != name || name == L"." || name == L"..") return false;
         std::filesystem::path destination = name;
         if (destination.extension().empty()) destination += L".gtheme";
@@ -218,24 +220,28 @@ namespace GPlatform::Editor
         std::error_code error;
         const auto sourceParent = std::filesystem::weakly_canonical(path.parent_path(), error);
         if (error) return false;
-        const auto destinationParent = std::filesystem::weakly_canonical(path.parent_path(), error);
-        if (error || sourceParent != destinationParent ||
+        const auto allowedParent = std::filesystem::weakly_canonical(directory, error);
+        if (error || sourceParent != allowedParent ||
             !std::filesystem::is_regular_file(path, error) || error) return false;
-        const auto target = path.parent_path() / destination;
+        const auto target = allowedParent / destination;
         if (std::filesystem::exists(target, error) || error) return false;
         std::filesystem::rename(path, target, error);
         return !error;
     }
 
-    bool ThemeDesignerModel::DeletePreset(const std::filesystem::path& path) const
+    bool ThemeDesignerModel::DeletePreset(const std::filesystem::path& directory, const std::filesystem::path& path) const
     {
-        if (path.empty()) return false;
+        if (directory.empty() || path.empty()) return false;
         auto extension = path.extension().wstring();
         std::transform(extension.begin(), extension.end(), extension.begin(),
             [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
         if (extension != L".gtheme") return false;
         std::error_code error;
-        if (!std::filesystem::is_regular_file(path, error) || error) return false;
+        const auto sourceParent = std::filesystem::weakly_canonical(path.parent_path(), error);
+        if (error) return false;
+        const auto allowedParent = std::filesystem::weakly_canonical(directory, error);
+        if (error || sourceParent != allowedParent ||
+            !std::filesystem::is_regular_file(path, error) || error) return false;
         return std::filesystem::remove(path, error) && !error;
     }
 
