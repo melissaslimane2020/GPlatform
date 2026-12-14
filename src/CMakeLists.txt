@@ -3,6 +3,7 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 add_library(GPlatformRuntime STATIC
+    Core/AtomicConfigurationStore.cpp
     Core/Configuration.cpp
     Core/ConfigurationProfiles.cpp
     Scene/World.cpp
