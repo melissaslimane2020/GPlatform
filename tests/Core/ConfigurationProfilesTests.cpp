@@ -104,7 +104,7 @@ int main()
         {
             std::ofstream output(root / "Editor.cfg");
             output << "runtime.profile = Editor\\n";
-            output << "renderer.vsync = not-a-boolean\\n";
+            output << "renderer.vsync = not-a-boolean\n";
         }
         Require(!ConfigurationProfileManager::Load(ConfigurationProfile::Editor,
             root, configuration, &issues), "schema-invalid profile value was accepted");
