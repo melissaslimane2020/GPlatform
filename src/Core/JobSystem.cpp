@@ -9,6 +9,32 @@ namespace GPlatform::Core
         (void)Shutdown();
     }
 
+    bool JobSystem::ConfigureWorkerScaling(const std::size_t minimumWorkers,
+        const std::size_t maximumWorkers, const std::size_t pendingJobsPerWorker,
+        const std::chrono::milliseconds idleRetirementTimeout) noexcept
+    {
+        if (minimumWorkers == 0 || maximumWorkers < minimumWorkers ||
+            maximumWorkers > 32 || pendingJobsPerWorker == 0 ||
+            idleRetirementTimeout <= std::chrono::milliseconds::zero())
+            return false;
+
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
+        std::scoped_lock lock(m_mutex);
+        if (m_accepting || !m_workers.empty())
+            return false;
+        m_minWorkerCount = minimumWorkers;
+        m_maxWorkerCount = maximumWorkers;
+        m_pendingJobsPerWorker = pendingJobsPerWorker;
+        m_idleRetirementTimeout = idleRetirementTimeout;
+        return true;
+    }
+
+    bool JobSystem::WorkerScalingEnabled() const noexcept
+    {
+        std::scoped_lock lock(m_mutex);
+        return m_maxWorkerCount > m_minWorkerCount;
+    }
+
     bool JobSystem::Start(const std::size_t workerCount)
     {
         std::scoped_lock lifecycleLock(m_lifecycleMutex);
@@ -19,15 +45,16 @@ namespace GPlatform::Core
         const auto hardwareCount = static_cast<std::size_t>(std::thread::hardware_concurrency());
         const auto defaultCount = hardwareCount > 1 ? hardwareCount - 1 : 1;
         const auto requestedCount = workerCount == 0 ? defaultCount : workerCount;
-        const auto count = std::clamp(requestedCount, std::size_t{1}, std::size_t{32});
+        const auto count = std::clamp(requestedCount, m_minWorkerCount, m_maxWorkerCount);
 
         try
         {
             m_queues.clear();
-            m_queues.reserve(count);
-            for (std::size_t index = 0; index < count; ++index)
+            m_queues.reserve(m_maxWorkerCount);
+            for (std::size_t index = 0; index < m_maxWorkerCount; ++index)
                 m_queues.push_back(std::make_unique<WorkerQueue>());
-            m_workers.reserve(count);
+            m_workers.clear();
+            m_workers.reserve(m_maxWorkerCount);
         }
         catch (...)
         {
@@ -37,6 +64,9 @@ namespace GPlatform::Core
 
         m_stopping = false;
         m_exitedWorkers = 0;
+        m_totalStartedWorkers = 0;
+        m_activeWorkerCount.store(count, std::memory_order_release);
+        for (auto& exited : m_workerExited) exited.store(true, std::memory_order_relaxed);
         m_nextQueue.store(0, std::memory_order_relaxed);
         m_pendingJobs.store(0, std::memory_order_relaxed);
         m_stealCount.store(0, std::memory_order_relaxed);
@@ -44,7 +74,11 @@ namespace GPlatform::Core
         try
         {
             for (std::size_t index = 0; index < count; ++index)
+            {
+                m_workerExited[index].store(false, std::memory_order_relaxed);
                 m_workers.emplace_back([this, index] { WorkerLoop(index); });
+                ++m_totalStartedWorkers;
+            }
         }
         catch (...)
         {
@@ -57,6 +91,8 @@ namespace GPlatform::Core
             lock.lock();
             m_workers.clear();
             m_queues.clear();
+            m_activeWorkerCount.store(0, std::memory_order_release);
+            m_totalStartedWorkers = 0;
             m_stopping = false;
             m_exitedWorkers = 0;
             return false;
@@ -73,6 +109,7 @@ namespace GPlatform::Core
         {
             m_accepting = false;
             m_stopping = false;
+            m_activeWorkerCount.store(0, std::memory_order_release);
             report.completed = true;
             return report;
         }
@@ -90,11 +127,11 @@ namespace GPlatform::Core
         if (calledFromWorker)
         {
             report.pendingJobsAtTimeout = m_pendingJobs.load(std::memory_order_acquire);
-            report.activeWorkersAtTimeout = m_workers.size() - m_exitedWorkers;
+            report.activeWorkersAtTimeout = m_activeWorkerCount.load(std::memory_order_acquire);
             return report;
         }
 
-        const auto allWorkersExited = [this] { return m_exitedWorkers == m_workers.size(); };
+        const auto allWorkersExited = [this] { return m_exitedWorkers == m_totalStartedWorkers; };
         if (!m_condition.wait_for(lock, timeout, allWorkersExited))
         {
             report.exceededTimeout = true;
@@ -111,6 +148,8 @@ namespace GPlatform::Core
         lock.lock();
         m_workers.clear();
         m_queues.clear();
+        m_activeWorkerCount.store(0, std::memory_order_release);
+        m_totalStartedWorkers = 0;
         m_pendingJobs.store(0, std::memory_order_relaxed);
         m_exitedWorkers = 0;
         m_stopping = false;
@@ -131,8 +170,7 @@ namespace GPlatform::Core
 
     std::size_t JobSystem::WorkerCount() const noexcept
     {
-        std::scoped_lock lock(m_mutex);
-        return m_workers.size();
+        return m_activeWorkerCount.load(std::memory_order_acquire);
     }
 
     std::size_t JobSystem::StealCount() const noexcept
@@ -148,8 +186,8 @@ namespace GPlatform::Core
     bool JobSystem::TryTakeJob(const std::size_t workerIndex,
         std::function<void()>& job) noexcept
     {
-        const auto count = m_queues.size();
-        if (count == 0 || workerIndex >= count)
+        const auto count = m_activeWorkerCount.load(std::memory_order_acquire);
+        if (count == 0 || workerIndex >= count || workerIndex >= m_queues.size())
             return false;
         const auto workerBit = std::uint32_t{1} << workerIndex;
 
@@ -211,6 +249,59 @@ namespace GPlatform::Core
         return false;
     }
 
+    void JobSystem::MaybeScaleUp() noexcept
+    {
+        // Serialize thread-handle reuse with Start/Shutdown. Queue submission and
+        // retirement use m_mutex, so the active prefix cannot change mid-enqueue.
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
+        std::unique_lock lock(m_mutex);
+        if (!m_accepting || m_stopping)
+            return;
+
+        const auto active = m_activeWorkerCount.load(std::memory_order_acquire);
+        const auto pending = m_pendingJobs.load(std::memory_order_acquire);
+        if (active >= m_maxWorkerCount ||
+            pending <= active * m_pendingJobsPerWorker)
+            return;
+
+        const auto index = active;
+        if (index < m_workers.size())
+        {
+            if (!m_workerExited[index].load(std::memory_order_acquire))
+                return;
+            lock.unlock();
+            if (m_workers[index].joinable())
+                m_workers[index].join();
+            lock.lock();
+            if (!m_accepting || m_stopping ||
+                m_activeWorkerCount.load(std::memory_order_acquire) != index)
+                return;
+        }
+        else if (index != m_workers.size())
+        {
+            return;
+        }
+
+        m_workerExited[index].store(false, std::memory_order_release);
+        m_activeWorkerCount.store(index + 1, std::memory_order_release);
+        try
+        {
+            if (index == m_workers.size())
+                m_workers.emplace_back([this, index] { WorkerLoop(index); });
+            else
+                m_workers[index] = std::thread([this, index] { WorkerLoop(index); });
+            ++m_totalStartedWorkers;
+        }
+        catch (...)
+        {
+            m_activeWorkerCount.store(index, std::memory_order_release);
+            m_workerExited[index].store(true, std::memory_order_release);
+            return;
+        }
+        lock.unlock();
+        m_condition.notify_all();
+    }
+
     void JobSystem::WorkerLoop(const std::size_t workerIndex) noexcept
     {
         g_currentJobSystem = this;
@@ -226,25 +317,50 @@ namespace GPlatform::Core
             }
 
             std::unique_lock lock(m_mutex);
-            m_condition.wait(lock, [this, workerIndex]
+            const auto exitWorker = [this, workerIndex]
             {
-                // Do not spin on work pinned to a different worker. Wake only
-                // for runnable work or when shutdown has drained the queues.
-                return HasRunnableJob(workerIndex) || (m_stopping && !HasPendingJobs());
-            });
-
-            if (m_stopping && !HasPendingJobs())
-            {
+                m_workerExited[workerIndex].store(true, std::memory_order_release);
                 ++m_exitedWorkers;
                 m_condition.notify_all();
                 g_currentJobSystem = nullptr;
                 g_currentWorkerIndex = ExternalThreadIndex;
+            };
+
+            if (workerIndex >= m_activeWorkerCount.load(std::memory_order_acquire))
+            {
+                exitWorker();
                 return;
             }
-            // A pending item may briefly be locked by another thief. Recheck
-            // all queues instead of assuming that the wake-up owns a job.
+
+            const bool signalled = m_condition.wait_for(lock, m_idleRetirementTimeout,
+                [this, workerIndex]
+                {
+                    return HasRunnableJob(workerIndex) ||
+                        (m_stopping && !HasPendingJobs()) ||
+                        workerIndex >= m_activeWorkerCount.load(std::memory_order_acquire);
+                });
+
+            if (m_stopping && !HasPendingJobs())
+            {
+                exitWorker();
+                return;
+            }
+
+            if (!signalled &&
+                workerIndex + 1 == m_activeWorkerCount.load(std::memory_order_acquire) &&
+                m_activeWorkerCount.load(std::memory_order_relaxed) > m_minWorkerCount &&
+                !HasRunnableJob(workerIndex))
+            {
+                // Only the highest worker slot retires. Any job pinned to this
+                // worker keeps HasRunnableJob true, so affinity work is drained first.
+                m_activeWorkerCount.store(workerIndex, std::memory_order_release);
+                exitWorker();
+                return;
+            }
+
             lock.unlock();
-            std::this_thread::yield();
+            if (!signalled)
+                std::this_thread::yield();
         }
     }
 }
