@@ -17,6 +17,13 @@ namespace GPlatform::Runtime
         SceneWrite = 1ULL << 3U
     };
 
+    [[nodiscard]] constexpr RuntimePluginCapability operator|(
+        RuntimePluginCapability left, RuntimePluginCapability right) noexcept
+    {
+        return static_cast<RuntimePluginCapability>(
+            static_cast<std::uint64_t>(left) | static_cast<std::uint64_t>(right));
+    }
+
     [[nodiscard]] constexpr std::uint64_t PluginCapabilityBits(
         RuntimePluginCapability value) noexcept
     {
