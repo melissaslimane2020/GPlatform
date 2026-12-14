@@ -223,6 +223,19 @@ struct AudioVoiceVirtualizationStats {
     std::uint64_t reactivationDeferredByVoiceBudget = 0;
 };
 
+enum class AudioVoiceCommandType : std::uint8_t { Play, Pause, Stop, SetVolume, SetPitch, SetPosition };
+struct AudioVoiceCommand {
+    std::uint64_t voiceId = 0;
+    AudioVoiceCommandType type = AudioVoiceCommandType::Play;
+    float value = 0.0f;
+    std::array<float, 3> position{};
+};
+struct AudioVoiceCommandQueueStats {
+    std::uint64_t submitted = 0, executed = 0, rejected = 0;
+    std::uint64_t queueFull = 0, producerContention = 0, invalidVoice = 0;
+    std::uint64_t cancelledOnShutdown = 0, deferredBatches = 0, maxObservedOccupancy = 0;
+    std::size_t approximateDepth = 0, capacity = 0;
+};
 struct AudioCommandQueueStats {
     std::uint64_t submitted = 0;
     std::uint64_t executed = 0;
@@ -655,6 +668,10 @@ public:
     [[nodiscard]] AudioCommandSubmissionResult SubmitBusDspEnabledCommand(
         AudioBusCommandHandle bus, bool enabled) noexcept;
     [[nodiscard]] AudioCommandQueueStats GetCommandQueueStats() const noexcept;
+    // Bounded MPSC queue: producers only publish POD commands; one control thread drains them.
+    [[nodiscard]] AudioCommandSubmissionResult SubmitVoiceCommand(const AudioVoiceCommand& command) noexcept;
+    [[nodiscard]] std::size_t ProcessVoiceCommandQueue(std::size_t maxCommands = 64);
+    [[nodiscard]] AudioVoiceCommandQueueStats GetVoiceCommandQueueStats() const noexcept;
     [[nodiscard]] AudioVoiceStealingStats GetVoiceStealingStats() const noexcept;
     // Call after listener/voice transforms are updated; performs distance-based suspend/reactivate.
     [[nodiscard]] AudioVoiceVirtualizationStats UpdateVoiceVirtualization() noexcept;
