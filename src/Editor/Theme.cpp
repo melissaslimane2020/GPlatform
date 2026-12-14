@@ -133,7 +133,7 @@ namespace GPlatform::Editor
                 if (GetClassNameW(node, className, static_cast<int>(std::size(className))) <= 0) return {};
                 const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, className, -1, nullptr, 0, nullptr, nullptr);
                 if (count <= 1) return {};
-                std::string utf8(static_cast<std::size_t>(count), '\\0');
+                std::string utf8(static_cast<std::size_t>(count), '\0');
                 if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, className, -1, utf8.data(), count, nullptr, nullptr)) return {};
                 utf8.pop_back();
                 key += "/" + EncodeWidgetKey(utf8) + ":" + std::to_string(static_cast<std::uint32_t>(GetDlgCtrlID(node)));
