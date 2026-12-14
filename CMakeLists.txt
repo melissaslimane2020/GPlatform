@@ -291,6 +291,8 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformThemePreviewTests
         tests/Core/ThemePreviewTests.cpp
         src/Editor/Theme.cpp
+        src/Editor/ThemeDesigner.cpp
+        src/Editor/ThemeDesignerModel.cpp
         src/Editor/ThemeTokens.cpp
         src/Editor/ThemeChangeDispatcher.cpp
         src/Editor/ThemePreviewSession.cpp
