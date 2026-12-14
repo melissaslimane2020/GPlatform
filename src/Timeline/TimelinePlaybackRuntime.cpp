@@ -139,7 +139,17 @@ namespace GPlatform::Timeline
     bool TimelinePlaybackRuntime::Seek(Tick position) noexcept
     {
         if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
-        try { const bool sought = m_controller.Seek(position); if (sought) m_lastGameplayEventPosition = position; return sought; }
+        try
+        {
+            const bool sought = m_controller.Seek(position);
+            if (sought)
+            {
+                m_lastGameplayEventPosition = position;
+                m_scheduler.InvalidateForSeek();
+                if (m_initialized) m_audioBridge.ForceResynchronize(m_controller.Snapshot());
+            }
+            return sought;
+        }
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
     }
 
@@ -149,7 +159,12 @@ namespace GPlatform::Timeline
         try
         {
             const bool sought = m_controller.SeekFrame(frame);
-            if (sought) m_lastGameplayEventPosition = m_controller.Snapshot().position;
+            if (sought)
+            {
+                m_lastGameplayEventPosition = m_controller.Snapshot().position;
+                m_scheduler.InvalidateForSeek();
+                if (m_initialized) m_audioBridge.ForceResynchronize(m_controller.Snapshot());
+            }
             return sought;
         }
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
@@ -158,7 +173,12 @@ namespace GPlatform::Timeline
     bool TimelinePlaybackRuntime::BeginScrub() noexcept
     {
         if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
-        try { return m_controller.BeginScrub(); }
+        try
+        {
+            const bool began = m_controller.BeginScrub();
+            if (began && m_initialized) m_audioBridge.ForceResynchronize(m_controller.Snapshot());
+            return began;
+        }
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
     }
 
@@ -168,7 +188,12 @@ namespace GPlatform::Timeline
         try
         {
             const bool scrubbed = m_controller.ScrubTo(position, snapToFrame);
-            if (scrubbed) m_lastGameplayEventPosition = m_controller.Snapshot().position;
+            if (scrubbed)
+            {
+                m_lastGameplayEventPosition = m_controller.Snapshot().position;
+                m_scheduler.InvalidateForSeek();
+                if (m_initialized) m_audioBridge.ForceResynchronize(m_controller.Snapshot());
+            }
             return scrubbed;
         }
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
@@ -180,7 +205,12 @@ namespace GPlatform::Timeline
         try
         {
             const bool scrubbed = m_controller.ScrubToFrame(frame);
-            if (scrubbed) m_lastGameplayEventPosition = m_controller.Snapshot().position;
+            if (scrubbed)
+            {
+                m_lastGameplayEventPosition = m_controller.Snapshot().position;
+                m_scheduler.InvalidateForSeek();
+                if (m_initialized) m_audioBridge.ForceResynchronize(m_controller.Snapshot());
+            }
             return scrubbed;
         }
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
@@ -189,7 +219,16 @@ namespace GPlatform::Timeline
     bool TimelinePlaybackRuntime::EndScrub(bool resumePlayback) noexcept
     {
         if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
-        try { return m_controller.EndScrub(resumePlayback); }
+        try
+        {
+            const bool ended = m_controller.EndScrub(resumePlayback);
+            if (ended)
+            {
+                m_scheduler.InvalidateForSeek();
+                if (m_initialized) m_audioBridge.ForceResynchronize(m_controller.Snapshot());
+            }
+            return ended;
+        }
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
     }
 
