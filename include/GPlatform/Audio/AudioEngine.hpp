@@ -49,6 +49,23 @@ struct AudioEngineConfig {
     unsigned int maxVoices = 256;
     // Interleaved timeline PCM ring capacity. Used when no direct timeline callback is installed.
     unsigned int timelineBufferFrames = 16384;
+    // Total engine-managed memory budget. Voice reservations are admission-control
+    // charges for opaque miniaudio decoder/resource-manager allocations.
+    std::uint64_t memoryBudgetBytes = 512ull * 1024ull * 1024ull;
+    std::uint64_t streamVoiceReservationBytes = 512ull * 1024ull;
+    std::uint64_t decodedVoiceReservationBytes = 1024ull * 1024ull;
+};
+struct AudioMemoryBudgetStats {
+    std::uint64_t budgetBytes = 0;
+    std::uint64_t committedBytes = 0;
+    std::uint64_t peakCommittedBytes = 0;
+    std::uint64_t engineOwnedBytes = 0;
+    std::uint64_t reservedVoiceBytes = 0;
+    std::uint64_t streamVoiceReservations = 0;
+    std::uint64_t decodedVoiceReservations = 0;
+    std::uint64_t currentVoiceReservations = 0;
+    std::uint64_t rejectedVoiceRequests = 0;
+    bool withinBudget = true;
 };
 enum class AudioSampleFormat : std::uint8_t { Unknown, Unsigned8, Signed16, Signed24, Signed32, Float32 };
 struct AudioFormatInfo {
@@ -310,6 +327,9 @@ public:
         const std::array<float, 3>& direction, const std::array<float, 3>& worldUp) noexcept;
     [[nodiscard]] std::string GetLastError() const;
     [[nodiscard]] AudioResourceOwnershipStats GetResourceOwnershipStats() const noexcept;
+    // Exact accounting for engine-owned buffers plus admission reservations for
+    // decoder resources whose internal allocations are not exposed by miniaudio.
+    [[nodiscard]] AudioMemoryBudgetStats GetMemoryBudgetStats() const noexcept;
     [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
 private:
     std::shared_ptr<Detail::AudioEngineState> m_state;
