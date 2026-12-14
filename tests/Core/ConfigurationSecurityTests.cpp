@@ -69,7 +69,7 @@ int main()
         const auto legacyPath = std::filesystem::temp_directory_path() / "gplatform-legacy-secret-configuration-test.cfg";
         {
             std::ofstream legacy(legacyPath, std::ios::binary | std::ios::trunc);
-            legacy << "service.api_token = " << secret << "\\n";
+            legacy << "service.api_token = " << secret << "\n";
         }
         GPlatform::Core::Configuration migratedLegacy;
         Require(migratedLegacy.Load(legacyPath), "legacy plaintext secret configuration could not be loaded and secured");
