@@ -573,6 +573,195 @@ namespace GPlatform::Editor
         catch (...) { return false; }
     }
 
+    bool ThemeManager::EditWidgetInspector(HWND owner, const std::filesystem::path& path) noexcept
+    {
+        struct State
+        {
+            ThemeManager* theme;
+            std::filesystem::path path;
+            HWND owner;
+            HWND list = nullptr;
+            HWND background = nullptr;
+            HWND foreground = nullptr;
+            HWND width = nullptr;
+            HWND height = nullptr;
+            HWND fontPoints = nullptr;
+            HWND fontWeight = nullptr;
+            HWND fontFace = nullptr;
+            HWND enabled = nullptr;
+            HWND target = nullptr;
+            bool saved = false;
+        };
+        State state{ this, path, owner };
+        constexpr int ListId = 5101, BackgroundId = 5102, ForegroundId = 5103;
+        constexpr int WidthId = 5104, HeightId = 5105, FontPointsId = 5106;
+        constexpr int FontWeightId = 5107, FontFaceId = 5108, EnabledId = 5109;
+        constexpr int ApplyId = 5110, SaveId = 5111;
+        const auto create = [](HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style,
+            int x, int y, int w, int h, int id) -> HWND
+        {
+            return CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style,
+                x, y, w, h, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                GetModuleHandleW(nullptr), nullptr);
+        };
+        const auto windowProc = [](HWND window, UINT message, WPARAM wParam, LPARAM lParam) -> LRESULT
+        {
+            auto* data = reinterpret_cast<State*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+            if (message == WM_NCCREATE)
+            {
+                const auto* createInfo = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+                SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(createInfo->lpCreateParams));
+                return TRUE;
+            }
+            if (!data) return DefWindowProcW(window, message, wParam, lParam);
+            if (message == WM_COMMAND)
+            {
+                const int id = LOWORD(wParam);
+                if (id == ListId && HIWORD(wParam) == LBN_SELCHANGE)
+                {
+                    const LRESULT index = SendMessageW(data->list, LB_GETCURSEL, 0, 0);
+                    data->target = reinterpret_cast<HWND>(SendMessageW(data->list, LB_GETITEMDATA, index, 0));
+                    const auto* style = data->theme->FindWidgetStyle(StableWidgetId(data->target));
+                    const auto color = [](COLORREF value, COLORREF fallback)
+                    {
+                        wchar_t text[16]{};
+                        swprintf_s(text, L"%06X", static_cast<unsigned>(value == CLR_INVALID ? fallback : value));
+                        return std::wstring(text);
+                    };
+                    const auto set = [](HWND edit, const std::wstring& value) { SetWindowTextW(edit, value.c_str()); };
+                    ThemeWidgetStyle defaults{};
+                    const auto& value = style ? *style : defaults;
+                    set(data->background, color(value.background, data->theme->Palette().controlBackground));
+                    set(data->foreground, color(value.foreground, data->theme->Palette().textPrimary));
+                    set(data->width, std::to_wstring(value.width));
+                    set(data->height, std::to_wstring(value.height));
+                    set(data->fontPoints, std::to_wstring(value.fontPoints));
+                    set(data->fontWeight, std::to_wstring(value.fontWeight));
+                    set(data->fontFace, value.fontFace);
+                    SendMessageW(data->enabled, BM_SETCHECK, value.enabled ? BST_CHECKED : BST_UNCHECKED, 0);
+                    return 0;
+                }
+                if (id == ApplyId || id == SaveId)
+                {
+                    if (!data->target) return 0;
+                    const auto read = [](HWND edit) { wchar_t value[256]{}; GetWindowTextW(edit, value, 256); return std::wstring(value); };
+                    const auto parseColor = [&](HWND edit, COLORREF& output)
+                    {
+                        const auto value = read(edit);
+                        if (value.empty()) return true;
+                        wchar_t* end = nullptr; const auto parsed = wcstoul(value.c_str(), &end, 16);
+                        if (!end || *end || parsed > 0xfffffful) return false;
+                        output = static_cast<COLORREF>(parsed); return true;
+                    };
+                    ThemeWidgetStyle style{};
+                    if (!parseColor(data->background, style.background) || !parseColor(data->foreground, style.foreground))
+                    {
+                        MessageBoxW(window, L"Colors must be six hexadecimal digits (RRGGBB).", L"Widget Inspector", MB_OK | MB_ICONWARNING);
+                        return 0;
+                    }
+                    try
+                    {
+                        const auto integer = [&](HWND edit, int& target, int minimum, int maximum)
+                        {
+                            const auto value = read(edit);
+                            if (value.empty()) return true;
+                            size_t used = 0; const int parsed = std::stoi(value, &used);
+                            if (used != value.size() || parsed < minimum || parsed > maximum) return false;
+                            target = parsed; return true;
+                        };
+                        if (!integer(data->width, style.width, 0, 8192) ||
+                            !integer(data->height, style.height, 0, 8192) ||
+                            !integer(data->fontPoints, style.fontPoints, -1, 72) ||
+                            !integer(data->fontWeight, style.fontWeight, -1, 1000))
+                        {
+                            MessageBoxW(window, L"Invalid numeric value. Dimensions: 0-8192, font size: -1-72, weight: -1-1000.", L"Widget Inspector", MB_OK | MB_ICONWARNING);
+                            return 0;
+                        }
+                    }
+                    catch (...) { MessageBoxW(window, L"Invalid numeric value.", L"Widget Inspector", MB_OK | MB_ICONWARNING); return 0; }
+                    style.fontFace = read(data->fontFace);
+                    style.enabled = SendMessageW(data->enabled, BM_GETCHECK, 0, 0) == BST_CHECKED;
+                    if (!data->theme->SetWidgetStyle(StableWidgetId(data->target), style))
+                    {
+                        MessageBoxW(window, L"Could not apply this widget style.", L"Widget Inspector", MB_OK | MB_ICONERROR);
+                        return 0;
+                    }
+                    HWND root = GetAncestor(data->target, GA_ROOT);
+                    data->theme->ApplyToWindow(root);
+                    InvalidateRect(root, nullptr, TRUE);
+                    if (id == SaveId)
+                    {
+                        data->saved = data->theme->Save(data->path);
+                        if (!data->saved) MessageBoxW(window, L"Theme file could not be saved.", L"Widget Inspector", MB_OK | MB_ICONERROR);
+                    }
+                    return 0;
+                }
+                if (id == IDCANCEL) { DestroyWindow(window); return 0; }
+            }
+            if (message == WM_CLOSE) { DestroyWindow(window); return 0; }
+            return DefWindowProcW(window, message, wParam, lParam);
+        };
+        static const wchar_t className[] = L"GPlatform.Theme.WidgetInspector";
+        static bool registered = false;
+        if (!registered)
+        {
+            WNDCLASSEXW wc{ sizeof(wc) };
+            wc.lpfnWndProc = windowProc;
+            wc.hInstance = GetModuleHandleW(nullptr);
+            wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+            wc.lpszClassName = className;
+            registered = RegisterClassExW(&wc) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
+        }
+        if (!registered) return false;
+        HWND dialog = CreateWindowExW(WS_EX_DLGMODALFRAME, className, L"GPlatform — Widget Inspector",
+            WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 760, 570,
+            owner, nullptr, GetModuleHandleW(nullptr), &state);
+        if (!dialog) return false;
+        state.list = create(dialog, L"LISTBOX", L"", LBS_NOTIFY | WS_BORDER | WS_VSCROLL, 12, 12, 350, 490, ListId);
+        const auto label = [&](const wchar_t* text, int y) { create(dialog, L"STATIC", text, 0, 380, y, 130, 22, 0); };
+        const auto edit = [&](const wchar_t* text, int y, int id) { return create(dialog, L"EDIT", text, WS_BORDER | ES_AUTOHSCROLL, 515, y, 205, 24, id); };
+        label(L"Background (hex RGB)", 18); state.background = edit(L"", 16, BackgroundId);
+        label(L"Text color (hex RGB)", 54); state.foreground = edit(L"", 52, ForegroundId);
+        label(L"Width (blank = inherit)", 90); state.width = edit(L"", 88, WidthId);
+        label(L"Height (blank = inherit)", 126); state.height = edit(L"", 124, HeightId);
+        label(L"Font size (blank = inherit)", 162); state.fontPoints = edit(L"", 160, FontPointsId);
+        label(L"Font weight (400 normal)", 198); state.fontWeight = edit(L"", 196, FontWeightId);
+        label(L"Font family", 234); state.fontFace = edit(L"", 232, FontFaceId);
+        state.enabled = create(dialog, L"BUTTON", L"Enabled", BS_AUTOCHECKBOX, 380, 274, 140, 24, EnabledId);
+        create(dialog, L"BUTTON", L"Apply to selected", BS_PUSHBUTTON, 380, 330, 160, 30, ApplyId);
+        create(dialog, L"BUTTON", L"Apply and Save Theme", BS_DEFPUSHBUTTON, 545, 330, 175, 30, SaveId);
+        struct Enumeration { HWND list; };
+        const auto enumerate = [](HWND child, LPARAM parameter) -> BOOL
+        {
+            auto* data = reinterpret_cast<Enumeration*>(parameter);
+            if (!IsWindowVisible(child)) return TRUE;
+            wchar_t cls[128]{}, title[256]{};
+            GetClassNameW(child, cls, static_cast<int>(std::size(cls)));
+            GetWindowTextW(child, title, static_cast<int>(std::size(title)));
+            wchar_t line[512]{};
+            swprintf_s(line, L"%s  |  ID %d  |  %s  |  %p", cls, GetDlgCtrlID(child), title, child);
+            const LRESULT index = SendMessageW(data->list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line));
+            SendMessageW(data->list, LB_SETITEMDATA, index, reinterpret_cast<LPARAM>(child));
+            return TRUE;
+        };
+        EnumThreadWindows(GetCurrentThreadId(), [](HWND top, LPARAM parameter) -> BOOL
+        {
+            if (top == reinterpret_cast<HWND>(parameter)) return TRUE;
+            return EnumChildWindows(top, enumerate, parameter);
+        }, reinterpret_cast<LPARAM>(&state));
+        EnumChildWindows(owner, enumerate, reinterpret_cast<LPARAM>(&state));
+        EnableWindow(owner, FALSE);
+        MSG message{};
+        while (IsWindow(dialog) && GetMessageW(&message, nullptr, 0, 0) > 0)
+        {
+            if (!IsDialogMessageW(dialog, &message)) { TranslateMessage(&message); DispatchMessageW(&message); }
+        }
+        EnableWindow(owner, TRUE);
+        SetForegroundWindow(owner);
+        return state.saved;
+    }
+
     bool ThemeManager::EditPalette(HWND owner, const std::filesystem::path& path) noexcept
     {
         static bool registered = false;
