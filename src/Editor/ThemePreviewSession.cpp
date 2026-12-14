@@ -20,7 +20,7 @@ namespace GPlatform::Editor
 
     ThemePreviewSession::~ThemePreviewSession()
     {
-        if (m_active) (void)Cancel();
+        if (m_active && !Cancel()) ReleaseOwnership();
     }
 
     void ThemePreviewSession::SetCommitPath(std::filesystem::path path)
