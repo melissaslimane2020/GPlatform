@@ -163,7 +163,12 @@ namespace GPlatform::Runtime
                         catch (const std::exception& exception) { fault->Fail(exception.what()); }
                         catch (...) { fault->Fail("Plugin system callback threw an unknown exception."); }
                     });
-                state->systemTokens.push_back(token);
+                try { state->systemTokens.push_back(token); }
+                catch (...)
+                {
+                    (void)state->scheduler->UnregisterSystem(token);
+                    return false;
+                }
                 return true;
             }
             catch (...) { return false; }
@@ -197,10 +202,18 @@ namespace GPlatform::Runtime
                         catch (const std::exception& exception) { fault->Fail(exception.what()); }
                         catch (...) { fault->Fail("Plugin event callback threw an unknown exception."); }
                     });
-                state->cleanup.emplace_back([events = state->events, token]
+                try
                 {
-                    (void)events->Unsubscribe<RuntimePluginEventEnvelope>(token);
-                });
+                    state->cleanup.emplace_back([events = state->events, token]
+                    {
+                        (void)events->Unsubscribe<RuntimePluginEventEnvelope>(token);
+                    });
+                }
+                catch (...)
+                {
+                    (void)state->events->Unsubscribe<RuntimePluginEventEnvelope>(token);
+                    return false;
+                }
                 return true;
             }
             catch (...) { return false; }
@@ -560,7 +573,7 @@ namespace GPlatform::Runtime
 
     bool RuntimePluginManager::UnloadAll(std::string* error)
     {
-        if (m_scheduler.IsUpdating())
+        if (!IsAtSafePoint())
             return SetError("Plugins can only be unloaded at a runtime safe point.", error);
 
         while (!m_plugins.empty())
@@ -589,8 +602,12 @@ namespace GPlatform::Runtime
             for (const auto token : plugin.hostState->systemTokens)
                 (void)m_scheduler.SetEnabled(token, false);
 
-            const std::string detail = plugin.hostState->faultState->Message();
-            diagnostics.RecordSystemHealth("Plugin:" + plugin.info.id, false, detail, frameIndex);
+            try
+            {
+                const std::string detail = plugin.hostState->faultState->Message();
+                diagnostics.RecordSystemHealth("Plugin:" + plugin.info.id, false, detail, frameIndex);
+            }
+            catch (...) {}
             ++disabledPlugins;
         }
         return disabledPlugins;
