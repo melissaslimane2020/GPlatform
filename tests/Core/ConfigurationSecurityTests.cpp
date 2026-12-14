@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -64,6 +65,25 @@ int main()
         Require(loaded.Get("service.api_token") == secret,
             "encrypted configuration did not restore the original secret");
         std::filesystem::remove(persistedPath);
+
+        const auto legacyPath = std::filesystem::temp_directory_path() / "gplatform-legacy-secret-configuration-test.cfg";
+        {
+            std::ofstream legacy(legacyPath, std::ios::binary | std::ios::trunc);
+            legacy << "service.api_token = " << secret << "\\n";
+        }
+        GPlatform::Core::Configuration migratedLegacy;
+        Require(migratedLegacy.Load(legacyPath), "legacy plaintext secret configuration could not be loaded and secured");
+        Require(migratedLegacy.Get("service.api_token") == secret,
+            "legacy secret changed during automatic secure upgrade");
+        std::string securedLegacyBytes;
+        {
+            std::ifstream input(legacyPath, std::ios::binary);
+            securedLegacyBytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        }
+        Require(securedLegacyBytes.find(secret) == std::string::npos,
+            "legacy plaintext secret remained on disk after secure load");
+        std::filesystem::remove(legacyPath);
+        std::filesystem::remove(legacyPath.string() + ".bak");
 
         const auto path = std::filesystem::temp_directory_path() / "gplatform-configuration-security-test.cfg";
         {
