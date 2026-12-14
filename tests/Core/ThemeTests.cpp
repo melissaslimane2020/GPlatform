@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <windows.h>
 
 int main()
 {
@@ -81,6 +82,33 @@ int main()
         output << "margin=1\n";
     }
     if (theme.Load(path)) return 12;
+
+    // Same native IDs in distinct roots and parent paths must resolve to independent styles.
+    const auto instance = GetModuleHandleW(nullptr);
+    WNDCLASSW testClass{}; testClass.lpfnWndProc = DefWindowProcW;
+    testClass.hInstance = instance; testClass.lpszClassName = L"GPlatform.Theme.IdentityTest";
+    RegisterClassW(&testClass);
+    HWND rootA = CreateWindowW(testClass.lpszClassName, L"A", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
+    HWND rootB = CreateWindowW(testClass.lpszClassName, L"B", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
+    if (!rootA || !rootB) return 18;
+    HWND parentA = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootA, reinterpret_cast<HMENU>(101), instance, nullptr);
+    HWND parentB = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootB, reinterpret_cast<HMENU>(101), instance, nullptr);
+    HWND childA = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, parentA, reinterpret_cast<HMENU>(77), instance, nullptr);
+    HWND childB = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, parentB, reinterpret_cast<HMENU>(77), instance, nullptr);
+    HWND childNested = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, rootA, reinterpret_cast<HMENU>(77), instance, nullptr);
+    if (!parentA || !parentB || !childA || !childB || !childNested) return 19;
+    const auto keyA = GPlatform::Editor::ThemeManager::WidgetIdentity(childA);
+    const auto keyB = GPlatform::Editor::ThemeManager::WidgetIdentity(childB);
+    const auto keyNested = GPlatform::Editor::ThemeManager::WidgetIdentity(childNested);
+    if (keyA <= 0 || keyB <= 0 || keyNested <= 0 || keyA == keyB || keyA == keyNested || keyB == keyNested) return 20;
+    GPlatform::Editor::ThemeWidgetStyle isolated{}; isolated.background = RGB(1, 2, 3);
+    if (!theme.SetWidgetStyle(keyA, isolated) || !theme.FindWidgetStyle(keyA) ||
+        theme.FindWidgetStyle(keyB) || theme.FindWidgetStyle(keyNested)) return 21;
+    if (!theme.Save(path)) return 22;
+    theme.Reset();
+    if (!theme.Load(path) || !theme.FindWidgetStyle(keyA) ||
+        theme.FindWidgetStyle(keyB) || theme.FindWidgetStyle(keyNested)) return 23;
+    DestroyWindow(rootA); DestroyWindow(rootB);
 
     std::filesystem::remove_all(root, error);
     return error ? 13 : 0;
