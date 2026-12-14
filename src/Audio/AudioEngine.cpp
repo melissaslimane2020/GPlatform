@@ -564,8 +564,15 @@ struct AudioEngineState {
     // Pool ownership prevents reuse while any external AudioVoice copy is alive.
     std::vector<std::shared_ptr<AudioVoiceState>> voicePool;
     unsigned int maxPooledVoices = 256;
+    unsigned int maxQueuedVoiceRequests = 256;
+    unsigned int maxQueuedVoiceRequests = 256;
     AudioVoicePoolStats voicePoolStats{};
     AudioVoiceAllocationStats voiceAllocationStats{};
+    struct PendingVoiceRequest { std::uint64_t id = 0; std::uint64_t sequence = 0; std::filesystem::path path; AudioPlaybackOptions options; };
+    std::vector<PendingVoiceRequest> pendingVoiceRequests;
+    AudioVoicePrioritySchedulerStats voicePrioritySchedulerStats{};
+    std::uint64_t nextVoiceRequestId = 1;
+    std::uint64_t nextVoiceRequestSequence = 1;
     std::unordered_map<std::string, std::unique_ptr<AudioBusState>> buses;
     std::unordered_map<std::uint32_t, AudioDuckingState> duckingRules;
     AudioBusId nextBusId = MasterAudioBus + 1;
@@ -659,6 +666,9 @@ struct AudioEngineState {
         nextCommandSlot = 0;
         for (auto& weakVoice : voices) if (auto voice = weakVoice.lock()) voice->DestroyLocked(true);
         voices.clear();
+        voicePrioritySchedulerStats.requestsCancelled += pendingVoiceRequests.size();
+        pendingVoiceRequests.clear();
+        voicePrioritySchedulerStats.pendingRequests = 0;
         voicePool.clear();
         voicePoolStats.pooledSlots = 0;
         voicePoolStats.availableSlots = 0;
@@ -888,6 +898,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         (config.commandQueueCapacity & (config.commandQueueCapacity - 1)) != 0 ||
         config.maxCommandsPerCallback == 0 || config.maxCommandsPerCallback > 256 ||
         config.maxVoices == 0 || config.maxVoices > 4096 || config.maxPooledVoices == 0 || config.maxPooledVoices > 4096 ||
+        config.maxQueuedVoiceRequests == 0 || config.maxQueuedVoiceRequests > 65536 ||
         config.timelineBufferFrames == 0 || config.timelineBufferFrames > 1048576 ||
         config.memoryBudgetBytes == 0 || config.streamVoiceReservationBytes == 0 ||
         config.decodedVoiceReservationBytes == 0) return false;
@@ -938,6 +949,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->maxBusSlots = config.maxBuses;
     m_state->maxVoices = config.maxVoices;
     m_state->maxPooledVoices = config.maxPooledVoices;
+    m_state->maxQueuedVoiceRequests = config.maxQueuedVoiceRequests;
     m_state->voicePoolStats = {};
     m_state->voiceAllocationStats = {};
     try { m_state->voicePool.reserve(config.maxPooledVoices); }
@@ -1589,6 +1601,108 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         m_state->voiceAllocationStats.peakActiveVoiceSlots,
         m_state->voiceAllocationStats.activeVoiceSlots);
     return AudioVoice(std::move(voice));
+}
+
+std::uint64_t AudioEngine::QueueVoicePlayback(const std::filesystem::path& path,
+    const AudioPlaybackOptions& options) {
+    if (!m_state || path.empty() || !std::isfinite(options.priority) ||
+        options.priority < 0.0f || options.priority > 1.0f) return 0;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec) || ec) return 0;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return 0;
+    auto& stats = m_state->voicePrioritySchedulerStats;
+    if (m_state->pendingVoiceRequests.size() >= m_state->maxQueuedVoiceRequests) {
+        ++stats.requestsRejected;
+        ++stats.queueFullRejections;
+        return 0;
+    }
+    const std::uint64_t id = m_state->nextVoiceRequestId++;
+    if (id == 0) return 0;
+    try {
+        m_state->pendingVoiceRequests.push_back({id, m_state->nextVoiceRequestSequence++, path, options});
+    } catch (...) {
+        ++stats.requestsRejected;
+        return 0;
+    }
+    ++stats.requestsQueued;
+    stats.pendingRequests = m_state->pendingVoiceRequests.size();
+    stats.peakQueued = (std::max)(stats.peakQueued, static_cast<std::uint64_t>(stats.pendingRequests));
+    return id;
+}
+
+std::vector<AudioVoicePriorityDispatch> AudioEngine::ProcessVoicePriorityQueue(std::size_t maxDispatches) {
+    std::vector<AudioVoicePriorityDispatch> dispatched;
+    if (!m_state || maxDispatches == 0) return dispatched;
+    for (std::size_t attempt = 0; attempt < maxDispatches; ++attempt) {
+        Detail::AudioEngineState::PendingVoiceRequest request;
+        bool found = false;
+        {
+            std::scoped_lock lock(m_state->mutex);
+            if (!m_state->initialized || m_state->pendingVoiceRequests.empty()) break;
+            const std::uint64_t now = ma_engine_get_time_in_pcm_frames(&m_state->engine);
+            auto best = m_state->pendingVoiceRequests.end();
+            for (auto it = m_state->pendingVoiceRequests.begin(); it != m_state->pendingVoiceRequests.end(); ++it) {
+                if (it->options.startAtEngineFrame && *it->options.startAtEngineFrame > now) continue;
+                if (best == m_state->pendingVoiceRequests.end() ||
+                    it->options.priority > best->options.priority ||
+                    (it->options.priority == best->options.priority && it->sequence < best->sequence))
+                    best = it;
+            }
+            if (best == m_state->pendingVoiceRequests.end()) break;
+            request = std::move(*best);
+            m_state->pendingVoiceRequests.erase(best);
+            m_state->voicePrioritySchedulerStats.pendingRequests = m_state->pendingVoiceRequests.size();
+            found = true;
+        }
+        if (!found) break;
+        AudioVoice voice = PlayFile(request.path, request.options);
+        if (voice) {
+            AudioVoicePriorityDispatch item;
+            item.requestId = request.id;
+            item.voice = std::move(voice);
+            dispatched.push_back(std::move(item));
+            std::scoped_lock lock(m_state->mutex);
+            auto& stats = m_state->voicePrioritySchedulerStats;
+            ++stats.requestsDispatched;
+            stats.lastDispatchedRequestId = request.id;
+            stats.lastDispatchedPriority = request.options.priority;
+            continue;
+        }
+        const auto error = GetLastErrorInfo();
+        std::scoped_lock lock(m_state->mutex);
+        auto& stats = m_state->voicePrioritySchedulerStats;
+        if (m_state->initialized && error.code == AudioPlaybackErrorCode::VoiceLimitReached &&
+            m_state->pendingVoiceRequests.size() < m_state->maxQueuedVoiceRequests) {
+            m_state->pendingVoiceRequests.push_back(std::move(request));
+            stats.pendingRequests = m_state->pendingVoiceRequests.size();
+            ++stats.requestsDeferred;
+        } else {
+            ++stats.requestsRejected;
+        }
+        break;
+    }
+    return dispatched;
+}
+
+bool AudioEngine::CancelVoicePlaybackRequest(std::uint64_t requestId) noexcept {
+    if (!m_state || requestId == 0) return false;
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = std::find_if(m_state->pendingVoiceRequests.begin(), m_state->pendingVoiceRequests.end(),
+        [&](const auto& request) { return request.id == requestId; });
+    if (it == m_state->pendingVoiceRequests.end()) return false;
+    m_state->pendingVoiceRequests.erase(it);
+    ++m_state->voicePrioritySchedulerStats.requestsCancelled;
+    m_state->voicePrioritySchedulerStats.pendingRequests = m_state->pendingVoiceRequests.size();
+    return true;
+}
+
+AudioVoicePrioritySchedulerStats AudioEngine::GetVoicePrioritySchedulerStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    auto stats = m_state->voicePrioritySchedulerStats;
+    stats.pendingRequests = m_state->pendingVoiceRequests.size();
+    return stats;
 }
 
 AudioVoice AudioEngine::QueueGaplessNext(const AudioVoice& current, const std::filesystem::path& nextPath,
