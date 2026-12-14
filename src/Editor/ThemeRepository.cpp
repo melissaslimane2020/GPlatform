@@ -172,11 +172,11 @@ namespace GPlatform::Editor
         std::string BuildProfileMetadataBody(const ThemeProfileInfo& info,
             std::string_view themeChecksum)
         {
-            return "profile_metadata_version=1\\nprofile_id=" + info.profileId +
-                "\\nname_hex=" + HexEncode(info.name) +
-                "\\ncreated=" + std::to_string(info.createdUnixSeconds) +
-                "\\nmodified=" + std::to_string(info.modifiedUnixSeconds) +
-                "\\ntheme_checksum_fnv1a64=" + std::string(themeChecksum) + "\\n";
+            return "profile_metadata_version=1\nprofile_id=" + info.profileId +
+                "\nname_hex=" + HexEncode(info.name) +
+                "\ncreated=" + std::to_string(info.createdUnixSeconds) +
+                "\nmodified=" + std::to_string(info.modifiedUnixSeconds) +
+                "\ntheme_checksum_fnv1a64=" + std::string(themeChecksum) + "\n";
         }
 
         bool WriteProfileMetadata(const std::filesystem::path& profileDirectory,
@@ -187,7 +187,7 @@ namespace GPlatform::Editor
                 !FileChecksum(themeFile, themeChecksum)) return false;
             const auto body = BuildProfileMetadataBody(info, themeChecksum);
             return AtomicWrite(profileDirectory / L"profile.meta",
-                body + "metadata_checksum_fnv1a64=" + Fnv1a64(body) + "\\n");
+                body + "metadata_checksum_fnv1a64=" + Fnv1a64(body) + "\n");
         }
 
         bool ReadProfileMetadata(const std::filesystem::path& profileDirectory,
@@ -208,11 +208,11 @@ namespace GPlatform::Editor
             if (!ToWideUtf8(name, wideName)) return false;
             for (const unsigned char ch : name)
                 if (ch < 32 || ch == 127 || ch == '=' || ch == '/' || ch == '\\\\') return false;
-            const auto body = "profile_metadata_version=1\\nprofile_id=" + std::string(expectedId) +
-                "\\nname_hex=" + values["name_hex"] +
-                "\\ncreated=" + values["created"] +
-                "\\nmodified=" + values["modified"] +
-                "\\ntheme_checksum_fnv1a64=" + values["theme_checksum_fnv1a64"] + "\\n";
+            const auto body = "profile_metadata_version=1\nprofile_id=" + std::string(expectedId) +
+                "\nname_hex=" + values["name_hex"] +
+                "\ncreated=" + values["created"] +
+                "\nmodified=" + values["modified"] +
+                "\ntheme_checksum_fnv1a64=" + values["theme_checksum_fnv1a64"] + "\n";
             if (Fnv1a64(body) != values["metadata_checksum_fnv1a64"]) return false;
             std::string actualThemeChecksum;
             if (!FileChecksum(themeFile, actualThemeChecksum) ||
