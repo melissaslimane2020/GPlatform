@@ -117,7 +117,7 @@ namespace GPlatform::Editor
             const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
                 value.data(), static_cast<int>(value.size()), nullptr, 0);
             if (count <= 0) return false;
-            std::wstring converted(static_cast<std::size_t>(count), L'\\0');
+            std::wstring converted(static_cast<std::size_t>(count), L'\0');
             if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
                 value.data(), static_cast<int>(value.size()), converted.data(), count))
                 return false;
