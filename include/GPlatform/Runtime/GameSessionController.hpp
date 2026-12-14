@@ -26,6 +26,13 @@ namespace GPlatform::Runtime
             : m_pipeline(config)
         {
             RegisterCoreGameplaySystems(m_scheduler);
+            m_scheduler.SetExecutionObserver([this](const std::string& name, double milliseconds,
+                bool healthy, const std::string& error)
+            {
+                m_pipeline.Diagnostics().RecordPhase((std::string("System:") + name).c_str(), milliseconds);
+                const auto frame = m_pipeline.Diagnostics().Snapshot().frameCount;
+                m_pipeline.Diagnostics().RecordSystemHealth(name, healthy, error, frame);
+            });
         }
 
         [[nodiscard]] bool Start(const Scene::Scene* editorScene, Input::InputSystem& input, Core::EventBus* events = nullptr)
