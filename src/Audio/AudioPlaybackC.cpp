@@ -42,6 +42,20 @@ GpAudioFormat ConvertFormat(const AudioFormatInfo& value) {
 }
 
 extern "C" {
+void gp_audio_engine_config_init(GpAudioEngineConfig* c) {
+    if (!c) return;
+    *c = {};
+    c->sample_rate=48000; c->channels=2; c->max_voices=256; c->max_buses=64;
+    c->timeline_buffer_frames=16384; c->memory_budget_bytes=512ull*1024ull*1024ull;
+}
+void gp_audio_play_options_init(GpAudioPlayOptions* o) {
+    if (!o) return;
+    *o = {};
+    o->stealable=1; o->virtualizable=1; o->volume=1.0f; o->pitch=1.0f;
+    o->spatial_blend=-1.0f; o->direction[2]=-1.0f; o->min_distance=1.0f;
+    o->max_distance=100.0f; o->doppler_factor=1.0f; o->priority=1.0f;
+    o->bus="Master";
+}
 int32_t gp_audio_engine_create(const GpAudioEngineConfig* config, GpAudioPlaybackEngine** out_engine) {
     if (!out_engine) return 0;
     *out_engine = nullptr;
@@ -68,7 +82,7 @@ void gp_audio_engine_destroy(GpAudioPlaybackEngine* engine) {
     delete engine;
 }
 int32_t gp_audio_engine_is_initialized(GpAudioPlaybackEngine* engine) {
-    return Guard([&] { return engine && engine->engine.IsInitialized(); });
+    return Guard([&] { if (!engine) return false; std::scoped_lock lock(engine->mutex); return engine->engine.IsInitialized(); });
 }
 uint64_t gp_audio_engine_clock_frames(GpAudioPlaybackEngine* engine) {
     if (!engine) return 0;
