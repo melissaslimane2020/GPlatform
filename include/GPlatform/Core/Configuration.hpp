@@ -11,6 +11,7 @@
 
 namespace GPlatform::Core
 {
+    class AtomicConfigurationStore;
     enum class ConfigurationValueType { String, Integer, Number, Boolean, Enumeration };
 
     struct ConfigurationSettingDefinition
@@ -89,6 +90,9 @@ namespace GPlatform::Core
         [[nodiscard]] std::size_t Count() const noexcept { return m_values.size(); }
 
     private:
+        friend class AtomicConfigurationStore;
+        [[nodiscard]] bool LoadDirect(const std::filesystem::path& path,
+            std::vector<ConfigurationValidationIssue>* issues = nullptr);
         std::unordered_map<std::string, std::string> m_values;
         std::shared_ptr<const ConfigurationSchema> m_schema;
     };
