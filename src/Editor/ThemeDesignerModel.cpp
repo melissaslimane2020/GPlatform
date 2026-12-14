@@ -204,18 +204,10 @@ namespace GPlatform::Editor
             [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
         if (extension != L".gtheme") return false;
 
-        // A model snapshot omits ThemeManager's persisted HWND-descriptor identity map.
-        // Save/Load the complete theme document so validation cannot discard those mappings.
-        const auto backupPath = std::filesystem::temp_directory_path() /
-            (std::string("GPlatformThemeValidation-") + Core::NewGuid() + ".gtheme");
-        if (!m_manager->Save(backupPath)) return false;
-        const bool loaded = m_manager->Load(path);
-        ThemeTokenRegistry candidate;
-        const bool valid = loaded && m_manager->ExportTokens(candidate) && candidate.Validate();
-        const bool restored = m_manager->Load(backupPath);
-        if (restored) std::filesystem::remove(backupPath, error);
-        // Keep the backup on disk if restoration fails; deleting the only recovery copy would be unsafe.
-        return valid && restored;
+        ThemeTokenRegistry tokens;
+        std::unordered_map<ThemeManager::WidgetKey, ThemeWidgetStyle> styles;
+        std::unordered_map<ThemeManager::WidgetKey, WidgetStylingEngine::Entry> states;
+        return m_manager->LoadSnapshot(path, tokens, styles, states);
     }
 
     bool ThemeDesignerModel::RenamePreset(const std::filesystem::path& directory, const std::filesystem::path& path, std::string_view newName) const
