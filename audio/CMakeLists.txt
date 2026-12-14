@@ -9,7 +9,23 @@ add_library(GPlatformAudio STATIC
     "${PROJECT_SOURCE_DIR}/src/Audio/AudioPlaybackC.cpp"
 )
 add_library(GPlatform::Audio ALIAS GPlatformAudio)
-set_target_properties(GPlatformAudio PROPERTIES EXPORT_NAME Audio)
+set_target_properties(GPlatformAudio PROPERTIES EXPORT_NAME Audio POSITION_INDEPENDENT_CODE ON)
+
+# Shared C ABI library for Lua/Python/C# and other FFI-based scripting hosts.
+# It links the same engine implementation instead of maintaining a second audio backend.
+add_library(GPlatformAudioScripting SHARED
+    "${PROJECT_SOURCE_DIR}/src/Audio/AudioPlaybackC.cpp"
+)
+target_link_libraries(GPlatformAudioScripting PRIVATE GPlatformAudio)
+target_include_directories(GPlatformAudioScripting PUBLIC
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_compile_features(GPlatformAudioScripting PUBLIC cxx_std_20)
+set_target_properties(GPlatformAudioScripting PROPERTIES
+    OUTPUT_NAME GPlatformAudioScripting
+    WINDOWS_EXPORT_ALL_SYMBOLS ON
+)
 
 target_include_directories(GPlatformAudio
     PUBLIC
