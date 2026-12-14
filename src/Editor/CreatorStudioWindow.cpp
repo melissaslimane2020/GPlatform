@@ -1,5 +1,6 @@
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
+#include "GPlatform/Editor/ThemeChangeDispatcher.hpp"
 #include "GPlatform/Creator/ScreenRecorder.hpp"
 #include <commdlg.h>
 #include <commctrl.h>
@@ -387,6 +388,7 @@ namespace
             break;
         case WM_CLOSE: StopRecording(); DestroyWindow(window); return 0;
         case WM_DESTROY:
+            GetThemeChangeDispatcher().Unsubscribe(window);
             ThemeManager::Instance().ClearRootIdentity(window);
             KillTimer(window, RefreshTimerId);
             g_window = nullptr; g_status = nullptr; g_details = nullptr; g_frameRate = nullptr;
@@ -420,6 +422,11 @@ bool ShowCreatorStudioWindow(HWND owner, HINSTANCE instance,
         CW_USEDEFAULT, CW_USEDEFAULT, 820, 560, owner, nullptr, instance, nullptr);
     if (!g_window) return false;
     ThemeManager::Instance().SetRootIdentity(g_window, "gplatform.creator-studio");
+    GetThemeChangeDispatcher().Subscribe(g_window,
+        [](HWND root, const ThemeChangeSet&) {
+            ThemeManager::Instance().ApplyToWindow(root);
+            InvalidateRect(root, nullptr, FALSE);
+        });
     (void)ThemeManager::Instance().RegisterWidgetTreeLogicalIdentities(g_window);
     ThemeManager::Instance().ApplyToWindow(g_window);
     ShowWindow(g_window, SW_SHOW); UpdateWindow(g_window);
