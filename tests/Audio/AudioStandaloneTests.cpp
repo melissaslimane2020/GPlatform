@@ -50,6 +50,27 @@ namespace
         out.flush();
         assert(out);
     }
+    void WriteStreamingTestWave(const std::filesystem::path& path)
+    {
+        constexpr std::uint32_t sampleRate = 48000;
+        constexpr std::uint32_t frames = sampleRate * 60;
+        constexpr std::uint32_t dataBytes = frames * 2;
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        assert(out);
+        out.write("RIFF", 4); WriteU32(out, 36 + dataBytes);
+        out.write("WAVEfmt ", 8); WriteU32(out, 16);
+        WriteU16(out, 1); WriteU16(out, 1);
+        WriteU32(out, sampleRate); WriteU32(out, sampleRate * 2);
+        WriteU16(out, 2); WriteU16(out, 16);
+        out.write("data", 4); WriteU32(out, dataBytes);
+        for (std::uint32_t i = 0; i < frames; ++i) {
+            const auto sample = static_cast<std::int16_t>(std::sin(
+                2.0 * 3.14159265358979323846 * 440.0 * i / sampleRate) * 12000.0);
+            WriteU16(out, static_cast<std::uint16_t>(sample));
+        }
+        out.flush();
+        assert(out);
+    }
 }
 
 int main()
@@ -504,6 +525,35 @@ int main()
 
     const auto wavePath = std::filesystem::temp_directory_path() / "gplatform-audio-voice-transport.wav";
     WriteTestWave(wavePath);
+
+    // A minute-long source exercises the actual resource-manager streaming path:
+    // playback starts without decoding the whole file, exposes its full duration,
+    // and can seek well beyond the initially buffered region.
+    const auto streamingPath = std::filesystem::temp_directory_path() / "gplatform-audio-streaming.wav";
+    WriteStreamingTestWave(streamingPath);
+    AudioPlaybackOptions streamingOptions{};
+    streamingOptions.bus = "Effects";
+    streamingOptions.stream = true;
+    streamingOptions.spatialBlend = 0.0f;
+    AudioVoice streamingVoice = engine.PlayFile(streamingPath, streamingOptions);
+    assert(streamingVoice);
+    std::uint64_t streamingLength = 0;
+    assert(streamingVoice.GetLengthInPcmFrames(streamingLength));
+    assert(streamingLength == 48000ull * 60ull);
+    std::vector<float> streamingPcm(512u * 2u);
+    std::uint64_t streamingRead = 0;
+    assert(engine.ReadPcmFrames(streamingPcm.data(), 512, streamingRead));
+    assert(streamingRead == 512);
+    assert(streamingVoice.SeekToPcmFrame(48000ull * 30ull));
+    assert(engine.ReadPcmFrames(streamingPcm.data(), 512, streamingRead));
+    assert(streamingRead == 512);
+    std::uint64_t streamingCursor = 0;
+    assert(streamingVoice.GetCursorInPcmFrames(streamingCursor));
+    assert(streamingCursor >= 48000ull * 30ull);
+    assert(streamingVoice.Stop());
+    streamingVoice = {};
+    std::error_code streamingCleanup;
+    std::filesystem::remove(streamingPath, streamingCleanup);
 
     // A completed one-shot is reclaimed on the next allocation attempt, so
     // an externally retained handle cannot permanently consume the voice cap.
