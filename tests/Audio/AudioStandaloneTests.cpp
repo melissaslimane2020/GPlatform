@@ -712,6 +712,13 @@ int main()
     std::array<float, 256> meterOutput{};
     std::uint64_t meterFramesRead = 0;
     assert(engine.ReadPcmFrames(meterOutput.data(), 128, meterFramesRead));
+    std::uint64_t decoderCursorBeforeRecovery = 0;
+    assert(voice.GetCursorInPcmFrames(decoderCursorBeforeRecovery));
+    assert(voice.RecoverDecoder());
+    assert(voice.IsPlaying());
+    std::uint64_t decoderCursorAfterRecovery = 0;
+    assert(voice.GetCursorInPcmFrames(decoderCursorAfterRecovery));
+    assert(decoderCursorAfterRecovery >= decoderCursorBeforeRecovery);
 
     // A malformed high-priority replacement must not steal the currently
     // playing voice when decoder initialization fails under a one-voice budget.
@@ -726,6 +733,7 @@ int main()
     AudioPlaybackOptions replacementOptions = playback;
     replacementOptions.priority = 1.0f;
     assert(!engine.PlayFile(malformedPath, replacementOptions));
+    assert(!engine.GetLastError().empty());
     assert(voice.IsPlaying());
 
     // Protected voices and paused/scheduled reservations are not stealable.
