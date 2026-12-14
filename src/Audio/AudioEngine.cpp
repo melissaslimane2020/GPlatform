@@ -3062,7 +3062,7 @@ bool AudioEngine::SetPlaybackAutomationTracks(std::vector<AudioAutomationTrack> 
             if (voice && voice->identity != 0 &&
                 std::to_string(voice->identity) == track.binding.targetId &&
                 voice->initialized.load(std::memory_order_acquire) &&
-                voice->lifecycleRegistered && !voice->invalidated) { found = true; break; }
+                voice->lifecycleRegistered) { found = true; break; }
         }
         if (!found) return false;
     }
@@ -3124,7 +3124,7 @@ bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexce
                             ? std::to_string(voice->identity) == binding.targetId
                             : voice->sourcePath == binding.targetId;
                         if (matches && voice->initialized.load(std::memory_order_acquire) &&
-                            voice->lifecycleRegistered && !voice->invalidated)
+                            voice->lifecycleRegistered)
                             targets.push_back(AudioVoice(std::move(voice)));
                     }
                 } catch (...) { ++failed; continue; }
