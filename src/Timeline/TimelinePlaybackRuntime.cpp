@@ -239,6 +239,13 @@ namespace GPlatform::Timeline
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
     }
 
+    bool TimelinePlaybackRuntime::SetPitchPreservationEnabled(bool enabled) noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
+        m_scheduler.SetPitchPreservationEnabled(enabled);
+        return true;
+    }
+
     bool TimelinePlaybackRuntime::SetVisualEffects(std::vector<TimelineVisualEffect> effects) noexcept
     {
         if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
