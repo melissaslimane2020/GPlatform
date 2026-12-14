@@ -298,13 +298,35 @@ namespace GPlatform::Timeline
                     timelineStartValue > static_cast<long double>((std::numeric_limits<Tick>::max)()))
                     continue;
                 const Tick timelineStart = static_cast<Tick>(std::llround(timelineStartValue));
-                const long double outputFrameCountValue =
-                    static_cast<long double>(sourceFrames) / entry.activeClip.clip.playbackRate;
-                if (!std::isfinite(outputFrameCountValue) || outputFrameCountValue <= 0.0L ||
-                    outputFrameCountValue > 10000000.0L) continue;
-                const auto outputFrames = static_cast<std::uint64_t>(std::llround(outputFrameCountValue));
                 const auto* sourceSamples = reinterpret_cast<const float*>(block.data.data()) +
                     static_cast<std::size_t>(trimStart) * m_audioChannels;
+                std::vector<float> pitchPreservedSamples;
+                const float* outputSamples = sourceSamples;
+                std::uint64_t outputFrames = 0;
+                if (m_pitchPreservationEnabled &&
+                    std::abs(entry.activeClip.clip.playbackRate - 1.0) >= 1.0e-6)
+                {
+                    if (!Audio::PitchPreservationEngine::Process(sourceSamples, sourceFrames,
+                        m_audioChannels, m_audioSampleRate, entry.activeClip.clip.playbackRate,
+                        pitchPreservedSamples))
+                    {
+                        entry.failed = true;
+                        entry.pendingAudio.clear();
+                        ++m_failedDecoders;
+                        break;
+                    }
+                    outputSamples = pitchPreservedSamples.data();
+                    outputFrames = pitchPreservedSamples.size() / m_audioChannels;
+                }
+                else
+                {
+                    const long double outputFrameCountValue =
+                        static_cast<long double>(sourceFrames) / entry.activeClip.clip.playbackRate;
+                    if (!std::isfinite(outputFrameCountValue) || outputFrameCountValue <= 0.0L ||
+                        outputFrameCountValue > 10000000.0L) continue;
+                    outputFrames = static_cast<std::uint64_t>(std::llround(outputFrameCountValue));
+                }
+                if (outputFrames == 0 || outputFrames > 10000000ULL) continue;
 
                 for (std::uint64_t outputOffset = 0; outputOffset < outputFrames;)
                 {
@@ -328,19 +350,12 @@ namespace GPlatform::Timeline
 
                     for (std::uint32_t frame = 0; frame < chunkFrames; ++frame)
                     {
-                        const long double sourcePosition =
-                            static_cast<long double>(outputOffset + frame) *
-                            entry.activeClip.clip.playbackRate;
-                        const auto sourceIndex = (std::min<std::uint32_t>)(
-                            static_cast<std::uint32_t>(sourcePosition), sourceFrames - 1);
-                        const auto nextIndex = (std::min)(sourceIndex + 1, sourceFrames - 1);
-                        const float blend = static_cast<float>(sourcePosition - sourceIndex);
+                        const auto processedFrame = static_cast<std::size_t>(outputOffset + frame);
                         for (std::uint32_t channel = 0; channel < Audio::TimelineAudioMixer::OutputChannels; ++channel)
                         {
-                            const auto base = static_cast<std::size_t>(sourceIndex) * m_audioChannels + channel;
-                            const auto next = static_cast<std::size_t>(nextIndex) * m_audioChannels + channel;
+                            const auto sourceIndex = processedFrame * m_audioChannels + channel;
                             pending.samples[static_cast<std::size_t>(frame) * 2 + channel] =
-                                sourceSamples[base] + (sourceSamples[next] - sourceSamples[base]) * blend;
+                                outputSamples[sourceIndex];
                         }
                     }
                     outputOffset += chunkFrames;
