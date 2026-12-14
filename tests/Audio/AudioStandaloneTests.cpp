@@ -578,7 +578,6 @@ int main()
     scheduledOptions.startAtEngineFrame = startNow + 257;
     AudioVoice scheduledVoice = engine.PlayFile(wavePath, scheduledOptions);
     assert(scheduledVoice);
-    const std::uint64_t startFrame = *scheduledOptions.startAtEngineFrame;
     assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
     assert(!scheduledVoice.ScheduleStartAtEngineFrame(startNow - 1));
     assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
@@ -636,11 +635,11 @@ int main()
     assert(cancelledStartVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
     assert(cancelledStartVoice.Stop());
     assert(cancelledStartVoice.Play());
-    std::array<float, 2> immediateAfterCancel{};
-    std::uint64_t immediateAfterCancelRead = 0;
-    assert(engine.ReadPcmFrames(immediateAfterCancel.data(), 1, immediateAfterCancelRead));
-    assert(immediateAfterCancelRead == 1);
-    assert(std::abs(immediateAfterCancel[0]) > 0.01f);
+    std::array<float, 2> immediateAfterCancelledPlayFile{};
+    std::uint64_t immediateAfterCancelledPlayFileRead = 0;
+    assert(engine.ReadPcmFrames(immediateAfterCancelledPlayFile.data(), 1, immediateAfterCancelledPlayFileRead));
+    assert(immediateAfterCancelledPlayFileRead == 1);
+    assert(std::abs(immediateAfterCancelledPlayFile[0]) > 0.01f);
     assert(cancelledStartVoice.Stop());
     cancelledStartVoice = {};
 
