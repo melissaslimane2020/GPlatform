@@ -53,7 +53,7 @@ namespace GPlatform::Runtime
         void Stop(Input::InputSystem& input) noexcept
         {
             m_runtimeScene.reset();
-            m_loop.Reset();
+            m_pipeline.Reset();
             m_lastInterpolationAlpha = 0.0;
             input.SetActiveContext(Input::InputContext::Editor);
         }
