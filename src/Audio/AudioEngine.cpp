@@ -1346,7 +1346,8 @@ bool AudioVoice::Play() noexcept {
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex);
     if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
-        !m_state->nonSpatialInitialized || m_state->playbackState == AudioPlaybackState::Failed ||
+        !m_state->nonSpatialInitialized || m_state->playbackState == AudioPlaybackState::Scheduled ||
+        m_state->playbackState == AudioPlaybackState::Failed ||
         m_state->playbackState == AudioPlaybackState::Invalidated) return false;
     if (m_state->playbackState == AudioPlaybackState::Playing) return true;
     const bool resuming = m_state->playbackState == AudioPlaybackState::Paused;
@@ -1387,6 +1388,9 @@ bool AudioVoice::Pause() noexcept {
             m_state->playbackState = AudioPlaybackState::Failed;
         return false;
     }
+    ma_sound_set_stop_time_in_pcm_frames(&m_state->sound, 0);
+    ma_sound_set_stop_time_in_pcm_frames(&m_state->nonSpatialSound, 0);
+    m_state->scheduledStopFrame = 0;
     m_state->pausedFrame = cursor;
     m_state->playbackState = AudioPlaybackState::Paused;
     return true;
@@ -1409,6 +1413,8 @@ bool AudioVoice::Stop() noexcept {
         m_state->playbackState = AudioPlaybackState::Failed;
         return false;
     }
+    ma_sound_set_start_time_in_pcm_frames(&m_state->sound, 0);
+    ma_sound_set_start_time_in_pcm_frames(&m_state->nonSpatialSound, 0);
     ma_sound_set_stop_time_in_pcm_frames(&m_state->sound, 0);
     ma_sound_set_stop_time_in_pcm_frames(&m_state->nonSpatialSound, 0);
     m_state->pausedFrame = 0;
