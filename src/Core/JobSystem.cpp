@@ -1,6 +1,13 @@
 #include "GPlatform/Core/JobSystem.hpp"
 
-#include <algorithm>\n\nnamespace\n{\n    thread_local const GPlatform::Core::JobSystem* g_currentJobSystem = nullptr;\n    thread_local std::size_t g_currentWorkerIndex = GPlatform::Core::JobSystem::ExternalThreadIndex;\n}\n
+#include <algorithm>
+
+namespace
+{
+    thread_local const GPlatform::Core::JobSystem* g_currentJobSystem = nullptr;
+    thread_local std::size_t g_currentWorkerIndex = GPlatform::Core::JobSystem::ExternalThreadIndex;
+}
+
 
 namespace GPlatform::Core
 {
@@ -136,7 +143,7 @@ namespace GPlatform::Core
         {
             report.exceededTimeout = true;
             report.pendingJobsAtTimeout = m_pendingJobs.load(std::memory_order_acquire);
-            report.activeWorkersAtTimeout = m_workers.size() - m_exitedWorkers;
+            report.activeWorkersAtTimeout = m_activeWorkerCount.load(std::memory_order_acquire);
         }
 
         // A timeout is diagnostic only: arbitrary C++ jobs cannot be safely
