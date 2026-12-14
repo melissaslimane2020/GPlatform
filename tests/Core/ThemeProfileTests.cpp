@@ -135,6 +135,13 @@ int main()
     const auto legacyV3 = root / L"legacy-v3.gtheme";
     std::filesystem::copy_file(exported, legacyV3, std::filesystem::copy_options::overwrite_existing, error);
     if (error || !ReplaceVersion(legacyV3, "3") || !repository.ImportProfile(legacyV3)) return 26;
+    const auto importedProfiles = repository.ListProfiles();
+    const auto importedV3 = std::find_if(importedProfiles.begin(), importedProfiles.end(),
+        [](const auto& item) { return item.name == "legacy-v3"; });
+    if (importedV3 == importedProfiles.end() ||
+        !repository.ActivateProfile(importedV3->profileId) ||
+        manager.Palette().accent != RGB(12, 34, 56) ||
+        !repository.ActivateProfile(darkId)) return 41;
 
     const auto future = root / L"future.gtheme";
     std::filesystem::copy_file(exported, future, std::filesystem::copy_options::overwrite_existing, error);
