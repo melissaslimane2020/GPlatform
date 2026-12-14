@@ -97,12 +97,17 @@ namespace GPlatform::Editor
             setting.remove_prefix(prefix.size());
             const auto separator = setting.find('.');
             if (separator == std::string_view::npos) return false;
-            const auto encodedId = setting.substr(0, separator);
-            std::uint64_t legacyId = 0;
-            const auto legacyParsed = std::from_chars(encodedId.data(), encodedId.data() + encodedId.size(), legacyId);
-            if (legacyParsed.ec == std::errc{} && legacyParsed.ptr == encodedId.data() + encodedId.size() && legacyId > 0)
-                id = "legacy:" + std::to_string(legacyId);
-            else if (!DecodeWidgetKey(encodedId, id)) return false;
+            auto encodedId = setting.substr(0, separator);
+            if (encodedId.starts_with("k")) {
+                encodedId.remove_prefix(1);
+                if (!DecodeWidgetKey(encodedId, id)) return false;
+            } else {
+                std::uint64_t legacyId = 0;
+                const auto legacyParsed = std::from_chars(encodedId.data(), encodedId.data() + encodedId.size(), legacyId);
+                if (legacyParsed.ec == std::errc{} && legacyParsed.ptr == encodedId.data() + encodedId.size() && legacyId > 0)
+                    id = "legacy:" + std::to_string(legacyId);
+                else if (!DecodeWidgetKey(encodedId, id)) return false;
+            }
             field = setting.substr(separator + 1);
             return !field.empty();
         }
@@ -674,7 +679,7 @@ namespace GPlatform::Editor
             metric("border_thickness", m_metrics.borderThickness);
             for (const auto& [id, style] : m_widgetStyles)
             {
-                const auto prefix = "widget." + EncodeWidgetKey(id) + ".";
+                const auto prefix = "widget.k" + EncodeWidgetKey(id) + ".";
                 const auto widgetColor = [&](const char* field, COLORREF value)
                 { if (value != CLR_INVALID) output << prefix << field << '=' << std::hex << static_cast<unsigned long>(value) << std::dec << '\n'; };
                 const auto widgetMetric = [&](const char* field, int value)
