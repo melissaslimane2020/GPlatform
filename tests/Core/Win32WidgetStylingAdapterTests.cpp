@@ -74,7 +74,7 @@ int main()
     listItem.CtlType = ODT_LISTBOX; listItem.hwndItem = list; listItem.hDC = dc;
     listItem.rcItem = RECT{0, 0, 120, 24}; listItem.itemID = 0; listItem.itemState = ODS_SELECTED;
     if (!adapter.DrawItem(&listItem, ResolveTestWidget)) { DestroyWindow(root); return 18; }
-    if (GetPixel(dc, 15, 12) != selected.background) { DestroyWindow(root); return 19; }
+    if (GetPixel(dc, 110, 12) != selected.background) { DestroyWindow(root); return 19; }
     DRAWITEMSTRUCT comboItem = listItem;
     comboItem.CtlType = ODT_COMBOBOX; comboItem.hwndItem = combo;
     if (!adapter.DrawItem(&comboItem, ResolveTestWidget)) { DestroyWindow(root); return 20; }
