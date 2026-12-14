@@ -559,6 +559,38 @@ int main()
     const auto wavePath = std::filesystem::temp_directory_path() / "gplatform-audio-voice-transport.wav";
     WriteTestWave(wavePath);
 
+    // Reuse retained state only after every stale handle copy is released.
+    {
+        AudioEngine poolEngine;
+        AudioEngineConfig poolConfig{};
+        poolConfig.noDevice = true;
+        poolConfig.maxBuses = 1;
+        poolConfig.maxVoices = 4;
+        poolConfig.maxPooledVoices = 2;
+        poolConfig.timelineBufferFrames = 256;
+        assert(poolEngine.Initialize(poolConfig));
+        AudioVoice first = poolEngine.PlayFile(wavePath);
+        assert(first);
+        AudioVoice staleCopy = first;
+        assert(first.Release());
+        auto poolStats = poolEngine.GetVoicePoolStats();
+        assert(poolStats.pooledSlots == 1 && poolStats.availableSlots == 0);
+        AudioVoice second = poolEngine.PlayFile(wavePath);
+        assert(second);
+        poolStats = poolEngine.GetVoicePoolStats();
+        assert(poolStats.reusedVoices == 0);
+        assert(staleCopy.GetPlaybackState() == AudioPlaybackState::Invalidated);
+        staleCopy = {};
+        assert(second.Release());
+        AudioVoice third = poolEngine.PlayFile(wavePath);
+        assert(third);
+        poolStats = poolEngine.GetVoicePoolStats();
+        assert(poolStats.reusedVoices == 1 && poolStats.pooledSlots == 2);
+        assert(poolStats.availableSlots == 1);
+        assert(third.Release());
+        poolEngine.Shutdown();
+    }
+
     // Voice lifecycle: registration, state accounting, explicit release and
     // engine-shutdown invalidation must each release native resources once.
     {
