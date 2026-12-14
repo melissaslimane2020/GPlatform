@@ -1,0 +1,146 @@
+#include "GPlatform/Editor/ThemePreviewSession.hpp"
+
+#include <utility>
+
+namespace GPlatform::Editor
+{
+    ThemePreviewSession::ThemePreviewSession(ThemeManager& manager,
+        ThemeChangeDispatcher& dispatcher) noexcept
+        : m_manager(&manager), m_dispatcher(&dispatcher)
+    {
+    }
+
+    void ThemePreviewSession::SetCommitPath(std::filesystem::path path)
+    {
+        if (!m_active) m_commitPath = std::move(path);
+    }
+
+    bool ThemePreviewSession::Capture(Snapshot& snapshot) const noexcept
+    {
+        if (!m_manager) return false;
+        try
+        {
+            Snapshot candidate;
+            if (!m_manager->ExportTokens(candidate.tokens) || !candidate.tokens.Validate())
+                return false;
+            candidate.widgetStyles = m_manager->WidgetStyles();
+            candidate.widgetStates = m_manager->WidgetStateEntries();
+            snapshot = std::move(candidate);
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    bool ThemePreviewSession::Restore(const Snapshot& snapshot) noexcept
+    {
+        if (!m_manager || !snapshot.tokens.Validate() ||
+            !m_manager->ImportTokens(snapshot.tokens))
+            return false;
+
+        m_manager->ClearWidgetStyles();
+        for (const auto& [key, style] : snapshot.widgetStyles)
+            if (!m_manager->SetWidgetStyle(key, style)) return false;
+
+        for (const auto& [key, entry] : snapshot.widgetStates)
+        {
+            for (std::size_t index = 0; index < entry.styles.size(); ++index)
+            {
+                if (!entry.styles[index].IsEmpty() &&
+                    !m_manager->SetWidgetStateStyle(key,
+                        static_cast<WidgetVisualState>(index), entry.styles[index]))
+                    return false;
+            }
+            if (!m_manager->SetWidgetState(key, entry.active)) return false;
+        }
+        return true;
+    }
+
+    ThemeChangeSet ThemePreviewSession::MakeChangeSet(const Snapshot& snapshot) const
+    {
+        ThemeChangeSet changes;
+        changes.hasTokens = true;
+        changes.tokens = snapshot.tokens;
+        changes.replaceWidgetStylesAndStates = true;
+        changes.widgetStyles = snapshot.widgetStyles;
+        changes.widgetStates = snapshot.widgetStates;
+        return changes;
+    }
+
+    bool ThemePreviewSession::Begin()
+    {
+        if (m_active || !m_manager || !m_dispatcher) return false;
+        Snapshot original;
+        if (!Capture(original)) return false;
+        m_original = std::move(original);
+        m_active = true;
+        return true;
+    }
+
+    bool ThemePreviewSession::ApplyPreview(const ThemeChangeSet& changes)
+    {
+        if (!m_active || !m_manager || !m_dispatcher || changes.IsEmpty() || !changes.IsValid())
+            return false;
+
+        Snapshot before;
+        if (!Capture(before)) return false;
+
+        bool applied = true;
+        if (changes.hasTokens)
+            applied = m_manager->ImportTokens(changes.tokens);
+
+        if (applied && changes.replaceWidgetStylesAndStates)
+        {
+            m_manager->ClearWidgetStyles();
+            for (const auto& [key, style] : changes.widgetStyles)
+            {
+                if (!m_manager->SetWidgetStyle(key, style)) { applied = false; break; }
+            }
+            if (applied)
+            {
+                for (const auto& [key, entry] : changes.widgetStates)
+                {
+                    for (std::size_t index = 0; index < entry.styles.size(); ++index)
+                    {
+                        if (!entry.styles[index].IsEmpty() &&
+                            !m_manager->SetWidgetStateStyle(key,
+                                static_cast<WidgetVisualState>(index), entry.styles[index]))
+                        { applied = false; break; }
+                    }
+                    if (!applied || !m_manager->SetWidgetState(key, entry.active))
+                    { applied = false; break; }
+                }
+            }
+        }
+
+        if (!applied)
+        {
+            (void)Restore(before);
+            return false;
+        }
+
+        m_dispatcher->Publish(changes);
+        return true;
+    }
+
+    bool ThemePreviewSession::Commit()
+    {
+        if (!m_active || !m_manager || m_commitPath.empty()) return false;
+        // Keep the session active if persistence fails so the caller can retry
+        // or Cancel and restore the pre-preview state.
+        if (!m_manager->Save(m_commitPath)) return false;
+        m_active = false;
+        m_original = Snapshot{};
+        return true;
+    }
+
+    bool ThemePreviewSession::Cancel()
+    {
+        if (!m_active || !m_manager || !m_dispatcher) return false;
+        if (!Restore(m_original)) return false;
+        const ThemeChangeSet restored = MakeChangeSet(m_original);
+        m_dispatcher->Publish(restored);
+        m_active = false;
+        m_original = Snapshot{};
+        return true;
+    }
+}
