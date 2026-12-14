@@ -174,8 +174,22 @@ namespace GPlatform::Core
             return left.first < right.first;
         });
         std::string payload;
-        for (const auto& [key, value] : entries)
+        for (auto& [key, value] : entries)
+        {
+            if (ConfigurationSecurity::IsSensitiveKey(key) && !value.starts_with("dpapi:v1:"))
+            {
+                std::string protectedValue;
+                if (!ConfigurationSecurity::ProtectSecret(value, protectedValue))
+                {
+                    AddIssue(issues, path, "security.secret_encryption_failed",
+                        "A sensitive configuration value could not be encrypted; no snapshot was written.");
+                    if (report) report->message = "Sensitive value encryption failed; configuration was not saved.";
+                    return false;
+                }
+                value = std::move(protectedValue);
+            }
             payload += key + " = " + value + "\n";
+        }
 
         const auto backup = BackupPath(path);
         const bool primaryExists = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
