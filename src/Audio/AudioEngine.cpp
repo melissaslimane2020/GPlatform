@@ -1648,12 +1648,16 @@ bool AudioEngine::ResetBusAcousticEnvironment(const std::string& name) {
     if (found == m_state->buses.end() || !found->second->acousticEnvironmentConfigured) return false;
     auto& bus = *found->second;
     try {
+        const std::size_t highIndex = (std::max)(bus.acousticReverbIndex, bus.acousticDampingIndex);
+        const std::size_t lowIndex = (std::min)(bus.acousticReverbIndex, bus.acousticDampingIndex);
         const bool replaced = Detail::ReplaceBusDspChain(bus, [&](AudioDspChain& chain) {
-            return chain.SetEnabled(bus.acousticReverbIndex, false) &&
-                chain.SetEnabled(bus.acousticDampingIndex, false);
+            return chain.RemoveEffect(highIndex) && chain.RemoveEffect(lowIndex);
         });
         if (!replaced) return false;
-        bus.acousticEnvironment.enabled = false;
+        bus.acousticEnvironmentConfigured = false;
+        bus.acousticReverbIndex = 0;
+        bus.acousticDampingIndex = 0;
+        bus.acousticEnvironment = {};
         return true;
     } catch (...) {
         return false;
