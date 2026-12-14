@@ -222,9 +222,7 @@ int main()
     HWND saveRecreated = CreateWindowW(L"BUTTON", L"Save", WS_CHILD, 0, 0, 40, 20, stableParentAgain,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(300)), instance, nullptr);
     if (!stableParentAgain || !openRecreated || !saveRecreated ||
-        !themeManager.SetWidgetLogicalIdentity(stableParentAgain, "layout.main") ||
-        !themeManager.SetWidgetLogicalIdentity(openRecreated, "action.open") ||
-        !themeManager.SetWidgetLogicalIdentity(saveRecreated, "action.save")) return 40;
+        themeManager.RegisterWidgetTreeLogicalIdentities(stableRootAgain) != 3) return 40;
     const auto saveKeyAgain = themeManager.BuildWidgetKey(saveRecreated);
     const auto openKeyAgain = themeManager.BuildWidgetKey(openRecreated);
     const auto* saveStyleAgain = theme.FindWidgetStyle(saveKeyAgain);
