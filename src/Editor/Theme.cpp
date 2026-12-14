@@ -758,7 +758,7 @@ namespace GPlatform::Editor
             const auto color = [&](const char* key, COLORREF value)
             { output << key << '=' << std::hex << static_cast<unsigned long>(value) << std::dec << '\n'; };
             const auto metric = [&](const char* key, int value) { output << key << '=' << value << '\n'; };
-            output << "theme_version=2\n";
+            output << "theme_version=3\n";
             color("window", m_palette.windowBackground); color("panel", m_palette.panelBackground);
             color("panel_header", m_palette.panelHeader); color("menu", m_palette.menuBackground);
             color("control", m_palette.controlBackground); color("button", m_palette.buttonBackground);
