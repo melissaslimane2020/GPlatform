@@ -1411,10 +1411,14 @@ namespace GPlatform::Timeline
                         !properties.insert(property).second)
                         return false;
                     Tick previousPosition = -1;
+                    const bool fadeLane = lane.property == ClipProperty::AudioFadeIn ||
+                        lane.property == ClipProperty::AudioFadeOut;
+                    if (fadeLane && track->type != TrackType::Audio) return false;
                     for (const auto& key : lane.keys)
                     {
                         if (key.position < 0 || key.position > *duration ||
                             key.position <= previousPosition || !std::isfinite(key.value) ||
+                            (fadeLane && (key.value < 0.0 || key.value > 1.0)) ||
                             static_cast<std::uint8_t>(key.interpolation) >
                                 static_cast<std::uint8_t>(Interpolation::EaseInOut))
                             return false;
