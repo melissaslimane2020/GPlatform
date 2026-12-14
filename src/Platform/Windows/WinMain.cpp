@@ -1193,6 +1193,8 @@ namespace
                 [](HWND root, const GPlatform::Editor::ThemeChangeSet&) {
                     GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(root);
                     InvalidateRect(root, nullptr, FALSE);
+                    if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
+                    if (g_timelineList) InvalidateRect(g_timelineList, nullptr, FALSE);
                 });
             (void)GPlatform::Editor::ThemeManager::Instance().RegisterWidgetTreeLogicalIdentities(g_timelineWindow);
             GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(g_timelineWindow);
@@ -2538,8 +2540,6 @@ namespace
                 [](HWND root, const GPlatform::Editor::ThemeChangeSet&) {
                     GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(root);
                     InvalidateRect(root, nullptr, FALSE);
-                    if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
-                    if (g_timelineWindow) InvalidateRect(g_timelineWindow, nullptr, FALSE);
                 });
             GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(window);
             g_panels.SetRuntime(&g_gameRuntime);
