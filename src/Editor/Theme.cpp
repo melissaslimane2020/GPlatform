@@ -184,6 +184,7 @@ namespace GPlatform::Editor
         {
             auto* data = reinterpret_cast<WidgetEnumeration*>(parameter);
             if (!data || top == data->excluded) return TRUE;
+            (void)ThemeManager::Instance().RegisterWidgetTreeLogicalIdentities(top);
             return EnumChildWindows(top, AddWidgetToInspector, parameter);
         }
 
@@ -587,7 +588,9 @@ namespace GPlatform::Editor
                     std::string logicalId = parentKey + "." + encodedPart;
                     if (occurrence != 0) logicalId += ".duplicate." + std::to_string(occurrence);
                     ++occurrence;
-                    if (SetWidgetLogicalIdentity(child, logicalId)) ++registered;
+                    const auto existingIdentity = GetWidgetLogicalIdentity(child);
+                    if (!existingIdentity.empty()) logicalId = existingIdentity;
+                    else if (SetWidgetLogicalIdentity(child, logicalId)) ++registered;
                     visit(child, logicalId);
                 }
             };
@@ -821,7 +824,15 @@ namespace GPlatform::Editor
                 {
                     const LRESULT index = SendMessageW(data->list, LB_GETCURSEL, 0, 0);
                     data->target = reinterpret_cast<HWND>(SendMessageW(data->list, LB_GETITEMDATA, index, 0));
-                    SetWindowTextA(data->identity, data->theme->GetWidgetLogicalIdentity(data->target).c_str());
+                    const auto currentIdentity = data->theme->GetWidgetLogicalIdentity(data->target);
+                    const int identityLength = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                        currentIdentity.c_str(), -1, nullptr, 0);
+                    if (identityLength > 0) {
+                        std::wstring identityText(static_cast<std::size_t>(identityLength), L'\\0');
+                        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, currentIdentity.c_str(), -1,
+                            identityText.data(), identityLength);
+                        SetWindowTextW(data->identity, identityText.c_str());
+                    } else SetWindowTextW(data->identity, L"");
                     const auto* style = data->theme->FindWidgetStyle(StableWidgetKey(data->target));
                     const auto color = [](COLORREF value, COLORREF fallback)
                     {
