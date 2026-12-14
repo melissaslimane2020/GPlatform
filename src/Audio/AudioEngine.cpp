@@ -1650,6 +1650,71 @@ bool AudioVoice::SetLooping(bool looping) noexcept {
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
     ma_sound_set_looping(&m_state->sound, looping ? MA_TRUE : MA_FALSE); ma_sound_set_looping(&m_state->nonSpatialSound, looping ? MA_TRUE : MA_FALSE); return true;
 }
+bool AudioVoice::SetLoopRegionInPcmFrames(std::uint64_t beginFrame, std::uint64_t endFrame) noexcept {
+    if (!m_state || beginFrame >= endFrame) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->nonSpatialInitialized) return false;
+    ma_uint64 length = 0;
+    if (ma_sound_get_length_in_pcm_frames(&m_state->sound, &length) != MA_SUCCESS ||
+        endFrame > length) return false;
+    auto* primarySource = ma_sound_get_data_source(&m_state->sound);
+    auto* secondarySource = ma_sound_get_data_source(&m_state->nonSpatialSound);
+    if (primarySource == nullptr || secondarySource == nullptr) return false;
+    ma_uint64 oldPrimaryBegin = 0, oldPrimaryEnd = 0;
+    ma_uint64 oldSecondaryBegin = 0, oldSecondaryEnd = 0;
+    ma_data_source_get_loop_point_in_pcm_frames(primarySource, &oldPrimaryBegin, &oldPrimaryEnd);
+    ma_data_source_get_loop_point_in_pcm_frames(secondarySource, &oldSecondaryBegin, &oldSecondaryEnd);
+    if (ma_data_source_set_loop_point_in_pcm_frames(primarySource, beginFrame, endFrame) != MA_SUCCESS)
+        return false;
+    if (ma_data_source_set_loop_point_in_pcm_frames(secondarySource, beginFrame, endFrame) != MA_SUCCESS) {
+        (void)ma_data_source_set_loop_point_in_pcm_frames(primarySource, oldPrimaryBegin, oldPrimaryEnd);
+        return false;
+    }
+    ma_sound_set_looping(&m_state->sound, MA_TRUE);
+    ma_sound_set_looping(&m_state->nonSpatialSound, MA_TRUE);
+    return true;
+}
+bool AudioVoice::GetLoopRegionInPcmFrames(std::uint64_t& beginFrame, std::uint64_t& endFrame) const noexcept {
+    beginFrame = endFrame = 0;
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->nonSpatialInitialized) return false;
+    auto* primarySource = ma_sound_get_data_source(&m_state->sound);
+    auto* secondarySource = ma_sound_get_data_source(&m_state->nonSpatialSound);
+    if (primarySource == nullptr || secondarySource == nullptr) return false;
+    ma_uint64 secondaryBegin = 0, secondaryEnd = 0;
+    ma_data_source_get_loop_point_in_pcm_frames(primarySource, &beginFrame, &endFrame);
+    ma_data_source_get_loop_point_in_pcm_frames(secondarySource, &secondaryBegin, &secondaryEnd);
+    return beginFrame == secondaryBegin && endFrame == secondaryEnd;
+}
+bool AudioVoice::ClearLoopRegion() noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->nonSpatialInitialized) return false;
+    ma_uint64 length = 0;
+    if (ma_sound_get_length_in_pcm_frames(&m_state->sound, &length) != MA_SUCCESS || length == 0)
+        return false;
+    auto* primarySource = ma_sound_get_data_source(&m_state->sound);
+    auto* secondarySource = ma_sound_get_data_source(&m_state->nonSpatialSound);
+    if (primarySource == nullptr || secondarySource == nullptr) return false;
+    ma_uint64 oldPrimaryBegin = 0, oldPrimaryEnd = 0;
+    ma_uint64 oldSecondaryBegin = 0, oldSecondaryEnd = 0;
+    ma_data_source_get_loop_point_in_pcm_frames(primarySource, &oldPrimaryBegin, &oldPrimaryEnd);
+    ma_data_source_get_loop_point_in_pcm_frames(secondarySource, &oldSecondaryBegin, &oldSecondaryEnd);
+    if (ma_data_source_set_loop_point_in_pcm_frames(primarySource, 0, length) != MA_SUCCESS)
+        return false;
+    if (ma_data_source_set_loop_point_in_pcm_frames(secondarySource, 0, length) != MA_SUCCESS) {
+        (void)ma_data_source_set_loop_point_in_pcm_frames(primarySource, oldPrimaryBegin, oldPrimaryEnd);
+        return false;
+    }
+    return true;
+}
 bool AudioVoice::SetPosition(const std::array<float, 3>& p) noexcept {
     if (!m_state || !IsFiniteVector(p)) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
