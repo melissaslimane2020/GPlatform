@@ -6,7 +6,7 @@ namespace GPlatform::Core
 {
     JobSystem::~JobSystem()
     {
-        Shutdown();
+        (void)Shutdown();
     }
 
     bool JobSystem::Start(const std::size_t workerCount)
@@ -21,26 +21,44 @@ namespace GPlatform::Core
         const auto requestedCount = workerCount == 0 ? defaultCount : workerCount;
         const auto count = std::clamp(requestedCount, std::size_t{1}, std::size_t{32});
 
+        try
+        {
+            m_queues.clear();
+            m_queues.reserve(count);
+            for (std::size_t index = 0; index < count; ++index)
+                m_queues.push_back(std::make_unique<WorkerQueue>());
+            m_workers.reserve(count);
+        }
+        catch (...)
+        {
+            m_queues.clear();
+            return false;
+        }
+
         m_stopping = false;
         m_exitedWorkers = 0;
+        m_nextQueue.store(0, std::memory_order_relaxed);
+        m_pendingJobs.store(0, std::memory_order_relaxed);
+        m_stealCount.store(0, std::memory_order_relaxed);
         m_accepting = true;
         try
         {
-            m_workers.reserve(count);
             for (std::size_t index = 0; index < count; ++index)
-                m_workers.emplace_back([this] { WorkerLoop(); });
+                m_workers.emplace_back([this, index] { WorkerLoop(index); });
         }
         catch (...)
         {
             m_accepting = false;
             m_stopping = true;
-            m_condition.notify_all();
             lock.unlock();
+            m_condition.notify_all();
             for (auto& worker : m_workers)
                 if (worker.joinable()) worker.join();
             lock.lock();
             m_workers.clear();
+            m_queues.clear();
             m_stopping = false;
+            m_exitedWorkers = 0;
             return false;
         }
         return true;
@@ -71,7 +89,7 @@ namespace GPlatform::Core
             });
         if (calledFromWorker)
         {
-            report.pendingJobsAtTimeout = m_jobs.size();
+            report.pendingJobsAtTimeout = m_pendingJobs.load(std::memory_order_acquire);
             report.activeWorkersAtTimeout = m_workers.size() - m_exitedWorkers;
             return report;
         }
@@ -80,16 +98,20 @@ namespace GPlatform::Core
         if (!m_condition.wait_for(lock, timeout, allWorkersExited))
         {
             report.exceededTimeout = true;
-            report.pendingJobsAtTimeout = m_jobs.size();
+            report.pendingJobsAtTimeout = m_pendingJobs.load(std::memory_order_acquire);
             report.activeWorkersAtTimeout = m_workers.size() - m_exitedWorkers;
         }
 
+        // A timeout is diagnostic only: arbitrary C++ jobs cannot be safely
+        // force-terminated, so every worker is still joined before destruction.
         lock.unlock();
         for (auto& worker : m_workers)
             if (worker.joinable()) worker.join();
 
         lock.lock();
         m_workers.clear();
+        m_queues.clear();
+        m_pendingJobs.store(0, std::memory_order_relaxed);
         m_exitedWorkers = 0;
         m_stopping = false;
         report.completed = true;
@@ -104,8 +126,7 @@ namespace GPlatform::Core
 
     std::size_t JobSystem::PendingCount() const noexcept
     {
-        std::scoped_lock lock(m_mutex);
-        return m_jobs.size();
+        return m_pendingJobs.load(std::memory_order_acquire);
     }
 
     std::size_t JobSystem::WorkerCount() const noexcept
@@ -114,30 +135,84 @@ namespace GPlatform::Core
         return m_workers.size();
     }
 
-    void JobSystem::WorkerLoop() noexcept
+    std::size_t JobSystem::StealCount() const noexcept
+    {
+        return m_stealCount.load(std::memory_order_relaxed);
+    }
+
+    bool JobSystem::TryTakeJob(const std::size_t workerIndex,
+        std::function<void()>& job) noexcept
+    {
+        const auto count = m_queues.size();
+        if (count == 0)
+            return false;
+
+        // The owning worker takes the newest local job (LIFO), improving cache
+        // locality and depth-first execution of recursively submitted work.
+        {
+            auto& queue = *m_queues[workerIndex];
+            std::scoped_lock lock(queue.mutex);
+            if (!queue.jobs.empty())
+            {
+                job = std::move(queue.jobs.back());
+                queue.jobs.pop_back();
+                m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
+                return true;
+            }
+        }
+
+        // An idle worker steals the oldest job from another worker (FIFO),
+        // leaving that worker's newest, cache-hot work in its own deque.
+        for (std::size_t offset = 1; offset < count; ++offset)
+        {
+            const auto victimIndex = (workerIndex + offset) % count;
+            auto& victim = *m_queues[victimIndex];
+            std::scoped_lock lock(victim.mutex);
+            if (!victim.jobs.empty())
+            {
+                job = std::move(victim.jobs.front());
+                victim.jobs.erase(victim.jobs.begin());
+                m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
+                m_stealCount.fetch_add(1, std::memory_order_relaxed);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool JobSystem::HasPendingJobs() const noexcept
+    {
+        return m_pendingJobs.load(std::memory_order_acquire) != 0;
+    }
+
+    void JobSystem::WorkerLoop(const std::size_t workerIndex) noexcept
     {
         for (;;)
         {
             std::function<void()> job;
+            if (TryTakeJob(workerIndex, job))
             {
-                std::unique_lock lock(m_mutex);
-                m_condition.wait(lock, [this] { return m_stopping || !m_jobs.empty(); });
-                if (m_jobs.empty())
-                {
-                    if (m_stopping)
-                    {
-                        ++m_exitedWorkers;
-                        m_condition.notify_all();
-                        return;
-                    }
-                    continue;
-                }
-                job = std::move(m_jobs.front());
-                m_jobs.pop();
+                try { job(); }
+                catch (...) { /* packaged_task stores callable exceptions in its future. */ }
+                continue;
             }
 
-            try { job(); }
-            catch (...) { /* packaged_task stores callable exceptions in its future. */ }
+            std::unique_lock lock(m_mutex);
+            m_condition.wait(lock, [this]
+            {
+                return m_stopping || HasPendingJobs();
+            });
+
+            if (m_stopping && !HasPendingJobs())
+            {
+                ++m_exitedWorkers;
+                m_condition.notify_all();
+                return;
+            }
+            // A pending item may briefly be locked by another thief. Recheck
+            // all queues instead of assuming that the wake-up owns a job.
+            lock.unlock();
+            std::this_thread::yield();
         }
     }
 }
