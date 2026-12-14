@@ -1,7 +1,10 @@
 #include "GPlatform/Runtime/RuntimePluginManager.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <exception>
+#include <limits>
 #include <system_error>
 #include <utility>
 
@@ -19,15 +22,190 @@ namespace GPlatform::Runtime
 {
     namespace
     {
+        struct RuntimePluginEventEnvelope
+        {
+            std::string name;
+            std::vector<std::uint8_t> payload;
+        };
+
         constexpr std::uint64_t KnownCapabilities =
-            static_cast<std::uint64_t>(RuntimePluginCapability::RuntimeSystems) |
-            static_cast<std::uint64_t>(RuntimePluginCapability::Events);
+            PluginCapabilityBits(RuntimePluginCapability::RuntimeSystems) |
+            PluginCapabilityBits(RuntimePluginCapability::Events) |
+            PluginCapabilityBits(RuntimePluginCapability::SceneRead) |
+            PluginCapabilityBits(RuntimePluginCapability::SceneWrite);
+
+        [[nodiscard]] bool HasCapability(std::uint64_t granted,
+            RuntimePluginCapability required) noexcept
+        {
+            return (granted & PluginCapabilityBits(required)) ==
+                PluginCapabilityBits(required);
+        }
 
         [[nodiscard]] bool IsValidText(const char* value) noexcept
         {
             return value && value[0] != '\0';
         }
 
+        struct CallbackGate final
+        {
+            bool Enter()
+            {
+                std::scoped_lock lock(mutex);
+                if (!accepting) return false;
+                ++active;
+                return true;
+            }
+
+            void Leave() noexcept
+            {
+                std::scoped_lock lock(mutex);
+                if (active > 0) --active;
+                if (active == 0) idle.notify_all();
+            }
+
+            void StopAndWait() noexcept
+            {
+                std::unique_lock lock(mutex);
+                accepting = false;
+                idle.wait(lock, [this] { return active == 0; });
+            }
+
+            std::mutex mutex;
+            std::condition_variable idle;
+            std::size_t active = 0;
+            bool accepting = true;
+        };
+
+        struct CallbackGuard
+        {
+            std::shared_ptr<CallbackGate> gate;
+            ~CallbackGuard() { gate->Leave(); }
+        };
+
+        [[nodiscard]] bool RegisterSystem(void* context, const char* name, int priority,
+            RuntimePluginUpdateFunction update, void* userData) noexcept;
+        [[nodiscard]] bool SubscribeEvent(void* context, const char* eventName,
+            RuntimePluginEventFunction callback, void* userData) noexcept;
+        [[nodiscard]] bool PublishEvent(void* context, const char* eventName,
+            const void* payload, std::size_t payloadSize) noexcept;
+        [[nodiscard]] std::uint64_t CreateEntity(void* context, void* world,
+            const char* name) noexcept;
+        [[nodiscard]] std::size_t EntityCount(void* context, void* world) noexcept;
+    }
+
+    struct RuntimePluginHostState
+    {
+        std::string pluginId;
+        Scene::SystemScheduler* scheduler = nullptr;
+        Core::EventBus* events = nullptr;
+        std::uint64_t grantedCapabilities = 0;
+        std::vector<Scene::SystemToken> systemTokens;
+        std::vector<std::function<void()>> cleanup;
+        std::shared_ptr<CallbackGate> callbackGate = std::make_shared<CallbackGate>();
+        RuntimePluginHostApiV1 api{};
+    };
+
+    namespace
+    {
+        bool RegisterSystem(void* context, const char* name, int priority,
+            RuntimePluginUpdateFunction update, void* userData) noexcept
+        {
+            auto* state = static_cast<RuntimePluginHostState*>(context);
+            if (!state || !state->scheduler || !HasCapability(state->grantedCapabilities,
+                RuntimePluginCapability::RuntimeSystems) || !IsValidText(name) || !update)
+                return false;
+
+            try
+            {
+                const std::string qualifiedName = state->pluginId + "::" + name;
+                const auto gate = state->callbackGate;
+                const auto token = state->scheduler->RegisterSystem(qualifiedName, priority,
+                    [gate, update, userData](Scene::World& world, float deltaSeconds)
+                    {
+                        if (!gate->Enter()) return;
+                        CallbackGuard guard{gate};
+                        update(userData, &world, deltaSeconds);
+                    });
+                state->systemTokens.push_back(token);
+                return true;
+            }
+            catch (...) { return false; }
+        }
+
+        bool SubscribeEvent(void* context, const char* eventName,
+            RuntimePluginEventFunction callback, void* userData) noexcept
+        {
+            auto* state = static_cast<RuntimePluginHostState*>(context);
+            if (!state || !state->events || !HasCapability(state->grantedCapabilities,
+                RuntimePluginCapability::Events) || !IsValidText(eventName) || !callback)
+                return false;
+
+            try
+            {
+                const std::string subscribedName(eventName);
+                const auto gate = state->callbackGate;
+                const auto token = state->events->Subscribe<RuntimePluginEventEnvelope>(
+                    [gate, subscribedName, callback, userData](const RuntimePluginEventEnvelope& event)
+                    {
+                        if (event.name != subscribedName || !gate->Enter()) return;
+                        CallbackGuard guard{gate};
+                        callback(userData, event.name.c_str(),
+                            event.payload.empty() ? nullptr : event.payload.data(), event.payload.size());
+                    });
+                state->cleanup.emplace_back([events = state->events, token]
+                {
+                    (void)events->Unsubscribe<RuntimePluginEventEnvelope>(token);
+                });
+                return true;
+            }
+            catch (...) { return false; }
+        }
+
+        bool PublishEvent(void* context, const char* eventName,
+            const void* payload, std::size_t payloadSize) noexcept
+        {
+            auto* state = static_cast<RuntimePluginHostState*>(context);
+            if (!state || !state->events || !HasCapability(state->grantedCapabilities,
+                RuntimePluginCapability::Events) || !IsValidText(eventName) ||
+                (payloadSize != 0 && !payload) || payloadSize > 16U * 1024U * 1024U)
+                return false;
+
+            try
+            {
+                RuntimePluginEventEnvelope event;
+                event.name = eventName;
+                if (payloadSize != 0)
+                {
+                    const auto* bytes = static_cast<const std::uint8_t*>(payload);
+                    event.payload.assign(bytes, bytes + payloadSize);
+                }
+                state->events->Publish(event);
+                return true;
+            }
+            catch (...) { return false; }
+        }
+
+        std::uint64_t CreateEntity(void* context, void* world, const char* name) noexcept
+        {
+            const auto* state = static_cast<const RuntimePluginHostState*>(context);
+            if (!state || !world || !IsValidText(name) ||
+                !HasCapability(state->grantedCapabilities, RuntimePluginCapability::SceneWrite))
+                return 0;
+            try
+            {
+                return static_cast<Scene::World*>(world)->CreateEntity(name);
+            }
+            catch (...) { return 0; }
+        }
+
+        std::size_t EntityCount(void* context, void* world) noexcept
+        {
+            const auto* state = static_cast<const RuntimePluginHostState*>(context);
+            if (!state || !world ||
+                !HasCapability(state->grantedCapabilities, RuntimePluginCapability::SceneRead))
+                return 0;
+            return static_cast<const Scene::World*>(world)->EntityCount();
+        }
     }
 
     RuntimePluginManager::RuntimePluginManager(Scene::SystemScheduler& scheduler,
@@ -41,7 +219,7 @@ namespace GPlatform::Runtime
     {
         std::string ignored;
         if (!UnloadAll(&ignored))
-            std::terminate(); // Never release a module while callbacks can still target it.
+            std::terminate(); // Never release a DLL while callbacks can still target its code.
     }
 
     bool RuntimePluginManager::SetError(const std::string& message, std::string* error) const
@@ -91,19 +269,12 @@ namespace GPlatform::Runtime
             return SetError("Plugin does not export GPlatformGetRuntimePluginV1.", error);
         }
 
-        const RuntimePluginDescriptorV1* descriptor = nullptr;
-        try { descriptor = descriptorFunction(); }
-        catch (...)
-        {
-            releaseModule();
-            return SetError("Plugin descriptor function threw an exception.", error);
-        }
-
+        const RuntimePluginDescriptorV1* descriptor = descriptorFunction();
         if (!descriptor || descriptor->abiVersion != RuntimePluginAbiVersion ||
             descriptor->engineApiVersion != RuntimePluginEngineApiVersion ||
             !IsValidText(descriptor->id) || !IsValidText(descriptor->name) ||
-            !descriptor->create || !descriptor->destroy ||
-            descriptor->dependencyCount > 128 ||
+            !descriptor->create || !descriptor->destroy || !descriptor->onLoad ||
+            !descriptor->onUnload || descriptor->dependencyCount > 128 ||
             (descriptor->dependencyCount != 0 && !descriptor->dependencies))
         {
             releaseModule();
@@ -119,13 +290,12 @@ namespace GPlatform::Runtime
 
         const auto required = descriptor->requiredCapabilities;
         if ((required & ~KnownCapabilities) != 0 ||
-            (required & ~static_cast<std::uint64_t>(m_allowedCapabilities)) != 0)
+            (required & ~PluginCapabilityBits(m_allowedCapabilities)) != 0)
         {
             releaseModule();
             return SetError("Plugin requests capabilities that this host has not granted.", error);
         }
-        const auto granted = static_cast<RuntimePluginCapability>(required);
-        if (HasPluginCapability(granted, RuntimePluginCapability::Events) && !m_events)
+        if ((required & PluginCapabilityBits(RuntimePluginCapability::Events)) != 0 && !m_events)
         {
             releaseModule();
             return SetError("Plugin requires event access, but this runtime has no EventBus.", error);
@@ -153,13 +323,7 @@ namespace GPlatform::Runtime
             dependencies.emplace_back(dependency);
         }
 
-        IRuntimePlugin* instance = nullptr;
-        try { instance = descriptor->create(); }
-        catch (...)
-        {
-            releaseModule();
-            return SetError("Plugin factory threw an exception.", error);
-        }
+        void* instance = descriptor->create();
         if (!instance)
         {
             releaseModule();
@@ -173,33 +337,50 @@ namespace GPlatform::Runtime
         candidate.info.versionMinor = descriptor->versionMinor;
         candidate.info.versionPatch = descriptor->versionPatch;
         candidate.info.libraryPath = absolutePath;
-        candidate.info.capabilities = granted;
+        candidate.info.capabilities = static_cast<RuntimePluginCapability>(required);
         candidate.module = module;
         candidate.instance = instance;
         candidate.destroy = descriptor->destroy;
+        candidate.onUnload = descriptor->onUnload;
         candidate.dependencies = std::move(dependencies);
-        candidate.callbackGate = std::make_shared<RuntimePluginCallbackGate>();
+        candidate.hostState = std::make_shared<RuntimePluginHostState>();
+        candidate.hostState->pluginId = candidate.info.id;
+        candidate.hostState->scheduler = &m_scheduler;
+        candidate.hostState->events = m_events;
+        candidate.hostState->grantedCapabilities = required;
+        candidate.hostState->api = RuntimePluginHostApiV1{
+            RuntimePluginAbiVersion, required, candidate.hostState.get(),
+            &RegisterSystem, &SubscribeEvent, &PublishEvent, &CreateEntity, &EntityCount
+        };
 
-        PluginContext context(candidate.info.id, granted, m_scheduler, m_events,
-            candidate.systemTokens, candidate.cleanup, candidate.callbackGate);
-        bool initialized = false;
-        std::string pluginError;
-        try { initialized = instance->OnLoad(context, pluginError); }
-        catch (const std::exception& exception) { pluginError = exception.what(); }
-        catch (...) { pluginError = "Plugin OnLoad threw an unknown exception."; }
-
+        std::array<char, 512> errorBuffer{};
+        const bool initialized = descriptor->onLoad(instance, &candidate.hostState->api,
+            errorBuffer.data(), errorBuffer.size());
         if (!initialized)
         {
             Cleanup(candidate);
-            if (candidate.instance) candidate.destroy(candidate.instance);
+            candidate.destroy(candidate.instance);
             candidate.instance = nullptr;
             releaseModule();
-            const std::string detail = pluginError.empty() ? "Plugin initialization was rejected." : pluginError;
+            const std::string detail = errorBuffer[0] == '\0'
+                ? "Plugin initialization was rejected." : std::string(errorBuffer.data());
             return SetError("Plugin '" + candidate.info.id + "' failed to initialize: " + detail, error);
         }
 
-        module = nullptr; // Ownership moves into the loaded record.
-        m_plugins.push_back(std::move(candidate));
+        try
+        {
+            m_plugins.push_back(std::move(candidate));
+            module = nullptr;
+        }
+        catch (...)
+        {
+            Cleanup(candidate);
+            candidate.destroy(candidate.instance);
+            candidate.instance = nullptr;
+            releaseModule();
+            return SetError("The runtime could not store the loaded plugin record.", error);
+        }
+
         if (error) error->clear();
         return true;
 #endif
@@ -207,19 +388,21 @@ namespace GPlatform::Runtime
 
     void RuntimePluginManager::Cleanup(LoadedPlugin& plugin) noexcept
     {
-        if (plugin.callbackGate) plugin.callbackGate->StopAndWait();
+        if (!plugin.hostState) return;
+        auto& state = *plugin.hostState;
+        if (state.callbackGate) state.callbackGate->StopAndWait();
 
-        for (auto it = plugin.cleanup.rbegin(); it != plugin.cleanup.rend(); ++it)
+        for (auto it = state.cleanup.rbegin(); it != state.cleanup.rend(); ++it)
         {
             try { (*it)(); } catch (...) {}
         }
-        plugin.cleanup.clear();
+        state.cleanup.clear();
 
-        for (auto it = plugin.systemTokens.rbegin(); it != plugin.systemTokens.rend(); ++it)
+        for (auto it = state.systemTokens.rbegin(); it != state.systemTokens.rend(); ++it)
         {
             try { (void)m_scheduler.UnregisterSystem(*it); } catch (...) {}
         }
-        plugin.systemTokens.clear();
+        state.systemTokens.clear();
     }
 
     bool RuntimePluginManager::Unload(const std::string& pluginId, std::string* error)
@@ -244,7 +427,7 @@ namespace GPlatform::Runtime
         Cleanup(*found);
         if (found->instance)
         {
-            found->instance->OnUnload();
+            found->onUnload(found->instance);
             found->destroy(found->instance);
             found->instance = nullptr;
         }
@@ -269,6 +452,27 @@ namespace GPlatform::Runtime
         }
         if (error) error->clear();
         return true;
+    }
+
+    bool RuntimePluginManager::PublishEvent(const std::string& eventName,
+        const void* payload, std::size_t payloadSize) const noexcept
+    {
+        if (!m_events || eventName.empty() || (payloadSize != 0 && !payload) ||
+            payloadSize > 16U * 1024U * 1024U)
+            return false;
+        try
+        {
+            RuntimePluginEventEnvelope event;
+            event.name = eventName;
+            if (payloadSize != 0)
+            {
+                const auto* bytes = static_cast<const std::uint8_t*>(payload);
+                event.payload.assign(bytes, bytes + payloadSize);
+            }
+            m_events->Publish(event);
+            return true;
+        }
+        catch (...) { return false; }
     }
 
     bool RuntimePluginManager::IsLoaded(const std::string& pluginId) const noexcept
