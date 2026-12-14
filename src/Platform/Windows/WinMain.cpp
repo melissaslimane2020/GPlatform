@@ -3033,7 +3033,7 @@ namespace
         {
             GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Error,
                 L"Theme profile repository could not be allocated.");
-            return ERROR_NOT_ENOUGH_MEMORY;
+            return static_cast<int>(ERROR_NOT_ENOUGH_MEMORY);
         }
         if (!g_themeRepository->InitializeRepository(legacyThemePath))
         {
@@ -3044,7 +3044,7 @@ namespace
                 GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Error,
                     L"Theme profile repository recovery failed.");
                 g_themeRepository.reset();
-                return ERROR_INVALID_DATA;
+                return static_cast<int>(ERROR_INVALID_DATA);
             }
         }
         WNDCLASSEXW windowClass{};
