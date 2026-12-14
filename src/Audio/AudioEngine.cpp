@@ -1255,7 +1255,10 @@ void AudioEngine::StopAll() noexcept {
     if (!m_state) return; std::scoped_lock lock(m_state->mutex);
     for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
         if (auto voice = it->lock()) {
-            if (voice->initialized.load(std::memory_order_acquire)) (void)ma_sound_stop(&voice->sound);
+            if (voice->initialized.load(std::memory_order_acquire)) {
+                (void)ma_sound_stop(&voice->sound);
+                if (voice->nonSpatialInitialized) (void)ma_sound_stop(&voice->nonSpatialSound);
+            }
             voice->paused = false;
             voice->pausedFrame = 0;
             ++it;
