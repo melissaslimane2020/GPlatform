@@ -1050,6 +1050,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     catch (...) { m_state->lastError = "Could not reserve voice pool storage."; return false; }
     m_state->voiceStealingStats = {};
     m_state->voiceVirtualizationStats = {};
+    m_state->spatialManagerStats = {};
     m_state->concurrencyStats = {};
     m_state->interruptionMask = 0;
     m_state->interruptionStats = {};
@@ -4290,7 +4291,7 @@ std::string AudioVoice::GetAcousticZone() const {
     std::scoped_lock lock(owner->mutex);
     return m_state->initialized.load(std::memory_order_acquire)?m_state->acousticZoneName:std::string{};
 }
-bool AudioVoice::GetSpatialState(AudioVoiceSpatialState& state) const noexcept {
+bool AudioVoice::GetSpatialState(AudioVoiceSpatialState& state) const {
     if (!m_state) return false;
     const auto owner = m_state->owner.lock();
     if (!owner) return false;
