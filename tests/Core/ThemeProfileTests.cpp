@@ -100,6 +100,19 @@ int main()
         manager.FindWidgetStyle("profile.test.widget") != nullptr ||
         manager.FindWidgetStateStyle("profile.test.widget", WidgetVisualState::Hover) != nullptr) return 18;
 
+    // Invalid target data must be rejected before the current live theme changes.
+    const auto darkFile = root / L"Profiles" / std::filesystem::path(darkId) / L"theme.cfg";
+    std::ifstream darkInput(darkFile, std::ios::binary);
+    const std::string darkBytes((std::istreambuf_iterator<char>(darkInput)), std::istreambuf_iterator<char>());
+    if (darkBytes.empty() || !ReplaceVersion(darkFile, "999")) return 36;
+    if (repository.ActivateProfile(darkId) || manager.Palette().accent != RGB(220, 180, 90)) return 37;
+    {
+        std::ofstream restore(darkFile, std::ios::binary | std::ios::trunc);
+        restore.write(darkBytes.data(), static_cast<std::streamsize>(darkBytes.size()));
+        if (!restore) return 38;
+    }
+    if (!repository.ActivateProfile(darkId) || manager.Palette().accent != RGB(12, 34, 56)) return 39;
+
     // A profile edit remains isolated until explicitly saved to that profile.
     ThemeTokenRegistry transient;
     if (!manager.ExportTokens(transient) || !transient.SetColor("accent", RGB(1, 2, 3)) ||
