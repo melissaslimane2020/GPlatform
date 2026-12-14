@@ -727,6 +727,11 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->owner = m_state;
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) { m_state->lastError = "Audio engine is not initialized."; return {}; }
+    const ma_uint64 currentEngineFrame = ma_engine_get_time_in_pcm_frames(&m_state->engine);
+    if (options.startAtEngineFrame && *options.startAtEngineFrame < currentEngineFrame) {
+        m_state->lastError = "Scheduled playback frame is earlier than the current engine clock.";
+        return {};
+    }
     std::shared_ptr<Detail::AudioVoiceState> lowestPriorityVoice;
     std::size_t activeVoiceCount = 0;
     for (auto it = m_state->voices.begin(); it != m_state->voices.end();)
@@ -755,10 +760,9 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     }
     if (activeVoiceCount >= m_state->maxVoices)
     {
-        // Keep the current voice alive until its replacement has been fully
-        // decoded, initialized, started, and registered. A failed high-priority
-        // request must never silence a valid lower-priority voice.
-        if (!lowestPriorityVoice || options.priority <= lowestPriorityVoice->priority)
+        // A future start cannot safely steal a live voice now: doing so would
+        // create a silent gap before the scheduled frame. Require free capacity.
+        if (options.startAtEngineFrame || !lowestPriorityVoice || options.priority <= lowestPriorityVoice->priority)
         {
             m_state->lastError = "Audio voice budget is full; the requested source does not outrank an active voice.";
             return {};
@@ -788,10 +792,15 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     ma_sound_set_max_distance(&voice->sound, options.maxDistance);
     ma_sound_set_doppler_factor(&voice->sound, options.dopplerFactor);
     ApplySpatialBlendGains(*voice);
+    if (options.startAtEngineFrame) {
+        ma_sound_set_start_time_in_pcm_frames(&voice->sound, *options.startAtEngineFrame);
+        ma_sound_set_start_time_in_pcm_frames(&voice->nonSpatialSound, *options.startAtEngineFrame);
+    }
     result = ma_sound_start(&voice->sound);
     if (result == MA_SUCCESS) result = ma_sound_start(&voice->nonSpatialSound);
     if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = ma_result_description(result); return {}; }
-    voice->playbackState = AudioPlaybackState::Playing;
+    voice->playbackState = options.startAtEngineFrame ? AudioPlaybackState::Scheduled : AudioPlaybackState::Playing;
+    voice->scheduledStartFrame = options.startAtEngineFrame.value_or(0);
     try { m_state->voices.emplace_back(voice); }
     catch (...) { voice->DestroyLocked(); throw; }
     // Commit the steal only after the replacement is live and owned by the
