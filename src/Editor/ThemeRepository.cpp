@@ -1,0 +1,731 @@
+#include "GPlatform/Editor/ThemeRepository.hpp"
+#include "GPlatform/Core/Guid.hpp"
+#include "GPlatform/Editor/ThemePreviewSession.hpp"
+
+#include <Windows.h>
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <system_error>
+#include <utility>
+
+namespace GPlatform::Editor
+{
+    namespace
+    {
+        std::int64_t NowSeconds() noexcept
+        {
+            return std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+        }
+
+        bool IsSafeId(std::string_view id) noexcept
+        {
+            if (id.size() != 32) return false;
+            for (const unsigned char ch : id)
+                if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+                    (ch >= 'A' && ch <= 'F'))) return false;
+            return true;
+        }
+
+        std::string HexEncode(std::string_view value)
+        {
+            static constexpr char digits[] = "0123456789ABCDEF";
+            std::string result;
+            result.reserve(value.size() * 2);
+            for (const unsigned char ch : value)
+            {
+                result.push_back(digits[ch >> 4]);
+                result.push_back(digits[ch & 15]);
+            }
+            return result;
+        }
+
+        bool HexDecode(std::string_view value, std::string& result)
+        {
+            if (value.size() % 2 != 0) return false;
+            const auto nibble = [](char ch) -> int {
+                if (ch >= '0' && ch <= '9') return ch - '0';
+                if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+                if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+                return -1;
+            };
+            std::string decoded;
+            decoded.reserve(value.size() / 2);
+            for (std::size_t i = 0; i < value.size(); i += 2)
+            {
+                const int high = nibble(value[i]), low = nibble(value[i + 1]);
+                if (high < 0 || low < 0) return false;
+                decoded.push_back(static_cast<char>((high << 4) | low));
+            }
+            result = std::move(decoded);
+            return true;
+        }
+
+        bool AtomicWrite(const std::filesystem::path& path, std::string_view contents)
+        {
+            if (path.empty()) return false;
+            std::error_code error;
+            std::filesystem::create_directories(path.parent_path(), error);
+            if (error) return false;
+            auto temporary = path;
+            temporary += L".tmp";
+            {
+                std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+                if (!output) return false;
+                output.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+                output.flush();
+                if (!output) { output.close(); std::filesystem::remove(temporary, error); return false; }
+            }
+            if (!MoveFileExW(temporary.c_str(), path.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            {
+                std::filesystem::remove(temporary, error);
+                return false;
+            }
+            return true;
+        }
+
+        bool ReadKeyValues(const std::filesystem::path& path, std::map<std::string, std::string>& values)
+        {
+            std::ifstream input(path, std::ios::binary);
+            if (!input) return false;
+            std::map<std::string, std::string> parsed;
+            std::string line;
+            while (std::getline(input, line))
+            {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (line.empty() || line.front() == '#' || line.front() == ';') continue;
+                const auto separator = line.find('=');
+                if (separator == std::string::npos || separator == 0) return false;
+                const auto key = line.substr(0, separator);
+                if (!parsed.emplace(key, line.substr(separator + 1)).second) return false;
+            }
+            if (input.bad()) return false;
+            values = std::move(parsed);
+            return true;
+        }
+
+        bool ParseInt64(const std::string& text, std::int64_t& value)
+        {
+            try
+            {
+                std::size_t consumed = 0;
+                const auto parsed = std::stoll(text, &consumed, 10);
+                if (consumed != text.size()) return false;
+                value = parsed;
+                return true;
+            }
+            catch (...) { return false; }
+        }
+
+        ThemeChangeSet CaptureChangeSet(const ThemeManager& manager)
+        {
+            ThemeChangeSet changes;
+            changes.hasTokens = manager.ExportTokens(changes.tokens);
+            changes.replaceWidgetStylesAndStates = true;
+            changes.widgetStyles = manager.WidgetStyles();
+            changes.widgetStates = manager.WidgetStateEntries();
+            return changes;
+        }
+    }
+
+    ThemeRepository::ThemeRepository(std::filesystem::path dataDirectory,
+        ThemeManager& manager, ThemeChangeDispatcher& dispatcher)
+        : m_dataDirectory(std::move(dataDirectory)), m_manager(&manager), m_dispatcher(&dispatcher)
+    {
+        if (!m_dataDirectory.empty())
+        {
+            std::error_code error;
+            m_dataDirectory = std::filesystem::absolute(m_dataDirectory, error).lexically_normal();
+            if (error) m_dataDirectory.clear();
+        }
+    }
+
+    void ThemeRepository::SetError(std::string message) const
+    {
+        m_lastError = std::move(message);
+    }
+
+    std::string ThemeRepository::GetLastError() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_lastError;
+    }
+
+    std::filesystem::path ThemeRepository::ProfileFile(std::string_view profileId) const
+    {
+        if (!IsSafeId(profileId)) return {};
+        return m_dataDirectory / L"Profiles" / std::string(profileId) / L"theme.cfg";
+    }
+
+    ThemeProfileInfo* ThemeRepository::FindProfile(std::string_view profileId) noexcept
+    {
+        const auto found = std::find_if(m_profiles.begin(), m_profiles.end(),
+            [&](const auto& item) { return item.profileId == profileId; });
+        return found == m_profiles.end() ? nullptr : &*found;
+    }
+
+    const ThemeProfileInfo* ThemeRepository::FindProfile(std::string_view profileId) const noexcept
+    {
+        const auto found = std::find_if(m_profiles.begin(), m_profiles.end(),
+            [&](const auto& item) { return item.profileId == profileId; });
+        return found == m_profiles.end() ? nullptr : &*found;
+    }
+
+    bool ThemeRepository::ValidateName(std::string_view name, std::string* normalized) const
+    {
+        if (name.empty() || name.size() > 96) return false;
+        std::string value(name);
+        const auto first = value.find_first_not_of(" \t");
+        if (first == std::string::npos) return false;
+        const auto last = value.find_last_not_of(" \t");
+        value = value.substr(first, last - first + 1);
+        if (value.empty() || value == "." || value == "..") return false;
+        for (const unsigned char ch : value)
+            if (ch < 32 || ch == 127 || ch == '=' || ch == '/' || ch == '\\') return false;
+        if (normalized) *normalized = std::move(value);
+        return true;
+    }
+
+    bool ThemeRepository::NameExists(std::string_view name, std::string_view exceptId) const
+    {
+        std::string candidate(name);
+        std::transform(candidate.begin(), candidate.end(), candidate.begin(),
+            [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        return std::any_of(m_profiles.begin(), m_profiles.end(), [&](const auto& profile) {
+            if (!exceptId.empty() && profile.profileId == exceptId) return false;
+            std::string existing = profile.name;
+            std::transform(existing.begin(), existing.end(), existing.begin(),
+                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            return existing == candidate;
+        });
+    }
+
+    bool ThemeRepository::ValidateThemeFile(const std::filesystem::path& path,
+        ThemeProfileSnapshot* snapshot) const
+    {
+        if (!m_manager || path.empty()) return false;
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error) || error) return false;
+
+        std::ifstream input(path, std::ios::binary);
+        if (!input) return false;
+        bool hasVersion = false;
+        bool supportedVersion = false;
+        std::string line;
+        while (std::getline(input, line))
+        {
+            if (line.rfind("theme_version=", 0) == 0)
+            {
+                hasVersion = true;
+                const auto version = line.substr(std::string("theme_version=").size());
+                supportedVersion = version == "3" || version == "4";
+                break;
+            }
+        }
+        if (input.bad() || !hasVersion || !supportedVersion) return false;
+
+        ThemeProfileSnapshot candidate;
+        if (!candidate.Load(*m_manager, path)) return false;
+        if (snapshot) *snapshot = std::move(candidate);
+        return true;
+    }
+
+    bool ThemeRepository::WriteManifest()
+    {
+        std::ostringstream manifest;
+        manifest << "manifest_version=1\n";
+        manifest << "active_profile_id=" << m_activeProfileId << "\n";
+        manifest << "profile_count=" << m_profiles.size() << "\n";
+        for (std::size_t index = 0; index < m_profiles.size(); ++index)
+        {
+            const auto& profile = m_profiles[index];
+            const auto prefix = "profile_" + std::to_string(index) + "_";
+            manifest << prefix << "id=" << profile.profileId << "\n";
+            manifest << prefix << "name_hex=" << HexEncode(profile.name) << "\n";
+            manifest << prefix << "created=" << profile.createdUnixSeconds << "\n";
+            manifest << prefix << "modified=" << profile.modifiedUnixSeconds << "\n";
+        }
+
+        const auto activePath = m_dataDirectory / L"active-theme.cfg";
+        const auto manifestPath = m_dataDirectory / L"manifest.cfg";
+        const auto previousActive = m_activeProfileId;
+        std::string activeContents = "active_theme_version=1\nactive_profile_id=" + previousActive + "\n";
+        if (!AtomicWrite(activePath, activeContents))
+        {
+            SetError("Could not atomically update active-theme.cfg.");
+            return false;
+        }
+        if (!AtomicWrite(manifestPath, manifest.str()))
+        {
+            // manifest.cfg is authoritative; restore its companion pointer to the
+            // same active ID that was already committed before this attempt.
+            SetError("Could not atomically update manifest.cfg.");
+            return false;
+        }
+        return true;
+    }
+
+    bool ThemeRepository::ReadManifest()
+    {
+        std::map<std::string, std::string> values;
+        if (!ReadKeyValues(m_dataDirectory / L"manifest.cfg", values) ||
+            values["manifest_version"] != "1")
+            return false;
+        std::int64_t countValue = 0;
+        if (!ParseInt64(values["profile_count"], countValue) || countValue < 1 || countValue > 4096)
+            return false;
+
+        std::vector<ThemeProfileInfo> profiles;
+        profiles.reserve(static_cast<std::size_t>(countValue));
+        for (std::int64_t index = 0; index < countValue; ++index)
+        {
+            const auto prefix = "profile_" + std::to_string(index) + "_";
+            ThemeProfileInfo info;
+            info.profileId = values[prefix + "id"];
+            std::string name;
+            if (!IsSafeId(info.profileId) ||
+                !HexDecode(values[prefix + "name_hex"], name) ||
+                !ValidateName(name, &info.name) ||
+                !ParseInt64(values[prefix + "created"], info.createdUnixSeconds) ||
+                !ParseInt64(values[prefix + "modified"], info.modifiedUnixSeconds) ||
+                !ValidateThemeFile(ProfileFile(info.profileId)))
+                return false;
+            if (std::any_of(profiles.begin(), profiles.end(), [&](const auto& existing) {
+                return existing.profileId == info.profileId ||
+                    _stricmp(existing.name.c_str(), info.name.c_str()) == 0;
+            })) return false;
+            profiles.push_back(std::move(info));
+        }
+
+        const auto active = values["active_profile_id"];
+        if (!IsSafeId(active) || std::none_of(profiles.begin(), profiles.end(),
+            [&](const auto& profile) { return profile.profileId == active; }))
+            return false;
+        m_profiles = std::move(profiles);
+        m_activeProfileId = active;
+        return true;
+    }
+
+    bool ThemeRepository::InitializeRepository(const std::filesystem::path& legacyThemePath)
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_manager || m_dataDirectory.empty())
+        {
+            SetError("Theme repository requires a valid application data directory and ThemeManager.");
+            return false;
+        }
+        std::error_code error;
+        std::filesystem::create_directories(m_dataDirectory / L"Profiles", error);
+        if (error) { SetError("Could not create the theme repository directory."); return false; }
+
+        if (std::filesystem::exists(m_dataDirectory / L"manifest.cfg", error) && !error)
+        {
+            if (!ReadManifest())
+            {
+                SetError("The theme manifest is invalid; repository recovery is required.");
+                return false;
+            }
+            const auto activePath = ProfileFile(m_activeProfileId);
+            if (!m_manager->Load(activePath))
+            {
+                SetError("The active theme profile could not be loaded.");
+                return false;
+            }
+            return true;
+        }
+
+        ThemeProfileInfo initial;
+        initial.profileId = GPlatform::Core::NewGuid();
+        initial.name = "Default";
+        initial.createdUnixSeconds = initial.modifiedUnixSeconds = NowSeconds();
+        const auto destination = ProfileFile(initial.profileId);
+        std::filesystem::create_directories(destination.parent_path(), error);
+        if (error) { SetError("Could not create the Default profile directory."); return false; }
+
+        bool copiedLegacy = false;
+        if (!legacyThemePath.empty() &&
+            std::filesystem::is_regular_file(legacyThemePath, error) && !error &&
+            ValidateThemeFile(legacyThemePath))
+        {
+            std::filesystem::copy_file(legacyThemePath, destination,
+                std::filesystem::copy_options::overwrite_existing, error);
+            copiedLegacy = !error;
+        }
+        if (!copiedLegacy && !m_manager->Save(destination))
+        {
+            SetError("Could not create the initial Default theme profile.");
+            return false;
+        }
+        if (!ValidateThemeFile(destination))
+        {
+            SetError("The initial Default theme profile failed validation.");
+            return false;
+        }
+
+        m_profiles = {initial};
+        m_activeProfileId = initial.profileId;
+        if (!WriteManifest())
+        {
+            std::filesystem::remove_all(destination.parent_path(), error);
+            return false;
+        }
+        if (!m_manager->Load(destination))
+        {
+            SetError("The initial Default theme profile could not be activated.");
+            return false;
+        }
+        return true;
+    }
+
+    bool ThemeRepository::LoadRepository()
+    {
+        std::lock_guard lock(m_mutex);
+        if (!ReadManifest())
+        {
+            SetError("The theme repository manifest is missing or invalid. Run recovery.");
+            return false;
+        }
+        if (!m_manager->Load(ProfileFile(m_activeProfileId)))
+        {
+            SetError("The persisted active profile could not be loaded.");
+            return false;
+        }
+        return true;
+    }
+
+    bool ThemeRepository::RecoverRepository()
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_manager || m_dataDirectory.empty()) return false;
+        std::vector<ThemeProfileInfo> recovered;
+        const auto profilesRoot = m_dataDirectory / L"Profiles";
+        std::error_code error;
+        std::filesystem::create_directories(profilesRoot, error);
+        if (error) { SetError("Could not access the Profiles directory during recovery."); return false; }
+
+        for (std::filesystem::directory_iterator it(profilesRoot, error), end;
+            !error && it != end; it.increment(error))
+        {
+            if (!it->is_directory(error) || error) continue;
+            const auto id = it->path().filename().string();
+            if (!IsSafeId(id) || !ValidateThemeFile(it->path() / L"theme.cfg")) continue;
+            ThemeProfileInfo info;
+            info.profileId = id;
+            info.name = "Recovered " + id.substr(0, 8);
+            info.createdUnixSeconds = info.modifiedUnixSeconds = NowSeconds();
+            recovered.push_back(std::move(info));
+        }
+        if (error) { SetError("Could not enumerate Profiles during recovery."); return false; }
+
+        if (recovered.empty())
+        {
+            ThemeProfileInfo info;
+            try { info.profileId = GPlatform::Core::NewGuid(); }
+            catch (...) { SetError("Could not generate a profile ID during recovery."); return false; }
+            info.name = "Default";
+            info.createdUnixSeconds = info.modifiedUnixSeconds = NowSeconds();
+            const auto file = ProfileFile(info.profileId);
+            std::filesystem::create_directories(file.parent_path(), error);
+            if (error || !m_manager->Save(file)) { SetError("Could not reconstruct a Default profile."); return false; }
+            recovered.push_back(std::move(info));
+        }
+
+        std::string requestedActive;
+        std::map<std::string, std::string> activeValues;
+        if (ReadKeyValues(m_dataDirectory / L"active-theme.cfg", activeValues))
+            requestedActive = activeValues["active_profile_id"];
+        m_profiles = std::move(recovered);
+        m_activeProfileId = std::any_of(m_profiles.begin(), m_profiles.end(),
+            [&](const auto& profile) { return profile.profileId == requestedActive; })
+            ? requestedActive : m_profiles.front().profileId;
+        if (!WriteManifest()) return false;
+        if (!m_manager->Load(ProfileFile(m_activeProfileId)))
+        {
+            SetError("Recovered active profile could not be loaded.");
+            return false;
+        }
+        return true;
+    }
+
+    bool ThemeRepository::CreateProfile(std::string_view name)
+    {
+        std::lock_guard lock(m_mutex);
+        std::string normalized;
+        if (!ValidateName(name, &normalized) || NameExists(normalized))
+        { SetError("Profile name is empty, invalid, or already exists."); return false; }
+        ThemeProfileInfo info;
+        try { info.profileId = GPlatform::Core::NewGuid(); }
+        catch (...) { SetError("Could not generate a unique profile ID."); return false; }
+        info.name = std::move(normalized);
+        info.createdUnixSeconds = info.modifiedUnixSeconds = NowSeconds();
+        const auto file = ProfileFile(info.profileId);
+        std::error_code error;
+        std::filesystem::create_directories(file.parent_path(), error);
+        if (error || !m_manager->Save(file) || !ValidateThemeFile(file))
+        {
+            std::filesystem::remove_all(file.parent_path(), error);
+            SetError("Could not persist and validate the new profile snapshot.");
+            return false;
+        }
+        m_profiles.push_back(info);
+        if (!WriteManifest())
+        {
+            m_profiles.pop_back();
+            std::filesystem::remove_all(file.parent_path(), error);
+            return false;
+        }
+        return true;
+    }
+
+    bool ThemeRepository::DuplicateProfile(std::string_view profileId)
+    {
+        std::lock_guard lock(m_mutex);
+        const auto* source = FindProfile(profileId);
+        if (!source) { SetError("Source profile does not exist."); return false; }
+        std::string name = source->name + " Copy";
+        for (unsigned suffix = 2; NameExists(name); ++suffix)
+            name = source->name + " Copy " + std::to_string(suffix);
+        ThemeProfileInfo duplicate;
+        try { duplicate.profileId = GPlatform::Core::NewGuid(); }
+        catch (...) { SetError("Could not generate a unique profile ID."); return false; }
+        duplicate.name = std::move(name);
+        duplicate.createdUnixSeconds = duplicate.modifiedUnixSeconds = NowSeconds();
+        const auto destination = ProfileFile(duplicate.profileId);
+        std::error_code error;
+        std::filesystem::create_directories(destination.parent_path(), error);
+        if (error || !std::filesystem::copy_file(ProfileFile(profileId), destination,
+            std::filesystem::copy_options::none, error) || error || !ValidateThemeFile(destination))
+        {
+            std::filesystem::remove_all(destination.parent_path(), error);
+            SetError("Could not duplicate the complete profile file.");
+            return false;
+        }
+        m_profiles.push_back(duplicate);
+        if (!WriteManifest())
+        {
+            m_profiles.pop_back();
+            std::filesystem::remove_all(destination.parent_path(), error);
+            return false;
+        }
+        return true;
+    }
+
+    bool ThemeRepository::DeleteProfile(std::string_view profileId)
+    {
+        std::lock_guard lock(m_mutex);
+        if (profileId == m_activeProfileId)
+        { SetError("The active profile cannot be deleted; activate another profile first."); return false; }
+        const auto found = std::find_if(m_profiles.begin(), m_profiles.end(),
+            [&](const auto& profile) { return profile.profileId == profileId; });
+        if (found == m_profiles.end()) { SetError("Profile does not exist."); return false; }
+        const auto originalDirectory = ProfileFile(profileId).parent_path();
+        auto tombstone = originalDirectory;
+        tombstone += L".deleting";
+        std::error_code error;
+        std::filesystem::remove_all(tombstone, error);
+        error.clear();
+        std::filesystem::rename(originalDirectory, tombstone, error);
+        if (error) { SetError("Could not stage profile deletion."); return false; }
+        const auto backup = *found;
+        const auto index = static_cast<std::size_t>(std::distance(m_profiles.begin(), found));
+        m_profiles.erase(found);
+        if (!WriteManifest())
+        {
+            m_profiles.insert(m_profiles.begin() + static_cast<std::ptrdiff_t>(index), backup);
+            std::filesystem::rename(tombstone, originalDirectory, error);
+            return false;
+        }
+        std::filesystem::remove_all(tombstone, error);
+        return !error;
+    }
+
+    bool ThemeRepository::RenameProfile(std::string_view profileId, std::string_view newName)
+    {
+        std::lock_guard lock(m_mutex);
+        std::string normalized;
+        auto* profile = FindProfile(profileId);
+        if (!profile || !ValidateName(newName, &normalized) || NameExists(normalized, profileId))
+        { SetError("Profile does not exist or the new name is invalid or duplicated."); return false; }
+        const auto previous = profile->name;
+        profile->name = std::move(normalized);
+        if (!WriteManifest()) { profile->name = previous; return false; }
+        return true;
+    }
+
+    bool ThemeRepository::ActivateProfile(std::string_view profileId)
+    {
+        std::lock_guard lock(m_mutex);
+        auto* target = FindProfile(profileId);
+        if (!target) { SetError("Target profile does not exist."); return false; }
+        if (target->profileId == m_activeProfileId) return true;
+        if (!m_dispatcher || !m_dispatcher->BindCurrentThread() || !m_dispatcher->IsUiThread())
+        { SetError("Profile activation must run on the Theme UI thread."); return false; }
+        ThemeProfileSnapshot snapshot;
+        if (!ValidateThemeFile(ProfileFile(profileId), &snapshot))
+        { SetError("Target profile failed version or snapshot validation."); return false; }
+
+        const auto backupPath = m_dataDirectory / L".theme-activation-rollback.cfg";
+        if (!m_manager->Save(backupPath))
+        { SetError("Could not capture the current theme for activation rollback."); return false; }
+
+        ThemePreviewSession transaction(*m_manager, *m_dispatcher);
+        if (!transaction.Begin())
+        { SetError("Theme activation is blocked by another active preview transaction."); return false; }
+
+        const std::string previousActive = m_activeProfileId;
+        if (!m_manager->Load(ProfileFile(profileId)))
+        {
+            (void)transaction.Cancel();
+            (void)m_manager->Load(backupPath);
+            SetError("ThemeManager rejected the target profile.");
+            return false;
+        }
+
+        ThemeChangeSet changes;
+        changes.hasTokens = true;
+        changes.tokens = snapshot.tokens;
+        changes.replaceWidgetStylesAndStates = true;
+        changes.widgetStyles = snapshot.widgetStyles;
+        changes.widgetStates = snapshot.widgetStates;
+        if (!transaction.ApplyPreview(changes))
+        {
+            (void)transaction.Cancel();
+            (void)m_manager->Load(backupPath);
+            m_dispatcher->Publish(CaptureChangeSet(*m_manager));
+            SetError("Live theme application failed; the previous theme was restored.");
+            return false;
+        }
+
+        m_activeProfileId = std::string(profileId);
+        target->modifiedUnixSeconds = NowSeconds();
+        if (!WriteManifest())
+        {
+            m_activeProfileId = previousActive;
+            (void)transaction.Cancel();
+            (void)m_manager->Load(backupPath);
+            m_dispatcher->Publish(CaptureChangeSet(*m_manager));
+            return false;
+        }
+
+        transaction.SetCommitPath(ProfileFile(profileId));
+        if (!transaction.Commit())
+        {
+            m_activeProfileId = previousActive;
+            (void)WriteManifest();
+            (void)transaction.Cancel();
+            (void)m_manager->Load(backupPath);
+            m_dispatcher->Publish(CaptureChangeSet(*m_manager));
+            SetError("Could not commit the activated profile to durable storage.");
+            return false;
+        }
+        std::error_code ignored;
+        std::filesystem::remove(backupPath, ignored);
+        return true;
+    }
+
+    bool ThemeRepository::SaveActiveProfile()
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_activeProfileId.empty() || !m_manager)
+        { SetError("There is no active theme profile to save."); return false; }
+        auto* active = FindProfile(m_activeProfileId);
+        if (!active) { SetError("The active profile is missing from the manifest."); return false; }
+        const auto file = ProfileFile(m_activeProfileId);
+        if (!m_manager->Save(file) || !ValidateThemeFile(file))
+        { SetError("Could not persist and validate the active profile."); return false; }
+        active->modifiedUnixSeconds = NowSeconds();
+        return WriteManifest();
+    }
+
+    bool ThemeRepository::ImportProfile(const std::filesystem::path& path)
+    {
+        std::lock_guard lock(m_mutex);
+        if (!ValidateThemeFile(path))
+        { SetError("Imported file is not a supported, valid theme (supported versions: 3 and 4)."); return false; }
+        std::string base = path.stem().string();
+        if (base.empty()) base = "Imported Theme";
+        if (!ValidateName(base)) base = "Imported Theme";
+        std::string name = base;
+        for (unsigned suffix = 2; NameExists(name); ++suffix)
+            name = base + " " + std::to_string(suffix);
+
+        ThemeProfileInfo info;
+        try { info.profileId = GPlatform::Core::NewGuid(); }
+        catch (...) { SetError("Could not generate a unique profile ID for import."); return false; }
+        info.name = std::move(name);
+        info.createdUnixSeconds = info.modifiedUnixSeconds = NowSeconds();
+        const auto destination = ProfileFile(info.profileId);
+        std::error_code error;
+        std::filesystem::create_directories(destination.parent_path(), error);
+        if (error || !std::filesystem::copy_file(path, destination,
+            std::filesystem::copy_options::none, error) || error || !ValidateThemeFile(destination))
+        {
+            std::filesystem::remove_all(destination.parent_path(), error);
+            SetError("Could not copy and validate the imported theme.");
+            return false;
+        }
+        m_profiles.push_back(info);
+        if (!WriteManifest())
+        {
+            m_profiles.pop_back();
+            std::filesystem::remove_all(destination.parent_path(), error);
+            return false;
+        }
+        return true;
+    }
+
+    bool ThemeRepository::ExportProfile(std::string_view profileId,
+        const std::filesystem::path& path)
+    {
+        std::lock_guard lock(m_mutex);
+        if (!FindProfile(profileId) || path.empty() ||
+            !ValidateThemeFile(ProfileFile(profileId)))
+        { SetError("The requested profile or destination is invalid."); return false; }
+        std::error_code error;
+        const auto absoluteDestination = std::filesystem::absolute(path, error).lexically_normal();
+        if (error || absoluteDestination == ProfileFile(profileId))
+        { SetError("Export destination cannot overwrite the repository source profile."); return false; }
+        auto temporary = absoluteDestination;
+        temporary += L".tmp";
+        std::filesystem::create_directories(absoluteDestination.parent_path(), error);
+        if (error || !std::filesystem::copy_file(ProfileFile(profileId), temporary,
+            std::filesystem::copy_options::overwrite_existing, error) || error ||
+            !MoveFileExW(temporary.c_str(), absoluteDestination.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        {
+            std::filesystem::remove(temporary, error);
+            SetError("Could not atomically export the profile.");
+            return false;
+        }
+        return true;
+    }
+
+    std::vector<ThemeProfileInfo> ThemeRepository::ListProfiles() const
+    {
+        std::lock_guard lock(m_mutex);
+        auto result = m_profiles;
+        for (auto& profile : result) profile.active = profile.profileId == m_activeProfileId;
+        return result;
+    }
+
+    ThemeProfileInfo ThemeRepository::GetActiveProfile() const
+    {
+        std::lock_guard lock(m_mutex);
+        const auto* active = FindProfile(m_activeProfileId);
+        if (!active) return {};
+        auto result = *active;
+        result.active = true;
+        return result;
+    }
+
+    std::filesystem::path ThemeRepository::ActiveProfilePath() const
+    {
+        std::lock_guard lock(m_mutex);
+        return ProfileFile(m_activeProfileId);
+    }
+}
