@@ -33,7 +33,7 @@ namespace GPlatform::Timeline
         // Forces every active decoder to seek to the next supplied snapshot, even
         // when the requested jump is smaller than the normal drift tolerance.
         void InvalidateForSeek() noexcept { m_forceSeek = true; }
-        void SetPitchPreservationEnabled(bool enabled) noexcept { m_pitchPreservationEnabled = enabled; }
+        void SetPitchPreservationEnabled(bool enabled) noexcept;
         [[nodiscard]] bool IsPitchPreservationEnabled() const noexcept { return m_pitchPreservationEnabled; }
         [[nodiscard]] bool TryGetVideoFrame(const ActiveClip& clip, Media::DecodedSample& frame);
         [[nodiscard]] std::size_t PumpAudio(Audio::TimelineAudioMixer& mixer,
