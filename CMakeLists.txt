@@ -258,6 +258,7 @@ if(GPLATFORM_BUILD_TESTS)
         tests/Core/ThemeTests.cpp
         src/Editor/Theme.cpp
         src/Editor/ThemeTokens.cpp
+        src/Editor/WidgetStylingEngine.cpp
     )
     target_include_directories(GPlatformThemeTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformThemeTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -278,10 +279,19 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_definitions(GPlatformThemeTokenTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformThemeTokenTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ThemeTokens COMMAND GPlatformThemeTokenTests)
+
+    add_executable(GPlatformWidgetStylingEngineTests
+        tests/Core/WidgetStylingEngineTests.cpp
+        src/Editor/WidgetStylingEngine.cpp
+    )
+    target_include_directories(GPlatformWidgetStylingEngineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWidgetStylingEngineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWidgetStylingEngineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.WidgetStylingEngine COMMAND GPlatformWidgetStylingEngineTests)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
-    foreach(target IN ITEMS GPlatformCoreTests GPlatformCoreSystemsTests GPlatformRuntimeSystemsTests GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformScreenRecorderConfigTests GPlatformMediaLibraryTests GPlatformProjectPersistenceTests GPlatformMediaProcessingTests GPlatformTimelineEngineTests GPlatformPlaybackControllerTests GPlatformMediaFoundationDecoderTests GPlatformTimelineAudioMixerTests GPlatformTimelinePlaybackIntegrationTests GPlatformTimelineExportIntegrationTests GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests GPlatformTimelineColorGradingTests GPlatformThemeTests GPlatformThemeLayoutTests GPlatformThemeTokenTests)
+    foreach(target IN ITEMS GPlatformCoreTests GPlatformCoreSystemsTests GPlatformRuntimeSystemsTests GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformScreenRecorderConfigTests GPlatformMediaLibraryTests GPlatformProjectPersistenceTests GPlatformMediaProcessingTests GPlatformTimelineEngineTests GPlatformPlaybackControllerTests GPlatformMediaFoundationDecoderTests GPlatformTimelineAudioMixerTests GPlatformTimelinePlaybackIntegrationTests GPlatformTimelineExportIntegrationTests GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests GPlatformTimelineColorGradingTests GPlatformThemeTests GPlatformThemeLayoutTests GPlatformThemeTokenTests GPlatformWidgetStylingEngineTests)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             target_link_options(${target} PRIVATE /fsanitize=address)
