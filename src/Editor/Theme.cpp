@@ -645,7 +645,6 @@ namespace GPlatform::Editor
     {
         m_palette = ThemePalette{};
         m_metrics = ThemeMetrics{};
-        m_widgetStyles.clear();
         if (m_stylingEngine) m_stylingEngine->Clear();
         m_widgetIdentityOverrides.clear();
         RebuildResources();
@@ -689,13 +688,14 @@ namespace GPlatform::Editor
             style.fontWeight < -1 || style.fontWeight > 1000 || style.width < -1 || style.width > 8192 ||
             style.height < -1 || style.height > 8192 || style.fontFace.find_first_of(L"\r\n=") != std::wstring::npos)
             return false;
-        try { m_widgetStyles[controlId] = style; RebuildResources(); return true; }
-        catch (...) { return false; }
+        if (!m_stylingEngine || !m_stylingEngine->SetBaseStyle(controlId, style)) return false;
+        RebuildResources();
+        return true;
     }
 
     bool ThemeManager::RemoveWidgetStyle(const WidgetKey& controlId) noexcept
     {
-        const auto removed = m_widgetStyles.erase(controlId) != 0;
+        const bool removed = FindWidgetStyle(controlId) != nullptr;
         if (m_stylingEngine) m_stylingEngine->RemoveWidget(controlId);
         if (removed) RebuildResources();
         return removed;
@@ -703,8 +703,7 @@ namespace GPlatform::Editor
 
     const ThemeWidgetStyle* ThemeManager::FindWidgetStyle(const WidgetKey& controlId) const noexcept
     {
-        const auto found = m_widgetStyles.find(controlId);
-        return found == m_widgetStyles.end() ? nullptr : &found->second;
+        return m_stylingEngine ? m_stylingEngine->FindBaseStyle(controlId) : nullptr;
     }
 
     bool ThemeManager::Load(const std::filesystem::path& path) noexcept
@@ -714,7 +713,6 @@ namespace GPlatform::Editor
         if (!input) { RebuildResources(); return false; }
         ThemePalette palette{};
         ThemeMetrics metrics{};
-        m_widgetStyles.clear();
         if (m_stylingEngine) m_stylingEngine->Clear();
         m_widgetIdentityOverrides.clear();
         std::string line;
@@ -743,7 +741,7 @@ namespace GPlatform::Editor
                     std::string id; std::string_view field;
                     if (ParseWidgetKey(key, id, field))
                     {
-                        auto& style = m_widgetStyles[id];
+                        auto& style = m_stylingEngine->EditBaseStyle(id);
                         if (field == "background") style.background = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
                         else if (field == "foreground") style.foreground = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
                         else if (field == "border") style.border = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
@@ -774,7 +772,7 @@ namespace GPlatform::Editor
             !validMetric(metrics.timelineLabelWidth, 90, 300) ||
             !validMetric(metrics.buttonCornerRadius, 1, 24) || !validMetric(metrics.borderThickness, 1, 4))
             return false;
-        for (const auto& [id, style] : m_widgetStyles)
+        for (const auto& [id, style] : m_stylingEngine->BaseStyles())
         {
             (void)id;
             if (style.borderThickness < -1 || style.borderThickness > 8 ||
