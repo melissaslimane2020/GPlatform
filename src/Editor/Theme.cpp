@@ -647,7 +647,8 @@ namespace GPlatform::Editor
 
     bool ThemeManager::LoadSnapshot(const std::filesystem::path& path, ThemeTokenRegistry& tokens,
         std::unordered_map<WidgetKey, ThemeWidgetStyle>& widgetStyles,
-        std::unordered_map<WidgetKey, WidgetStylingEngine::Entry>& widgetStates) const noexcept
+        std::unordered_map<WidgetKey, WidgetStylingEngine::Entry>& widgetStates,
+        std::unordered_map<WidgetKey, WidgetKey>* widgetIdentityOverrides) const noexcept
     {
         try
         {
@@ -684,6 +685,8 @@ namespace GPlatform::Editor
             auto states = candidate.WidgetStateEntries();
             widgetStyles = std::move(styles);
             widgetStates = std::move(states);
+            if (widgetIdentityOverrides)
+                *widgetIdentityOverrides = candidate.m_widgetIdentityOverrides;
             return true;
         }
         catch (...) { return false; }
