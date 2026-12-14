@@ -3949,7 +3949,7 @@ bool AudioVoice::SetVolume(float volume) noexcept {
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
     m_state->volume = volume; ApplySpatialBlendGains(*m_state); return true;
 }
-bool AudioVoice::SetBus(const std::string& busName) noexcept {
+bool AudioVoice::SetBus(const std::string& busName) {
     if (!m_state || busName.empty()) return false;
     const auto owner = m_state->owner.lock();
     if (!owner) return false;
