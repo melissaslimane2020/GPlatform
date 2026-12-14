@@ -369,6 +369,8 @@ struct AudioAutomationStats {
     std::uint64_t failedApplications = 0;
     std::uint64_t lastEvaluatedFrame = 0;
     std::size_t trackCount = 0;
+    std::size_t voiceTrackCount = 0;
+    std::uint64_t voiceValuesApplied = 0;
 };
 
 struct AudioVoiceRoutingRule {
@@ -493,11 +495,13 @@ public:
     [[nodiscard]] bool GetCursorInPcmFrames(std::uint64_t& frame) const noexcept;
     [[nodiscard]] bool GetLengthInPcmFrames(std::uint64_t& frames) const noexcept;
     [[nodiscard]] bool SetVolume(float volume) noexcept;
+    [[nodiscard]] float GetVolume() const noexcept;
     // Re-route both native spatial/non-spatial playback nodes to an existing mixer bus.
     // The previous route is restored if either native connection fails.
     [[nodiscard]] bool SetBus(const std::string& busName);
     [[nodiscard]] std::string GetBus() const;
     [[nodiscard]] bool SetPitch(float pitch) noexcept;
+    [[nodiscard]] float GetPitch() const noexcept;
     [[nodiscard]] bool SetDopplerFactor(float factor) noexcept;
     [[nodiscard]] bool SetSpatialBlend(float blend) noexcept;
     [[nodiscard]] bool SetPriority(float priority) noexcept;
@@ -676,7 +680,8 @@ public:
     // Drains up to maxEvents in FIFO order. Events are produced by actual voice state transitions.
     [[nodiscard]] std::vector<AudioPlaybackEvent> DrainPlaybackEvents(std::size_t maxEvents = 256);
     [[nodiscard]] AudioPlaybackEventStats GetPlaybackEventStats() const noexcept;
-    // Installs validated frame-domain automation. AudioSource targetId is an exact source path;
+    // Installs frame-domain automation. AudioVoice targetId is the decimal GetId() of one live voice;
+    // AudioSource targetId is an exact source path and applies to every live instance of that source.
     // DspEffect targetId is a bus name and effectIndex identifies the live effect slot.
     [[nodiscard]] bool SetPlaybackAutomationTracks(std::vector<AudioAutomationTrack> tracks);
     void ClearPlaybackAutomationTracks() noexcept;
