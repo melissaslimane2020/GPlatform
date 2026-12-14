@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <fstream>
 #include <iomanip>
 #include <iterator>
@@ -317,7 +318,7 @@ namespace GPlatform::Editor
         std::string line;
         while (std::getline(input, line))
         {
-            if (!line.empty() && line.back() == '\\r') line.pop_back();
+            if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.rfind("theme_version=", 0) == 0)
             {
                 hasVersion = true;
