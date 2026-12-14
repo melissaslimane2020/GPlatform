@@ -76,6 +76,20 @@ struct AudioVoiceStealingStats {
     std::uint64_t peakActiveVoices = 0;
 };
 
+enum class AudioConcurrencyScope : std::uint8_t { Source, Category, Group };
+enum class AudioConcurrencyPolicy : std::uint8_t { RejectNew, ReplaceOldest, ReplaceLowestPriority };
+struct AudioConcurrencyRule {
+    AudioConcurrencyScope scope = AudioConcurrencyScope::Group;
+    std::string key;
+    std::uint32_t maxInstances = 1;
+    AudioConcurrencyPolicy policy = AudioConcurrencyPolicy::RejectNew;
+};
+struct AudioConcurrencyStats {
+    std::uint64_t ruleRejections = 0;
+    std::uint64_t replacements = 0;
+    std::uint64_t activeRuleChecks = 0;
+};
+
 struct AudioVoiceVirtualizationStats {
     std::uint64_t virtualized = 0;
     std::uint64_t reactivated = 0;
@@ -113,6 +127,10 @@ struct AudioPlaybackOptions {
     bool stealable = true;
     // Spatial voices beyond maxDistance are suspended while preserving their PCM cursor.
     bool virtualizable = true;
+    // Optional concurrency identities; empty values do not participate in that scope.
+    std::string concurrencySource;
+    std::string concurrencyCategory;
+    std::string concurrencyGroup;
 };
 class AudioVoice final {
 public:
@@ -192,6 +210,9 @@ public:
     // Call after listener/voice transforms are updated; performs distance-based suspend/reactivate.
     [[nodiscard]] AudioVoiceVirtualizationStats UpdateVoiceVirtualization() noexcept;
     [[nodiscard]] AudioVoiceVirtualizationStats GetVoiceVirtualizationStats() const noexcept;
+    [[nodiscard]] bool SetConcurrencyRule(const AudioConcurrencyRule& rule);
+    [[nodiscard]] bool RemoveConcurrencyRule(AudioConcurrencyScope scope, const std::string& key);
+    [[nodiscard]] AudioConcurrencyStats GetConcurrencyStats() const noexcept;
     [[nodiscard]] bool AddBusDspEffect(const std::string& name, const AudioDspChain::EffectConfig& config, std::size_t& index);
     [[nodiscard]] bool SetBusDspEffect(const std::string& name, std::size_t index, const AudioDspChain::EffectConfig& config);
     [[nodiscard]] bool SetBusDspEffectEnabled(const std::string& name, std::size_t index, bool enabled);
