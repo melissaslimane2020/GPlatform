@@ -54,12 +54,16 @@ int main()
 
     const auto exportPath = std::filesystem::temp_directory_path() / L"GPlatformThemeDesignerRoundTrip.gtheme";
     const auto expectedAccent = manager.Palette().accent;
-    if (!model.Export(exportPath)) return 25;
+    if (!model.Export(exportPath)) return 29;
     manager.Reset();
     ThemeDesignerModel presetModel(manager);
-    if (!presetModel.ApplyPreset(exportPath)) return 26;
-    if (manager.Palette().accent != expectedAccent) return 27;
-    if (!presetModel.Undo() || manager.Palette().accent != ThemePalette{}.accent) return 28;
+    if (!presetModel.ApplyPreset(exportPath)) return 30;
+    if (manager.Palette().accent != expectedAccent) return 31;
+    if (!manager.FindWidgetStyle("stable.widget.one") || !manager.FindWidgetStyle("stable.widget.two") ||
+        !manager.FindWidgetStateStyle("stable.widget.one", WidgetVisualState::Hover)) return 32;
+    if (!presetModel.Undo() || manager.Palette().accent != ThemePalette{}.accent ||
+        manager.FindWidgetStyle("stable.widget.one") ||
+        manager.FindWidgetStateStyle("stable.widget.one", WidgetVisualState::Hover)) return 33;
 
     std::error_code error;
     std::filesystem::remove(path, error);
