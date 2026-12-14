@@ -1,6 +1,9 @@
 #pragma once
 
 #include <Windows.h>
+#ifndef WM_DPICHANGED
+#define WM_DPICHANGED 0x02E0
+#endif
 #include <filesystem>
 
 namespace GPlatform::Editor

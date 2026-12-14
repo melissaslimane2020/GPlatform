@@ -913,10 +913,6 @@ namespace GPlatform::Editor
         if (!IsWindow(parent) || oldDpi == 0 || newDpi == 0) return false;
         if (oldDpi == newDpi) return true;
         struct Context { HWND parent; UINT oldDpi; UINT newDpi; bool valid = true; } context{ parent, oldDpi, newDpi, true };
-        const auto scale = [](int value, UINT from, UINT to) noexcept
-        {
-            return MulDiv(value, static_cast<int>(to), static_cast<int>(from));
-        };
         const auto callback = [](HWND child, LPARAM parameter) -> BOOL
         {
             auto* context = reinterpret_cast<Context*>(parameter);
@@ -932,7 +928,6 @@ namespace GPlatform::Editor
                 context->valid = false;
             return TRUE;
         };
-        (void)scale;
         EnumChildWindows(parent, callback, reinterpret_cast<LPARAM>(&context));
         return context.valid;
     }
