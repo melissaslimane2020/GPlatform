@@ -404,7 +404,7 @@ namespace GPlatform::Editor
             manifest << prefix << "created=" << profile.createdUnixSeconds << "\n";
             manifest << prefix << "modified=" << profile.modifiedUnixSeconds << "\n";
             std::string checksum;
-            if (!ComputeFileChecksum(ProfileFile(profile.profileId), checksum))
+            if (!FileChecksum(ProfileFile(profile.profileId), checksum))
             {
                 restoreMetadata();
                 SetError("A profile file could not be checksummed while writing the manifest.");
@@ -487,7 +487,7 @@ namespace GPlatform::Editor
                 metadataInfo.modifiedUnixSeconds != info.modifiedUnixSeconds)
                 return false;
             std::string actualChecksum;
-            if (!ComputeFileChecksum(ProfileFile(info.profileId), actualChecksum) ||
+            if (!FileChecksum(ProfileFile(info.profileId), actualChecksum) ||
                 values[prefix + "checksum_fnv1a64"] != actualChecksum)
                 return false;
             if (std::any_of(profiles.begin(), profiles.end(), [&](const auto& existing) {
