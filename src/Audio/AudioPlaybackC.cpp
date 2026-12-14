@@ -112,6 +112,10 @@ uint64_t gp_audio_engine_clock_frames(GpAudioPlaybackEngine* engine) {
     if (!engine) return 0;
     try { std::scoped_lock lock(engine->mutex); return engine->engine.GetTimeInPcmFrames(); } catch (...) { return 0; }
 }
+int32_t gp_audio_engine_read_pcm(GpAudioPlaybackEngine* engine, float* output, uint64_t requested, uint64_t* read) {
+    if (!engine || !output || !read || requested == 0) return 0;
+    return Guard([&] { std::scoped_lock lock(engine->mutex); return engine->engine.ReadPcmFrames(output, requested, *read); });
+}
 int32_t gp_audio_engine_get_mix_format(GpAudioPlaybackEngine* engine, GpAudioFormat* out) {
     if (!engine || !out) return 0;
     return Guard([&] { std::scoped_lock lock(engine->mutex); *out = ConvertFormat(engine->engine.GetOutputFormat()); return out->sample_rate != 0; });
