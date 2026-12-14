@@ -78,6 +78,8 @@ int32_t gp_audio_engine_create(const GpAudioEngineConfig* config, GpAudioPlaybac
 void gp_audio_engine_destroy(GpAudioPlaybackEngine* engine);
 int32_t gp_audio_engine_is_initialized(GpAudioPlaybackEngine* engine);
 uint64_t gp_audio_engine_clock_frames(GpAudioPlaybackEngine* engine);
+int32_t gp_audio_engine_read_pcm(GpAudioPlaybackEngine* engine, float* interleaved_output,
+    uint64_t requested_frames, uint64_t* out_frames_read);
 int32_t gp_audio_engine_get_mix_format(GpAudioPlaybackEngine* engine, GpAudioFormat* out_format);
 int32_t gp_audio_engine_set_master_volume(GpAudioPlaybackEngine* engine, float volume);
 int32_t gp_audio_engine_set_listener(GpAudioPlaybackEngine* engine,
