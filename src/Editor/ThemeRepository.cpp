@@ -187,6 +187,7 @@ namespace GPlatform::Editor
         {
             std::string themeChecksum;
             if (!IsSafeId(info.profileId) || info.name.empty() ||
+                info.createdUnixSeconds < 0 || info.modifiedUnixSeconds < info.createdUnixSeconds ||
                 !FileChecksum(themeFile, themeChecksum)) return false;
             const auto body = BuildProfileMetadataBody(info, themeChecksum, isDefault);
             return AtomicWrite(profileDirectory / L"profile.meta",
@@ -201,9 +202,17 @@ namespace GPlatform::Editor
             if (!ReadKeyValues(profileDirectory / L"profile.meta", values) || values.size() != 8 ||
                 values["profile_metadata_version"] != "1" ||
                 values["profile_id"] != expectedId || !IsSafeId(expectedId)) return false;
+            for (const char* key : {"profile_metadata_version", "profile_id", "name_hex",
+                "created", "modified", "is_default", "theme_checksum_fnv1a64",
+                "metadata_checksum_fnv1a64"})
+                if (values.find(key) == values.end()) return false;
             std::string name;
             std::int64_t created = 0, modified = 0;
-            if (!HexDecode(values["name_hex"], name) || name.empty() ||
+            if (!HexDecode(values["name_hex"], name) || name.empty() || name.size() > 96 ||
+                name == "." || name == ".." ||
+                name.find_first_not_of(" \\t") == std::string::npos ||
+                name.find_first_not_of(" \\t") != 0 ||
+                name.find_last_not_of(" \\t") != name.size() - 1 ||
                 !ParseInt64(values["created"], created) || created < 0 ||
                 !ParseInt64(values["modified"], modified) || modified < created ||
                 (values["is_default"] != "0" && values["is_default"] != "1"))
