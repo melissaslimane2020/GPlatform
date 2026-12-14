@@ -66,4 +66,8 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
         target_compile_options(GPlatformAudioStandaloneTests PRIVATE -UNDEBUG)
     endif()
     add_test(NAME GPlatform.AudioStandalone COMMAND GPlatformAudioStandaloneTests)
+    # The same executable is intended to run under each supported platform
+    # toolchain (Desktop and Android) as the shared playback conformance suite.
+    set_tests_properties(GPlatform.AudioStandalone PROPERTIES
+        LABELS "audio;cross-platform;conformance")
 endif()
