@@ -96,6 +96,22 @@ int main()
     for (auto& participant : participants) participant.join();
     Require(phases == 12 && barrier.Phase() == 4);
 
+    JobBarrier droppingBarrier(3);
+    droppingBarrier.ArriveAndDrop();
+    std::thread remainingA([&] { droppingBarrier.ArriveAndWait(); });
+    std::thread remainingB([&] { droppingBarrier.ArriveAndWait(); });
+    remainingA.join();
+    remainingB.join();
+    Require(droppingBarrier.Phase() == 1);
+
+    JobSemaphore cancellableSemaphore(0, 1);
+    std::stop_source semaphoreCancellation;
+    auto cancelledAcquire = std::async(std::launch::async, [&] {
+        return cancellableSemaphore.Acquire(semaphoreCancellation.get_token());
+    });
+    semaphoreCancellation.request_stop();
+    Require(!cancelledAcquire.get());
+
     std::stop_source cancellation;
     JobEvent cancellable;
     auto cancelledWait = std::async(std::launch::async, [&] { return cancellable.Wait(cancellation.get_token()); });
