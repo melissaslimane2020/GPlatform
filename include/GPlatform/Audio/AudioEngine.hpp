@@ -142,6 +142,8 @@ struct AudioInterruptionStats {
 enum class AudioPlaybackState : std::uint8_t { Ready, Scheduled, Playing, Paused, Virtualized, Stopped, Finished, Failed, Invalidated };
 
 struct AudioPlaybackOptions {
+    // Uses miniaudio's resource-manager streaming decoder (background decode and bounded PCM buffering)
+    // instead of pre-decoding the complete file. Applies to both spatial and non-spatial render paths.
     bool stream = false; bool looping = false; bool spatialized = false;
     std::string bus = "Master";
     float volume = 1.0f; float pitch = 1.0f;
