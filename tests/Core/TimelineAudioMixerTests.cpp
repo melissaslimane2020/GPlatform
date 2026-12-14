@@ -1,4 +1,5 @@
 #include "GPlatform/Audio/TimelineAudioMixer.hpp"
+#include "GPlatform/Audio/PitchPreservationEngine.hpp"
 
 #include <array>
 #include <cassert>
@@ -6,9 +7,37 @@
 #include <cstdint>
 #include <atomic>
 #include <thread>
+#include <vector>
 
 int main()
 {
+    // WSOLA must change duration without changing the dominant sine frequency.
+    constexpr std::uint32_t pitchSampleRate = 48000;
+    constexpr std::uint32_t pitchInputFrames = pitchSampleRate;
+    constexpr double pitchTestFrequency = 997.0;
+    std::vector<float> pitchInput(static_cast<std::size_t>(pitchInputFrames) * 2);
+    for (std::uint32_t frame = 0; frame < pitchInputFrames; ++frame)
+    {
+        const float sample = 0.4f * static_cast<float>(
+            std::sin(2.0 * 3.14159265358979323846 * pitchTestFrequency * frame / pitchSampleRate));
+        pitchInput[frame * 2] = sample;
+        pitchInput[frame * 2 + 1] = sample;
+    }
+    for (const double rate : {0.75, 1.5, 2.0})
+    {
+        std::vector<float> stretched;
+        assert(Audio::PitchPreservationEngine::Process(pitchInput.data(), pitchInputFrames,
+            2, pitchSampleRate, rate, stretched));
+        const auto expectedFrames = static_cast<std::uint32_t>(std::llround(pitchInputFrames / rate));
+        assert(stretched.size() == static_cast<std::size_t>(expectedFrames) * 2);
+        std::uint32_t crossings = 0;
+        for (std::uint32_t frame = 1; frame < expectedFrames; ++frame)
+            if (stretched[(frame - 1) * 2] <= 0.0f && stretched[frame * 2] > 0.0f)
+                ++crossings;
+        const double measuredFrequency = static_cast<double>(crossings) * pitchSampleRate / expectedFrames;
+        assert(std::abs(measuredFrequency - pitchTestFrequency) < 25.0);
+        for (const float sample : stretched) assert(std::isfinite(sample));
+    }
     using namespace GPlatform;
     Audio::TimelineAudioMixer mixer;
     const int left = mixer.AcquireSource();
