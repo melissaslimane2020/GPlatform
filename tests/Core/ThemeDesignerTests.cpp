@@ -42,9 +42,13 @@ int main()
     if (!model.UpdateWidgetStyle(second)) return 19;
     if (manager.FindWidgetStyle("stable.widget.one")->background != RGB(9, 8, 7) ||
         manager.FindWidgetStyle("stable.widget.two")->background != RGB(70, 80, 90)) return 20;
-    if (!model.SelectWidget("stable.widget.one") || !model.Undo()) return 21;
-    if (manager.FindWidgetStyle("stable.widget.one") != nullptr) return 22;
-    if (manager.FindWidgetStyle("stable.widget.two")->background != RGB(70, 80, 90)) return 23;
+    if (!model.Undo()) return 21;
+    const auto* oneAfterUndo = manager.FindWidgetStyle("stable.widget.one");
+    const auto* twoAfterUndo = manager.FindWidgetStyle("stable.widget.two");
+    if (!oneAfterUndo || oneAfterUndo->background != RGB(9, 8, 7) || twoAfterUndo != nullptr) return 22;
+    if (!model.Redo()) return 23;
+    const auto* twoAfterRedo = manager.FindWidgetStyle("stable.widget.two");
+    if (!twoAfterRedo || twoAfterRedo->background != RGB(70, 80, 90)) return 24;
 
     std::error_code error;
     std::filesystem::remove(path, error);
