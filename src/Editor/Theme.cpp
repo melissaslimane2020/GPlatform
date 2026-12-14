@@ -1388,25 +1388,30 @@ namespace GPlatform::Editor
         return false;
     }
 
-    LRESULT ThemeManager::HandleCustomDraw(const NMHDR* notification) const noexcept
+    LRESULT ThemeManager::HandleCustomDraw(const NMHDR* notification) noexcept
     {
         if (!notification || notification->code != NM_CUSTOMDRAW) return 0;
         const auto* draw = reinterpret_cast<const NMCUSTOMDRAW*>(notification);
-        const auto* style = FindWidgetStyle(StableWidgetKey(notification->hwndFrom));
         if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
         if (draw->dwDrawStage == CDDS_ITEMPREPAINT)
         {
+            const auto key = StableWidgetKey(notification->hwndFrom);
+            WidgetVisualState state = WidgetVisualState::Normal;
+            if ((draw->uItemState & CDIS_DISABLED) != 0) state = WidgetVisualState::Disabled;
+            else if ((draw->uItemState & CDIS_SELECTED) != 0) state = WidgetVisualState::Selected;
+            else if ((draw->uItemState & CDIS_HOT) != 0) state = WidgetVisualState::Hover;
+            else if ((draw->uItemState & CDIS_FOCUS) != 0) state = WidgetVisualState::Focus;
+            if (m_stylingEngine) (void)m_stylingEngine->SetState(key, state);
+            const auto* base = FindWidgetStyle(key);
+            const ThemeWidgetStyle inherited = base ? *base : ThemeWidgetStyle{};
+            const auto resolved = m_stylingEngine ? m_stylingEngine->Resolve(key, inherited) : inherited;
             auto* mutableDraw = const_cast<NMCUSTOMDRAW*>(draw);
-            if ((draw->uItemState & CDIS_SELECTED) != 0)
-            {
-                mutableDraw->clrText = m_palette.selectionText;
-                mutableDraw->clrTextBk = m_palette.selectionBackground;
-            }
-            else
-            {
-                mutableDraw->clrText = style && style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary;
-                mutableDraw->clrTextBk = style && style->background != CLR_INVALID ? style->background : m_palette.panelBackground;
-            }
+            mutableDraw->clrText = resolved.foreground != CLR_INVALID ? resolved.foreground :
+                (state == WidgetVisualState::Disabled ? m_palette.textSecondary :
+                    state == WidgetVisualState::Selected ? m_palette.selectionText : m_palette.textPrimary);
+            mutableDraw->clrTextBk = resolved.background != CLR_INVALID ? resolved.background :
+                (state == WidgetVisualState::Disabled ? m_palette.panelHeader :
+                    state == WidgetVisualState::Selected ? m_palette.selectionBackground : m_palette.panelBackground);
             return CDRF_DODEFAULT;
         }
         return CDRF_DODEFAULT;
