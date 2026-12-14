@@ -1,8 +1,11 @@
 #include "GPlatform/Core/EngineRuntime.hpp"
 #include "GPlatform/Core/Logger.hpp"
+#include "GPlatform/Core/ConfigurationProfiles.hpp""
 
 #include <algorithm>
 #include <system_error>
+#include <cstdlib>
+#include <string>
 
 namespace GPlatform::Core
 {
@@ -22,6 +25,29 @@ namespace GPlatform::Core
         m_config.Set("editor.auto_save_interval_seconds", "120");
         m_config.Set("jobs.worker_count", "0");
         m_config.Set("memory.frame_arena_bytes", "1048576");
+
+        // Environment selection is explicit and validated. The editor profile is
+        // the safe default; deployments can select Production/Player without rebuild.
+        const char* requestedProfile = std::getenv("GPLATFORM_PROFILE");
+        ConfigurationProfile activeProfile = ConfigurationProfile::Editor;
+        if (requestedProfile && *requestedProfile)
+        {
+            if (!ConfigurationProfileManager::Parse(requestedProfile, activeProfile))
+            {
+                Logger::Write(LogLevel::Error, L"GPLATFORM_PROFILE names an unknown configuration profile.");
+                Logger::Shutdown();
+                return false;
+            }
+        }
+        std::vector<ConfigurationValidationIssue> profileIssues;
+        if (!ConfigurationProfileManager::Load(activeProfile,
+            std::filesystem::current_path() / "Config" / "Profiles", m_config, &profileIssues))
+        {
+            Logger::Write(LogLevel::Error, L"Selected configuration profile could not be loaded.");
+            Logger::Shutdown();
+            return false;
+        }
+        Logger::Write(LogLevel::Info, L"Configuration profile loaded.");
 
         if (!m_configPath.empty())
         {
