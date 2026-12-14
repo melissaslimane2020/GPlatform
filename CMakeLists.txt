@@ -257,6 +257,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformThemeTests
         tests/Core/ThemeTests.cpp
         src/Editor/Theme.cpp
+        src/Editor/ThemeDesigner.cpp
         src/Editor/ThemeTokens.cpp
         src/Editor/ThemeDesignerModel.cpp
         src/Editor/WidgetStylingEngine.cpp
@@ -271,6 +272,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformThemeDesignerTests
         tests/Core/ThemeDesignerTests.cpp
         src/Editor/Theme.cpp
+        src/Editor/ThemeDesigner.cpp
         src/Editor/ThemeTokens.cpp
         src/Editor/ThemeDesignerModel.cpp
         src/Editor/WidgetStylingEngine.cpp
