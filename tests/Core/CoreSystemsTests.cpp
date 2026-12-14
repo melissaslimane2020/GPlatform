@@ -414,7 +414,14 @@ int main()
         vsync.type = ConfigurationValueType::Boolean;
         vsync.defaultValue = "true";
         Require(schema->Register(vsync, &schemaError));
-        Require(schema->Count() == 4);
+        ConfigurationSettingDefinition profileName;
+        profileName.key = "profile.name";
+        profileName.type = ConfigurationValueType::String;
+        profileName.defaultValue = "Default";
+        profileName.minLength = 2;
+        profileName.maxLength = 24;
+        Require(schema->Register(profileName, &schemaError));
+        Require(schema->Count() == 5);
         Require(!schema->Register(volume, &schemaError));
         Configuration settings;
         std::vector<ConfigurationValidationIssue> issues;
@@ -428,6 +435,8 @@ int main()
         Require(!settings.Set("runtime.workers", "4.5"));
         Require(!settings.Set("renderer.backend", "vulkan"));
         Require(!settings.Set("renderer.vsync", "sometimes"));
+        Require(!settings.Set("profile.name", "X"));
+        Require(settings.Set("profile.name", "Studio"));
         Require(settings.Set("legacy.unregistered", "kept"));
         Require(settings.Validate(issues) && issues.empty());
 
