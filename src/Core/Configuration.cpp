@@ -312,6 +312,16 @@ namespace GPlatform::Core
     bool Configuration::Save(const std::filesystem::path& path,
         std::vector<ConfigurationValidationIssue>* issues) const
     {
+        if (m_schema)
+        {
+            std::vector<ConfigurationValidationIssue> validationIssues;
+            if (!m_schema->Validate(m_values, validationIssues))
+            {
+                if (issues) *issues = std::move(validationIssues);
+                return false;
+            }
+        }
+
         Configuration protectedSnapshot = *this;
         for (auto& [key, value] : protectedSnapshot.m_values)
         {
@@ -328,6 +338,10 @@ namespace GPlatform::Core
             }
             value = std::move(protectedValue);
         }
+        // Validate plaintext against the active schema above. The persisted DPAPI
+        // envelope is intentionally longer and must not be checked against the
+        // plaintext setting's maxLength constraint by the atomic byte store.
+        protectedSnapshot.m_schema.reset();
         return AtomicConfigurationStore{}.Save(protectedSnapshot, path, nullptr, issues);
     }
 
