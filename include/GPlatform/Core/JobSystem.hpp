@@ -149,7 +149,10 @@ namespace GPlatform::Core
             {
                 std::unique_lock lock(m_mutex);
                 if (!m_accepting || m_queues.empty())
+                {
+                    m_rejectedSubmissions.fetch_add(1, std::memory_order_relaxed);
                     throw std::logic_error("JobSystem is not accepting jobs");
+                }
                 const auto activeCount = m_activeWorkerCount.load(std::memory_order_acquire);
                 const auto capacity = m_maxWorkerCount;
                 const auto capacityMask = capacity == 32
@@ -159,7 +162,10 @@ namespace GPlatform::Core
                 const auto allowedMask = affinity.workerMask & capacityMask;
                 const auto eligibleMask = allowedMask & activeMask;
                 if (allowedMask == 0 || eligibleMask == 0)
+                {
+                    m_rejectedSubmissions.fetch_add(1, std::memory_order_relaxed);
                     throw std::invalid_argument("Job affinity does not include an active worker");
+                }
 
                 bool executeInline = false;
                 if (m_pendingJobs.load(std::memory_order_acquire) >= m_maxPendingJobs)
@@ -183,7 +189,10 @@ namespace GPlatform::Core
                         });
                         m_blockedProducers.fetch_sub(1, std::memory_order_relaxed);
                         if (!m_accepting)
+                        {
+                            m_rejectedSubmissions.fetch_add(1, std::memory_order_relaxed);
                             throw std::logic_error("JobSystem stopped while waiting for queue capacity");
+                        }
                     }
                 }
                 if (executeInline)
