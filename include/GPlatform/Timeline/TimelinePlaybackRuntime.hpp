@@ -44,6 +44,7 @@ namespace GPlatform::Timeline
         std::size_t videoFramesSubmitted = 0;
         std::size_t activeDecoders = 0;
         std::size_t failedDecoders = 0;
+        Audio::TimelineAudioOutputBridge::SynchronizationStats synchronization{};
     };
 
     // Owns the control-thread orchestration of timeline, decoders, audio bridge,
