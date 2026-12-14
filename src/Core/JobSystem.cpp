@@ -152,13 +152,14 @@ namespace GPlatform::Core
         {
             auto& queue = *m_queues[workerIndex];
             std::scoped_lock lock(queue.mutex);
-            if (!queue.jobs.empty())
-            {
-                job = std::move(queue.jobs.back());
-                queue.jobs.pop_back();
-                m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
-                return true;
-            }
+            for (auto& priorityQueue : queue.jobs)
+                if (!priorityQueue.empty())
+                {
+                    job = std::move(priorityQueue.back());
+                    priorityQueue.pop_back();
+                    m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
+                    return true;
+                }
         }
 
         // An idle worker steals the oldest job from another worker (FIFO),
@@ -168,14 +169,15 @@ namespace GPlatform::Core
             const auto victimIndex = (workerIndex + offset) % count;
             auto& victim = *m_queues[victimIndex];
             std::scoped_lock lock(victim.mutex);
-            if (!victim.jobs.empty())
-            {
-                job = std::move(victim.jobs.front());
-                victim.jobs.pop_front();
-                m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
-                m_stealCount.fetch_add(1, std::memory_order_relaxed);
-                return true;
-            }
+            for (auto& priorityQueue : victim.jobs)
+                if (!priorityQueue.empty())
+                {
+                    job = std::move(priorityQueue.front());
+                    priorityQueue.pop_front();
+                    m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
+                    m_stealCount.fetch_add(1, std::memory_order_relaxed);
+                    return true;
+                }
         }
         return false;
     }

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <atomic>
+#include <cstdint>
 #include <cstddef>
 #include <chrono>
 #include <condition_variable>
@@ -17,6 +19,8 @@
 
 namespace GPlatform::Core
 {
+    enum class JobPriority : std::uint8_t { Critical = 0, High = 1, Normal = 2, Low = 3, Background = 4 };
+
     struct JobSystemShutdownReport
     {
         bool completed = false;
@@ -51,25 +55,30 @@ namespace GPlatform::Core
         auto Submit(Function&& function, Args&&... args)
             -> std::future<std::invoke_result_t<Function, Args...>>
         {
+            return Submit(JobPriority::Normal, std::forward<Function>(function),
+                std::forward<Args>(args)...);
+        }
+
+        template<class Function, class... Args>
+        auto Submit(JobPriority priority, Function&& function, Args&&... args)
+            -> std::future<std::invoke_result_t<Function, Args...>>
+        {
+            const auto priorityIndex = static_cast<std::size_t>(priority);
+            if (priorityIndex >= PriorityCount) throw std::invalid_argument("Invalid job priority");
             using Result = std::invoke_result_t<Function, Args...>;
             auto task = std::make_shared<std::packaged_task<Result()>>(
                 [fn = std::forward<Function>(function),
                  ... captured = std::forward<Args>(args)]() mutable -> Result
-                {
-                    return std::invoke(std::move(fn), std::move(captured)...);
-                });
-
+                { return std::invoke(std::move(fn), std::move(captured)...); });
             auto result = task->get_future();
             {
                 std::scoped_lock lock(m_mutex);
                 if (!m_accepting || m_queues.empty())
                     throw std::logic_error("JobSystem is not accepting jobs");
-
-                const auto index = m_nextQueue.fetch_add(1, std::memory_order_relaxed)
-                    % m_queues.size();
+                const auto index = m_nextQueue.fetch_add(1, std::memory_order_relaxed) % m_queues.size();
                 {
                     std::scoped_lock queueLock(m_queues[index]->mutex);
-                    m_queues[index]->jobs.emplace_back([task] { (*task)(); });
+                    m_queues[index]->jobs[priorityIndex].emplace_back([task] { (*task)(); });
                     m_pendingJobs.fetch_add(1, std::memory_order_release);
                 }
             }
@@ -78,10 +87,11 @@ namespace GPlatform::Core
         }
 
     private:
+        static constexpr std::size_t PriorityCount = 5;
         struct WorkerQueue
         {
             std::mutex mutex;
-            std::deque<std::function<void()>> jobs;
+            std::array<std::deque<std::function<void()>>, PriorityCount> jobs;
         };
 
         [[nodiscard]] bool TryTakeJob(std::size_t workerIndex,
