@@ -1301,6 +1301,7 @@ bool ShowAudioEditorWindow(HWND owner, HINSTANCE instance, Runtime::GameRuntime&
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 920, 700,
             owner, nullptr, instance, nullptr);
         if (!g_window) return false;
+        ThemeManager::Instance().SetRootIdentity(g_window, "gplatform.audio-editor");
     }
     RefreshAssets();
     RefreshMixer();
