@@ -345,6 +345,11 @@ struct AudioPlaybackStateSnapshot {
     AudioPlaybackMetadata metadata{};
     AudioPlaybackState state = AudioPlaybackState::Stopped;
     std::uint64_t positionFrames = 0;
+    AudioPlaybackOptions options{};
+    std::uint32_t listenerIndex = AudioClosestListenerIndex;
+    AudioVoiceEnvelopeConfig envelopeConfig{};
+    AudioVoiceEnvelopeState envelopeState{};
+    float envelopeReleaseStartGain = 1.0f;
 };
 enum class AudioPlaybackEventType : std::uint8_t { Started, Finished, Stopped, Failed };
 struct AudioPlaybackEvent {
