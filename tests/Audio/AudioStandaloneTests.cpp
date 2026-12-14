@@ -334,6 +334,31 @@ int main()
     assert(engine.Initialize(config));
     assert(engine.IsInitialized());
 
+    // Independent interruption causes compose: clearing focus must not resume
+    // playback while the operating system is still suspending the application.
+    {
+        const auto initial = engine.GetInterruptionStats();
+        assert(!initial.interrupted && initial.activeReasons == 0);
+        assert(engine.SetInterruptionActive(AudioInterruptionReason::ApplicationFocusLost, true));
+        auto state = engine.GetInterruptionStats();
+        assert(state.interrupted && state.activeReasons == 1);
+        assert(state.interruptionsStarted == 1 && state.interruptionsEnded == 0);
+        assert(engine.SetInterruptionActive(AudioInterruptionReason::SystemSuspended, true));
+        state = engine.GetInterruptionStats();
+        assert(state.interrupted && state.activeReasons == 3);
+        assert(state.interruptionsStarted == 1);
+        assert(engine.SetInterruptionActive(AudioInterruptionReason::ApplicationFocusLost, false));
+        state = engine.GetInterruptionStats();
+        assert(state.interrupted && state.activeReasons == 2);
+        assert(state.interruptionsEnded == 0);
+        assert(engine.SetInterruptionActive(AudioInterruptionReason::SystemSuspended, false));
+        state = engine.GetInterruptionStats();
+        assert(!state.interrupted && state.activeReasons == 0);
+        assert(state.interruptionsEnded == 1);
+        assert(engine.SetInterruptionActive(AudioInterruptionReason::ApplicationFocusLost, false));
+        assert(!engine.SetInterruptionActive(static_cast<AudioInterruptionReason>(4), true));
+    }
+
     const AudioBusId effects = engine.CreateBus(AudioBusConfig{"Effects", "Master", 1.0f});
     assert(effects != 0);
     assert(engine.SetBusVolume("Effects", 0.75f));
