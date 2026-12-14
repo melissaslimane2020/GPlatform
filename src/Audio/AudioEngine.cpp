@@ -527,6 +527,10 @@ struct AudioVoiceState {
     std::array<float, 3> position{0.0f, 0.0f, 0.0f};
     std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
     std::array<float, 3> velocity{0.0f, 0.0f, 0.0f};
+    std::uint64_t spatialRevision = 1;
+    std::uint64_t cachedSpatialRevision = 0;
+    std::uint64_t cachedListenerRevision = 0;
+    AudioVoiceSpatialState cachedSpatialState{};
     float maxDistance = 100.0f;
     ma_uint64 pausedFrame = 0;
     ma_uint64 scheduledStartFrame = 0;
@@ -573,6 +577,8 @@ struct AudioEngineState {
     std::array<float, 3> listenerDirection{0.0f, 0.0f, -1.0f};
     std::array<float, 3> listenerWorldUp{0.0f, 1.0f, 0.0f};
     std::array<float, 3> listenerVelocity{0.0f, 0.0f, 0.0f};
+    std::uint64_t listenerSpatialRevision = 1;
+    AudioVoiceSpatialManagerStats spatialManagerStats{};
     std::vector<AudioAcousticTriangle> acousticGeometry;
     std::vector<AudioAcousticZone> acousticZones;
     AudioAcousticStats acousticStats{};
@@ -895,7 +901,9 @@ void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState
     groupGain = 1.0f; groupMuted = false;
     volume = 1.0f; acousticOcclusionGain = 1.0f; baseBusName.clear(); acousticZoneName.clear();
     spatialBlend = 0.0f; position = {0.0f,0.0f,0.0f}; direction = {0.0f,0.0f,-1.0f};
-    velocity = {0.0f,0.0f,0.0f}; maxDistance = 100.0f;
+    velocity = {0.0f,0.0f,0.0f}; spatialRevision = 1;
+    cachedSpatialRevision = cachedListenerRevision = 0; cachedSpatialState = {};
+    maxDistance = 100.0f;
     pausedFrame = scheduledStartFrame = scheduledStopFrame = startEngineFrame = 0;
     pitch = 1.0f;
 }
@@ -2700,6 +2708,93 @@ AudioVoiceVirtualizationStats AudioEngine::GetVoiceVirtualizationStats() const n
     return m_state->voiceVirtualizationStats;
 }
 
+AudioVoiceSpatialManagerStats AudioEngine::UpdateVoiceSpatialStates() noexcept {
+    AudioVoiceSpatialManagerStats result;
+    if (!m_state) return result;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return result;
+    auto& stats = m_state->spatialManagerStats;
+    ++stats.updatePasses;
+    stats.spatialVoices = 0;
+    stats.nonSpatialVoices = 0;
+    const auto listenerPosition = m_state->listenerPosition;
+    const auto listenerVelocity = m_state->listenerVelocity;
+    const auto forward = m_state->listenerDirection;
+    const auto up = m_state->listenerWorldUp;
+    const std::array<float, 3> right{
+        forward[1]*up[2]-forward[2]*up[1],
+        forward[2]*up[0]-forward[0]*up[2],
+        forward[0]*up[1]-forward[1]*up[0]};
+    for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
+        auto voice = it->lock();
+        if (!voice || !voice->initialized.load(std::memory_order_acquire)) {
+            it = m_state->voices.erase(it);
+            continue;
+        }
+        ++it;
+        ++stats.voicesEvaluated;
+        if (voice->spatialBlend > 0.0f) ++stats.spatialVoices;
+        else ++stats.nonSpatialVoices;
+        if (voice->cachedSpatialRevision == voice->spatialRevision &&
+            voice->cachedListenerRevision == m_state->listenerSpatialRevision) {
+            ++stats.unchangedStates;
+            continue;
+        }
+        AudioVoiceSpatialState snapshot{};
+        snapshot.voiceId = voice->identity;
+        snapshot.revision = voice->spatialRevision;
+        snapshot.state = voice->playbackState;
+        snapshot.position = voice->position;
+        snapshot.direction = voice->direction;
+        snapshot.velocity = voice->velocity;
+        snapshot.spatialBlend = voice->spatialBlend;
+        snapshot.spatialized = voice->spatialBlend > 0.0f;
+        snapshot.virtualized = voice->isVirtualized;
+        snapshot.acousticZone = voice->acousticZoneName;
+        const std::array<float, 3> delta{
+            voice->position[0]-listenerPosition[0],
+            voice->position[1]-listenerPosition[1],
+            voice->position[2]-listenerPosition[2]};
+        const float distanceSquared = delta[0]*delta[0]+delta[1]*delta[1]+delta[2]*delta[2];
+        snapshot.distanceToListener = std::sqrt((std::max)(0.0f, distanceSquared));
+        if (snapshot.distanceToListener > 1.0e-6f) {
+            const float inv = 1.0f / snapshot.distanceToListener;
+            snapshot.directionToListener = {-delta[0]*inv,-delta[1]*inv,-delta[2]*inv};
+            const float towardVoiceForward = (delta[0]*forward[0]+delta[1]*forward[1]+delta[2]*forward[2])*inv;
+            const float towardVoiceRight = (delta[0]*right[0]+delta[1]*right[1]+delta[2]*right[2])*inv;
+            snapshot.azimuthRadians = std::atan2(towardVoiceRight, towardVoiceForward);
+            snapshot.elevationRadians = std::asin((std::clamp)(delta[1]*inv, -1.0f, 1.0f));
+        }
+        snapshot.relativeVelocity = {voice->velocity[0]-listenerVelocity[0],
+            voice->velocity[1]-listenerVelocity[1], voice->velocity[2]-listenerVelocity[2]};
+        snapshot.radialVelocity = snapshot.relativeVelocity[0]*(-snapshot.directionToListener[0]) +
+            snapshot.relativeVelocity[1]*(-snapshot.directionToListener[1]) +
+            snapshot.relativeVelocity[2]*(-snapshot.directionToListener[2]);
+        voice->cachedSpatialState = std::move(snapshot);
+        voice->cachedSpatialRevision = voice->spatialRevision;
+        voice->cachedListenerRevision = m_state->listenerSpatialRevision;
+        ++stats.changedStates;
+    }
+    stats.lastListenerRevision = m_state->listenerSpatialRevision;
+    return stats;
+}
+AudioVoiceSpatialManagerStats AudioEngine::GetVoiceSpatialManagerStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->spatialManagerStats;
+}
+std::vector<AudioVoiceSpatialState> AudioEngine::GetVoiceSpatialStates() const {
+    std::vector<AudioVoiceSpatialState> result;
+    if (!m_state) return result;
+    std::scoped_lock lock(m_state->mutex);
+    result.reserve(m_state->voices.size());
+    for (const auto& weak : m_state->voices) {
+        const auto voice = weak.lock();
+        if (voice && voice->initialized.load(std::memory_order_acquire))
+            result.push_back(voice->cachedSpatialState);
+    }
+    return result;
+}
 AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept {
     AudioVoiceVirtualizationStats result;
     if (!m_state) return result;
@@ -3182,6 +3277,7 @@ bool AudioEngine::SetListener(const std::array<float, 3>& p, const std::array<fl
     m_state->listenerDirection = normalizedDirection;
     m_state->listenerWorldUp = normalizedUp;
     m_state->listenerVelocity = velocity;
+    ++m_state->listenerSpatialRevision;
     ma_engine_listener_set_position(&m_state->engine, 0, p[0], p[1], p[2]);
     ma_engine_listener_set_direction(&m_state->engine, 0, normalizedDirection[0], normalizedDirection[1], normalizedDirection[2]);
     ma_engine_listener_set_world_up(&m_state->engine, 0, normalizedUp[0], normalizedUp[1], normalizedUp[2]);
@@ -4090,7 +4186,7 @@ bool AudioVoice::SetSpatialBlend(float blend) noexcept {
     if (!m_state || !std::isfinite(blend) || blend < 0.0f || blend > 1.0f) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
-    m_state->spatialBlend = blend; ApplySpatialBlendGains(*m_state); return true;
+    m_state->spatialBlend = blend; ++m_state->spatialRevision; ApplySpatialBlendGains(*m_state); return true;
 }
 bool AudioVoice::SetDopplerFactor(float factor) noexcept {
     if (!m_state || !std::isfinite(factor) || factor < 0.0f || factor > 10.0f) return false;
@@ -4194,6 +4290,15 @@ std::string AudioVoice::GetAcousticZone() const {
     std::scoped_lock lock(owner->mutex);
     return m_state->initialized.load(std::memory_order_acquire)?m_state->acousticZoneName:std::string{};
 }
+bool AudioVoice::GetSpatialState(AudioVoiceSpatialState& state) const noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    state = m_state->cachedSpatialState;
+    return state.voiceId == m_state->identity;
+}
 bool AudioVoice::SetPosition(const std::array<float, 3>& p) noexcept {
     if (!m_state || !IsFiniteVector(p)) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
@@ -4202,6 +4307,7 @@ bool AudioVoice::SetPosition(const std::array<float, 3>& p) noexcept {
     if (m_state->nonSpatialInitialized)
         ma_sound_set_position(&m_state->nonSpatialSound, p[0], p[1], p[2]);
     m_state->position = p;
+    ++m_state->spatialRevision;
     return true;
 }
 bool AudioVoice::SetDirection(const std::array<float, 3>& direction) noexcept {
@@ -4218,6 +4324,7 @@ bool AudioVoice::SetDirection(const std::array<float, 3>& direction) noexcept {
     if (m_state->nonSpatialInitialized)
         ma_sound_set_direction(&m_state->nonSpatialSound, normalized[0], normalized[1], normalized[2]);
     m_state->direction = normalized;
+    ++m_state->spatialRevision;
     return true;
 }
 bool AudioVoice::SetVelocity(const std::array<float, 3>& velocity) noexcept {
@@ -4228,6 +4335,7 @@ bool AudioVoice::SetVelocity(const std::array<float, 3>& velocity) noexcept {
     if (m_state->nonSpatialInitialized)
         ma_sound_set_velocity(&m_state->nonSpatialSound, velocity[0], velocity[1], velocity[2]);
     m_state->velocity = velocity;
+    ++m_state->spatialRevision;
     return true;
 }
 }
