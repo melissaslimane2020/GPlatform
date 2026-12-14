@@ -104,17 +104,17 @@ namespace GPlatform::Core
         }
 
         EXPLICIT_ACCESSW entries[3]{};
-        const auto configure = [](EXPLICIT_ACCESSW& entry, PSID sid) {
+        const auto configure = [](EXPLICIT_ACCESSW& entry, PSID sid, TRUSTEE_TYPE type) {
             entry.grfAccessPermissions = GENERIC_ALL;
             entry.grfAccessMode = SET_ACCESS;
             entry.grfInheritance = NO_INHERITANCE;
             entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-            entry.Trustee.TrusteeType = TRUSTEE_IS_USER;
+            entry.Trustee.TrusteeType = type;
             entry.Trustee.ptstrName = static_cast<LPWSTR>(sid);
         };
-        configure(entries[0], userSid);
-        configure(entries[1], systemStorage.data());
-        configure(entries[2], adminsStorage.data());
+        configure(entries[0], userSid, TRUSTEE_IS_USER);
+        configure(entries[1], systemStorage.data(), TRUSTEE_IS_USER);
+        configure(entries[2], adminsStorage.data(), TRUSTEE_IS_WELL_KNOWN_GROUP);
 
         PACL acl = nullptr;
         const DWORD aclResult = SetEntriesInAclW(3, entries, nullptr, &acl);
@@ -193,9 +193,10 @@ namespace GPlatform::Core
         normalized.reserve(key.size());
         for (const unsigned char c : key)
             normalized.push_back(static_cast<char>(std::tolower(c)));
-        constexpr std::array<std::string_view, 13> markers{
+        constexpr std::array<std::string_view, 16> markers{
             "secret", "password", "passwd", "token", "api_key", "api-key", "apikey",
-            "access_key", "accesskey", "private_key", "private-key", "credential", "client_secret"
+            "access_key", "accesskey", "private_key", "private-key", "privatekey", "credential", "client_secret",
+            "connection_string", "connectionstring"
         };
         for (const auto marker : markers)
             if (normalized.find(marker) != std::string::npos) return true;
