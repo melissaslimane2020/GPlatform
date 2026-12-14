@@ -66,7 +66,7 @@ int main()
     // Advanced playback gain: master gain changes are ramped, while a
     // linked-channel peak limiter prevents summed sources from clipping.
     {
-        Audio::TimelineAudioMixer gainMixer;
+        GPlatform::Audio::TimelineAudioMixer gainMixer;
         const int gainSource = gainMixer.AcquireSource();
         assert(gainSource >= 0);
         std::array<float, 256> hotSignal{};
@@ -88,8 +88,8 @@ int main()
         assert(!gainMixer.SetMasterGain(std::numeric_limits<float>::quiet_NaN()));
         assert(gainMixer.SetLimiterCeiling(1.0f));
         assert(!gainMixer.SetLimiterCeiling(1.1f));
-        const auto nextPts = static_cast<Timeline::Tick>(
-            (128ull * Timeline::TicksPerSecond) / 48000ull);
+        const auto nextPts = static_cast<GPlatform::Timeline::Tick>(
+            (128ull * GPlatform::Timeline::TicksPerSecond) / 48000ull);
         assert(gainMixer.Submit(gainSource, nextPts, hotSignal.data(), 128,
             48000, 2, 1.0f, 0.0f));
         std::array<float, 256> rampedOutput{};
