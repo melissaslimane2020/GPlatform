@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <future>
@@ -14,7 +15,16 @@
 
 namespace GPlatform::Core
 {
-    // A small, engine-owned worker pool. Shutdown drains accepted work before joining.
+    struct JobSystemShutdownReport
+    {
+        bool completed = false;
+        bool exceededTimeout = false;
+        std::size_t pendingJobsAtTimeout = 0;
+        std::size_t activeWorkersAtTimeout = 0;
+    };
+
+    // Shutdown timeout is diagnostic only. C++ cannot safely force-terminate
+    // arbitrary running jobs; timed-out workers are still joined, never detached.
     class JobSystem final
     {
     public:
@@ -26,7 +36,8 @@ namespace GPlatform::Core
 
         // workerCount == 0 selects a conservative count based on hardware concurrency.
         [[nodiscard]] bool Start(std::size_t workerCount = 0);
-        void Shutdown() noexcept;
+        [[nodiscard]] JobSystemShutdownReport Shutdown(
+            std::chrono::milliseconds timeout = std::chrono::seconds(5)) noexcept;
 
         [[nodiscard]] bool IsRunning() const noexcept;
         [[nodiscard]] std::size_t PendingCount() const noexcept;
@@ -58,11 +69,13 @@ namespace GPlatform::Core
     private:
         void WorkerLoop() noexcept;
 
+        std::mutex m_lifecycleMutex;
         mutable std::mutex m_mutex;
         std::condition_variable m_condition;
         std::queue<std::function<void()>> m_jobs;
         std::vector<std::thread> m_workers;
         bool m_accepting = false;
         bool m_stopping = false;
+        std::size_t m_exitedWorkers = 0;
     };
 }
