@@ -112,6 +112,7 @@ int main()
         if (!restore) return 38;
     }
     if (!repository.ActivateProfile(darkId) || manager.Palette().accent != RGB(12, 34, 56)) return 39;
+    if (!repository.ActivateProfile(lightId)) return 40;
 
     // A profile edit remains isolated until explicitly saved to that profile.
     ThemeTokenRegistry transient;
