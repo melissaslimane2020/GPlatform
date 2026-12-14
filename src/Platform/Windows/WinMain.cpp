@@ -2989,6 +2989,7 @@ namespace
         }
 
         GPlatform::Editor::ThemeManager::Instance().SetRootIdentity(window, "gplatform.main-editor");
+        (void)GPlatform::Editor::ThemeManager::Instance().RegisterWidgetTreeLogicalIdentities(window);
         GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(window);
         ShowWindow(window, showCommand);
         UpdateWindow(window);
