@@ -617,6 +617,15 @@ int main()
 
         const DeterministicRun first = runDeterministicScenario();
         const DeterministicRun second = runDeterministicScenario();
+        assert(first.finalState == AudioPlaybackState::Stopped);
+        assert(first.pcm.size() == 960u * 2u);
+        bool producedAudibleSamples = false;
+        for (float sample : first.pcm) producedAudibleSamples = producedAudibleSamples || std::abs(sample) > 1.0e-5f;
+        assert(producedAudibleSamples);
+        for (std::size_t sample = 257u * 2u; sample < 321u * 2u; ++sample)
+            assert(std::abs(first.pcm[sample]) < 1.0e-7f);
+        for (std::size_t sample = 929u * 2u; sample < first.pcm.size(); ++sample)
+            assert(std::abs(first.pcm[sample]) < 1.0e-7f);
         assert(first.pcm.size() == second.pcm.size());
         assert(std::equal(first.pcm.begin(), first.pcm.end(), second.pcm.begin(),
             [](float a, float b) {
