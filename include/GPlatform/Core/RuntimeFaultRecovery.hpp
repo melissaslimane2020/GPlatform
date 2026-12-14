@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstddef>
 #include <fstream>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -179,6 +180,17 @@ namespace GPlatform::Core
             Persist(*record);
             m_safeMode = true;
             return false;
+        }
+
+        void Clear() noexcept
+        {
+            std::scoped_lock lock(m_mutex);
+            if (m_recovering) return;
+            m_subsystems.clear();
+            m_indices.clear();
+            m_history.clear();
+            m_sequence = 0;
+            m_safeMode = false;
         }
 
         [[nodiscard]] bool IsIsolated(const std::string& name) const
