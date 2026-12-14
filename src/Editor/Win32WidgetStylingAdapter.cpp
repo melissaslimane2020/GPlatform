@@ -257,7 +257,8 @@ namespace GPlatform::Editor
                 (void)TrackMouseEvent(&track);
                 break;
             case WM_MOUSELEAVE:
-                state = IsWindowEnabled(window) ? WidgetVisualState::Normal : WidgetVisualState::Disabled;
+                state = !IsWindowEnabled(window) ? WidgetVisualState::Disabled :
+                    GetFocus() == window ? WidgetVisualState::Focus : WidgetVisualState::Normal;
                 break;
             case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
                 state = WidgetVisualState::Pressed;
@@ -267,6 +268,18 @@ namespace GPlatform::Editor
                 break;
             case WM_SETFOCUS:
                 state = WidgetVisualState::Focus;
+                break;
+            case WM_KEYDOWN:
+                if (wParam == VK_SPACE || wParam == VK_RETURN) state = WidgetVisualState::Pressed;
+                else update = false;
+                break;
+            case WM_KEYUP:
+                if (wParam == VK_SPACE || wParam == VK_RETURN)
+                    state = GetFocus() == window ? WidgetVisualState::Focus : WidgetVisualState::Normal;
+                else update = false;
+                break;
+            case BM_SETCHECK:
+                state = wParam == BST_UNCHECKED ? WidgetVisualState::Normal : WidgetVisualState::Selected;
                 break;
             case WM_KILLFOCUS:
                 state = IsWindowEnabled(window) ? WidgetVisualState::Normal : WidgetVisualState::Disabled;
