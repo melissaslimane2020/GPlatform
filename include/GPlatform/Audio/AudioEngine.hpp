@@ -47,6 +47,19 @@ struct AudioEngineConfig {
     unsigned int commandQueueCapacity = 256; // Power of two, range 2..1024.
     unsigned int maxCommandsPerCallback = 32;
     unsigned int maxVoices = 256;
+    // Interleaved timeline PCM ring capacity. Used when no direct timeline callback is installed.
+    unsigned int timelineBufferFrames = 16384;
+};
+struct AudioPcmBufferStats {
+    std::uint64_t framesWritten = 0;
+    std::uint64_t framesConsumed = 0;
+    std::uint64_t underflowEvents = 0;
+    std::uint64_t underflowFrames = 0;
+    std::uint64_t overflowEvents = 0;
+    std::uint64_t overflowFrames = 0;
+    std::uint64_t peakOccupancyFrames = 0;
+    std::uint64_t currentOccupancyFrames = 0;
+    std::uint64_t capacityFrames = 0;
 };
 
 using AudioPcmCallback = void(*)(void* context, float* output, std::uint32_t frames,
@@ -245,6 +258,12 @@ public:
     [[nodiscard]] bool ReadPcmFrames(float* output, std::uint64_t frameCount, std::uint64_t& framesRead) noexcept;
     // External timeline PCM source. Replacing/clearing waits for in-flight callbacks on the control thread.
     [[nodiscard]] bool SetTimelinePcmCallback(AudioPcmCallback callback, void* context) noexcept;
+    // Single-producer / audio-callback-consumer interleaved float PCM ring.
+    // Returns true only when every requested frame was accepted; framesWritten reports partial writes.
+    [[nodiscard]] bool WriteTimelinePcmFrames(const float* input, std::uint64_t frameCount,
+        std::uint64_t& framesWritten) noexcept;
+    [[nodiscard]] AudioPcmBufferStats GetTimelinePcmBufferStats() const noexcept;
+    [[nodiscard]] bool ClearTimelinePcmBuffer() noexcept;
     [[nodiscard]] std::uint64_t GetTimelineDeviceFramePosition() const noexcept;
     [[nodiscard]] float GetBusVolume(const std::string& name) const noexcept;
     [[nodiscard]] bool AddDuckingRule(const AudioDuckingConfig& config, std::uint32_t& ruleId);
