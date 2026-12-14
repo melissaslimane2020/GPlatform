@@ -492,7 +492,7 @@ namespace GPlatform::Editor
 
     bool ThemeManager::SetRootIdentity(HWND root, std::string_view logicalId) noexcept
     {
-        if (!root || !IsWindow(root) || GetAncestor(root, GA_ROOT) != root || logicalId.empty() || logicalId.size() > 256) return false;
+        if (!root || !IsWindow(root) || GetAncestor(root, GA_ROOT) != root || logicalId.empty() || logicalId.size() > 1024) return false;
         for (const unsigned char ch : logicalId)
             if (ch == '/' || ch == 92 || ch == '=' || ch == 13 || ch == 10) return false;
         for (const auto& [registeredRoot, registeredId] : RootLogicalIdentities)
@@ -538,6 +538,60 @@ namespace GPlatform::Editor
         if (widget && IsWindow(widget))
             RemoveWindowSubclass(widget, WidgetIdentityLifetimeProc, WidgetIdentitySubclassId);
         WidgetLogicalIdentities.erase(widget);
+    }
+
+    std::string ThemeManager::GetWidgetLogicalIdentity(HWND widget) const
+    {
+        const auto found = WidgetLogicalIdentities.find(widget);
+        return found == WidgetLogicalIdentities.end() ? std::string{} : found->second;
+    }
+
+    std::size_t ThemeManager::RegisterWidgetTreeLogicalIdentities(HWND root) noexcept
+    {
+        if (!root || !IsWindow(root) || GetAncestor(root, GA_ROOT) != root ||
+            !RootLogicalIdentities.contains(root)) return 0;
+        std::size_t registered = 0;
+        try
+        {
+            const auto toUtf8 = [](const wchar_t* value) -> std::string
+            {
+                if (!value || !*value) return {};
+                const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, nullptr, 0, nullptr, nullptr);
+                if (count <= 1) return {};
+                std::string result(static_cast<std::size_t>(count - 1), '\\0');
+                if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, result.data(), count, nullptr, nullptr)) return {};
+                return result;
+            };
+            std::function<void(HWND, const std::string&)> visit = [&](HWND parent, const std::string& parentKey)
+            {
+                std::unordered_map<std::string, unsigned> duplicates;
+                for (HWND child = GetWindow(parent, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+                {
+                    wchar_t className[256]{}, caption[256]{};
+                    if (GetClassNameW(child, className, static_cast<int>(std::size(className))) <= 0) continue;
+                    const std::string classUtf8 = toUtf8(className);
+                    if (classUtf8.empty()) continue;
+                    const int controlId = GetDlgCtrlID(child);
+                    std::string identityPart = classUtf8 + ".id." + std::to_string(controlId);
+                    if (controlId == 0)
+                    {
+                        GetWindowTextW(child, caption, static_cast<int>(std::size(caption)));
+                        const auto captionUtf8 = toUtf8(caption);
+                        identityPart += ".text." + (captionUtf8.empty() ? std::string("unnamed") : captionUtf8);
+                    }
+                    const std::string encodedPart = EncodeWidgetKey(identityPart);
+                    unsigned& occurrence = duplicates[encodedPart];
+                    std::string logicalId = parentKey + "." + encodedPart;
+                    if (occurrence != 0) logicalId += ".duplicate." + std::to_string(occurrence);
+                    ++occurrence;
+                    if (SetWidgetLogicalIdentity(child, logicalId)) ++registered;
+                    visit(child, logicalId);
+                }
+            };
+            visit(root, RootLogicalIdentities.at(root));
+        }
+        catch (...) { return registered; }
+        return registered;
     }
 
     ThemeManager::WidgetKey ThemeManager::BuildWidgetKey(HWND window) noexcept { try { return StableWidgetKey(window); } catch (...) { return {}; } }
