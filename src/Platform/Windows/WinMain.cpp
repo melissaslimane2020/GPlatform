@@ -2474,6 +2474,7 @@ namespace
 
         HMENU appearance = CreatePopupMenu();
         AppendMenuW(appearance, MF_STRING, CommandThemeSettings, L"Customize Theme Colors...");
+        AppendMenuW(appearance, MF_STRING, CommandWidgetInspector, L"Widget Inspector...");
         AppendMenuW(appearance, MF_STRING, CommandThemeReset, L"Reset Theme to Defaults");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(appearance), L"Appearance");
 
