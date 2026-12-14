@@ -137,8 +137,24 @@ namespace
         Require(!runtime.Faults().IsFaulted("frame-memory") && runtime.Jobs().IsRunning(),
             "Fault recovery did not clear the fault and restore the worker pool.");
 
+        // A job worker cannot join its own pool. Calling Shutdown from that worker
+        // must only request teardown; resources and other workers remain alive until
+        // the engine-owning thread performs the ordered shutdown.
+        auto workerShutdown = runtime.Jobs().Submit([&runtime]
+        {
+            runtime.Shutdown();
+            return runtime.ShutdownRequested();
+        });
+        Require(workerShutdown.get(),
+            "Worker-originated engine shutdown was not recorded as a deferred request.");
+        Require(runtime.IsInitialized() && runtime.Jobs().IsRunning() &&
+                runtime.Resources().IsAcceptingLoads(),
+            "Worker-originated shutdown tore down resources before the pool could be joined.");
+
         runtime.BeginFrame();
         runtime.Shutdown();
+        Require(!runtime.ShutdownRequested(),
+            "Completed owner-thread shutdown did not clear the deferred request.");
         Require(!runtime.IsInitialized(), "EngineRuntime remained initialized after shutdown.");
         Require(runtime.LifecycleState() == RuntimeLifecycleState::Stopped,
             "EngineRuntime did not enter Stopped.");
