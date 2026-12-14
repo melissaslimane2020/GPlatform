@@ -98,6 +98,14 @@ int main()
     clock.Anchor(2 * Timeline::TicksPerSecond, 48000, 48000);
     assert(clock.TimelineAt(48000) == 2 * Timeline::TicksPerSecond);
     assert(clock.TimelineAt(96000) == 3 * Timeline::TicksPerSecond);
+    clock.ApplyDriftCorrection(2 * Timeline::TicksPerSecond + 10000, 48000 + 48000);
+    assert(clock.CorrectionPpm() > 0);
+    assert(clock.TimelineAt(48000 + 96000) > 4 * Timeline::TicksPerSecond);
+
+    Audio::AudioDeviceClockSynchronizer reverseClock;
+    reverseClock.Anchor(0, 0, 48000);
+    reverseClock.ApplyDriftCorrection(Timeline::TicksPerSecond - 10000, 48000);
+    assert(reverseClock.CorrectionPpm() < 0);
 
     const int backpressure = mixer.AcquireSource();
     assert(backpressure >= 0);
