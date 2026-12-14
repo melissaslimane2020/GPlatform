@@ -1,6 +1,7 @@
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeTokens.hpp"
 
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -78,6 +79,41 @@ int main()
         restoredStyle->fontPoints != 13 || restoredStyle->fontWeight != FW_BOLD ||
         restoredStyle->width != 188 || restoredStyle->height != 36 ||
         restoredStyle->fontFace != L"Arial" || restoredStyle->enabled || !restoredStyle->visible) return 15;
+    // State-specific patches must survive a full theme save/reset/load cycle.
+    const std::array<WidgetVisualState, 6> persistedStates{{
+        WidgetVisualState::Normal, WidgetVisualState::Hover, WidgetVisualState::Pressed,
+        WidgetVisualState::Focus, WidgetVisualState::Selected, WidgetVisualState::Disabled
+    }};
+    for (std::size_t i = 0; i < persistedStates.size(); ++i)
+    {
+        WidgetStylePatch patch{};
+        patch.background = RGB(static_cast<BYTE>(10 + i), static_cast<BYTE>(20 + i), static_cast<BYTE>(30 + i));
+        patch.foreground = RGB(static_cast<BYTE>(40 + i), static_cast<BYTE>(50 + i), static_cast<BYTE>(60 + i));
+        patch.border = RGB(static_cast<BYTE>(70 + i), static_cast<BYTE>(80 + i), static_cast<BYTE>(90 + i));
+        patch.borderThickness = static_cast<int>(i % 4);
+        patch.cornerRadius = static_cast<int>(i + 2);
+        if (!theme.SetWidgetStateStyle("test.widget.4201", persistedStates[i], patch)) return 57;
+    }
+    // A state patch is independently removable and must not erase another state's data.
+    if (!theme.RemoveWidgetStateStyle("test.widget.4201", WidgetVisualState::Normal) ||
+        theme.FindWidgetStateStyle("test.widget.4201", WidgetVisualState::Normal) != nullptr ||
+        theme.FindWidgetStateStyle("test.widget.4201", WidgetVisualState::Hover) == nullptr) return 58;
+    if (!theme.Save(path)) return 59;
+    theme.Reset();
+    if (!theme.Load(path)) return 60;
+    for (std::size_t i = 1; i < persistedStates.size(); ++i)
+    {
+        const auto* patch = theme.FindWidgetStateStyle("test.widget.4201", persistedStates[i]);
+        const auto index = static_cast<BYTE>(i);
+        if (!patch ||
+            patch->background != RGB(static_cast<BYTE>(10 + i), static_cast<BYTE>(20 + i), static_cast<BYTE>(30 + i)) ||
+            patch->foreground != RGB(static_cast<BYTE>(40 + i), static_cast<BYTE>(50 + i), static_cast<BYTE>(60 + i)) ||
+            patch->border != RGB(static_cast<BYTE>(70 + i), static_cast<BYTE>(80 + i), static_cast<BYTE>(90 + i)) ||
+            patch->borderThickness != static_cast<int>(i % 4) ||
+            patch->cornerRadius != static_cast<int>(i + 2)) return 61;
+    }
+    if (theme.FindWidgetStateStyle("test.widget.4201", WidgetVisualState::Normal)) return 62;
+    // State styles are additive to legacy theme files; old files without these keys still load.
     auto invalidStyle = widgetStyle;
     invalidStyle.width = 9000;
     if (theme.SetWidgetStyle("test.widget.4202", invalidStyle)) return 16;
