@@ -103,6 +103,32 @@ namespace GPlatform::Editor
             return static_cast<int>((hash & 0x7fffffffu) ? (hash & 0x7fffffffu) : 1u);
         }
 
+        struct WidgetEnumeration { HWND list = nullptr; HWND excluded = nullptr; };
+
+        BOOL CALLBACK AddWidgetToInspector(HWND child, LPARAM parameter) noexcept
+        {
+            auto* data = reinterpret_cast<WidgetEnumeration*>(parameter);
+            if (!data || !IsWindowVisible(child)) return TRUE;
+            wchar_t cls[128]{}, title[256]{}, rootTitle[128]{};
+            GetClassNameW(child, cls, static_cast<int>(std::size(cls)));
+            GetWindowTextW(child, title, static_cast<int>(std::size(title)));
+            GetWindowTextW(GetAncestor(child, GA_ROOT), rootTitle, static_cast<int>(std::size(rootTitle)));
+            wchar_t line[640]{};
+            swprintf_s(line, L"%s  |  %s  |  ID %d  |  %s  |  %p",
+                rootTitle, cls, GetDlgCtrlID(child), title, child);
+            const LRESULT index = SendMessageW(data->list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line));
+            if (index != LB_ERR && index != LB_ERRSPACE)
+                SendMessageW(data->list, LB_SETITEMDATA, index, reinterpret_cast<LPARAM>(child));
+            return TRUE;
+        }
+
+        BOOL CALLBACK EnumerateWidgetTopLevels(HWND top, LPARAM parameter) noexcept
+        {
+            auto* data = reinterpret_cast<WidgetEnumeration*>(parameter);
+            if (!data || top == data->excluded) return TRUE;
+            return EnumChildWindows(top, AddWidgetToInspector, parameter);
+        }
+
         bool IsButtonControl(HWND window) noexcept
         {
             wchar_t className[32]{};
@@ -730,21 +756,8 @@ namespace GPlatform::Editor
         state.enabled = create(dialog, L"BUTTON", L"Enabled", BS_AUTOCHECKBOX, 380, 274, 140, 24, EnabledId);
         create(dialog, L"BUTTON", L"Apply to selected", BS_PUSHBUTTON, 380, 330, 160, 30, ApplyId);
         create(dialog, L"BUTTON", L"Apply and Save Theme", BS_DEFPUSHBUTTON, 545, 330, 175, 30, SaveId);
-        struct Enumeration { HWND list; };
-        const auto enumerate = [](HWND child, LPARAM parameter) -> BOOL
-        {
-            auto* data = reinterpret_cast<Enumeration*>(parameter);
-            if (!IsWindowVisible(child)) return TRUE;
-            wchar_t cls[128]{}, title[256]{};
-            GetClassNameW(child, cls, static_cast<int>(std::size(cls)));
-            GetWindowTextW(child, title, static_cast<int>(std::size(title)));
-            wchar_t line[512]{};
-            swprintf_s(line, L"%s  |  ID %d  |  %s  |  %p", cls, GetDlgCtrlID(child), title, child);
-            const LRESULT index = SendMessageW(data->list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line));
-            SendMessageW(data->list, LB_SETITEMDATA, index, reinterpret_cast<LPARAM>(child));
-            return TRUE;
-        };
-        EnumChildWindows(owner, enumerate, reinterpret_cast<LPARAM>(&state));
+        WidgetEnumeration enumeration{ state.list, dialog };
+        EnumThreadWindows(GetCurrentThreadId(), EnumerateWidgetTopLevels, reinterpret_cast<LPARAM>(&enumeration));
         EnableWindow(owner, FALSE);
         MSG message{};
         while (IsWindow(dialog) && GetMessageW(&message, nullptr, 0, 0) > 0)
