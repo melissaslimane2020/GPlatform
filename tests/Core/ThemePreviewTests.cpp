@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <system_error>
+#include <thread>
 
 int main()
 {
@@ -34,8 +35,11 @@ int main()
     ThemeChangeDispatcher dispatcher;
     unsigned int notifications = 0;
     bool receivedCompleteSnapshot = false;
+    bool callbackOnUiThread = true;
+    const DWORD uiThreadId = GetCurrentThreadId();
     dispatcher.Subscribe(root, [&](HWND target, const ThemeChangeSet& changes) {
         if (target != root || !IsWindow(target)) return;
+        callbackOnUiThread = callbackOnUiThread && GetCurrentThreadId() == uiThreadId;
         ++notifications;
         receivedCompleteSnapshot = changes.hasTokens && changes.replaceWidgetStylesAndStates &&
             changes.widgetStyles.contains("theme-preview-test-widget") &&
@@ -75,6 +79,23 @@ int main()
         restoredStates.at("theme-preview-test-widget").active != WidgetVisualState::Hover ||
         restoredStates.at("theme-preview-test-widget").styles[static_cast<std::size_t>(WidgetVisualState::Hover)].background != originalPatch.background)
     { DestroyWindow(root); return 10; }
+
+    // Worker-thread publication must be queued and delivered on the owning UI thread.
+    ThemeChangeSet workerChanges;
+    workerChanges.hasTokens = manager.ExportTokens(workerChanges.tokens);
+    workerChanges.replaceWidgetStylesAndStates = true;
+    workerChanges.widgetStyles = manager.WidgetStyles();
+    workerChanges.widgetStates = manager.WidgetStateEntries();
+    std::thread publisher([&dispatcher, &workerChanges] { dispatcher.Publish(workerChanges); });
+    publisher.join();
+    MSG message{};
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+    {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    if (notifications != 3 || !callbackOnUiThread)
+    { DestroyWindow(root); return 21; }
 
     // A widget-style/state preview is also rolled back as a complete transaction.
     if (!session.Begin()) { DestroyWindow(root); return 19; }
