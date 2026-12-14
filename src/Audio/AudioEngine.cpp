@@ -793,6 +793,11 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     ma_sound_set_doppler_factor(&voice->sound, options.dopplerFactor);
     ApplySpatialBlendGains(*voice);
     if (options.startAtEngineFrame) {
+        if (*options.startAtEngineFrame < ma_engine_get_time_in_pcm_frames(&m_state->engine)) {
+            voice->DestroyLocked();
+            m_state->lastError = "Scheduled playback frame elapsed while the source was being initialized.";
+            return {};
+        }
         ma_sound_set_start_time_in_pcm_frames(&voice->sound, *options.startAtEngineFrame);
         ma_sound_set_start_time_in_pcm_frames(&voice->nonSpatialSound, *options.startAtEngineFrame);
     }
@@ -1457,6 +1462,7 @@ bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept 
     }
     ma_sound_reset_stop_time_and_fade(&m_state->sound);
     ma_sound_reset_stop_time_and_fade(&m_state->nonSpatialSound);
+    if (engineFrame < ma_engine_get_time_in_pcm_frames(&owner->engine)) return false;
     ma_sound_set_start_time_in_pcm_frames(&m_state->sound, engineFrame);
     ma_sound_set_start_time_in_pcm_frames(&m_state->nonSpatialSound, engineFrame);
     if (ma_sound_start(&m_state->sound) != MA_SUCCESS || ma_sound_start(&m_state->nonSpatialSound) != MA_SUCCESS) {
