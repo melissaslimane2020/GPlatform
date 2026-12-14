@@ -241,7 +241,6 @@ struct AudioAutomationStats {
     std::uint64_t evaluationPasses = 0;
     std::uint64_t valuesApplied = 0;
     std::uint64_t failedApplications = 0;
-    std::uint64_t invalidTracks = 0;
     std::uint64_t lastEvaluatedFrame = 0;
     std::size_t trackCount = 0;
 };
