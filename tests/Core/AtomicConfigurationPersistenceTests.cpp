@@ -82,8 +82,12 @@ int main()
         Require(legacyConfiguration.Load(legacyPath, &issues), "legacy configuration was not accepted");
         Require(legacyConfiguration.Get("editor.language") == "ar",
             "legacy configuration value was not loaded");
+        Require(Read(legacyPath).rfind("# GPLATFORM_ATOMIC_V1 checksum=", 0) != 0,
+            "loading a legacy profile unexpectedly modified its source file");
+        Require(legacyConfiguration.Save(legacyPath, &issues),
+            "legacy configuration could not be saved atomically");
         Require(Read(legacyPath).rfind("# GPLATFORM_ATOMIC_V1 checksum=", 0) == 0,
-            "legacy configuration was not upgraded to the atomic format");
+            "legacy configuration was not upgraded on explicit save");
         Require(std::filesystem::exists(AtomicConfigurationStore::BackupPath(legacyPath)),
             "legacy configuration was not backed up before upgrade");
 
