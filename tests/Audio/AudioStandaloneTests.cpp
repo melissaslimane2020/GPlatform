@@ -601,9 +601,9 @@ int main()
         allocationConfig.maxVoices = 1;
         allocationConfig.maxPooledVoices = 2;
         allocationConfig.timelineBufferFrames = 256;
-        allocationConfig.memoryBudgetBytes = 2ull * 1024ull * 1024ull;
-        allocationConfig.decodedVoiceReservationBytes = 1024ull * 1024ull;
-        allocationConfig.streamVoiceReservationBytes = 512ull * 1024ull;
+        allocationConfig.memoryBudgetBytes = 1024ull * 1024ull;
+        allocationConfig.decodedVoiceReservationBytes = 512ull * 1024ull;
+        allocationConfig.streamVoiceReservationBytes = 1024ull * 1024ull;
         assert(allocationEngine.Initialize(allocationConfig));
         AudioVoice allocated = allocationEngine.PlayFile(wavePath);
         assert(allocated);
@@ -627,7 +627,8 @@ int main()
         assert(!memoryRejected);
         allocation = allocationEngine.GetVoiceAllocationStats();
         assert(allocation.memoryBudgetRejections == 1);
-        assert(allocation.availableMemoryBytes == allocationConfig.memoryBudgetBytes);
+        assert(allocation.availableMemoryBytes == allocationConfig.memoryBudgetBytes -
+            allocationEngine.GetMemoryBudgetStats().engineOwnedBytes);
         allocationEngine.Shutdown();
     }
 
