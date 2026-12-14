@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
@@ -80,7 +81,7 @@ namespace GPlatform::Core
         struct WorkerQueue
         {
             std::mutex mutex;
-            std::vector<std::function<void()>> jobs;
+            std::deque<std::function<void()>> jobs;
         };
 
         [[nodiscard]] bool TryTakeJob(std::size_t workerIndex,
