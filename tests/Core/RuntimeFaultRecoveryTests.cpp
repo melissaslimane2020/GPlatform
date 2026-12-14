@@ -21,6 +21,7 @@ int main()
         [&] { ++workerStarts; return true; }));
 
     assert(recovery.ReportFault("memory", "allocation invariant failed"));
+    assert(recovery.IsIsolated("memory"));
     assert(recovery.Recover("memory"));
     assert(memoryStops == 1 && workerStops == 1);
     assert(memoryStarts == 1 && workerStarts == 1);
