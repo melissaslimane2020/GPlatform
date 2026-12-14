@@ -214,3 +214,13 @@ if(MSVC)
 else()
     message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
 endif()
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformJobContinuationTests
+        tests/Core/JobContinuationTests.cpp
+        src/Core/JobSystem.cpp
+    )
+    target_include_directories(GPlatformJobContinuationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformJobContinuationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.JobContinuation COMMAND GPlatformJobContinuationTests)
+endif()
