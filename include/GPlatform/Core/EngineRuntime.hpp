@@ -34,7 +34,11 @@ namespace GPlatform::Core
         [[nodiscard]] bool Initialize(const std::filesystem::path& configPath = {},
                                       std::size_t workerCount = 0,
                                       const std::vector<std::string>& commandLineOverrides = {});
+        // A worker may request shutdown without joining itself. The engine-owning thread
+        // observes this flag and performs the actual ordered teardown by calling Shutdown().
         void Shutdown() noexcept;
+        [[nodiscard]] bool ShutdownRequested() const noexcept
+        { return m_shutdownRequested.load(std::memory_order_acquire); }
         void BeginFrame() noexcept { if (m_frameArena) m_frameArena->Reset(); }
         void SaveConfiguration() const noexcept;
         [[nodiscard]] bool IsInitialized() const noexcept { return m_initialized; }
@@ -67,6 +71,7 @@ namespace GPlatform::Core
         std::unique_ptr<LinearArena> m_frameArena;
         std::filesystem::path m_configPath;
         std::atomic<RuntimeLifecycleState> m_lifecycleState{RuntimeLifecycleState::Cold};
+        std::atomic<bool> m_shutdownRequested{false};
         bool m_initialized = false;
     };
 }
