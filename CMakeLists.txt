@@ -59,6 +59,9 @@ endif()
 add_subdirectory(audio)
 add_subdirectory(src)
 
+# Make the shipped environment profiles available from the build/portable working directory.
+file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
+
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
     foreach(target IN ITEMS GPlatformAudio GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer GPlatformD3D11RuntimeRenderer GPlatform GPlatformPlayer GPlatformCooker)
         if(TARGET ${target})
