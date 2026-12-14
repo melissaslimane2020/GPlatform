@@ -1256,6 +1256,13 @@ int main()
     playback.priority = 0.25f;
     AudioVoice voice = engine.PlayFile(wavePath, playback);
     assert(voice);
+    assert(voice.GetBus() == "Effects");
+    assert(!voice.SetBus("Missing/Bus"));
+    assert(voice.GetBus() == "Effects");
+    assert(voice.SetBus("Master"));
+    assert(voice.GetBus() == "Master");
+    assert(voice.SetBus("Effects"));
+    assert(voice.GetBus() == "Effects");
     // The decoder reports the file's native PCM format while the engine exposes
     // its negotiated float mix format; miniaudio performs the conversion between them.
     AudioFormatInfo sourceFormat{};
