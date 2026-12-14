@@ -382,6 +382,88 @@ int main()
     Require(scenesClosed == 1 && scenes.GetCurrentScene() == nullptr);
     std::filesystem::remove(scenePath, ignored);
 
+
+    // Central configuration schema: defaults, strict types, ranges, enums and transactional loads.
+    {
+        using namespace GPlatform::Core;
+        auto schema = std::make_shared<ConfigurationSchema>();
+        std::string schemaError;
+        ConfigurationSettingDefinition volume;
+        volume.key = "audio.master_volume";
+        volume.type = ConfigurationValueType::Number;
+        volume.defaultValue = "0.8";
+        volume.minimum = 0.0;
+        volume.maximum = 1.0;
+        Require(schema->Register(volume, &schemaError));
+        ConfigurationSettingDefinition workers;
+        workers.key = "runtime.workers";
+        workers.type = ConfigurationValueType::Integer;
+        workers.defaultValue = "4";
+        workers.minimum = 1;
+        workers.maximum = 64;
+        workers.required = true;
+        Require(schema->Register(workers, &schemaError));
+        ConfigurationSettingDefinition backend;
+        backend.key = "renderer.backend";
+        backend.type = ConfigurationValueType::Enumeration;
+        backend.defaultValue = "d3d11";
+        backend.allowedValues = {"d3d11", "software"};
+        Require(schema->Register(backend, &schemaError));
+        ConfigurationSettingDefinition vsync;
+        vsync.key = "renderer.vsync";
+        vsync.type = ConfigurationValueType::Boolean;
+        vsync.defaultValue = "true";
+        Require(schema->Register(vsync, &schemaError));
+        Require(schema->Count() == 4);
+        Require(!schema->Register(volume, &schemaError));
+        Configuration settings;
+        std::vector<ConfigurationValidationIssue> issues;
+        Require(settings.AttachSchema(schema, true, &issues));
+        Require(settings.Get("audio.master_volume") == "0.8");
+        Require(settings.GetInt("runtime.workers", 0) == 4);
+        Require(settings.GetBool("renderer.vsync", false));
+        Require(settings.Get("renderer.backend") == "d3d11");
+        Require(settings.Set("audio.master_volume", "0.45"));
+        Require(!settings.Set("audio.master_volume", "1.5"));
+        Require(!settings.Set("runtime.workers", "4.5"));
+        Require(!settings.Set("renderer.backend", "vulkan"));
+        Require(!settings.Set("renderer.vsync", "sometimes"));
+        Require(settings.Set("legacy.unregistered", "kept"));
+        Require(settings.Validate(issues) && issues.empty());
+
+        const auto invalidConfigPath = std::filesystem::temp_directory_path() / "gplatform-invalid-schema.cfg";
+        {
+            std::ofstream invalidOutput(invalidConfigPath, std::ios::trunc);
+            invalidOutput << "audio.master_volume = 0.25\n";
+            invalidOutput << "runtime.workers = 0\n";
+        }
+        const auto previousVolume = settings.Get("audio.master_volume");
+        Require(!settings.Load(invalidConfigPath));
+        Require(settings.Get("audio.master_volume") == previousVolume);
+        std::filesystem::remove(invalidConfigPath, ignored);
+
+        const auto validConfigPath = std::filesystem::temp_directory_path() / "gplatform-valid-schema.cfg";
+        {
+            std::ofstream validOutput(validConfigPath, std::ios::trunc);
+            validOutput << "audio.master_volume = 0.25\n";
+            validOutput << "runtime.workers = 8\n";
+            validOutput << "renderer.backend = software\n";
+            validOutput << "renderer.vsync = off\n";
+        }
+        Require(settings.Load(validConfigPath));
+        Require(settings.Get("audio.master_volume") == "0.25");
+        Require(settings.GetInt("runtime.workers", 0) == 8);
+        Require(settings.Get("renderer.backend") == "software");
+        Require(!settings.GetBool("renderer.vsync", true));
+        Require(settings.Save(validConfigPath));
+        std::filesystem::remove(validConfigPath, ignored);
+
+        Require(settings.Set("audio.master_volume", "0.7"));
+        Require(settings.ApplyDefaults());
+        Require(settings.Get("audio.master_volume") == "0.7");
+        Require(settings.Get("renderer.backend") == "d3d11");
+    }
+
     const auto configPath = std::filesystem::temp_directory_path() / "gplatform-core-test.cfg";
     GPlatform::Core::Configuration config;
     config.Set("renderer.vsync", "true");
