@@ -224,7 +224,9 @@ int main()
     const auto repairedDark = std::find_if(repairedProfiles.begin(), repairedProfiles.end(),
         [&](const auto& item) { return item.profileId == darkId; });
     if (repairedDark == repairedProfiles.end() ||
-        repairedDark->name != "Recovered " + darkId.substr(0, 8) ||
+        repairedDark->name != darkNameBeforeRecovery ||
+        repairedDark->createdUnixSeconds != darkCreatedBeforeRecovery ||
+        repairedDark->modifiedUnixSeconds != darkModifiedBeforeRecovery ||
         !std::filesystem::exists(darkMetadata)) return 55;
 
     // If the last active profile is corrupt and active-theme.cfg is unavailable,
