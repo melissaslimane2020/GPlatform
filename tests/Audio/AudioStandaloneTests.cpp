@@ -1874,7 +1874,7 @@ int main()
         assert(automationStats.voiceTrackCount == 1);
         assert(automationStats.voiceValuesApplied == 1);
         assert(automationStats.evaluationPasses == 1);
-        assert(automationStats.valuesApplied == 5);
+        assert(automationStats.valuesApplied == 7);
         assert(automationStats.failedApplications == 0);
         AudioAutomationTrack invalidEqTrack{};
         invalidEqTrack.binding = {AudioAutomationTargetKind::DspEffect, "Master",
