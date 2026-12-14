@@ -665,8 +665,8 @@ namespace GPlatform::Editor
                 const auto separator = line.find('=');
                 if (separator == std::string::npos) continue;
                 const std::string_view key(line.data(), separator);
-                if (key == "theme_version" || PaletteColor(probePalette, key) ||
-                    MetricValue(probeMetrics, key) || key.starts_with("widget.") ||
+                if (PaletteColor(probePalette, key) || MetricValue(probeMetrics, key) ||
+                    key.starts_with("widget.") ||
                     key.starts_with("widget_state.k") || key.starts_with("widget_identity.k"))
                 {
                     recognizedSetting = true;
