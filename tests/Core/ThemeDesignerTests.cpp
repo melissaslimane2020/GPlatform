@@ -1,4 +1,5 @@
 #include "GPlatform/Editor/ThemeDesignerModel.hpp"
+#include "GPlatform/Editor/ThemeDesigner.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -17,6 +18,26 @@ int main()
 
     ThemeDesignerModel model(manager);
     if (!model.Load(path)) return 2;
+    // Exercise real HWND geometry scaling across a 96 -> 144 -> 96 DPI transition.
+    HWND dpiParent = CreateWindowExW(0, L"STATIC", L"dpi-parent", WS_OVERLAPPED,
+        0, 0, 300, 200, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!dpiParent) return 49;
+    HWND dpiChild = CreateWindowExW(0, L"STATIC", L"dpi-child", WS_CHILD | WS_VISIBLE,
+        10, 20, 100, 40, dpiParent, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!dpiChild) { DestroyWindow(dpiParent); return 50; }
+    if (!ThemeDesigner::ScaleChildWindowsForDpi(dpiParent, 96, 144)) { DestroyWindow(dpiParent); return 51; }
+    RECT dpiRect{};
+    GetWindowRect(dpiChild, &dpiRect);
+    MapWindowPoints(HWND_DESKTOP, dpiParent, reinterpret_cast<POINT*>(&dpiRect), 2);
+    if (dpiRect.left != 15 || dpiRect.top != 30 || dpiRect.right - dpiRect.left != 150 ||
+        dpiRect.bottom - dpiRect.top != 60) { DestroyWindow(dpiParent); return 52; }
+    if (!ThemeDesigner::ScaleChildWindowsForDpi(dpiParent, 144, 96)) { DestroyWindow(dpiParent); return 53; }
+    GetWindowRect(dpiChild, &dpiRect);
+    MapWindowPoints(HWND_DESKTOP, dpiParent, reinterpret_cast<POINT*>(&dpiRect), 2);
+    if (dpiRect.left != 10 || dpiRect.top != 20 || dpiRect.right - dpiRect.left != 100 ||
+        dpiRect.bottom - dpiRect.top != 40) { DestroyWindow(dpiParent); return 54; }
+    DestroyWindow(dpiParent);
+
     ThemeTokenRegistry enumeratedRegistry;
     if (!enumeratedRegistry.Import(ThemePalette{}, ThemeMetrics{})) return 47;
     const auto registeredKeys = enumeratedRegistry.Keys();

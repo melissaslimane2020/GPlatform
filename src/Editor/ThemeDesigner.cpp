@@ -103,6 +103,7 @@ namespace GPlatform::Editor
             std::vector<std::string> widgetKeys;
             std::vector<std::filesystem::path> presetPaths;
             ThemeDesignerCategory category = ThemeDesignerCategory::Colors;
+            UINT dpi = 96;
             bool accepted = false;
             bool closing = false;
 
@@ -190,6 +191,16 @@ namespace GPlatform::Editor
             if (state.status)
                 SendMessageW(state.status, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(message));
             if (error) MessageBeep(MB_ICONWARNING);
+        }
+
+        UINT QueryWindowDpi(HWND window) noexcept
+        {
+            using GetDpiForWindowFunction = UINT(WINAPI*)(HWND);
+            const auto user32 = GetModuleHandleW(L"user32.dll");
+            const auto query = user32 ? reinterpret_cast<GetDpiForWindowFunction>(
+                GetProcAddress(user32, "GetDpiForWindow")) : nullptr;
+            const UINT dpi = query && IsWindow(window) ? query(window) : 96u;
+            return dpi == 0 ? 96u : dpi;
         }
 
         std::filesystem::path PresetDirectory(const std::filesystem::path& themePath);
@@ -529,9 +540,27 @@ namespace GPlatform::Editor
                     SendMessageW(state->previewState, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(visualState));
                 SendMessageW(state->previewState, CB_SETCURSEL, 0, 0);
                 SendMessageW(state->categories, LB_SETCURSEL, 0, 0);
+                state->dpi = QueryWindowDpi(window);
+                if (state->dpi != 96 && !ThemeDesigner::ScaleChildWindowsForDpi(window, 96, state->dpi))
+                    SetStatus(*state, L"Initial DPI layout scaling was incomplete.", true);
                 PopulateTokens(*state);
                 RefreshWidgets(*state);
                 UpdateActionState(*state);
+                return 0;
+            }
+            case WM_DPICHANGED:
+            {
+                if (!state) return 0;
+                const UINT newDpi = HIWORD(wParam) == 0 ? 96u : HIWORD(wParam);
+                if (const auto* suggested = reinterpret_cast<const RECT*>(lParam))
+                    SetWindowPos(window, nullptr, suggested->left, suggested->top,
+                        suggested->right - suggested->left, suggested->bottom - suggested->top,
+                        SWP_NOZORDER | SWP_NOACTIVATE);
+                if (!ThemeDesigner::ScaleChildWindowsForDpi(window, state->dpi, newDpi))
+                    SetStatus(*state, L"DPI change applied with one or more child layout failures.", true);
+                state->dpi = newDpi;
+                ThemeManager::Instance().ApplyToWindow(window);
+                if (state->preview) InvalidateRect(state->preview, nullptr, TRUE);
                 return 0;
             }
             case WM_ERASEBKGND:
@@ -877,6 +906,35 @@ namespace GPlatform::Editor
             type.lpszClassName = name;
             return RegisterClassExW(&type) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
         }
+    }
+
+    bool ThemeDesigner::ScaleChildWindowsForDpi(HWND parent, UINT oldDpi, UINT newDpi) noexcept
+    {
+        if (!IsWindow(parent) || oldDpi == 0 || newDpi == 0) return false;
+        if (oldDpi == newDpi) return true;
+        struct Context { HWND parent; UINT oldDpi; UINT newDpi; bool valid = true; } context{ parent, oldDpi, newDpi, true };
+        const auto scale = [](int value, UINT from, UINT to) noexcept
+        {
+            return MulDiv(value, static_cast<int>(to), static_cast<int>(from));
+        };
+        const auto callback = [](HWND child, LPARAM parameter) -> BOOL
+        {
+            auto* context = reinterpret_cast<Context*>(parameter);
+            if (!context || !IsWindow(child)) return TRUE;
+            RECT rect{};
+            if (!GetWindowRect(child, &rect)) { context->valid = false; return TRUE; }
+            MapWindowPoints(HWND_DESKTOP, context->parent, reinterpret_cast<POINT*>(&rect), 2);
+            const int x = MulDiv(rect.left, static_cast<int>(context->newDpi), static_cast<int>(context->oldDpi));
+            const int y = MulDiv(rect.top, static_cast<int>(context->newDpi), static_cast<int>(context->oldDpi));
+            const int width = MulDiv(rect.right - rect.left, static_cast<int>(context->newDpi), static_cast<int>(context->oldDpi));
+            const int height = MulDiv(rect.bottom - rect.top, static_cast<int>(context->newDpi), static_cast<int>(context->oldDpi));
+            if (!SetWindowPos(child, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE))
+                context->valid = false;
+            return TRUE;
+        };
+        (void)scale;
+        EnumChildWindows(parent, callback, reinterpret_cast<LPARAM>(&context));
+        return context.valid;
     }
 
     bool ThemeDesigner::Show(HWND owner, const std::filesystem::path& themePath) noexcept
