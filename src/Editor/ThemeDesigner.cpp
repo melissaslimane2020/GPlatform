@@ -559,7 +559,7 @@ namespace GPlatform::Editor
                             << Widen(difference.key) << L"\\r\\n  Before: "
                             << Widen(difference.before) << L"\\r\\n  After: "
                             << Widen(difference.after) << L"\\r\\n\\r\\n";
-                        if (report.tellp() > 24000) { report << L"... report truncated"; break; }
+                        if (static_cast<std::streamoff>(report.tellp()) > 24000) { report << L"... report truncated"; break; }
                     }
                     const auto message = report.str();
                     MessageBoxW(window, message.c_str(), L"Theme Comparison", MB_OK | MB_ICONINFORMATION);
