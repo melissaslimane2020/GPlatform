@@ -91,11 +91,11 @@ int main()
     HWND rootA = CreateWindowW(testClass.lpszClassName, L"A", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
     HWND rootB = CreateWindowW(testClass.lpszClassName, L"B", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
     if (!rootA || !rootB) return 18;
-    HWND parentA = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootA, reinterpret_cast<HMENU>(101), instance, nullptr);
-    HWND parentB = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootB, reinterpret_cast<HMENU>(101), instance, nullptr);
-    HWND childA = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, parentA, reinterpret_cast<HMENU>(77), instance, nullptr);
-    HWND childB = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, parentB, reinterpret_cast<HMENU>(77), instance, nullptr);
-    HWND childNested = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, rootA, reinterpret_cast<HMENU>(77), instance, nullptr);
+    HWND parentA = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootA, reinterpret_cast<HMENU>(static_cast<INT_PTR>(101)), instance, nullptr);
+    HWND parentB = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, rootB, reinterpret_cast<HMENU>(static_cast<INT_PTR>(101)), instance, nullptr);
+    HWND childA = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, parentA, reinterpret_cast<HMENU>(static_cast<INT_PTR>(77)), instance, nullptr);
+    HWND childB = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, parentB, reinterpret_cast<HMENU>(static_cast<INT_PTR>(77)), instance, nullptr);
+    HWND childNested = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 40, 20, rootA, reinterpret_cast<HMENU>(static_cast<INT_PTR>(77)), instance, nullptr);
     if (!parentA || !parentB || !childA || !childB || !childNested) return 19;
     const auto keyA = GPlatform::Editor::ThemeManager::WidgetIdentity(childA);
     const auto keyB = GPlatform::Editor::ThemeManager::WidgetIdentity(childB);
