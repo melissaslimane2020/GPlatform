@@ -373,6 +373,8 @@ struct AudioPlaybackOptions {
 };
 class AudioVoice final {
 public:
+    // Stable process-unique identity for this playback instance; zero means no identity.
+    [[nodiscard]] std::uint64_t GetId() const noexcept;
     AudioVoice() = default;
     [[nodiscard]] explicit operator bool() const noexcept;
     [[nodiscard]] bool IsPlaying() const noexcept;
@@ -464,6 +466,8 @@ public:
     [[nodiscard]] AudioFormatInfo GetOutputFormat() const noexcept;
     [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
+    // Resolves only a currently live voice. Released, stale, and foreign IDs return an empty handle.
+    [[nodiscard]] AudioVoice FindVoiceById(std::uint64_t voiceId) const noexcept;
     // Queues a request for control-thread dispatch in descending priority order.
     // startAtEngineFrame remains an absolute not-before frame; future requests wait.
     [[nodiscard]] std::uint64_t QueueVoicePlayback(const std::filesystem::path& path,
