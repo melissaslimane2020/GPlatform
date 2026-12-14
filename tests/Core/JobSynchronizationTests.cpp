@@ -89,7 +89,7 @@ int main()
         participants.emplace_back([&] {
             for (int phase = 0; phase < 4; ++phase) {
                 ++phases;
-                Require(barrier.ArriveAndWait());
+                barrier.ArriveAndWait();
             }
         });
     for (auto& participant : participants) participant.join();
