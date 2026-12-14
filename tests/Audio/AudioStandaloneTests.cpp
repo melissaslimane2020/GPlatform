@@ -1880,6 +1880,76 @@ int main()
         threadEngine.Shutdown();
     }
 
+    // Voice commands are bounded MPSC submissions and are executed only by the control-thread drain.
+    {
+        AudioEngine commandEngine;
+        AudioEngineConfig commandConfig{};
+        commandConfig.noDevice = true;
+        commandConfig.maxBuses = 1;
+        commandConfig.commandQueueCapacity = 8;
+        commandConfig.timelineBufferFrames = 256;
+        assert(commandEngine.Initialize(commandConfig));
+        AudioVoice commandVoice = commandEngine.PlayFile(wavePath);
+        assert(commandVoice);
+        const auto commandVoiceId = commandVoice.GetId();
+        AudioVoiceCommand volumeCommand{};
+        volumeCommand.voiceId = commandVoiceId;
+        volumeCommand.type = AudioVoiceCommandType::SetVolume;
+        volumeCommand.value = 0.35f;
+        AudioVoiceCommand pitchCommand = volumeCommand;
+        pitchCommand.type = AudioVoiceCommandType::SetPitch;
+        pitchCommand.value = 1.25f;
+        AudioVoiceCommand pauseCommand = volumeCommand;
+        pauseCommand.type = AudioVoiceCommandType::Pause;
+        assert(commandEngine.SubmitVoiceCommand(volumeCommand) == AudioCommandSubmissionResult::Accepted);
+        assert(commandEngine.SubmitVoiceCommand(pitchCommand) == AudioCommandSubmissionResult::Accepted);
+        assert(commandEngine.SubmitVoiceCommand(pauseCommand) == AudioCommandSubmissionResult::Accepted);
+        assert(std::abs(commandVoice.GetVolume() - 1.0f) < 0.001f);
+        auto commandStats = commandEngine.GetVoiceCommandQueueStats();
+        assert(commandStats.submitted == 3 && commandStats.approximateDepth == 3);
+        assert(commandStats.capacity == 8);
+        assert(commandEngine.ProcessVoiceCommandQueue(1) == 1);
+        assert(std::abs(commandVoice.GetVolume() - 0.35f) < 0.001f);
+        assert(commandEngine.GetVoiceCommandQueueStats().approximateDepth == 2);
+        assert(commandEngine.ProcessVoiceCommandQueue(8) == 2);
+        assert(std::abs(commandVoice.GetPitch() - 1.25f) < 0.001f);
+        assert(commandVoice.GetPlaybackState() == AudioPlaybackState::Paused);
+        commandStats = commandEngine.GetVoiceCommandQueueStats();
+        assert(commandStats.executed == 3 && commandStats.rejected == 0);
+        AudioVoiceCommand staleCommand = volumeCommand;
+        staleCommand.voiceId = commandVoiceId + 0x100000u;
+        assert(commandEngine.SubmitVoiceCommand(staleCommand) == AudioCommandSubmissionResult::Accepted);
+        assert(commandEngine.ProcessVoiceCommandQueue() == 1);
+        commandStats = commandEngine.GetVoiceCommandQueueStats();
+        assert(commandStats.invalidVoice == 1 && commandStats.rejected == 1);
+        (void)commandVoice.Release();
+        commandEngine.Shutdown();
+    }
+    {
+        AudioEngine fullQueueEngine;
+        AudioEngineConfig fullQueueConfig{};
+        fullQueueConfig.noDevice = true;
+        fullQueueConfig.maxBuses = 1;
+        fullQueueConfig.commandQueueCapacity = 2;
+        fullQueueConfig.timelineBufferFrames = 256;
+        assert(fullQueueEngine.Initialize(fullQueueConfig));
+        AudioVoice fullQueueVoice = fullQueueEngine.PlayFile(wavePath);
+        assert(fullQueueVoice);
+        AudioVoiceCommand queued{};
+        queued.voiceId = fullQueueVoice.GetId();
+        queued.type = AudioVoiceCommandType::Pause;
+        assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::Accepted);
+        queued.type = AudioVoiceCommandType::Stop;
+        assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::Accepted);
+        queued.type = AudioVoiceCommandType::Play;
+        assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::QueueFull);
+        auto stats = fullQueueEngine.GetVoiceCommandQueueStats();
+        assert(stats.queueFull == 1 && stats.approximateDepth == 2);
+        assert(fullQueueEngine.ProcessVoiceCommandQueue(2) == 2);
+        assert(fullQueueVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
+        fullQueueEngine.Shutdown();
+    }
+
     // Callback dispatch is control-thread-only, reentrant, exception-isolated and removable.
     {
         AudioEngine callbackEngine;
