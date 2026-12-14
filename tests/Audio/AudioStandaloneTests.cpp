@@ -1799,6 +1799,38 @@ int main()
         identityEngine.Shutdown();
     }
 
+    // Voice ownership is exclusive to the creating engine. A foreign engine
+    // cannot adopt, record, or gaplessly chain another engine's voice.
+    {
+        AudioEngine ownerA;
+        AudioEngine ownerB;
+        AudioEngineConfig ownerConfig{};
+        ownerConfig.noDevice = true;
+        ownerConfig.maxBuses = 1;
+        ownerConfig.timelineBufferFrames = 256;
+        assert(ownerA.Initialize(ownerConfig));
+        assert(ownerB.Initialize(ownerConfig));
+        assert(ownerA.GetId() != 0 && ownerB.GetId() != 0 && ownerA.GetId() != ownerB.GetId());
+        AudioVoice ownedVoice = ownerA.PlayFile(wavePath);
+        assert(ownedVoice);
+        assert(ownedVoice.GetOwnerEngineId() == ownerA.GetId());
+        assert(ownerA.OwnsVoice(ownedVoice));
+        assert(!ownerB.OwnsVoice(ownedVoice));
+        assert(!ownerB.RecordPlaybackHistory(ownedVoice));
+        AudioVoice foreignGapless = ownerB.QueueGaplessNext(ownedVoice, wavePath);
+        assert(!foreignGapless);
+        const auto statsA = ownerA.GetVoiceOwnershipStats();
+        const auto statsB = ownerB.GetVoiceOwnershipStats();
+        assert(statsA.ownerEngineId == ownerA.GetId());
+        assert(statsA.activeOwnedVoices == 1);
+        assert(statsA.acceptedOwnershipChecks >= 1);
+        assert(statsB.rejectedForeignOwnership >= 1);
+        assert(ownerB.GetVoiceOwnershipStats().activeOwnedVoices == 0);
+        ownedVoice = {};
+        ownerA.Shutdown();
+        ownerB.Shutdown();
+    }
+
     // Playback state snapshots preserve live/paused state and restore by explicit policy.
     {
         const auto statePath = wavePath.parent_path() / "gplatform-playback-state-test.dat";
