@@ -1973,20 +1973,6 @@ bool AudioVoice::RecoverDecoder() noexcept {
         previousState == AudioPlaybackState::Paused)) {
         result = ma_sound_start(&m_state->sound);
         if (result == MA_SUCCESS) result = ma_sound_start(&m_state->nonSpatialSound);
-        if (result == MA_SUCCESS && previousState == AudioPlaybackState::Paused) {
-            ma_sound_stop(&m_state->sound);
-            ma_sound_stop(&m_state->nonSpatialSound);
-            result = ma_sound_seek_to_pcm_frame(&m_state->sound, resumeFrame);
-            if (result == MA_SUCCESS)
-                result = ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, resumeFrame);
-            if (result == MA_SUCCESS) {
-                // Preserve the paused state without advancing the recovered decoder.
-                m_state->playbackState = AudioPlaybackState::Paused;
-                ApplySpatialBlendGains(*m_state);
-                owner->lastError.clear();
-                return true;
-            }
-        }
     }
     if (result != MA_SUCCESS) {
         m_state->playbackState = AudioPlaybackState::Failed;
@@ -1994,8 +1980,13 @@ bool AudioVoice::RecoverDecoder() noexcept {
             ma_result_description(result);
         return false;
     }
-    m_state->playbackState = previousState == AudioPlaybackState::Playing
-        ? AudioPlaybackState::Playing : AudioPlaybackState::Stopped;
+    if (previousState == AudioPlaybackState::Paused) {
+        m_state->pausedFrame = resumeFrame;
+        m_state->playbackState = AudioPlaybackState::Paused;
+    } else {
+        m_state->playbackState = previousState == AudioPlaybackState::Playing
+            ? AudioPlaybackState::Playing : AudioPlaybackState::Stopped;
+    }
     ApplySpatialBlendGains(*m_state);
     owner->lastError.clear();
     return true;
