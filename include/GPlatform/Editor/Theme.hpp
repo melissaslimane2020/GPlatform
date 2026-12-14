@@ -4,6 +4,7 @@
 #include <commctrl.h>
 #include <filesystem>
 #include <string>
+#include <cstdint>
 #include <unordered_map>
 
 namespace GPlatform::Editor
@@ -87,9 +88,10 @@ namespace GPlatform::Editor
         [[nodiscard]] bool Load(const std::filesystem::path& path) noexcept;
         [[nodiscard]] bool Save(const std::filesystem::path& path) const noexcept;
         void Reset() noexcept;
-        [[nodiscard]] bool SetWidgetStyle(int controlId, const ThemeWidgetStyle& style) noexcept;
-        [[nodiscard]] bool RemoveWidgetStyle(int controlId) noexcept;
-        [[nodiscard]] const ThemeWidgetStyle* FindWidgetStyle(int controlId) const noexcept;
+        [[nodiscard]] bool SetWidgetStyle(std::int64_t controlId, const ThemeWidgetStyle& style) noexcept;
+        [[nodiscard]] static std::int64_t WidgetIdentity(HWND window) noexcept;
+        [[nodiscard]] bool RemoveWidgetStyle(std::int64_t controlId) noexcept;
+        [[nodiscard]] const ThemeWidgetStyle* FindWidgetStyle(std::int64_t controlId) const noexcept;
         [[nodiscard]] bool EditPalette(HWND owner, const std::filesystem::path& path) noexcept;
         [[nodiscard]] bool EditWidgetInspector(HWND owner, const std::filesystem::path& path) noexcept;
         void ApplyToWindow(HWND root) noexcept;
@@ -115,8 +117,8 @@ namespace GPlatform::Editor
         HBRUSH m_controlBrush = nullptr;
         HBRUSH m_buttonBrush = nullptr;
         HBRUSH m_menuBrush = nullptr;
-        std::unordered_map<int, ThemeWidgetStyle> m_widgetStyles;
-        std::unordered_map<int, HFONT> m_widgetFonts;
-        std::unordered_map<int, HBRUSH> m_widgetBrushes;
+        std::unordered_map<std::int64_t, ThemeWidgetStyle> m_widgetStyles;
+        std::unordered_map<std::int64_t, HFONT> m_widgetFonts;
+        std::unordered_map<std::int64_t, HBRUSH> m_widgetBrushes;
     };
 }
