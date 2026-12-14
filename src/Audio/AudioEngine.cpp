@@ -2736,6 +2736,9 @@ AudioVoiceSpatialManagerStats AudioEngine::UpdateVoiceSpatialStates() {
     ++stats.updatePasses;
     stats.spatialVoices = 0;
     stats.nonSpatialVoices = 0;
+    stats.pinnedListenerVoices = 0;
+    stats.closestListenerVoices = 0;
+    stats.listenerCount = m_state->listenerCount;
     for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
         auto voice = it->lock();
         if (!voice || !voice->initialized.load(std::memory_order_acquire)) {
@@ -2747,6 +2750,8 @@ AudioVoiceSpatialManagerStats AudioEngine::UpdateVoiceSpatialStates() {
         if (voice->spatialBlend > 0.0f) ++stats.spatialVoices;
         else ++stats.nonSpatialVoices;
         std::uint32_t selectedListener = voice->pinnedListenerIndex;
+        if (selectedListener == AudioClosestListenerIndex) ++stats.closestListenerVoices;
+        else ++stats.pinnedListenerVoices;
         if (selectedListener >= m_state->listenerCount) {
             float closestDistanceSquared = (std::numeric_limits<float>::max)();
             selectedListener = 0;
