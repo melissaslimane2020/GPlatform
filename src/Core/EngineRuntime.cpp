@@ -201,6 +201,7 @@ namespace GPlatform::Core
         {
             m_subsystems.Shutdown();
             m_subsystems.Clear();
+            m_faultRecovery.Clear();
             Logger::Write(LogLevel::Error, L"Runtime fault recovery handlers could not be registered.");
             Logger::Shutdown();
             return false;
