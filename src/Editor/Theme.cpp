@@ -773,7 +773,7 @@ namespace GPlatform::Editor
             metric("button_corner_radius", m_metrics.buttonCornerRadius);
             metric("border_thickness", m_metrics.borderThickness);
             for (const auto& [descriptor, logicalId] : m_widgetIdentityOverrides)
-                output << "widget_identity.k" << EncodeWidgetKey(descriptor) << '=' << EncodeWidgetKey(logicalId) << '\\n';
+                output << "widget_identity.k" << EncodeWidgetKey(descriptor) << '=' << EncodeWidgetKey(logicalId) << '\n';
             for (const auto& [id, style] : m_widgetStyles)
             {
                 const auto prefix = "widget.k" + EncodeWidgetKey(id) + ".";
