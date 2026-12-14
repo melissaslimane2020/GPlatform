@@ -98,7 +98,7 @@ int main()
     clock.Anchor(2 * Timeline::TicksPerSecond, 48000, 48000);
     assert(clock.TimelineAt(48000) == 2 * Timeline::TicksPerSecond);
     assert(clock.TimelineAt(96000) == 3 * Timeline::TicksPerSecond);
-    clock.ApplyDriftCorrection(2 * Timeline::TicksPerSecond + 10000, 48000 + 48000);
+    clock.ApplyDriftCorrection(3 * Timeline::TicksPerSecond + 10000, 48000 + 48000);
     assert(clock.CorrectionPpm() > 0);
     assert(clock.TimelineAt(48000 + 96000) > 4 * Timeline::TicksPerSecond);
 
