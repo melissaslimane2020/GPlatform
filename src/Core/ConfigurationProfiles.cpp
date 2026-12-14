@@ -185,7 +185,8 @@ namespace GPlatform::Core
 
     bool ConfigurationMigrationManager::Migrate(const std::filesystem::path& path, int targetVersion,
         ConfigurationMigrationReport& report,
-        std::vector<ConfigurationValidationIssue>* issues) const
+        std::vector<ConfigurationValidationIssue>* issues,
+        std::shared_ptr<const ConfigurationSchema> schema) const
     {
         report = {};
         if (issues) issues->clear();
@@ -246,6 +247,16 @@ namespace GPlatform::Core
             }
             ++current;
             migrated.insert_or_assign("configuration.version", std::to_string(current));
+            if (schema) {
+                std::unordered_map<std::string, std::string> validationValues(
+                    migrated.begin(), migrated.end());
+                std::vector<ConfigurationValidationIssue> validationIssues;
+                if (!schema->Validate(validationValues, validationIssues)) {
+                    if (issues) *issues = std::move(validationIssues);
+                    return fail("migration.validation_failed",
+                        "Migrated configuration does not satisfy the current schema.");
+                }
+            }
         }
 
         std::filesystem::path backup = path;
