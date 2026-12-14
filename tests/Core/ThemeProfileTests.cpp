@@ -33,6 +33,7 @@ namespace
         const auto end = bytes.find('\n', marker);
         bytes.replace(marker, end == std::string::npos ? bytes.size() - marker : end - marker,
             "theme_version=" + version);
+        input.close();
         std::ofstream output(path, std::ios::binary | std::ios::trunc);
         output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
         return static_cast<bool>(output);
@@ -104,6 +105,7 @@ int main()
     const auto darkFile = root / L"Profiles" / std::filesystem::path(darkId) / L"theme.cfg";
     std::ifstream darkInput(darkFile, std::ios::binary);
     const std::string darkBytes((std::istreambuf_iterator<char>(darkInput)), std::istreambuf_iterator<char>());
+    darkInput.close();
     if (darkBytes.empty() || !ReplaceVersion(darkFile, "999")) return 36;
     if (repository.ActivateProfile(darkId) || manager.Palette().accent != RGB(220, 180, 90)) return 37;
     {
