@@ -484,6 +484,14 @@ namespace GPlatform::Editor
             if (message == WM_NOTIFY)
                 if (const auto* notification = reinterpret_cast<const NMHDR*>(lParam); notification && notification->code == NM_CUSTOMDRAW)
                     return ThemeManager::Instance().HandleCustomDraw(notification);
+            if (message == WM_NCDESTROY && state && state->nativePreview && IsWindow(state->nativePreview))
+            {
+                ThemeManager::Instance().ClearWidgetLogicalIdentity(state->nativePreview);
+                if (!state->previewKey.empty()) (void)ThemeManager::Instance().RemoveWidgetStyle(state->previewKey);
+                state->nativePreview = nullptr;
+                state->previewKey.clear();
+                state->previewSourceKey.clear();
+            }
             if (message == WM_PAINT) {
                 PAINTSTRUCT paint{}; HDC dc = BeginPaint(window, &paint);
                 if (state) DrawPreview(window, *state, dc);
@@ -979,6 +987,9 @@ namespace GPlatform::Editor
                 }
                 break;
             }
+            case WM_NCDESTROY:
+                ThemeManager::Instance().ClearRootIdentity(window);
+                return 0;
             case WM_CLOSE:
                 if (state && !state->closing)
                 {
