@@ -86,7 +86,7 @@ int main()
         assert(gainMixer.SetMasterGainDb(-6.0f));
         assert(!gainMixer.SetMasterGainDb(13.0f));
         assert(!gainMixer.SetMasterGain(std::numeric_limits<float>::quiet_NaN()));
-        assert(gainMixer.SetLimiterCeiling(0.9f));
+        assert(gainMixer.SetLimiterCeiling(1.0f));
         assert(!gainMixer.SetLimiterCeiling(1.1f));
         const auto nextPts = static_cast<Timeline::Tick>(
             (128ull * Timeline::TicksPerSecond) / 48000ull);
