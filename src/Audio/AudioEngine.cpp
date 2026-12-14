@@ -390,12 +390,13 @@ struct AudioVoiceState {
     std::weak_ptr<AudioEngineState> owner;
     std::atomic_bool initialized{false};
     bool nonSpatialInitialized = false;
-    bool paused = false;
+    AudioPlaybackState playbackState = AudioPlaybackState::Ready;
     float priority = 1.0f;
     float volume = 1.0f;
     float spatialBlend = 0.0f;
     ma_uint64 pausedFrame = 0;
     void DestroyLocked() noexcept {
+        if (playbackState != AudioPlaybackState::Finished) playbackState = AudioPlaybackState::Invalidated;
         if (initialized.exchange(false, std::memory_order_acq_rel)) ma_sound_uninit(&sound);
         if (nonSpatialInitialized) { ma_sound_uninit(&nonSpatialSound); nonSpatialInitialized = false; }
     }
@@ -732,7 +733,9 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         // A naturally completed one-shot must release its native decoder and
         // voice-budget slot even when the caller still retains its handle.
         // Paused voices are deliberately retained and remain budgeted.
-        if (!existing->paused && ma_sound_at_end(&existing->sound))
+        if (existing->playbackState == AudioPlaybackState::Playing && ma_sound_at_end(&existing->sound))
+            existing->playbackState = AudioPlaybackState::Finished;
+        if (existing->playbackState == AudioPlaybackState::Finished)
         {
             existing->DestroyLocked();
             it = m_state->voices.erase(it);
@@ -781,6 +784,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     result = ma_sound_start(&voice->sound);
     if (result == MA_SUCCESS) result = ma_sound_start(&voice->nonSpatialSound);
     if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = ma_result_description(result); return {}; }
+    voice->playbackState = AudioPlaybackState::Playing;
     try { m_state->voices.emplace_back(voice); }
     catch (...) { voice->DestroyLocked(); throw; }
     // Commit the steal only after the replacement is live and owned by the
@@ -1259,7 +1263,7 @@ void AudioEngine::StopAll() noexcept {
                 (void)ma_sound_stop(&voice->sound);
                 if (voice->nonSpatialInitialized) (void)ma_sound_stop(&voice->nonSpatialSound);
             }
-            voice->paused = false;
+            voice->playbackState = AudioPlaybackState::Stopped;
             voice->pausedFrame = 0;
             ++it;
         } else it = m_state->voices.erase(it);
@@ -1287,67 +1291,115 @@ AudioVoice::operator bool() const noexcept {
     std::scoped_lock lock(owner->mutex); return owner->initialized && m_state->initialized.load(std::memory_order_acquire);
 }
 bool AudioVoice::IsPlaying() const noexcept {
-    if (!m_state) return false;
-    const auto owner = m_state->owner.lock(); if (!owner) return false;
-    std::scoped_lock lock(owner->mutex);
-    return owner->initialized && m_state->initialized.load(std::memory_order_acquire) &&
-        !m_state->paused && ma_sound_is_playing(&m_state->sound) == MA_TRUE;
+    return GetPlaybackState() == AudioPlaybackState::Playing;
 }
 bool AudioVoice::IsPaused() const noexcept {
-    if (!m_state) return false;
-    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    return GetPlaybackState() == AudioPlaybackState::Paused;
+}
+AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
+    if (!m_state) return AudioPlaybackState::Invalidated;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return AudioPlaybackState::Invalidated;
     std::scoped_lock lock(owner->mutex);
-    return owner->initialized && m_state->initialized.load(std::memory_order_acquire) && m_state->paused;
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire))
+        return AudioPlaybackState::Invalidated;
+    if (m_state->playbackState == AudioPlaybackState::Playing && ma_sound_at_end(&m_state->sound))
+        m_state->playbackState = AudioPlaybackState::Finished;
+    return m_state->playbackState;
 }
 bool AudioVoice::Play() noexcept {
     if (!m_state) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex);
-    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
-    if (m_state->paused) {
-        if (ma_sound_seek_to_pcm_frame(&m_state->sound, m_state->pausedFrame) != MA_SUCCESS ||
-            ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, m_state->pausedFrame) != MA_SUCCESS) return false;
-        if (ma_sound_start(&m_state->sound) != MA_SUCCESS ||
-            ma_sound_start(&m_state->nonSpatialSound) != MA_SUCCESS) return false;
-        m_state->paused = false;
-        return true;
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->nonSpatialInitialized || m_state->playbackState == AudioPlaybackState::Failed ||
+        m_state->playbackState == AudioPlaybackState::Invalidated) return false;
+    if (m_state->playbackState == AudioPlaybackState::Playing) return true;
+    const bool resuming = m_state->playbackState == AudioPlaybackState::Paused;
+    const ma_uint64 targetFrame = resuming ? m_state->pausedFrame : 0;
+    if (ma_sound_seek_to_pcm_frame(&m_state->sound, targetFrame) != MA_SUCCESS ||
+        ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, targetFrame) != MA_SUCCESS) {
+        (void)ma_sound_stop(&m_state->sound);
+        (void)ma_sound_stop(&m_state->nonSpatialSound);
+        if (resuming) {
+            (void)ma_sound_seek_to_pcm_frame(&m_state->sound, m_state->pausedFrame);
+            (void)ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, m_state->pausedFrame);
+        }
+        return false;
     }
-    return ma_sound_start(&m_state->sound) == MA_SUCCESS && ma_sound_start(&m_state->nonSpatialSound) == MA_SUCCESS;
+    if (ma_sound_start(&m_state->sound) != MA_SUCCESS) return false;
+    if (ma_sound_start(&m_state->nonSpatialSound) != MA_SUCCESS) {
+        (void)ma_sound_stop(&m_state->sound);
+        (void)ma_sound_stop(&m_state->nonSpatialSound);
+        (void)ma_sound_seek_to_pcm_frame(&m_state->sound, targetFrame);
+        (void)ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, targetFrame);
+        return false;
+    }
+    m_state->playbackState = AudioPlaybackState::Playing;
+    return true;
 }
 bool AudioVoice::Pause() noexcept {
     if (!m_state) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex);
     if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
-        m_state->paused || ma_sound_is_playing(&m_state->sound) != MA_TRUE) return false;
+        !m_state->nonSpatialInitialized || m_state->playbackState != AudioPlaybackState::Playing ||
+        ma_sound_is_playing(&m_state->sound) != MA_TRUE) return false;
     ma_uint64 cursor = 0;
     if (ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &cursor) != MA_SUCCESS) return false;
-    if (ma_sound_stop(&m_state->sound) != MA_SUCCESS || ma_sound_stop(&m_state->nonSpatialSound) != MA_SUCCESS) return false;
+    if (ma_sound_stop(&m_state->sound) != MA_SUCCESS) return false;
+    if (ma_sound_stop(&m_state->nonSpatialSound) != MA_SUCCESS) {
+        (void)ma_sound_start(&m_state->sound);
+        return false;
+    }
     m_state->pausedFrame = cursor;
-    m_state->paused = true;
+    m_state->playbackState = AudioPlaybackState::Paused;
     return true;
 }
 bool AudioVoice::Stop() noexcept {
     if (!m_state) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex);
-    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
-    if (ma_sound_stop(&m_state->sound) != MA_SUCCESS || ma_sound_stop(&m_state->nonSpatialSound) != MA_SUCCESS) return false;
-    m_state->paused = false;
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->nonSpatialInitialized) return false;
+    const ma_result primaryStop = ma_sound_stop(&m_state->sound);
+    const ma_result secondaryStop = ma_sound_stop(&m_state->nonSpatialSound);
+    if (primaryStop != MA_SUCCESS || secondaryStop != MA_SUCCESS) {
+        m_state->playbackState = AudioPlaybackState::Failed;
+        return false;
+    }
+    const ma_result primarySeek = ma_sound_seek_to_pcm_frame(&m_state->sound, 0);
+    const ma_result secondarySeek = ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, 0);
+    if (primarySeek != MA_SUCCESS || secondarySeek != MA_SUCCESS) {
+        m_state->playbackState = AudioPlaybackState::Failed;
+        return false;
+    }
     m_state->pausedFrame = 0;
-    return ma_sound_seek_to_pcm_frame(&m_state->sound, 0) == MA_SUCCESS &&
-        ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, 0) == MA_SUCCESS;
+    m_state->playbackState = AudioPlaybackState::Stopped;
+    return true;
 }
 bool AudioVoice::SeekToPcmFrame(std::uint64_t frame) noexcept {
     if (!m_state) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex);
-    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->nonSpatialInitialized || m_state->playbackState == AudioPlaybackState::Failed ||
+        m_state->playbackState == AudioPlaybackState::Invalidated) return false;
     ma_uint64 length = 0;
     if (ma_sound_get_length_in_pcm_frames(&m_state->sound, &length) == MA_SUCCESS && frame > length) return false;
-    if (m_state->paused) { m_state->pausedFrame = frame; return true; }
-    return ma_sound_seek_to_pcm_frame(&m_state->sound, frame) == MA_SUCCESS &&
-        ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, frame) == MA_SUCCESS;
+    if (m_state->playbackState == AudioPlaybackState::Paused) {
+        m_state->pausedFrame = frame;
+        return true;
+    }
+    ma_uint64 previousFrame = 0;
+    if (ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &previousFrame) != MA_SUCCESS) return false;
+    if (ma_sound_seek_to_pcm_frame(&m_state->sound, frame) != MA_SUCCESS) return false;
+    if (ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, frame) != MA_SUCCESS) {
+        (void)ma_sound_seek_to_pcm_frame(&m_state->sound, previousFrame);
+        (void)ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, previousFrame);
+        return false;
+    }
+    return true;
 }
 bool AudioVoice::GetCursorInPcmFrames(std::uint64_t& frame) const noexcept {
     frame = 0;
