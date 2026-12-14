@@ -1490,6 +1490,41 @@ int main()
         assert(budget.currentVoiceReservations == 0);
     }
 
+    // Performance profiling reports live voice states, callback CPU timing and
+    // engine memory-budget accounting from the actual initialized audio graph.
+    {
+        AudioEngine profilingEngine;
+        AudioEngineConfig profilingConfig{};
+        profilingConfig.noDevice = true;
+        profilingConfig.maxBuses = 1;
+        profilingConfig.timelineBufferFrames = 256;
+        assert(profilingEngine.Initialize(profilingConfig));
+        AudioVoice profilingPlaying = profilingEngine.PlayFile(wavePath);
+        AudioVoice profilingPaused = profilingEngine.PlayFile(wavePath);
+        assert(profilingPlaying && profilingPaused);
+        assert(profilingPaused.Pause());
+        std::array<float, 256> profilingPcm{};
+        std::uint64_t profilingFrames = 0;
+        assert(profilingEngine.ReadPcmFrames(profilingPcm.data(), 128, profilingFrames));
+        assert(profilingFrames == 128);
+        const auto profile = profilingEngine.GetPlaybackPerformanceProfile();
+        assert(profile.initialized);
+        assert(profile.activeVoices == 2);
+        assert(profile.playingVoices == 1);
+        assert(profile.pausedVoices == 1);
+        assert(profile.scheduledVoices == 0);
+        assert(profile.engineManagedMemoryBytes > 0);
+        assert(profile.memoryBudgetBytes == profilingConfig.memoryBudgetBytes);
+        assert(profile.nativeSoundResources >= 2);
+        assert(profile.callbackCount > 0);
+        profilingPlaying = {};
+        profilingPaused = {};
+        profilingEngine.Shutdown();
+        const auto stoppedProfile = profilingEngine.GetPlaybackPerformanceProfile();
+        assert(!stoppedProfile.initialized);
+        assert(stoppedProfile.activeVoices == 0);
+    }
+
     std::error_code ignored;
     std::filesystem::remove(wavePath, ignored);
 
