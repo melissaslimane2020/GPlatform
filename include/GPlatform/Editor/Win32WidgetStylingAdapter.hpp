@@ -36,6 +36,7 @@ namespace GPlatform::Editor
         static BOOL CALLBACK ApplyChild(HWND child, LPARAM context) noexcept;
         static LRESULT CALLBACK WidgetInputProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
             UINT_PTR subclassId, DWORD_PTR referenceData) noexcept;
+        [[nodiscard]] ResolvedWidgetStyle ResolveKey(const std::string& key, WidgetVisualState state) noexcept;
         [[nodiscard]] ResolvedWidgetStyle Resolve(HWND widget, WidgetKeyResolver resolver,
             WidgetVisualState state) noexcept;
         [[nodiscard]] WidgetVisualState NativeState(HWND widget) const noexcept;
