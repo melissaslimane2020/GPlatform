@@ -444,6 +444,15 @@ if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
     endforeach()
 endif()
 
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformRuntimeFaultRecoveryTests
+        tests/Core/RuntimeFaultRecoveryTests.cpp
+    )
+    target_include_directories(GPlatformRuntimeFaultRecoveryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformRuntimeFaultRecoveryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.RuntimeFaultRecovery COMMAND GPlatformRuntimeFaultRecoveryTests)
+endif()
+
 if(GPLATFORM_BUILD_STRESS_TESTS)
     enable_testing()
 
