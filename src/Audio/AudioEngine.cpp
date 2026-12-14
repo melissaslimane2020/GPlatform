@@ -1562,11 +1562,11 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->concurrencyCategory = options.concurrencyCategory;
     voice->concurrencyGroup = options.concurrencyGroup;
     if (!voice->concurrencyGroup.empty()) {
-        const auto group = m_state->voiceGroups.find(voice->concurrencyGroup);
-        if (group != m_state->voiceGroups.end()) {
-            voice->groupGain = group->second.volume;
-            voice->groupMuted = group->second.muted;
-        }
+        // Materialize the group on first membership so live queries work even
+        // before any explicit group control has been issued.
+        const auto& group = m_state->voiceGroups[voice->concurrencyGroup];
+        voice->groupGain = group.volume;
+        voice->groupMuted = group.muted;
     }
     voice->position = options.position;
     const float sourceDirectionLength = std::sqrt(options.direction[0]*options.direction[0] +
