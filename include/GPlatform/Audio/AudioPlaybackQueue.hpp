@@ -204,12 +204,15 @@ private:
 
     [[nodiscard]] bool StartIndexLocked(std::size_t index) noexcept {
         if (index >= m_items.size()) return false;
+        // A queue is allowed to run on engines with a one-voice budget. Retire
+        // the current voice before allocating the replacement, then report a
+        // failed item explicitly instead of leaving a stale Playing state.
+        if (m_voice.IsPlaying() || m_voice.IsPaused()) (void)m_voice.Stop();
         AudioVoice next = m_engine.PlayFile(m_items[index].path, m_items[index].options);
         if (!next) {
             m_state = AudioQueueState::Failed;
             return false;
         }
-        (void)m_voice.Stop();
         m_voice = std::move(next);
         m_currentIndex = index;
         m_currentId = m_items[index].id;
