@@ -358,6 +358,21 @@ struct AudioAutomationStats {
     std::size_t trackCount = 0;
 };
 
+struct AudioVoiceRoutingRule {
+    std::string genre;
+    std::string category;
+    std::string source;
+    std::string targetBus;
+    std::int32_t priority = 0;
+};
+struct AudioVoiceRoutingStats {
+    std::uint64_t rulesInstalled = 0;
+    std::uint64_t voicesEvaluated = 0;
+    std::uint64_t voicesRouted = 0;
+    std::uint64_t voicesUnchanged = 0;
+    std::uint64_t routingFailures = 0;
+    std::uint64_t unmatchedVoices = 0;
+};
 struct AudioPlaybackOptions {
     // Uses miniaudio's resource-manager streaming decoder (background decode and bounded PCM buffering)
     // instead of pre-decoding the complete file. Applies to both spatial and non-spatial render paths.
@@ -548,6 +563,8 @@ public:
     [[nodiscard]] bool SetVoiceGroupVolume(const std::string& name, float volume);
     [[nodiscard]] bool SetVoiceGroupMuted(const std::string& name, bool muted);
     [[nodiscard]] std::size_t StopVoiceGroup(const std::string& name) noexcept;
+    [[nodiscard]] bool SetVoiceRoutingRules(std::vector<AudioVoiceRoutingRule> rules);
+    [[nodiscard]] AudioVoiceRoutingStats GetVoiceRoutingStats() const noexcept;
     // Installs or updates a live room-reflection and high-frequency damping stage on a bus.
     [[nodiscard]] bool SetBusAcousticEnvironment(const std::string& name, const AudioAcousticEnvironment& environment);
     [[nodiscard]] bool GetBusAcousticEnvironment(const std::string& name, AudioAcousticEnvironment& environment) const noexcept;
