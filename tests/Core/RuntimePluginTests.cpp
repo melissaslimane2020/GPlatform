@@ -1,5 +1,6 @@
 #include "GPlatform/Runtime/RuntimePluginManager.hpp"
 #include "RuntimePluginTestContract.hpp"
+#include "GPlatform/Runtime/RuntimeDiagnostics.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -60,11 +61,24 @@ int main(int argc, char** argv)
     scheduler.Update(world, 1.0f / 60.0f);
     Require(world.EntityCount() == 1);
 
-    // The plugin's event callback is registered through the host EventBus bridge.
+    // A callback failure is contained, reported to diagnostics, and disabled before
+    // the next frame rather than escaping into the engine frame loop.
     int observed = 0;
     const RuntimePluginTestEvent event{&observed, 7};
     Require(manager.PublishEvent("test.event", &event, sizeof(event)));
     Require(observed == 7);
+    const RuntimePluginTestEvent failNextTick{&observed, 0, true};
+    Require(manager.PublishEvent("test.event", &failNextTick, sizeof(failNextTick)));
+    scheduler.Update(world, 1.0f / 60.0f);
+    Runtime::RuntimeDiagnostics diagnostics;
+    Require(manager.ProcessPendingFaults(diagnostics, 3) == 1);
+    const auto pluginStatus = manager.LoadedPlugins();
+    Require(pluginStatus.size() == 1 && !pluginStatus[0].healthy);
+    Require(!pluginStatus[0].lastError.empty());
+    const auto diagnosticSnapshot = diagnostics.Snapshot();
+    Require(!diagnosticSnapshot.systems.empty());
+    Require(diagnosticSnapshot.systems.back().system == "Plugin:test.runtime");
+    Require(!diagnosticSnapshot.systems.back().healthy);
 
     // Unload is rejected while the scheduler is executing.
     bool unloadRejectedDuringUpdate = false;
@@ -87,7 +101,7 @@ int main(int argc, char** argv)
     const auto entityCountAfterUnload = world.EntityCount();
     scheduler.Update(world, 1.0f / 60.0f);
     Require(world.EntityCount() == entityCountAfterUnload);
-    const RuntimePluginTestEvent afterUnload{&observed, 11};
+    const RuntimePluginTestEvent afterUnload{&observed, 11, false};
     Require(manager.PublishEvent("test.event", &afterUnload, sizeof(afterUnload)));
     Require(observed == 7);
 
