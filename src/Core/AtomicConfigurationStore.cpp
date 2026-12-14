@@ -7,7 +7,6 @@
 #include <iterator>
 #include <utility>
 
-#include <array>
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
@@ -65,16 +64,6 @@ namespace GPlatform::Core
             return std::filesystem::path(target.native() + suffix);
         }
 
-        bool FlushExistingFile(const std::filesystem::path& path)
-        {
-            HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
-                FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (file == INVALID_HANDLE_VALUE) return false;
-            const bool ok = FlushFileBuffers(file) != FALSE;
-            CloseHandle(file);
-            return ok;
-        }
-
         bool WriteDurable(const std::filesystem::path& path, std::string_view bytes)
         {
             HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
@@ -105,13 +94,10 @@ namespace GPlatform::Core
         bool AtomicReplace(const std::filesystem::path& temporary,
             const std::filesystem::path& target)
         {
-            if (GetFileAttributesW(target.c_str()) == INVALID_FILE_ATTRIBUTES)
-                return MoveFileExW(temporary.c_str(), target.c_str(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
-            if (!ReplaceFileW(target.c_str(), temporary.c_str(), nullptr,
-                0, nullptr, nullptr))
-                return false;
-            return FlushExistingFile(target);
+            // The temporary file is created beside the destination, so this is
+            // a same-volume rename with replace-existing and write-through semantics.
+            return MoveFileExW(temporary.c_str(), target.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
         }
 
         void AddIssue(std::vector<ConfigurationValidationIssue>* issues,
