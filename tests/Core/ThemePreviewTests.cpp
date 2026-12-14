@@ -63,6 +63,7 @@ int main()
     { DestroyWindow(root); return 14; }
 
     DestroyWindow(root);
+    manager.ClearRootIdentity(root);
     if (dispatcher.SubscriberCount() != 0) return 15;
 
     std::error_code error;
