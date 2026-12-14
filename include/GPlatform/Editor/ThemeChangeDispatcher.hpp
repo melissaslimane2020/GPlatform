@@ -31,6 +31,8 @@ namespace GPlatform::Editor
         void Publish(const ThemeChangeSet& changes);
 
         [[nodiscard]] std::size_t SubscriberCount() const noexcept;
+        [[nodiscard]] bool IsUiThread() const noexcept
+        { return m_uiThreadId != 0 && GetCurrentThreadId() == m_uiThreadId; }
 
     private:
         struct Subscription
