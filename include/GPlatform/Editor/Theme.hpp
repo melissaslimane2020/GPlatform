@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <string>
 #include <cstdint>
+#include <cstddef>
 #include <unordered_map>
 #include <string_view>
 
