@@ -168,6 +168,14 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformRuntimeSystemsTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.RuntimeSystems COMMAND GPlatformRuntimeSystemsTests)
 
+    add_executable(GPlatformFrameExecutionPipelineTests
+        tests/Core/FrameExecutionPipelineTests.cpp
+    )
+    target_include_directories(GPlatformFrameExecutionPipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformFrameExecutionPipelineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformFrameExecutionPipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.FrameExecutionPipeline COMMAND GPlatformFrameExecutionPipelineTests)
+
     add_executable(GPlatformAudioTests tests/Core/AudioTests.cpp)
     target_compile_definitions(GPlatformAudioTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformAudioTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
