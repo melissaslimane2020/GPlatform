@@ -1150,7 +1150,9 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         !std::isfinite(options.priority) || options.priority < 0.0f || options.priority > 1.0f ||
         !std::isfinite(options.spatialBlend) || options.spatialBlend < -1.0f || options.spatialBlend > 1.0f ||
         !IsFiniteVector(options.position) || !IsFiniteVector(options.direction) ||
-        !IsFiniteVector(options.velocity)) {
+        !IsFiniteVector(options.velocity) ||
+        (options.direction[0]*options.direction[0] + options.direction[1]*options.direction[1] +
+            options.direction[2]*options.direction[2]) <= 1.0e-12f) {
         if (m_state) { std::scoped_lock lock(m_state->mutex); m_state->lastError = "Invalid audio playback request or non-finite playback parameters."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::InvalidRequest, MA_INVALID_ARGS, m_state->lastError, path.string()}; }
         return {};
     }
@@ -1291,7 +1293,10 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->concurrencyCategory = options.concurrencyCategory;
     voice->concurrencyGroup = options.concurrencyGroup;
     voice->position = options.position;
-    voice->direction = options.direction;
+    const float sourceDirectionLength = std::sqrt(options.direction[0]*options.direction[0] +
+        options.direction[1]*options.direction[1] + options.direction[2]*options.direction[2]);
+    voice->direction = {options.direction[0]/sourceDirectionLength,
+        options.direction[1]/sourceDirectionLength, options.direction[2]/sourceDirectionLength};
     voice->velocity = options.velocity;
     voice->maxDistance = options.maxDistance;
     voice->pitch = options.pitch;
@@ -1345,7 +1350,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     ma_sound_set_looping(&voice->sound, options.looping ? MA_TRUE : MA_FALSE);
     ma_sound_set_looping(&voice->nonSpatialSound, options.looping ? MA_TRUE : MA_FALSE);
     ma_sound_set_position(&voice->sound, options.position[0], options.position[1], options.position[2]);
-    ma_sound_set_direction(&voice->sound, options.direction[0], options.direction[1], options.direction[2]);
+    ma_sound_set_direction(&voice->sound, voice->direction[0], voice->direction[1], voice->direction[2]);
     ma_sound_set_velocity(&voice->sound, options.velocity[0], options.velocity[1], options.velocity[2]);
     ma_sound_set_min_distance(&voice->sound, options.minDistance);
     ma_sound_set_max_distance(&voice->sound, options.maxDistance);
@@ -2286,16 +2291,23 @@ bool AudioEngine::SetListener(const std::array<float, 3>& p, const std::array<fl
         !IsFiniteVector(velocity)) return false;
     const float directionLength = d[0]*d[0] + d[1]*d[1] + d[2]*d[2];
     const float upLength = up[0]*up[0] + up[1]*up[1] + up[2]*up[2];
-    if (directionLength <= 1.0e-12f || upLength <= 1.0e-12f) return false;
+    const std::array<float, 3> cross{
+        d[1]*up[2] - d[2]*up[1], d[2]*up[0] - d[0]*up[2], d[0]*up[1] - d[1]*up[0]};
+    const float crossLength = cross[0]*cross[0] + cross[1]*cross[1] + cross[2]*cross[2];
+    if (directionLength <= 1.0e-12f || upLength <= 1.0e-12f || crossLength <= 1.0e-12f) return false;
+    const float directionInverse = 1.0f / std::sqrt(directionLength);
+    const float upInverse = 1.0f / std::sqrt(upLength);
+    const std::array<float, 3> normalizedDirection{d[0]*directionInverse, d[1]*directionInverse, d[2]*directionInverse};
+    const std::array<float, 3> normalizedUp{up[0]*upInverse, up[1]*upInverse, up[2]*upInverse};
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) return false;
     m_state->listenerPosition = p;
-    m_state->listenerDirection = d;
-    m_state->listenerWorldUp = up;
+    m_state->listenerDirection = normalizedDirection;
+    m_state->listenerWorldUp = normalizedUp;
     m_state->listenerVelocity = velocity;
     ma_engine_listener_set_position(&m_state->engine, 0, p[0], p[1], p[2]);
-    ma_engine_listener_set_direction(&m_state->engine, 0, d[0], d[1], d[2]);
-    ma_engine_listener_set_world_up(&m_state->engine, 0, up[0], up[1], up[2]);
+    ma_engine_listener_set_direction(&m_state->engine, 0, normalizedDirection[0], normalizedDirection[1], normalizedDirection[2]);
+    ma_engine_listener_set_world_up(&m_state->engine, 0, normalizedUp[0], normalizedUp[1], normalizedUp[2]);
     ma_engine_listener_set_velocity(&m_state->engine, 0, velocity[0], velocity[1], velocity[2]);
     return true;
 }
