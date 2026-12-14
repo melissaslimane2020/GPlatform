@@ -185,6 +185,31 @@ namespace GPlatform::Core
         return m_stealCount.load(std::memory_order_relaxed);
     }
 
+    void JobSystem::SetFailureHandler(FailureHandler handler)
+    {
+        std::scoped_lock lock(m_failureMutex);
+        m_failureHandler = std::move(handler);
+    }
+
+    std::uint64_t JobSystem::FailureCount() const noexcept
+    {
+        return m_failureCount.load(std::memory_order_acquire);
+    }
+
+    void JobSystem::ReportFailure(const std::uint64_t jobId, const JobPriority priority,
+        std::exception_ptr exception) noexcept
+    {
+        m_failureCount.fetch_add(1, std::memory_order_acq_rel);
+        FailureHandler handler;
+        {
+            std::scoped_lock lock(m_failureMutex);
+            handler = m_failureHandler;
+        }
+        if (!handler) return;
+        try { handler(JobFailure{jobId, priority, CurrentWorkerIndex(), std::move(exception)}); }
+        catch (...) { /* Failure reporting must never escape into the worker loop. */ }
+    }
+
     std::size_t JobSystem::CurrentWorkerIndex() const noexcept
     {
         return g_currentJobSystem == this ? g_currentWorkerIndex : ExternalThreadIndex;
