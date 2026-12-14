@@ -1,9 +1,17 @@
 #include "GPlatform/Editor/ThemePreviewSession.hpp"
 
 #include <utility>
+#include <mutex>
+#include <unordered_set>
 
 namespace GPlatform::Editor
 {
+    namespace
+    {
+        std::mutex g_previewSessionMutex;
+        std::unordered_set<ThemeManager*> g_activePreviewManagers;
+    }
+
     ThemePreviewSession::ThemePreviewSession(ThemeManager& manager,
         ThemeChangeDispatcher& dispatcher) noexcept
         : m_manager(&manager), m_dispatcher(&dispatcher)
@@ -74,8 +82,15 @@ namespace GPlatform::Editor
     bool ThemePreviewSession::Begin()
     {
         if (m_active || !m_manager || !m_dispatcher) return false;
+        std::lock_guard lock(g_previewSessionMutex);
+        if (g_activePreviewManagers.contains(m_manager)) return false;
         Snapshot original;
         if (!Capture(original)) return false;
+        try
+        {
+            if (!g_activePreviewManagers.insert(m_manager).second) return false;
+        }
+        catch (...) { return false; }
         m_original = std::move(original);
         m_active = true;
         return true;
@@ -133,7 +148,7 @@ namespace GPlatform::Editor
         // Keep the session active if persistence fails so the caller can retry
         // or Cancel and restore the pre-preview state.
         if (!m_manager->Save(m_commitPath)) return false;
-        m_active = false;
+        ReleaseOwnership();
         m_original = Snapshot{};
         return true;
     }
@@ -144,8 +159,16 @@ namespace GPlatform::Editor
         if (!Restore(m_original)) return false;
         const ThemeChangeSet restored = MakeChangeSet(m_original);
         m_dispatcher->Publish(restored);
-        m_active = false;
+        ReleaseOwnership();
         m_original = Snapshot{};
         return true;
+    }
+
+    void ThemePreviewSession::ReleaseOwnership() noexcept
+    {
+        if (!m_active || !m_manager) return;
+        std::lock_guard lock(g_previewSessionMutex);
+        g_activePreviewManagers.erase(m_manager);
+        m_active = false;
     }
 }
