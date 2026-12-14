@@ -1,0 +1,188 @@
+#include "GPlatform/Audio/AudioPlaybackC.h"
+#include "GPlatform/Audio/AudioEngine.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <utility>
+
+struct GpAudioPlaybackEngine {
+    GPlatform::AudioEngine engine;
+    std::mutex mutex;
+    std::unordered_map<GpAudioVoiceId, GPlatform::AudioVoice> voices;
+    GpAudioVoiceId nextVoiceId = 1;
+};
+
+namespace {
+using namespace GPlatform;
+template<class F> int32_t Guard(F&& fn) noexcept {
+    try { return fn() ? 1 : 0; } catch (...) { return 0; }
+}
+AudioVoice* FindVoice(GpAudioPlaybackEngine* engine, GpAudioVoiceId id) noexcept {
+    if (!engine || id == 0) return nullptr;
+    const auto it = engine->voices.find(id);
+    return it == engine->voices.end() ? nullptr : &it->second;
+}
+std::array<float, 3> Vector3(const float* value) {
+    return {value[0], value[1], value[2]};
+}
+void CopyText(char* target, std::size_t capacity, const std::string& value) {
+    if (!target || capacity == 0) return;
+    const auto count = std::min(capacity - 1, value.size());
+    std::memcpy(target, value.data(), count);
+    target[count] = '\0';
+}
+GpAudioFormat ConvertFormat(const AudioFormatInfo& value) {
+    return {static_cast<uint32_t>(value.sampleFormat), value.sampleRate, value.channels};
+}
+}
+
+extern "C" {
+int32_t gp_audio_engine_create(const GpAudioEngineConfig* config, GpAudioPlaybackEngine** out_engine) {
+    if (!out_engine) return 0;
+    *out_engine = nullptr;
+    return Guard([&] {
+        auto instance = std::make_unique<GpAudioPlaybackEngine>();
+        AudioEngineConfig native{};
+        if (config) {
+            if (config->sample_rate) native.sampleRate = config->sample_rate;
+            if (config->channels) native.channels = config->channels;
+            if (config->max_voices) native.maxVoices = config->max_voices;
+            if (config->max_buses) native.maxBuses = config->max_buses;
+            if (config->timeline_buffer_frames) native.timelineBufferFrames = config->timeline_buffer_frames;
+            if (config->memory_budget_bytes) native.memoryBudgetBytes = config->memory_budget_bytes;
+            native.noDevice = config->no_device != 0;
+        }
+        if (!instance->engine.Initialize(native)) return false;
+        *out_engine = instance.release();
+        return true;
+    });
+}
+void gp_audio_engine_destroy(GpAudioPlaybackEngine* engine) {
+    if (!engine) return;
+    { std::scoped_lock lock(engine->mutex); engine->voices.clear(); engine->engine.Shutdown(); }
+    delete engine;
+}
+int32_t gp_audio_engine_is_initialized(GpAudioPlaybackEngine* engine) {
+    return Guard([&] { return engine && engine->engine.IsInitialized(); });
+}
+uint64_t gp_audio_engine_clock_frames(GpAudioPlaybackEngine* engine) {
+    if (!engine) return 0;
+    try { std::scoped_lock lock(engine->mutex); return engine->engine.GetTimeInPcmFrames(); } catch (...) { return 0; }
+}
+int32_t gp_audio_engine_get_mix_format(GpAudioPlaybackEngine* engine, GpAudioFormat* out) {
+    if (!engine || !out) return 0;
+    return Guard([&] { std::scoped_lock lock(engine->mutex); *out = ConvertFormat(engine->engine.GetOutputFormat()); return out->sample_rate != 0; });
+}
+int32_t gp_audio_engine_set_master_volume(GpAudioPlaybackEngine* engine, float volume) {
+    if (!engine) return 0;
+    return Guard([&] { std::scoped_lock lock(engine->mutex); return engine->engine.SetMasterVolume(volume); });
+}
+int32_t gp_audio_engine_set_listener(GpAudioPlaybackEngine* engine, const float p[3], const float d[3], const float u[3], const float v[3]) {
+    if (!engine || !p || !d || !u || !v) return 0;
+    return Guard([&] { std::scoped_lock lock(engine->mutex); return engine->engine.SetListener(Vector3(p), Vector3(d), Vector3(u), Vector3(v)); });
+}
+int32_t gp_audio_play_file(GpAudioPlaybackEngine* engine, const char* path, const GpAudioPlayOptions* options, GpAudioVoiceId* out) {
+    if (!engine || !path || !*path || !out) return 0;
+    *out = 0;
+    return Guard([&] {
+        std::scoped_lock lock(engine->mutex);
+        AudioPlaybackOptions native{};
+        if (options) {
+            native.stream = options->stream != 0; native.looping = options->looping != 0;
+            native.spatialized = options->spatialized != 0; native.stealable = options->stealable != 0;
+            native.virtualizable = options->virtualizable != 0;
+            native.volume = options->volume; native.pitch = options->pitch;
+            native.spatialBlend = options->spatial_blend;
+            native.position = Vector3(options->position); native.direction = Vector3(options->direction);
+            native.velocity = Vector3(options->velocity);
+            native.minDistance = options->min_distance; native.maxDistance = options->max_distance;
+            native.dopplerFactor = options->doppler_factor; native.priority = options->priority;
+            if (options->bus && *options->bus) native.bus = options->bus;
+            if (options->schedule_start) native.startAtEngineFrame = options->start_at_engine_frame;
+        }
+        AudioVoice voice = engine->engine.PlayFile(path, native);
+        if (!voice) return false;
+        const auto id = engine->nextVoiceId++;
+        if (id == 0) return false;
+        engine->voices.emplace(id, std::move(voice));
+        *out = id;
+        return true;
+    });
+}
+int32_t gp_audio_voice_release(GpAudioPlaybackEngine* engine, GpAudioVoiceId id) {
+    if (!engine) return 0;
+    return Guard([&] { std::scoped_lock lock(engine->mutex); return engine->voices.erase(id) != 0; });
+}
+#define GP_VOICE_CALL(name, expression) \
+int32_t name(GpAudioPlaybackEngine* engine, GpAudioVoiceId id) { \
+    if (!engine) return 0; return Guard([&] { std::scoped_lock lock(engine->mutex); auto* voice = FindVoice(engine,id); return voice && (expression); }); }
+GP_VOICE_CALL(gp_audio_voice_play, voice->Play())
+GP_VOICE_CALL(gp_audio_voice_pause, voice->Pause())
+GP_VOICE_CALL(gp_audio_voice_stop, voice->Stop())
+GP_VOICE_CALL(gp_audio_voice_set_looping, voice->SetLooping(true))
+#undef GP_VOICE_CALL
+int32_t gp_audio_voice_schedule_start(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t frame) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->ScheduleStartAtEngineFrame(frame); });
+}
+int32_t gp_audio_voice_schedule_stop(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t frame) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->ScheduleStopAtEngineFrame(frame); });
+}
+int32_t gp_audio_voice_seek(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t frame) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SeekToPcmFrame(frame); });
+}
+int32_t gp_audio_voice_get_cursor(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t* out) {
+    if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->GetCursorInPcmFrames(*out); });
+}
+int32_t gp_audio_voice_get_length(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t* out) {
+    if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->GetLengthInPcmFrames(*out); });
+}
+int32_t gp_audio_voice_get_state(GpAudioPlaybackEngine* e, GpAudioVoiceId id, GpAudioPlaybackState* out) {
+    if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); if(!v)return false; *out=static_cast<GpAudioPlaybackState>(v->GetPlaybackState()); return true; });
+}
+int32_t gp_audio_voice_set_volume(GpAudioPlaybackEngine* e, GpAudioVoiceId id, float value) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetVolume(value); });
+}
+int32_t gp_audio_voice_set_pitch(GpAudioPlaybackEngine* e, GpAudioVoiceId id, float value) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetPitch(value); });
+}
+int32_t gp_audio_voice_set_looping(GpAudioPlaybackEngine* e, GpAudioVoiceId id, int32_t enabled) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetLooping(enabled != 0); });
+}
+int32_t gp_audio_voice_set_loop_region(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t begin, uint64_t end) {
+    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetLoopRegionInPcmFrames(begin,end); });
+}
+int32_t gp_audio_voice_set_position(GpAudioPlaybackEngine* e, GpAudioVoiceId id, const float p[3]) {
+    if (!e || !p) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetPosition(Vector3(p)); });
+}
+int32_t gp_audio_voice_set_velocity(GpAudioPlaybackEngine* e, GpAudioVoiceId id, const float p[3]) {
+    if (!e || !p) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetVelocity(Vector3(p)); });
+}
+int32_t gp_audio_voice_get_source_format(GpAudioPlaybackEngine* e, GpAudioVoiceId id, GpAudioFormat* out) {
+    if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); AudioFormatInfo f{}; if(!v || !v->GetSourceFormat(f))return false; *out=ConvertFormat(f); return true; });
+}
+int32_t gp_audio_engine_drain_events(GpAudioPlaybackEngine* e, GpAudioPlaybackEvent* out, uint32_t capacity, uint32_t* count) {
+    if (!e || (!out && capacity) || !count) return 0;
+    return Guard([&] {
+        std::scoped_lock lock(e->mutex);
+        const auto events=e->engine.DrainPlaybackEvents(capacity);
+        *count=static_cast<uint32_t>(events.size());
+        for (std::size_t i=0;i<events.size();++i) {
+            auto& dst=out[i]; const auto& src=events[i];
+            dst.sequence=src.sequence; dst.type=static_cast<uint32_t>(src.type);
+            dst.engine_frame=src.engineFrame; dst.source_frame=src.sourceFrame;
+            dst.voice_id=0; CopyText(dst.source_path,sizeof(dst.source_path),src.sourcePath);
+            CopyText(dst.error_message,sizeof(dst.error_message),src.error.message);
+        }
+        return true;
+    });
+}
+int32_t gp_audio_engine_get_last_error(GpAudioPlaybackEngine* e, char* buffer, uint32_t capacity) {
+    if (!e || !buffer || capacity==0) return 0;
+    return Guard([&] { std::scoped_lock lock(e->mutex); CopyText(buffer,capacity,e->engine.GetLastError()); return true; });
+}
+}
