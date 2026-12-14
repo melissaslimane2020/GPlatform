@@ -67,6 +67,16 @@ namespace GPlatform::Editor
 
         std::unordered_map<HWND, std::string> RootLogicalIdentities;
         std::unordered_map<HWND, std::string> WidgetLogicalIdentities;
+        constexpr UINT_PTR WidgetIdentitySubclassId = 0x47505749u;
+        LRESULT CALLBACK WidgetIdentityLifetimeProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+            UINT_PTR subclassId, DWORD_PTR) noexcept
+        {
+            if (message == WM_NCDESTROY) {
+                WidgetLogicalIdentities.erase(window);
+                RemoveWindowSubclass(window, WidgetIdentityLifetimeProc, subclassId);
+            }
+            return DefSubclassProc(window, message, wParam, lParam);
+        }
         std::string EncodeWidgetKey(std::string_view value)
         {
             static constexpr char digits[] = "0123456789ABCDEF";
@@ -494,8 +504,10 @@ namespace GPlatform::Editor
     {
         RootLogicalIdentities.erase(root);
         for (auto it = WidgetLogicalIdentities.begin(); it != WidgetLogicalIdentities.end();) {
-            if (!IsWindow(it->first) || GetAncestor(it->first, GA_ROOT) == root) it = WidgetLogicalIdentities.erase(it);
-            else ++it;
+            if (!IsWindow(it->first) || GetAncestor(it->first, GA_ROOT) == root) {
+                if (IsWindow(it->first)) RemoveWindowSubclass(it->first, WidgetIdentityLifetimeProc, WidgetIdentitySubclassId);
+                it = WidgetLogicalIdentities.erase(it);
+            } else ++it;
         }
     }
 
@@ -512,12 +524,19 @@ namespace GPlatform::Editor
                 std::string_view(it->second) == logicalId) return false;
             ++it;
         }
+        if (!SetWindowSubclass(widget, WidgetIdentityLifetimeProc, WidgetIdentitySubclassId, 0)) return false;
         try { WidgetLogicalIdentities[widget] = std::string(logicalId); return true; }
-        catch (...) { return false; }
+        catch (...) {
+            if (!WidgetLogicalIdentities.contains(widget))
+                RemoveWindowSubclass(widget, WidgetIdentityLifetimeProc, WidgetIdentitySubclassId);
+            return false;
+        }
     }
 
     void ThemeManager::ClearWidgetLogicalIdentity(HWND widget) noexcept
     {
+        if (widget && IsWindow(widget))
+            RemoveWindowSubclass(widget, WidgetIdentityLifetimeProc, WidgetIdentitySubclassId);
         WidgetLogicalIdentities.erase(widget);
     }
 
