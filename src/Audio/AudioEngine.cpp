@@ -845,6 +845,8 @@ void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
     }
 }
 void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState>& engine) noexcept {
+    sound = {};
+    nonSpatialSound = {};
     owner = engine;
     sourcePath.clear(); metadata = {}; lastError = {}; busName.clear();
     streamSource = false; looping = false; minDistance = 1.0f; dopplerFactor = 1.0f;
