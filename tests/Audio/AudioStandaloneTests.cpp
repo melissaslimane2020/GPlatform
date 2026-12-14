@@ -1114,6 +1114,10 @@ int main()
         assert(budget.reservedVoiceBytes == 0);
         assert(budget.committedBytes == budget.engineOwnedBytes);
         budgetEngine.Shutdown();
+        budget = budgetEngine.GetMemoryBudgetStats();
+        assert(budget.engineOwnedBytes == 0);
+        assert(budget.committedBytes == 0);
+        assert(budget.currentVoiceReservations == 0);
     }
 
     std::error_code ignored;
