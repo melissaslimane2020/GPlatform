@@ -5,6 +5,8 @@
 #include "GPlatform/Core/ConfigurationProfiles.hpp"
 #include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
+#include "GPlatform/Core/JobSystem.hpp"
+#include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
 #include "GPlatform/Core/StateMachine.hpp"
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
@@ -129,6 +131,15 @@ namespace GPlatform::Runtime
                 return false;
             }
 
+            const auto configuredWorkers = static_cast<std::size_t>(
+                (std::max)(0, candidate.GetInt("jobs.worker_count", 0)));
+            if (!m_jobs.Start(configuredWorkers))
+            {
+                m_lastError = "Runtime worker pool could not be started.";
+                SetState(GameRuntimeState::Uninitialized);
+                return false;
+            }
+
             m_configuration = std::move(candidate);
             m_configurationPath = configurationPath;
             m_lastError.clear();
@@ -240,7 +251,7 @@ namespace GPlatform::Runtime
                     if (auto* scene = m_session.GetRuntimeScene())
                         SynchronizeRuntimeAudioSources(scene->world, frameDeltaSeconds);
                     std::invoke(std::forward<Render>(render), interpolationAlpha);
-                });
+                }, &m_tasks, &m_jobs);
         }
 
         template<class Render>
@@ -267,6 +278,8 @@ namespace GPlatform::Runtime
             if (m_stateMachine.Current() == GameRuntimeState::Uninitialized) return;
             Stop();
             SetState(GameRuntimeState::ShuttingDown);
+            // Drain and join workers before releasing runtime resources they may access.
+            m_jobs.Shutdown();
             ReleaseRuntimeAudioSources();
             m_audio.Shutdown();
             if (!m_configurationPath.empty())
@@ -306,6 +319,8 @@ namespace GPlatform::Runtime
         [[nodiscard]] const Core::Configuration& Config() const noexcept { return m_configuration; }
         [[nodiscard]] Core::EventBus& Events() noexcept { return m_events; }
         [[nodiscard]] Core::ResourceManager& Resources() noexcept { return m_resources; }
+        [[nodiscard]] Core::JobSystem& Jobs() noexcept { return m_jobs; }
+        [[nodiscard]] Core::RuntimeTaskCoordinator& Tasks() noexcept { return m_tasks; }
         [[nodiscard]] RuntimeContext GetContext() noexcept
         {
             return RuntimeContext{m_configuration, m_events, m_resources, m_activeInput, GetCurrentScene()};
@@ -837,6 +852,8 @@ namespace GPlatform::Runtime
             {GameRuntimeState::ShuttingDown, GameRuntimeState::Uninitialized}
         }};
         Core::EventBus m_events;
+        Core::JobSystem m_jobs;
+        Core::RuntimeTaskCoordinator m_tasks;
         Core::Configuration m_configuration;
         std::filesystem::path m_configurationPath;
         Project::ProjectManager m_project;
