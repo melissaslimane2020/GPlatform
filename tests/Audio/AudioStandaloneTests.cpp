@@ -1,4 +1,5 @@
 #include "GPlatform/Audio/AudioEngine.hpp"
+#include "GPlatform/Audio/AudioPlaybackC.h"
 #include "GPlatform/Audio/AudioPlaybackQueue.hpp"
 #include "GPlatform/Audio/AudioDspChain.hpp"
 #include "GPlatform/Audio/AudioWaveform.hpp"
@@ -621,6 +622,65 @@ int main()
             assert(conformanceEngine.GetResourceOwnershipStats().activeNativeSounds == 0);
             conformanceEngine.Shutdown();
         }
+    }
+
+    // Exercise the exported C ABI exactly as an external scripting FFI client does.
+    {
+        GpAudioEngineConfig apiConfig{};
+        apiConfig.sample_rate = 48000;
+        apiConfig.channels = 2;
+        apiConfig.max_voices = 8;
+        apiConfig.max_buses = 1;
+        apiConfig.timeline_buffer_frames = 512;
+        apiConfig.no_device = 1;
+        GpAudioPlaybackEngine* apiEngine = nullptr;
+        assert(gp_audio_engine_create(&apiConfig, &apiEngine) == 1);
+        assert(apiEngine != nullptr);
+        assert(gp_audio_engine_is_initialized(apiEngine) == 1);
+
+        GpAudioFormat mixFormat{};
+        assert(gp_audio_engine_get_mix_format(apiEngine, &mixFormat) == 1);
+        assert(mixFormat.sample_format == static_cast<std::uint32_t>(AudioSampleFormat::Float32));
+        assert(mixFormat.sample_rate == 48000 && mixFormat.channels == 2);
+        assert(gp_audio_engine_set_master_volume(apiEngine, 0.8f) == 1);
+
+        GpAudioPlayOptions apiOptions{};
+        apiOptions.volume = 0.7f;
+        apiOptions.pitch = 1.0f;
+        apiOptions.spatial_blend = 0.0f;
+        apiOptions.position[0] = apiOptions.position[1] = apiOptions.position[2] = 0.0f;
+        apiOptions.direction[2] = -1.0f;
+        apiOptions.min_distance = 1.0f;
+        apiOptions.max_distance = 100.0f;
+        apiOptions.doppler_factor = 1.0f;
+        apiOptions.priority = 1.0f;
+        apiOptions.stealable = 1;
+        apiOptions.virtualizable = 1;
+        GpAudioVoiceId apiVoice = 0;
+        assert(gp_audio_play_file(apiEngine, wavePath.string().c_str(), &apiOptions, &apiVoice) == 1);
+        assert(apiVoice != 0);
+
+        GpAudioFormat sourceFormat{};
+        assert(gp_audio_voice_get_source_format(apiEngine, apiVoice, &sourceFormat) == 1);
+        assert(sourceFormat.sample_format == static_cast<std::uint32_t>(AudioSampleFormat::Signed16));
+        assert(sourceFormat.sample_rate == 48000 && sourceFormat.channels == 1);
+        GpAudioPlaybackState apiState = GP_AUDIO_INVALIDATED;
+        assert(gp_audio_voice_get_state(apiEngine, apiVoice, &apiState) == 1);
+        assert(apiState == GP_AUDIO_PLAYING);
+        assert(gp_audio_voice_pause(apiEngine, apiVoice) == 1);
+        assert(gp_audio_voice_get_state(apiEngine, apiVoice, &apiState) == 1 && apiState == GP_AUDIO_PAUSED);
+        assert(gp_audio_voice_seek(apiEngine, apiVoice, 256) == 1);
+        std::uint64_t apiCursor = 0;
+        assert(gp_audio_voice_get_cursor(apiEngine, apiVoice, &apiCursor) == 1 && apiCursor == 256);
+        assert(gp_audio_voice_set_volume(apiEngine, apiVoice, 0.4f) == 1);
+        assert(gp_audio_voice_set_pitch(apiEngine, apiVoice, 1.1f) == 1);
+        assert(gp_audio_voice_set_looping(apiEngine, apiVoice, 1) == 1);
+        assert(gp_audio_voice_set_loop_region(apiEngine, apiVoice, 100, 1000) == 1);
+        assert(gp_audio_voice_play(apiEngine, apiVoice) == 1);
+        assert(gp_audio_voice_stop(apiEngine, apiVoice) == 1);
+        assert(gp_audio_voice_release(apiEngine, apiVoice) == 1);
+        assert(gp_audio_voice_get_state(apiEngine, apiVoice, &apiState) == 0);
+        gp_audio_engine_destroy(apiEngine);
     }
 
     // Deterministic playback regression: execute the same offline scenario on
