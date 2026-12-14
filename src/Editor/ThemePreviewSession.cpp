@@ -17,7 +17,7 @@ namespace GPlatform::Editor
 
     void ThemePreviewSession::SetCommitPath(std::filesystem::path path)
     {
-        if (!m_active) m_commitPath = std::move(path);
+        m_commitPath = std::move(path);
     }
 
     bool ThemePreviewSession::Capture(Snapshot& snapshot) const noexcept
