@@ -24,6 +24,7 @@ namespace GPlatform::Editor
         [[nodiscard]] bool Commit();
         [[nodiscard]] bool Cancel();
         [[nodiscard]] bool IsActive() const noexcept { return m_active; }
+        [[nodiscard]] static bool HasActiveSession(const ThemeManager& manager) noexcept;
 
     private:
         struct Snapshot
