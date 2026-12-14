@@ -1826,7 +1826,9 @@ int main()
         AudioPlaybackOptions automationOptions{};
         automationOptions.spatialBlend = 0.0f;
         AudioVoice automatedVoice = automationEngine.PlayFile(wavePath, automationOptions);
-        assert(automatedVoice);
+        AudioVoice untouchedVoice = automationEngine.PlayFile(wavePath, automationOptions);
+        assert(automatedVoice && untouchedVoice);
+        assert(automatedVoice.GetId() != untouchedVoice.GetId());
         AudioDspChain::EffectConfig eq{};
         eq.type = AudioDspChain::EffectType::ParametricEq;
         std::size_t eqIndex = 0;
@@ -1836,7 +1838,7 @@ int main()
         assert(busTrack.lane.Insert(0, 0.25f, 0.0f, 4.0f));
         assert(busTrack.lane.Insert(4800, 0.75f, 0.0f, 4.0f));
         AudioAutomationTrack pitchTrack{};
-        pitchTrack.binding = {AudioAutomationTargetKind::AudioSource, wavePath.string(), 0, AudioAutomationParameter::Pitch};
+        pitchTrack.binding = {AudioAutomationTargetKind::AudioVoice, std::to_string(automatedVoice.GetId()), 0, AudioAutomationParameter::Pitch};
         assert(pitchTrack.lane.Insert(0, 1.0f, 0.05f, 8.0f));
         assert(pitchTrack.lane.Insert(4800, 2.0f, 0.05f, 8.0f));
         AudioAutomationTrack eqTrack{};
@@ -1850,11 +1852,15 @@ int main()
         assert(automationEngine.SetPlaybackAutomationTracks(std::move(tracks)));
         assert(automationEngine.EvaluatePlaybackAutomation(2400));
         assert(std::abs(automationEngine.GetBusVolume("Master") - 0.5f) < 0.001f);
+        assert(std::abs(automatedVoice.GetPitch() - 1.5f) < 0.001f);
+        assert(std::abs(untouchedVoice.GetPitch() - 1.0f) < 0.001f);
         AudioDspChain::EffectConfig automatedEq{};
         assert(automationEngine.GetBusDspEffectConfig("Master", eqIndex, automatedEq));
         assert(std::abs(automatedEq.frequencyHz - 1000.0f) < 0.01f);
         const auto automationStats = automationEngine.GetPlaybackAutomationStats();
         assert(automationStats.trackCount == 3);
+        assert(automationStats.voiceTrackCount == 1);
+        assert(automationStats.voiceValuesApplied == 1);
         assert(automationStats.evaluationPasses == 1);
         assert(automationStats.valuesApplied == 3);
         assert(automationStats.failedApplications == 0);
@@ -1867,6 +1873,7 @@ int main()
         assert(!automationEngine.SetPlaybackAutomationTracks(std::move(invalidTracks)));
         assert(automationEngine.GetPlaybackAutomationStats().trackCount == 3);
         automatedVoice = {};
+        untouchedVoice = {};
         automationEngine.Shutdown();
     }
 
