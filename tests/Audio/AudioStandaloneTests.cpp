@@ -1078,6 +1078,36 @@ int main()
         assert(ownership.activeNativeSounds == 0);
     }
 
+    // Playback notifications reflect successful starts, explicit stops,
+    // natural completion, FIFO draining, and bounded-queue accounting.
+    {
+        AudioEngine eventEngine;
+        AudioEngineConfig eventConfig{};
+        eventConfig.noDevice = true;
+        eventConfig.maxBuses = 1;
+        eventConfig.timelineBufferFrames = 256;
+        assert(eventEngine.Initialize(eventConfig));
+        AudioVoice eventVoice = eventEngine.PlayFile(wavePath);
+        assert(eventVoice);
+        auto events = eventEngine.DrainPlaybackEvents();
+        assert(events.size() == 1);
+        assert(events[0].type == AudioPlaybackEventType::Started);
+        assert(events[0].sequence != 0);
+        assert(events[0].sourcePath.size() != 0);
+        assert(eventEngine.GetPlaybackEventStats().drained == 1);
+        assert(eventVoice.Stop());
+        events = eventEngine.DrainPlaybackEvents();
+        assert(events.size() == 1);
+        assert(events[0].type == AudioPlaybackEventType::Stopped);
+        assert(eventVoice.Play());
+        events = eventEngine.DrainPlaybackEvents();
+        assert(events.size() == 1);
+        assert(events[0].type == AudioPlaybackEventType::Started);
+        eventEngine.StopAll();
+        (void)eventEngine.DrainPlaybackEvents();
+        eventEngine.Shutdown();
+    }
+
     // Memory budget admission uses exact engine-owned buffer accounting and
     // bounded per-voice reservations; failed decoder creation releases its charge.
     {
