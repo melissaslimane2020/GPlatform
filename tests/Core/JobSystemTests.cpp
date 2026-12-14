@@ -1,8 +1,13 @@
 #include "GPlatform/Core/JobSystem.hpp"
+#include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
+#include <mutex>
 #include <stdexcept>
+#include <thread>
+#include <vector>
 
 namespace
 {
@@ -22,6 +27,55 @@ int main()
 
     auto sum = jobs.Submit([](int left, int right) { return left + right; }, 19, 23);
     Require(sum.get() == 42);
+
+    // Read/read access to the same runtime resource is safe to execute in parallel.
+    GPlatform::Core::RuntimeTaskCoordinator coordinator;
+    std::atomic<int> readTasksCompleted{0};
+    Require(coordinator.RegisterTask("read-a", {}, {{"scene-snapshot", GPlatform::Core::RuntimeResourceAccessMode::Read}},
+        [&] { readTasksCompleted.fetch_add(1, std::memory_order_relaxed); }));
+    Require(coordinator.RegisterTask("read-b", {}, {{"scene-snapshot", GPlatform::Core::RuntimeResourceAccessMode::Read}},
+        [&] { readTasksCompleted.fetch_add(1, std::memory_order_relaxed); }));
+    Require(coordinator.RegisterTask("consume", {"read-a", "read-b"},
+        {{"render-packet", GPlatform::Core::RuntimeResourceAccessMode::Write}},
+        [&] { Require(readTasksCompleted.load(std::memory_order_relaxed) == 2); }));
+
+    const auto coordinated = coordinator.Execute(jobs);
+    Require(coordinated.completedTasks == 3);
+    Require(coordinated.executionBatches == 2);
+    Require(coordinated.maximumBatchSize == 2);
+    Require(readTasksCompleted.load(std::memory_order_relaxed) == 2);
+    Require(!coordinator.IsExecuting());
+
+    // A write hazard on a shared resource forces a barrier between the tasks.
+    GPlatform::Core::RuntimeTaskCoordinator writerCoordinator;
+    std::atomic<int> activeWriters{0};
+    std::atomic<int> maximumActiveWriters{0};
+    const auto writer = [&]
+    {
+        const int active = activeWriters.fetch_add(1, std::memory_order_acq_rel) + 1;
+        int observed = maximumActiveWriters.load(std::memory_order_relaxed);
+        while (observed < active && !maximumActiveWriters.compare_exchange_weak(
+            observed, active, std::memory_order_relaxed)) {}
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        activeWriters.fetch_sub(1, std::memory_order_acq_rel);
+    };
+    Require(writerCoordinator.RegisterTask("writer-a", {},
+        {{"world-transform", GPlatform::Core::RuntimeResourceAccessMode::Write}}, writer));
+    Require(writerCoordinator.RegisterTask("writer-b", {},
+        {{"world-transform", GPlatform::Core::RuntimeResourceAccessMode::Write}}, writer));
+    const auto writers = writerCoordinator.Execute(jobs);
+    Require(writers.completedTasks == 2);
+    Require(writers.executionBatches == 2);
+    Require(maximumActiveWriters.load(std::memory_order_relaxed) == 1);
+
+    // Cyclic task dependencies are rejected instead of deadlocking worker threads.
+    GPlatform::Core::RuntimeTaskCoordinator cyclic;
+    Require(cyclic.RegisterTask("cycle-a", {"cycle-b"}, {}, [] {}));
+    Require(cyclic.RegisterTask("cycle-b", {"cycle-a"}, {}, [] {}));
+    bool cycleRejected = false;
+    try { (void)cyclic.Execute(jobs); }
+    catch (const std::logic_error&) { cycleRejected = true; }
+    Require(cycleRejected);
 
     std::atomic<int> completed{0};
     for (int index = 0; index < 128; ++index)
