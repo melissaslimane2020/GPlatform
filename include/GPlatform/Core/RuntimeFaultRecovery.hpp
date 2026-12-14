@@ -42,6 +42,7 @@ namespace GPlatform::Core
             std::vector<std::string> dependencies;
             Action stop;
             Action restart;
+            bool faulted = false;
             bool isolated = false;
         };
 
@@ -76,8 +77,7 @@ namespace GPlatform::Core
             record.message = std::move(message);
             record.severity = severity;
             record.timestamp = std::chrono::system_clock::now();
-            m_subsystems[found->second].isolated = true;
-            record.isolated = true;
+            m_subsystems[found->second].faulted = true;
             m_history.push_back(record);
             Persist(m_history.back());
             if (severity == RuntimeFaultSeverity::Critical)
@@ -165,7 +165,11 @@ namespace GPlatform::Core
                 }
                 if (restarted)
                 {
-                    for (const auto index : order) m_subsystems[index].isolated = false;
+                    for (const auto index : order)
+                    {
+                        m_subsystems[index].isolated = false;
+                        m_subsystems[index].faulted = false;
+                    }
                     record->recovered = true;
                     record->isolated = false;
                     Persist(*record);
@@ -194,6 +198,13 @@ namespace GPlatform::Core
             m_history.clear();
             m_sequence = 0;
             m_safeMode = false;
+        }
+
+        [[nodiscard]] bool IsFaulted(const std::string& name) const
+        {
+            std::scoped_lock lock(m_mutex);
+            const auto it = m_indices.find(name);
+            return it != m_indices.end() && m_subsystems[it->second].faulted;
         }
 
         [[nodiscard]] bool IsIsolated(const std::string& name) const
