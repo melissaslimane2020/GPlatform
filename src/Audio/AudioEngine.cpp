@@ -458,6 +458,9 @@ struct AudioVoiceState {
     bool isVirtualized = false;
     std::string concurrencySource, concurrencyCategory, concurrencyGroup;
     float volume = 1.0f;
+    float acousticOcclusionGain = 1.0f;
+    std::string baseBusName;
+    std::string acousticZoneName;
     float spatialBlend = 0.0f;
     std::array<float, 3> position{0.0f, 0.0f, 0.0f};
     std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
@@ -502,6 +505,9 @@ struct AudioEngineState {
     std::array<float, 3> listenerDirection{0.0f, 0.0f, -1.0f};
     std::array<float, 3> listenerWorldUp{0.0f, 1.0f, 0.0f};
     std::array<float, 3> listenerVelocity{0.0f, 0.0f, 0.0f};
+    std::vector<AudioAcousticTriangle> acousticGeometry;
+    std::vector<AudioAcousticZone> acousticZones;
+    AudioAcousticStats acousticStats{};
     unsigned int nextCommandSlot = 0;
     std::uint64_t commandGeneration = 0;
     std::vector<std::weak_ptr<AudioVoiceState>> voices;
@@ -785,9 +791,9 @@ bool IsFiniteVector(const std::array<float, 3>& v) noexcept {
 }
 void ApplySpatialBlendGains(Detail::AudioVoiceState& voice) noexcept {
     constexpr float halfPi = 1.57079632679489661923f;
-    ma_sound_set_volume(&voice.sound, voice.volume * std::sin(voice.spatialBlend * halfPi));
+    ma_sound_set_volume(&voice.sound, voice.volume * voice.acousticOcclusionGain * std::sin(voice.spatialBlend * halfPi));
     if (voice.nonSpatialInitialized)
-        ma_sound_set_volume(&voice.nonSpatialSound, voice.volume * std::cos(voice.spatialBlend * halfPi));
+        ma_sound_set_volume(&voice.nonSpatialSound, voice.volume * voice.acousticOcclusionGain * std::cos(voice.spatialBlend * halfPi));
 }
 }
 AudioEngine::AudioEngine() : m_state(std::make_shared<Detail::AudioEngineState>()) {}
@@ -1171,6 +1177,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->sourcePath = utf8Path;
     voice->metadata = options.metadata;
     voice->busName = options.bus;
+    voice->baseBusName = options.bus;
     voice->streamSource = options.stream;
     voice->looping = options.looping;
     voice->minDistance = options.minDistance;
@@ -1664,6 +1671,141 @@ bool AudioEngine::ResetBusAcousticEnvironment(const std::string& name) {
     }
 }
 
+bool AudioEngine::SetAcousticGeometry(std::vector<AudioAcousticTriangle> triangles) {
+    for (const auto& t : triangles) {
+        if (!IsFiniteVector(t.a) || !IsFiniteVector(t.b) || !IsFiniteVector(t.c) ||
+            !std::isfinite(t.absorption) || t.absorption < 0.0f || t.absorption > 1.0f) return false;
+        const float ux=t.b[0]-t.a[0], uy=t.b[1]-t.a[1], uz=t.b[2]-t.a[2];
+        const float vx=t.c[0]-t.a[0], vy=t.c[1]-t.a[1], vz=t.c[2]-t.a[2];
+        const float x=uy*vz-uz*vy, y=uz*vx-ux*vz, z=ux*vy-uy*vx;
+        if (x*x+y*y+z*z <= 1.0e-12f) return false;
+    }
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    m_state->acousticGeometry=std::move(triangles);
+    return true;
+}
+bool AudioEngine::SetAcousticZones(std::vector<AudioAcousticZone> zones) {
+    if (!m_state) return false;
+    std::unordered_set<std::string> unique;
+    for (const auto& z : zones) {
+        if (z.name.empty() || z.busName.empty() || !unique.insert(z.name).second ||
+            !IsFiniteVector(z.center) || !std::isfinite(z.radius) || z.radius<=0.0f ||
+            !std::isfinite(z.environment.wet) || !std::isfinite(z.environment.dry) ||
+            !std::isfinite(z.environment.decaySeconds) || !std::isfinite(z.environment.roomWidth) ||
+            !std::isfinite(z.environment.highFrequencyDampingHz) || z.environment.wet<0.0f ||
+            z.environment.wet>1.0f || z.environment.dry<0.0f || z.environment.dry>2.0f ||
+            z.environment.decaySeconds<0.05f || z.environment.decaySeconds>10.0f ||
+            z.environment.roomWidth<0.0f || z.environment.roomWidth>1.0f ||
+            z.environment.highFrequencyDampingHz<20.0f) return false;
+    }
+    auto buses=GetBusNames();
+    for (const auto& z : zones) {
+        if (std::find(buses.begin(),buses.end(),z.busName)==buses.end()) {
+            if (!CreateBus(AudioBusConfig{z.busName,"Master",1.0f})) return false;
+            buses.push_back(z.busName);
+        }
+        if (!SetBusAcousticEnvironment(z.busName,z.environment)) return false;
+    }
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    for (auto& weak : m_state->voices) if (auto v=weak.lock()) {
+        if (!v->initialized.load(std::memory_order_acquire)) continue;
+        const auto base=m_state->buses.find(v->baseBusName);
+        if (base==m_state->buses.end()) continue;
+        if (v->busName!=v->baseBusName) {
+            (void)ma_node_detach_output_bus(reinterpret_cast<ma_node*>(&v->sound),0);
+            (void)ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&v->sound),0,reinterpret_cast<ma_node*>(&base->second->group),0);
+            if (v->nonSpatialInitialized) {
+                (void)ma_node_detach_output_bus(reinterpret_cast<ma_node*>(&v->nonSpatialSound),0);
+                (void)ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&v->nonSpatialSound),0,reinterpret_cast<ma_node*>(&base->second->group),0);
+            }
+            v->busName=v->baseBusName;
+            v->acousticZoneName.clear();
+        }
+    }
+    m_state->acousticZones=std::move(zones);
+    return true;
+}
+AudioAcousticStats AudioEngine::UpdateVoiceAcoustics() noexcept {
+    AudioAcousticStats stats{};
+    if (!m_state) return stats;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return stats;
+    stats.updatePasses=m_state->acousticStats.updatePasses+1;
+    for (auto it=m_state->voices.begin();it!=m_state->voices.end();) {
+        auto v=it->lock();
+        if (!v) { it=m_state->voices.erase(it); continue; }
+        ++it;
+        if (!v->initialized.load(std::memory_order_acquire) ||
+            v->playbackState==AudioPlaybackState::Failed || v->playbackState==AudioPlaybackState::Stopped ||
+            v->playbackState==AudioPlaybackState::Finished) continue;
+        ++stats.voicesEvaluated;
+        const float dx=v->position[0]-m_state->listenerPosition[0],dy=v->position[1]-m_state->listenerPosition[1],dz=v->position[2]-m_state->listenerPosition[2];
+        const float dist2=dx*dx+dy*dy+dz*dz;
+        float transmission=1.0f;
+        if (dist2>1.0e-8f) {
+            const float distance=std::sqrt(dist2), invDistance=1.0f/distance;
+            const std::array<float,3> d{dx*invDistance,dy*invDistance,dz*invDistance};
+            for (const auto& t:m_state->acousticGeometry) {
+                const float e1x=t.b[0]-t.a[0],e1y=t.b[1]-t.a[1],e1z=t.b[2]-t.a[2];
+                const float e2x=t.c[0]-t.a[0],e2y=t.c[1]-t.a[1],e2z=t.c[2]-t.a[2];
+                const float px=d[1]*e2z-d[2]*e2y,py=d[2]*e2x-d[0]*e2z,pz=d[0]*e2y-d[1]*e2x;
+                const float det=e1x*px+e1y*py+e1z*pz;
+                if (std::abs(det)<1.0e-7f) continue;
+                const float inv=1.0f/det,tx=m_state->listenerPosition[0]-t.a[0],ty=m_state->listenerPosition[1]-t.a[1],tz=m_state->listenerPosition[2]-t.a[2];
+                const float u=(tx*px+ty*py+tz*pz)*inv;
+                if (u<0.0f||u>1.0f) continue;
+                const float qx=ty*e1z-tz*e1y,qy=tz*e1x-tx*e1z,qz=tx*e1y-ty*e1x;
+                const float w=(d[0]*qx+d[1]*qy+d[2]*qz)*inv;
+                if (w<0.0f||u+w>1.0f) continue;
+                const float hit=(e2x*qx+e2y*qy+e2z*qz)*inv;
+                if (hit>0.02f&&hit<distance-0.02f) { ++stats.geometryHits; transmission*=1.0f-t.absorption; }
+            }
+        }
+        const float gain=std::clamp(transmission,0.02f,1.0f);
+        if (gain<0.999f) ++stats.occludedVoices;
+        if (std::abs(gain-v->acousticOcclusionGain)>0.001f) {
+            v->acousticOcclusionGain=gain;
+            ApplySpatialBlendGains(*v);
+        }
+        const AudioAcousticZone* selected=nullptr;
+        float bestRadius=std::numeric_limits<float>::max();
+        for (const auto& z:m_state->acousticZones) {
+            const float x=v->position[0]-z.center[0],y=v->position[1]-z.center[1],q=v->position[2]-z.center[2];
+            if (x*x+y*y+q*q<=z.radius*z.radius&&z.radius<bestRadius) { selected=&z;bestRadius=z.radius; }
+        }
+        const std::string target=selected?selected->busName:v->baseBusName;
+        const std::string zone=selected?selected->name:std::string{};
+        if (target!=v->busName) {
+            const auto next=m_state->buses.find(target),old=m_state->buses.find(v->busName);
+            if (next==m_state->buses.end()||old==m_state->buses.end()) continue;
+            auto route=[&](ma_sound& sound) {
+                if (ma_node_detach_output_bus(reinterpret_cast<ma_node*>(&sound),0)!=MA_SUCCESS) return false;
+                if (ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&sound),0,reinterpret_cast<ma_node*>(&next->second->group),0)==MA_SUCCESS) return true;
+                (void)ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&sound),0,reinterpret_cast<ma_node*>(&old->second->group),0);
+                return false;
+            };
+            if (!route(v->sound)) continue;
+            if (v->nonSpatialInitialized&&!route(v->nonSpatialSound)) {
+                (void)ma_node_detach_output_bus(reinterpret_cast<ma_node*>(&v->sound),0);
+                (void)ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&v->sound),0,reinterpret_cast<ma_node*>(&old->second->group),0);
+                continue;
+            }
+            v->busName=target;
+            ++stats.zoneTransitions;
+        }
+        v->acousticZoneName=zone;
+    }
+    m_state->acousticStats=stats;
+    return stats;
+}
+AudioAcousticStats AudioEngine::GetAcousticStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->acousticStats;
+}
 bool AudioEngine::AddBusDspEffect(const std::string& name, const AudioDspChain::EffectConfig& config, std::size_t& index) {
     if (!m_state) return false;
     std::scoped_lock lock(m_state->mutex);
@@ -3214,6 +3356,18 @@ bool AudioVoice::ClearLoopRegion() noexcept {
         return false;
     }
     return true;
+}
+float AudioVoice::GetAcousticOcclusionGain() const noexcept {
+    if (!m_state) return 1.0f;
+    const auto owner=m_state->owner.lock(); if (!owner) return 1.0f;
+    std::scoped_lock lock(owner->mutex);
+    return m_state->initialized.load(std::memory_order_acquire)?m_state->acousticOcclusionGain:1.0f;
+}
+std::string AudioVoice::GetAcousticZone() const {
+    if (!m_state) return {};
+    const auto owner=m_state->owner.lock(); if (!owner) return {};
+    std::scoped_lock lock(owner->mutex);
+    return m_state->initialized.load(std::memory_order_acquire)?m_state->acousticZoneName:std::string{};
 }
 bool AudioVoice::SetPosition(const std::array<float, 3>& p) noexcept {
     if (!m_state || !IsFiniteVector(p)) return false;
