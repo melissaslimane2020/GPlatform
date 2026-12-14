@@ -454,6 +454,38 @@ int main()
     completedVoice = {};
     afterCompletionVoice = {};
 
+    // Spatial voices outside their audible range become virtual while retaining
+    // their decoder cursor, then resume from that exact position when audible.
+    assert(engine.SetListener({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}));
+    AudioPlaybackOptions virtualOptions = completedOptions;
+    virtualOptions.spatialized = true;
+    virtualOptions.position = {250.0f, 0.0f, 0.0f};
+    virtualOptions.maxDistance = 100.0f;
+    AudioVoice virtualVoice = engine.PlayFile(wavePath, virtualOptions);
+    assert(virtualVoice && virtualVoice.IsPlaying());
+    std::vector<float> virtualWarmup(128u * 2u);
+    std::uint64_t virtualFrames = 0;
+    assert(engine.ReadPcmFrames(virtualWarmup.data(), 128, virtualFrames) && virtualFrames == 128);
+    std::uint64_t cursorBeforeVirtualization = 0;
+    assert(virtualVoice.GetCursorInPcmFrames(cursorBeforeVirtualization));
+    const auto virtualStats = engine.UpdateVoiceVirtualization();
+    assert(virtualVoice.GetPlaybackState() == AudioPlaybackState::Virtualized);
+    assert(virtualStats.virtualized == 1 && virtualStats.currentlyVirtualized == 1);
+    assert(virtualVoice.GetCursorInPcmFrames(virtualFrames));
+    assert(virtualFrames == cursorBeforeVirtualization);
+    assert(engine.ReadPcmFrames(virtualWarmup.data(), 128, virtualFrames) && virtualFrames == 128);
+    assert(virtualVoice.GetCursorInPcmFrames(virtualFrames));
+    assert(virtualFrames == cursorBeforeVirtualization);
+    assert(virtualVoice.SetPosition({10.0f, 0.0f, 0.0f}));
+    const auto reactivatedStats = engine.UpdateVoiceVirtualization();
+    assert(virtualVoice.GetPlaybackState() == AudioPlaybackState::Playing);
+    assert(reactivatedStats.reactivated == 1 && reactivatedStats.currentlyVirtualized == 0);
+    assert(engine.ReadPcmFrames(virtualWarmup.data(), 128, virtualFrames) && virtualFrames == 128);
+    assert(virtualVoice.GetCursorInPcmFrames(virtualFrames));
+    assert(virtualFrames > cursorBeforeVirtualization);
+    assert(virtualVoice.Stop());
+    virtualVoice = {};
+
     // Native data-source loop points wrap at exact source PCM frames on both
     // spatial and non-spatial paths, rather than restarting the whole file.
     {
