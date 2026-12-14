@@ -153,6 +153,9 @@ int main()
     const auto exportPath = std::filesystem::temp_directory_path() / L"GPlatformThemeDesignerRoundTrip.gtheme";
     const auto expectedAccent = manager.Palette().accent;
     if (!model.Export(exportPath)) return 29;
+    // Release the first model's exclusive preview transaction before creating
+    // a second model over the same ThemeManager instance.
+    if (!model.CancelChanges()) return 72;
     manager.Reset();
     ThemeDesignerModel presetModel(manager);
     if (!presetModel.ApplyPreset(exportPath)) return 30;
