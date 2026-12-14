@@ -2581,6 +2581,55 @@ AudioMemoryBudgetStats AudioEngine::GetMemoryBudgetStats() const noexcept {
     std::scoped_lock lock(m_state->mutex);
     return m_state->memoryBudgetStats;
 }
+AudioPlaybackPerformanceProfile AudioEngine::GetPlaybackPerformanceProfile() const noexcept {
+    AudioPlaybackPerformanceProfile profile{};
+    if (!m_state) return profile;
+
+    const AudioDspRuntimeStats dsp = GetBusDspRuntimeStats("Master");
+    const AudioMemoryBudgetStats memory = GetMemoryBudgetStats();
+    const AudioResourceOwnershipStats resources = GetResourceOwnershipStats();
+    profile.estimatedAudioCpuLoad = dsp.estimatedCpuLoad;
+    profile.estimatedDspCpuLoad = dsp.estimatedDspCpuLoad;
+    profile.callbackCount = dsp.callbackCount;
+    profile.averageCallbackNanoseconds = static_cast<std::uint64_t>(dsp.averageCallbackNanoseconds);
+    profile.maxCallbackNanoseconds = dsp.maxCallbackNanoseconds;
+    profile.engineManagedMemoryBytes = memory.engineOwnedBytes;
+    profile.reservedVoiceMemoryBytes = memory.reservedVoiceBytes;
+    profile.memoryBudgetBytes = memory.budgetBytes;
+    profile.nativeSoundResources = resources.activeNativeSounds;
+
+    std::scoped_lock lock(m_state->mutex);
+    profile.initialized = m_state->initialized;
+    if (!m_state->initialized) return profile;
+    for (const auto& weakVoice : m_state->voices) {
+        const auto voice = weakVoice.lock();
+        if (!voice || !voice->initialized.load(std::memory_order_acquire)) continue;
+        switch (voice->playbackState) {
+        case AudioPlaybackState::Playing:
+            ++profile.activeVoices;
+            ++profile.playingVoices;
+            break;
+        case AudioPlaybackState::Paused:
+            ++profile.activeVoices;
+            ++profile.pausedVoices;
+            break;
+        case AudioPlaybackState::Scheduled:
+            ++profile.activeVoices;
+            ++profile.scheduledVoices;
+            break;
+        case AudioPlaybackState::Virtualized:
+            ++profile.activeVoices;
+            ++profile.virtualizedVoices;
+            break;
+        case AudioPlaybackState::Failed:
+            ++profile.failedVoices;
+            break;
+        default:
+            break;
+        }
+    }
+    return profile;
+}
 std::vector<AudioPlaybackEvent> AudioEngine::DrainPlaybackEvents(std::size_t maxEvents) {
     std::vector<AudioPlaybackEvent> drained;
     if (!m_state || maxEvents == 0) return drained;
