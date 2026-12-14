@@ -531,6 +531,7 @@ int main()
         GPlatform::Runtime::GameRuntime runtime;
         Require(runtime.Initialize());
         Require(runtime.Jobs().IsRunning());
+        Require(runtime.Jobs().WorkerCount() > 0);
         std::atomic<int> parallelTaskRuns{0};
         Require(runtime.Tasks().RegisterTask("runtime-frame-preparation", {},
             {{"runtime-frame-data", GPlatform::Core::RuntimeResourceAccessMode::Write}},
