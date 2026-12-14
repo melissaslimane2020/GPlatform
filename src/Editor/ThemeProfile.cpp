@@ -1,6 +1,8 @@
 #include "GPlatform/Editor/ThemeProfile.hpp"
 
 #include <utility>
+#include <fstream>
+#include <string>
 
 namespace GPlatform::Editor
 {
@@ -55,8 +57,24 @@ namespace GPlatform::Editor
     {
         try
         {
+            if (path.empty()) return false;
+            std::ifstream input(path, std::ios::binary);
+            if (!input) return false;
+            bool supportedVersion = false;
+            std::string line;
+            while (std::getline(input, line))
+            {
+                if (line.rfind("theme_version=", 0) == 0)
+                {
+                    const auto version = line.substr(std::string("theme_version=").size());
+                    supportedVersion = version == "3" || version == "4";
+                    break;
+                }
+            }
+            if (input.bad() || !supportedVersion) return false;
+
             ThemeProfileSnapshot candidate;
-            if (path.empty() || !manager.LoadSnapshot(path, candidate.tokens,
+            if (!manager.LoadSnapshot(path, candidate.tokens,
                 candidate.widgetStyles, candidate.widgetStates,
                 &candidate.widgetIdentityOverrides) || !candidate.IsValid())
                 return false;
