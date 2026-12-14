@@ -112,6 +112,13 @@ namespace GPlatform::Runtime
                 }
             }
 
+            if (!candidate.Set("runtime.profile", Core::ConfigurationProfileManager::Name(activeProfile)))
+            {
+                m_lastError = "Selected runtime configuration profile identity could not be applied.";
+                SetState(GameRuntimeState::Uninitialized);
+                return false;
+            }
+
             m_configuration = std::move(candidate);
             m_configurationPath = configurationPath;
             m_lastError.clear();
