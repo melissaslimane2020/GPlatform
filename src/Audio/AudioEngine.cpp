@@ -2162,7 +2162,7 @@ bool AudioEngine::SavePlaybackHistory(const std::filesystem::path& file) const {
         out << "GPLATFORM_PLAYBACK_HISTORY 1 " << snapshot.size() << '\n';
         for (const auto& e : snapshot) {
             out << std::quoted(e.sourcePath) << ' ' << e.positionFrames << ' ' << e.durationFrames
-                << ' ' << e.sampleRate << ' ' << e.playCount << ' ' << e.completed << \n
+                << ' ' << e.sampleRate << ' ' << e.playCount << ' ' << e.completed << '\n'
                 << std::quoted(e.metadata.title) << ' ' << std::quoted(e.metadata.artist) << ' '
                 << std::quoted(e.metadata.album) << ' ' << std::quoted(e.metadata.albumArtist) << ' '
                 << std::quoted(e.metadata.genre) << ' ' << std::quoted(e.metadata.comment) << ' '
@@ -2278,7 +2278,7 @@ bool AudioEngine::SavePlaybackState(const std::filesystem::path& file) const {
         out << "GPLATFORM_PLAYBACK_STATE 1 " << snapshots.size() << '\n';
         for (const auto& item : snapshots) {
             out << std::quoted(item.sourcePath) << ' ' << static_cast<unsigned>(item.state)
-                << ' ' << item.positionFrames << \n
+                << ' ' << item.positionFrames << '\n'
                 << std::quoted(item.metadata.title) << ' ' << std::quoted(item.metadata.artist) << ' '
                 << std::quoted(item.metadata.album) << ' ' << std::quoted(item.metadata.albumArtist) << ' '
                 << std::quoted(item.metadata.genre) << ' ' << std::quoted(item.metadata.comment) << ' '
