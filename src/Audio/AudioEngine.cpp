@@ -1916,7 +1916,9 @@ bool AudioVoice::RecoverDecoder() noexcept {
 
     ma_uint64 resumeFrame = 0;
     const AudioPlaybackState previousState = m_state->playbackState;
-    if (m_state->initialized.load(std::memory_order_acquire) &&
+    if (previousState == AudioPlaybackState::Paused) {
+        resumeFrame = m_state->pausedFrame;
+    } else if (m_state->initialized.load(std::memory_order_acquire) &&
         ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &resumeFrame) != MA_SUCCESS) {
         owner->lastError = "Decoder recovery could not read the current PCM cursor.";
         return false;
@@ -1969,8 +1971,7 @@ bool AudioVoice::RecoverDecoder() noexcept {
         if (result == MA_SUCCESS)
             result = ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, resumeFrame);
     }
-    if (result == MA_SUCCESS && (previousState == AudioPlaybackState::Playing ||
-        previousState == AudioPlaybackState::Paused)) {
+    if (result == MA_SUCCESS && previousState == AudioPlaybackState::Playing) {
         result = ma_sound_start(&m_state->sound);
         if (result == MA_SUCCESS) result = ma_sound_start(&m_state->nonSpatialSound);
     }
