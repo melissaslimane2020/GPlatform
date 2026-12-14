@@ -653,19 +653,28 @@ namespace GPlatform::Editor
         { SetError("Target profile snapshot could not be loaded or validated."); return false; }
         const auto& snapshot = targetProfile.Snapshot();
 
+        if (ThemePreviewSession::HasActiveSession(*m_manager))
+        { SetError("Theme activation is blocked by an uncommitted Live Preview transaction."); return false; }
         const auto backupPath = m_dataDirectory / L".theme-activation-rollback.cfg";
         if (!m_manager->Save(backupPath))
         { SetError("Could not capture the current theme for activation rollback."); return false; }
 
         ThemePreviewSession transaction(*m_manager, *m_dispatcher);
         if (!transaction.Begin())
-        { SetError("Theme activation is blocked by another active preview transaction."); return false; }
+        {
+            std::error_code ignored;
+            std::filesystem::remove(backupPath, ignored);
+            SetError("Theme activation is blocked by another active preview transaction.");
+            return false;
+        }
 
         const std::string previousActive = m_activeProfileId;
         if (!m_manager->Load(ProfileFile(profileId)))
         {
             (void)transaction.Cancel();
             (void)m_manager->Load(backupPath);
+            std::error_code ignored;
+            std::filesystem::remove(backupPath, ignored);
             SetError("ThemeManager rejected the target profile.");
             return false;
         }
@@ -681,6 +690,8 @@ namespace GPlatform::Editor
             (void)transaction.Cancel();
             (void)m_manager->Load(backupPath);
             m_dispatcher->Publish(CaptureChangeSet(*m_manager));
+            std::error_code ignored;
+            std::filesystem::remove(backupPath, ignored);
             SetError("Live theme application failed; the previous theme was restored.");
             return false;
         }
@@ -694,6 +705,8 @@ namespace GPlatform::Editor
             (void)transaction.Cancel();
             (void)m_manager->Load(backupPath);
             m_dispatcher->Publish(CaptureChangeSet(*m_manager));
+            std::error_code ignored;
+            std::filesystem::remove(backupPath, ignored);
             SetError("Could not commit the activated profile to durable storage.");
             return false;
         }
@@ -706,6 +719,8 @@ namespace GPlatform::Editor
             (void)m_manager->Load(backupPath);
             m_dispatcher->Publish(CaptureChangeSet(*m_manager));
             (void)WriteManifest();
+            std::error_code ignored;
+            std::filesystem::remove(backupPath, ignored);
             SetError("The active profile changed in memory but its manifest could not be committed; the previous theme was restored.");
             return false;
         }
