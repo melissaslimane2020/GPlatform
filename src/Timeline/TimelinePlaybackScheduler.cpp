@@ -386,8 +386,16 @@ namespace GPlatform::Timeline
                         for (std::uint32_t channel = 0; channel < Audio::TimelineAudioMixer::OutputChannels; ++channel)
                         {
                             const auto sourceIndex = processedFrame * m_audioChannels + channel;
+                            const Tick framePts = pending.pts + static_cast<Tick>(
+                                (static_cast<std::uint64_t>(frame) * TicksPerSecond) / blockSampleRate);
+                            const Tick frameLocalPosition = (std::max<Tick>)(0,
+                                framePts - entry.activeClip.clip.timelineStart);
+                            const float fadeIn = std::clamp(AutomationValue(entry.activeClip.clip,
+                                ClipProperty::AudioFadeIn, frameLocalPosition, 1.0f), 0.0f, 1.0f);
+                            const float fadeOut = std::clamp(AutomationValue(entry.activeClip.clip,
+                                ClipProperty::AudioFadeOut, frameLocalPosition, 1.0f), 0.0f, 1.0f);
                             pending.samples[static_cast<std::size_t>(frame) * 2 + channel] =
-                                outputSamples[sourceIndex];
+                                outputSamples[sourceIndex] * fadeIn * fadeOut;
                         }
                     }
                     outputOffset += chunkFrames;
