@@ -54,6 +54,11 @@ namespace GPlatform::Audio
             m_correctionPpm.store((previous * 7 + bounded) / 8, std::memory_order_relaxed);
         }
 
+        [[nodiscard]] std::int32_t CorrectionPpm() const noexcept
+        {
+            return m_correctionPpm.load(std::memory_order_relaxed);
+        }
+
         [[nodiscard]] Timeline::Tick TimelineAt(std::uint64_t deviceFrame) const noexcept
         {
             const auto rate = m_sampleRate.load(std::memory_order_acquire);
@@ -313,6 +318,16 @@ namespace GPlatform::Audio
             m_clock.ApplyDriftCorrection(masterTimelinePts, deviceFrame);
         }
 
+        [[nodiscard]] Timeline::Tick TimelinePositionAtDeviceFrame(std::uint64_t deviceFrame) const noexcept
+        {
+            return m_clock.TimelineAt(deviceFrame);
+        }
+
+        [[nodiscard]] std::int32_t ClockCorrectionPpm() const noexcept
+        {
+            return m_clock.CorrectionPpm();
+        }
+
         [[nodiscard]] Stats GetStats() const noexcept
         {
             return {m_mixedFrames.load(std::memory_order_relaxed),
@@ -394,6 +409,17 @@ namespace GPlatform::Audio
     class TimelineAudioOutputBridge final
     {
     public:
+        struct SynchronizationStats
+        {
+            Timeline::Tick masterTimelinePosition = 0;
+            Timeline::Tick audioTimelinePosition = 0;
+            Timeline::Tick driftTicks = 0;
+            double driftMilliseconds = 0.0;
+            std::int32_t correctionPpm = 0;
+            std::uint64_t resynchronizationCount = 0;
+            bool synchronized = false;
+        };
+
         TimelineAudioOutputBridge(AudioEngine& engine, TimelineAudioMixer& mixer,
             std::uint32_t sampleRate) noexcept
             : m_engine(engine), m_mixer(mixer), m_sampleRate(sampleRate) {}
@@ -421,6 +447,13 @@ namespace GPlatform::Audio
             const auto deviceFrame = m_engine.GetTimelineDeviceFramePosition();
             if (snapshot.state != Timeline::PlaybackState::Playing)
             {
+                m_syncStats.masterTimelinePosition = snapshot.position;
+                m_syncStats.audioTimelinePosition = m_mixer.TimelinePositionAtDeviceFrame(deviceFrame);
+                m_syncStats.driftTicks = snapshot.position - m_syncStats.audioTimelinePosition;
+                m_syncStats.driftMilliseconds = static_cast<double>(m_syncStats.driftTicks) * 1000.0 /
+                    static_cast<double>(Timeline::TicksPerSecond);
+                m_syncStats.correctionPpm = m_mixer.ClockCorrectionPpm();
+                m_syncStats.synchronized = false;
                 m_mixer.SetPlaybackEnabled(false);
                 if (snapshot.state == Timeline::PlaybackState::Stopped ||
                     snapshot.state == Timeline::PlaybackState::Ended)
@@ -445,11 +478,19 @@ namespace GPlatform::Audio
             }
             if (discontinuity)
             {
+                ++m_syncStats.resynchronizationCount;
                 m_mixer.Flush();
                 m_mixer.AnchorDeviceClock(snapshot.position, deviceFrame, m_sampleRate, snapshot.rate);
             }
             else m_mixer.CorrectDeviceClock(snapshot.position, deviceFrame);
             m_mixer.SetPlaybackEnabled(true);
+            m_syncStats.masterTimelinePosition = snapshot.position;
+            m_syncStats.audioTimelinePosition = m_mixer.TimelinePositionAtDeviceFrame(deviceFrame);
+            m_syncStats.driftTicks = snapshot.position - m_syncStats.audioTimelinePosition;
+            m_syncStats.driftMilliseconds = static_cast<double>(m_syncStats.driftTicks) * 1000.0 /
+                static_cast<double>(Timeline::TicksPerSecond);
+            m_syncStats.correctionPpm = m_mixer.ClockCorrectionPpm();
+            m_syncStats.synchronized = std::abs(m_syncStats.driftMilliseconds) <= 50.0;
             m_wasPlaying = true;
             m_lastPosition = snapshot.position;
             m_lastDeviceFrame = deviceFrame;
@@ -467,6 +508,7 @@ namespace GPlatform::Audio
         }
 
         [[nodiscard]] bool IsAttached() const noexcept { return m_attached; }
+        [[nodiscard]] SynchronizationStats GetSynchronizationStats() const noexcept { return m_syncStats; }
 
     private:
         AudioEngine& m_engine;
@@ -477,5 +519,6 @@ namespace GPlatform::Audio
         double m_lastRate = 1.0;
         bool m_attached = false;
         bool m_wasPlaying = false;
+        SynchronizationStats m_syncStats{};
     };
 }
