@@ -79,6 +79,13 @@ option(GPLATFORM_BUILD_TESTS "Build GPlatform core tests" OFF)
 if(GPLATFORM_BUILD_TESTS)
     enable_testing()
 
+    add_executable(GPlatformSubsystemDependencyTests
+        tests/Core/SubsystemDependencyGraphTests.cpp
+    )
+    target_include_directories(GPlatformSubsystemDependencyTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformSubsystemDependencyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SubsystemDependencies COMMAND GPlatformSubsystemDependencyTests)
+
     add_executable(GPlatformCoreTests
         tests/Core/JobSystemTests.cpp
         src/Core/JobSystem.cpp

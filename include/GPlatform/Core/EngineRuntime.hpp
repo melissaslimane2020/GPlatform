@@ -5,6 +5,7 @@
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
+#include "GPlatform/Core/SubsystemDependencyGraph.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -39,6 +40,7 @@ namespace GPlatform::Core
         LinearArena& FrameMemory() noexcept { return *m_frameArena; }
 
     private:
+        SubsystemDependencyGraph m_subsystems;
         JobSystem m_jobs;
         EventBus m_events;
         ResourceManager m_resources;

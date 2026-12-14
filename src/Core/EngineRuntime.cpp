@@ -149,20 +149,34 @@ namespace GPlatform::Core
 
         const auto configuredArenaBytes = static_cast<std::size_t>(
             (std::clamp)(m_config.GetInt("memory.frame_arena_bytes", 1024 * 1024), 64 * 1024, 64 * 1024 * 1024));
-        try { m_frameArena = std::make_unique<LinearArena>(configuredArenaBytes); }
-        catch (...)
-        {
-            Logger::Write(LogLevel::Error, L"Frame memory arena could not be initialized.");
-            Logger::Shutdown();
-            return false;
-        }
-
         const auto configuredWorkers = static_cast<std::size_t>(
             (std::max)(0, m_config.GetInt("jobs.worker_count", 0)));
         const std::size_t selectedWorkers = workerCount != 0 ? workerCount : configuredWorkers;
-        if (!m_jobs.Start(selectedWorkers))
+
+        // Core runtime startup is executed by the dependency graph. The worker
+        // pool depends on frame memory so shutdown is guaranteed to stop workers
+        // before releasing the arena they may use.
+        m_subsystems.Clear();
+        const bool registered =
+            m_subsystems.Register("frame-memory", {},
+                [this, configuredArenaBytes]() {
+                    try { m_frameArena = std::make_unique<LinearArena>(configuredArenaBytes); }
+                    catch (...) { return false; }
+                    return true;
+                },
+                [this]() {
+                    if (m_frameArena) m_frameArena->Reset();
+                    m_frameArena.reset();
+                }) &&
+            m_subsystems.Register("job-system", {"frame-memory"},
+                [this, selectedWorkers]() { return m_jobs.Start(selectedWorkers); },
+                [this]() { m_jobs.Shutdown(); });
+
+        std::string subsystemError;
+        if (!registered || !m_subsystems.Initialize(&subsystemError))
         {
-            Logger::Write(LogLevel::Error, L"Engine worker pool could not be started.");
+            Logger::Write(LogLevel::Error, L"Core subsystem initialization failed; initialized dependencies were rolled back.");
+            m_subsystems.Clear();
             Logger::Shutdown();
             return false;
         }
@@ -203,14 +217,12 @@ namespace GPlatform::Core
     {
         if (!m_initialized) return;
         SaveConfiguration();
-        m_jobs.Shutdown();
+        m_subsystems.Shutdown();
         try { m_events.Publish(EngineShutdownEvent{}); }
         catch (...) { Logger::Write(LogLevel::Warning, L"An engine shutdown event observer failed."); }
         m_config.SetEventBus(nullptr);
         m_resources.Clear();
         m_events.Clear();
-        if (m_frameArena) m_frameArena->Reset();
-        m_frameArena.reset();
         m_initialized = false;
         Logger::Write(LogLevel::Info, L"Core engine services shut down.");
         Logger::Shutdown();
