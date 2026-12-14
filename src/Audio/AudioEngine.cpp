@@ -3949,6 +3949,55 @@ bool AudioVoice::SetVolume(float volume) noexcept {
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
     m_state->volume = volume; ApplySpatialBlendGains(*m_state); return true;
 }
+bool AudioVoice::SetBus(const std::string& busName) noexcept {
+    if (!m_state || busName.empty()) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
+        !m_state->nonSpatialInitialized) return false;
+    const auto destination = owner->buses.find(busName);
+    if (destination == owner->buses.end() || !destination->second->initialized) return false;
+    if (m_state->busName == busName) return true;
+
+    const std::string previousBus = m_state->busName;
+    const auto previous = owner->buses.find(previousBus);
+    if (previous == owner->buses.end() || !previous->second->initialized) return false;
+    ma_node* spatialNode = reinterpret_cast<ma_node*>(&m_state->sound);
+    ma_node* nonSpatialNode = reinterpret_cast<ma_node*>(&m_state->nonSpatialSound);
+    ma_node* oldGroup = reinterpret_cast<ma_node*>(&previous->second->group);
+    ma_node* newGroup = reinterpret_cast<ma_node*>(&destination->second->group);
+
+    if (ma_node_detach_output_bus(spatialNode, 0) != MA_SUCCESS) return false;
+    if (ma_node_attach_output_bus(spatialNode, 0, newGroup, 0) != MA_SUCCESS) {
+        (void)ma_node_attach_output_bus(spatialNode, 0, oldGroup, 0);
+        return false;
+    }
+    if (ma_node_detach_output_bus(nonSpatialNode, 0) != MA_SUCCESS) {
+        (void)ma_node_detach_output_bus(spatialNode, 0);
+        (void)ma_node_attach_output_bus(spatialNode, 0, oldGroup, 0);
+        return false;
+    }
+    if (ma_node_attach_output_bus(nonSpatialNode, 0, newGroup, 0) != MA_SUCCESS) {
+        (void)ma_node_attach_output_bus(nonSpatialNode, 0, oldGroup, 0);
+        (void)ma_node_detach_output_bus(spatialNode, 0);
+        (void)ma_node_attach_output_bus(spatialNode, 0, oldGroup, 0);
+        return false;
+    }
+
+    m_state->busName = busName;
+    m_state->baseBusName = busName;
+    m_state->acousticZoneName.clear();
+    return true;
+}
+std::string AudioVoice::GetBus() const {
+    if (!m_state) return {};
+    const auto owner = m_state->owner.lock();
+    if (!owner) return {};
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return {};
+    return m_state->busName;
+}
 bool AudioVoice::SetPitch(float pitch) noexcept {
     if (!m_state || !std::isfinite(pitch) || pitch <= 0.0f) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
