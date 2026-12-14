@@ -107,7 +107,7 @@ namespace GPlatform::Runtime
         [[nodiscard]] bool Subscribe(Function&& function)
         {
             if (!HasPluginCapability(m_granted, RuntimePluginCapability::Events) ||
-                !m_events || !function)
+                !m_events)
                 return false;
 
             const auto gate = m_gate;
