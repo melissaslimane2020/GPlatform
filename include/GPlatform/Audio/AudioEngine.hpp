@@ -251,6 +251,11 @@ struct AudioVoicePoolStats {
     std::uint64_t poolMisses = 0;
     std::uint64_t peakPooledSlots = 0;
 };
+struct AudioVoiceStateMachineStats {
+    std::uint64_t acceptedTransitions = 0;
+    std::uint64_t rejectedTransitions = 0;
+    std::array<std::array<std::uint64_t, 9>, 9> transitions{};
+};
 struct AudioVoiceLifecycleStats {
     std::uint64_t voicesCreated = 0;
     std::uint64_t voicesReleased = 0;
@@ -545,6 +550,7 @@ public:
     [[nodiscard]] AudioResourceOwnershipStats GetResourceOwnershipStats() const noexcept;
     // Lifetime counters plus a live snapshot of every registered voice state.
     [[nodiscard]] AudioVoiceLifecycleStats GetVoiceLifecycleStats() const noexcept;
+    [[nodiscard]] AudioVoiceStateMachineStats GetVoiceStateMachineStats() const noexcept;
     [[nodiscard]] AudioVoicePoolStats GetVoicePoolStats() const noexcept;
     [[nodiscard]] AudioVoiceAllocationStats GetVoiceAllocationStats() const noexcept;
     // Exact accounting for engine-owned buffers plus admission reservations for
