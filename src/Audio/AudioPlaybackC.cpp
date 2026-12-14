@@ -158,7 +158,14 @@ int32_t gp_audio_play_file(GpAudioPlaybackEngine* engine, const char* path, cons
 }
 int32_t gp_audio_voice_release(GpAudioPlaybackEngine* engine, GpAudioVoiceId id) {
     if (!engine) return 0;
-    return Guard([&] { std::scoped_lock lock(engine->mutex); return engine->voices.erase(id) != 0; });
+    return Guard([&] {
+        std::scoped_lock lock(engine->mutex);
+        auto it = engine->voices.find(id);
+        if (it == engine->voices.end()) return false;
+        const bool released = it->second.Release();
+        engine->voices.erase(it);
+        return released;
+    });
 }
 #define GP_VOICE_CALL(name, expression) \
 int32_t name(GpAudioPlaybackEngine* engine, GpAudioVoiceId id) { \
