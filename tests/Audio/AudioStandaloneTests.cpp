@@ -1210,8 +1210,20 @@ int main()
         room.environment.decaySeconds = 2.0f;
         room.environment.highFrequencyDampingHz = 5000.0f;
         assert(engine.SetAcousticZones({room}));
-        const auto acousticStats = engine.UpdateVoiceAcoustics();
+        assert(engine.UpdateVoiceAcoustics(0.01f).voicesEvaluated >= 1);
+        AudioVoiceOcclusionState occlusionState{};
+        assert(spatialVoice.GetAcousticOcclusionState(occlusionState));
+        assert(occlusionState.targetTransmission < 0.3f);
+        assert(occlusionState.currentTransmission < 1.0f &&
+            occlusionState.currentTransmission > occlusionState.targetTransmission);
+        assert(occlusionState.listenerIndex == 1);
+        assert(occlusionState.geometryHitCount >= 1);
+        AudioAcousticStats acousticStats{};
+        for (int step = 0; step < 12; ++step)
+            acousticStats = engine.UpdateVoiceAcoustics(0.05f);
         assert(acousticStats.voicesEvaluated >= 1);
+        assert(acousticStats.smoothedGainUpdates >= 1);
+        assert(acousticStats.occlusionStateTransitions >= 1);
         assert(acousticStats.geometryHits >= 1);
         assert(acousticStats.occludedVoices >= 1);
         assert(spatialVoice.GetAcousticOcclusionGain() < 0.3f);
@@ -1222,10 +1234,14 @@ int main()
         assert(engine.GetAcousticStats().zoneTransitions >= 1);
         assert(engine.SetAcousticGeometry({}));
         assert(spatialVoice.SetPosition({50.0f, 1.0f, -2.0f}));
-        const auto outsideStats = engine.UpdateVoiceAcoustics();
+        AudioAcousticStats outsideStats{};
+        for (int step = 0; step < 30; ++step)
+            outsideStats = engine.UpdateVoiceAcoustics(0.05f);
         assert(outsideStats.zoneTransitions >= 1);
         assert(spatialVoice.GetAcousticZone().empty());
         assert(spatialVoice.GetAcousticOcclusionGain() > 0.99f);
+        assert(spatialVoice.GetAcousticOcclusionState(occlusionState));
+        assert(occlusionState.targetTransmission > 0.99f && !occlusionState.occluded);
         assert(spatialVoice.Stop());
     }
 
