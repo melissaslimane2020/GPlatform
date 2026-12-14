@@ -591,6 +591,46 @@ int main()
         poolEngine.Shutdown();
     }
 
+    // Allocation manager enforces physical voice slots and memory admission,
+    // and exposes live capacity plus grant/rejection accounting.
+    {
+        AudioEngine allocationEngine;
+        AudioEngineConfig allocationConfig{};
+        allocationConfig.noDevice = true;
+        allocationConfig.maxBuses = 1;
+        allocationConfig.maxVoices = 1;
+        allocationConfig.maxPooledVoices = 2;
+        allocationConfig.timelineBufferFrames = 256;
+        allocationConfig.memoryBudgetBytes = 2ull * 1024ull * 1024ull;
+        allocationConfig.decodedVoiceReservationBytes = 1024ull * 1024ull;
+        allocationConfig.streamVoiceReservationBytes = 512ull * 1024ull;
+        assert(allocationEngine.Initialize(allocationConfig));
+        AudioVoice allocated = allocationEngine.PlayFile(wavePath);
+        assert(allocated);
+        auto allocation = allocationEngine.GetVoiceAllocationStats();
+        assert(allocation.allocationRequests == 1 && allocation.allocationsGranted == 1);
+        assert(allocation.activeVoiceSlots == 1 && allocation.availableVoiceSlots == 0);
+        AudioPlaybackOptions protectedOptions{};
+        protectedOptions.priority = 0.0f;
+        protectedOptions.stealable = false;
+        AudioVoice rejected = allocationEngine.PlayFile(wavePath, protectedOptions);
+        assert(!rejected);
+        allocation = allocationEngine.GetVoiceAllocationStats();
+        assert(allocation.allocationsRejected == 1 && allocation.voiceLimitRejections == 1);
+        assert(allocation.activeVoiceSlots == 1 && allocation.availableVoiceSlots == 0);
+        assert(allocated.Release());
+        allocation = allocationEngine.GetVoiceAllocationStats();
+        assert(allocation.activeVoiceSlots == 0 && allocation.availableVoiceSlots == 1);
+        AudioPlaybackOptions streamOptions{};
+        streamOptions.stream = true;
+        AudioVoice memoryRejected = allocationEngine.PlayFile(wavePath, streamOptions);
+        assert(!memoryRejected);
+        allocation = allocationEngine.GetVoiceAllocationStats();
+        assert(allocation.memoryBudgetRejections == 1);
+        assert(allocation.availableMemoryBytes == allocationConfig.memoryBudgetBytes);
+        allocationEngine.Shutdown();
+    }
+
     // Voice lifecycle: registration, state accounting, explicit release and
     // engine-shutdown invalidation must each release native resources once.
     {
