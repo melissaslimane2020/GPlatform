@@ -589,9 +589,13 @@ namespace GPlatform::Editor
         if (target->profileId == m_activeProfileId) return true;
         if (!m_dispatcher || !m_dispatcher->BindCurrentThread() || !m_dispatcher->IsUiThread())
         { SetError("Profile activation must run on the Theme UI thread."); return false; }
-        ThemeProfileSnapshot snapshot;
-        if (!ValidateThemeFile(ProfileFile(profileId), &snapshot))
-        { SetError("Target profile failed version or snapshot validation."); return false; }
+        const auto targetPath = ProfileFile(profileId);
+        if (!ValidateThemeFile(targetPath))
+        { SetError("Target profile failed version validation."); return false; }
+        ThemeProfile targetProfile(*target, targetPath);
+        if (!targetProfile.LoadSnapshot(*m_manager) || !targetProfile.IsValid())
+        { SetError("Target profile snapshot could not be loaded or validated."); return false; }
+        const auto& snapshot = targetProfile.Snapshot();
 
         const auto backupPath = m_dataDirectory / L".theme-activation-rollback.cfg";
         if (!m_manager->Save(backupPath))
