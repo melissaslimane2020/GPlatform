@@ -724,6 +724,7 @@ namespace GPlatform::Editor
                     style.fontFace = read(data->fontFace);
                     style.enabled = SendMessageW(data->enabled, BM_GETCHECK, 0, 0) == BST_CHECKED;
                     style.visible = SendMessageW(data->visible, BM_GETCHECK, 0, 0) == BST_CHECKED;
+                    data->saved = false;
                     if (!data->theme->SetWidgetStyle(StableWidgetId(data->target), style))
                     {
                         MessageBoxW(window, L"Could not apply this widget style.", L"Widget Inspector", MB_OK | MB_ICONERROR);
