@@ -170,6 +170,8 @@ add_executable(GPlatform WIN32
     Editor/Theme.cpp
     Editor/ThemeTokens.cpp
     Editor/ThemeDesignerModel.cpp
+    Editor/ThemeChangeDispatcher.cpp
+    Editor/ThemePreviewSession.cpp
     Editor/ThemeDesigner.cpp
     Editor/WidgetStylingEngine.cpp
     Editor/Win32WidgetStylingAdapter.cpp
