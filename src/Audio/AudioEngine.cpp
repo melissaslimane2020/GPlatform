@@ -61,6 +61,7 @@ void MiniaudioTrackedFree(void* pointer) noexcept {
 #include <mutex>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 #include <thread>
 #include <chrono>
 #include <limits>
