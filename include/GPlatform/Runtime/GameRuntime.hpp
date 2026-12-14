@@ -46,6 +46,14 @@ namespace GPlatform::Runtime
         GameRuntimeState current = GameRuntimeState::Uninitialized;
     };
 
+    // Published once per rendered frame before fixed-step simulation. Systems
+    // that need frame-rate-dependent work subscribe here; deterministic gameplay
+    // belongs in the fixed-step Scene::SystemScheduler instead.
+    struct RuntimeFrameUpdateEvent
+    {
+        double deltaSeconds = 0.0;
+    };
+
     struct RuntimeContext
     {
         Core::Configuration& configuration;
@@ -207,20 +215,40 @@ namespace GPlatform::Runtime
             return Start(m_loadedScene.get(), input);
         }
 
-        template<class Render>
-        [[nodiscard]] FixedTimestepResult Tick(double frameDeltaSeconds, Render&& render)
+        template<class ProcessInput, class Render>
+        [[nodiscard]] FrameExecutionResult TickFrame(double frameDeltaSeconds,
+            ProcessInput&& processInput, Render&& render)
         {
-            if (m_stateMachine.Current() != GameRuntimeState::Playing || !m_activeInput) return {};
-            const auto result = m_session.Advance(frameDeltaSeconds, *m_activeInput,
+            if (m_stateMachine.Current() != GameRuntimeState::Playing || !m_activeInput)
+            {
+                FrameExecutionResult result{};
+                result.error = "Runtime is not in the Playing state.";
+                return result;
+            }
+
+            return m_session.AdvanceFrame(frameDeltaSeconds, *m_activeInput,
+                std::forward<ProcessInput>(processInput),
+                [this](double deltaSeconds)
+                {
+                    m_events.Publish(RuntimeFrameUpdateEvent{deltaSeconds});
+                },
                 [this, &render, frameDeltaSeconds](double interpolationAlpha)
                 {
-                    // Fixed-step systems have completed; publish the final world
+                    // Fixed-step simulation has completed; publish final world
                     // transforms to audio before the host renders this frame.
                     if (auto* scene = m_session.GetRuntimeScene())
                         SynchronizeRuntimeAudioSources(scene->world, frameDeltaSeconds);
-                    render(interpolationAlpha);
+                    std::invoke(std::forward<Render>(render), interpolationAlpha);
                 });
-            return result;
+        }
+
+        template<class Render>
+        [[nodiscard]] FixedTimestepResult Tick(double frameDeltaSeconds, Render&& render)
+        {
+            const auto result = TickFrame(frameDeltaSeconds,
+                [](Input::InputSystem&) { return true; },
+                std::forward<Render>(render));
+            return result.timing;
         }
 
         void Stop() noexcept
