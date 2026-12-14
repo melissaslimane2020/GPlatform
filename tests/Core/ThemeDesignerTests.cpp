@@ -176,6 +176,8 @@ int main()
     const auto invalidPreset = presetDirectory / L"invalid.gtheme";
     { std::ofstream invalid(invalidPreset, std::ios::binary); invalid << "not a theme"; }
     if (model.ValidatePreset(invalidPreset)) return 42;
+    const auto accentBeforeInvalidPreset = manager.Palette().accent;
+    if (model.ApplyPreset(invalidPreset) || manager.Palette().accent != accentBeforeInvalidPreset) return 69;
     if (!model.RenamePreset(presetDirectory, managedPreset, "renamed")) return 43;
     const auto renamedPreset = presetDirectory / L"renamed.gtheme";
     if (!std::filesystem::exists(renamedPreset) || std::filesystem::exists(managedPreset)) return 44;
