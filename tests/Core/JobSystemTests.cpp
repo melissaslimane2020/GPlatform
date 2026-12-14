@@ -1,4 +1,5 @@
 #include "GPlatform/Core/JobSystem.hpp"
+#include "GPlatform/Core/JobGroup.hpp"
 #include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
 
 #include <atomic>
@@ -45,6 +46,54 @@ int main()
     blocker.get(); critical.get(); high.get(); normal.get(); low.get(); background.get();
     Require(priorityOrder == std::vector<int>({1, 2, 3, 4, 5}));
     Require(priorityJobs.Shutdown().completed);
+
+    // Job groups own an independent submission scope, batch, counters and close state.
+    GPlatform::Core::JobGroup group(jobs);
+    std::atomic<int> groupedCompleted{0};
+    std::vector<std::function<void(std::stop_token)>> batchTasks;
+    for (int index = 0; index < 8; ++index)
+        batchTasks.emplace_back([&groupedCompleted](std::stop_token token)
+        {
+            if (!token.stop_requested())
+                groupedCompleted.fetch_add(1, std::memory_order_relaxed);
+        });
+    auto batch = group.SubmitBatch(std::move(batchTasks), GPlatform::Core::JobPriority::High);
+    Require(batch.FullySubmitted());
+    Require(batch.jobs.size() == 8);
+    for (auto& job : batch.jobs) job.get();
+    auto groupedValue = group.Submit([] { return 42; });
+    Require(groupedValue.get() == 42);
+    group.CloseAndWait();
+    const auto groupSnapshot = group.Snapshot();
+    Require(groupSnapshot.submitted == 9);
+    Require(groupSnapshot.succeeded == 9);
+    Require(groupSnapshot.outstanding == 0);
+    Require(groupSnapshot.completed && !groupSnapshot.accepting);
+    Require(groupedCompleted.load(std::memory_order_relaxed) == 8);
+    bool closedGroupRejected = false;
+    try { (void)group.Submit([] {}); }
+    catch (const std::logic_error&) { closedGroupRejected = true; }
+    Require(closedGroupRejected);
+
+    // Cancellation is delivered as a real stop token to running group tasks.
+    GPlatform::Core::JobGroup cancellableGroup(jobs);
+    std::promise<void> groupTaskStarted;
+    auto groupStarted = groupTaskStarted.get_future();
+    auto cooperativeJob = cancellableGroup.Submit(
+        [&groupTaskStarted](std::stop_token token)
+        {
+            groupTaskStarted.set_value();
+            while (!token.stop_requested())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        });
+    groupStarted.wait();
+    Require(cancellableGroup.Cancel());
+    cooperativeJob.get();
+    cancellableGroup.Wait();
+    const auto cancelledSnapshot = cancellableGroup.Snapshot();
+    Require(cancelledSnapshot.stopRequested);
+    Require(cancelledSnapshot.outstanding == 0);
+    Require(cancelledSnapshot.succeeded == 1);
 
     auto sum = jobs.Submit([](int left, int right) { return left + right; }, 19, 23);
     Require(sum.get() == 42);
