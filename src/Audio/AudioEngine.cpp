@@ -1308,8 +1308,16 @@ AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
     if (!owner->initialized) return AudioPlaybackState::Invalidated;
     if (!m_state->initialized.load(std::memory_order_acquire))
         return m_state->playbackState == AudioPlaybackState::Finished ? AudioPlaybackState::Finished : AudioPlaybackState::Invalidated;
-    if (m_state->playbackState == AudioPlaybackState::Playing && ma_sound_at_end(&m_state->sound))
-        m_state->playbackState = AudioPlaybackState::Finished;
+    if (m_state->playbackState == AudioPlaybackState::Playing) {
+        if (ma_sound_at_end(&m_state->sound)) {
+            m_state->playbackState = AudioPlaybackState::Finished;
+        } else if (ma_sound_is_playing(&m_state->sound) != MA_TRUE ||
+            ma_sound_is_playing(&m_state->nonSpatialSound) != MA_TRUE) {
+            // A native playback path stopped unexpectedly. Do not report the
+            // logical voice as playing while its spatial pair is desynchronized.
+            m_state->playbackState = AudioPlaybackState::Failed;
+        }
+    }
     return m_state->playbackState;
 }
 bool AudioVoice::Play() noexcept {
