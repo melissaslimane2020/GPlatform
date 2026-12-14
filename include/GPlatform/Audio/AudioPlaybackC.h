@@ -52,12 +52,18 @@ typedef struct GpAudioFormat {
     uint32_t channels;
 } GpAudioFormat;
 
+typedef struct GpAudioMetadata {
+    char title[256]; char artist[256]; char album[256]; char album_artist[256];
+    char genre[128]; char comment[512]; char artwork_uri[512];
+    uint32_t year; uint32_t track_number; uint32_t track_count;
+    uint32_t disc_number; uint32_t disc_count; uint64_t duration_milliseconds;
+} GpAudioMetadata;
+
 typedef struct GpAudioPlaybackEvent {
     uint64_t sequence;
     uint32_t type;
     uint64_t engine_frame;
     uint64_t source_frame;
-    GpAudioVoiceId voice_id;
     char source_path[512];
     char error_message[256];
 } GpAudioPlaybackEvent;
@@ -92,6 +98,16 @@ int32_t gp_audio_voice_set_pitch(GpAudioPlaybackEngine* engine, GpAudioVoiceId v
 int32_t gp_audio_voice_set_looping(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, int32_t looping);
 int32_t gp_audio_voice_set_loop_region(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice,
     uint64_t begin_frame, uint64_t end_frame);
+int32_t gp_audio_voice_get_loop_region(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice,
+    uint64_t* out_begin_frame, uint64_t* out_end_frame);
+int32_t gp_audio_voice_clear_loop_region(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice);
+int32_t gp_audio_voice_set_doppler(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, float factor);
+int32_t gp_audio_voice_set_spatial_blend(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, float blend);
+int32_t gp_audio_voice_set_priority(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, float priority);
+int32_t gp_audio_voice_set_stealable(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, int32_t stealable);
+int32_t gp_audio_voice_set_direction(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, const float direction[3]);
+int32_t gp_audio_voice_set_metadata(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, const GpAudioMetadata* metadata);
+int32_t gp_audio_voice_get_metadata(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, GpAudioMetadata* out_metadata);
 int32_t gp_audio_voice_set_position(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, const float position[3]);
 int32_t gp_audio_voice_set_velocity(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, const float velocity[3]);
 int32_t gp_audio_voice_get_source_format(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, GpAudioFormat* out_format);
