@@ -17,6 +17,11 @@ int main()
 
     ThemeDesignerModel model(manager);
     if (!model.Load(path)) return 2;
+    ThemeTokenRegistry enumeratedRegistry;
+    if (!enumeratedRegistry.Import(ThemePalette{}, ThemeMetrics{})) return 47;
+    const auto registeredKeys = enumeratedRegistry.Keys();
+    if (registeredKeys.size() != enumeratedRegistry.Size() || registeredKeys.size() !=
+        ThemeTokenRegistry::ColorTokenCount() + ThemeTokenRegistry::MetricTokenCount()) return 48;
     const auto original = manager.Palette().accent;
     if (!model.UpdateToken("color.accent", ThemeDesignerValue{RGB(12, 34, 56)})) return 3;
     if (manager.Palette().accent != RGB(12, 34, 56) || !model.HasUnsavedChanges()) return 4;

@@ -1,5 +1,6 @@
 #include "GPlatform/Editor/Win32WidgetStylingAdapter.hpp"
 #include <cstdlib>
+#include <algorithm>
 
 using namespace GPlatform::Editor;
 
@@ -122,6 +123,28 @@ int main()
     FillRect(dc, &brushRect, dynamicBrush);
     if (GetPixel(dc, 5, 5) != disabled.background) { DestroyWindow(root); return 23; }
     DestroyWindow(root);
+
+    // Recreate the HWND tree and verify the adapter can attach/detach repeatedly.
+    HWND recreatedRoot = CreateWindowExW(0, L"STATIC", L"adapter-recreated-root", WS_OVERLAPPED,
+        0, 0, 180, 80, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!recreatedRoot) return 33;
+    HWND recreatedButton = CreateWindowExW(0, L"BUTTON", L"recreated", WS_CHILD | WS_VISIBLE,
+        0, 0, 100, 30, recreatedRoot, reinterpret_cast<HMENU>(104), GetModuleHandleW(nullptr), nullptr);
+    if (!recreatedButton) { DestroyWindow(recreatedRoot); return 34; }
+    adapter.ApplyToWindow(recreatedRoot, ResolveTestWidget);
+    SendMessageW(recreatedButton, WM_MOUSEMOVE, 0, 0);
+    if (engine.GetState("adapter/button") != WidgetVisualState::Hover) { DestroyWindow(recreatedRoot); return 35; }
+    RECT suggested{0, 0, 200, 100};
+    SendMessageW(recreatedRoot, WM_DPICHANGED, MAKELONG(120, 120), reinterpret_cast<LPARAM>(&suggested));
+    if (!IsWindow(recreatedRoot) || !IsWindow(recreatedButton)) { DestroyWindow(recreatedRoot); return 36; }
+    DestroyWindow(recreatedRoot);
+
+    const DWORD gdiBeforeRebuild = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    for (int iteration = 0; iteration < 24; ++iteration)
+        adapter.RebuildResources(palette, metrics);
+    const DWORD gdiAfterRebuild = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    if (gdiBeforeRebuild != 0 && gdiAfterRebuild > gdiBeforeRebuild + 2) return 37;
+
     SelectObject(dc, oldBitmap);
     DeleteObject(bitmap);
     DeleteDC(dc);

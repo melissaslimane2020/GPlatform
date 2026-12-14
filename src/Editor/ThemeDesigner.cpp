@@ -692,6 +692,7 @@ namespace GPlatform::Editor
                     const bool exported = state->model.Export(output);
                     SetStatus(*state, exported ? L"Complete theme (tokens, Widget overrides and State Styles) exported." :
                         L"Theme export failed validation or file persistence.", !exported);
+                    if (exported && savingPreset && state->category == ThemeDesignerCategory::Presets) PopulateTokens(*state);
                     return 0;
                 }
                 if (command == TokenColorPickerId)
