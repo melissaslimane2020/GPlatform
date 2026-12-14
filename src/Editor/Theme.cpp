@@ -469,7 +469,7 @@ namespace GPlatform::Editor
         for (const unsigned char ch : logicalId)
             if (ch == '/' || ch == 92 || ch == '=' || ch == 13 || ch == 10) return false;
         for (const auto& [registeredRoot, registeredId] : RootLogicalIdentities)
-            if (registeredRoot != root && IsWindow(registeredRoot) && registeredId == logicalId) return false;
+            if (registeredRoot != root && IsWindow(registeredRoot) && std::string_view(registeredId) == logicalId) return false;
         try { RootLogicalIdentities[root] = std::string(logicalId); return true; }
         catch (...) { return false; }
     }
