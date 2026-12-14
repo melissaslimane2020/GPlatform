@@ -571,7 +571,7 @@ namespace GPlatform::Editor
                 style.fontPoints < -1 || style.fontPoints > 72 ||
                 style.fontWeight < -1 || style.fontWeight > 1000 ||
                 style.width < -1 || style.width > 8192 || style.height < -1 || style.height > 8192 ||
-                style.fontFace.find_first_of(L"\\r\\n=") != std::wstring::npos) return false;
+                style.fontFace.find_first_of(L"\r\n=") != std::wstring::npos) return false;
         }
         m_palette = palette;
         m_metrics = metrics;
@@ -619,17 +619,17 @@ namespace GPlatform::Editor
             {
                 const auto prefix = "widget." + EncodeWidgetKey(id) + ".";
                 const auto widgetColor = [&](const char* field, COLORREF value)
-                { if (value != CLR_INVALID) output << prefix << field << '=' << std::hex << static_cast<unsigned long>(value) << std::dec << '\\n'; };
+                { if (value != CLR_INVALID) output << prefix << field << '=' << std::hex << static_cast<unsigned long>(value) << std::dec << '\n'; };
                 const auto widgetMetric = [&](const char* field, int value)
-                { if (value >= 0) output << prefix << field << '=' << value << '\\n'; };
+                { if (value >= 0) output << prefix << field << '=' << value << '\n'; };
                 widgetColor("background", style.background); widgetColor("foreground", style.foreground);
                 widgetColor("border", style.border); widgetColor("hover", style.hover); widgetColor("pressed", style.pressed);
                 widgetMetric("border_thickness", style.borderThickness); widgetMetric("corner_radius", style.cornerRadius);
                 widgetMetric("font_points", style.fontPoints); widgetMetric("font_weight", style.fontWeight);
                 widgetMetric("width", style.width); widgetMetric("height", style.height);
-                if (!style.fontFace.empty()) output << prefix << "font_face=" << std::string(style.fontFace.begin(), style.fontFace.end()) << '\\n';
-                output << prefix << "enabled=" << (style.enabled ? 1 : 0) << '\\n';
-                output << prefix << "visible=" << (style.visible ? 1 : 0) << '\\n';
+                if (!style.fontFace.empty()) output << prefix << "font_face=" << std::string(style.fontFace.begin(), style.fontFace.end()) << '\n';
+                output << prefix << "enabled=" << (style.enabled ? 1 : 0) << '\n';
+                output << prefix << "visible=" << (style.visible ? 1 : 0) << '\n';
             }
             output.close();
             if (!output) { DeleteFileW(temporary.c_str()); return false; }
