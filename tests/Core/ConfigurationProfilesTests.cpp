@@ -51,7 +51,7 @@ int main()
         }
 
         Configuration configuration;
-        Require(configuration.Set("memory.frame_arena_bytes", "2097152"),
+        Require(configuration.Set("project.custom_flag", "keep"),
             "base configuration setup failed");
         std::vector<ConfigurationValidationIssue> issues;
         Require(ConfigurationProfileManager::Load(ConfigurationProfile::Development,
@@ -62,7 +62,7 @@ int main()
             "profile override was not applied");
         Require(configuration.GetInt("jobs.worker_count", 0) == 6,
             "profile worker setting was not applied");
-        Require(configuration.Get("memory.frame_arena_bytes") == "2097152",
+        Require(configuration.Get("project.custom_flag") == "keep",
             "profile load discarded unrelated base settings");
 
         Require(ConfigurationProfileManager::Load(ConfigurationProfile::Production,
@@ -71,6 +71,17 @@ int main()
             "switching profiles did not replace profile identity");
         Require(configuration.GetBool("renderer.vsync", false),
             "switching profiles did not replace the previous profile value");
+
+        Require(ConfigurationProfileManager::Load(ConfigurationProfile::Development,
+            root, configuration, &issues), "Development profile reload failed");
+        Require(configuration.GetBool("editor.auto_save", false),
+            "Development profile did not enable auto-save");
+        Require(ConfigurationProfileManager::Load(ConfigurationProfile::Player,
+            root, configuration, &issues), "Player profile failed to load");
+        Require(!configuration.GetBool("editor.auto_save", true),
+            "Player profile inherited an editor-only setting from Development");
+        Require(configuration.Get("project.custom_flag") == "keep",
+            "profile switch discarded unrelated configuration");
 
         const auto beforeFailure = configuration.Get("runtime.profile");
         Require(!ConfigurationProfileManager::Load(ConfigurationProfile::Editor,
