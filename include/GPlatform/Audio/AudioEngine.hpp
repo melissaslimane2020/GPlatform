@@ -189,6 +189,18 @@ struct AudioConcurrencyStats {
     std::uint64_t activeRuleChecks = 0;
 };
 
+// Live aggregate for a named voice group. Counts include scheduled and paused voices.
+struct AudioVoiceGroupStats {
+    std::string name;
+    std::uint64_t totalVoices = 0;
+    std::uint64_t playingVoices = 0;
+    std::uint64_t pausedVoices = 0;
+    std::uint64_t scheduledVoices = 0;
+    std::uint64_t virtualizedVoices = 0;
+    float volume = 1.0f;
+    bool muted = false;
+};
+
 struct AudioVoiceVirtualizationStats {
     std::uint64_t virtualized = 0;
     std::uint64_t reactivated = 0;
@@ -526,6 +538,12 @@ public:
     [[nodiscard]] bool SetConcurrencyRule(const AudioConcurrencyRule& rule);
     [[nodiscard]] bool RemoveConcurrencyRule(AudioConcurrencyScope scope, const std::string& key);
     [[nodiscard]] AudioConcurrencyStats GetConcurrencyStats() const noexcept;
+    // Named groups are live control domains independent of buses and concurrency limits.
+    // Settings persist for future voices assigned to the same concurrencyGroup name.
+    [[nodiscard]] bool GetVoiceGroupStats(const std::string& name, AudioVoiceGroupStats& stats) const noexcept;
+    [[nodiscard]] bool SetVoiceGroupVolume(const std::string& name, float volume) noexcept;
+    [[nodiscard]] bool SetVoiceGroupMuted(const std::string& name, bool muted) noexcept;
+    [[nodiscard]] std::size_t StopVoiceGroup(const std::string& name) noexcept;
     // Installs or updates a live room-reflection and high-frequency damping stage on a bus.
     [[nodiscard]] bool SetBusAcousticEnvironment(const std::string& name, const AudioAcousticEnvironment& environment);
     [[nodiscard]] bool GetBusAcousticEnvironment(const std::string& name, AudioAcousticEnvironment& environment) const noexcept;
