@@ -228,7 +228,7 @@ struct AudioInterruptionStats {
 enum class AudioPlaybackErrorCode : std::uint8_t {
     None, InvalidRequest, FileNotFound, SourceFileRejected, EngineUnavailable,
     BusUnavailable, VoiceLimitReached, DecoderInitializationFailed,
-    PlaybackStartFailed, RuntimePlaybackFailure, RecoveryFailed
+    PlaybackStartFailed, RuntimePlaybackFailure, RecoveryFailed, MemoryBudgetExceeded
 };
 struct AudioVoiceAllocationStats {
     std::uint64_t allocationRequests = 0;
