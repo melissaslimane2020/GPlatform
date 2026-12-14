@@ -55,6 +55,14 @@ int main()
     custom.hdc = dc;
     if (adapter.HandleCustomDraw(&custom.hdr, ResolveTestWidget) != CDRF_DODEFAULT) return 9;
     if (custom.clrText != disabled.foreground || custom.clrTextBk != disabled.background) return 10;
+    HMENU menu = CreateMenu();
+    if (!menu || !AppendMenuW(menu, MF_STRING, 501, L"Menu item")) return 26;
+    DRAWITEMSTRUCT menuItem{};
+    menuItem.CtlType = ODT_MENU; menuItem.hwndItem = reinterpret_cast<HWND>(menu); menuItem.hDC = dc;
+    menuItem.rcItem = RECT{0, 0, 120, 30}; menuItem.itemID = 501; menuItem.itemState = ODS_SELECTED;
+    if (!adapter.DrawItem(&menuItem, ResolveTestWidget)) { DestroyMenu(menu); return 27; }
+    if (GetPixel(dc, 110, 15) != palette.selectionBackground) { DestroyMenu(menu); return 28; }
+    DestroyMenu(menu);
 
     HWND root = CreateWindowExW(0, L"STATIC", L"adapter-test-root", WS_OVERLAPPED,
         0, 0, 180, 80, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
