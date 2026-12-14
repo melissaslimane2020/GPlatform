@@ -394,7 +394,6 @@ namespace GPlatform::Audio
                     (std::max)(std::abs(limitedLeft), std::abs(limitedRight)));
             }
 
-            m_masterGainCurrentPublished.store(m_masterGainCurrent, std::memory_order_relaxed);
             m_appliedGain.store(m_masterGainCurrent * m_limiterGain, std::memory_order_relaxed);
             m_peakBeforeLimiter.store(blockPeakBefore, std::memory_order_relaxed);
             m_peakAfterLimiter.store(blockPeakAfter, std::memory_order_relaxed);
