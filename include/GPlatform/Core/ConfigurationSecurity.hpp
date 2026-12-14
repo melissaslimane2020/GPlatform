@@ -17,7 +17,7 @@ namespace GPlatform::Core
             std::string_view plaintext, std::string& protectedValue, std::string* error = nullptr);
         [[nodiscard]] static bool UnprotectSecret(
             std::string_view protectedValue, std::string& plaintext, std::string* error = nullptr);
-        [[nodiscard]] static bool IsSensitiveKey(std::string_view key) noexcept;
+        [[nodiscard]] static bool IsSensitiveKey(std::string_view key);
         [[nodiscard]] static std::string Redact(std::string_view key, std::string_view value);
     };
 }
