@@ -7,22 +7,53 @@ namespace GPlatform::Editor
     namespace
     {
         constexpr UINT_PTR ThemeDispatcherSubclassId = 0x47505448u;
+        constexpr wchar_t ThemeDispatcherWindowClass[] = L"GPlatform.ThemeChangeDispatcher";
     }
 
     ThemeChangeDispatcher::~ThemeChangeDispatcher()
     {
+        // HWND subclassing and message-only window destruction are UI-thread
+        // operations. All owners must release the dispatcher on its UI thread.
+        if (m_uiThreadId != 0 && GetCurrentThreadId() != m_uiThreadId)
+            return;
         while (!m_subscriptions.empty())
             Unsubscribe(m_subscriptions.begin()->first);
+        if (m_dispatchWindow && IsWindow(m_dispatchWindow))
+            DestroyWindow(m_dispatchWindow);
+        m_dispatchWindow = nullptr;
+        std::lock_guard lock(m_pendingMutex);
+        m_pending.clear();
+    }
+
+    bool ThemeChangeDispatcher::EnsureDispatchWindow() noexcept
+    {
+        if (m_dispatchWindow && IsWindow(m_dispatchWindow)) return true;
+        if (m_uiThreadId == 0) m_uiThreadId = GetCurrentThreadId();
+        if (m_uiThreadId != GetCurrentThreadId()) return false;
+
+        static const ATOM windowClass = []() noexcept {
+            WNDCLASSEXW cls{};
+            cls.cbSize = sizeof(cls);
+            cls.lpfnWndProc = &ThemeChangeDispatcher::DispatchWindowProc;
+            cls.hInstance = GetModuleHandleW(nullptr);
+            cls.lpszClassName = ThemeDispatcherWindowClass;
+            const ATOM registered = RegisterClassExW(&cls);
+            return registered ? registered : (GetLastError() == ERROR_CLASS_ALREADY_EXISTS ? 1 : 0);
+        }();
+        if (!windowClass) return false;
+
+        m_dispatchWindow = CreateWindowExW(0, ThemeDispatcherWindowClass, L"",
+            0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), this);
+        return m_dispatchWindow != nullptr;
     }
 
     void ThemeChangeDispatcher::Subscribe(HWND root, ThemeChangeCallback callback)
     {
         if (!root || !callback || !IsWindow(root)) return;
         const DWORD threadId = GetWindowThreadProcessId(root, nullptr);
-        // The current implementation intentionally supports windows owned by
-        // the publishing UI thread only. Never call a foreign HWND callback
-        // synchronously from the wrong thread.
         if (threadId == 0 || threadId != GetCurrentThreadId()) return;
+        if (m_uiThreadId != 0 && m_uiThreadId != threadId) return;
+        if (!EnsureDispatchWindow()) return;
 
         Unsubscribe(root);
         auto subscription = std::make_shared<Subscription>();
@@ -48,6 +79,7 @@ namespace GPlatform::Editor
 
     void ThemeChangeDispatcher::Unsubscribe(HWND root)
     {
+        if (m_uiThreadId != 0 && GetCurrentThreadId() != m_uiThreadId) return;
         const auto found = m_subscriptions.find(root);
         if (found == m_subscriptions.end()) return;
         const auto subscription = found->second;
@@ -59,7 +91,54 @@ namespace GPlatform::Editor
     void ThemeChangeDispatcher::Publish(const ThemeChangeSet& changes)
     {
         if (changes.IsEmpty() || !changes.IsValid()) return;
+        if (m_uiThreadId == 0) return;
+        if (GetCurrentThreadId() == m_uiThreadId)
+        {
+            DispatchOnUiThread(changes);
+            return;
+        }
 
+        const ULONG_PTR id = m_nextPendingId.fetch_add(1, std::memory_order_relaxed);
+        if (id == 0) return;
+        try
+        {
+            {
+                std::lock_guard lock(m_pendingMutex);
+                m_pending.emplace(id, changes);
+            }
+            // Post to the dispatcher's private message-only HWND, not to each
+            // subscriber HWND. A destroyed/reused subscriber handle therefore
+            // cannot receive an old theme payload.
+            if (!m_dispatchWindow || !PostMessageW(m_dispatchWindow, DispatchMessage,
+                static_cast<WPARAM>(id), 0))
+            {
+                std::lock_guard lock(m_pendingMutex);
+                m_pending.erase(id);
+            }
+        }
+        catch (...)
+        {
+            std::lock_guard lock(m_pendingMutex);
+            m_pending.erase(id);
+        }
+    }
+
+    void ThemeChangeDispatcher::DispatchPending(ULONG_PTR id) noexcept
+    {
+        ThemeChangeSet changes;
+        {
+            std::lock_guard lock(m_pendingMutex);
+            const auto found = m_pending.find(id);
+            if (found == m_pending.end()) return;
+            changes = std::move(found->second);
+            m_pending.erase(found);
+        }
+        DispatchOnUiThread(changes);
+    }
+
+    void ThemeChangeDispatcher::DispatchOnUiThread(const ThemeChangeSet& changes) noexcept
+    {
+        if (GetCurrentThreadId() != m_uiThreadId) return;
         std::vector<std::shared_ptr<Subscription>> snapshot;
         try
         {
@@ -70,10 +149,7 @@ namespace GPlatform::Editor
 
         for (const auto& subscription : snapshot)
         {
-            if (!subscription || !subscription->root ||
-                subscription->threadId != GetCurrentThreadId())
-                continue;
-
+            if (!subscription || !subscription->root) continue;
             const auto current = m_subscriptions.find(subscription->root);
             if (current == m_subscriptions.end() || current->second != subscription)
                 continue;
@@ -83,15 +159,35 @@ namespace GPlatform::Editor
                 Unsubscribe(subscription->root);
                 continue;
             }
-
             try { subscription->callback(subscription->root, changes); }
-            catch (...) { /* One faulty subscriber must not block the remaining windows. */ }
+            catch (...) { /* A faulty subscriber must not block other windows. */ }
         }
     }
 
     std::size_t ThemeChangeDispatcher::SubscriberCount() const noexcept
     {
         return m_subscriptions.size();
+    }
+
+    LRESULT CALLBACK ThemeChangeDispatcher::DispatchWindowProc(HWND window, UINT message,
+        WPARAM wParam, LPARAM lParam) noexcept
+    {
+        auto* owner = reinterpret_cast<ThemeChangeDispatcher*>(
+            GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (message == WM_NCCREATE)
+        {
+            const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+            owner = create ? static_cast<ThemeChangeDispatcher*>(create->lpCreateParams) : nullptr;
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(owner));
+        }
+        if (owner && message == DispatchMessage)
+        {
+            owner->DispatchPending(static_cast<ULONG_PTR>(wParam));
+            return 0;
+        }
+        if (message == WM_NCDESTROY)
+            SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+        return DefWindowProcW(window, message, wParam, lParam);
     }
 
     LRESULT CALLBACK ThemeChangeDispatcher::SubclassProc(HWND window, UINT message,
