@@ -271,7 +271,7 @@ namespace GPlatform::Editor
         }
         InvalidateRect(child, nullptr, TRUE);
         }
-        catch (...) {}
+        catch (...) { RemoveWindowSubclass(child, WidgetInputProc, InputSubclassId); }
         return TRUE;
     }
 
