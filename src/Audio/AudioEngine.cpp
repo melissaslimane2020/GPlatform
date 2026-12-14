@@ -1362,6 +1362,9 @@ bool AudioVoice::Play() noexcept {
         }
         return false;
     }
+    const ma_uint64 immediateStartFrame = ma_engine_get_time_in_pcm_frames(&owner->engine);
+    ma_sound_set_start_time_in_pcm_frames(&m_state->sound, immediateStartFrame);
+    ma_sound_set_start_time_in_pcm_frames(&m_state->nonSpatialSound, immediateStartFrame);
     if (ma_sound_start(&m_state->sound) != MA_SUCCESS) return false;
     if (ma_sound_start(&m_state->nonSpatialSound) != MA_SUCCESS) {
         (void)ma_sound_stop(&m_state->sound);
@@ -1415,6 +1418,9 @@ bool AudioVoice::Stop() noexcept {
     }
     ma_sound_reset_stop_time_and_fade(&m_state->sound);
     ma_sound_reset_stop_time_and_fade(&m_state->nonSpatialSound);
+    const ma_uint64 stoppedAtFrame = ma_engine_get_time_in_pcm_frames(&owner->engine);
+    ma_sound_set_start_time_in_pcm_frames(&m_state->sound, stoppedAtFrame);
+    ma_sound_set_start_time_in_pcm_frames(&m_state->nonSpatialSound, stoppedAtFrame);
     m_state->pausedFrame = 0;
     m_state->scheduledStartFrame = 0;
     m_state->scheduledStopFrame = 0;
