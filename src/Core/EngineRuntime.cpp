@@ -9,9 +9,46 @@
 #include <system_error>
 #include <cstdlib>
 #include <string>
+#include <functional>
 
 namespace GPlatform::Core
 {
+    namespace
+    {
+        struct ScopeExit final
+        {
+            std::function<void()> action;
+            ~ScopeExit() { if (action) action(); }
+        };
+    }
+
+    void EngineRuntime::PublishRuntimeEvent(RuntimeEventKind kind, RuntimeLifecycleState state,
+        std::string subsystem, std::string message) noexcept
+    {
+        try
+        {
+            const auto previous = m_lifecycleState.exchange(state, std::memory_order_acq_rel);
+            if (previous != state)
+            {
+                RuntimeEvent changed;
+                changed.kind = RuntimeEventKind::StateChanged;
+                changed.previousState = previous;
+                changed.state = state;
+                changed.subsystem = subsystem;
+                changed.message = message;
+                (void)m_runtimeEvents.Publish(std::move(changed));
+            }
+
+            RuntimeEvent event;
+            event.kind = kind;
+            event.previousState = previous;
+            event.state = state;
+            event.subsystem = std::move(subsystem);
+            event.message = std::move(message);
+            (void)m_runtimeEvents.Publish(std::move(event));
+        }
+        catch (...) {}
+    }
     EngineRuntime::EngineRuntime()
         : m_faultRecovery((std::filesystem::current_path() / "Logs" / "runtime-faults.log").string()),
           m_resources(&m_events) {}
@@ -22,6 +59,13 @@ namespace GPlatform::Core
                                    const std::vector<std::string>& commandLineOverrides)
     {
         if (m_initialized) return true;
+        PublishRuntimeEvent(RuntimeEventKind::StartupBeginning, RuntimeLifecycleState::Starting, "engine");
+        ScopeExit startupFailure{[this]()
+        {
+            if (!m_initialized)
+                PublishRuntimeEvent(RuntimeEventKind::SystemError, RuntimeLifecycleState::Faulted,
+                    "engine", "Engine initialization failed before reaching the running state.");
+        }};
         (void)Logger::Initialize();
         m_configPath = configPath;
 
@@ -213,6 +257,8 @@ namespace GPlatform::Core
         m_tasks.SetFaultHandler([this](const std::string& taskName, const std::string& message)
         {
             (void)m_faultRecovery.ReportFault(taskName, message, RuntimeFaultSeverity::Serious);
+            PublishRuntimeEvent(RuntimeEventKind::FaultReported, LifecycleState(), taskName, message);
+            PublishRuntimeEvent(RuntimeEventKind::SystemError, LifecycleState(), taskName, message);
         });
 
         // Startup layer composition is silent; live updates publish after readiness.
@@ -220,6 +266,7 @@ namespace GPlatform::Core
         m_initialized = true;
         SaveConfiguration();
         m_events.Publish(EngineInitializedEvent{});
+        PublishRuntimeEvent(RuntimeEventKind::EngineStarted, RuntimeLifecycleState::Running, "engine");
         Logger::Write(LogLevel::Info, L"Core engine services initialized.");
         return true;
     }
@@ -250,6 +297,7 @@ namespace GPlatform::Core
     void EngineRuntime::Shutdown() noexcept
     {
         if (!m_initialized) return;
+        PublishRuntimeEvent(RuntimeEventKind::ShutdownBeginning, RuntimeLifecycleState::Stopping, "engine");
         SaveConfiguration();
         m_subsystems.Shutdown();
         m_faultRecovery.Clear();
@@ -259,6 +307,7 @@ namespace GPlatform::Core
         m_config.SetEventBus(nullptr);
         m_events.Clear();
         m_initialized = false;
+        PublishRuntimeEvent(RuntimeEventKind::EngineStopped, RuntimeLifecycleState::Stopped, "engine");
         Logger::Write(LogLevel::Info, L"Core engine services shut down.");
         Logger::Shutdown();
     }
