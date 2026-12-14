@@ -175,7 +175,10 @@ public:
     [[nodiscard]] explicit operator bool() const noexcept;
     [[nodiscard]] bool IsPlaying() const noexcept;
     [[nodiscard]] bool IsPaused() const noexcept;
-    // Native decoded source format, before miniaudio converts it to the engine mix format.\n    [[nodiscard]] bool GetSourceFormat(AudioFormatInfo& format) const noexcept;\n    [[nodiscard]] AudioPlaybackState GetPlaybackState() const noexcept;
+    // Native decoded source format, before miniaudio converts it to the engine mix format.
+    [[nodiscard]] bool GetSourceFormat(AudioFormatInfo& format) const noexcept;
+    // Reopens both playback paths and resumes from the last readable source frame.
+    [[nodiscard]] bool RecoverDecoder() noexcept;\n    [[nodiscard]] AudioPlaybackState GetPlaybackState() const noexcept;
     [[nodiscard]] bool Play() noexcept;
     [[nodiscard]] bool Pause() noexcept;
     [[nodiscard]] bool Stop() noexcept;
@@ -217,7 +220,8 @@ public:
     [[nodiscard]] bool IsInitialized() const noexcept;
     [[nodiscard]] std::uint32_t GetSampleRate() const noexcept;
     [[nodiscard]] std::uint32_t GetChannels() const noexcept;
-    // Engine mix/output format. The engine graph mixes float PCM at this rate/channel count.\n    [[nodiscard]] AudioFormatInfo GetOutputFormat() const noexcept;\n    [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
+    // Engine mix/output format. The engine graph mixes float PCM at this rate/channel count.
+    [[nodiscard]] AudioFormatInfo GetOutputFormat() const noexcept;\n    [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
     // Preloads the next source and schedules it at the current source's exact end frame.
     [[nodiscard]] AudioVoice QueueGaplessNext(const AudioVoice& current, const std::filesystem::path& nextPath,
