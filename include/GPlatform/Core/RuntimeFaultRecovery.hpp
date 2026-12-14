@@ -35,6 +35,7 @@ namespace GPlatform::Core
     {
     public:
         using Action = std::function<bool()>;
+        using FaultObserver = std::function<void(const RuntimeFaultRecord&)>;
 
         struct Subsystem
         {
@@ -65,10 +66,16 @@ namespace GPlatform::Core
             return true;
         }
 
+        void SetFaultObserver(FaultObserver observer)
+        {
+            std::scoped_lock lock(m_mutex);
+            m_faultObserver = std::move(observer);
+        }
+
         [[nodiscard]] bool ReportFault(const std::string& subsystem,
             std::string message, RuntimeFaultSeverity severity = RuntimeFaultSeverity::Recoverable)
         {
-            std::scoped_lock lock(m_mutex);
+            std::unique_lock lock(m_mutex);
             const auto found = m_indices.find(subsystem);
             if (found == m_indices.end() || message.empty()) return false;
             RuntimeFaultRecord record;
@@ -82,6 +89,15 @@ namespace GPlatform::Core
             Persist(m_history.back());
             if (severity == RuntimeFaultSeverity::Critical)
                 m_safeMode = true;
+
+            const RuntimeFaultRecord publishedRecord = m_history.back();
+            const auto observer = m_faultObserver;
+            lock.unlock();
+            if (observer)
+            {
+                try { observer(publishedRecord); }
+                catch (...) {}
+            }
             return true;
         }
 
@@ -317,6 +333,7 @@ namespace GPlatform::Core
         std::unordered_map<std::string, std::size_t> m_indices;
         std::vector<RuntimeFaultRecord> m_history;
         std::string m_historyFile;
+        FaultObserver m_faultObserver;
         std::size_t m_sequence = 0;
         bool m_recovering = false;
         bool m_safeMode = false;
