@@ -695,8 +695,7 @@ namespace GPlatform::Editor
 
     bool ThemeManager::RemoveWidgetStyle(const WidgetKey& controlId) noexcept
     {
-        const bool removed = FindWidgetStyle(controlId) != nullptr;
-        if (m_stylingEngine) m_stylingEngine->RemoveWidget(controlId);
+        const bool removed = m_stylingEngine && m_stylingEngine->RemoveWidget(controlId);
         if (removed) RebuildResources();
         return removed;
     }
