@@ -10,6 +10,7 @@
 #include "GPlatform/Core/RuntimeFaultRecovery.hpp"
 #include "GPlatform/Core/SubsystemDependencyGraph.hpp"
 
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <vector>
@@ -36,7 +37,7 @@ namespace GPlatform::Core
         void SaveConfiguration() const noexcept;
         [[nodiscard]] bool IsInitialized() const noexcept { return m_initialized; }
         [[nodiscard]] bool IsSafeMode() const noexcept { return m_faultRecovery.IsSafeMode(); }
-        [[nodiscard]] RuntimeLifecycleState LifecycleState() const noexcept { return m_lifecycleState; }
+        [[nodiscard]] RuntimeLifecycleState LifecycleState() const noexcept { return m_lifecycleState.load(std::memory_order_acquire); }
 
         JobSystem& Jobs() noexcept { return m_jobs; }
         RuntimeTaskCoordinator& Tasks() noexcept { return m_tasks; }
@@ -62,7 +63,7 @@ namespace GPlatform::Core
         Configuration m_userConfig;
         std::unique_ptr<LinearArena> m_frameArena;
         std::filesystem::path m_configPath;
-        RuntimeLifecycleState m_lifecycleState = RuntimeLifecycleState::Cold;
+        std::atomic<RuntimeLifecycleState> m_lifecycleState{RuntimeLifecycleState::Cold};
         bool m_initialized = false;
     };
 }
