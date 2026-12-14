@@ -1263,6 +1263,26 @@ int main()
     assert(voice.GetBus() == "Master");
     assert(voice.SetBus("Effects"));
     assert(voice.GetBus() == "Effects");
+    AudioVoiceRoutingRule genreRoute{};
+    genreRoute.genre = "SFX";
+    genreRoute.targetBus = "Effects";
+    genreRoute.priority = 10;
+    AudioVoiceRoutingRule categoryRoute{};
+    categoryRoute.category = "weapon";
+    categoryRoute.targetBus = "Master";
+    categoryRoute.priority = 20;
+    assert(engine.SetVoiceRoutingRules({genreRoute, categoryRoute}));
+    AudioPlaybackOptions routedOptions = playback;
+    routedOptions.metadata.genre = "SFX";
+    routedOptions.concurrencyCategory = "weapon";
+    AudioVoice routedVoice = engine.PlayFile(wavePath, routedOptions);
+    assert(routedVoice && routedVoice.GetBus() == "Master");
+    assert(engine.GetVoiceRoutingStats().rulesInstalled >= 1);
+    // Replacing policy immediately re-routes the live voice to the best remaining match.
+    assert(engine.SetVoiceRoutingRules({genreRoute}));
+    assert(routedVoice.GetBus() == "Effects");
+    assert(engine.GetVoiceRoutingStats().voicesRouted >= 2);
+    assert(routedVoice.Release());
     // The decoder reports the file's native PCM format while the engine exposes
     // its negotiated float mix format; miniaudio performs the conversion between them.
     AudioFormatInfo sourceFormat{};
