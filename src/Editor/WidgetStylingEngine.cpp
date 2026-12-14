@@ -45,10 +45,11 @@ namespace GPlatform::Editor
         return found == m_entries.end() ? WidgetVisualState::Normal : found->second.active;
     }
 
-    ThemeWidgetStyle WidgetStylingEngine::Resolve(const std::string& key,
+    ResolvedWidgetStyle WidgetStylingEngine::Resolve(const std::string& key,
         const ThemeWidgetStyle& base) const
     {
-        ThemeWidgetStyle result = base;
+        ResolvedWidgetStyle result{base.background, base.foreground, base.border, base.hover,
+            base.pressed, base.borderThickness, base.cornerRadius};
         const auto found = m_entries.find(key);
         if (found == m_entries.end()) return result;
         const auto apply = [&result](const WidgetStylePatch& patch)
