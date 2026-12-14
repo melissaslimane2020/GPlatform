@@ -139,6 +139,53 @@ int main()
     themeManager.ClearRootIdentity(rootRecreated);
     DestroyWindow(rootRecreated);
 
+    // Explicit logical IDs survive sibling reordering and complete HWND tree recreation.
+    HWND stableRoot = CreateWindowW(testClass.lpszClassName, L"Stable", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
+    if (!stableRoot || !themeManager.SetRootIdentity(stableRoot, "test.root.stable")) return 34;
+    HWND stableParent = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, stableRoot,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(200)), instance, nullptr);
+    HWND saveFirst = CreateWindowW(L"BUTTON", L"Save", WS_CHILD, 0, 0, 40, 20, stableParent,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(300)), instance, nullptr);
+    HWND openSecond = CreateWindowW(L"BUTTON", L"Open", WS_CHILD, 0, 0, 40, 20, stableParent,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(300)), instance, nullptr);
+    if (!stableParent || !saveFirst || !openSecond ||
+        !themeManager.SetWidgetLogicalIdentity(stableParent, "layout.main") ||
+        !themeManager.SetWidgetLogicalIdentity(saveFirst, "action.save") ||
+        !themeManager.SetWidgetLogicalIdentity(openSecond, "action.open")) return 35;
+    if (themeManager.SetWidgetLogicalIdentity(openSecond, "action.save")) return 36;
+    const auto saveKey = themeManager.BuildWidgetKey(saveFirst);
+    const auto openKey = themeManager.BuildWidgetKey(openSecond);
+    if (saveKey.empty() || openKey.empty() || saveKey == openKey) return 37;
+    GPlatform::Editor::ThemeWidgetStyle saveStyle{}; saveStyle.background = RGB(9, 19, 29);
+    GPlatform::Editor::ThemeWidgetStyle openStyle{}; openStyle.background = RGB(39, 49, 59);
+    if (!theme.SetWidgetStyle(saveKey, saveStyle) || !theme.SetWidgetStyle(openKey, openStyle)) return 38;
+
+    themeManager.ClearRootIdentity(stableRoot);
+    DestroyWindow(stableRoot);
+    HWND stableRootAgain = CreateWindowW(testClass.lpszClassName, L"Stable recreated", WS_POPUP,
+        0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
+    if (!stableRootAgain || !themeManager.SetRootIdentity(stableRootAgain, "test.root.stable")) return 39;
+    HWND stableParentAgain = CreateWindowW(L"STATIC", L"", WS_CHILD, 0, 0, 80, 80, stableRootAgain,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(200)), instance, nullptr);
+    // Reverse creation order to prove sibling ordinals no longer affect explicitly named widgets.
+    HWND openRecreated = CreateWindowW(L"BUTTON", L"Open", WS_CHILD, 0, 0, 40, 20, stableParentAgain,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(300)), instance, nullptr);
+    HWND saveRecreated = CreateWindowW(L"BUTTON", L"Save", WS_CHILD, 0, 0, 40, 20, stableParentAgain,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(300)), instance, nullptr);
+    if (!stableParentAgain || !openRecreated || !saveRecreated ||
+        !themeManager.SetWidgetLogicalIdentity(stableParentAgain, "layout.main") ||
+        !themeManager.SetWidgetLogicalIdentity(openRecreated, "action.open") ||
+        !themeManager.SetWidgetLogicalIdentity(saveRecreated, "action.save")) return 40;
+    const auto saveKeyAgain = themeManager.BuildWidgetKey(saveRecreated);
+    const auto openKeyAgain = themeManager.BuildWidgetKey(openRecreated);
+    const auto* saveStyleAgain = theme.FindWidgetStyle(saveKeyAgain);
+    const auto* openStyleAgain = theme.FindWidgetStyle(openKeyAgain);
+    if (saveKeyAgain != saveKey || openKeyAgain != openKey ||
+        !saveStyleAgain || saveStyleAgain->background != RGB(9, 19, 29) ||
+        !openStyleAgain || openStyleAgain->background != RGB(39, 49, 59)) return 41;
+    themeManager.ClearRootIdentity(stableRootAgain);
+    DestroyWindow(stableRootAgain);
+
     std::filesystem::remove_all(root, error);
     return error ? 13 : 0;
 }
