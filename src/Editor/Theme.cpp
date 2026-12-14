@@ -127,6 +127,43 @@ namespace GPlatform::Editor
             field = setting.substr(separator + 1);
             return !field.empty();
         }
+        bool ParseWidgetStateSetting(std::string_view setting, std::string& id,
+            WidgetVisualState& state, std::string_view& field) noexcept
+        {
+            constexpr std::string_view prefix = "widget_state.k";
+            if (!setting.starts_with(prefix)) return false;
+            setting.remove_prefix(prefix.size());
+            const auto idEnd = setting.find('.');
+            if (idEnd == std::string_view::npos || !DecodeWidgetKey(setting.substr(0, idEnd), id)) return false;
+            setting.remove_prefix(idEnd + 1);
+            const auto stateEnd = setting.find('.');
+            if (stateEnd == std::string_view::npos) return false;
+            const auto stateName = setting.substr(0, stateEnd);
+            if (stateName == "normal") state = WidgetVisualState::Normal;
+            else if (stateName == "hover") state = WidgetVisualState::Hover;
+            else if (stateName == "pressed") state = WidgetVisualState::Pressed;
+            else if (stateName == "focus") state = WidgetVisualState::Focus;
+            else if (stateName == "selected") state = WidgetVisualState::Selected;
+            else if (stateName == "disabled") state = WidgetVisualState::Disabled;
+            else return false;
+            field = setting.substr(stateEnd + 1);
+            return !field.empty();
+        }
+
+        const char* WidgetStateName(WidgetVisualState state) noexcept
+        {
+            switch (state)
+            {
+            case WidgetVisualState::Normal: return "normal";
+            case WidgetVisualState::Hover: return "hover";
+            case WidgetVisualState::Pressed: return "pressed";
+            case WidgetVisualState::Focus: return "focus";
+            case WidgetVisualState::Selected: return "selected";
+            case WidgetVisualState::Disabled: return "disabled";
+            default: return nullptr;
+            }
+        }
+
         std::string StableWidgetKey(HWND window)
         {
             if (!window || !IsWindow(window)) return {};
@@ -677,6 +714,23 @@ namespace GPlatform::Editor
                         !descriptor.empty() && !logicalId.empty())
                         m_widgetIdentityOverrides[descriptor] = logicalId;
                 }
+                else if (key.starts_with("widget_state.k"))
+                {
+                    std::string id; std::string_view field;
+                    WidgetVisualState state{};
+                    if (ParseWidgetStateSetting(key, id, state, field))
+                    {
+                        WidgetStylePatch patch{};
+                        if (const auto* existing = m_stylingEngine->FindStateStyle(id, state)) patch = *existing;
+                        if (field == "background") patch.background = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
+                        else if (field == "foreground") patch.foreground = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
+                        else if (field == "border") patch.border = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
+                        else if (field == "border_thickness") patch.borderThickness = std::stoi(std::string(value));
+                        else if (field == "corner_radius") patch.cornerRadius = std::stoi(std::string(value));
+                        else continue;
+                        if (!m_stylingEngine->SetStateStyle(id, state, patch)) return false;
+                    }
+                }
                 else
                 {
                     std::string id; std::string_view field;
@@ -782,6 +836,27 @@ namespace GPlatform::Editor
                 if (!style.fontFace.empty()) output << prefix << "font_face=" << std::string(style.fontFace.begin(), style.fontFace.end()) << '\n';
                 output << prefix << "enabled=" << (style.enabled ? 1 : 0) << '\n';
                 output << prefix << "visible=" << (style.visible ? 1 : 0) << '\n';
+            }
+            for (const auto& [id, entry] : m_stylingEngine->StateEntries())
+            {
+                for (std::size_t index = 0; index < entry.styles.size(); ++index)
+                {
+                    const auto state = static_cast<WidgetVisualState>(index);
+                    const char* stateName = WidgetStateName(state);
+                    if (!stateName) continue;
+                    const auto& patch = entry.styles[index];
+                    if (patch.IsEmpty()) continue;
+                    const auto prefix = "widget_state.k" + EncodeWidgetKey(id) + "." + stateName + ".";
+                    const auto patchColor = [&](const char* field, COLORREF value)
+                    { if (value != CLR_INVALID) output << prefix << field << '=' << std::hex << static_cast<unsigned long>(value) << std::dec << '\\n'; };
+                    const auto patchMetric = [&](const char* field, int value)
+                    { if (value >= 0) output << prefix << field << '=' << value << '\\n'; };
+                    patchColor("background", patch.background);
+                    patchColor("foreground", patch.foreground);
+                    patchColor("border", patch.border);
+                    patchMetric("border_thickness", patch.borderThickness);
+                    patchMetric("corner_radius", patch.cornerRadius);
+                }
             }
             output.close();
             if (!output) { DeleteFileW(temporary.c_str()); return false; }
