@@ -1,6 +1,6 @@
 #include "GPlatform/Core/EngineRuntime.hpp"
 #include "GPlatform/Core/Logger.hpp"
-#include "GPlatform/Core/ConfigurationProfiles.hpp""
+#include "GPlatform/Core/ConfigurationProfiles.hpp"
 
 #include <algorithm>
 #include <system_error>
