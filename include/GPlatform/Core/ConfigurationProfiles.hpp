@@ -5,19 +5,14 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace GPlatform::Core
 {
-    enum class ConfigurationProfile
-    {
-        Development,
-        Production,
-        Editor,
-        Player
-    };
+    enum class ConfigurationProfile { Development, Production, Editor, Player };
 
     class ConfigurationProfileManager final
     {
@@ -26,12 +21,8 @@ namespace GPlatform::Core
         [[nodiscard]] static const char* Name(ConfigurationProfile profile) noexcept;
         [[nodiscard]] static ConfigurationProfile Resolve(std::string_view requested,
             ConfigurationProfile fallback = ConfigurationProfile::Editor);
-
-        // Loads Profiles/<Profile>.cfg transactionally on top of the supplied
-        // configuration. Missing or invalid profile files are reported, never ignored.
         [[nodiscard]] static bool Load(ConfigurationProfile profile,
-            const std::filesystem::path& profilesDirectory,
-            Configuration& configuration,
+            const std::filesystem::path& profilesDirectory, Configuration& configuration,
             std::vector<ConfigurationValidationIssue>* issues = nullptr);
     };
 
@@ -52,15 +43,15 @@ namespace GPlatform::Core
         using Values = std::map<std::string, std::string>;
         using MigrationStep = std::function<bool(Values&, ConfigurationMigrationReport&,
             std::vector<ConfigurationValidationIssue>&)>;
-
         static constexpr int CurrentVersion = 2;
-        ConfigurationMigrationManager();
 
+        ConfigurationMigrationManager();
         [[nodiscard]] bool Register(int fromVersion, MigrationStep migration,
             std::string* error = nullptr);
         [[nodiscard]] bool Migrate(const std::filesystem::path& path, int targetVersion,
             ConfigurationMigrationReport& report,
-            std::vector<ConfigurationValidationIssue>* issues = nullptr) const;
+            std::vector<ConfigurationValidationIssue>* issues = nullptr,
+            std::shared_ptr<const ConfigurationSchema> schema = {}) const;
     private:
         std::map<int, MigrationStep> m_migrations;
     };
