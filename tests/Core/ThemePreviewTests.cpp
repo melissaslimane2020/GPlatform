@@ -18,11 +18,28 @@ int main()
         return 2;
     }
 
+    ThemeWidgetStyle originalStyle;
+    originalStyle.background = RGB(21, 31, 41);
+    originalStyle.foreground = RGB(230, 231, 232);
+    originalStyle.width = 240;
+    originalStyle.fontFace = L"Segoe UI";
+    if (!manager.SetWidgetStyle("theme-preview-test-widget", originalStyle))
+    { DestroyWindow(root); return 17; }
+    WidgetStylePatch originalPatch;
+    originalPatch.background = RGB(51, 61, 71);
+    if (!manager.SetWidgetStateStyle("theme-preview-test-widget", WidgetVisualState::Hover, originalPatch) ||
+        !manager.SetWidgetState("theme-preview-test-widget", WidgetVisualState::Hover))
+    { DestroyWindow(root); return 18; }
+
     ThemeChangeDispatcher dispatcher;
     unsigned int notifications = 0;
-    dispatcher.Subscribe(root, [&](HWND target, const ThemeChangeSet&) {
+    bool receivedCompleteSnapshot = false;
+    dispatcher.Subscribe(root, [&](HWND target, const ThemeChangeSet& changes) {
         if (target != root || !IsWindow(target)) return;
         ++notifications;
+        receivedCompleteSnapshot = changes.hasTokens && changes.replaceWidgetStylesAndStates &&
+            changes.widgetStyles.contains("theme-preview-test-widget") &&
+            changes.widgetStates.contains("theme-preview-test-widget");
         manager.ApplyToWindow(target);
         InvalidateRect(target, nullptr, FALSE);
     });
@@ -45,12 +62,34 @@ int main()
     if (!preview.hasTokens || !preview.tokens.SetColor("color.accent", RGB(12, 34, 56)))
     { DestroyWindow(root); return 6; }
     if (!session.ApplyPreview(preview)) { DestroyWindow(root); return 7; }
-    if (manager.Palette().accent != RGB(12, 34, 56) || notifications != 1)
+    if (manager.Palette().accent != RGB(12, 34, 56) || notifications != 1 ||
+        !receivedCompleteSnapshot)
     { DestroyWindow(root); return 8; }
 
     if (!session.Cancel() || session.IsActive()) { DestroyWindow(root); return 9; }
-    if (manager.Palette().accent != originalAccent || notifications != 2)
+    const auto* restoredStyle = manager.FindWidgetStyle("theme-preview-test-widget");
+    const auto restoredStates = manager.WidgetStateEntries();
+    if (manager.Palette().accent != originalAccent || notifications != 2 ||
+        !restoredStyle || restoredStyle->width != originalStyle.width ||
+        !restoredStates.contains("theme-preview-test-widget") ||
+        restoredStates.at("theme-preview-test-widget").active != WidgetVisualState::Hover ||
+        restoredStates.at("theme-preview-test-widget").styles[static_cast<std::size_t>(WidgetVisualState::Hover)].background != originalPatch.background)
     { DestroyWindow(root); return 10; }
+
+    // A widget-style/state preview is also rolled back as a complete transaction.
+    if (!session.Begin()) { DestroyWindow(root); return 19; }
+    ThemeChangeSet widgetPreview;
+    widgetPreview.replaceWidgetStylesAndStates = true;
+    widgetPreview.widgetStyles = manager.WidgetStyles();
+    widgetPreview.widgetStates = manager.WidgetStateEntries();
+    widgetPreview.widgetStyles.at("theme-preview-test-widget").width = 444;
+    widgetPreview.widgetStates.at("theme-preview-test-widget").styles[static_cast<std::size_t>(WidgetVisualState::Hover)].background = RGB(90, 80, 70);
+    if (!session.ApplyPreview(widgetPreview) ||
+        manager.FindWidgetStyle("theme-preview-test-widget")->width != 444 ||
+        !session.Cancel() ||
+        manager.FindWidgetStyle("theme-preview-test-widget")->width != originalStyle.width ||
+        manager.WidgetStateEntries().at("theme-preview-test-widget").styles[static_cast<std::size_t>(WidgetVisualState::Hover)].background != originalPatch.background)
+    { DestroyWindow(root); return 20; }
 
     if (!session.Begin()) { DestroyWindow(root); return 11; }
     preview.tokens = ThemeTokenRegistry{};
