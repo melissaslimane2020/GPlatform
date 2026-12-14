@@ -1134,6 +1134,51 @@ int main()
         eventEngine.Shutdown();
     }
 
+    // Playback history persists real PCM positions and resumes a matching source.
+    {
+        const auto historyPath = wavePath.parent_path() / "gplatform-playback-history-test.dat";
+        std::error_code historyCleanup;
+        std::filesystem::remove(historyPath, historyCleanup);
+        AudioEngine historyEngine;
+        AudioEngineConfig historyConfig{};
+        historyConfig.noDevice = true;
+        historyConfig.maxBuses = 1;
+        historyConfig.timelineBufferFrames = 256;
+        assert(historyEngine.Initialize(historyConfig));
+        AudioPlaybackOptions historyOptions{};
+        historyOptions.metadata.title = "History Resume Track";
+        historyOptions.metadata.artist = "GPlatform";
+        AudioVoice historyVoice = historyEngine.PlayFile(wavePath, historyOptions);
+        assert(historyVoice);
+        std::vector<float> historyPcm(1200u * 2u);
+        std::uint64_t historyRead = 0;
+        assert(historyEngine.ReadPcmFrames(historyPcm.data(), 1200, historyRead));
+        assert(historyRead == 1200);
+        assert(historyEngine.RecordPlaybackHistory(historyVoice));
+        auto historyEntries = historyEngine.GetPlaybackHistory();
+        assert(historyEntries.size() == 1);
+        assert(historyEntries[0].positionFrames >= 1100);
+        assert(historyEntries[0].metadata.title == "History Resume Track");
+        assert(historyEngine.SavePlaybackHistory(historyPath));
+        assert(historyVoice.Stop());
+        historyVoice = {};
+        historyEngine.Shutdown();
+
+        AudioEngine resumedEngine;
+        assert(resumedEngine.Initialize(historyConfig));
+        assert(resumedEngine.LoadPlaybackHistory(historyPath));
+        AudioVoice resumedVoice = resumedEngine.ResumeFromHistory(wavePath);
+        assert(resumedVoice);
+        std::uint64_t resumedCursor = 0;
+        assert(resumedVoice.GetCursorInPcmFrames(resumedCursor));
+        assert(resumedCursor >= 1100 && resumedCursor < 4800);
+        assert(resumedVoice.GetMetadata().title == "History Resume Track");
+        assert(resumedVoice.Stop());
+        resumedVoice = {};
+        resumedEngine.Shutdown();
+        std::filesystem::remove(historyPath, historyCleanup);
+    }
+
     // Memory budget admission uses exact engine-owned buffer accounting and
     // bounded per-voice reservations; failed decoder creation releases its charge.
     {
