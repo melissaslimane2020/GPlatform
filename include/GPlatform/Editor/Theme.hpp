@@ -74,6 +74,7 @@ namespace GPlatform::Editor
         [[nodiscard]] bool ExportTokens(ThemeTokenRegistry& destination) const noexcept;
         [[nodiscard]] bool ImportTokens(const ThemeTokenRegistry& source) noexcept;
         [[nodiscard]] bool SetWidgetStateStyle(const std::string& key, WidgetVisualState state, const WidgetStylePatch& patch) noexcept;
+        [[nodiscard]] const WidgetStylePatch* FindWidgetStateStyle(const std::string& key, WidgetVisualState state) const noexcept;
         [[nodiscard]] bool SetWidgetState(const std::string& key, WidgetVisualState state) noexcept;
         [[nodiscard]] bool RemoveWidgetStateStyle(const std::string& key, WidgetVisualState state) noexcept;
         [[nodiscard]] HBRUSH MenuBrush() const noexcept;
