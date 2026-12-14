@@ -254,6 +254,7 @@ namespace GPlatform::Timeline
             status.activeDecoders = m_scheduler.ActiveDecoderCount();
             status.failedDecoders = m_scheduler.FailedDecoderCount();
             status.audioAttached = m_audioBridge.IsAttached();
+            status.synchronization = m_audioBridge.GetSynchronizationStats();
             status.initialized = m_initialized;
             if (!status.schedulerReady)
                 m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure;
