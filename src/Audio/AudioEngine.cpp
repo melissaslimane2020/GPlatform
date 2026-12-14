@@ -1258,11 +1258,12 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) { m_state->lastError = "Audio engine is not initialized."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::EngineUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
     std::shared_ptr<Detail::AudioVoiceState> voice;
+    bool reusedVoiceSlot = false;
     for (const auto& slot : m_state->voicePool) {
         if (slot.use_count() == 1 && !slot->initialized.load(std::memory_order_acquire) &&
             !slot->lifecycleRegistered) {
             voice = slot;
-            ++m_state->voicePoolStats.reusedVoices;
+            reusedVoiceSlot = true;
             break;
         }
     }
@@ -1498,6 +1499,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         if (!alreadyTracked) m_state->voices.emplace_back(voice);
     } catch (...) { voice->DestroyLocked(); throw; }
     voice->lifecycleRegistered = true;
+    if (reusedVoiceSlot) ++m_state->voicePoolStats.reusedVoices;
     ++m_state->voiceLifecycleStats.voicesCreated;
     ++m_state->voiceLifecycleStats.activeVoices;
     m_state->voiceLifecycleStats.peakActiveVoices = std::max(
