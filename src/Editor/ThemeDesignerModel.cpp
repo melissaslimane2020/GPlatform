@@ -1,4 +1,5 @@
 #include "GPlatform/Editor/ThemeDesignerModel.hpp"
+#include "GPlatform/Editor/ThemeChangeDispatcher.hpp"
 #include "GPlatform/Core/Guid.hpp"
 
 #include <algorithm>
@@ -33,6 +34,21 @@ namespace GPlatform::Editor
                 a.cornerRadius == b.cornerRadius && a.fontPoints == b.fontPoints &&
                 a.fontWeight == b.fontWeight && a.width == b.width && a.height == b.height &&
                 a.fontFace == b.fontFace && a.enabled == b.enabled && a.visible == b.visible;
+        }
+
+        void PublishCurrentTheme(ThemeManager& manager) noexcept
+        {
+            try
+            {
+                ThemeChangeSet changes;
+                changes.hasTokens = manager.ExportTokens(changes.tokens);
+                if (!changes.hasTokens) return;
+                changes.replaceWidgetStylesAndStates = true;
+                changes.widgetStyles = manager.WidgetStyles();
+                changes.widgetStates = manager.WidgetStateEntries();
+                GetThemeChangeDispatcher().Publish(changes);
+            }
+            catch (...) { /* A notification failure must not corrupt the model mutation. */ }
         }
     }
 
@@ -92,7 +108,9 @@ namespace GPlatform::Editor
             }
             if (!m_manager->SetWidgetState(key, entry.active)) return false;
         }
-        return Capture(m_current);
+        if (!Capture(m_current)) return false;
+        PublishCurrentTheme(*m_manager);
+        return true;
     }
 
     bool ThemeDesignerModel::CommitMutation(const Snapshot& before) noexcept
@@ -106,6 +124,7 @@ namespace GPlatform::Editor
             m_history.emplace_back(before, after);
             m_historyCursor = m_history.size();
             m_current = std::move(after);
+            PublishCurrentTheme(*m_manager);
             return true;
         }
         catch (...)
@@ -128,6 +147,7 @@ namespace GPlatform::Editor
         m_loaded = true;
         m_selectedToken.clear();
         m_selectedWidget.clear();
+        PublishCurrentTheme(*m_manager);
         return true;
     }
 
