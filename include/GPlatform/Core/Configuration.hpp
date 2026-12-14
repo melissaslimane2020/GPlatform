@@ -34,16 +34,32 @@ namespace GPlatform::Core
         std::string description;
     };
 
+    // If triggerKey has one of triggerValues, dependentKey must exist and,
+    // when allowedValues is non-empty, its value must belong to that set.
+    // forbiddenValues can express mutually exclusive settings.
+    struct ConfigurationDependencyRule
+    {
+        std::string triggerKey;
+        std::vector<std::string> triggerValues;
+        std::string dependentKey;
+        std::vector<std::string> allowedValues;
+        std::vector<std::string> forbiddenValues;
+        std::string message;
+    };
+
     struct ConfigurationValidationIssue
     {
         std::string key;
         std::string message;
+        std::string value;
+        std::string code;
     };
 
     class ConfigurationSchema final
     {
     public:
         [[nodiscard]] bool Register(ConfigurationSettingDefinition definition, std::string* error = nullptr);
+        [[nodiscard]] bool AddDependency(ConfigurationDependencyRule rule, std::string* error = nullptr);
         [[nodiscard]] const ConfigurationSettingDefinition* Find(std::string_view key) const;
         [[nodiscard]] bool ValidateValue(std::string_view key, std::string_view value,
             std::string* error = nullptr) const;
@@ -52,9 +68,12 @@ namespace GPlatform::Core
         [[nodiscard]] std::size_t Count() const noexcept { return m_definitions.size(); }
         [[nodiscard]] const std::unordered_map<std::string, ConfigurationSettingDefinition>& Definitions() const noexcept
         { return m_definitions; }
+        [[nodiscard]] const std::vector<ConfigurationDependencyRule>& Dependencies() const noexcept
+        { return m_dependencies; }
 
     private:
         std::unordered_map<std::string, ConfigurationSettingDefinition> m_definitions;
+        std::vector<ConfigurationDependencyRule> m_dependencies;
     };
 
     class Configuration final
@@ -63,6 +82,10 @@ namespace GPlatform::Core
         [[nodiscard]] bool Load(const std::filesystem::path& path);
         [[nodiscard]] bool Save(const std::filesystem::path& path) const;
         [[nodiscard]] bool Set(std::string key, std::string value);
+        // Applies several related changes as one transaction. No value is
+        // committed unless all type, range, required-field and dependency checks pass.
+        [[nodiscard]] bool SetMany(const std::unordered_map<std::string, std::string>& values,
+            std::vector<ConfigurationValidationIssue>* issues = nullptr);
         [[nodiscard]] std::string Get(std::string_view key, std::string fallback = {}) const;
         [[nodiscard]] int GetInt(std::string_view key, int fallback) const;
         [[nodiscard]] bool GetBool(std::string_view key, bool fallback) const;
