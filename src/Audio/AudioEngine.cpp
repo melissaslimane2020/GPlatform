@@ -1,6 +1,7 @@
 #include "GPlatform/Audio/AudioHeapInstrumentation.hpp"
 #include "GPlatform/Audio/AudioCommandQueue.hpp"
 #include <atomic>
+#include <condition_variable>
 #include <cstdlib>
 
 namespace GPlatform::Audio::Testing {
@@ -455,11 +456,18 @@ struct AudioEngineState {
     AudioInterruptionStats interruptionStats{};
     AudioDeviceRecoveryStats deviceRecoveryStats{};
     std::atomic<bool> stopDeviceRecoveryThread{true};
+    std::mutex deviceRecoveryWaitMutex;
+    std::condition_variable deviceRecoveryWaitCv;
     std::thread deviceRecoveryThread;
     void RunDeviceRecoveryMonitor() noexcept {
         std::chrono::milliseconds retryDelay{250};
         while (!stopDeviceRecoveryThread.load(std::memory_order_acquire)) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            {
+                std::unique_lock waitLock(deviceRecoveryWaitMutex);
+                deviceRecoveryWaitCv.wait_for(waitLock, retryDelay, [this] {
+                    return stopDeviceRecoveryThread.load(std::memory_order_acquire);
+                });
+            }
             if (stopDeviceRecoveryThread.load(std::memory_order_acquire)) break;
             std::unique_lock lock(mutex);
             if (!initialized || noDevice || interruptionMask != 0) continue;
@@ -484,14 +492,13 @@ struct AudioEngineState {
                 ++deviceRecoveryStats.failedRecoveries;
                 deviceRecoveryStats.deviceStarted = false;
                 lastError = std::string("Audio output recovery failed: ") + ma_result_description(result);
-                lock.unlock();
-                std::this_thread::sleep_for(retryDelay);
                 retryDelay = std::min(retryDelay * 2, std::chrono::milliseconds(5000));
             }
         }
     }
     void Shutdown() noexcept {
         stopDeviceRecoveryThread.store(true, std::memory_order_release);
+        deviceRecoveryWaitCv.notify_all();
         if (deviceRecoveryThread.joinable()) deviceRecoveryThread.join();
         std::scoped_lock lock(mutex);
         deviceRecoveryStats.monitoring = false;
