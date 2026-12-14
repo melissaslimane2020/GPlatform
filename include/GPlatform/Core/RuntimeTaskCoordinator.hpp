@@ -92,13 +92,11 @@ namespace GPlatform::Core
 
         [[nodiscard]] RuntimeTaskRunReport Execute(JobSystem& jobs)
         {
-            std::vector<Task> tasks;
             {
                 std::scoped_lock lock(m_mutex);
-                if (m_executing.exchange(true, std::memory_order_acq_rel))
+                if (m_executing.load(std::memory_order_acquire))
                     throw std::logic_error("Runtime task coordination is not reentrant.");
-                for (const auto& task : m_tasks)
-                    if (task.enabled) tasks.push_back(task);
+                m_executing.store(true, std::memory_order_release);
             }
 
             struct ExecutionGuard
@@ -106,6 +104,13 @@ namespace GPlatform::Core
                 std::atomic_bool& executing;
                 ~ExecutionGuard() { executing.store(false, std::memory_order_release); }
             } guard{m_executing};
+
+            std::vector<Task> tasks;
+            {
+                std::scoped_lock lock(m_mutex);
+                for (const auto& task : m_tasks)
+                    if (task.enabled) tasks.push_back(task);
+            }
 
             if (!jobs.IsRunning())
                 throw std::logic_error("Runtime task coordination requires a running JobSystem.");
@@ -142,8 +147,26 @@ namespace GPlatform::Core
                 }
             }
 
-            // Build deterministic resource hazards: earlier registered tasks
-            // precede later tasks whenever either declares a write to the same key.
+            // Preserve an explicit dependency direction when one already orders
+            // a conflicting pair. Otherwise use registration order as the stable
+            // tie-breaker for the generated resource-hazard edge.
+            const auto hasPath = [&](std::size_t source, std::size_t target)
+            {
+                std::vector<bool> visited(count, false);
+                std::vector<std::size_t> pending{source};
+                while (!pending.empty())
+                {
+                    const auto current = pending.back();
+                    pending.pop_back();
+                    if (current == target) return true;
+                    if (visited[current]) continue;
+                    visited[current] = true;
+                    for (const auto next : outgoing[current])
+                        if (!visited[next]) pending.push_back(next);
+                }
+                return false;
+            };
+
             for (std::size_t i = 0; i < count; ++i)
             {
                 for (std::size_t j = i + 1; j < count; ++j)
@@ -163,7 +186,8 @@ namespace GPlatform::Core
                         }
                         if (conflict) break;
                     }
-                    if (conflict) addEdge(i, j);
+                    if (conflict && !hasPath(i, j) && !hasPath(j, i))
+                        addEdge(i, j);
                 }
             }
 
