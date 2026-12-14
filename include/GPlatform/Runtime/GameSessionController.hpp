@@ -30,7 +30,7 @@ namespace GPlatform::Runtime
                 bool healthy, const std::string& error)
             {
                 m_pipeline.Diagnostics().RecordPhase((std::string("System:") + name).c_str(), milliseconds);
-                const auto frame = m_pipeline.Diagnostics().Snapshot().frameCount;
+                const auto frame = m_pipeline.GetFrameCount();
                 m_pipeline.Diagnostics().RecordSystemHealth(name, healthy, error, frame);
             });
         }
