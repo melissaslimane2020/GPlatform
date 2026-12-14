@@ -171,7 +171,7 @@ namespace GPlatform::Core
             if (!victim.jobs.empty())
             {
                 job = std::move(victim.jobs.front());
-                victim.jobs.erase(victim.jobs.begin());
+                victim.jobs.pop_front();
                 m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
                 m_stealCount.fetch_add(1, std::memory_order_relaxed);
                 return true;
