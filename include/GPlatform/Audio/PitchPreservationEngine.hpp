@@ -99,7 +99,17 @@ namespace GPlatform::Audio
                             candidateEnergy += candidateMono * candidateMono;
                         }
                         const long double score = dot / std::sqrt(referenceEnergy * candidateEnergy);
-                        if (score > bestScore) { bestScore = score; bestStart = candidate; }
+                        const auto candidateDistance = std::abs(
+                            static_cast<std::int64_t>(candidate) - expected);
+                        const auto bestDistance = std::abs(
+                            static_cast<std::int64_t>(bestStart) - expected);
+                        if (score > bestScore + 1.0e-7L ||
+                            (std::abs(score - bestScore) <= 1.0e-7L &&
+                                candidateDistance < bestDistance))
+                        {
+                            bestScore = score;
+                            bestStart = candidate;
+                        }
                         if (candidate == high) break; // Avoid unsigned wrap at UINT32_MAX.
                     }
 
