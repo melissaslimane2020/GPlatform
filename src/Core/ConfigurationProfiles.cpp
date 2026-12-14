@@ -1,5 +1,7 @@
 #include "GPlatform/Core/ConfigurationProfiles.hpp"
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -32,6 +34,16 @@ namespace GPlatform::Core
             const std::filesystem::path& path, std::string code, std::string message)
         {
             issues.push_back({path.string(), std::move(message), {}, std::move(code)});
+        }
+
+        bool FlushFileToDisk(const std::filesystem::path& path)
+        {
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE) return false;
+            const bool flushed = FlushFileBuffers(file) != FALSE;
+            CloseHandle(file);
+            return flushed;
         }
 
         std::shared_ptr<const ConfigurationSchema> ProfileSchema()
@@ -281,9 +293,13 @@ namespace GPlatform::Core
         // either backup creation or the atomic replacement fails.
         std::error_code error;
         std::filesystem::copy_file(path, backup, std::filesystem::copy_options::none, error);
-        if (error)
+        if (error || !FlushFileToDisk(backup))
+        {
+            std::error_code ignored;
+            std::filesystem::remove(backup, ignored);
             return fail("migration.backup_failed",
-                "A pre-migration backup could not be created; original configuration was not changed.");
+                "A durable pre-migration backup could not be created; original configuration was not changed.");
+        }
         report.backupPath = backup;
 
         if (!migratedConfiguration.Save(path, issues))
