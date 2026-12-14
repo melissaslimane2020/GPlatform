@@ -1150,6 +1150,26 @@ int main()
             {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}));
         assert(!engine.SetListener({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f},
             {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}));
+        const auto spatialManagerStats = engine.UpdateVoiceSpatialStates();
+        AudioVoiceSpatialState spatialSnapshot{};
+        assert(spatialVoice.GetSpatialState(spatialSnapshot));
+        assert(spatialSnapshot.voiceId == spatialVoice.GetId());
+        assert(spatialSnapshot.spatialized);
+        assert(spatialSnapshot.position[0] == 5.0f);
+        assert(spatialSnapshot.distanceToListener > 5.4f &&
+            spatialSnapshot.distanceToListener < 5.6f);
+        assert(spatialSnapshot.relativeVelocity[1] == 2.0f);
+        assert(spatialSnapshot.radialVelocity > 0.0f);
+        assert(spatialManagerStats.voicesEvaluated >= 1);
+        assert(spatialManagerStats.spatialVoices >= 1);
+        const auto allSpatialStates = engine.GetVoiceSpatialStates();
+        assert(!allSpatialStates.empty());
+        const auto previousSpatialRevision = spatialSnapshot.revision;
+        assert(spatialVoice.SetPosition({6.0f, 1.0f, -2.0f}));
+        engine.UpdateVoiceSpatialStates();
+        assert(spatialVoice.GetSpatialState(spatialSnapshot));
+        assert(spatialSnapshot.revision > previousSpatialRevision);
+        assert(spatialSnapshot.distanceToListener > 6.1f);
         AudioAcousticTriangle wall{};
         wall.a = {2.0f, -10.0f, -10.0f};
         wall.b = {2.0f, 10.0f, -10.0f};
