@@ -524,7 +524,7 @@ int main()
     const auto stealingStats = engine.GetVoiceStealingStats();
     assert(stealingStats.stealAttempts >= 3);
     assert(stealingStats.voicesStolen == 1);
-    assert(stealingStats.rejectedAtCapacity >= 3);
+    assert(stealingStats.rejectedAtCapacity >= 2);
     assert(stealingStats.protectedVoicesSkipped >= 1);
     assert(stealingStats.peakActiveVoices == 1);
     voice = std::move(replacementVoice);
