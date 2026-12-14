@@ -2009,6 +2009,7 @@ bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexce
                     }
                 } catch (...) { ++failed; continue; }
             }
+            if (targets.empty()) { ++failed; continue; }
             for (const auto& voice : targets) {
                 bool changed = false;
                 switch (binding.parameter) {
