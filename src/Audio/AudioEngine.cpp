@@ -1673,7 +1673,13 @@ bool AudioEngine::SetBusDspEffect(const std::string& name, std::size_t index, co
     std::scoped_lock lock(m_state->mutex);
     const auto it = m_state->buses.find(name);
     if (!m_state->initialized || it == m_state->buses.end()) return false;
-    try { return Detail::ReplaceBusDspChain(*it->second, [&](AudioDspChain& chain) { return chain.SetEffect(index, config); }); }
+    auto& bus = *it->second;
+    if (bus.acousticEnvironmentConfigured &&
+        (index == bus.acousticReverbIndex || index == bus.acousticDampingIndex)) {
+        AudioDspChain::EffectConfig current{};
+        if (!bus.dspChain->GetEffectConfig(index, current) || current.type != config.type) return false;
+    }
+    try { return Detail::ReplaceBusDspChain(bus, [&](AudioDspChain& chain) { return chain.SetEffect(index, config); }); }
     catch (...) { return false; }
 }
 bool AudioEngine::SetBusDspEffectEnabled(const std::string& name, std::size_t index, bool enabled) {
@@ -1689,7 +1695,10 @@ bool AudioEngine::RemoveBusDspEffect(const std::string& name, std::size_t index)
     std::scoped_lock lock(m_state->mutex);
     const auto it = m_state->buses.find(name);
     if (!m_state->initialized || it == m_state->buses.end()) return false;
-    try { return Detail::ReplaceBusDspChain(*it->second, [&](AudioDspChain& chain) { return chain.RemoveEffect(index); }); }
+    auto& bus = *it->second;
+    if (bus.acousticEnvironmentConfigured &&
+        (index == bus.acousticReverbIndex || index == bus.acousticDampingIndex)) return false;
+    try { return Detail::ReplaceBusDspChain(bus, [&](AudioDspChain& chain) { return chain.RemoveEffect(index); }); }
     catch (...) { return false; }
 }
 bool AudioEngine::MoveBusDspEffect(const std::string& name, std::size_t from, std::size_t to) {
@@ -1697,7 +1706,11 @@ bool AudioEngine::MoveBusDspEffect(const std::string& name, std::size_t from, st
     std::scoped_lock lock(m_state->mutex);
     const auto it = m_state->buses.find(name);
     if (!m_state->initialized || it == m_state->buses.end()) return false;
-    try { return Detail::ReplaceBusDspChain(*it->second, [&](AudioDspChain& chain) { return chain.MoveEffect(from, to); }); }
+    auto& bus = *it->second;
+    if (bus.acousticEnvironmentConfigured &&
+        (from == bus.acousticReverbIndex || from == bus.acousticDampingIndex ||
+         to == bus.acousticReverbIndex || to == bus.acousticDampingIndex)) return false;
+    try { return Detail::ReplaceBusDspChain(bus, [&](AudioDspChain& chain) { return chain.MoveEffect(from, to); }); }
     catch (...) { return false; }
 }
 std::size_t AudioEngine::GetBusDspEffectCount(const std::string& name) const noexcept {
