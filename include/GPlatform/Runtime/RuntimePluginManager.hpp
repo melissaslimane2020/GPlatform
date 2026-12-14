@@ -51,6 +51,11 @@ namespace GPlatform::Runtime
             std::string* error = nullptr);
         [[nodiscard]] bool Unload(const std::string& pluginId,
             std::string* error = nullptr);
+        // Replaces a plugin at a safe point. If the replacement fails, the prior
+        // library is loaded again; plugin-owned in-memory state is not preserved.
+        [[nodiscard]] bool Reload(const std::string& pluginId,
+            const std::filesystem::path& replacementLibrary,
+            std::string* error = nullptr);
         [[nodiscard]] bool UnloadAll(std::string* error = nullptr);
         [[nodiscard]] bool PublishEvent(const std::string& eventName,
             const void* payload = nullptr, std::size_t payloadSize = 0) const noexcept;
