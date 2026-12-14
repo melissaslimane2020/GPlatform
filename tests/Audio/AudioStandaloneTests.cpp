@@ -505,6 +505,12 @@ int main()
     assert(!engine.PlayFile(malformedPath, replacementOptions));
     assert(voice.IsPlaying());
 
+    // Protected voices and paused/scheduled reservations are not stealable.
+    assert(voice.SetStealable(false));
+    assert(!engine.PlayFile(wavePath, replacementOptions));
+    assert(voice.IsPlaying());
+    assert(voice.SetStealable(true));
+
     // A lower-priority request is rejected without disturbing the current voice.
     AudioPlaybackOptions lowerPriorityOptions = playback;
     lowerPriorityOptions.priority = 0.1f;
@@ -515,6 +521,12 @@ int main()
     AudioVoice replacementVoice = engine.PlayFile(wavePath, replacementOptions);
     assert(replacementVoice);
     assert(!voice.IsPlaying());
+    const auto stealingStats = engine.GetVoiceStealingStats();
+    assert(stealingStats.stealAttempts >= 3);
+    assert(stealingStats.voicesStolen == 1);
+    assert(stealingStats.rejectedAtCapacity >= 3);
+    assert(stealingStats.protectedVoicesSkipped >= 1);
+    assert(stealingStats.peakActiveVoices == 1);
     voice = std::move(replacementVoice);
     assert(voice.IsPlaying());
 
