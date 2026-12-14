@@ -168,6 +168,20 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformRuntimeSystemsTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.RuntimeSystems COMMAND GPlatformRuntimeSystemsTests)
 
+    # End-to-end EngineRuntime lifecycle: startup rollback/retry, real jobs/resources,
+    # fault recovery, ordered lifecycle events, and deterministic shutdown.
+    add_executable(GPlatformRuntimeIntegrationTests
+        tests/Core/RuntimeIntegrationTests.cpp
+        src/Core/EngineRuntime.cpp
+        src/Core/Logger.cpp
+    )
+    target_include_directories(GPlatformRuntimeIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformRuntimeIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRuntimeIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformRuntimeIntegrationTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.RuntimeIntegration COMMAND GPlatformRuntimeIntegrationTests)
+    set_tests_properties(GPlatform.RuntimeIntegration PROPERTIES TIMEOUT 60)
+
     add_executable(GPlatformFrameExecutionPipelineTests
         tests/Core/FrameExecutionPipelineTests.cpp
     )
@@ -458,7 +472,7 @@ if(GPLATFORM_BUILD_TESTS)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
-    foreach(target IN ITEMS GPlatformCoreTests GPlatformConfigurationValidationTests GPlatformCoreSystemsTests GPlatformRuntimeSystemsTests GPlatformRuntimePluginTests GPlatformTestRuntimePlugin GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformScreenRecorderConfigTests GPlatformMediaLibraryTests GPlatformProjectPersistenceTests GPlatformMediaProcessingTests GPlatformTimelineEngineTests GPlatformPlaybackControllerTests GPlatformMediaFoundationDecoderTests GPlatformTimelineAudioMixerTests GPlatformTimelinePlaybackIntegrationTests GPlatformTimelineExportIntegrationTests GPlatformConfigurationProfilesTests GPlatformConfigurationLayerStackTests GPlatformAtomicConfigurationPersistenceTests GPlatformConfigurationTestingFrameworkTests GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests GPlatformTimelineColorGradingTests GPlatformThemeTests GPlatformThemeDesignerTests GPlatformThemeProfileTests GPlatformThemeLayoutTests GPlatformThemeTokenTests GPlatformWidgetStylingEngineTests GPlatformWin32WidgetStylingAdapterTests)
+    foreach(target IN ITEMS GPlatformCoreTests GPlatformConfigurationValidationTests GPlatformCoreSystemsTests GPlatformRuntimeSystemsTests GPlatformRuntimeIntegrationTests GPlatformRuntimePluginTests GPlatformTestRuntimePlugin GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformScreenRecorderConfigTests GPlatformMediaLibraryTests GPlatformProjectPersistenceTests GPlatformMediaProcessingTests GPlatformTimelineEngineTests GPlatformPlaybackControllerTests GPlatformMediaFoundationDecoderTests GPlatformTimelineAudioMixerTests GPlatformTimelinePlaybackIntegrationTests GPlatformTimelineExportIntegrationTests GPlatformConfigurationProfilesTests GPlatformConfigurationLayerStackTests GPlatformAtomicConfigurationPersistenceTests GPlatformConfigurationTestingFrameworkTests GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests GPlatformTimelineColorGradingTests GPlatformThemeTests GPlatformThemeDesignerTests GPlatformThemeProfileTests GPlatformThemeLayoutTests GPlatformThemeTokenTests GPlatformWidgetStylingEngineTests GPlatformWin32WidgetStylingAdapterTests)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             target_link_options(${target} PRIVATE /fsanitize=address)
