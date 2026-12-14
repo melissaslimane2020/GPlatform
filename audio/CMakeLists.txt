@@ -6,6 +6,7 @@ find_path(GPLATFORM_MINIAUDIO_INCLUDE_DIR NAMES miniaudio.h REQUIRED)
 
 add_library(GPlatformAudio STATIC
     "${PROJECT_SOURCE_DIR}/src/Audio/AudioEngine.cpp"
+    "${PROJECT_SOURCE_DIR}/src/Audio/AudioPlaybackC.cpp"
 )
 add_library(GPlatform::Audio ALIAS GPlatformAudio)
 set_target_properties(GPlatformAudio PROPERTIES EXPORT_NAME Audio)
