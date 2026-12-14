@@ -1,0 +1,38 @@
+#include "GPlatform/Editor/ThemeDesignerModel.hpp"
+
+#include <filesystem>
+#include <string>
+
+int main()
+{
+    using namespace GPlatform::Editor;
+    const auto path = std::filesystem::temp_directory_path() / L"GPlatformThemeDesignerTests.cfg";
+    auto& manager = ThemeManager::Instance();
+    manager.Reset();
+    if (!manager.Save(path)) return 1;
+
+    ThemeDesignerModel model(manager);
+    if (!model.Load(path)) return 2;
+    const auto original = manager.Palette().accent;
+    if (!model.UpdateToken("color.accent", ThemeDesignerValue{RGB(12, 34, 56)})) return 3;
+    if (manager.Palette().accent != RGB(12, 34, 56) || !model.HasUnsavedChanges()) return 4;
+    if (!model.Undo() || manager.Palette().accent != original) return 5;
+    if (!model.Redo()) return 6;
+    if (manager.Palette().accent != RGB(12, 34, 56)) return 7;
+
+    if (model.UpdateToken("metric.margin", ThemeDesignerValue{999})) return 8;
+    if (!model.SelectWidget("stable.test.widget")) return 9;
+    ThemeWidgetStyle style{};
+    style.background = RGB(1, 2, 3);
+    if (!model.UpdateWidgetStyle(style)) return 10;
+    if (!manager.FindWidgetStyle("stable.test.widget")) return 11;
+    if (!model.Undo() || manager.FindWidgetStyle("stable.test.widget")) return 12;
+    if (!model.Redo() || !manager.FindWidgetStyle("stable.test.widget")) return 13;
+
+    if (!model.CancelChanges() || manager.Palette().accent != original ||
+        manager.FindWidgetStyle("stable.test.widget")) return 14;
+    if (model.HasUnsavedChanges()) return 15;
+    std::error_code error;
+    std::filesystem::remove(path, error);
+    return 0;
+}
