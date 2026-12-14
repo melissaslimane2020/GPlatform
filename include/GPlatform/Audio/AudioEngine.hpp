@@ -81,6 +81,8 @@ struct AudioEngineConfig {
     unsigned int maxVoices = 256;
     // Maximum number of inactive voice-state objects retained for reuse.
     unsigned int maxPooledVoices = 256;
+    // Bounded control-thread queue for priority-ordered voice requests.
+    unsigned int maxQueuedVoiceRequests = 256;
     // Interleaved timeline PCM ring capacity. Used when no direct timeline callback is installed.
     unsigned int timelineBufferFrames = 16384;
     // Total engine-managed memory budget. Voice reservations are admission-control
@@ -424,6 +426,22 @@ private:
     explicit AudioVoice(std::shared_ptr<Detail::AudioVoiceState> state) noexcept : m_state(std::move(state)) {}
     std::shared_ptr<Detail::AudioVoiceState> m_state;
 };
+struct AudioVoicePrioritySchedulerStats {
+    std::uint64_t requestsQueued = 0;
+    std::uint64_t requestsDispatched = 0;
+    std::uint64_t requestsDeferred = 0;
+    std::uint64_t requestsRejected = 0;
+    std::uint64_t requestsCancelled = 0;
+    std::uint64_t queueFullRejections = 0;
+    std::uint64_t peakQueued = 0;
+    std::size_t pendingRequests = 0;
+    std::uint64_t lastDispatchedRequestId = 0;
+    float lastDispatchedPriority = 0.0f;
+};
+struct AudioVoicePriorityDispatch {
+    std::uint64_t requestId = 0;
+    AudioVoice voice;
+};
 class AudioEngine final {
 public:
     AudioEngine();
@@ -441,6 +459,13 @@ public:
     [[nodiscard]] AudioFormatInfo GetOutputFormat() const noexcept;
     [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
+    // Queues a request for control-thread dispatch in descending priority order.
+    // startAtEngineFrame remains an absolute not-before frame; future requests wait.
+    [[nodiscard]] std::uint64_t QueueVoicePlayback(const std::filesystem::path& path,
+        const AudioPlaybackOptions& options = {});
+    [[nodiscard]] std::vector<AudioVoicePriorityDispatch> ProcessVoicePriorityQueue(std::size_t maxDispatches = 16);
+    [[nodiscard]] bool CancelVoicePlaybackRequest(std::uint64_t requestId) noexcept;
+    [[nodiscard]] AudioVoicePrioritySchedulerStats GetVoicePrioritySchedulerStats() const noexcept;
     // Preloads the next source and schedules it at the current source's exact end frame.
     [[nodiscard]] AudioVoice QueueGaplessNext(const AudioVoice& current, const std::filesystem::path& nextPath,
         const AudioPlaybackOptions& options = {});
