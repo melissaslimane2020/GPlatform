@@ -1049,6 +1049,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->stopDeviceRecoveryThread.store(true, std::memory_order_release);
     m_state->concurrencyRules.clear();
     m_state->voiceGroups.clear();
+    m_state->voiceRoutingRules.clear();
+    m_state->voiceRoutingStats = {};
     m_state->listenerPosition = {0.0f, 0.0f, 0.0f};
     m_state->nextCommandSlot = 0;
     ++m_state->commandGeneration;
