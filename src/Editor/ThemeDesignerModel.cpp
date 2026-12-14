@@ -155,7 +155,7 @@ namespace GPlatform::Editor
 
     bool ThemeDesignerModel::CancelChanges()
     {
-        if (!m_loaded || !Restore(m_saved)) return false;
+        if (!Restore(m_saved)) return false;
         m_history.clear();
         m_historyCursor = 0;
         return true;
@@ -232,7 +232,7 @@ namespace GPlatform::Editor
 
     bool ThemeDesignerModel::ResetToken(std::string_view key)
     {
-        if (!m_loaded || !m_manager) return false;
+        if (!m_manager) return false;
         ThemeTokenRegistry defaults;
         // Defaults are obtained from the canonical ThemePalette/ThemeMetrics constructors.
         ThemePalette palette{};
