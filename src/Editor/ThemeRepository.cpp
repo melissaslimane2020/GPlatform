@@ -633,11 +633,26 @@ namespace GPlatform::Editor
         {
             if (!it->is_directory(error) || error) continue;
             const auto id = it->path().filename().string();
-            if (!IsSafeId(id) || !ValidateThemeFile(it->path() / L"theme.cfg")) continue;
+            const auto themeFile = it->path() / L"theme.cfg";
+            if (!IsSafeId(id) || !ValidateThemeFile(themeFile)) continue;
             ThemeProfileInfo info;
-            info.profileId = id;
-            info.name = "Recovered " + id.substr(0, 8);
-            info.createdUnixSeconds = info.modifiedUnixSeconds = NowSeconds();
+            if (!ReadProfileMetadata(it->path(), id, themeFile, info))
+            {
+                // Older repositories had no per-profile metadata. Preserve the
+                // theme bytes and synthesize explicit metadata exactly once.
+                info.profileId = id;
+                info.name = "Recovered " + id.substr(0, 8);
+                info.createdUnixSeconds = info.modifiedUnixSeconds = NowSeconds();
+            }
+            const auto baseName = info.name;
+            for (unsigned suffix = 2; std::any_of(recovered.begin(), recovered.end(),
+                [&](const auto& existing) { return EqualNameInsensitive(existing.name, info.name); }); ++suffix)
+                info.name = baseName + " " + std::to_string(suffix);
+            if (!WriteProfileMetadata(it->path(), info, themeFile))
+            {
+                SetError("Could not restore independent metadata for profile " + id + ".");
+                return false;
+            }
             recovered.push_back(std::move(info));
         }
         if (error) { SetError("Could not enumerate Profiles during recovery."); return false; }
