@@ -36,7 +36,7 @@ namespace GPlatform::Core
 
         // workerCount == 0 selects a conservative count based on hardware concurrency.
         [[nodiscard]] bool Start(std::size_t workerCount = 0);
-        [[nodiscard]] JobSystemShutdownReport Shutdown(
+        JobSystemShutdownReport Shutdown(
             std::chrono::milliseconds timeout = std::chrono::seconds(5)) noexcept;
 
         [[nodiscard]] bool IsRunning() const noexcept;
