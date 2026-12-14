@@ -702,6 +702,14 @@ namespace GPlatform::Editor
         return m_stylingEngine ? m_stylingEngine->FindBaseStyle(controlId) : nullptr;
     }
 
+    ResolvedWidgetStyle ThemeManager::ResolveWidgetStyle(const WidgetKey& key,
+        const ThemeWidgetStyle& base, WidgetVisualState state) const noexcept
+    {
+        return m_stylingEngine ? m_stylingEngine->ResolveForState(key, base, state) :
+            ResolvedWidgetStyle{base.background, base.foreground, base.border, base.hover,
+                base.pressed, base.borderThickness, base.cornerRadius};
+    }
+
     const std::unordered_map<ThemeManager::WidgetKey, ThemeWidgetStyle>& ThemeManager::WidgetStyles() const noexcept
     {
         static const std::unordered_map<WidgetKey, ThemeWidgetStyle> empty;
