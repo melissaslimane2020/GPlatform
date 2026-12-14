@@ -16,6 +16,14 @@ using AudioBusId = std::uint32_t;
 inline constexpr AudioBusId MasterAudioBus = 1;
 struct AudioBusConfig { std::string name; std::string parent = "Master"; float volume = 1.0f; };
 struct AudioDuckingConfig { std::string sourceBus; std::string targetBus; float thresholdDb = -24.0f; float attenuationDb = -12.0f; float attackSeconds = 0.02f; float releaseSeconds = 0.25f; };
+struct AudioAcousticEnvironment {
+    bool enabled = true;
+    float wet = 0.25f;
+    float dry = 1.0f;
+    float decaySeconds = 1.5f;
+    float roomWidth = 0.8f;
+    float highFrequencyDampingHz = 8000.0f;
+};
 struct AudioDspRuntimeStats {
     std::uint64_t callbackCount = 0;
     std::uint64_t callbackFrames = 0;
@@ -379,6 +387,10 @@ public:
     [[nodiscard]] bool SetConcurrencyRule(const AudioConcurrencyRule& rule);
     [[nodiscard]] bool RemoveConcurrencyRule(AudioConcurrencyScope scope, const std::string& key);
     [[nodiscard]] AudioConcurrencyStats GetConcurrencyStats() const noexcept;
+    // Installs or updates a live room-reflection and high-frequency damping stage on a bus.
+    [[nodiscard]] bool SetBusAcousticEnvironment(const std::string& name, const AudioAcousticEnvironment& environment);
+    [[nodiscard]] bool GetBusAcousticEnvironment(const std::string& name, AudioAcousticEnvironment& environment) const noexcept;
+    [[nodiscard]] bool ResetBusAcousticEnvironment(const std::string& name);
     [[nodiscard]] bool AddBusDspEffect(const std::string& name, const AudioDspChain::EffectConfig& config, std::size_t& index);
     [[nodiscard]] bool SetBusDspEffect(const std::string& name, std::size_t index, const AudioDspChain::EffectConfig& config);
     [[nodiscard]] bool SetBusDspEffectEnabled(const std::string& name, std::size_t index, bool enabled);
