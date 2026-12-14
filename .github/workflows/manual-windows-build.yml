@@ -250,6 +250,7 @@ jobs:
           $portableRoot = "package/GPlatform-Portable-x64"
           New-Item -ItemType Directory -Force $portableRoot | Out-Null
           Copy-Item $exe "$portableRoot/GPlatform.exe" -Force
+          Copy-Item "build/Config/Profiles" "$portableRoot/Config/Profiles" -Recurse -Force
           @'
           @echo off
           setlocal
@@ -289,7 +290,11 @@ jobs:
             if (-not ($entries -contains "GPlatform-Portable-x64/GPlatform.exe") -or
                 -not ($entries -contains "GPlatform-Portable-x64/Launch-GPlatform.cmd") -or
                 -not ($entries -contains "GPlatform-Portable-x64/README.txt") -or
-                -not ($entries -contains "GPlatform-Portable-x64/DEPENDENCIES.txt")) {
+                -not ($entries -contains "GPlatform-Portable-x64/DEPENDENCIES.txt") -or
+                -not ($entries -contains "GPlatform-Portable-x64/Config/Profiles/Development.cfg") -or
+                -not ($entries -contains "GPlatform-Portable-x64/Config/Profiles/Production.cfg") -or
+                -not ($entries -contains "GPlatform-Portable-x64/Config/Profiles/Editor.cfg") -or
+                -not ($entries -contains "GPlatform-Portable-x64/Config/Profiles/Player.cfg")) {
               throw "Portable ZIP is missing one or more required files: $($entries -join ', ')"
             }
             "Portable ZIP entries: $($entries -join ', ')" | Add-Content diagnostics/result.txt
