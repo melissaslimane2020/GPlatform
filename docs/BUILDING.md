@@ -58,6 +58,12 @@ The engine loads one required profile from `Config/Profiles` in the application'
 
 The precedence is: engine defaults -> selected environment profile -> persisted user configuration. User configuration therefore overrides profile defaults without modifying the shipped profile file.
 
+## Configuration migration
+
+Persisted `Project.cfg` and the user configuration file are migrated before either layer is loaded. The migration marker is `configuration.version`; files without a marker are treated as version 1, and the current format is version 2. The built-in 1-to-2 migration renames the legacy renderer VSync, editor auto-save, auto-save interval, and worker-count keys while retaining unknown/plugin keys. If both a legacy key and its replacement exist, both values are retained rather than silently discarding either.
+
+Each migration step is schema-validated before any file replacement. A successful migration first creates a non-overwriting `.pre-migration-v1.bak` backup (a numbered suffix is used if that backup already exists), writes a temporary file, and then replaces the original. A replacement failure triggers restoration from the backup. Malformed files, missing migration steps, invalid version markers, schema-invalid results, and files from a newer engine version stop initialization with diagnostics; they are not silently reset or downgraded. Reopening a file already at the current version is a no-op.
+
 ## Runtime logs
 
 The editor logger writes to:
