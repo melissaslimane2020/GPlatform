@@ -265,6 +265,14 @@ namespace GPlatform::Runtime
         }
 
         [[nodiscard]] GameRuntimeState GetState() const noexcept { return m_stateMachine.Current(); }
+        [[nodiscard]] bool CanTransitionTo(GameRuntimeState next) const noexcept
+        {
+            return m_stateMachine.CanTransition(next);
+        }
+        [[nodiscard]] std::size_t GetStateTransitionCount() const noexcept
+        {
+            return m_stateMachine.TransitionCount();
+        }
         [[nodiscard]] Core::Configuration& Config() noexcept { return m_configuration; }
         [[nodiscard]] const Core::Configuration& Config() const noexcept { return m_configuration; }
         [[nodiscard]] Core::EventBus& Events() noexcept { return m_events; }
@@ -762,10 +770,18 @@ namespace GPlatform::Runtime
         {
             const auto previous = m_stateMachine.Current();
             if (previous == next) return;
-            std::string transitionError;
-            if (!m_stateMachine.TryTransition(next, &transitionError))
+            try
             {
-                m_lastError = "Rejected illegal runtime state transition.";
+                std::string transitionError;
+                if (!m_stateMachine.TryTransition(next, &transitionError))
+                {
+                    m_lastError = "Rejected illegal runtime state transition.";
+                    return;
+                }
+            }
+            catch (...)
+            {
+                m_lastError = "Runtime state transition could not be recorded.";
                 return;
             }
             try { m_events.Publish(GameRuntimeStateChangedEvent{previous, next}); }
