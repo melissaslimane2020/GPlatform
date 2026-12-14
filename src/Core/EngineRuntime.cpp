@@ -13,8 +13,8 @@
 namespace GPlatform::Core
 {
     EngineRuntime::EngineRuntime()
-        : m_resources(&m_events),
-          m_faultRecovery((std::filesystem::current_path() / "Logs" / "runtime-faults.log").string()) {}
+        : m_faultRecovery((std::filesystem::current_path() / "Logs" / "runtime-faults.log").string()),
+          m_resources(&m_events) {}
     EngineRuntime::~EngineRuntime() { Shutdown(); }
 
     bool EngineRuntime::Initialize(const std::filesystem::path& configPath,
