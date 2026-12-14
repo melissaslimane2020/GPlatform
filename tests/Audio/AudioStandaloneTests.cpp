@@ -434,6 +434,7 @@ int main()
     WriteTestWave(wavePath);
     AudioPlaybackOptions playback{};
     playback.bus = "Effects";
+    playback.priority = 0.25f;
     AudioVoice voice = engine.PlayFile(wavePath, playback);
     assert(voice);
     std::array<float, 256> meterOutput{};
@@ -454,6 +455,20 @@ int main()
     replacementOptions.priority = 1.0f;
     assert(!engine.PlayFile(malformedPath, replacementOptions));
     assert(voice.IsPlaying());
+
+    // A lower-priority request is rejected without disturbing the current voice.
+    AudioPlaybackOptions lowerPriorityOptions = playback;
+    lowerPriorityOptions.priority = 0.1f;
+    assert(!engine.PlayFile(wavePath, lowerPriorityOptions));
+    assert(voice.IsPlaying());
+
+    // A valid higher-priority replacement is committed and then steals the old voice.
+    AudioVoice replacementVoice = engine.PlayFile(wavePath, replacementOptions);
+    assert(replacementVoice);
+    assert(!voice.IsPlaying());
+    voice = std::move(replacementVoice);
+    assert(voice.IsPlaying());
+
     std::error_code malformedCleanup;
     std::filesystem::remove(malformedPath, malformedCleanup);
 
