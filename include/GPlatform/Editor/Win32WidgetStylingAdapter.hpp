@@ -24,6 +24,7 @@ namespace GPlatform::Editor
 
         void RebuildResources(const ThemePalette& palette, const ThemeMetrics& metrics) noexcept;
         void ApplyToWindow(HWND root, WidgetKeyResolver resolver) noexcept;
+        void InvalidateWidget(const std::string& key) noexcept;
         [[nodiscard]] HBRUSH HandleColorMessage(UINT message, WPARAM wParam, LPARAM lParam,
             WidgetKeyResolver resolver) noexcept;
         [[nodiscard]] bool DrawItem(const DRAWITEMSTRUCT* item, WidgetKeyResolver resolver) noexcept;
@@ -57,6 +58,7 @@ namespace GPlatform::Editor
         std::unordered_map<std::string, HFONT> m_widgetFonts;
         std::unordered_map<std::string, HBRUSH> m_widgetBrushes;
         std::unordered_map<std::string, HBRUSH> m_stateBrushes;
+        std::unordered_multimap<std::string, HWND> m_widgetWindows;
         static constexpr UINT_PTR InputSubclassId = 0x47505354u;
     };
 }
