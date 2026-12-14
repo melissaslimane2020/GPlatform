@@ -958,11 +958,45 @@ namespace GPlatform::Editor
         { SetError("The active profile cannot be persisted while Live Preview is uncommitted."); return false; }
         auto* active = FindProfile(m_activeProfileId);
         if (!active) { SetError("The active profile is missing from the manifest."); return false; }
+
         const auto file = ProfileFile(m_activeProfileId);
-        if (!m_manager->Save(file) || !ValidateThemeFile(file))
-        { SetError("Could not persist and validate the active profile."); return false; }
-        active->modifiedUnixSeconds = NowSeconds();
-        return WriteManifest();
+        auto temporary = file;
+        temporary += L".tmp";
+        auto backup = file;
+        backup += L".bak";
+        std::error_code error;
+        std::filesystem::remove(temporary, error);
+        error.clear();
+        std::filesystem::remove(backup, error);
+        error.clear();
+        if (!std::filesystem::copy_file(file, backup,
+            std::filesystem::copy_options::none, error) || error)
+        { SetError("Could not preserve the current profile before saving."); return false; }
+
+        if (!m_manager->Save(temporary) || !ValidateThemeFile(temporary) ||
+            !MoveFileExW(temporary.c_str(), file.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        {
+            std::filesystem::remove(temporary, error);
+            std::filesystem::remove(backup, error);
+            SetError("Could not atomically save and validate the active profile.");
+            return false;
+        }
+
+        const auto previousModified = active->modifiedUnixSeconds;
+        active->modifiedUnixSeconds = std::max(NowSeconds(), active->createdUnixSeconds);
+        if (!WriteManifest())
+        {
+            const bool restored = MoveFileExW(backup.c_str(), file.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+            active->modifiedUnixSeconds = previousModified;
+            std::filesystem::remove(backup, error);
+            if (!restored)
+                SetError("Profile save failed and its previous theme bytes could not be restored.");
+            return false;
+        }
+        std::filesystem::remove(backup, error);
+        return true;
     }
 
     bool ThemeRepository::ImportProfile(const std::filesystem::path& path)
