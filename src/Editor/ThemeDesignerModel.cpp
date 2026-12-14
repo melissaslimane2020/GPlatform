@@ -151,6 +151,30 @@ namespace GPlatform::Editor
         return true;
     }
 
+    bool ThemeDesignerModel::Export(const std::filesystem::path& path) const
+    {
+        return m_manager && !path.empty() && IsValid() && m_manager->Save(path);
+    }
+
+    bool ThemeDesignerModel::ApplyPreset(const std::filesystem::path& path)
+    {
+        if (!m_manager || path.empty()) return false;
+        Snapshot before;
+        if (!Capture(before)) return false;
+        if (!m_manager->Load(path))
+        {
+            (void)Restore(before);
+            return false;
+        }
+        Snapshot imported;
+        if (!Capture(imported) || !imported.tokens.Validate())
+        {
+            (void)Restore(before);
+            return false;
+        }
+        return CommitMutation(before);
+    }
+
     bool ThemeDesignerModel::CancelChanges()
     {
         if (!Restore(m_saved)) return false;
