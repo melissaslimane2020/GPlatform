@@ -87,6 +87,15 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformCoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     add_test(NAME GPlatform.JobSystem COMMAND GPlatformCoreTests)
 
+    add_executable(GPlatformConfigurationSecurityTests
+        tests/Core/ConfigurationSecurityTests.cpp
+    )
+    target_include_directories(GPlatformConfigurationSecurityTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformConfigurationSecurityTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformConfigurationSecurityTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformConfigurationSecurityTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.ConfigurationSecurity COMMAND GPlatformConfigurationSecurityTests)
+
     add_executable(GPlatformConfigurationValidationTests
         tests/Core/ConfigurationValidationTests.cpp
     )
