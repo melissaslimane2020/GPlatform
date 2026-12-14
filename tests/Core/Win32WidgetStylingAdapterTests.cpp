@@ -105,10 +105,13 @@ int main()
         reinterpret_cast<LPARAM>(button), ResolveTestWidget) == nullptr) { DestroyWindow(root); return 30; }
     const WidgetVisualState semanticStates[] = { WidgetVisualState::Error, WidgetVisualState::Warning, WidgetVisualState::Loading,
         WidgetVisualState::Expanded, WidgetVisualState::Collapsed };
-    for (const auto state : semanticStates) {
-        if (!engine.SetState("adapter/button", state)) { DestroyWindow(root); return 31; }
-        const auto resolvedState = engine.ResolveForState("adapter/button", ThemeWidgetStyle{}, state);
-        if (resolvedState.background == CLR_INVALID) { DestroyWindow(root); return 32; }
+    for (std::size_t index = 0; index < std::size(semanticStates); ++index) {
+        WidgetStylePatch semanticPatch{};
+        semanticPatch.background = RGB(static_cast<BYTE>(120 + index), 80, 40);
+        if (!engine.SetStateStyle("adapter/button", semanticStates[index], semanticPatch) ||
+            !engine.SetState("adapter/button", semanticStates[index])) { DestroyWindow(root); return 31; }
+        const auto resolvedState = engine.ResolveForState("adapter/button", ThemeWidgetStyle{}, semanticStates[index]);
+        if (resolvedState.background != semanticPatch.background) { DestroyWindow(root); return 32; }
     }
     SendMessageW(button, WM_ENABLE, FALSE, 0);
     if (engine.GetState("adapter/button") != WidgetVisualState::Disabled) { DestroyWindow(root); return 15; }
