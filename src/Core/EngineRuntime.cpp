@@ -21,7 +21,6 @@ namespace GPlatform::Core
         (void)Logger::Initialize();
         m_configPath = configPath;
 
-        // Schema-backed defaults are installed before the selected environment profile.
         m_config.Set("renderer.vsync", "true");
         m_config.Set("editor.auto_save", "false");
         m_config.Set("editor.auto_save_interval_seconds", "120");
@@ -47,8 +46,39 @@ namespace GPlatform::Core
             return false;
         }
 
-        // Preserve a user-only snapshot for persistence; never write merged Project
-        // values back into the User file, otherwise they would mask future project edits.
+        // Migrate every persisted mutable layer before parsing/loading it. A failed
+        // migration aborts initialization without applying a partially upgraded layer.
+        const auto migrateIfPresent = [&](const std::filesystem::path& path, const wchar_t* layerName) {
+            if (path.empty()) return true;
+            std::error_code error;
+            const bool exists = std::filesystem::exists(path, error);
+            if (error) {
+                Logger::Write(LogLevel::Error, L"Configuration path could not be inspected.");
+                return false;
+            }
+            if (!exists) return true;
+
+            ConfigurationMigrationManager migrations;
+            ConfigurationMigrationReport report;
+            if (!migrations.Migrate(path, ConfigurationMigrationManager::CurrentVersion,
+                report, &layerIssues))
+            {
+                Logger::Write(LogLevel::Error, L"Configuration migration failed; the original file was preserved.");
+                return false;
+            }
+            if (!report.appliedMigrations.empty())
+                Logger::Write(LogLevel::Info, layerName);
+            return true;
+        };
+
+        const auto projectPath = std::filesystem::current_path() / "Project.cfg";
+        if (!migrateIfPresent(projectPath, L"Project configuration migrated with a pre-migration backup.") ||
+            !migrateIfPresent(m_configPath, L"User configuration migrated with a pre-migration backup."))
+        {
+            Logger::Shutdown();
+            return false;
+        }
+
         m_userConfig = Configuration{};
         if (!m_userConfig.AttachSchema(m_config.GetSchema(), true, &layerIssues))
         {
@@ -56,6 +86,7 @@ namespace GPlatform::Core
             Logger::Shutdown();
             return false;
         }
+
         if (!m_configPath.empty())
         {
             std::error_code error;
@@ -66,10 +97,16 @@ namespace GPlatform::Core
                 Logger::Shutdown();
                 return false;
             }
+            if (!userExists && !m_userConfig.Set("configuration.version",
+                std::to_string(ConfigurationMigrationManager::CurrentVersion)))
+            {
+                Logger::Write(LogLevel::Error, L"Current configuration version could not be initialized.");
+                Logger::Shutdown();
+                return false;
+            }
         }
 
-        ConfigurationLayerStack layers(m_config); // Defaults < selected Profile
-        const auto projectPath = std::filesystem::current_path() / "Project.cfg";
+        ConfigurationLayerStack layers(m_config);
         if (!layers.ApplyFile(projectPath, "Project", false, &layerIssues) ||
             (!m_configPath.empty() && !layers.ApplyFile(m_configPath, "User", false, &layerIssues)) ||
             !layers.ApplyCommandLine(commandLineOverrides, &layerIssues))
@@ -80,7 +117,6 @@ namespace GPlatform::Core
         }
         layers.Commit(m_config);
 
-        // The active profile is an immutable runtime identity, not a user override.
         if (!m_config.Set("runtime.profile", ConfigurationProfileManager::Name(activeProfile)))
         {
             Logger::Write(LogLevel::Error, L"Selected configuration profile identity could not be applied.");
