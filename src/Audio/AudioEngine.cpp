@@ -2159,17 +2159,17 @@ bool AudioEngine::SavePlaybackHistory(const std::filesystem::path& file) const {
         const auto temporary = std::filesystem::path(file.string() + ".tmp");
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         if (!out) return false;
-        out << "GPLATFORM_PLAYBACK_HISTORY 1 " << snapshot.size() << \n;
+        out << "GPLATFORM_PLAYBACK_HISTORY 1 " << snapshot.size() << '\\n';
         for (const auto& e : snapshot) {
             out << std::quoted(e.sourcePath) << ' ' << e.positionFrames << ' ' << e.durationFrames
-                << ' ' << e.sampleRate << ' ' << e.playCount << ' ' << e.completed << \n
+                << ' ' << e.sampleRate << ' ' << e.playCount << ' ' << e.completed << '\\n'
                 << std::quoted(e.metadata.title) << ' ' << std::quoted(e.metadata.artist) << ' '
                 << std::quoted(e.metadata.album) << ' ' << std::quoted(e.metadata.albumArtist) << ' '
                 << std::quoted(e.metadata.genre) << ' ' << std::quoted(e.metadata.comment) << ' '
                 << std::quoted(e.metadata.artworkUri) << ' ' << e.metadata.year << ' '
                 << e.metadata.trackNumber << ' ' << e.metadata.trackCount << ' '
                 << e.metadata.discNumber << ' ' << e.metadata.discCount << ' '
-                << e.metadata.durationMilliseconds << \n;
+                << e.metadata.durationMilliseconds << '\\n';
         }
         out.flush();
         if (!out.good()) { out.close(); std::error_code ec; std::filesystem::remove(temporary, ec); return false; }
