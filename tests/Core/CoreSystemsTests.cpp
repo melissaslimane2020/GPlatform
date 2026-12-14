@@ -212,7 +212,7 @@ int main()
     auto assetBytes = registry.LoadBytesById(binaryRecord->id, projectRoot, resources);
     Require(assetBytes && assetBytes->size() == 9);
     Require(registry.LoadBytesById(binaryRecord->id, projectRoot, resources) == assetBytes);
-    Require(resourceLoadedEvents == 3);
+    Require(resourceLoadedEvents == 4);
     GPlatform::Project::AssetPipeline pipeline(registry, resources, projectRoot);
     auto nativeRuntimeMesh = pipeline.LoadModel(nativeMeshRecord->id);
     Require(nativeRuntimeMesh && nativeRuntimeMesh->vertices.size() == 4 && nativeRuntimeMesh->indices.size() == 6);
