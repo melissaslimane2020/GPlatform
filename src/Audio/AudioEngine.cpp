@@ -3,6 +3,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdlib>
+#include <iterator>
 
 namespace GPlatform::Audio::Testing {
 namespace {
