@@ -609,6 +609,28 @@ int main()
     assert(firstFrameAfterScheduledStopRead == 1);
     assert(std::abs(firstFrameAfterScheduledStop[0]) < 1.0e-5f);
     assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
+
+    // Pausing cancels a pending scheduled stop. Resuming after that old deadline
+    // must keep producing PCM instead of inheriting the stale stop command.
+    assert(scheduledVoice.Play());
+    const std::uint64_t cancellableStopFrame = engine.GetTimeInPcmFrames() + 32;
+    assert(scheduledVoice.ScheduleStopAtEngineFrame(cancellableStopFrame));
+    assert(scheduledVoice.Pause());
+    std::array<float, 128> pausedScheduledStopOutput{};
+    std::uint64_t pausedScheduledStopFrames = 0;
+    assert(engine.ReadPcmFrames(pausedScheduledStopOutput.data(), 64, pausedScheduledStopFrames));
+    assert(pausedScheduledStopFrames == 64);
+    float pausedScheduledStopEnergy = 0.0f;
+    for (float sample : pausedScheduledStopOutput) pausedScheduledStopEnergy += std::abs(sample);
+    assert(pausedScheduledStopEnergy < 1.0e-5f);
+    assert(scheduledVoice.Play());
+    std::array<float, 128> resumedPastCancelledStop{};
+    std::uint64_t resumedPastCancelledStopFrames = 0;
+    assert(engine.ReadPcmFrames(resumedPastCancelledStop.data(), 64, resumedPastCancelledStopFrames));
+    assert(resumedPastCancelledStopFrames == 64);
+    float resumedPastCancelledStopEnergy = 0.0f;
+    for (float sample : resumedPastCancelledStop) resumedPastCancelledStopEnergy += std::abs(sample);
+    assert(resumedPastCancelledStopEnergy > 0.01f);
     scheduledVoice = {};
 
     std::error_code ignored;
