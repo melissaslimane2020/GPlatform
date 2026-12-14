@@ -10,6 +10,7 @@
 #include <string_view>
 #include <memory>
 #include "GPlatform/Editor/WidgetStyleTypes.hpp"
+#include "GPlatform/Editor/WidgetStylingEngine.hpp"
 
 namespace GPlatform::Editor
 {
@@ -93,6 +94,9 @@ namespace GPlatform::Editor
         [[nodiscard]] bool SetWidgetStyle(const WidgetKey& key, const ThemeWidgetStyle& style) noexcept;
         [[nodiscard]] bool RemoveWidgetStyle(const WidgetKey& key) noexcept;
         [[nodiscard]] const ThemeWidgetStyle* FindWidgetStyle(const WidgetKey& key) const noexcept;
+        [[nodiscard]] const std::unordered_map<WidgetKey, ThemeWidgetStyle>& WidgetStyles() const noexcept;
+        [[nodiscard]] const std::unordered_map<WidgetKey, WidgetStylingEngine::Entry>& WidgetStateEntries() const noexcept;
+        void ClearWidgetStyles() noexcept;
         [[nodiscard]] bool EditPalette(HWND owner, const std::filesystem::path& path) noexcept;
         [[nodiscard]] bool EditWidgetInspector(HWND owner, const std::filesystem::path& path) noexcept;
         void ApplyToWindow(HWND root) noexcept;
