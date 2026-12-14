@@ -18,7 +18,7 @@ namespace GPlatform::Audio
     };
 
     // Control-thread automation lane. Values are interpolated linearly between
-    // frame-accurate keys; the audio editor applies the evaluated value to a bus.
+    // frame-accurate keys; evaluated values are applied to the bound live audio destination.
     class AudioAutomationLane final
     {
     public:
