@@ -145,6 +145,12 @@ namespace GPlatform::Editor
             else if (stateName == "focus") state = WidgetVisualState::Focus;
             else if (stateName == "selected") state = WidgetVisualState::Selected;
             else if (stateName == "disabled") state = WidgetVisualState::Disabled;
+            else if (stateName == "checked") state = WidgetVisualState::Checked;
+            else if (stateName == "expanded") state = WidgetVisualState::Expanded;
+            else if (stateName == "collapsed") state = WidgetVisualState::Collapsed;
+            else if (stateName == "error") state = WidgetVisualState::Error;
+            else if (stateName == "warning") state = WidgetVisualState::Warning;
+            else if (stateName == "loading") state = WidgetVisualState::Loading;
             else return false;
             field = setting.substr(stateEnd + 1);
             return !field.empty();
@@ -160,6 +166,12 @@ namespace GPlatform::Editor
             case WidgetVisualState::Focus: return "focus";
             case WidgetVisualState::Selected: return "selected";
             case WidgetVisualState::Disabled: return "disabled";
+            case WidgetVisualState::Checked: return "checked";
+            case WidgetVisualState::Expanded: return "expanded";
+            case WidgetVisualState::Collapsed: return "collapsed";
+            case WidgetVisualState::Error: return "error";
+            case WidgetVisualState::Warning: return "warning";
+            case WidgetVisualState::Loading: return "loading";
             default: return nullptr;
             }
         }

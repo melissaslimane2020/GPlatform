@@ -35,7 +35,11 @@ namespace GPlatform::Editor
         int cornerRadius = -1;
     };
 
-    enum class WidgetVisualState : unsigned char { Normal, Hover, Pressed, Focus, Selected, Disabled, Count };
+    enum class WidgetVisualState : unsigned char
+    {
+        Normal, Hover, Pressed, Focus, Selected, Disabled,
+        Checked, Expanded, Collapsed, Error, Warning, Loading, Count
+    };
 
     struct WidgetStylePatch
     {

@@ -41,6 +41,19 @@ int main()
     if (!engine.SetState("windowA/button1", WidgetVisualState::Disabled)) return 13;
     const auto resolved = engine.Resolve("windowA/button1", base);
     if (resolved.background != disabled.background || resolved.foreground != disabled.foreground) return 14;
+
+    const WidgetVisualState extendedStates[] = {
+        WidgetVisualState::Checked, WidgetVisualState::Expanded, WidgetVisualState::Collapsed,
+        WidgetVisualState::Error, WidgetVisualState::Warning, WidgetVisualState::Loading
+    };
+    for (std::size_t i = 0; i < std::size(extendedStates); ++i) {
+        WidgetStylePatch patch{};
+        patch.background = RGB(static_cast<BYTE>(110 + i), static_cast<BYTE>(120 + i), static_cast<BYTE>(130 + i));
+        if (!engine.SetStateStyle("windowA/button1", extendedStates[i], patch)) return 29;
+        const auto preview = engine.ResolveForState("windowA/button1", base, extendedStates[i]);
+        if (preview.background != patch.background ||
+            engine.GetState("windowA/button1") != WidgetVisualState::Disabled) return 30;
+    }
     if (engine.Resolve("windowA/button2", base).background != base.background) return 15;
     if (!engine.RemoveStateStyle("windowA/button1", WidgetVisualState::Disabled)) return 16;
     if (engine.GetState("windowA/button1") != WidgetVisualState::Normal) return 17;
