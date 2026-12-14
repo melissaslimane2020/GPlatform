@@ -117,7 +117,6 @@ namespace GPlatform::Editor
         HBRUSH m_controlBrush = nullptr;
         HBRUSH m_buttonBrush = nullptr;
         HBRUSH m_menuBrush = nullptr;
-        std::unordered_map<WidgetKey, ThemeWidgetStyle> m_widgetStyles;
         std::unordered_map<WidgetKey, WidgetKey> m_widgetIdentityOverrides;
         std::unordered_map<WidgetKey, HFONT> m_widgetFonts;
         std::unordered_map<WidgetKey, HBRUSH> m_widgetBrushes;
