@@ -6,6 +6,7 @@
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
 #include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
+#include "GPlatform/Core/RuntimeFaultRecovery.hpp"
 #include "GPlatform/Core/SubsystemDependencyGraph.hpp"
 
 #include <filesystem>
@@ -36,6 +37,7 @@ namespace GPlatform::Core
 
         JobSystem& Jobs() noexcept { return m_jobs; }
         RuntimeTaskCoordinator& Tasks() noexcept { return m_tasks; }
+        RuntimeFaultRecovery& Faults() noexcept { return m_faultRecovery; }
         EventBus& Events() noexcept { return m_events; }
         ResourceManager& Resources() noexcept { return m_resources; }
         Configuration& Config() noexcept { return m_config; }
@@ -45,6 +47,7 @@ namespace GPlatform::Core
         SubsystemDependencyGraph m_subsystems;
         JobSystem m_jobs;
         RuntimeTaskCoordinator m_tasks;
+        RuntimeFaultRecovery m_faultRecovery;
         EventBus m_events;
         ResourceManager m_resources;
         Configuration m_config;
