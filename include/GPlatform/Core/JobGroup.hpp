@@ -74,6 +74,13 @@ namespace GPlatform::Core
         template<class Function, class... Args>
         auto Submit(Function&& function, Args&&... args)
         {
+            return Submit(JobPriority::Normal, std::forward<Function>(function),
+                std::forward<Args>(args)...);
+        }
+
+        template<class Function, class... Args>
+        auto Submit(JobPriority priority, Function&& function, Args&&... args)
+        {
             using Fn = std::decay_t<Function>;
             using ArgsTuple = std::tuple<std::decay_t<Args>...>;
             auto state = m_state;
@@ -151,7 +158,7 @@ namespace GPlatform::Core
 
             try
             {
-                return m_jobs.Submit(std::forward<decltype(wrapped)>(wrapped));
+                return m_jobs.Submit(priority, std::forward<decltype(wrapped)>(wrapped));
             }
             catch (...)
             {
