@@ -484,11 +484,16 @@ bool ReplaceBusDspChain(AudioBusState& bus, Mutation&& mutation) {
 
 struct AudioDuckingState { std::uint32_t id = 0; std::string sourceBus; std::string targetBus; float thresholdDb = -24.0f; float attenuationDb = -12.0f; float attackSeconds = 0.02f; float releaseSeconds = 0.25f; float gain = 1.0f; };
 static std::atomic<std::uint64_t> gNextVoiceIdentity{1};
+static std::atomic<std::uint64_t> gNextEngineIdentity{1};
+static std::uint64_t AllocateEngineIdentity() noexcept {
+    return gNextEngineIdentity.fetch_add(1, std::memory_order_relaxed);
+}
 static std::uint64_t AllocateVoiceIdentity() noexcept {
     return gNextVoiceIdentity.fetch_add(1, std::memory_order_relaxed);
 }
 struct AudioVoiceState {
     std::uint64_t identity = 0;
+    std::uint64_t ownerEngineIdentity = 0;
     ma_sound sound{};
     ma_sound nonSpatialSound{};
     std::weak_ptr<AudioEngineState> owner;
@@ -530,6 +535,9 @@ struct AudioVoiceState {
     ~AudioVoiceState();
 };
 struct AudioEngineState {
+    AudioEngineState() noexcept : identity(AllocateEngineIdentity()) {}
+    const std::uint64_t identity;
+    AudioVoiceOwnershipStats ownershipStats{};
     ma_engine engine{};
     AudioTimelineSourceNode timelineSourceNode{};
     mutable std::mutex mutex;
@@ -869,6 +877,7 @@ void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState
     nonSpatialSound = {};
     identity = AllocateVoiceIdentity();
     owner = engine;
+    ownerEngineIdentity = engine ? engine->identity : 0;
     sourcePath.clear(); metadata = {}; lastError = {}; busName.clear();
     streamSource = false; looping = false; minDistance = 1.0f; dopplerFactor = 1.0f;
     initialized.store(false, std::memory_order_release); nonSpatialInitialized = false;
@@ -1678,6 +1687,47 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     return AudioVoice(std::move(voice));
 }
 
+std::uint64_t AudioEngine::GetId() const noexcept {
+    return m_state ? m_state->identity : 0;
+}
+bool AudioEngine::OwnsVoice(const AudioVoice& voice) const noexcept {
+    if (!m_state || !voice.m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    auto& stats = m_state->ownershipStats;
+    ++stats.ownershipChecks;
+    const auto voiceOwner = voice.m_state->owner.lock();
+    const bool owned = m_state->initialized && voiceOwner == m_state &&
+        voice.m_state->ownerEngineIdentity == m_state->identity &&
+        voice.m_state->lifecycleRegistered &&
+        voice.m_state->playbackState != AudioPlaybackState::Invalidated;
+    if (owned) ++stats.acceptedOwnershipChecks;
+    else if (voiceOwner != m_state || voice.m_state->ownerEngineIdentity != m_state->identity)
+        ++stats.rejectedForeignOwnership;
+    return owned;
+}
+AudioVoiceOwnershipStats AudioEngine::GetVoiceOwnershipStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    auto stats = m_state->ownershipStats;
+    stats.ownerEngineId = m_state->identity;
+    stats.activeOwnedVoices = 0;
+    for (const auto& weak : m_state->voices) {
+        const auto voice = weak.lock();
+        if (voice && voice->ownerEngineIdentity == m_state->identity &&
+            voice->lifecycleRegistered && voice->playbackState != AudioPlaybackState::Invalidated)
+            ++stats.activeOwnedVoices;
+    }
+    return stats;
+}
+std::uint64_t AudioVoice::GetOwnerEngineId() const noexcept {
+    if (!m_state) return 0;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return 0;
+    std::scoped_lock lock(owner->mutex);
+    return m_state->lifecycleRegistered && m_state->playbackState != AudioPlaybackState::Invalidated
+        ? m_state->ownerEngineIdentity : 0;
+}
+
 AudioVoice AudioEngine::FindVoiceById(std::uint64_t voiceId) const noexcept {
     if (!m_state || voiceId == 0) return {};
     std::scoped_lock lock(m_state->mutex);
@@ -1797,6 +1847,7 @@ AudioVoicePrioritySchedulerStats AudioEngine::GetVoicePrioritySchedulerStats() c
 AudioVoice AudioEngine::QueueGaplessNext(const AudioVoice& current, const std::filesystem::path& nextPath,
     const AudioPlaybackOptions& options) {
     if (!m_state || !current.m_state || current.m_state->owner.lock() != m_state ||
+        current.m_state->ownerEngineIdentity != m_state->identity || !current.m_state->lifecycleRegistered ||
         options.startAtEngineFrame.has_value() || options.looping) {
         if (m_state) { std::scoped_lock lock(m_state->mutex); m_state->lastError = "Gapless queue requires a voice from this engine, a non-looping next source, and no explicit start frame."; }
         return {};
@@ -3115,6 +3166,15 @@ AudioPlaybackEventStats AudioEngine::GetPlaybackEventStats() const noexcept {
 bool AudioEngine::RecordPlaybackHistory(const AudioVoice& voice) {
     if (!m_state || !voice.m_state) return false;
     std::scoped_lock lock(m_state->mutex);
+    auto& ownership = m_state->ownershipStats;
+    ++ownership.ownershipChecks;
+    if (voice.m_state->owner.lock() != m_state ||
+        voice.m_state->ownerEngineIdentity != m_state->identity || !voice.m_state->lifecycleRegistered) {
+        ++ownership.rejectedForeignOwnership;
+        m_state->lastError = "Playback history rejected a voice owned by another engine or an invalidated handle.";
+        return false;
+    }
+    ++ownership.acceptedOwnershipChecks;
     if (!m_state->initialized || !voice.m_state->initialized.load(std::memory_order_acquire)) return false;
     auto& state = *voice.m_state;
     ma_uint64 cursor = 0, length = 0;
