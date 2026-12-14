@@ -72,6 +72,8 @@ typedef struct GpAudioPlaybackEvent {
 void gp_audio_engine_config_init(GpAudioEngineConfig* config);
 void gp_audio_play_options_init(GpAudioPlayOptions* options);
 // Handles are owned by the caller; destroy each engine exactly once.
+// Functions return 1 on success and 0 on invalid input, missing handles, or engine failure.
+// Initialize option/config structs with the helpers before overriding individual fields.
 int32_t gp_audio_engine_create(const GpAudioEngineConfig* config, GpAudioPlaybackEngine** out_engine);
 void gp_audio_engine_destroy(GpAudioPlaybackEngine* engine);
 int32_t gp_audio_engine_is_initialized(GpAudioPlaybackEngine* engine);
