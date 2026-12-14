@@ -22,9 +22,9 @@ namespace GPlatform::Core
         std::uint64_t Hash(std::string_view bytes)
         {
             std::uint64_t value = 14695981039346656037ull;
-            for (const unsigned char byte : bytes)
+            for (const char character : bytes)
             {
-                value ^= byte;
+                value ^= static_cast<unsigned char>(character);
                 value *= 1099511628211ull;
             }
             return value;
@@ -201,8 +201,10 @@ namespace GPlatform::Core
             // pre-checksum .cfg files are parsed and schema-validated before backup.
             if (checksumValid || !hasAtomicHeader)
             {
-                Configuration previous = configuration;
-                if (previous.LoadDirect(path, nullptr))
+                Configuration previous;
+                previous.m_schema = configuration.m_schema;
+                const bool defaultsReady = !previous.m_schema || previous.ApplyDefaults();
+                if (defaultsReady && previous.LoadDirect(path, nullptr))
                 {
                     std::vector<std::pair<std::string, std::string>> previousEntries(
                         previous.m_values.begin(), previous.m_values.end());
@@ -228,7 +230,7 @@ namespace GPlatform::Core
         {
             AddIssue(issues, path, "io.atomic_replace_failed",
                 "The durable temporary file could not atomically replace the configuration.");
-            if (report) report->message = "Atomic replacement failed; the previous primary remains intact.";
+            if (report) report->message = "Atomic replacement or durability flush failed; the verified backup remains available.";
             return false;
         }
         if (report) report->message = "Configuration snapshot committed atomically.";
@@ -289,7 +291,11 @@ namespace GPlatform::Core
             return true;
         }
 
-        if (!std::filesystem::exists(path) && !std::filesystem::exists(backup))
+        std::error_code primaryError;
+        std::error_code backupError;
+        const bool primaryExists = std::filesystem::exists(path, primaryError);
+        const bool backupExists = std::filesystem::exists(backup, backupError);
+        if (!primaryExists && !backupExists && !primaryError && !backupError)
         {
             if (report)
             {
