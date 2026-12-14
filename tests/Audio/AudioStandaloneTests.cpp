@@ -1827,6 +1827,60 @@ int main()
         eventEngine.Shutdown();
     }
 
+    // Callback dispatch is control-thread-only, reentrant, exception-isolated and removable.
+    {
+        AudioEngine callbackEngine;
+        AudioEngineConfig callbackConfig{};
+        callbackConfig.noDevice = true;
+        callbackConfig.maxBuses = 1;
+        callbackConfig.timelineBufferFrames = 256;
+        assert(callbackEngine.Initialize(callbackConfig));
+        AudioPlaybackOptions callbackOptions{};
+        callbackOptions.metadata.title = "Callback Framework";
+        AudioVoice callbackVoice = callbackEngine.PlayFile(wavePath, callbackOptions);
+        assert(callbackVoice);
+        std::vector<AudioPlaybackEventType> callbackOrder;
+        AudioPlaybackCallbackHandle secondHandle = 0;
+        const auto firstHandle = callbackEngine.RegisterPlaybackCallback(
+            [&](const AudioPlaybackEvent& event) {
+                callbackOrder.push_back(event.type);
+                if (secondHandle != 0) (void)callbackEngine.UnregisterPlaybackCallback(secondHandle);
+                (void)callbackEngine.GetPlaybackEventStats();
+            });
+        secondHandle = callbackEngine.RegisterPlaybackCallback(
+            [&](const AudioPlaybackEvent&) { assert(false && "unregistered callback must not run in later dispatches"); });
+        assert(firstHandle != 0 && secondHandle != 0);
+        const auto dispatched = callbackEngine.DispatchPlaybackCallbacks(16);
+        assert(dispatched == 2);
+        assert(callbackOrder.size() == 2);
+        assert(callbackOrder[0] == AudioPlaybackEventType::Created);
+        assert(callbackOrder[1] == AudioPlaybackEventType::Started);
+        assert(!callbackEngine.UnregisterPlaybackCallback(secondHandle));
+        assert(callbackEngine.UnregisterPlaybackCallback(firstHandle));
+        assert(!callbackEngine.UnregisterPlaybackCallback(firstHandle));
+        auto callbackStats = callbackEngine.GetVoiceCallbackStats();
+        assert(callbackStats.registrations == 2);
+        assert(callbackStats.unregistrations == 2);
+        assert(callbackStats.eventsDispatched == 2);
+        assert(callbackStats.callbackInvocations == 2);
+        assert(callbackStats.callbackFailures == 0);
+        const auto throwingHandle = callbackEngine.RegisterPlaybackCallback(
+            [](const AudioPlaybackEvent&) { throw std::runtime_error("subscriber failure"); });
+        const auto observingHandle = callbackEngine.RegisterPlaybackCallback(
+            [&](const AudioPlaybackEvent& event) { callbackOrder.push_back(event.type); });
+        assert(throwingHandle != 0 && observingHandle != 0);
+        assert(callbackVoice.Pause());
+        assert(callbackEngine.DispatchPlaybackCallbacks(8) == 1);
+        callbackStats = callbackEngine.GetVoiceCallbackStats();
+        assert(callbackStats.callbackFailures == 1);
+        assert(callbackStats.callbackInvocations == 3);
+        assert(callbackOrder.back() == AudioPlaybackEventType::Paused);
+        assert(callbackEngine.UnregisterPlaybackCallback(throwingHandle));
+        assert(callbackEngine.UnregisterPlaybackCallback(observingHandle));
+        callbackVoice = {};
+        callbackEngine.Shutdown();
+    }
+
     // Per-voice ADSR envelope drives the native voice gain and stops after release.
     {
         AudioEngine envelopeEngine;
