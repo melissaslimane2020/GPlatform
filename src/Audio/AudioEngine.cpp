@@ -3941,6 +3941,7 @@ std::vector<AudioVoice> AudioEngine::RestorePlaybackState(const std::filesystem:
     if (!m_state || file.empty() ||
         (policy != AudioPlaybackRestorePolicy::ResumePreviouslyPlaying &&
          policy != AudioPlaybackRestorePolicy::RestoreAllPaused)) return restored;
+
     std::vector<AudioPlaybackStateSnapshot> snapshots;
     try {
         std::ifstream in(file, std::ios::binary);
@@ -3955,12 +3956,12 @@ std::vector<AudioVoice> AudioEngine::RestorePlaybackState(const std::filesystem:
             AudioPlaybackStateSnapshot item{};
             unsigned stateValue = 0;
             if (!(in >> std::quoted(item.sourcePath) >> stateValue >> item.positionFrames) ||
-                item.sourcePath.empty() || stateValue > static_cast<unsigned>(AudioPlaybackState::Invalidated) ||
+                item.sourcePath.empty() || item.sourcePath.size() > 32768 ||
+                stateValue > static_cast<unsigned>(AudioPlaybackState::Invalidated) ||
                 stateValue == static_cast<unsigned>(AudioPlaybackState::Finished) ||
                 stateValue == static_cast<unsigned>(AudioPlaybackState::Stopped) ||
                 stateValue == static_cast<unsigned>(AudioPlaybackState::Failed) ||
-                stateValue == static_cast<unsigned>(AudioPlaybackState::Invalidated) ||
-                item.positionFrames > (std::numeric_limits<std::uint64_t>::max)() - 1) return {};
+                stateValue == static_cast<unsigned>(AudioPlaybackState::Invalidated)) return {};
             item.state = static_cast<AudioPlaybackState>(stateValue);
             if (!(in >> std::quoted(item.metadata.title) >> std::quoted(item.metadata.artist) >>
                 std::quoted(item.metadata.album) >> std::quoted(item.metadata.albumArtist) >>
@@ -3974,9 +3975,54 @@ std::vector<AudioVoice> AudioEngine::RestorePlaybackState(const std::filesystem:
                 item.metadata.artworkUri.size() > 16384 || item.metadata.year > 9999 ||
                 (item.metadata.trackCount && item.metadata.trackNumber > item.metadata.trackCount) ||
                 (item.metadata.discCount && item.metadata.discNumber > item.metadata.discCount)) return {};
+
+            if (version == 2) {
+                auto& o = item.options;
+                auto& e = item.envelopeConfig;
+                auto& es = item.envelopeState;
+                unsigned envelopeStage = 0;
+                if (!(in >> o.stream >> o.looping >> o.spatialized >> std::quoted(o.bus) >>
+                    o.volume >> o.pitch >>
+                    o.position[0] >> o.position[1] >> o.position[2] >>
+                    o.direction[0] >> o.direction[1] >> o.direction[2] >>
+                    o.velocity[0] >> o.velocity[1] >> o.velocity[2] >>
+                    o.minDistance >> o.maxDistance >> o.dopplerFactor >> o.priority >>
+                    o.spatialBlend >> o.stealable >> o.virtualizable >>
+                    std::quoted(o.concurrencySource) >> std::quoted(o.concurrencyCategory) >>
+                    std::quoted(o.concurrencyGroup) >> item.listenerIndex >>
+                    e.attackSeconds >> e.decaySeconds >> e.sustainLevel >> e.releaseSeconds >>
+                    e.stopOnReleaseComplete >> envelopeStage >> es.gain >> es.elapsedSeconds >>
+                    es.active >> es.revision >> item.envelopeReleaseStartGain)) return {};
+                if (o.bus.empty() || o.bus.size() > 4096 ||
+                    !std::isfinite(o.volume) || o.volume < 0.0f ||
+                    !std::isfinite(o.pitch) || o.pitch <= 0.0f ||
+                    !std::isfinite(o.minDistance) || !std::isfinite(o.maxDistance) ||
+                    o.minDistance < 0.0f || o.maxDistance <= o.minDistance ||
+                    !std::isfinite(o.dopplerFactor) || o.dopplerFactor < 0.0f || o.dopplerFactor > 10.0f ||
+                    !std::isfinite(o.priority) || o.priority < 0.0f || o.priority > 1.0f ||
+                    !std::isfinite(o.spatialBlend) || o.spatialBlend < 0.0f || o.spatialBlend > 1.0f ||
+                    !IsFiniteVector(o.position) || !IsFiniteVector(o.direction) || !IsFiniteVector(o.velocity) ||
+                    (o.direction[0]*o.direction[0] + o.direction[1]*o.direction[1] + o.direction[2]*o.direction[2]) <= 1.0e-12f ||
+                    !std::isfinite(e.attackSeconds) || !std::isfinite(e.decaySeconds) ||
+                    !std::isfinite(e.sustainLevel) || !std::isfinite(e.releaseSeconds) ||
+                    e.attackSeconds < 0.0f || e.decaySeconds < 0.0f || e.releaseSeconds < 0.0f ||
+                    e.sustainLevel < 0.0f || e.sustainLevel > 1.0f ||
+                    envelopeStage > static_cast<unsigned>(AudioVoiceEnvelopeStage::Finished) ||
+                    !std::isfinite(es.gain) || es.gain < 0.0f || es.gain > 1.0f ||
+                    !std::isfinite(es.elapsedSeconds) || es.elapsedSeconds < 0.0f ||
+                    !std::isfinite(item.envelopeReleaseStartGain) ||
+                    item.envelopeReleaseStartGain < 0.0f || item.envelopeReleaseStartGain > 1.0f ||
+                    o.concurrencySource.size() > 4096 || o.concurrencyCategory.size() > 4096 ||
+                    o.concurrencyGroup.size() > 4096) return {};
+                es.stage = static_cast<AudioVoiceEnvelopeStage>(envelopeStage);
+            }
+            item.options.metadata = item.metadata;
             snapshots.push_back(std::move(item));
         }
+        std::string trailing;
+        if (in >> trailing) return {};
     } catch (...) { return {}; }
+
     for (const auto& item : snapshots) {
         AudioPlaybackOptions options = item.options;
         options.metadata = item.metadata;
@@ -3992,15 +4038,21 @@ std::vector<AudioVoice> AudioEngine::RestorePlaybackState(const std::filesystem:
             continue;
         }
         if (item.envelopeState.active || item.envelopeState.stage == AudioVoiceEnvelopeStage::Finished) {
-            std::scoped_lock lock(m_state->mutex);
-            if (!voice.m_state || !voice.m_state->initialized.load(std::memory_order_acquire)) {
+            bool envelopeRestored = false;
+            {
+                std::scoped_lock lock(m_state->mutex);
+                if (voice.m_state && voice.m_state->initialized.load(std::memory_order_acquire)) {
+                    voice.m_state->envelopeConfig = item.envelopeConfig;
+                    voice.m_state->envelopeState = item.envelopeState;
+                    voice.m_state->envelopeReleaseStartGain = item.envelopeReleaseStartGain;
+                    ApplySpatialBlendGains(*voice.m_state);
+                    envelopeRestored = true;
+                }
+            }
+            if (!envelopeRestored) {
                 (void)voice.Stop();
                 continue;
             }
-            voice.m_state->envelopeConfig = item.envelopeConfig;
-            voice.m_state->envelopeState = item.envelopeState;
-            voice.m_state->envelopeReleaseStartGain = item.envelopeReleaseStartGain;
-            ApplySpatialBlendGains(*voice.m_state);
         }
         const bool shouldPause = policy == AudioPlaybackRestorePolicy::RestoreAllPaused ||
             item.state != AudioPlaybackState::Playing;
