@@ -123,7 +123,16 @@ namespace GPlatform::Core
                 m_dispatching = true;
             }
 
-            DispatchPending();
+            try
+            {
+                DispatchPending();
+            }
+            catch (...)
+            {
+                std::scoped_lock lock(m_mutex);
+                m_dispatching = false;
+                throw;
+            }
             return true;
         }
 
