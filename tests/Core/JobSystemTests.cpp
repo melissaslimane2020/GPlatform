@@ -280,5 +280,46 @@ int main()
     slowJob.get();
     Require(slowJobs.WorkerCount() == 0);
     Require(slowJobs.Shutdown().completed);
+    // Bounded queue admission blocks external producers at capacity and
+    // resumes them as workers dequeue; hysteresis clears pressure on recovery.
+    GPlatform::Core::JobSystem backpressureJobs;
+    Require(backpressureJobs.ConfigureQueueBackpressure(1, 100, 50));
+    Require(backpressureJobs.Start(1));
+    std::promise<void> backpressureGate;
+    auto backpressureRelease = backpressureGate.get_future().share();
+    std::promise<void> backpressureStarted;
+    auto backpressureStartedFuture = backpressureStarted.get_future();
+    auto runningBackpressureJob = backpressureJobs.Submit(
+        [backpressureRelease, &backpressureStarted]
+        {
+            backpressureStarted.set_value();
+            backpressureRelease.wait();
+        });
+    backpressureStartedFuture.wait();
+    auto queuedBackpressureJob = backpressureJobs.Submit([] { return 10; });
+    auto blockedProducer = std::async(std::launch::async, [&backpressureJobs]
+    {
+        return backpressureJobs.Submit([] { return 20; });
+    });
+    const auto blockedDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (backpressureJobs.BackpressureSnapshot().blockedProducers == 0 &&
+        std::chrono::steady_clock::now() < blockedDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const auto saturatedSnapshot = backpressureJobs.BackpressureSnapshot();
+    Require(saturatedSnapshot.capacity == 1);
+    Require(saturatedSnapshot.pendingJobs == 1);
+    Require(saturatedSnapshot.blockedProducers == 1);
+    Require(saturatedSnapshot.backpressured);
+    backpressureGate.set_value();
+    runningBackpressureJob.get();
+    Require(queuedBackpressureJob.get() == 10);
+    auto admittedAfterDrain = blockedProducer.get();
+    Require(admittedAfterDrain.get() == 20);
+    const auto recoveredSnapshot = backpressureJobs.BackpressureSnapshot();
+    Require(recoveredSnapshot.pendingJobs == 0);
+    Require(recoveredSnapshot.blockedProducers == 0);
+    Require(!recoveredSnapshot.backpressured);
+    Require(backpressureJobs.Shutdown().completed);
+
     return 0;
 }
