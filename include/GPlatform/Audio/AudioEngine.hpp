@@ -79,6 +79,8 @@ struct AudioEngineConfig {
     unsigned int commandQueueCapacity = 256; // Power of two, range 2..1024.
     unsigned int maxCommandsPerCallback = 32;
     unsigned int maxVoices = 256;
+    // Maximum number of inactive voice-state objects retained for reuse.
+    unsigned int maxPooledVoices = 256;
     // Interleaved timeline PCM ring capacity. Used when no direct timeline callback is installed.
     unsigned int timelineBufferFrames = 16384;
     // Total engine-managed memory budget. Voice reservations are admission-control
@@ -217,6 +219,14 @@ enum class AudioPlaybackErrorCode : std::uint8_t {
     None, InvalidRequest, FileNotFound, SourceFileRejected, EngineUnavailable,
     BusUnavailable, VoiceLimitReached, DecoderInitializationFailed,
     PlaybackStartFailed, RuntimePlaybackFailure, RecoveryFailed
+};
+struct AudioVoicePoolStats {
+    std::uint64_t pooledSlots = 0;
+    std::uint64_t availableSlots = 0;
+    std::uint64_t reusedVoices = 0;
+    std::uint64_t newlyAllocatedVoices = 0;
+    std::uint64_t poolMisses = 0;
+    std::uint64_t peakPooledSlots = 0;
 };
 struct AudioVoiceLifecycleStats {
     std::uint64_t voicesCreated = 0;
@@ -489,6 +499,7 @@ public:
     [[nodiscard]] AudioResourceOwnershipStats GetResourceOwnershipStats() const noexcept;
     // Lifetime counters plus a live snapshot of every registered voice state.
     [[nodiscard]] AudioVoiceLifecycleStats GetVoiceLifecycleStats() const noexcept;
+    [[nodiscard]] AudioVoicePoolStats GetVoicePoolStats() const noexcept;
     // Exact accounting for engine-owned buffers plus admission reservations for
     // decoder resources whose internal allocations are not exposed by miniaudio.
     [[nodiscard]] AudioMemoryBudgetStats GetMemoryBudgetStats() const noexcept;
