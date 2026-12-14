@@ -5,6 +5,7 @@
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
+#include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
 #include "GPlatform/Core/SubsystemDependencyGraph.hpp"
 
 #include <filesystem>
@@ -34,6 +35,7 @@ namespace GPlatform::Core
         [[nodiscard]] bool IsInitialized() const noexcept { return m_initialized; }
 
         JobSystem& Jobs() noexcept { return m_jobs; }
+        RuntimeTaskCoordinator& Tasks() noexcept { return m_tasks; }
         EventBus& Events() noexcept { return m_events; }
         ResourceManager& Resources() noexcept { return m_resources; }
         Configuration& Config() noexcept { return m_config; }
@@ -42,6 +44,7 @@ namespace GPlatform::Core
     private:
         SubsystemDependencyGraph m_subsystems;
         JobSystem m_jobs;
+        RuntimeTaskCoordinator m_tasks;
         EventBus m_events;
         ResourceManager m_resources;
         Configuration m_config;
