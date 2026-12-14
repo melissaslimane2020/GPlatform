@@ -29,6 +29,8 @@ int main()
     Require(snapshot.phases[0].sampleCount == 2);
     Require(snapshot.phases[0].averageMilliseconds == 3.0);
     Require(snapshot.alerts.size() == 2);
+    Require(snapshot.systems.size() == 1);
+    Require(snapshot.systems[0].system == "Audio" && !snapshot.systems[0].healthy);
     Require(snapshot.resources.gpuAvailable == false);
 
     Scene::World world;
