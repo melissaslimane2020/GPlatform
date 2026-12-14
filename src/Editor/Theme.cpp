@@ -826,7 +826,7 @@ namespace GPlatform::Editor
             metric("border_thickness", m_metrics.borderThickness);
             for (const auto& [descriptor, logicalId] : m_widgetIdentityOverrides)
                 output << "widget_identity.k" << EncodeWidgetKey(descriptor) << '=' << EncodeWidgetKey(logicalId) << '\n';
-            for (const auto& [id, style] : m_widgetStyles)
+            for (const auto& [id, style] : m_stylingEngine->BaseStyles())
             {
                 const auto prefix = "widget.k" + EncodeWidgetKey(id) + ".";
                 const auto widgetColor = [&](const char* field, COLORREF value)
@@ -1238,7 +1238,7 @@ namespace GPlatform::Editor
         m_controlBrush = CreateSolidBrush(m_palette.controlBackground);
         m_buttonBrush = CreateSolidBrush(m_palette.buttonBackground);
         m_menuBrush = CreateSolidBrush(m_palette.menuBackground);
-        for (const auto& [id, style] : m_widgetStyles)
+        for (const auto& [id, style] : m_stylingEngine->BaseStyles())
         {
             if (style.background != CLR_INVALID) m_widgetBrushes.emplace(id, CreateSolidBrush(style.background));
             if (style.fontPoints < 0 && style.fontFace.empty() && style.fontWeight < 0) continue;
