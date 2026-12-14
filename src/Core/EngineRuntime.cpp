@@ -67,6 +67,7 @@ namespace GPlatform::Core
                                    const std::vector<std::string>& commandLineOverrides)
     {
         if (m_initialized) return true;
+        m_shutdownRequested.store(false, std::memory_order_release);
         PublishRuntimeEvent(RuntimeEventKind::StartupBeginning, RuntimeLifecycleState::Starting, "engine");
         ScopeExit startupFailure{[this]()
         {
@@ -317,6 +318,17 @@ namespace GPlatform::Core
 
     void EngineRuntime::Shutdown() noexcept
     {
+        // Joining the pool from one of its own workers is impossible. More importantly,
+        // continuing teardown after JobSystem::Shutdown reports that condition would
+        // release resources while other accepted jobs may still be using them. Record a
+        // request and leave every subsystem alive for the owning thread to drain and join.
+        if (m_jobs.CurrentWorkerIndex() != JobSystem::ExternalThreadIndex)
+        {
+            m_shutdownRequested.store(true, std::memory_order_release);
+            Logger::Write(LogLevel::Warning,
+                L"Engine shutdown was requested from a job worker; teardown is deferred to the engine-owning thread.");
+            return;
+        }
         if (!m_initialized) return;
         PublishRuntimeEvent(RuntimeEventKind::ShutdownBeginning, RuntimeLifecycleState::Stopping, "engine");
         SaveConfiguration();
@@ -329,6 +341,7 @@ namespace GPlatform::Core
         m_config.SetEventBus(nullptr);
         m_events.Clear();
         m_initialized = false;
+        m_shutdownRequested.store(false, std::memory_order_release);
         PublishRuntimeEvent(RuntimeEventKind::EngineStopped, RuntimeLifecycleState::Stopped, "engine");
         Logger::Write(LogLevel::Info, L"Core engine services shut down.");
         Logger::Shutdown();
