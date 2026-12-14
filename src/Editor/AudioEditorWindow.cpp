@@ -1158,7 +1158,25 @@ namespace
             if (wParam == PreviewTimerId) {
                 RefreshAudioHistoryControls();
                 UpdatePreviewPosition();
-                if(g_preview.IsPlaying()&&g_runtime&&g_runtime->Audio().IsInitialized()){std::uint64_t frame=0;const auto bus=SelectedBusName();const auto lane=g_volumeAutomation.find(bus);if(lane!=g_volumeAutomation.end()&&g_preview.GetPosition(frame)){const float value=lane->second.Evaluate(frame,g_runtime->Audio().GetBusVolume(bus));(void)g_runtime->Audio().SetBusVolume(bus,value);if(g_busVolume)SendMessageW(g_busVolume,TBM_SETPOS,TRUE,static_cast<LPARAM>(std::clamp(value,0.0f,1.0f)*100.0f));}}
+                if(g_preview.IsPlaying()&&g_runtime&&g_runtime->Audio().IsInitialized()){
+                    std::uint64_t frame=0;
+                    if(g_preview.GetPosition(frame)){
+                        std::vector<Audio::AudioAutomationTrack> tracks;
+                        tracks.reserve(g_volumeAutomation.size());
+                        for(const auto& [bus,lane]:g_volumeAutomation){
+                            Audio::AudioAutomationTrack track;
+                            track.binding={Audio::AudioAutomationTargetKind::Bus,bus,0,Audio::AudioAutomationParameter::Volume};
+                            track.lane=lane;
+                            tracks.push_back(std::move(track));
+                        }
+                        auto& audio=g_runtime->Audio();
+                        if(audio.SetPlaybackAutomationTracks(std::move(tracks))&&audio.EvaluatePlaybackAutomation(frame)){
+                            const auto bus=SelectedBusName();
+                            const float value=audio.GetBusVolume(bus);
+                            if(g_busVolume)SendMessageW(g_busVolume,TBM_SETPOS,TRUE,static_cast<LPARAM>(std::clamp(value,0.0f,1.0f)*100.0f));
+                        }
+                    }
+                }
                 if (g_runtime && g_profiler && g_runtime->Audio().IsInitialized()) {
                     const auto stats = g_runtime->Audio().GetBusDspRuntimeStats(SelectedBusName());
                     const auto peakDb = stats.peakLevel > 0.000001f ? 20.0 * std::log10(stats.peakLevel) : -120.0;
