@@ -736,12 +736,14 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     }
     if (activeVoiceCount >= m_state->maxVoices)
     {
+        // Keep the current voice alive until its replacement has been fully
+        // decoded, initialized, started, and registered. A failed high-priority
+        // request must never silence a valid lower-priority voice.
         if (!lowestPriorityVoice || options.priority <= lowestPriorityVoice->priority)
         {
             m_state->lastError = "Audio voice budget is full; the requested source does not outrank an active voice.";
             return {};
         }
-        lowestPriorityVoice->DestroyLocked();
     }
     voice->priority = options.priority;
     const ma_uint32 flags = options.stream ? MA_SOUND_FLAG_STREAM : 0;
@@ -772,6 +774,10 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = ma_result_description(result); return {}; }
     try { m_state->voices.emplace_back(voice); }
     catch (...) { voice->DestroyLocked(); throw; }
+    // Commit the steal only after the replacement is live and owned by the
+    // engine. Until this point every failure path preserves the previous voice.
+    if (activeVoiceCount >= m_state->maxVoices && lowestPriorityVoice)
+        lowestPriorityVoice->DestroyLocked();
     m_state->lastError.clear();
     return AudioVoice(std::move(voice));
 }
