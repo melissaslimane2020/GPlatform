@@ -140,13 +140,9 @@ namespace GPlatform::Core
     bool ConfigurationSecurity::ProtectSecret(
         std::string_view plaintext, std::string& protectedValue, std::string* error)
     {
-        if (plaintext.empty())
-        {
-            SetError(error, "An empty secret cannot be protected.");
-            return false;
-        }
+        BYTE emptyInput = 0;
         DATA_BLOB input{static_cast<DWORD>(plaintext.size()),
-            reinterpret_cast<BYTE*>(const_cast<char*>(plaintext.data()))};
+            plaintext.empty() ? &emptyInput : reinterpret_cast<BYTE*>(const_cast<char*>(plaintext.data()))};
         DATA_BLOB output{};
         if (!CryptProtectData(&input, L"GPlatform configuration secret", nullptr, nullptr,
             nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output))
@@ -191,7 +187,7 @@ namespace GPlatform::Core
         return true;
     }
 
-    bool ConfigurationSecurity::IsSensitiveKey(std::string_view key) noexcept
+    bool ConfigurationSecurity::IsSensitiveKey(std::string_view key)
     {
         std::string normalized;
         normalized.reserve(key.size());
