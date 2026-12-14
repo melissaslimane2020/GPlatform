@@ -572,7 +572,10 @@ int main()
     scheduledOptions.spatialBlend = 0.0f;
     AudioVoice scheduledVoice = engine.PlayFile(wavePath, scheduledOptions);
     assert(scheduledVoice && scheduledVoice.Stop());
-    const std::uint64_t startFrame = engine.GetTimeInPcmFrames() + 257;
+    const std::uint64_t startNow = engine.GetTimeInPcmFrames();
+    assert(startNow > 0);
+    assert(!scheduledVoice.ScheduleStartAtEngineFrame(startNow - 1));
+    const std::uint64_t startFrame = startNow + 257;
     assert(scheduledVoice.ScheduleStartAtEngineFrame(startFrame));
     assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
     std::vector<float> beforeScheduledStart(257u * 2u);
@@ -591,8 +594,11 @@ int main()
     assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Playing);
 
     // A scheduled stop is also applied on its exact engine PCM frame.
-    const std::uint64_t stopFrame = engine.GetTimeInPcmFrames() + 257;
+    const std::uint64_t stopNow = engine.GetTimeInPcmFrames();
+    assert(!scheduledVoice.ScheduleStopAtEngineFrame(stopNow));
+    const std::uint64_t stopFrame = stopNow + 257;
     assert(scheduledVoice.ScheduleStopAtEngineFrame(stopFrame));
+    assert(!scheduledVoice.ScheduleStopAtEngineFrame(stopFrame + 1));
     std::vector<float> beforeScheduledStop(257u * 2u);
     std::uint64_t beforeScheduledStopRead = 0;
     assert(engine.ReadPcmFrames(beforeScheduledStop.data(), 257, beforeScheduledStopRead));
