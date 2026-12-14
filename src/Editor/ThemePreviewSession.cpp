@@ -10,6 +10,11 @@ namespace GPlatform::Editor
     {
     }
 
+    ThemePreviewSession::~ThemePreviewSession()
+    {
+        if (m_active) (void)Cancel();
+    }
+
     void ThemePreviewSession::SetCommitPath(std::filesystem::path path)
     {
         if (!m_active) m_commitPath = std::move(path);
