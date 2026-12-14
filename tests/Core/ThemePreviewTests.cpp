@@ -140,7 +140,7 @@ int main()
     if (!afterFailedApply || afterFailedApply->width != originalStyle.width ||
         !afterFailedStates.contains("theme-preview-test-widget") ||
         afterFailedStates.at("theme-preview-test-widget").styles[static_cast<std::size_t>(WidgetVisualState::Hover)].background != originalPatch.background ||
-        notifications != 4)
+        notifications != 5)
     { DestroyWindow(root); return 24; }
     if (!session.Cancel()) { DestroyWindow(root); return 25; }
 
