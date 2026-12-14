@@ -565,6 +565,12 @@ struct AudioEngineState {
     mutable std::mutex mutex;
     FixedMemoryPool audioScratchPool;
     BoundedMpscQueue<AudioCommand, 1024> commandQueue;
+    BoundedMpscQueue<AudioVoiceCommand, 1024> voiceCommandQueue;
+    std::atomic<bool> acceptingVoiceCommands{false};
+    std::atomic<std::uint32_t> activeVoiceCommandProducers{0}, activeVoiceCommandConsumers{0};
+    std::atomic<std::uint64_t> voiceCommandsSubmitted{0}, voiceCommandsExecuted{0}, voiceCommandsRejected{0};
+    std::atomic<std::uint64_t> voiceCommandQueueFull{0}, voiceCommandProducerContention{0}, voiceCommandInvalidVoice{0};
+    std::atomic<std::uint64_t> voiceCommandsCancelledOnShutdown{0}, voiceCommandDeferredBatches{0}, voiceCommandMaxOccupancy{0};
     std::array<std::atomic<AudioBusDspNode*>, FixedMemoryPool::MaxBlocks> commandBusNodes{};
     std::array<std::atomic<AudioBusId>, FixedMemoryPool::MaxBlocks> commandBusIds{};
     std::array<std::atomic<std::uint64_t>, FixedMemoryPool::MaxBlocks> commandBusGenerations{};
@@ -706,6 +712,11 @@ struct AudioEngineState {
         }
         commandCancelledOnShutdown.fetch_add(commandQueue.ApproximateSize(), std::memory_order_relaxed);
         commandQueue.Reset();
+        acceptingVoiceCommands.store(false, std::memory_order_seq_cst);
+        while (activeVoiceCommandProducers.load(std::memory_order_seq_cst) != 0 ||
+            activeVoiceCommandConsumers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+        voiceCommandsCancelledOnShutdown.fetch_add(voiceCommandQueue.ApproximateSize(), std::memory_order_relaxed);
+        voiceCommandQueue.Reset();
         for (std::size_t i = 0; i < commandBusNodes.size(); ++i) {
             commandBusNodes[i].store(nullptr, std::memory_order_release);
             commandBusIds[i].store(0, std::memory_order_relaxed);
@@ -1039,6 +1050,22 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->streamVoiceReservationBytes = config.streamVoiceReservationBytes;
     m_state->decodedVoiceReservationBytes = config.decodedVoiceReservationBytes;
     if (!m_state->commandQueue.Initialize(config.commandQueueCapacity)) return false;
+    if (!m_state->voiceCommandQueue.Initialize(config.commandQueueCapacity)) {
+        m_state->commandQueue.Reset();
+        return false;
+    }
+    m_state->acceptingVoiceCommands.store(false, std::memory_order_release);
+    m_state->activeVoiceCommandProducers.store(0, std::memory_order_relaxed);
+    m_state->activeVoiceCommandConsumers.store(0, std::memory_order_relaxed);
+    m_state->voiceCommandsSubmitted.store(0, std::memory_order_relaxed);
+    m_state->voiceCommandsExecuted.store(0, std::memory_order_relaxed);
+    m_state->voiceCommandsRejected.store(0, std::memory_order_relaxed);
+    m_state->voiceCommandQueueFull.store(0, std::memory_order_relaxed);
+    m_state->voiceCommandProducerContention.store(0, std::memory_order_relaxed);
+    m_state->voiceCommandInvalidVoice.store(0, std::memory_order_relaxed);
+    m_state->voiceCommandsCancelledOnShutdown.store(0, std::memory_order_relaxed);
+    m_state->voiceCommandDeferredBatches.store(0, std::memory_order_relaxed);
+    m_state->voiceCommandMaxOccupancy.store(0, std::memory_order_relaxed);
     m_state->maxCommandsPerCallback = config.maxCommandsPerCallback;
     m_state->timelineSourceNode.callback.store(nullptr, std::memory_order_relaxed);
     m_state->timelineSourceNode.context.store(nullptr, std::memory_order_relaxed);
@@ -1103,6 +1130,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->commandMaxOccupancy.store(0, std::memory_order_relaxed);
     if (!m_state->audioScratchPool.Initialize(AudioDspChain::MaxChannels * sizeof(float), config.maxBuses, 64)) {
         m_state->commandQueue.Reset();
+        m_state->voiceCommandQueue.Reset();
         m_state->lastError = "Unable to initialize the fixed audio scratch pool.";
         return false;
     }
@@ -1112,8 +1140,9 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     nativeConfig.noDevice = config.noDevice ? MA_TRUE : MA_FALSE;
     nativeConfig.listenerCount = config.maxListeners;
     const ma_result result = ma_engine_init(&nativeConfig, &m_state->engine);
-    if (result != MA_SUCCESS) { (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset(); m_state->lastError = ma_result_description(result); return false; }
+    if (result != MA_SUCCESS) { (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset(); m_state->voiceCommandQueue.Reset(); m_state->lastError = ma_result_description(result); return false; }
     m_state->lastError.clear(); m_state->initialized = true; m_state->noDevice = config.noDevice;
+    m_state->acceptingVoiceCommands.store(true, std::memory_order_release);
     m_state->listenerCount = config.maxListeners;
     for (std::uint32_t i = 0; i < m_state->listenerCount; ++i) m_state->listeners[i] = {};
     m_state->listenerPosition = m_state->listeners[0].position;
@@ -2984,6 +3013,100 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
         }
         if (voice->isVirtualized) ++stats.currentlyVirtualized;
     }
+    return stats;
+}
+
+AudioCommandSubmissionResult AudioEngine::SubmitVoiceCommand(const AudioVoiceCommand& command) noexcept {
+    if (!m_state || command.voiceId == 0 ||
+        static_cast<std::uint8_t>(command.type) > static_cast<std::uint8_t>(AudioVoiceCommandType::SetPosition) ||
+        ((command.type == AudioVoiceCommandType::SetVolume || command.type == AudioVoiceCommandType::SetPitch) &&
+            !std::isfinite(command.value)) ||
+        (command.type == AudioVoiceCommandType::SetPosition &&
+            (!std::isfinite(command.position[0]) || !std::isfinite(command.position[1]) ||
+             !std::isfinite(command.position[2])))) {
+        if (m_state) m_state->voiceCommandsRejected.fetch_add(1, std::memory_order_relaxed);
+        return AudioCommandSubmissionResult::InvalidCommand;
+    }
+    auto& state = *m_state;
+    if (!state.acceptingVoiceCommands.load(std::memory_order_seq_cst))
+        return AudioCommandSubmissionResult::EngineNotInitialized;
+    state.activeVoiceCommandProducers.fetch_add(1, std::memory_order_seq_cst);
+    struct ProducerGuard {
+        Detail::AudioEngineState& state;
+        ~ProducerGuard() { state.activeVoiceCommandProducers.fetch_sub(1, std::memory_order_seq_cst); }
+    } guard{state};
+    if (!state.acceptingVoiceCommands.load(std::memory_order_seq_cst))
+        return AudioCommandSubmissionResult::EngineNotInitialized;
+    const auto result = state.voiceCommandQueue.TryPush(command);
+    if (result == Detail::BoundedMpscQueue<AudioVoiceCommand, 1024>::PushResult::Accepted) {
+        state.voiceCommandsSubmitted.fetch_add(1, std::memory_order_relaxed);
+        const auto depth = static_cast<std::uint64_t>(state.voiceCommandQueue.ApproximateSize());
+        auto observed = state.voiceCommandMaxOccupancy.load(std::memory_order_relaxed);
+        for (unsigned int attempt = 0; attempt < 8 && depth > observed; ++attempt)
+            if (state.voiceCommandMaxOccupancy.compare_exchange_weak(observed, depth,
+                std::memory_order_relaxed, std::memory_order_relaxed)) break;
+        return AudioCommandSubmissionResult::Accepted;
+    }
+    state.voiceCommandsRejected.fetch_add(1, std::memory_order_relaxed);
+    if (result == Detail::BoundedMpscQueue<AudioVoiceCommand, 1024>::PushResult::Full) {
+        state.voiceCommandQueueFull.fetch_add(1, std::memory_order_relaxed);
+        return AudioCommandSubmissionResult::QueueFull;
+    }
+    if (result == Detail::BoundedMpscQueue<AudioVoiceCommand, 1024>::PushResult::Contended) {
+        state.voiceCommandProducerContention.fetch_add(1, std::memory_order_relaxed);
+        return AudioCommandSubmissionResult::QueueContended;
+    }
+    return AudioCommandSubmissionResult::EngineNotInitialized;
+}
+std::size_t AudioEngine::ProcessVoiceCommandQueue(std::size_t maxCommands) {
+    if (!m_state || maxCommands == 0 ||
+        !m_state->acceptingVoiceCommands.load(std::memory_order_seq_cst)) return 0;
+    auto& state = *m_state;
+    state.activeVoiceCommandConsumers.fetch_add(1, std::memory_order_seq_cst);
+    struct ConsumerGuard {
+        Detail::AudioEngineState& state;
+        ~ConsumerGuard() { state.activeVoiceCommandConsumers.fetch_sub(1, std::memory_order_seq_cst); }
+    } consumerGuard{state};
+    if (!state.acceptingVoiceCommands.load(std::memory_order_seq_cst)) return 0;
+    const std::size_t pendingAtBoundary = state.voiceCommandQueue.ApproximateSize();
+    const std::size_t limit = (std::min)(maxCommands, pendingAtBoundary);
+    std::size_t processed = 0;
+    AudioVoiceCommand command{};
+    while (processed < limit && state.voiceCommandQueue.TryPop(command)) {
+        ++processed;
+        AudioVoice voice = FindVoiceById(command.voiceId);
+        bool succeeded = false;
+        if (voice) {
+            switch (command.type) {
+            case AudioVoiceCommandType::Play: succeeded = voice.Play(); break;
+            case AudioVoiceCommandType::Pause: succeeded = voice.Pause(); break;
+            case AudioVoiceCommandType::Stop: succeeded = voice.Stop(); break;
+            case AudioVoiceCommandType::SetVolume: succeeded = voice.SetVolume(command.value); break;
+            case AudioVoiceCommandType::SetPitch: succeeded = voice.SetPitch(command.value); break;
+            case AudioVoiceCommandType::SetPosition: succeeded = voice.SetPosition(command.position); break;
+            }
+        } else state.voiceCommandInvalidVoice.fetch_add(1, std::memory_order_relaxed);
+        if (succeeded) state.voiceCommandsExecuted.fetch_add(1, std::memory_order_relaxed);
+        else state.voiceCommandsRejected.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (pendingAtBoundary > limit && processed == limit)
+        state.voiceCommandDeferredBatches.fetch_add(1, std::memory_order_relaxed);
+    return processed;
+}
+AudioVoiceCommandQueueStats AudioEngine::GetVoiceCommandQueueStats() const noexcept {
+    AudioVoiceCommandQueueStats stats{};
+    if (!m_state) return stats;
+    stats.submitted = m_state->voiceCommandsSubmitted.load(std::memory_order_relaxed);
+    stats.executed = m_state->voiceCommandsExecuted.load(std::memory_order_relaxed);
+    stats.rejected = m_state->voiceCommandsRejected.load(std::memory_order_relaxed);
+    stats.queueFull = m_state->voiceCommandQueueFull.load(std::memory_order_relaxed);
+    stats.producerContention = m_state->voiceCommandProducerContention.load(std::memory_order_relaxed);
+    stats.invalidVoice = m_state->voiceCommandInvalidVoice.load(std::memory_order_relaxed);
+    stats.cancelledOnShutdown = m_state->voiceCommandsCancelledOnShutdown.load(std::memory_order_relaxed);
+    stats.deferredBatches = m_state->voiceCommandDeferredBatches.load(std::memory_order_relaxed);
+    stats.maxObservedOccupancy = m_state->voiceCommandMaxOccupancy.load(std::memory_order_relaxed);
+    stats.approximateDepth = m_state->voiceCommandQueue.ApproximateSize();
+    stats.capacity = m_state->voiceCommandQueue.Capacity();
     return stats;
 }
 
