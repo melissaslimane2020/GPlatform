@@ -23,6 +23,12 @@ namespace GPlatform::Editor
         if (m_active && !Cancel()) ReleaseOwnership();
     }
 
+    bool ThemePreviewSession::HasActiveSession(const ThemeManager& manager) noexcept
+    {
+        std::lock_guard lock(g_previewSessionMutex);
+        return g_activePreviewManagers.contains(const_cast<ThemeManager*>(&manager));
+    }
+
     void ThemePreviewSession::SetCommitPath(std::filesystem::path path)
     {
         m_commitPath = std::move(path);
