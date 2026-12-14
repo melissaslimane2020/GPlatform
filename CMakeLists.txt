@@ -99,6 +99,13 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformCoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     add_test(NAME GPlatform.JobSystem COMMAND GPlatformCoreTests)
 
+    add_executable(GPlatformJobSynchronizationTests
+        tests/Core/JobSynchronizationTests.cpp
+    )
+    target_include_directories(GPlatformJobSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformJobSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.JobSynchronization COMMAND GPlatformJobSynchronizationTests)
+
     add_executable(GPlatformConfigurationSecurityTests
         tests/Core/ConfigurationSecurityTests.cpp
     )
