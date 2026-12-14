@@ -250,6 +250,9 @@ namespace GPlatform::Editor
                 token.source == ThemeDesignerValueSource::Inherited ? L"Source: Inherited" : L"Source: Custom";
             SetText(state.tokenSource, source);
             SetStatus(state, L"Token values are read from the live ThemeTokenRegistry.");
+            if (state.owner && IsWindow(state.owner))
+                PostMessageW(state.owner, ThemeDesignerThemeChangedMessage, 0, 0);
+
         }
 
         bool IsNativePreviewClass(const wchar_t* name) noexcept
@@ -374,6 +377,7 @@ namespace GPlatform::Editor
             SendMessageW(state.widgetVisible, BM_SETCHECK, style.visible ? BST_CHECKED : BST_UNCHECKED, 0);
             SyncNativePreview(state);
             if (state.preview) InvalidateRect(state.preview, nullptr, TRUE);
+            if (state.owner && IsWindow(state.owner)) PostMessageW(state.owner, ThemeDesignerThemeChangedMessage, 0, 0);
             SetWindowTextW(state.owner, state.model.HasUnsavedChanges()
                 ? L"GPlatform — Theme Designer *" : L"GPlatform — Theme Designer");
         }
@@ -446,49 +450,15 @@ namespace GPlatform::Editor
         {
             RECT client{};
             GetClientRect(window, &client);
-            const auto& palette = ThemeManager::Instance().Palette();
-            HBRUSH background = CreateSolidBrush(palette.panelBackground);
+            HBRUSH background = CreateSolidBrush(ThemeManager::Instance().Palette().panelBackground);
             FillRect(dc, &client, background);
             DeleteObject(background);
-
-            const int selectedState = static_cast<int>(SendMessageW(state.previewState, CB_GETCURSEL, 0, 0));
-            const auto* base = state.model.SelectedWidgetStyle();
-            ThemeWidgetStyle style = base ? *base : ThemeWidgetStyle{};
-            if (style.background == CLR_INVALID) style.background = palette.buttonBackground;
-            if (style.foreground == CLR_INVALID) style.foreground = palette.textPrimary;
-            if (style.border == CLR_INVALID) style.border = palette.border;
-            const auto visualState = selectedState >= 0 && selectedState < static_cast<int>(WidgetVisualState::Count)
-                ? static_cast<WidgetVisualState>(selectedState) : WidgetVisualState::Normal;
-            const auto resolved = ThemeManager::Instance().ResolveWidgetStyle(
-                state.model.SelectedWidget(), style, visualState);
-            COLORREF fill = resolved.background;
-            const auto* statePatch = ThemeManager::Instance().FindWidgetStateStyle(
-                state.model.SelectedWidget(), visualState);
-            if (statePatch && statePatch->background != CLR_INVALID)
-                fill = statePatch->background;
-            else if (visualState == WidgetVisualState::Hover && resolved.hover != CLR_INVALID)
-                fill = resolved.hover;
-            else if (visualState == WidgetVisualState::Pressed && resolved.pressed != CLR_INVALID)
-                fill = resolved.pressed;
-            if (fill == CLR_INVALID) fill = palette.buttonBackground;
-            COLORREF text = resolved.foreground == CLR_INVALID ? palette.textPrimary : resolved.foreground;
-            COLORREF border = resolved.border == CLR_INVALID ? palette.border : resolved.border;
-            RECT sample = client;
-            InflateRect(&sample, -28, -28);
-            HBRUSH fillBrush = CreateSolidBrush(fill);
-            HPEN pen = CreatePen(PS_SOLID, (std::max)(1, style.borderThickness), border);
-            HGDIOBJ oldBrush = SelectObject(dc, fillBrush);
-            HGDIOBJ oldPen = SelectObject(dc, pen);
-            const int radius = (std::max)(0, style.cornerRadius);
-            RoundRect(dc, sample.left, sample.top, sample.right, sample.bottom, radius * 2, radius * 2);
             SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, text);
-            DrawTextW(dc, L"Component preview — resolved from current Theme / Widget styles",
-                -1, &sample, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            SelectObject(dc, oldBrush);
-            SelectObject(dc, oldPen);
-            DeleteObject(fillBrush);
-            DeleteObject(pen);
+            SetTextColor(dc, ThemeManager::Instance().Palette().textSecondary);
+            const wchar_t* label = state.nativePreview && IsWindow(state.nativePreview)
+                ? L"Native Win32 control — styled by the production adapter"
+                : L"Native preview unavailable for this Widget class";
+            TextOutW(dc, 18, 12, label, static_cast<int>(wcslen(label)));
         }
 
         LRESULT CALLBACK PreviewProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -518,6 +488,14 @@ namespace GPlatform::Editor
                 PAINTSTRUCT paint{}; HDC dc = BeginPaint(window, &paint);
                 if (state) DrawPreview(window, *state, dc);
                 EndPaint(window, &paint); return 0;
+            }
+            if (message == WM_NCDESTROY && state && state->nativePreview && IsWindow(state->nativePreview))
+            {
+                ThemeManager::Instance().ClearWidgetLogicalIdentity(state->nativePreview);
+                if (!state->previewKey.empty()) (void)ThemeManager::Instance().RemoveWidgetStyle(state->previewKey);
+                state->nativePreview = nullptr;
+                state->previewKey.clear();
+                state->previewSourceKey.clear();
             }
             return DefWindowProcW(window, message, wParam, lParam);
         }

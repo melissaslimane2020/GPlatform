@@ -8,6 +8,8 @@
 
 namespace GPlatform::Editor
 {
+    inline constexpr UINT ThemeDesignerThemeChangedMessage = WM_APP + 0x4A;
+
     class ThemeDesigner final
     {
     public:
