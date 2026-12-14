@@ -44,7 +44,7 @@ namespace GPlatform::Core
     {
     public:
         [[nodiscard]] bool Register(ConfigurationSettingDefinition definition, std::string* error = nullptr);
-        [[nodiscard]] const ConfigurationSettingDefinition* Find(std::string_view key) const noexcept;
+        [[nodiscard]] const ConfigurationSettingDefinition* Find(std::string_view key) const;
         [[nodiscard]] bool ValidateValue(std::string_view key, std::string_view value,
             std::string* error = nullptr) const;
         [[nodiscard]] bool Validate(const std::unordered_map<std::string, std::string>& values,
