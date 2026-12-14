@@ -139,6 +139,30 @@ int main()
     themeManager.ClearRootIdentity(rootRecreated);
     DestroyWindow(rootRecreated);
 
+    // Tree registration assigns stable, inspectable identities to every ordinary child control.
+    HWND bulkRoot = CreateWindowW(testClass.lpszClassName, L"Bulk", WS_POPUP, 0, 0, 120, 100, nullptr, nullptr, instance, nullptr);
+    if (!bulkRoot || !themeManager.SetRootIdentity(bulkRoot, "test.root.bulk")) return 42;
+    HWND bulkOne = CreateWindowW(L"BUTTON", L"One", WS_CHILD, 0, 0, 40, 20, bulkRoot,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(501)), instance, nullptr);
+    HWND bulkTwo = CreateWindowW(L"BUTTON", L"Two", WS_CHILD, 0, 0, 40, 20, bulkRoot,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(502)), instance, nullptr);
+    if (!bulkOne || !bulkTwo || themeManager.RegisterWidgetTreeLogicalIdentities(bulkRoot) != 2) return 43;
+    const auto bulkIdentityOne = themeManager.GetWidgetLogicalIdentity(bulkOne);
+    const auto bulkIdentityTwo = themeManager.GetWidgetLogicalIdentity(bulkTwo);
+    const auto bulkKeyOne = themeManager.BuildWidgetKey(bulkOne);
+    const auto bulkKeyTwo = themeManager.BuildWidgetKey(bulkTwo);
+    if (bulkIdentityOne.empty() || bulkIdentityTwo.empty() || bulkIdentityOne == bulkIdentityTwo ||
+        bulkKeyOne.empty() || bulkKeyTwo.empty() || bulkKeyOne == bulkKeyTwo) return 44;
+    GPlatform::Editor::ThemeWidgetStyle bulkStyleOne{}; bulkStyleOne.background = RGB(11, 22, 33);
+    GPlatform::Editor::ThemeWidgetStyle bulkStyleTwo{}; bulkStyleTwo.background = RGB(44, 55, 66);
+    if (!theme.SetWidgetStyle(bulkKeyOne, bulkStyleOne) || !theme.SetWidgetStyle(bulkKeyTwo, bulkStyleTwo)) return 45;
+    const auto* bulkRestoredOne = theme.FindWidgetStyle(bulkKeyOne);
+    const auto* bulkRestoredTwo = theme.FindWidgetStyle(bulkKeyTwo);
+    if (!bulkRestoredOne || !bulkRestoredTwo ||
+        bulkRestoredOne->background != RGB(11, 22, 33) || bulkRestoredTwo->background != RGB(44, 55, 66)) return 46;
+    themeManager.ClearRootIdentity(bulkRoot);
+    DestroyWindow(bulkRoot);
+
     // Explicit logical IDs survive sibling reordering and complete HWND tree recreation.
     HWND stableRoot = CreateWindowW(testClass.lpszClassName, L"Stable", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
     if (!stableRoot || !themeManager.SetRootIdentity(stableRoot, "test.root.stable")) return 34;
