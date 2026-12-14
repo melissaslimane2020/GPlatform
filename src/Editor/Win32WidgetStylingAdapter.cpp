@@ -192,10 +192,9 @@ namespace GPlatform::Editor
         if (!m_engine || key.empty()) return {};
         try
         {
-            (void)m_engine->SetState(key, state);
             const ThemeWidgetStyle empty{};
             const auto* base = m_engine->FindBaseStyle(key);
-            auto resolved = m_engine->Resolve(key, base ? *base : empty);
+            auto resolved = m_engine->ResolveForState(key, base ? *base : empty, state);
             if (state == WidgetVisualState::Hover && resolved.background == CLR_INVALID && resolved.hover != CLR_INVALID)
                 resolved.background = resolved.hover;
             if (state == WidgetVisualState::Pressed && resolved.background == CLR_INVALID && resolved.pressed != CLR_INVALID)
