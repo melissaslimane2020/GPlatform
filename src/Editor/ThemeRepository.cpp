@@ -532,7 +532,8 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::CreateProfile(std::string_view name)
     {
-        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        std::lock_guard lock(m_mutex);
+        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
         { SetError("Theme repository must be initialized before creating profiles."); return false; }
 
         std::string normalized;
@@ -566,7 +567,8 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::DuplicateProfile(std::string_view profileId)
     {
-        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        std::lock_guard lock(m_mutex);
+        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
         { SetError("Theme repository must be initialized before duplicating profiles."); return false; }
 
         const auto* source = FindProfile(profileId);
@@ -601,7 +603,8 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::DeleteProfile(std::string_view profileId)
     {
-        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        std::lock_guard lock(m_mutex);
+        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
         { SetError("Theme repository must be initialized before deleting profiles."); return false; }
 
         if (profileId == m_activeProfileId)
@@ -632,7 +635,8 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::RenameProfile(std::string_view profileId, std::string_view newName)
     {
-        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        std::lock_guard lock(m_mutex);
+        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
         { SetError("Theme repository must be initialized before renaming profiles."); return false; }
 
         std::string normalized;
@@ -647,7 +651,8 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::ActivateProfile(std::string_view profileId)
     {
-        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        std::lock_guard lock(m_mutex);
+        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
         { SetError("Theme repository must be initialized before activating profiles."); return false; }
 
         auto* target = FindProfile(profileId);
@@ -757,7 +762,8 @@ namespace GPlatform::Editor
 
     bool ThemeRepository::ImportProfile(const std::filesystem::path& path)
     {
-        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        std::lock_guard lock(m_mutex);
+        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
         { SetError("Theme repository must be initialized before importing profiles."); return false; }
 
         if (!ValidateThemeFile(path))
@@ -797,7 +803,8 @@ namespace GPlatform::Editor
     bool ThemeRepository::ExportProfile(std::string_view profileId,
         const std::filesystem::path& path)
     {
-        std::lock_guard lock(m_mutex);        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
+        std::lock_guard lock(m_mutex);
+        if (m_activeProfileId.empty() || !FindProfile(m_activeProfileId))
         { SetError("Theme repository must be initialized before exporting profiles."); return false; }
 
         if (!FindProfile(profileId) || path.empty() ||
