@@ -160,8 +160,32 @@ int main()
     const auto* bulkRestoredTwo = theme.FindWidgetStyle(bulkKeyTwo);
     if (!bulkRestoredOne || !bulkRestoredTwo ||
         bulkRestoredOne->background != RGB(11, 22, 33) || bulkRestoredTwo->background != RGB(44, 55, 66)) return 46;
+    if (!themeManager.SetWidgetLogicalIdentity(bulkOne, "persistent.action.one")) return 47;
+    const auto persistentKeyOne = themeManager.BuildWidgetKey(bulkOne);
+    if (persistentKeyOne.empty() || persistentKeyOne == bulkKeyOne ||
+        !theme.RemoveWidgetStyle(bulkKeyOne) || !theme.SetWidgetStyle(persistentKeyOne, bulkStyleOne) ||
+        !theme.Save(path)) return 48;
     themeManager.ClearRootIdentity(bulkRoot);
     DestroyWindow(bulkRoot);
+    theme.Reset();
+    if (!theme.Load(path)) return 49;
+    HWND bulkRootAgain = CreateWindowW(testClass.lpszClassName, L"Bulk recreated", WS_POPUP, 0, 0, 120, 100, nullptr, nullptr, instance, nullptr);
+    if (!bulkRootAgain || !themeManager.SetRootIdentity(bulkRootAgain, "test.root.bulk")) return 50;
+    HWND bulkOneAgain = CreateWindowW(L"BUTTON", L"One", WS_CHILD, 0, 0, 40, 20, bulkRootAgain,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(501)), instance, nullptr);
+    HWND bulkTwoAgain = CreateWindowW(L"BUTTON", L"Two", WS_CHILD, 0, 0, 40, 20, bulkRootAgain,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(502)), instance, nullptr);
+    if (!bulkOneAgain || !bulkTwoAgain || themeManager.RegisterWidgetTreeLogicalIdentities(bulkRootAgain) != 2) return 51;
+    const auto persistentKeyOneAgain = themeManager.BuildWidgetKey(bulkOneAgain);
+    const auto persistentKeyTwoAgain = themeManager.BuildWidgetKey(bulkTwoAgain);
+    const auto* persistentStyleOne = theme.FindWidgetStyle(persistentKeyOneAgain);
+    const auto* persistentStyleTwo = theme.FindWidgetStyle(persistentKeyTwoAgain);
+    if (themeManager.GetWidgetLogicalIdentity(bulkOneAgain) != "persistent.action.one" ||
+        persistentKeyOneAgain != persistentKeyOne || !persistentStyleOne ||
+        persistentStyleOne->background != RGB(11, 22, 33) ||
+        !persistentStyleTwo || persistentStyleTwo->background != RGB(44, 55, 66)) return 52;
+    themeManager.ClearRootIdentity(bulkRootAgain);
+    DestroyWindow(bulkRootAgain);
 
     // Explicit logical IDs survive sibling reordering and complete HWND tree recreation.
     HWND stableRoot = CreateWindowW(testClass.lpszClassName, L"Stable", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, nullptr);
