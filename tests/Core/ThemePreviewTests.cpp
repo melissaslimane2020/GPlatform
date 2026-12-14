@@ -33,6 +33,8 @@ int main()
     const auto savePath = std::filesystem::temp_directory_path() / L"GPlatformLiveThemePreviewTests.gtheme";
     session.SetCommitPath(savePath);
     if (!session.Begin() || !session.IsActive()) { DestroyWindow(root); return 4; }
+    ThemePreviewSession conflictingSession(manager, dispatcher);
+    if (conflictingSession.Begin()) { DestroyWindow(root); return 16; }
 
     ThemeChangeSet invalid;
     invalid.hasTokens = true;
