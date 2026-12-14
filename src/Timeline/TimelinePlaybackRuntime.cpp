@@ -243,6 +243,7 @@ namespace GPlatform::Timeline
     {
         if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
         m_scheduler.SetPitchPreservationEnabled(enabled);
+        if (m_initialized) m_audioBridge.ForceResynchronize(m_controller.Snapshot());
         return true;
     }
 
