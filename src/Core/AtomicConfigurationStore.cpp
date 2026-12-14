@@ -254,7 +254,6 @@ namespace GPlatform::Core
         if (issues) issues->clear();
 
         bool loadedLegacyPrimary = false;
-        bool legacyPrimaryPromoted = false;
         const auto tryLoad = [&](const std::filesystem::path& candidatePath,
             Configuration& destination) -> bool
         {
@@ -274,7 +273,6 @@ namespace GPlatform::Core
                 if (!candidate.LoadDirect(candidatePath, issues)) return false;
                 destination = std::move(candidate);
                 loadedLegacyPrimary = true;
-                legacyPrimaryPromoted = Save(destination, path, nullptr, issues);
                 return true;
             }
 
@@ -290,9 +288,7 @@ namespace GPlatform::Core
             {
                 report->source = AtomicConfigurationLoadSource::Primary;
                 report->message = loadedLegacyPrimary
-                    ? (legacyPrimaryPromoted
-                        ? "Legacy configuration loaded, backed up, and upgraded to the atomic format."
-                        : "Legacy configuration loaded; atomic-format upgrade could not be completed.")
+                    ? "Legacy configuration loaded without modifying the source; its next save will create a verified backup and atomic snapshot."
                     : "Primary configuration passed checksum and schema validation.";
             }
             return true;
