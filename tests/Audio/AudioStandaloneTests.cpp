@@ -559,6 +559,44 @@ int main()
     const auto wavePath = std::filesystem::temp_directory_path() / "gplatform-audio-voice-transport.wav";
     WriteTestWave(wavePath);
 
+    // Intelligent stealing compares eligible voices at equal priority and
+    // selects the quietest victim while preserving the louder voice.
+    {
+        AudioEngine intelligenceEngine;
+        AudioEngineConfig intelligenceConfig{};
+        intelligenceConfig.noDevice = true;
+        intelligenceConfig.maxBuses = 1;
+        intelligenceConfig.maxVoices = 2;
+        intelligenceConfig.maxPooledVoices = 4;
+        intelligenceConfig.timelineBufferFrames = 256;
+        assert(intelligenceEngine.Initialize(intelligenceConfig));
+        AudioPlaybackOptions quietOptions{};
+        quietOptions.priority = 0.5f;
+        quietOptions.volume = 0.02f;
+        quietOptions.spatialBlend = 0.0f;
+        AudioVoice quietVoice = intelligenceEngine.PlayFile(wavePath, quietOptions);
+        assert(quietVoice);
+        AudioPlaybackOptions loudOptions = quietOptions;
+        loudOptions.volume = 0.9f;
+        AudioVoice loudVoice = intelligenceEngine.PlayFile(wavePath, loudOptions);
+        assert(loudVoice);
+        AudioPlaybackOptions replacementOptions{};
+        replacementOptions.priority = 0.8f;
+        replacementOptions.spatialBlend = 0.0f;
+        AudioVoice replacementVoice = intelligenceEngine.PlayFile(wavePath, replacementOptions);
+        assert(replacementVoice);
+        assert(!quietVoice.IsPlaying());
+        assert(loudVoice.IsPlaying());
+        const auto intelligenceStats = intelligenceEngine.GetVoiceStealingStats();
+        assert(intelligenceStats.voicesStolen == 1);
+        assert(intelligenceStats.candidateEvaluations >= 2);
+        assert(intelligenceStats.eligibleVictims == 2);
+        assert(intelligenceStats.selectedByLowerAudibility == 1);
+        assert(intelligenceStats.lastSelectedAudibility <= 0.02f);
+        assert(intelligenceStats.lastSelectedPriority == 0.5f);
+        intelligenceEngine.Shutdown();
+    }
+
     // Reuse retained state only after every stale handle copy is released.
     {
         AudioEngine poolEngine;
@@ -1202,18 +1240,6 @@ int main()
     assert(malformedError.sourcePath == malformedPath.string());
     assert(voice.IsPlaying());
 
-    // At equal priority, the intelligence layer evicts the least audible
-    // active voice; protected and non-playing voices remain ineligible.
-    assert(voice.SetVolume(0.02f));
-    AudioPlaybackOptions secondCandidateOptions = playback;
-    secondCandidateOptions.priority = playback.priority;
-    secondCandidateOptions.volume = 0.9f;
-    AudioVoice secondCandidate = engine.PlayFile(wavePath, secondCandidateOptions);
-    assert(secondCandidate);
-    assert(!voice.IsPlaying());
-    voice = std::move(secondCandidate);
-    assert(voice.IsPlaying());
-    assert(voice.SetVolume(0.02f));
     // Protected voices and paused/scheduled reservations are not stealable.
     assert(voice.SetStealable(false));
     assert(!engine.PlayFile(wavePath, replacementOptions));
@@ -1232,11 +1258,7 @@ int main()
     assert(!voice.IsPlaying());
     const auto stealingStats = engine.GetVoiceStealingStats();
     assert(stealingStats.stealAttempts >= 3);
-    assert(stealingStats.voicesStolen == 2);
-    assert(stealingStats.candidateEvaluations >= 2);
-    assert(stealingStats.eligibleVictims >= 2);
-    assert(stealingStats.selectedByLowerAudibility >= 1);
-    assert(stealingStats.lastSelectedAudibility <= 0.02f);
+    assert(stealingStats.voicesStolen == 1);
     assert(stealingStats.rejectedAtCapacity >= 2);
     assert(stealingStats.protectedVoicesSkipped >= 1);
     assert(stealingStats.peakActiveVoices == 1);
