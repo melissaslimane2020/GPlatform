@@ -11,14 +11,7 @@
 
 namespace GPlatform::Core
 {
-    enum class ConfigurationValueType
-    {
-        String,
-        Integer,
-        Number,
-        Boolean,
-        Enumeration
-    };
+    enum class ConfigurationValueType { String, Integer, Number, Boolean, Enumeration };
 
     struct ConfigurationSettingDefinition
     {
@@ -34,9 +27,6 @@ namespace GPlatform::Core
         std::string description;
     };
 
-    // If triggerKey has one of triggerValues, dependentKey must exist and,
-    // when allowedValues is non-empty, its value must belong to that set.
-    // forbiddenValues can express mutually exclusive settings.
     struct ConfigurationDependencyRule
     {
         std::string triggerKey;
@@ -79,11 +69,11 @@ namespace GPlatform::Core
     class Configuration final
     {
     public:
-        [[nodiscard]] bool Load(const std::filesystem::path& path);
-        [[nodiscard]] bool Save(const std::filesystem::path& path) const;
+        [[nodiscard]] bool Load(const std::filesystem::path& path,
+            std::vector<ConfigurationValidationIssue>* issues = nullptr);
+        [[nodiscard]] bool Save(const std::filesystem::path& path,
+            std::vector<ConfigurationValidationIssue>* issues = nullptr) const;
         [[nodiscard]] bool Set(std::string key, std::string value);
-        // Applies several related changes as one transaction. No value is
-        // committed unless all type, range, required-field and dependency checks pass.
         [[nodiscard]] bool SetMany(const std::unordered_map<std::string, std::string>& values,
             std::vector<ConfigurationValidationIssue>* issues = nullptr);
         [[nodiscard]] std::string Get(std::string_view key, std::string fallback = {}) const;
