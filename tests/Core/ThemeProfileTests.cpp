@@ -174,7 +174,18 @@ int main()
             !manager.FindWidgetStateStyle("profile.test.widget", WidgetVisualState::Hover)) return 33;
     }
 
-    // A damaged manifest must recover from independently persisted profile files
+    // Profile identity and timestamps must survive independently of manifest.cfg.
+    const auto beforeRecovery = repository.ListProfiles();
+    const auto darkBeforeRecovery = std::find_if(beforeRecovery.begin(), beforeRecovery.end(),
+        [&](const auto& item) { return item.profileId == darkId; });
+    if (darkBeforeRecovery == beforeRecovery.end()) return 50;
+    const auto darkNameBeforeRecovery = darkBeforeRecovery->name;
+    const auto darkCreatedBeforeRecovery = darkBeforeRecovery->createdUnixSeconds;
+    const auto darkModifiedBeforeRecovery = darkBeforeRecovery->modifiedUnixSeconds;
+    if (!std::filesystem::exists(root / L"Profiles" / std::filesystem::path(darkId) / L"profile.meta"))
+        return 51;
+
+    // A damaged manifest must recover from independently persisted profile metadata
     // and the last active-profile pointer rather than silently dropping themes.
     {
         std::ofstream corrupt(root / L"manifest.cfg", std::ios::binary | std::ios::trunc);
@@ -184,10 +195,19 @@ int main()
     if (!recovered.InitializeRepository()) return 34;
     if (recovered.GetActiveProfile().profileId != activeBeforeRestart ||
         recovered.ListProfiles().size() < 3) return 35;
+    const auto recoveredProfiles = recovered.ListProfiles();
+    const auto darkAfterRecovery = std::find_if(recoveredProfiles.begin(), recoveredProfiles.end(),
+        [&](const auto& item) { return item.profileId == darkId; });
+    if (darkAfterRecovery == recoveredProfiles.end() ||
+        darkAfterRecovery->name != darkNameBeforeRecovery ||
+        darkAfterRecovery->createdUnixSeconds != darkCreatedBeforeRecovery ||
+        darkAfterRecovery->modifiedUnixSeconds != darkModifiedBeforeRecovery) return 52;
 
-    // If the last active profile is corrupt, startup must select the persisted
-    // Default profile rather than an arbitrary directory entry.
+    // If the last active profile is corrupt and active-theme.cfg is unavailable,
+    // the per-profile Default marker remains sufficient to select the fallback.
     if (!ReplaceVersion(darkFile, "999")) return 47;
+    std::filesystem::remove(root / L"active-theme.cfg", error);
+    if (error) return 53;
     ThemeRepository fallback(root, manager, dispatcher);
     if (!fallback.InitializeRepository()) return 48;
     if (fallback.GetActiveProfile().profileId != defaultProfileId ||
