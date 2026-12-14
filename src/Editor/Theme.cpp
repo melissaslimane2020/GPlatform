@@ -93,6 +93,16 @@ namespace GPlatform::Editor
             wchar_t className[256]{};
             GetClassNameW(root, className, static_cast<int>(std::size(className)));
             addText(className);
+            // Distinguish simultaneously open top-level windows of the same native class.
+            const HWND rootOwner = GetWindow(root, GW_OWNER);
+            int rootOrdinal = 0;
+            for (HWND sibling = GetWindow(root, GW_HWNDFIRST); sibling && sibling != root; sibling = GetWindow(sibling, GW_HWNDNEXT))
+            {
+                wchar_t siblingClass[256]{};
+                GetClassNameW(sibling, siblingClass, static_cast<int>(std::size(siblingClass)));
+                if (GetWindow(sibling, GW_OWNER) == rootOwner && _wcsicmp(siblingClass, className) == 0) ++rootOrdinal;
+            }
+            addValue(static_cast<std::uint32_t>(rootOrdinal));
             std::vector<HWND> ancestry;
             for (HWND node = window; node && node != root; node = GetParent(node)) ancestry.push_back(node);
             std::reverse(ancestry.begin(), ancestry.end());
@@ -995,7 +1005,6 @@ namespace GPlatform::Editor
     {
         HDC dc = reinterpret_cast<HDC>(wParam);
         const HWND control = reinterpret_cast<HWND>(lParam);
-        const int controlId = control ? GetDlgCtrlID(control) : 0;
         const auto* style = FindWidgetStyle(StableWidgetId(control));
         const auto brush = m_widgetBrushes.find(StableWidgetId(control));
         if (style)
