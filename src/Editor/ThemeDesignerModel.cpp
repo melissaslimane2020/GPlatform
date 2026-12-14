@@ -84,6 +84,7 @@ namespace GPlatform::Editor
         if (!m_manager || !snapshot.tokens.Validate()) return false;
         try
         {
+            Snapshot committed = snapshot;
             if (!m_previewSession.IsActive() && !m_previewSession.Begin()) return false;
             ThemeChangeSet changes;
             changes.hasTokens = true;
@@ -92,7 +93,7 @@ namespace GPlatform::Editor
             changes.widgetStyles = snapshot.widgetStyles;
             changes.widgetStates = snapshot.widgetStates;
             if (!changes.IsValid() || !m_previewSession.ApplyPreview(changes)) return false;
-            m_current = snapshot;
+            m_current = std::move(committed);
             return true;
         }
         catch (...) { return false; }
@@ -107,10 +108,14 @@ namespace GPlatform::Editor
     {
         try
         {
+            // Allocate/copy the next history state before touching the live theme.
+            // If allocation fails, neither the preview nor the existing undo stack changes.
+            auto nextHistory = m_history;
+            if (m_historyCursor < nextHistory.size())
+                nextHistory.erase(nextHistory.begin() + static_cast<std::ptrdiff_t>(m_historyCursor), nextHistory.end());
+            nextHistory.emplace_back(before, candidate);
             if (!ApplySnapshot(candidate)) return false;
-            if (m_historyCursor < m_history.size())
-                m_history.erase(m_history.begin() + static_cast<std::ptrdiff_t>(m_historyCursor), m_history.end());
-            m_history.emplace_back(before, candidate);
+            m_history.swap(nextHistory);
             m_historyCursor = m_history.size();
             return true;
         }
