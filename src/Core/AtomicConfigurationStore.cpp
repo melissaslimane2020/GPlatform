@@ -3,7 +3,9 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <iterator>
+#include <utility>
 
 #include <array>
 #include <cstdint>
@@ -56,8 +58,10 @@ namespace GPlatform::Core
 
         std::filesystem::path TemporaryPath(const std::filesystem::path& target)
         {
+            static std::atomic_uint64_t sequence{0};
             const auto suffix = L".tmp." + std::to_wstring(GetCurrentProcessId()) +
-                L"." + std::to_wstring(GetTickCount64());
+                L"." + std::to_wstring(GetTickCount64()) +
+                L"." + std::to_wstring(sequence.fetch_add(1, std::memory_order_relaxed));
             return std::filesystem::path(target.native() + suffix);
         }
 
