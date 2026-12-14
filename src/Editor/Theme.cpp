@@ -468,6 +468,8 @@ namespace GPlatform::Editor
         if (!root || !IsWindow(root) || GetAncestor(root, GA_ROOT) != root || logicalId.empty() || logicalId.size() > 256) return false;
         for (const unsigned char ch : logicalId)
             if (ch == '/' || ch == 92 || ch == '=' || ch == 13 || ch == 10) return false;
+        for (const auto& [registeredRoot, registeredId] : RootLogicalIdentities)
+            if (registeredRoot != root && IsWindow(registeredRoot) && registeredId == logicalId) return false;
         try { RootLogicalIdentities[root] = std::string(logicalId); return true; }
         catch (...) { return false; }
     }
