@@ -747,20 +747,24 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->nextCommandSlot = 1;
     m_state->acceptingCommands.store(true, std::memory_order_release);
     if (!m_state->noDevice) {
-        m_state->stopDeviceRecoveryThread.store(false, std::memory_order_release);
         ma_device* outputDevice = ma_engine_get_device(&m_state->engine);
         m_state->deviceRecoveryStats.monitoring = outputDevice != nullptr;
         m_state->deviceRecoveryStats.deviceStarted = outputDevice != nullptr &&
             ma_device_get_state(outputDevice) == ma_device_state_started;
-        try {
-            if (outputDevice == nullptr) throw std::runtime_error("No native output device.");
-            m_state->deviceRecoveryThread = std::thread([state = m_state.get()] {
-                state->RunDeviceRecoveryMonitor();
-            });
-        } catch (...) {
-            m_state->stopDeviceRecoveryThread.store(true, std::memory_order_release);
+        if (outputDevice != nullptr) {
+            m_state->stopDeviceRecoveryThread.store(false, std::memory_order_release);
+            try {
+                m_state->deviceRecoveryThread = std::thread([state = m_state.get()] {
+                    state->RunDeviceRecoveryMonitor();
+                });
+            } catch (...) {
+                m_state->stopDeviceRecoveryThread.store(true, std::memory_order_release);
+                m_state->deviceRecoveryStats.monitoring = false;
+                m_state->lastError = "Unable to start the audio device recovery monitor.";
+            }
+        } else {
             m_state->deviceRecoveryStats.monitoring = false;
-            m_state->lastError = "Unable to start the audio device recovery monitor.";
+            m_state->lastError = "Audio engine initialized without a native output device.";
         }
     }
     return true;
