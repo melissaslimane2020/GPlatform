@@ -361,6 +361,32 @@ namespace GPlatform::Editor
             return true;
         }
 
+        // A missing manifest can be the result of interruption after a profile
+        // file was committed. Recover those independent files before creating
+        // another Default profile and orphaning the existing data.
+        bool hasRecoverableProfile = false;
+        for (std::filesystem::directory_iterator it(m_dataDirectory / L"Profiles", error), end;
+            !error && it != end; it.increment(error))
+        {
+            if (it->is_directory(error) && !error &&
+                ValidateThemeFile(it->path() / L"theme.cfg"))
+            {
+                hasRecoverableProfile = true;
+                break;
+            }
+        }
+        if (error)
+        {
+            SetError("Could not inspect existing profiles before initialization.");
+            return false;
+        }
+        if (hasRecoverableProfile)
+        {
+            SetError("Manifest is missing; recovering existing profile files.");
+            lock.unlock();
+            return RecoverRepository();
+        }
+
         ThemeProfileInfo initial;
         initial.profileId = GPlatform::Core::NewGuid();
         initial.name = "Default";
