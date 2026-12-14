@@ -67,12 +67,14 @@ namespace GPlatform::Editor
 
         std::unordered_map<HWND, std::string> RootLogicalIdentities;
         std::unordered_map<HWND, std::string> WidgetLogicalIdentities;
+        std::unordered_map<HWND, std::string> WidgetDescriptors;
         constexpr UINT_PTR WidgetIdentitySubclassId = 0x47505749u;
         LRESULT CALLBACK WidgetIdentityLifetimeProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
             UINT_PTR subclassId, DWORD_PTR) noexcept
         {
             if (message == WM_NCDESTROY) {
                 WidgetLogicalIdentities.erase(window);
+                WidgetDescriptors.erase(window);
                 RemoveWindowSubclass(window, WidgetIdentityLifetimeProc, subclassId);
             }
             return DefSubclassProc(window, message, wParam, lParam);
@@ -508,6 +510,7 @@ namespace GPlatform::Editor
         RootLogicalIdentities.erase(root);
         for (auto it = WidgetLogicalIdentities.begin(); it != WidgetLogicalIdentities.end();) {
             if (!IsWindow(it->first) || GetAncestor(it->first, GA_ROOT) == root) {
+                WidgetDescriptors.erase(it->first);
                 if (IsWindow(it->first)) RemoveWindowSubclass(it->first, WidgetIdentityLifetimeProc, WidgetIdentitySubclassId);
                 it = WidgetLogicalIdentities.erase(it);
             } else ++it;
@@ -516,7 +519,7 @@ namespace GPlatform::Editor
 
     bool ThemeManager::SetWidgetLogicalIdentity(HWND widget, std::string_view logicalId) noexcept
     {
-        if (!widget || !IsWindow(widget) || logicalId.empty() || logicalId.size() > 256) return false;
+        if (!widget || !IsWindow(widget) || logicalId.empty() || logicalId.size() > 1024) return false;
         const HWND root = GetAncestor(widget, GA_ROOT);
         if (!root || root == widget || !RootLogicalIdentities.contains(root)) return false;
         for (const unsigned char ch : logicalId)
@@ -528,7 +531,13 @@ namespace GPlatform::Editor
             ++it;
         }
         if (!SetWindowSubclass(widget, WidgetIdentityLifetimeProc, WidgetIdentitySubclassId, 0)) return false;
-        try { WidgetLogicalIdentities[widget] = std::string(logicalId); return true; }
+        try {
+            WidgetLogicalIdentities[widget] = std::string(logicalId);
+            const auto descriptor = WidgetDescriptors.find(widget);
+            if (descriptor != WidgetDescriptors.end())
+                m_widgetIdentityOverrides[descriptor->second] = std::string(logicalId);
+            return true;
+        }
         catch (...) {
             if (!WidgetLogicalIdentities.contains(widget))
                 RemoveWindowSubclass(widget, WidgetIdentityLifetimeProc, WidgetIdentitySubclassId);
@@ -540,6 +549,11 @@ namespace GPlatform::Editor
     {
         if (widget && IsWindow(widget))
             RemoveWindowSubclass(widget, WidgetIdentityLifetimeProc, WidgetIdentitySubclassId);
+        const auto descriptor = WidgetDescriptors.find(widget);
+        if (descriptor != WidgetDescriptors.end()) {
+            m_widgetIdentityOverrides.erase(descriptor->second);
+            WidgetDescriptors.erase(descriptor);
+        }
         WidgetLogicalIdentities.erase(widget);
     }
 
@@ -588,9 +602,14 @@ namespace GPlatform::Editor
                     std::string logicalId = parentKey + "." + encodedPart;
                     if (occurrence != 0) logicalId += ".duplicate." + std::to_string(occurrence);
                     ++occurrence;
+                    WidgetDescriptors[child] = logicalId;
                     const auto existingIdentity = GetWidgetLogicalIdentity(child);
                     if (!existingIdentity.empty()) logicalId = existingIdentity;
-                    else if (SetWidgetLogicalIdentity(child, logicalId)) ++registered;
+                    else {
+                        const auto override = m_widgetIdentityOverrides.find(WidgetDescriptors[child]);
+                        if (override != m_widgetIdentityOverrides.end()) logicalId = override->second;
+                        if (SetWidgetLogicalIdentity(child, logicalId)) ++registered;
+                    }
                     visit(child, logicalId);
                 }
             };
@@ -607,6 +626,7 @@ namespace GPlatform::Editor
         m_palette = ThemePalette{};
         m_metrics = ThemeMetrics{};
         m_widgetStyles.clear();
+        m_widgetIdentityOverrides.clear();
         RebuildResources();
     }
 
@@ -642,6 +662,7 @@ namespace GPlatform::Editor
         ThemePalette palette{};
         ThemeMetrics metrics{};
         m_widgetStyles.clear();
+        m_widgetIdentityOverrides.clear();
         std::string line;
         while (std::getline(input, line))
         {
@@ -655,6 +676,14 @@ namespace GPlatform::Editor
                     *color = static_cast<COLORREF>(std::stoul(std::string(value), nullptr, 16));
                 else if (auto* metric = MetricValue(metrics, key))
                     *metric = std::stoi(std::string(value));
+                else if (key.starts_with("widget_identity.k"))
+                {
+                    std::string descriptor, logicalId;
+                    const auto encodedDescriptor = key.substr(std::string_view("widget_identity.k").size());
+                    if (DecodeWidgetKey(encodedDescriptor, descriptor) && DecodeWidgetKey(value, logicalId) &&
+                        !descriptor.empty() && !logicalId.empty())
+                        m_widgetIdentityOverrides[descriptor] = logicalId;
+                }
                 else
                 {
                     std::string id; std::string_view field;
@@ -743,6 +772,8 @@ namespace GPlatform::Editor
             metric("timeline_label_width", m_metrics.timelineLabelWidth);
             metric("button_corner_radius", m_metrics.buttonCornerRadius);
             metric("border_thickness", m_metrics.borderThickness);
+            for (const auto& [descriptor, logicalId] : m_widgetIdentityOverrides)
+                output << "widget_identity.k" << EncodeWidgetKey(descriptor) << '=' << EncodeWidgetKey(logicalId) << '\\n';
             for (const auto& [id, style] : m_widgetStyles)
             {
                 const auto prefix = "widget.k" + EncodeWidgetKey(id) + ".";
