@@ -100,7 +100,7 @@ namespace GPlatform::Editor
             field = setting.substr(separator + 1);
             return !field.empty();
         }
-        std::string StableWidgetKey(HWND window) noexcept
+        std::string StableWidgetKey(HWND window)
         {
             if (!window || !IsWindow(window)) return {};
             HWND root = GetAncestor(window, GA_ROOT);
@@ -465,15 +465,14 @@ namespace GPlatform::Editor
 
     bool ThemeManager::SetRootIdentity(HWND root, std::string_view logicalId) noexcept
     {
-        if (!root || !IsWindow(root) || GetAncestor(root, GA_ROOT) != root || logicalId.empty()) return false;
-        if (logicalId.find('/') != std::string_view::npos || logicalId.find('\\\\') != std::string_view::npos ||
-            logicalId.find('=') != std::string_view::npos || logicalId.find('\\r') != std::string_view::npos ||
-            logicalId.find('\\n') != std::string_view::npos) return false;
+        if (!root || !IsWindow(root) || GetAncestor(root, GA_ROOT) != root || logicalId.empty() || logicalId.size() > 256) return false;
+        for (const unsigned char ch : logicalId)
+            if (ch == '/' || ch == 92 || ch == '=' || ch == 13 || ch == 10) return false;
         try { RootLogicalIdentities[root] = std::string(logicalId); return true; }
         catch (...) { return false; }
     }
     void ThemeManager::ClearRootIdentity(HWND root) noexcept { RootLogicalIdentities.erase(root); }
-    ThemeManager::WidgetKey ThemeManager::BuildWidgetKey(HWND window) noexcept { return StableWidgetKey(window); }
+    ThemeManager::WidgetKey ThemeManager::BuildWidgetKey(HWND window) noexcept { try { return StableWidgetKey(window); } catch (...) { return {}; } }
 
     void ThemeManager::Reset() noexcept
     {
