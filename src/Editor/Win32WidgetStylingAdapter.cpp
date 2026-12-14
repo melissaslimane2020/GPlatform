@@ -340,7 +340,15 @@ namespace GPlatform::Editor
                 catch (...) {}
             }
         }
-        if (message == WM_NCDESTROY) RemoveWindowSubclass(window, WidgetInputProc, subclassId);
+        if (message == WM_NCDESTROY) {
+            if (self) {
+                for (auto it = self->m_widgetWindows.begin(); it != self->m_widgetWindows.end();) {
+                    if (it->second == window) it = self->m_widgetWindows.erase(it);
+                    else ++it;
+                }
+            }
+            RemoveWindowSubclass(window, WidgetInputProc, subclassId);
+        }
         return DefSubclassProc(window, message, wParam, lParam);
     }
 
