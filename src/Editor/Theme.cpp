@@ -593,8 +593,16 @@ namespace GPlatform::Editor
                     const std::string classUtf8 = toUtf8(className);
                     if (classUtf8.empty()) continue;
                     const int controlId = GetDlgCtrlID(child);
+                    std::size_t sameClassAndId = 0;
+                    for (HWND sibling = GetWindow(parent, GW_CHILD); sibling; sibling = GetWindow(sibling, GW_HWNDNEXT))
+                    {
+                        wchar_t siblingClass[256]{};
+                        if (GetClassNameW(sibling, siblingClass, static_cast<int>(std::size(siblingClass))) > 0 &&
+                            GetDlgCtrlID(sibling) == controlId && _wcsicmp(siblingClass, className) == 0)
+                            ++sameClassAndId;
+                    }
                     std::string identityPart = classUtf8 + ".id." + std::to_string(controlId);
-                    if (controlId == 0)
+                    if (controlId == 0 || sameClassAndId > 1)
                     {
                         GetWindowTextW(child, caption, static_cast<int>(std::size(caption)));
                         const auto captionUtf8 = toUtf8(caption);
