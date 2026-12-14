@@ -53,6 +53,14 @@ namespace GPlatform::Runtime
         std::uint64_t frameIndex = 0;
     };
 
+    struct RuntimeSystemStatus
+    {
+        std::string system;
+        bool healthy = true;
+        std::string detail;
+        std::uint64_t lastFrameIndex = 0;
+    };
+
     struct RuntimeTelemetrySnapshot
     {
         std::uint64_t frameCount = 0;
@@ -62,6 +70,7 @@ namespace GPlatform::Runtime
         double p95FrameMilliseconds = 0.0;
         RuntimeResourceSample resources{};
         std::vector<RuntimePhaseSample> phases;
+        std::vector<RuntimeSystemStatus> systems;
         std::vector<RuntimeDiagnosticAlert> alerts;
     };
 
@@ -110,6 +119,16 @@ namespace GPlatform::Runtime
             std::uint64_t frameIndex)
         {
             std::scoped_lock lock(m_mutex);
+            const auto found = std::find_if(m_systems.begin(), m_systems.end(),
+                [&](const RuntimeSystemStatus& item) { return item.system == system; });
+            if (found == m_systems.end())
+                m_systems.push_back(RuntimeSystemStatus{system, healthy, detail, frameIndex});
+            else
+            {
+                found->healthy = healthy;
+                found->detail = detail;
+                found->lastFrameIndex = frameIndex;
+            }
             if (!healthy)
                 AddAlertLocked({DiagnosticSeverity::Error, std::move(system),
                     detail.empty() ? "Runtime system reported an unhealthy state." : std::move(detail), frameIndex});
@@ -123,6 +142,7 @@ namespace GPlatform::Runtime
             result.lastFrameMilliseconds = m_lastFrameMilliseconds;
             result.framesPerSecond = m_lastFps;
             result.phases = m_phases;
+            result.systems = m_systems;
             result.alerts.assign(m_alerts.begin(), m_alerts.end());
             result.resources = SampleResourcesLocked();
             if (!m_frameHistory.empty())
@@ -143,6 +163,7 @@ namespace GPlatform::Runtime
             std::scoped_lock lock(m_mutex);
             m_frameHistory.clear();
             m_phases.clear();
+            m_systems.clear();
             m_alerts.clear();
             m_totalFrames = 0;
             m_lastFrameMilliseconds = 0.0;
@@ -203,6 +224,7 @@ namespace GPlatform::Runtime
         mutable std::clock_t m_lastCpuClock = std::clock();
         std::deque<double> m_frameHistory;
         std::vector<RuntimePhaseSample> m_phases;
+        std::vector<RuntimeSystemStatus> m_systems;
         std::deque<RuntimeDiagnosticAlert> m_alerts;
         std::uint64_t m_totalFrames = 0;
         double m_lastFrameMilliseconds = 0.0;
