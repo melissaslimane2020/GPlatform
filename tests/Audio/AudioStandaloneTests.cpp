@@ -1111,9 +1111,27 @@ int main()
     AudioVoice higherReplacement = engine.PlayFile(wavePath, concurrencyOptions);
     assert(higherReplacement && !groupFirst.IsPlaying());
     assert(engine.RemoveConcurrencyRule(AudioConcurrencyScope::Group, "dialogue"));
-    assert(higherReplacement.Stop());
+    AudioVoiceGroupStats dialogueStats;
+    assert(engine.GetVoiceGroupStats("dialogue", dialogueStats));
+    assert(dialogueStats.totalVoices == 1 && dialogueStats.playingVoices == 1);
+    assert(engine.SetVoiceGroupVolume("dialogue", 0.35f));
+    assert(engine.GetVoiceGroupStats("dialogue", dialogueStats));
+    assert(std::abs(dialogueStats.volume - 0.35f) < 1e-6f);
+    assert(engine.SetVoiceGroupMuted("dialogue", true));
+    assert(engine.GetVoiceGroupStats("dialogue", dialogueStats) && dialogueStats.muted);
+    assert(engine.SetVoiceGroupMuted("dialogue", false));
+    assert(engine.SetVoiceGroupVolume("dialogue", 1.0f));
+    assert(engine.StopVoiceGroup("dialogue") == 1);
+    assert(!higherReplacement.IsPlaying());
     groupFirst = {};
     higherReplacement = {};
+    AudioPlaybackOptions persistentGroupOptions = completedOptions;
+    persistentGroupOptions.concurrencyGroup = "dialogue";
+    AudioVoice persistentGroupVoice = engine.PlayFile(wavePath, persistentGroupOptions);
+    assert(persistentGroupVoice);
+    assert(engine.SetVoiceGroupMuted("dialogue", true));
+    assert(engine.StopVoiceGroup("dialogue") == 1);
+    persistentGroupVoice = {};
 
     // Source and listener transforms carry position, orientation and velocity into native spatial playback.
     {
