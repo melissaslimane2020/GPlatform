@@ -173,6 +173,27 @@ int main()
         Require(!std::filesystem::exists(invalid.string() + ".pre-migration-v1.bak"),
             "backup was created for a file that failed parsing");
 
+        const auto schemaRejected = root / "SchemaRejected.cfg";
+        { std::ofstream output(schemaRejected); output << "renderer.vsync_enabled = not-a-boolean\\n"; }
+        auto currentSchema = std::make_shared<ConfigurationSchema>();
+        ConfigurationSettingDefinition vsyncSetting;
+        vsyncSetting.key = "renderer.vsync";
+        vsyncSetting.type = ConfigurationValueType::Boolean;
+        vsyncSetting.defaultValue = "true";
+        Require(currentSchema->Register(vsyncSetting), "migration validation schema setup failed");
+        Require(!migrations.Migrate(schemaRejected, ConfigurationMigrationManager::CurrentVersion,
+            repeated, &issues, currentSchema), "schema-invalid migrated value was accepted");
+        Require(!issues.empty() && issues.back().code == "migration.validation_failed",
+            "schema-invalid migration did not report a validation failure");
+        std::ifstream rejectedInput(schemaRejected);
+        const std::string rejectedText((std::istreambuf_iterator<char>(rejectedInput)),
+            std::istreambuf_iterator<char>());
+        Require(rejectedText.find("renderer.vsync_enabled = not-a-boolean") != std::string::npos &&
+            rejectedText.find("configuration.version") == std::string::npos,
+            "schema-invalid migration changed the original file");
+        Require(!std::filesystem::exists(schemaRejected.string() + ".pre-migration-v1.bak"),
+            "schema-invalid migration created a backup despite being rejected");
+
         std::filesystem::remove_all(root);
         std::cout << "Configuration profile and migration tests passed.\n";
         return 0;
