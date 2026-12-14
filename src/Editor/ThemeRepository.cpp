@@ -850,7 +850,7 @@ namespace GPlatform::Editor
         const auto previous = profile->name;
         const auto previousModified = profile->modifiedUnixSeconds;
         profile->name = std::move(normalized);
-        profile->modifiedUnixSeconds = NowSeconds();
+        profile->modifiedUnixSeconds = std::max(NowSeconds(), profile->createdUnixSeconds);
         if (!WriteManifest())
         {
             profile->name = previous;
@@ -924,7 +924,7 @@ namespace GPlatform::Editor
         }
 
         m_activeProfileId = std::string(profileId);
-        target->modifiedUnixSeconds = NowSeconds();
+        target->modifiedUnixSeconds = std::max(NowSeconds(), target->createdUnixSeconds);
         transaction.SetCommitPath(ProfileFile(profileId));
         if (!transaction.Commit())
         {
