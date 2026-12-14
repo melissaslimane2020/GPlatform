@@ -620,27 +620,31 @@ struct AudioEngineState {
 
 static void PublishPlaybackEventLocked(AudioEngineState& engine,
     const AudioVoiceState& voice, AudioPlaybackEventType type) noexcept {
-    AudioPlaybackEvent event{};
-    event.sequence = engine.nextPlaybackEventSequence++;
-    event.type = type;
-    event.sourcePath = voice.sourcePath;
-    event.engineFrame = engine.initialized
-        ? ma_engine_get_time_in_pcm_frames(&engine.engine) : 0;
-    if (engine.initialized && voice.initialized.load(std::memory_order_acquire)) {
-        ma_uint64 cursor = 0;
-        if (ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) == MA_SUCCESS)
-            event.sourceFrame = static_cast<std::uint64_t>(cursor);
-    }
-    if (type == AudioPlaybackEventType::Failed) event.error = voice.lastError;
-    ++engine.playbackEventStats.emitted;
-    if (engine.playbackEvents.size() == AudioEngineState::MaxPlaybackEvents) {
-        engine.playbackEvents.erase(engine.playbackEvents.begin());
+    try {
+        AudioPlaybackEvent event{};
+        event.sequence = engine.nextPlaybackEventSequence++;
+        event.type = type;
+        event.sourcePath = voice.sourcePath;
+        event.engineFrame = engine.initialized
+            ? ma_engine_get_time_in_pcm_frames(&engine.engine) : 0;
+        if (engine.initialized && voice.initialized.load(std::memory_order_acquire)) {
+            ma_uint64 cursor = 0;
+            if (ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) == MA_SUCCESS)
+                event.sourceFrame = static_cast<std::uint64_t>(cursor);
+        }
+        if (type == AudioPlaybackEventType::Failed) event.error = voice.lastError;
+        ++engine.playbackEventStats.emitted;
+        if (engine.playbackEvents.size() == AudioEngineState::MaxPlaybackEvents) {
+            engine.playbackEvents.erase(engine.playbackEvents.begin());
+            ++engine.playbackEventStats.dropped;
+        }
+        engine.playbackEvents.push_back(std::move(event));
+        engine.playbackEventStats.queued = engine.playbackEvents.size();
+        engine.playbackEventStats.peakQueued = (std::max)(engine.playbackEventStats.peakQueued,
+            engine.playbackEventStats.queued);
+    } catch (...) {
         ++engine.playbackEventStats.dropped;
     }
-    engine.playbackEvents.push_back(std::move(event));
-    engine.playbackEventStats.queued = engine.playbackEvents.size();
-    engine.playbackEventStats.peakQueued = (std::max)(engine.playbackEventStats.peakQueued,
-        engine.playbackEventStats.queued);
 }
 static void UpdateCommandHighWater(AudioEngineState& state) noexcept {
     const auto depth = static_cast<std::uint64_t>(state.commandQueue.ApproximateSize());
@@ -1143,8 +1147,10 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             continue;
         }
         // Reclaim completed one-shots even if callers retain their handles.
-        if (existing->playbackState == AudioPlaybackState::Playing && ma_sound_at_end(&existing->sound))
+        if (existing->playbackState == AudioPlaybackState::Playing && ma_sound_at_end(&existing->sound)) {
             existing->playbackState = AudioPlaybackState::Finished;
+            PublishPlaybackEventLocked(*m_state, *existing, AudioPlaybackEventType::Finished);
+        }
         if (existing->playbackState == AudioPlaybackState::Finished)
         {
             existing->DestroyLocked();
@@ -2120,6 +2126,7 @@ bool AudioVoice::RecoverDecoder() noexcept {
         &busIt->second->group, nullptr, &m_state->sound);
     if (result != MA_SUCCESS) {
         m_state->playbackState = AudioPlaybackState::Failed;
+        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         owner->lastError = std::string("Decoder recovery failed while reopening the spatial source: ") +
             ma_result_description(result);
         m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, static_cast<std::int32_t>(result), owner->lastError, m_state->sourcePath};
@@ -2132,6 +2139,7 @@ bool AudioVoice::RecoverDecoder() noexcept {
         ma_sound_uninit(&m_state->sound);
         m_state->initialized.store(false, std::memory_order_release);
         m_state->playbackState = AudioPlaybackState::Failed;
+        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         owner->lastError = std::string("Decoder recovery failed while reopening the non-spatial source: ") +
             ma_result_description(result);
         m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, static_cast<std::int32_t>(result), owner->lastError, m_state->sourcePath};
@@ -2158,6 +2166,7 @@ bool AudioVoice::RecoverDecoder() noexcept {
     }
     if (result != MA_SUCCESS) {
         m_state->playbackState = AudioPlaybackState::Failed;
+        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         owner->lastError = std::string("Decoder recovery failed while restoring PCM position or playback: ") +
             ma_result_description(result);
         return false;
@@ -2293,6 +2302,7 @@ bool AudioVoice::Pause() noexcept {
     if (ma_sound_stop(&m_state->nonSpatialSound) != MA_SUCCESS) {
         if (ma_sound_start(&m_state->sound) != MA_SUCCESS)
             m_state->playbackState = AudioPlaybackState::Failed;
+        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
     ma_sound_reset_stop_time_and_fade(&m_state->sound);
@@ -2312,12 +2322,14 @@ bool AudioVoice::Stop() noexcept {
     const ma_result secondaryStop = ma_sound_stop(&m_state->nonSpatialSound);
     if (primaryStop != MA_SUCCESS || secondaryStop != MA_SUCCESS) {
         m_state->playbackState = AudioPlaybackState::Failed;
+        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
     const ma_result primarySeek = ma_sound_seek_to_pcm_frame(&m_state->sound, 0);
     const ma_result secondarySeek = ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, 0);
     if (primarySeek != MA_SUCCESS || secondarySeek != MA_SUCCESS) {
         m_state->playbackState = AudioPlaybackState::Failed;
+        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
     ma_sound_reset_stop_time_and_fade(&m_state->sound);
@@ -2350,6 +2362,7 @@ bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept 
         ma_sound_seek_to_pcm_frame(&m_state->sound, sourceFrame) != MA_SUCCESS ||
         ma_sound_seek_to_pcm_frame(&m_state->nonSpatialSound, sourceFrame) != MA_SUCCESS) {
         m_state->playbackState = AudioPlaybackState::Failed;
+        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
     ma_sound_reset_stop_time_and_fade(&m_state->sound);
@@ -2361,6 +2374,7 @@ bool AudioVoice::ScheduleStartAtEngineFrame(std::uint64_t engineFrame) noexcept 
         (void)ma_sound_stop(&m_state->sound);
         (void)ma_sound_stop(&m_state->nonSpatialSound);
         m_state->playbackState = AudioPlaybackState::Failed;
+        if (owner) PublishPlaybackEventLocked(*owner, *m_state, AudioPlaybackEventType::Failed);
         return false;
     }
     m_state->pausedFrame = sourceFrame;
