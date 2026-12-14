@@ -1,6 +1,7 @@
 #include "GPlatform/Runtime/RuntimePlugin.hpp"
 #include "RuntimePluginTestContract.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <new>
 
