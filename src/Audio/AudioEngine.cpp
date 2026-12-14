@@ -673,7 +673,7 @@ static void RecordPlaybackHistoryLocked(AudioEngineState& engine,
         } else {
             it->metadata = voice.metadata; it->positionFrames = cursor; it->durationFrames = length;
             it->sampleRate = engine.initialized ? ma_engine_get_sample_rate(&engine.engine) : it->sampleRate;
-            ++it->playCount; it->completed = voice.playbackState == AudioPlaybackState::Finished;
+            it->completed = voice.playbackState == AudioPlaybackState::Finished;
         }
     } catch (...) {}
 }
@@ -1373,6 +1373,13 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     m_state->voiceStealingStats.peakActiveVoices =
         (std::max)(m_state->voiceStealingStats.peakActiveVoices,
             static_cast<std::uint64_t>(liveVoiceCount));
+    const auto historyEntry = std::find_if(m_state->playbackHistory.begin(), m_state->playbackHistory.end(),
+        [&](const AudioPlaybackHistoryEntry& item) { return item.sourcePath == utf8Path; });
+    if (historyEntry != m_state->playbackHistory.end()) {
+        ++historyEntry->playCount;
+        historyEntry->completed = false;
+        historyEntry->positionFrames = 0;
+    }
     m_state->lastError.clear();
     m_state->lastErrorInfo = {};
     return AudioVoice(std::move(voice));
@@ -2135,7 +2142,6 @@ bool AudioEngine::RecordPlaybackHistory(const AudioVoice& voice) {
         it->positionFrames = cursor;
         it->durationFrames = length;
         it->sampleRate = rate;
-        ++it->playCount;
         it->completed = state.playbackState == AudioPlaybackState::Finished;
     }
     return true;
