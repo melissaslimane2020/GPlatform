@@ -184,6 +184,22 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformRuntimeDiagnosticsTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.RuntimeDiagnostics COMMAND GPlatformRuntimeDiagnosticsTests)
 
+    add_library(GPlatformTestRuntimePlugin MODULE tests/Plugins/RuntimePluginTestPlugin.cpp)
+    target_include_directories(GPlatformTestRuntimePlugin PRIVATE
+        "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/tests/Plugins")
+    target_compile_definitions(GPlatformTestRuntimePlugin PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTestRuntimePlugin PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_link_libraries(GPlatformTestRuntimePlugin PRIVATE GPlatformRuntime)
+
+    add_executable(GPlatformRuntimePluginTests tests/Core/RuntimePluginTests.cpp)
+    target_include_directories(GPlatformRuntimePluginTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/tests/Plugins")
+    target_compile_definitions(GPlatformRuntimePluginTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRuntimePluginTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformRuntimePluginTests PRIVATE GPlatformRuntime)
+    add_dependencies(GPlatformRuntimePluginTests GPlatformTestRuntimePlugin)
+    add_test(NAME GPlatform.RuntimePlugins COMMAND GPlatformRuntimePluginTests "$<TARGET_FILE:GPlatformTestRuntimePlugin>")
+
     add_executable(GPlatformAudioTests tests/Core/AudioTests.cpp)
     target_compile_definitions(GPlatformAudioTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformAudioTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
