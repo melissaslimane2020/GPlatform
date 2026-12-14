@@ -2709,7 +2709,7 @@ AudioVoiceVirtualizationStats AudioEngine::GetVoiceVirtualizationStats() const n
     return m_state->voiceVirtualizationStats;
 }
 
-AudioVoiceSpatialManagerStats AudioEngine::UpdateVoiceSpatialStates() noexcept {
+AudioVoiceSpatialManagerStats AudioEngine::UpdateVoiceSpatialStates() {
     AudioVoiceSpatialManagerStats result;
     if (!m_state) return result;
     std::scoped_lock lock(m_state->mutex);
