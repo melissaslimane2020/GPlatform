@@ -81,7 +81,8 @@ namespace GPlatform::Editor
 
     bool ThemePreviewSession::Begin()
     {
-        if (m_active || !m_manager || !m_dispatcher || !m_dispatcher->IsUiThread()) return false;
+        if (m_active || !m_manager || !m_dispatcher ||
+            !m_dispatcher->BindCurrentThread() || !m_dispatcher->IsUiThread()) return false;
         std::lock_guard lock(g_previewSessionMutex);
         if (g_activePreviewManagers.contains(m_manager)) return false;
         Snapshot original;
