@@ -41,20 +41,11 @@ namespace GPlatform::Editor
 
     std::vector<std::string> ThemeDesignerModel::AllTokenKeys()
     {
-        return {
-            "color.window.background", "color.panel.background", "color.panel.header",
-            "color.menu.background", "color.control.background", "color.button.background",
-            "color.button.hover", "color.button.pressed", "color.text.primary",
-            "color.text.secondary", "color.accent", "color.border", "color.selection.background",
-            "color.selection.text", "color.timeline.background", "color.timeline.grid",
-            "color.timeline.video_clip", "color.timeline.audio_clip", "color.status.warning",
-            "color.status.error", "metric.margin", "metric.panel_spacing", "metric.sponsor_height",
-            "metric.prompt_height", "metric.showcase_height", "metric.hierarchy_width",
-            "metric.runtime_width", "metric.inspector_width", "metric.control_height",
-            "metric.button_height", "typography.title.points", "typography.body.points",
-            "metric.timeline.ruler_height", "metric.timeline.track_height",
-            "metric.timeline.label_width", "metric.button.corner_radius", "metric.border.thickness"
-        };
+        ThemeTokenRegistry registry;
+        const ThemePalette defaultsPalette{};
+        const ThemeMetrics defaultsMetrics{};
+        if (!registry.Import(defaultsPalette, defaultsMetrics)) return {};
+        return registry.Keys();
     }
 
     ThemeDesignerCategory ThemeDesignerModel::CategoryFor(std::string_view key) noexcept

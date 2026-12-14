@@ -6,6 +6,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <variant>
+#include <vector>
 
 namespace GPlatform::Editor
 {
@@ -30,6 +31,8 @@ namespace GPlatform::Editor
         [[nodiscard]] bool GetMetric(std::string_view key, int& value) const noexcept;
 
         [[nodiscard]] bool Validate() const noexcept;
+        // Enumerates the active registry schema; UI clients must not maintain a parallel token list.
+        [[nodiscard]] std::vector<std::string> Keys() const;
         [[nodiscard]] std::size_t Size() const noexcept { return m_values.size(); }
         [[nodiscard]] static std::size_t ColorTokenCount() noexcept;
         [[nodiscard]] static std::size_t MetricTokenCount() noexcept;

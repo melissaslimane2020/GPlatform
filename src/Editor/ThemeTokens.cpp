@@ -2,6 +2,7 @@
 #include "GPlatform/Editor/Theme.hpp"
 
 #include <array>
+#include <algorithm>
 #include <limits>
 #include <utility>
 
@@ -63,6 +64,19 @@ namespace GPlatform::Editor
                     return false;
             return true;
         }
+    }
+
+    std::vector<std::string> ThemeTokenRegistry::Keys() const
+    {
+        std::vector<std::string> keys;
+        keys.reserve(m_values.size());
+        for (const auto& [key, value] : m_values)
+        {
+            (void)value;
+            keys.push_back(key);
+        }
+        std::sort(keys.begin(), keys.end());
+        return keys;
     }
 
     std::size_t ThemeTokenRegistry::ColorTokenCount() noexcept { return ColorBindings.size(); }
