@@ -3825,6 +3825,8 @@ bool AudioVoice::RecoverDecoder() noexcept {
         return false;
     }
     m_state->initialized.store(true, std::memory_order_release);
+    if (m_state->pinnedListenerIndex < owner->listenerCount)
+        ma_sound_set_pinned_listener_index(&m_state->sound, m_state->pinnedListenerIndex);
     result = ma_sound_init_from_file(&owner->engine, m_state->sourcePath.c_str(),
         flags | MA_SOUND_FLAG_NO_SPATIALIZATION, &busIt->second->group, nullptr, &m_state->nonSpatialSound);
     if (result != MA_SUCCESS) {
