@@ -36,22 +36,7 @@ namespace GPlatform::Editor
                 a.fontFace == b.fontFace && a.enabled == b.enabled && a.visible == b.visible;
         }
 
-        bool PublishCurrentTheme(ThemeManager& manager, ThemePreviewSession& session) noexcept
-        {
-            try
-            {
-                if (!session.IsActive() && !session.Begin()) return false;
-                ThemeChangeSet changes;
-                changes.hasTokens = manager.ExportTokens(changes.tokens);
-                if (!changes.hasTokens) return false;
-                // Widget style mutations are already applied by ThemeManager's
-                // validated setters; publishing the token batch causes every
-                // subscribed HWND tree to rebind those live styles without
-                // clearing/rebuilding the style registry on every color edit.
-                return session.ApplyPreview(changes);
-            }
-            catch (...) { return false; }
-        }
+
     }
 
     ThemeDesignerModel::ThemeDesignerModel(ThemeManager& manager) noexcept : m_manager(&manager), m_previewSession(manager)
@@ -94,50 +79,42 @@ namespace GPlatform::Editor
         catch (...) { return false; }
     }
 
-    bool ThemeDesignerModel::Restore(const Snapshot& snapshot) noexcept
+    bool ThemeDesignerModel::ApplySnapshot(const Snapshot& snapshot) noexcept
     {
         if (!m_manager || !snapshot.tokens.Validate()) return false;
-        if (!m_manager->ImportTokens(snapshot.tokens)) return false;
-        m_manager->ClearWidgetStyles();
-        for (const auto& [key, style] : snapshot.widgetStyles)
-            if (!m_manager->SetWidgetStyle(key, style)) return false;
-        for (const auto& [key, entry] : snapshot.widgetStates)
+        try
         {
-            for (std::size_t i = 0; i < entry.styles.size(); ++i)
-            {
-                const auto state = static_cast<WidgetVisualState>(i);
-                if (!entry.styles[i].IsEmpty() && !m_manager->SetWidgetStateStyle(key, state, entry.styles[i]))
-                    return false;
-            }
-            if (!m_manager->SetWidgetState(key, entry.active)) return false;
+            if (!m_previewSession.IsActive() && !m_previewSession.Begin()) return false;
+            ThemeChangeSet changes;
+            changes.hasTokens = true;
+            changes.tokens = snapshot.tokens;
+            changes.replaceWidgetStylesAndStates = true;
+            changes.widgetStyles = snapshot.widgetStyles;
+            changes.widgetStates = snapshot.widgetStates;
+            if (!changes.IsValid() || !m_previewSession.ApplyPreview(changes)) return false;
+            m_current = snapshot;
+            return true;
         }
-        if (!Capture(m_current)) return false;
-        return PublishCurrentTheme(*m_manager, m_previewSession);
+        catch (...) { return false; }
     }
 
-    bool ThemeDesignerModel::CommitMutation(const Snapshot& before) noexcept
+    bool ThemeDesignerModel::Restore(const Snapshot& snapshot) noexcept
+    {
+        return ApplySnapshot(snapshot);
+    }
+
+    bool ThemeDesignerModel::CommitMutation(const Snapshot& before, const Snapshot& candidate) noexcept
     {
         try
         {
-            Snapshot after;
-            if (!Capture(after)) { (void)Restore(before); return false; }
-            if (!PublishCurrentTheme(*m_manager, m_previewSession))
-            {
-                (void)Restore(before);
-                return false;
-            }
+            if (!ApplySnapshot(candidate)) return false;
             if (m_historyCursor < m_history.size())
                 m_history.erase(m_history.begin() + static_cast<std::ptrdiff_t>(m_historyCursor), m_history.end());
-            m_history.emplace_back(before, after);
+            m_history.emplace_back(before, candidate);
             m_historyCursor = m_history.size();
-            m_current = std::move(after);
             return true;
         }
-        catch (...)
-        {
-            (void)Restore(before);
-            return false;
-        }
+        catch (...) { (void)ApplySnapshot(before); return false; }
     }
 
     bool ThemeDesignerModel::Load(const std::filesystem::path& path)
@@ -156,7 +133,7 @@ namespace GPlatform::Editor
         m_selectedToken.clear();
         m_selectedWidget.clear();
         if (!m_previewSession.Begin()) return false;
-        return PublishCurrentTheme(*m_manager, m_previewSession);
+        return ApplySnapshot(loaded);
     }
 
     bool ThemeDesignerModel::Save(const std::filesystem::path& path)
@@ -187,18 +164,15 @@ namespace GPlatform::Editor
         if (!m_manager || path.empty()) return false;
         Snapshot before;
         if (!Capture(before)) return false;
-        if (!m_manager->Load(path))
-        {
-            (void)Restore(before);
-            return false;
-        }
+        // Load is currently the only parser for the persisted .gtheme format.
+        // Capture the parsed result, immediately put the live model back, then
+        // apply the candidate through the same preview transaction as every edit.
+        if (!m_manager->Load(path)) { (void)ApplySnapshot(before); return false; }
         Snapshot imported;
-        if (!Capture(imported) || !imported.tokens.Validate())
-        {
-            (void)Restore(before);
-            return false;
-        }
-        return CommitMutation(before);
+        const bool captured = Capture(imported) && imported.tokens.Validate();
+        const bool restored = ApplySnapshot(before);
+        if (!captured || !restored) return false;
+        return CommitMutation(before, imported);
     }
 
     std::vector<std::filesystem::path> ThemeDesignerModel::ListPresets(const std::filesystem::path& directory) const
@@ -354,14 +328,13 @@ namespace GPlatform::Editor
         if (!m_manager) return false;
         Snapshot before;
         if (!Capture(before)) return false;
-        ThemeTokenRegistry candidate = before.tokens;
+        Snapshot candidate = before;
         bool accepted = false;
         if (std::holds_alternative<COLORREF>(value))
-            accepted = candidate.SetColor(key, std::get<COLORREF>(value));
+            accepted = candidate.tokens.SetColor(key, std::get<COLORREF>(value));
         else
-            accepted = candidate.SetMetric(key, std::get<int>(value));
-        if (!accepted || !candidate.Validate() || !m_manager->ImportTokens(candidate)) return false;
-        if (!CommitMutation(before)) return false;
+            accepted = candidate.tokens.SetMetric(key, std::get<int>(value));
+        if (!accepted || !candidate.tokens.Validate() || !CommitMutation(before, candidate)) return false;
         m_selectedToken.assign(key);
         return true;
     }
@@ -397,31 +370,38 @@ namespace GPlatform::Editor
     {
         if (!m_manager || m_selectedWidget.empty()) return false;
         Snapshot before;
-        if (!Capture(before) || !m_manager->SetWidgetStyle(m_selectedWidget, style)) return false;
-        return CommitMutation(before);
+        if (!Capture(before)) return false;
+        Snapshot candidate = before;
+        candidate.widgetStyles[m_selectedWidget] = style;
+        return CommitMutation(before, candidate);
     }
 
     bool ThemeDesignerModel::UpdateWidgetStateStyle(WidgetVisualState state, const WidgetStylePatch& patch)
     {
         if (!m_manager || m_selectedWidget.empty() || state >= WidgetVisualState::Count) return false;
         Snapshot before;
-        if (!Capture(before) || !m_manager->SetWidgetStateStyle(m_selectedWidget, state, patch)) return false;
-        return CommitMutation(before);
+        if (!Capture(before)) return false;
+        Snapshot candidate = before;
+        auto& entry = candidate.widgetStates[m_selectedWidget];
+        entry.styles[static_cast<std::size_t>(state)] = patch;
+        return CommitMutation(before, candidate);
     }
 
     bool ThemeDesignerModel::ResetSelectedWidget()
     {
         if (!m_manager || m_selectedWidget.empty()) return false;
         Snapshot before;
-        if (!Capture(before) || !m_manager->RemoveWidgetStyle(m_selectedWidget)) return false;
-        return CommitMutation(before);
+        if (!Capture(before)) return false;
+        Snapshot candidate = before;
+        if (candidate.widgetStyles.erase(m_selectedWidget) == 0) return false;
+        return CommitMutation(before, candidate);
     }
 
     bool ThemeDesignerModel::Undo()
     {
         if (!CanUndo()) return false;
         const auto& target = m_history[m_historyCursor - 1].first;
-        if (!Restore(target)) return false;
+        if (!ApplySnapshot(target)) return false;
         --m_historyCursor;
         return true;
     }
