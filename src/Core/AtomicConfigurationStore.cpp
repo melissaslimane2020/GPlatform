@@ -249,11 +249,31 @@ namespace GPlatform::Core
         }
         if (issues) issues->clear();
 
+        bool loadedLegacyPrimary = false;
+        bool legacyPrimaryPromoted = false;
         const auto tryLoad = [&](const std::filesystem::path& candidatePath,
             Configuration& destination) -> bool
         {
             std::string bytes;
-            if (!DecodeAndVerify(candidatePath, bytes)) return false;
+            const bool checksumValid = DecodeAndVerify(candidatePath, bytes);
+            if (!checksumValid)
+            {
+                // Existing GPlatform releases wrote plain .cfg files. Continue to
+                // accept those files, but never treat a damaged atomic envelope as legacy.
+                if (candidatePath != path) return false;
+                const auto newline = bytes.find('\n');
+                const std::string_view firstLine(bytes.data(),
+                    newline == std::string::npos ? bytes.size() : newline);
+                if (firstLine.rfind(HeaderPrefix, 0) == 0) return false;
+
+                Configuration candidate = destination;
+                if (!candidate.LoadDirect(candidatePath, issues)) return false;
+                destination = std::move(candidate);
+                loadedLegacyPrimary = true;
+                legacyPrimaryPromoted = Save(destination, path, nullptr, issues);
+                return true;
+            }
+
             Configuration candidate = destination;
             if (!candidate.LoadDirect(candidatePath, issues)) return false;
             destination = std::move(candidate);
@@ -265,7 +285,11 @@ namespace GPlatform::Core
             if (report)
             {
                 report->source = AtomicConfigurationLoadSource::Primary;
-                report->message = "Primary configuration passed checksum and schema validation.";
+                report->message = loadedLegacyPrimary
+                    ? (legacyPrimaryPromoted
+                        ? "Legacy configuration loaded, backed up, and upgraded to the atomic format."
+                        : "Legacy configuration loaded; atomic-format upgrade could not be completed.")
+                    : "Primary configuration passed checksum and schema validation.";
             }
             return true;
         }
