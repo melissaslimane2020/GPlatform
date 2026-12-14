@@ -1786,13 +1786,16 @@ int main()
         assert(metadata.trackNumber == 2 && metadata.trackCount == 5);
         assert(metadata.durationMilliseconds == 100);
         auto events = eventEngine.DrainPlaybackEvents();
-        assert(events.size() == 1);
-        assert(events[0].type == AudioPlaybackEventType::Started);
-        assert(events[0].sequence != 0);
-        assert(events[0].sourcePath.size() != 0);
-        assert(events[0].metadata.title == "GPlatform Test Track");
-        assert(events[0].metadata.album == "Playback Metadata");
-        assert(eventEngine.GetPlaybackEventStats().drained == 1);
+        assert(events.size() == 2);
+        assert(events[0].type == AudioPlaybackEventType::Created);
+        assert(events[1].type == AudioPlaybackEventType::Started);
+        assert(events[0].sequence != 0 && events[1].sequence > events[0].sequence);
+        assert(events[1].voiceId == eventVoice.GetId());
+        assert(events[1].playbackState == AudioPlaybackState::Playing);
+        assert(events[1].sourcePath.size() != 0);
+        assert(events[1].metadata.title == "GPlatform Test Track");
+        assert(events[1].metadata.album == "Playback Metadata");
+        assert(eventEngine.GetPlaybackEventStats().drained == 2);
         AudioPlaybackMetadata updatedMetadata = metadata;
         updatedMetadata.title = "Updated While Playing";
         updatedMetadata.trackNumber = 3;
@@ -1802,6 +1805,12 @@ int main()
         AudioPlaybackMetadata invalidMetadata = updatedMetadata;
         invalidMetadata.trackNumber = 8;
         assert(!eventVoice.SetMetadata(invalidMetadata));
+        assert(eventVoice.Pause());
+        events = eventEngine.DrainPlaybackEvents();
+        assert(events.size() == 1 && events[0].type == AudioPlaybackEventType::Paused);
+        assert(eventVoice.Play());
+        events = eventEngine.DrainPlaybackEvents();
+        assert(events.size() == 1 && events[0].type == AudioPlaybackEventType::Resumed);
         assert(eventVoice.Stop());
         events = eventEngine.DrainPlaybackEvents();
         assert(events.size() == 1);
@@ -1812,6 +1821,9 @@ int main()
         assert(events[0].type == AudioPlaybackEventType::Started);
         eventEngine.StopAll();
         (void)eventEngine.DrainPlaybackEvents();
+        assert(eventVoice.Release());
+        events = eventEngine.DrainPlaybackEvents();
+        assert(events.size() == 1 && events[0].type == AudioPlaybackEventType::Released);
         eventEngine.Shutdown();
     }
 
