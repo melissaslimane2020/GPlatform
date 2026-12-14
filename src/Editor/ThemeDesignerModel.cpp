@@ -44,9 +44,10 @@ namespace GPlatform::Editor
                 ThemeChangeSet changes;
                 changes.hasTokens = manager.ExportTokens(changes.tokens);
                 if (!changes.hasTokens) return false;
-                changes.replaceWidgetStylesAndStates = true;
-                changes.widgetStyles = manager.WidgetStyles();
-                changes.widgetStates = manager.WidgetStateEntries();
+                // Widget style mutations are already applied by ThemeManager's
+                // validated setters; publishing the token batch causes every
+                // subscribed HWND tree to rebind those live styles without
+                // clearing/rebuilding the style registry on every color edit.
                 return session.ApplyPreview(changes);
             }
             catch (...) { return false; }
