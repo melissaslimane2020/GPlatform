@@ -1580,6 +1580,39 @@ int main()
         assert(queue.GetSnapshot().items.empty());
     }
 
+    // Voice state transitions are validated centrally and accounted by edge.
+    {
+        AudioEngine stateMachineEngine;
+        AudioEngineConfig stateMachineConfig{};
+        stateMachineConfig.noDevice = true;
+        stateMachineConfig.maxVoices = 2;
+        stateMachineConfig.maxBuses = 1;
+        stateMachineConfig.timelineBufferFrames = 256;
+        assert(stateMachineEngine.Initialize(stateMachineConfig));
+        AudioVoice stateMachineVoice = stateMachineEngine.PlayFile(wavePath);
+        assert(stateMachineVoice);
+        assert(stateMachineVoice.GetPlaybackState() == AudioPlaybackState::Playing);
+        assert(stateMachineVoice.Pause());
+        assert(stateMachineVoice.GetPlaybackState() == AudioPlaybackState::Paused);
+        assert(stateMachineVoice.Play());
+        assert(stateMachineVoice.GetPlaybackState() == AudioPlaybackState::Playing);
+        assert(stateMachineVoice.Stop());
+        assert(stateMachineVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
+        const auto transitions = stateMachineEngine.GetVoiceStateMachineStats();
+        assert(transitions.acceptedTransitions >= 3);
+        assert(transitions.rejectedTransitions == 0);
+        assert(transitions.transitions[static_cast<std::size_t>(AudioPlaybackState::Ready)]
+            [static_cast<std::size_t>(AudioPlaybackState::Playing)] == 1);
+        assert(transitions.transitions[static_cast<std::size_t>(AudioPlaybackState::Playing)]
+            [static_cast<std::size_t>(AudioPlaybackState::Paused)] == 1);
+        assert(transitions.transitions[static_cast<std::size_t>(AudioPlaybackState::Paused)]
+            [static_cast<std::size_t>(AudioPlaybackState::Playing)] == 1);
+        assert(transitions.transitions[static_cast<std::size_t>(AudioPlaybackState::Playing)]
+            [static_cast<std::size_t>(AudioPlaybackState::Stopped)] == 1);
+        stateMachineVoice = {};
+        stateMachineEngine.Shutdown();
+    }
+
     // Native miniaudio sound resources remain owned until the last voice
     // handle releases them, or the engine explicitly shuts them down.
     {
