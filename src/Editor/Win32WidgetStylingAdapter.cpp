@@ -337,7 +337,8 @@ namespace GPlatform::Editor
         {
         WidgetVisualState state = WidgetVisualState::Normal;
         if ((item->itemState & ODS_DISABLED) != 0) state = WidgetVisualState::Disabled;
-        else if ((item->itemState & ODS_SELECTED) != 0) state = WidgetVisualState::Pressed;
+        else if ((item->itemState & ODS_SELECTED) != 0)
+            state = IsListOrCombo(item->CtlType) ? WidgetVisualState::Selected : WidgetVisualState::Pressed;
         else if ((item->itemState & ODS_CHECKED) != 0) state = WidgetVisualState::Selected;
         else if ((item->itemState & ODS_HOTLIGHT) != 0) state = WidgetVisualState::Hover;
         else if ((item->itemState & ODS_FOCUS) != 0) state = WidgetVisualState::Focus;
