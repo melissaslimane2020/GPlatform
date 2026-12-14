@@ -68,6 +68,7 @@ namespace GPlatform::Editor
     class ThemeManager final
     {
     public:
+        using WidgetKey = std::string;
         static ThemeManager& Instance() noexcept;
 
         [[nodiscard]] const ThemePalette& Palette() const noexcept { return m_palette; }
@@ -86,7 +87,6 @@ namespace GPlatform::Editor
         [[nodiscard]] bool Load(const std::filesystem::path& path) noexcept;
         [[nodiscard]] bool Save(const std::filesystem::path& path) const noexcept;
         void Reset() noexcept;
-        using WidgetKey = std::string;
         [[nodiscard]] bool SetRootIdentity(HWND root, std::string_view logicalId) noexcept;
         void ClearRootIdentity(HWND root) noexcept;
         [[nodiscard]] bool SetWidgetLogicalIdentity(HWND widget, std::string_view logicalId) noexcept;
