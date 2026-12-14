@@ -101,6 +101,29 @@ int main()
         gainMixer.ReleaseSource(gainSource);
     }
 
+    // Per-source volume/pan automation is ramped across decoder blocks,
+    // rather than changing gain discontinuously at a block boundary.
+    {
+        GPlatform::Audio::TimelineAudioMixer sourceGainMixer;
+        const int source = sourceGainMixer.AcquireSource();
+        assert(source >= 0);
+        std::array<float, 960> constantSignal{};
+        constantSignal.fill(0.25f);
+        assert(sourceGainMixer.Submit(source, 0, constantSignal.data(), 480,
+            48000, 2, 1.0f, 0.0f));
+        std::array<float, 960> initialOutput{};
+        sourceGainMixer.Mix(initialOutput.data(), 480, 48000, 0);
+        const auto boundary = static_cast<GPlatform::Timeline::Tick>(
+            (480ull * GPlatform::Timeline::TicksPerSecond) / 48000ull);
+        assert(sourceGainMixer.Submit(source, boundary, constantSignal.data(), 480,
+            48000, 2, 0.0f, 0.0f));
+        std::array<float, 256> fadedOutput{};
+        sourceGainMixer.Mix(fadedOutput.data(), 128, 48000, boundary);
+        assert(std::abs(fadedOutput.back()) > 0.0f);
+        assert(std::abs(fadedOutput.back()) < std::abs(initialOutput.back()));
+        sourceGainMixer.ReleaseSource(source);
+    }
+
     using namespace GPlatform;
     Audio::TimelineAudioMixer mixer;
     const int left = mixer.AcquireSource();
