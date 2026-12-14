@@ -5,6 +5,7 @@
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeDesigner.hpp"
+#include "GPlatform/Editor/ThemeChangeDispatcher.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectExportService.hpp"
@@ -1130,6 +1131,7 @@ namespace
             ShowWindow(window, SW_HIDE);
             return 0;
         case WM_DESTROY:
+            GPlatform::Editor::GetThemeChangeDispatcher().Unsubscribe(window);
             GPlatform::Editor::ThemeManager::Instance().ClearRootIdentity(window);
             g_timelineWindow = nullptr;
             g_timelineCanvas = nullptr;
@@ -1187,6 +1189,11 @@ namespace
         if (g_timelineWindow)
         {
             GPlatform::Editor::ThemeManager::Instance().SetRootIdentity(g_timelineWindow, "gplatform.timeline");
+            GPlatform::Editor::GetThemeChangeDispatcher().Subscribe(g_timelineWindow,
+                [](HWND root, const GPlatform::Editor::ThemeChangeSet&) {
+                    GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(root);
+                    InvalidateRect(root, nullptr, FALSE);
+                });
             (void)GPlatform::Editor::ThemeManager::Instance().RegisterWidgetTreeLogicalIdentities(g_timelineWindow);
             GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(g_timelineWindow);
             ShowWindow(g_timelineWindow, SW_SHOW);
@@ -2527,6 +2534,13 @@ namespace
                 return -1;
             }
             g_mainWindow = window;
+            GPlatform::Editor::GetThemeChangeDispatcher().Subscribe(window,
+                [](HWND root, const GPlatform::Editor::ThemeChangeSet&) {
+                    GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(root);
+                    InvalidateRect(root, nullptr, FALSE);
+                    if (g_timelineCanvas) InvalidateRect(g_timelineCanvas, nullptr, FALSE);
+                    if (g_timelineWindow) InvalidateRect(g_timelineWindow, nullptr, FALSE);
+                });
             GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(window);
             g_panels.SetRuntime(&g_gameRuntime);
             g_input.SetActiveContext(GPlatform::Input::InputContext::Editor);
@@ -2933,6 +2947,7 @@ namespace
             }
             break;
         case WM_DESTROY:
+            GPlatform::Editor::GetThemeChangeDispatcher().Unsubscribe(window);
             GPlatform::Editor::ThemeManager::Instance().ClearRootIdentity(window);
             GPlatform::Editor::CloseAudioEditorWindow();
             GPlatform::Editor::CloseCreatorStudioWindow();
