@@ -86,6 +86,24 @@ struct AudioMemoryBudgetStats {
     std::uint64_t rejectedVoiceRequests = 0;
     bool withinBudget = true;
 };
+struct AudioPlaybackPerformanceProfile {
+    double estimatedAudioCpuLoad = 0.0;
+    double estimatedDspCpuLoad = 0.0;
+    std::uint64_t callbackCount = 0;
+    std::uint64_t averageCallbackNanoseconds = 0;
+    std::uint64_t maxCallbackNanoseconds = 0;
+    std::uint64_t engineManagedMemoryBytes = 0;
+    std::uint64_t reservedVoiceMemoryBytes = 0;
+    std::uint64_t memoryBudgetBytes = 0;
+    std::uint64_t activeVoices = 0;
+    std::uint64_t playingVoices = 0;
+    std::uint64_t pausedVoices = 0;
+    std::uint64_t scheduledVoices = 0;
+    std::uint64_t virtualizedVoices = 0;
+    std::uint64_t failedVoices = 0;
+    std::uint64_t nativeSoundResources = 0;
+    bool initialized = false;
+};
 enum class AudioSampleFormat : std::uint8_t { Unknown, Unsigned8, Signed16, Signed24, Signed32, Float32 };
 struct AudioFormatInfo {
     AudioSampleFormat sampleFormat = AudioSampleFormat::Unknown;
@@ -440,6 +458,8 @@ public:
     // Exact accounting for engine-owned buffers plus admission reservations for
     // decoder resources whose internal allocations are not exposed by miniaudio.
     [[nodiscard]] AudioMemoryBudgetStats GetMemoryBudgetStats() const noexcept;
+    // Snapshot of callback CPU cost, engine memory accounting and live voice states.
+    [[nodiscard]] AudioPlaybackPerformanceProfile GetPlaybackPerformanceProfile() const noexcept;
     // Drains up to maxEvents in FIFO order. Events are produced by actual voice state transitions.
     [[nodiscard]] std::vector<AudioPlaybackEvent> DrainPlaybackEvents(std::size_t maxEvents = 256);
     [[nodiscard]] AudioPlaybackEventStats GetPlaybackEventStats() const noexcept;
