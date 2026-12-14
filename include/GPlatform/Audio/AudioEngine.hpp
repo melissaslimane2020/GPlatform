@@ -218,6 +218,20 @@ enum class AudioPlaybackErrorCode : std::uint8_t {
     BusUnavailable, VoiceLimitReached, DecoderInitializationFailed,
     PlaybackStartFailed, RuntimePlaybackFailure, RecoveryFailed
 };
+struct AudioVoiceLifecycleStats {
+    std::uint64_t voicesCreated = 0;
+    std::uint64_t voicesReleased = 0;
+    std::uint64_t activeVoices = 0;
+    std::uint64_t peakActiveVoices = 0;
+    std::uint64_t readyVoices = 0;
+    std::uint64_t scheduledVoices = 0;
+    std::uint64_t playingVoices = 0;
+    std::uint64_t pausedVoices = 0;
+    std::uint64_t virtualizedVoices = 0;
+    std::uint64_t stoppedVoices = 0;
+    std::uint64_t finishedVoices = 0;
+    std::uint64_t failedVoices = 0;
+};
 struct AudioResourceOwnershipStats {
     std::uint64_t nativeSoundsAcquired = 0;
     std::uint64_t nativeSoundsReleased = 0;
@@ -325,6 +339,9 @@ public:
     [[nodiscard]] explicit operator bool() const noexcept;
     [[nodiscard]] bool IsPlaying() const noexcept;
     [[nodiscard]] bool IsPaused() const noexcept;
+    // Explicitly stops and destroys native resources, releases reservations, and invalidates this handle.
+    // Idempotent after the first successful release.
+    [[nodiscard]] bool Release() noexcept;
     // Native decoded source format, before miniaudio converts it to the engine mix format.
     [[nodiscard]] bool GetSourceFormat(AudioFormatInfo& format) const noexcept;
     [[nodiscard]] AudioPlaybackMetadata GetMetadata() const;
@@ -470,6 +487,8 @@ public:
         const std::array<float, 3>& velocity) noexcept;
     [[nodiscard]] std::string GetLastError() const;
     [[nodiscard]] AudioResourceOwnershipStats GetResourceOwnershipStats() const noexcept;
+    // Lifetime counters plus a live snapshot of every registered voice state.
+    [[nodiscard]] AudioVoiceLifecycleStats GetVoiceLifecycleStats() const noexcept;
     // Exact accounting for engine-owned buffers plus admission reservations for
     // decoder resources whose internal allocations are not exposed by miniaudio.
     [[nodiscard]] AudioMemoryBudgetStats GetMemoryBudgetStats() const noexcept;
