@@ -171,22 +171,24 @@ namespace GPlatform::Editor
         }
 
         std::string BuildProfileMetadataBody(const ThemeProfileInfo& info,
-            std::string_view themeChecksum)
+            std::string_view themeChecksum, bool isDefault)
         {
             return "profile_metadata_version=1\nprofile_id=" + info.profileId +
                 "\nname_hex=" + HexEncode(info.name) +
                 "\ncreated=" + std::to_string(info.createdUnixSeconds) +
                 "\nmodified=" + std::to_string(info.modifiedUnixSeconds) +
+                "\nis_default=" + (isDefault ? "1" : "0") +
                 "\ntheme_checksum_fnv1a64=" + std::string(themeChecksum) + "\n";
         }
 
         bool WriteProfileMetadata(const std::filesystem::path& profileDirectory,
-            const ThemeProfileInfo& info, const std::filesystem::path& themeFile)
+            const ThemeProfileInfo& info, const std::filesystem::path& themeFile,
+            bool isDefault)
         {
             std::string themeChecksum;
             if (!IsSafeId(info.profileId) || info.name.empty() ||
                 !FileChecksum(themeFile, themeChecksum)) return false;
-            const auto body = BuildProfileMetadataBody(info, themeChecksum);
+            const auto body = BuildProfileMetadataBody(info, themeChecksum, isDefault);
             return AtomicWrite(profileDirectory / L"profile.meta",
                 body + "metadata_checksum_fnv1a64=" + Fnv1a64(body) + "\n");
         }
@@ -196,14 +198,15 @@ namespace GPlatform::Editor
             ThemeProfileInfo& info)
         {
             std::map<std::string, std::string> values;
-            if (!ReadKeyValues(profileDirectory / L"profile.meta", values) || values.size() != 7 ||
+            if (!ReadKeyValues(profileDirectory / L"profile.meta", values) || values.size() != 8 ||
                 values["profile_metadata_version"] != "1" ||
                 values["profile_id"] != expectedId || !IsSafeId(expectedId)) return false;
             std::string name;
             std::int64_t created = 0, modified = 0;
             if (!HexDecode(values["name_hex"], name) || name.empty() ||
                 !ParseInt64(values["created"], created) || created < 0 ||
-                !ParseInt64(values["modified"], modified) || modified < created)
+                !ParseInt64(values["modified"], modified) || modified < created ||
+                (values["is_default"] != "0" && values["is_default"] != "1"))
                 return false;
             std::wstring wideName;
             if (!ToWideUtf8(name, wideName)) return false;
@@ -213,6 +216,7 @@ namespace GPlatform::Editor
                 "\nname_hex=" + values["name_hex"] +
                 "\ncreated=" + values["created"] +
                 "\nmodified=" + values["modified"] +
+                "\nis_default=" + values["is_default"] +
                 "\ntheme_checksum_fnv1a64=" + values["theme_checksum_fnv1a64"] + "\n";
             if (Fnv1a64(body) != values["metadata_checksum_fnv1a64"]) return false;
             std::string actualThemeChecksum;
@@ -385,7 +389,8 @@ namespace GPlatform::Editor
                 }
             }
             previousMetadata.push_back(std::move(previous));
-            if (!WriteProfileMetadata(profileDirectory, profile, ProfileFile(profile.profileId)))
+            if (!WriteProfileMetadata(profileDirectory, profile, ProfileFile(profile.profileId),
+                profile.profileId == m_defaultProfileId))
             {
                 restoreMetadata();
                 SetError("Could not atomically persist metadata for profile " + profile.profileId + ".");
@@ -637,7 +642,8 @@ namespace GPlatform::Editor
             const auto themeFile = it->path() / L"theme.cfg";
             if (!IsSafeId(id) || !ValidateThemeFile(themeFile)) continue;
             ThemeProfileInfo info;
-            if (!ReadProfileMetadata(it->path(), id, themeFile, info))
+            bool isDefault = false;
+            if (!ReadProfileMetadata(it->path(), id, themeFile, info, isDefault))
             {
                 // Older repositories had no per-profile metadata. Preserve the
                 // theme bytes and synthesize explicit metadata exactly once.
@@ -645,11 +651,12 @@ namespace GPlatform::Editor
                 info.name = "Recovered " + id.substr(0, 8);
                 info.createdUnixSeconds = info.modifiedUnixSeconds = NowSeconds();
             }
+            if (isDefault && m_defaultProfileId.empty()) m_defaultProfileId = id;
             const auto baseName = info.name;
             for (unsigned suffix = 2; std::any_of(recovered.begin(), recovered.end(),
                 [&](const auto& existing) { return EqualNameInsensitive(existing.name, info.name); }); ++suffix)
                 info.name = baseName + " " + std::to_string(suffix);
-            if (!WriteProfileMetadata(it->path(), info, themeFile))
+            if (!WriteProfileMetadata(it->path(), info, themeFile, isDefault))
             {
                 SetError("Could not restore independent metadata for profile " + id + ".");
                 return false;
