@@ -1310,6 +1310,10 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         return {};
     }
     std::shared_ptr<Detail::AudioVoiceState> lowestPriorityVoice;
+    float lowestVictimAudibility = 1.0f;
+    float lowestVictimDistance = 0.0f;
+    bool selectedByAudibility = false;
+    bool selectedByAge = false;
     std::size_t activeVoiceCount = 0;
     for (auto it = m_state->voices.begin(); it != m_state->voices.end();)
     {
@@ -1342,12 +1346,42 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             // Paused and future-scheduled voices are reservations, not victims.
             ++m_state->voiceStealingStats.pausedOrScheduledVoicesSkipped;
         }
-        else if (!lowestPriorityVoice ||
-            existing->priority < lowestPriorityVoice->priority ||
-            (existing->priority == lowestPriorityVoice->priority &&
-                existing->startEngineFrame < lowestPriorityVoice->startEngineFrame))
+        else if (existing->playbackState == AudioPlaybackState::Playing)
         {
-            lowestPriorityVoice = existing;
+            auto& stealing = m_state->voiceStealingStats;
+            ++stealing.candidateEvaluations;
+            const float dx = existing->position[0] - m_state->listenerPosition[0];
+            const float dy = existing->position[1] - m_state->listenerPosition[1];
+            const float dz = existing->position[2] - m_state->listenerPosition[2];
+            const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            float distanceGain = 1.0f;
+            if (existing->spatialBlend > 0.0f) {
+                const float range = (std::max)(existing->maxDistance - existing->minDistance, 1.0e-4f);
+                distanceGain = distance <= existing->minDistance ? 1.0f :
+                    distance >= existing->maxDistance ? 0.0f :
+                    1.0f - (distance - existing->minDistance) / range;
+            }
+            const float spatialGain = 1.0f - existing->spatialBlend +
+                existing->spatialBlend * distanceGain;
+            const float estimatedAudibility = std::clamp(
+                existing->volume * existing->acousticOcclusionGain * spatialGain, 0.0f, 4.0f);
+            ++stealing.eligibleVictims;
+            const bool lowerPriority = !lowestPriorityVoice ||
+                existing->priority < lowestPriorityVoice->priority;
+            const bool samePriorityQuieter = lowestPriorityVoice &&
+                existing->priority == lowestPriorityVoice->priority &&
+                estimatedAudibility < lowestVictimAudibility;
+            const bool samePriorityOlder = lowestPriorityVoice &&
+                existing->priority == lowestPriorityVoice->priority &&
+                estimatedAudibility == lowestVictimAudibility &&
+                existing->startEngineFrame < lowestPriorityVoice->startEngineFrame;
+            if (lowerPriority || samePriorityQuieter || samePriorityOlder) {
+                selectedByAudibility = !lowerPriority && samePriorityQuieter;
+                selectedByAge = !lowerPriority && !samePriorityQuieter && samePriorityOlder;
+                lowestPriorityVoice = existing;
+                lowestVictimAudibility = estimatedAudibility;
+                lowestVictimDistance = distance;
+            }
         }
         ++it;
     }
@@ -1413,6 +1447,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         if (options.startAtEngineFrame || !lowestPriorityVoice || options.priority <= lowestPriorityVoice->priority)
         {
             ++m_state->voiceStealingStats.rejectedAtCapacity;
+            ++m_state->voiceStealingStats.noEligibleVictimRejections;
             ++m_state->voiceAllocationStats.voiceLimitRejections;
             m_state->lastError = "Audio voice budget is full; no eligible lower-priority voice can be stolen.";
             return {};
@@ -1524,6 +1559,11 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     }
     if (activeVoiceCount >= m_state->maxVoices && !concurrencyVictim && lowestPriorityVoice)
     {
+        m_state->voiceStealingStats.lastSelectedPriority = lowestPriorityVoice->priority;
+        m_state->voiceStealingStats.lastSelectedAudibility = lowestVictimAudibility;
+        m_state->voiceStealingStats.lastSelectedDistance = lowestVictimDistance;
+        if (selectedByAudibility) ++m_state->voiceStealingStats.selectedByLowerAudibility;
+        if (selectedByAge) ++m_state->voiceStealingStats.selectedByAgeTieBreak;
         lowestPriorityVoice->DestroyLocked();
         ++m_state->voiceStealingStats.voicesStolen;
         ++m_state->voiceAllocationStats.voicesStolenForCapacity;
