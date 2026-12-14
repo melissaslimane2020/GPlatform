@@ -1177,6 +1177,14 @@ int main()
         assert(automationStats.evaluationPasses == 1);
         assert(automationStats.valuesApplied == 3);
         assert(automationStats.failedApplications == 0);
+        AudioAutomationTrack invalidEqTrack{};
+        invalidEqTrack.binding = {AudioAutomationTargetKind::DspEffect, "Master",
+            static_cast<std::uint32_t>(eqIndex), AudioAutomationParameter::Wet};
+        assert(invalidEqTrack.lane.Insert(0, 0.5f, 0.0f, 1.0f));
+        std::vector<AudioAutomationTrack> invalidTracks;
+        invalidTracks.push_back(std::move(invalidEqTrack));
+        assert(!automationEngine.SetPlaybackAutomationTracks(std::move(invalidTracks)));
+        assert(automationEngine.GetPlaybackAutomationStats().trackCount == 3);
         automatedVoice = {};
         automationEngine.Shutdown();
     }
