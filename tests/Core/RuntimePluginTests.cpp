@@ -54,6 +54,12 @@ int main(int argc, char** argv)
     scheduler.Update(world, 1.0f / 60.0f);
     Require(world.EntityCount() == 1);
 
+    // Reload replaces the loaded DLL at a safe point and re-registers its callbacks.
+    Require(manager.Reload("test.runtime", pluginPath, &error));
+    Require(error.empty() && manager.IsLoaded("test.runtime"));
+    scheduler.Update(world, 1.0f / 60.0f);
+    Require(world.EntityCount() == 1);
+
     // The plugin's event callback is registered through the host EventBus bridge.
     int observed = 0;
     const RuntimePluginTestEvent event{&observed, 7};
