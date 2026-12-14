@@ -40,6 +40,7 @@ namespace GPlatform::Editor
             WidgetVisualState state) noexcept;
         [[nodiscard]] WidgetVisualState NativeState(HWND widget) const noexcept;
         void ReleaseResources() noexcept;
+        [[nodiscard]] HBRUSH BrushForState(const std::string& key, WidgetVisualState state, COLORREF color) noexcept;
 
         WidgetStylingEngine* m_engine = nullptr;
         WidgetKeyResolver m_resolver = nullptr;
@@ -54,6 +55,7 @@ namespace GPlatform::Editor
         HBRUSH m_menuBrush = nullptr;
         std::unordered_map<std::string, HFONT> m_widgetFonts;
         std::unordered_map<std::string, HBRUSH> m_widgetBrushes;
+        std::unordered_map<std::string, HBRUSH> m_stateBrushes;
         static constexpr UINT_PTR InputSubclassId = 0x47505354u;
     };
 }
