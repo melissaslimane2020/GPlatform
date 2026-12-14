@@ -11,7 +11,8 @@ namespace GPlatform::Timeline
     TimelinePlaybackRuntime::TimelinePlaybackRuntime(TimelineEngine& timeline,
         const Project::AssetRegistry& assets, std::filesystem::path projectRoot,
         Audio::AudioEngine& audioEngine, Audio::TimelineAudioMixer& mixer,
-        Renderer::D3D11Viewport& viewport, TimelinePlaybackRuntimeConfig config)
+        Renderer::D3D11Viewport& viewport, TimelinePlaybackRuntimeConfig config,
+        Core::EventBus* gameplayEvents)
         : m_timeline(timeline), m_assets(assets), m_projectRoot(std::move(projectRoot)),
           m_audioEngine(audioEngine), m_mixer(mixer), m_viewport(&viewport),
           m_config(config), m_gameplayEvents(gameplayEvents), m_controller(m_timeline),
@@ -139,6 +140,56 @@ namespace GPlatform::Timeline
     {
         if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
         try { const bool sought = m_controller.Seek(position); if (sought) m_lastGameplayEventPosition = position; return sought; }
+        catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
+    }
+
+    bool TimelinePlaybackRuntime::SeekFrame(std::uint64_t frame) noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
+        try
+        {
+            const bool sought = m_controller.SeekFrame(frame);
+            if (sought) m_lastGameplayEventPosition = m_controller.Snapshot().position;
+            return sought;
+        }
+        catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
+    }
+
+    bool TimelinePlaybackRuntime::BeginScrub() noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
+        try { return m_controller.BeginScrub(); }
+        catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
+    }
+
+    bool TimelinePlaybackRuntime::ScrubTo(Tick position, bool snapToFrame) noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
+        try
+        {
+            const bool scrubbed = m_controller.ScrubTo(position, snapToFrame);
+            if (scrubbed) m_lastGameplayEventPosition = m_controller.Snapshot().position;
+            return scrubbed;
+        }
+        catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
+    }
+
+    bool TimelinePlaybackRuntime::ScrubToFrame(std::uint64_t frame) noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
+        try
+        {
+            const bool scrubbed = m_controller.ScrubToFrame(frame);
+            if (scrubbed) m_lastGameplayEventPosition = m_controller.Snapshot().position;
+            return scrubbed;
+        }
+        catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
+    }
+
+    bool TimelinePlaybackRuntime::EndScrub(bool resumePlayback) noexcept
+    {
+        if (!OnOwnerThread()) { m_lastError = TimelinePlaybackRuntimeError::WrongThread; return false; }
+        try { return m_controller.EndScrub(resumePlayback); }
         catch (...) { m_lastError = TimelinePlaybackRuntimeError::AssetOrDecoderFailure; return false; }
     }
 
