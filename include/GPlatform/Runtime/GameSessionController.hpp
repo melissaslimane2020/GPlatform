@@ -87,6 +87,7 @@ namespace GPlatform::Runtime
             Core::RuntimeTaskCoordinator* taskCoordinator = nullptr,
             Core::JobSystem* jobSystem = nullptr)
         {
+            (void)m_plugins.ProcessPendingFaults(m_pipeline.Diagnostics(), m_pipeline.GetFrameCount());
             if (!m_runtimeScene)
             {
                 FrameExecutionResult result{};
