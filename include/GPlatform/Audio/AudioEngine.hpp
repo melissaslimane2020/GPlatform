@@ -429,6 +429,9 @@ struct AudioVoiceSpatialManagerStats {
     std::uint64_t spatialVoices = 0;
     std::uint64_t nonSpatialVoices = 0;
     std::uint64_t lastListenerRevision = 0;
+    std::uint64_t pinnedListenerVoices = 0;
+    std::uint64_t closestListenerVoices = 0;
+    std::uint32_t listenerCount = 0;
 };
 struct AudioVoiceOwnershipStats {
     std::uint64_t ownershipChecks = 0;
