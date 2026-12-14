@@ -380,7 +380,6 @@ struct AudioVoiceCallbackStats {
     std::uint64_t eventsDispatched = 0;
     std::uint64_t callbackInvocations = 0;
     std::uint64_t callbackFailures = 0;
-    std::uint64_t callbacksSkippedAfterUnregister = 0;
     std::uint64_t activeCallbacks = 0;
 };
 struct AudioAutomationStats {
