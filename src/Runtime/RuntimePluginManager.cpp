@@ -1,7 +1,6 @@
 #include "GPlatform/Runtime/RuntimePluginManager.hpp"
 
 #include <algorithm>
-#include <cstring>
 #include <exception>
 #include <system_error>
 #include <utility>
@@ -29,12 +28,6 @@ namespace GPlatform::Runtime
             return value && value[0] != '\0';
         }
 
-        [[nodiscard]] std::string VersionText(const RuntimePluginDescriptorV1& descriptor)
-        {
-            return std::to_string(descriptor.versionMajor) + "." +
-                std::to_string(descriptor.versionMinor) + "." +
-                std::to_string(descriptor.versionPatch);
-        }
     }
 
     RuntimePluginManager::RuntimePluginManager(Scene::SystemScheduler& scheduler,
@@ -55,6 +48,13 @@ namespace GPlatform::Runtime
     {
         if (error) *error = message;
         return false;
+    }
+
+    bool RuntimePluginManager::SetEventBus(Core::EventBus* events) noexcept
+    {
+        if (m_scheduler.IsUpdating() || !m_plugins.empty()) return false;
+        m_events = events;
+        return true;
     }
 
     bool RuntimePluginManager::Load(const std::filesystem::path& libraryPath, std::string* error)
