@@ -2817,7 +2817,10 @@ AudioVoiceSpatialManagerStats AudioEngine::UpdateVoiceSpatialStates() {
         voice->cachedListenerRevision = listener.revision;
         ++stats.changedStates;
     }
-    stats.lastListenerRevision = m_state->listenerSpatialRevision;
+    stats.lastListenerRevision = 0;
+    for (std::uint32_t index = 0; index < m_state->listenerCount; ++index)
+        stats.lastListenerRevision = (std::max)(stats.lastListenerRevision,
+            m_state->listeners[index].revision);
     return stats;
 }
 AudioVoiceSpatialManagerStats AudioEngine::GetVoiceSpatialManagerStats() const noexcept {
