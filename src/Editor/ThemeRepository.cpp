@@ -896,6 +896,7 @@ namespace GPlatform::Editor
         }
 
         const std::string previousActive = m_activeProfileId;
+        const auto previousTargetModified = target->modifiedUnixSeconds;
         if (!m_manager->Load(ProfileFile(profileId)))
         {
             (void)transaction.Cancel();
@@ -929,6 +930,7 @@ namespace GPlatform::Editor
         if (!transaction.Commit())
         {
             m_activeProfileId = previousActive;
+            target->modifiedUnixSeconds = previousTargetModified;
             (void)transaction.Cancel();
             (void)m_manager->Load(backupPath);
             m_dispatcher->Publish(CaptureChangeSet(*m_manager));
@@ -943,6 +945,7 @@ namespace GPlatform::Editor
         if (!WriteManifest())
         {
             m_activeProfileId = previousActive;
+            target->modifiedUnixSeconds = previousTargetModified;
             (void)m_manager->Load(backupPath);
             m_dispatcher->Publish(CaptureChangeSet(*m_manager));
             (void)WriteManifest();
