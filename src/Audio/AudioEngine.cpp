@@ -4539,6 +4539,13 @@ bool AudioVoice::SetLooping(bool looping) noexcept {
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
     ma_sound_set_looping(&m_state->sound, looping ? MA_TRUE : MA_FALSE); ma_sound_set_looping(&m_state->nonSpatialSound, looping ? MA_TRUE : MA_FALSE); return true;
 }
+bool AudioVoice::GetLooping() const noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    return owner->initialized && m_state->initialized.load(std::memory_order_acquire) && m_state->looping;
+}
 bool AudioVoice::SetLoopRegionInPcmFrames(std::uint64_t beginFrame, std::uint64_t endFrame) noexcept {
     if (!m_state || beginFrame >= endFrame) return false;
     const auto owner = m_state->owner.lock(); if (!owner) return false;
