@@ -171,10 +171,11 @@ int main()
     if (!theme.Load(path)) return 49;
     HWND bulkRootAgain = CreateWindowW(testClass.lpszClassName, L"Bulk recreated", WS_POPUP, 0, 0, 120, 100, nullptr, nullptr, instance, nullptr);
     if (!bulkRootAgain || !themeManager.SetRootIdentity(bulkRootAgain, "test.root.bulk")) return 50;
-    HWND bulkOneAgain = CreateWindowW(L"BUTTON", L"One", WS_CHILD, 0, 0, 40, 20, bulkRootAgain,
-        reinterpret_cast<HMENU>(static_cast<INT_PTR>(501)), instance, nullptr);
+    // Recreate in reverse order: distinct control IDs must preserve each identity and style.
     HWND bulkTwoAgain = CreateWindowW(L"BUTTON", L"Two", WS_CHILD, 0, 0, 40, 20, bulkRootAgain,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(502)), instance, nullptr);
+    HWND bulkOneAgain = CreateWindowW(L"BUTTON", L"One", WS_CHILD, 0, 0, 40, 20, bulkRootAgain,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(501)), instance, nullptr);
     if (!bulkOneAgain || !bulkTwoAgain || themeManager.RegisterWidgetTreeLogicalIdentities(bulkRootAgain) != 2) return 51;
     const auto persistentKeyOneAgain = themeManager.BuildWidgetKey(bulkOneAgain);
     const auto persistentKeyTwoAgain = themeManager.BuildWidgetKey(bulkTwoAgain);
