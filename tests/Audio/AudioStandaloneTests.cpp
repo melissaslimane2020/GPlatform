@@ -346,6 +346,9 @@ int main()
         assert(stats.framesWritten == 8 && stats.currentOccupancyFrames == 8);
         assert(stats.peakOccupancyFrames == 8 && stats.overflowFrames == 0);
         assert(engine.ClearTimelinePcmBuffer());
+        std::vector<float> flushBlock(1u * config.channels);
+        std::uint64_t flushed = 0;
+        assert(engine.ReadPcmFrames(flushBlock.data(), 1, flushed) && flushed == 1);
         stats = engine.GetTimelinePcmBufferStats();
         assert(stats.currentOccupancyFrames == 0);
         std::vector<float> tooLarge((config.timelineBufferFrames + 4u) * config.channels, 0.5f);
@@ -355,6 +358,9 @@ int main()
         assert(stats.currentOccupancyFrames == config.timelineBufferFrames);
         assert(stats.overflowEvents == 1 && stats.overflowFrames == 4);
         assert(engine.ClearTimelinePcmBuffer());
+        std::vector<float> flushFull(1u * config.channels);
+        std::uint64_t flushFullFrames = 0;
+        assert(engine.ReadPcmFrames(flushFull.data(), 1, flushFullFrames) && flushFullFrames == 1);
         std::vector<float> silence(64u * config.channels, 1.0f);
         std::uint64_t rendered = 0;
         assert(engine.ReadPcmFrames(silence.data(), 64, rendered) && rendered == 64);
