@@ -18,6 +18,8 @@ namespace GPlatform::Editor
                 style.fontFace.find_first_of(L"\r\n=") != std::wstring::npos)
                 return false;
         }
+        for (const auto& [descriptor, logicalId] : widgetIdentityOverrides)
+            if (descriptor.empty() || logicalId.empty()) return false;
         for (const auto& [key, entry] : widgetStates)
         {
             if (key.empty() || static_cast<std::size_t>(entry.active) >=
@@ -40,6 +42,7 @@ namespace GPlatform::Editor
                 return false;
             candidate.widgetStyles = manager.WidgetStyles();
             candidate.widgetStates = manager.WidgetStateEntries();
+            candidate.widgetIdentityOverrides = manager.WidgetIdentityOverrides();
             if (!candidate.IsValid()) return false;
             *this = std::move(candidate);
             return true;
@@ -54,7 +57,8 @@ namespace GPlatform::Editor
         {
             ThemeProfileSnapshot candidate;
             if (path.empty() || !manager.LoadSnapshot(path, candidate.tokens,
-                candidate.widgetStyles, candidate.widgetStates) || !candidate.IsValid())
+                candidate.widgetStyles, candidate.widgetStates,
+                &candidate.widgetIdentityOverrides) || !candidate.IsValid())
                 return false;
             *this = std::move(candidate);
             return true;
