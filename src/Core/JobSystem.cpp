@@ -11,6 +11,7 @@ namespace GPlatform::Core
 
     bool JobSystem::Start(const std::size_t workerCount)
     {
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
         std::unique_lock lock(m_mutex);
         if (m_accepting || !m_workers.empty())
             return false;
@@ -21,6 +22,7 @@ namespace GPlatform::Core
         const auto count = std::clamp(requestedCount, std::size_t{1}, std::size_t{32});
 
         m_stopping = false;
+        m_exitedWorkers = 0;
         m_accepting = true;
         try
         {
@@ -44,27 +46,54 @@ namespace GPlatform::Core
         return true;
     }
 
-    void JobSystem::Shutdown() noexcept
+    JobSystemShutdownReport JobSystem::Shutdown(const std::chrono::milliseconds timeout) noexcept
     {
+        JobSystemShutdownReport report;
+        std::unique_lock lifecycleLock(m_lifecycleMutex);
+        std::unique_lock lock(m_mutex);
+        if (m_workers.empty())
         {
-            std::scoped_lock lock(m_mutex);
-            if (m_workers.empty())
-            {
-                m_accepting = false;
-                m_stopping = false;
-                return;
-            }
             m_accepting = false;
-            m_stopping = true;
+            m_stopping = false;
+            report.completed = true;
+            return report;
         }
 
+        m_accepting = false;
+        m_stopping = true;
         m_condition.notify_all();
+
+        const auto current = std::this_thread::get_id();
+        const bool calledFromWorker = std::any_of(m_workers.begin(), m_workers.end(),
+            [current](const std::thread& worker)
+            {
+                return worker.joinable() && worker.get_id() == current;
+            });
+        if (calledFromWorker)
+        {
+            report.pendingJobsAtTimeout = m_jobs.size();
+            report.activeWorkersAtTimeout = m_workers.size() - m_exitedWorkers;
+            return report;
+        }
+
+        const auto allWorkersExited = [this] { return m_exitedWorkers == m_workers.size(); };
+        if (!m_condition.wait_for(lock, timeout, allWorkersExited))
+        {
+            report.exceededTimeout = true;
+            report.pendingJobsAtTimeout = m_jobs.size();
+            report.activeWorkersAtTimeout = m_workers.size() - m_exitedWorkers;
+        }
+
+        lock.unlock();
         for (auto& worker : m_workers)
             if (worker.joinable()) worker.join();
 
-        std::scoped_lock lock(m_mutex);
+        lock.lock();
         m_workers.clear();
+        m_exitedWorkers = 0;
         m_stopping = false;
+        report.completed = true;
+        return report;
     }
 
     bool JobSystem::IsRunning() const noexcept
@@ -95,7 +124,12 @@ namespace GPlatform::Core
                 m_condition.wait(lock, [this] { return m_stopping || !m_jobs.empty(); });
                 if (m_jobs.empty())
                 {
-                    if (m_stopping) return;
+                    if (m_stopping)
+                    {
+                        ++m_exitedWorkers;
+                        m_condition.notify_all();
+                        return;
+                    }
                     continue;
                 }
                 job = std::move(m_jobs.front());
