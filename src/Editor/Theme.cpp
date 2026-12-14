@@ -96,8 +96,9 @@ namespace GPlatform::Editor
             // Distinguish simultaneously open top-level windows of the same native class.
             const HWND rootOwner = GetWindow(root, GW_OWNER);
             int rootOrdinal = 0;
-            for (HWND sibling = GetWindow(root, GW_HWNDFIRST); sibling && sibling != root; sibling = GetWindow(sibling, GW_HWNDNEXT))
+            for (HWND sibling = GetWindow(root, GW_HWNDFIRST); sibling; sibling = GetWindow(sibling, GW_HWNDNEXT))
             {
+                if (sibling == root || reinterpret_cast<std::uintptr_t>(sibling) >= reinterpret_cast<std::uintptr_t>(root)) continue;
                 wchar_t siblingClass[256]{};
                 GetClassNameW(sibling, siblingClass, static_cast<int>(std::size(siblingClass)));
                 if (GetWindow(sibling, GW_OWNER) == rootOwner && _wcsicmp(siblingClass, className) == 0) ++rootOrdinal;
