@@ -53,6 +53,7 @@ namespace GPlatform::Editor
         ThemeChangeDispatcher* m_dispatcher = nullptr;
         std::vector<ThemeProfileInfo> m_profiles;
         std::string m_activeProfileId;
+        std::string m_defaultProfileId;
         mutable std::string m_lastError;
         mutable std::mutex m_mutex;
     };
