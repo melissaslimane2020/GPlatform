@@ -1184,6 +1184,7 @@ namespace
         if (g_timelineWindow)
         {
             GPlatform::Editor::ThemeManager::Instance().SetRootIdentity(g_timelineWindow, "gplatform.timeline");
+            GPlatform::Editor::ThemeManager::Instance().ApplyToWindow(g_timelineWindow);
             ShowWindow(g_timelineWindow, SW_SHOW);
             SetForegroundWindow(g_timelineWindow);
         }
