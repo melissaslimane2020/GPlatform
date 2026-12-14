@@ -307,8 +307,14 @@ namespace GPlatform::Editor
             const auto resolved = ThemeManager::Instance().ResolveWidgetStyle(
                 state.model.SelectedWidget(), style, visualState);
             COLORREF fill = resolved.background;
-            if (visualState == WidgetVisualState::Hover && resolved.hover != CLR_INVALID) fill = resolved.hover;
-            if (visualState == WidgetVisualState::Pressed && resolved.pressed != CLR_INVALID) fill = resolved.pressed;
+            const auto* statePatch = ThemeManager::Instance().FindWidgetStateStyle(
+                state.model.SelectedWidget(), visualState);
+            if (statePatch && statePatch->background != CLR_INVALID)
+                fill = statePatch->background;
+            else if (visualState == WidgetVisualState::Hover && resolved.hover != CLR_INVALID)
+                fill = resolved.hover;
+            else if (visualState == WidgetVisualState::Pressed && resolved.pressed != CLR_INVALID)
+                fill = resolved.pressed;
             if (fill == CLR_INVALID) fill = palette.buttonBackground;
             COLORREF text = resolved.foreground == CLR_INVALID ? palette.textPrimary : resolved.foreground;
             COLORREF border = resolved.border == CLR_INVALID ? palette.border : resolved.border;
