@@ -24,6 +24,16 @@ struct AudioAcousticEnvironment {
     float roomWidth = 0.8f;
     float highFrequencyDampingHz = 8000.0f;
 };
+struct AudioAcousticTriangle { std::array<float,3> a{}, b{}, c{}; float absorption = 0.65f; };
+struct AudioAcousticZone {
+    std::string name, busName;
+    std::array<float,3> center{};
+    float radius = 10.0f;
+    AudioAcousticEnvironment environment{};
+};
+struct AudioAcousticStats {
+    std::uint64_t updatePasses=0, voicesEvaluated=0, occludedVoices=0, zoneTransitions=0, geometryHits=0;
+};
 struct AudioDspRuntimeStats {
     std::uint64_t callbackCount = 0;
     std::uint64_t callbackFrames = 0;
@@ -328,6 +338,8 @@ public:
     [[nodiscard]] bool SetPosition(const std::array<float, 3>& position) noexcept;
     [[nodiscard]] bool SetDirection(const std::array<float, 3>& direction) noexcept;
     [[nodiscard]] bool SetVelocity(const std::array<float, 3>& velocity) noexcept;
+    [[nodiscard]] float GetAcousticOcclusionGain() const noexcept;
+    [[nodiscard]] std::string GetAcousticZone() const;
 private:
     friend class AudioEngine;
     explicit AudioVoice(std::shared_ptr<Detail::AudioVoiceState> state) noexcept : m_state(std::move(state)) {}
@@ -391,6 +403,10 @@ public:
     [[nodiscard]] bool SetBusAcousticEnvironment(const std::string& name, const AudioAcousticEnvironment& environment);
     [[nodiscard]] bool GetBusAcousticEnvironment(const std::string& name, AudioAcousticEnvironment& environment) const noexcept;
     [[nodiscard]] bool ResetBusAcousticEnvironment(const std::string& name);
+    [[nodiscard]] bool SetAcousticGeometry(std::vector<AudioAcousticTriangle> triangles);
+    [[nodiscard]] bool SetAcousticZones(std::vector<AudioAcousticZone> zones);
+    [[nodiscard]] AudioAcousticStats UpdateVoiceAcoustics() noexcept;
+    [[nodiscard]] AudioAcousticStats GetAcousticStats() const noexcept;
     [[nodiscard]] bool AddBusDspEffect(const std::string& name, const AudioDspChain::EffectConfig& config, std::size_t& index);
     [[nodiscard]] bool SetBusDspEffect(const std::string& name, std::size_t index, const AudioDspChain::EffectConfig& config);
     [[nodiscard]] bool SetBusDspEffectEnabled(const std::string& name, std::size_t index, bool enabled);
