@@ -433,6 +433,7 @@ struct AudioVoiceState {
     ma_sound nonSpatialSound{};
     std::weak_ptr<AudioEngineState> owner;
     std::string sourcePath;
+    AudioPlaybackError lastError{};
     std::string busName;
     bool streamSource = false;
     bool looping = false;
@@ -498,6 +499,7 @@ struct AudioEngineState {
     AudioBusId nextBusId = MasterAudioBus + 1;
     std::uint32_t nextDuckingId = 1;
     std::string lastError;
+    AudioPlaybackError lastErrorInfo{};
     bool initialized = false;
     bool noDevice = false;
     std::uint32_t interruptionMask = 0;
@@ -1008,10 +1010,13 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         options.dopplerFactor < 0.0f || options.dopplerFactor > 10.0f ||
         !std::isfinite(options.priority) || options.priority < 0.0f || options.priority > 1.0f ||
         !std::isfinite(options.spatialBlend) || options.spatialBlend < -1.0f || options.spatialBlend > 1.0f ||
-        !IsFiniteVector(options.position)) return {};
+        !IsFiniteVector(options.position)) {
+        if (m_state) { std::scoped_lock lock(m_state->mutex); m_state->lastError = "Invalid audio playback request or non-finite playback parameters."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::InvalidRequest, MA_INVALID_ARGS, m_state->lastError, path.string()}; }
+        return {};
+    }
     std::error_code fileError;
     if (!std::filesystem::is_regular_file(path, fileError) || fileError) {
-        std::scoped_lock lock(m_state->mutex); m_state->lastError = "Audio file does not exist or cannot be accessed."; return {};
+        std::scoped_lock lock(m_state->mutex); m_state->lastError = "Audio file does not exist or cannot be accessed."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::FileNotFound, static_cast<std::int32_t>(fileError.value()), m_state->lastError, path.string()}; return {};
     }
     const auto encodedPath = path.u8string();
     const std::string utf8Path(reinterpret_cast<const char*>(encodedPath.data()), encodedPath.size());
@@ -1024,7 +1029,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->minDistance = options.minDistance;
     voice->dopplerFactor = options.dopplerFactor;
     std::scoped_lock lock(m_state->mutex);
-    if (!m_state->initialized) { m_state->lastError = "Audio engine is not initialized."; return {}; }
+    if (!m_state->initialized) { m_state->lastError = "Audio engine is not initialized."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::EngineUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
     const ma_uint64 currentEngineFrame = ma_engine_get_time_in_pcm_frames(&m_state->engine);
     if (options.startAtEngineFrame && *options.startAtEngineFrame < currentEngineFrame) {
         m_state->lastError = "Scheduled playback frame is earlier than the current engine clock.";
@@ -1147,14 +1152,14 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     voice->startEngineFrame = options.startAtEngineFrame.value_or(currentEngineFrame);
     const ma_uint32 flags = options.stream ? MA_SOUND_FLAG_STREAM : 0;
     const auto busIt = m_state->buses.find(options.bus);
-    if (busIt == m_state->buses.end() || !busIt->second->initialized) { m_state->lastError = "Requested audio bus does not exist."; return {}; }
+    if (busIt == m_state->buses.end() || !busIt->second->initialized) { m_state->lastError = "Requested audio bus does not exist."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::BusUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
     ma_result result = ma_sound_init_from_file(&m_state->engine, utf8Path.c_str(), flags,
         &busIt->second->group, nullptr, &voice->sound);
-    if (result != MA_SUCCESS) { m_state->lastError = ma_result_description(result); return {}; }
+    if (result != MA_SUCCESS) { m_state->lastError = std::string("Decoder rejected source file: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::SourceFileRejected, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
     voice->initialized.store(true, std::memory_order_release);
     result = ma_sound_init_from_file(&m_state->engine, utf8Path.c_str(),
         flags | MA_SOUND_FLAG_NO_SPATIALIZATION, &busIt->second->group, nullptr, &voice->nonSpatialSound);
-    if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = ma_result_description(result); return {}; }
+    if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = std::string("Non-spatial decoder initialization failed: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::DecoderInitializationFailed, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
     voice->nonSpatialInitialized = true;
     voice->volume = options.volume;
     voice->spatialBlend = options.spatialBlend < 0.0f ? (options.spatialized ? 1.0f : 0.0f) : options.spatialBlend;
@@ -1179,7 +1184,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     }
     result = ma_sound_start(&voice->sound);
     if (result == MA_SUCCESS) result = ma_sound_start(&voice->nonSpatialSound);
-    if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = ma_result_description(result); return {}; }
+    if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = std::string("Playback start failed: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::PlaybackStartFailed, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
     voice->playbackState = options.startAtEngineFrame ? AudioPlaybackState::Scheduled : AudioPlaybackState::Playing;
     voice->scheduledStartFrame = options.startAtEngineFrame.value_or(0);
     try { m_state->voices.emplace_back(voice); }
@@ -1201,6 +1206,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         (std::max)(m_state->voiceStealingStats.peakActiveVoices,
             static_cast<std::uint64_t>(liveVoiceCount));
     m_state->lastError.clear();
+    m_state->lastErrorInfo = {};
     return AudioVoice(std::move(voice));
 }
 
@@ -1897,6 +1903,18 @@ std::string AudioEngine::GetLastError() const {
     if (!m_state) return "Audio engine state is unavailable.";
     std::scoped_lock lock(m_state->mutex); return m_state->lastError;
 }
+AudioPlaybackError AudioEngine::GetLastErrorInfo() const {
+    if (!m_state) return {AudioPlaybackErrorCode::EngineUnavailable, 0, "Audio engine state is unavailable.", {}};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->lastErrorInfo;
+}
+AudioPlaybackError AudioVoice::GetLastErrorInfo() const {
+    if (!m_state) return {AudioPlaybackErrorCode::InvalidRequest, 0, "Audio voice handle is invalid.", {}};
+    const auto owner = m_state->owner.lock();
+    if (!owner) return {AudioPlaybackErrorCode::EngineUnavailable, 0, "Audio engine no longer exists.", m_state->sourcePath};
+    std::scoped_lock lock(owner->mutex);
+    return m_state->lastError;
+}
 AudioVoice::operator bool() const noexcept {
     if (!m_state) return false; const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex); return owner->initialized && m_state->initialized.load(std::memory_order_acquire);
@@ -2033,6 +2051,7 @@ AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
             m_state->scheduledStartFrame = 0;
         } else if (primaryPlaying != secondaryPlaying || engineFrame > m_state->scheduledStartFrame) {
             m_state->playbackState = AudioPlaybackState::Failed;
+            m_state->lastError = {AudioPlaybackErrorCode::RuntimePlaybackFailure, 0, "Scheduled playback paths did not enter playback together.", m_state->sourcePath};
         }
     } else if (m_state->playbackState == AudioPlaybackState::Playing) {
         if (ma_sound_at_end(&m_state->sound)) {
@@ -2046,6 +2065,7 @@ AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
             // A native playback path stopped unexpectedly. Do not report the
             // logical voice as playing while its spatial pair is desynchronized.
             m_state->playbackState = AudioPlaybackState::Failed;
+            m_state->lastError = {AudioPlaybackErrorCode::RuntimePlaybackFailure, 0, "A playback path stopped unexpectedly or the spatial playback pair became desynchronized.", m_state->sourcePath};
         }
     }
     return m_state->playbackState;
