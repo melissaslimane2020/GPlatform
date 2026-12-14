@@ -583,7 +583,7 @@ public:
     [[nodiscard]] AudioVoiceVirtualizationStats UpdateVoiceVirtualization() noexcept;
     [[nodiscard]] AudioVoiceVirtualizationStats GetVoiceVirtualizationStats() const noexcept;
     // Refreshes cached per-voice spatial state against the current listener transform.
-    [[nodiscard]] AudioVoiceSpatialManagerStats UpdateVoiceSpatialStates() noexcept;
+    [[nodiscard]] AudioVoiceSpatialManagerStats UpdateVoiceSpatialStates();
     [[nodiscard]] AudioVoiceSpatialManagerStats GetVoiceSpatialManagerStats() const noexcept;
     [[nodiscard]] std::vector<AudioVoiceSpatialState> GetVoiceSpatialStates() const;
     [[nodiscard]] bool SetConcurrencyRule(const AudioConcurrencyRule& rule);
