@@ -476,7 +476,15 @@ int main()
     assert(engine.ReadPcmFrames(virtualWarmup.data(), 128, virtualFrames) && virtualFrames == 128);
     assert(virtualVoice.GetCursorInPcmFrames(virtualFrames));
     assert(virtualFrames == cursorBeforeVirtualization);
+    AudioPlaybackOptions occupyingOptions = completedOptions;
+    AudioVoice occupyingVoice = engine.PlayFile(wavePath, occupyingOptions);
+    assert(occupyingVoice && occupyingVoice.IsPlaying());
     assert(virtualVoice.SetPosition({10.0f, 0.0f, 0.0f}));
+    const auto deferredStats = engine.UpdateVoiceVirtualization();
+    assert(virtualVoice.GetPlaybackState() == AudioPlaybackState::Virtualized);
+    assert(deferredStats.reactivationDeferredByVoiceBudget == 1);
+    assert(occupyingVoice.Stop());
+    occupyingVoice = {};
     const auto reactivatedStats = engine.UpdateVoiceVirtualization();
     assert(virtualVoice.GetPlaybackState() == AudioPlaybackState::Playing);
     assert(reactivatedStats.reactivated == 1 && reactivatedStats.currentlyVirtualized == 0);
