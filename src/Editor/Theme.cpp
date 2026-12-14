@@ -642,6 +642,11 @@ namespace GPlatform::Editor
         return true;
     }
 
+    const WidgetStylePatch* ThemeManager::FindWidgetStateStyle(const std::string& key, WidgetVisualState state) const noexcept
+    {
+        return m_stylingEngine ? m_stylingEngine->FindStateStyle(key, state) : nullptr;
+    }
+
     bool ThemeManager::SetWidgetState(const WidgetKey& key, WidgetVisualState state) noexcept
     {
         if (!m_stylingEngine || !m_stylingEngine->SetState(key, state)) return false;
