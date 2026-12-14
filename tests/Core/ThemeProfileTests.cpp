@@ -130,6 +130,14 @@ int main()
     const auto duplicateId = duplicate->profileId;
     if (!repository.RenameProfile(duplicateId, "Night") ||
         repository.RenameProfile(duplicateId, "Dark")) return 23;
+    if (!repository.ActivateProfile(duplicateId)) return 42;
+    ThemeTokenRegistry duplicateTokens;
+    if (!manager.ExportTokens(duplicateTokens) ||
+        !duplicateTokens.SetColor("accent", RGB(77, 88, 99)) ||
+        !manager.ImportTokens(duplicateTokens) || !repository.SaveActiveProfile()) return 43;
+    if (!repository.ActivateProfile(darkId) || manager.Palette().accent != RGB(12, 34, 56)) return 44;
+    if (!repository.ActivateProfile(duplicateId) || manager.Palette().accent != RGB(77, 88, 99)) return 45;
+    if (!repository.ActivateProfile(darkId)) return 46;
     if (!repository.DeleteProfile(duplicateId)) return 24;
 
     const auto exported = root / L"dark-export.gtheme";
