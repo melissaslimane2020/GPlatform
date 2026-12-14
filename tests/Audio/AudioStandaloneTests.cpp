@@ -432,6 +432,24 @@ int main()
 
     const auto wavePath = std::filesystem::temp_directory_path() / "gplatform-audio-voice-transport.wav";
     WriteTestWave(wavePath);
+
+    // A completed one-shot is reclaimed on the next allocation attempt, so
+    // an externally retained handle cannot permanently consume the voice cap.
+    AudioPlaybackOptions completedOptions{};
+    completedOptions.bus = "Effects";
+    AudioVoice completedVoice = engine.PlayFile(wavePath, completedOptions);
+    assert(completedVoice);
+    std::vector<float> completionOutput(6000u * 2u);
+    std::uint64_t completionFramesRead = 0;
+    assert(engine.ReadPcmFrames(completionOutput.data(), 6000, completionFramesRead));
+    assert(completionFramesRead == 6000);
+    assert(!completedVoice.IsPlaying());
+    AudioVoice afterCompletionVoice = engine.PlayFile(wavePath, completedOptions);
+    assert(afterCompletionVoice);
+    assert(afterCompletionVoice.Stop());
+    completedVoice = {};
+    afterCompletionVoice = {};
+
     AudioPlaybackOptions playback{};
     playback.bus = "Effects";
     playback.priority = 0.25f;
