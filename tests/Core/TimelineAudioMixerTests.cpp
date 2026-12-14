@@ -88,6 +88,14 @@ int main()
         assert(!gainMixer.SetMasterGain(std::numeric_limits<float>::quiet_NaN()));
         assert(gainMixer.SetLimiterCeiling(0.9f));
         assert(!gainMixer.SetLimiterCeiling(1.1f));
+        const auto nextPts = static_cast<Timeline::Tick>(
+            (128ull * Timeline::TicksPerSecond) / 48000ull);
+        assert(gainMixer.Submit(gainSource, nextPts, hotSignal.data(), 128,
+            48000, 2, 1.0f, 0.0f));
+        std::array<float, 256> rampedOutput{};
+        gainMixer.Mix(rampedOutput.data(), 128, 48000, nextPts);
+        assert(std::abs(rampedOutput.back()) < std::abs(rampedOutput.front()));
+        assert(gainMixer.GetGainControlStats().appliedGain < 1.0f);
         assert(gainMixer.SetLimiterEnabled(false));
         assert(gainMixer.SetMasterGain(1.0f));
         gainMixer.ReleaseSource(gainSource);
