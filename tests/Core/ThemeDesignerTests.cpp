@@ -32,6 +32,20 @@ int main()
     if (!model.CancelChanges() || manager.Palette().accent != original ||
         manager.FindWidgetStyle("stable.test.widget")) return 14;
     if (model.HasUnsavedChanges()) return 15;
+
+    // A per-widget edit must not leak to another stable identity.
+    if (!model.SelectWidget("stable.widget.one")) return 16;
+    ThemeWidgetStyle first{}; first.background = RGB(9, 8, 7);
+    if (!model.UpdateWidgetStyle(first)) return 17;
+    if (!model.SelectWidget("stable.widget.two")) return 18;
+    ThemeWidgetStyle second{}; second.background = RGB(70, 80, 90);
+    if (!model.UpdateWidgetStyle(second)) return 19;
+    if (manager.FindWidgetStyle("stable.widget.one")->background != RGB(9, 8, 7) ||
+        manager.FindWidgetStyle("stable.widget.two")->background != RGB(70, 80, 90)) return 20;
+    if (!model.SelectWidget("stable.widget.one") || !model.Undo()) return 21;
+    if (manager.FindWidgetStyle("stable.widget.one") != nullptr) return 22;
+    if (manager.FindWidgetStyle("stable.widget.two")->background != RGB(70, 80, 90)) return 23;
+
     std::error_code error;
     std::filesystem::remove(path, error);
     return 0;
