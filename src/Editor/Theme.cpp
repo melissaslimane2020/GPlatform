@@ -12,6 +12,7 @@
 #include <charconv>
 #include <cstdint>
 #include <vector>
+#include <unordered_map>
 
 namespace GPlatform::Editor
 {
@@ -64,53 +65,61 @@ namespace GPlatform::Editor
             return nullptr;
         }
 
-        bool ParseWidgetKey(std::string_view key, std::int64_t& id, std::string_view& field) noexcept
+        std::unordered_map<HWND, std::string> RootLogicalIdentities;
+        std::string EncodeWidgetKey(std::string_view value)
+        {
+            static constexpr char digits[] = "0123456789ABCDEF";
+            std::string encoded; encoded.reserve(value.size() * 2);
+            for (unsigned char ch : value) { encoded.push_back(digits[ch >> 4]); encoded.push_back(digits[ch & 15]); }
+            return encoded;
+        }
+        bool DecodeWidgetKey(std::string_view value, std::string& decoded)
+        {
+            if (value.empty() || value.size() % 2 != 0) return false;
+            const auto nibble = [](char ch) -> int {
+                if (ch >= '0' && ch <= '9') return ch - '0';
+                if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+                if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+                return -1;
+            };
+            decoded.clear(); decoded.reserve(value.size() / 2);
+            for (std::size_t i = 0; i < value.size(); i += 2) {
+                const int hi = nibble(value[i]), lo = nibble(value[i + 1]);
+                if (hi < 0 || lo < 0) return false;
+                decoded.push_back(static_cast<char>((hi << 4) | lo));
+            }
+            return !decoded.empty();
+        }
+        bool ParseWidgetKey(std::string_view setting, std::string& id, std::string_view& field)
         {
             constexpr std::string_view prefix = "widget.";
-            if (!key.starts_with(prefix)) return false;
-            key.remove_prefix(prefix.size());
-            const auto separator = key.find('.');
-            if (separator == std::string_view::npos) return false;
-            const auto parsed = std::from_chars(key.data(), key.data() + separator, id);
-            if (parsed.ec != std::errc{} || parsed.ptr != key.data() + separator || id <= 0) return false;
-            field = key.substr(separator + 1);
+            if (!setting.starts_with(prefix)) return false;
+            setting.remove_prefix(prefix.size());
+            const auto separator = setting.find('.');
+            if (separator == std::string_view::npos || !DecodeWidgetKey(setting.substr(0, separator), id)) return false;
+            field = setting.substr(separator + 1);
             return !field.empty();
         }
-
-        std::int64_t StableWidgetId(HWND window) noexcept
+        std::string StableWidgetKey(HWND window) noexcept
         {
-            if (!window || !IsWindow(window)) return 0;
-            std::uint64_t hash = 14695981039346656037ull;
-            const auto addValue = [&](std::uint64_t value) {
-                for (unsigned i = 0; i < 8; ++i) { hash ^= static_cast<std::uint8_t>(value & 0xffu); hash *= 1099511628211ull; value >>= 8; }
-            };
-            const auto addText = [&](const wchar_t* value) {
-                for (const wchar_t* p = value; *p; ++p) addValue(static_cast<std::uint32_t>(*p));
-                addValue(0xffffu);
-            };
+            if (!window || !IsWindow(window)) return {};
             HWND root = GetAncestor(window, GA_ROOT);
             if (!root) root = window;
-            wchar_t className[256]{};
-            GetClassNameW(root, className, static_cast<int>(std::size(className)));
-            addText(className);
-            // Distinguish simultaneously open top-level windows of the same native class.
-            const HWND rootOwner = GetWindow(root, GW_OWNER);
-            int rootOrdinal = 0;
-            for (HWND sibling = GetWindow(root, GW_HWNDFIRST); sibling; sibling = GetWindow(sibling, GW_HWNDNEXT))
-            {
-                if (sibling == root || reinterpret_cast<std::uintptr_t>(sibling) >= reinterpret_cast<std::uintptr_t>(root)) continue;
-                wchar_t siblingClass[256]{};
-                GetClassNameW(sibling, siblingClass, static_cast<int>(std::size(siblingClass)));
-                if (GetWindow(sibling, GW_OWNER) == rootOwner && _wcsicmp(siblingClass, className) == 0) ++rootOrdinal;
-            }
-            addValue(static_cast<std::uint32_t>(rootOrdinal));
+            const auto rootIt = RootLogicalIdentities.find(root);
+            if (rootIt == RootLogicalIdentities.end() || rootIt->second.empty()) return {};
+            std::string key = rootIt->second;
             std::vector<HWND> ancestry;
             for (HWND node = window; node && node != root; node = GetParent(node)) ancestry.push_back(node);
             std::reverse(ancestry.begin(), ancestry.end());
             for (HWND node : ancestry) {
+                wchar_t className[256]{};
                 GetClassNameW(node, className, static_cast<int>(std::size(className)));
-                addText(className);
-                addValue(static_cast<std::uint32_t>(GetDlgCtrlID(node)));
+                const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, className, -1, nullptr, 0, nullptr, nullptr);
+                if (count <= 1) return {};
+                std::string utf8(static_cast<std::size_t>(count), '\0');
+                if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, className, -1, utf8.data(), count, nullptr, nullptr)) return {};
+                utf8.pop_back();
+                key += "/" + EncodeWidgetKey(utf8) + ":" + std::to_string(static_cast<std::uint32_t>(GetDlgCtrlID(node)));
                 int ordinal = 0;
                 HWND parent = GetParent(node);
                 for (HWND sibling = parent ? GetWindow(parent, GW_CHILD) : nullptr; sibling && sibling != node; sibling = GetWindow(sibling, GW_HWNDNEXT)) {
@@ -118,10 +127,9 @@ namespace GPlatform::Editor
                     GetClassNameW(sibling, siblingClass, static_cast<int>(std::size(siblingClass)));
                     if (GetDlgCtrlID(sibling) == GetDlgCtrlID(node) && _wcsicmp(siblingClass, className) == 0) ++ordinal;
                 }
-                addValue(static_cast<std::uint32_t>(ordinal));
+                key += ":" + std::to_string(ordinal);
             }
-            const auto result = static_cast<std::int64_t>(hash & 0x7fffffffffffffffull);
-            return result == 0 ? 1 : result;
+            return key;
         }
 
         struct WidgetEnumeration { HWND list = nullptr; HWND excluded = nullptr; };
@@ -455,7 +463,15 @@ namespace GPlatform::Editor
         for (auto& [id, brush] : m_widgetBrushes) { (void)id; if (brush) DeleteObject(brush); }
     }
 
-    std::int64_t ThemeManager::WidgetIdentity(HWND window) noexcept { return StableWidgetId(window); }
+    bool ThemeManager::SetRootIdentity(HWND root, std::string_view logicalId) noexcept
+    {
+        if (!root || !IsWindow(root) || GetAncestor(root, GA_ROOT) != root || logicalId.empty()) return false;
+        if (logicalId.find_first_of("/\\r\\n=") != std::string_view::npos) return false;
+        try { RootLogicalIdentities[root] = std::string(logicalId); return true; }
+        catch (...) { return false; }
+    }
+    void ThemeManager::ClearRootIdentity(HWND root) noexcept { RootLogicalIdentities.erase(root); }
+    ThemeManager::WidgetKey ThemeManager::BuildWidgetKey(HWND window) noexcept { return StableWidgetKey(window); }
 
     void ThemeManager::Reset() noexcept
     {
@@ -465,9 +481,9 @@ namespace GPlatform::Editor
         RebuildResources();
     }
 
-    bool ThemeManager::SetWidgetStyle(std::int64_t controlId, const ThemeWidgetStyle& style) noexcept
+    bool ThemeManager::SetWidgetStyle(const WidgetKey& controlId, const ThemeWidgetStyle& style) noexcept
     {
-        if (controlId <= 0 || style.borderThickness < -1 || style.borderThickness > 8 ||
+        if (controlId.empty() || style.borderThickness < -1 || style.borderThickness > 8 ||
             style.cornerRadius < -1 || style.cornerRadius > 32 || style.fontPoints < -1 || style.fontPoints > 72 ||
             style.fontWeight < -1 || style.fontWeight > 1000 || style.width < -1 || style.width > 8192 ||
             style.height < -1 || style.height > 8192 || style.fontFace.find_first_of(L"\r\n=") != std::wstring::npos)
@@ -476,14 +492,14 @@ namespace GPlatform::Editor
         catch (...) { return false; }
     }
 
-    bool ThemeManager::RemoveWidgetStyle(std::int64_t controlId) noexcept
+    bool ThemeManager::RemoveWidgetStyle(const WidgetKey& controlId) noexcept
     {
         const auto removed = m_widgetStyles.erase(controlId) != 0;
         if (removed) RebuildResources();
         return removed;
     }
 
-    const ThemeWidgetStyle* ThemeManager::FindWidgetStyle(std::int64_t controlId) const noexcept
+    const ThemeWidgetStyle* ThemeManager::FindWidgetStyle(const WidgetKey& controlId) const noexcept
     {
         const auto found = m_widgetStyles.find(controlId);
         return found == m_widgetStyles.end() ? nullptr : &found->second;
@@ -512,7 +528,7 @@ namespace GPlatform::Editor
                     *metric = std::stoi(std::string(value));
                 else
                 {
-                    std::int64_t id = 0; std::string_view field;
+                    std::string id; std::string_view field;
                     if (ParseWidgetKey(key, id, field))
                     {
                         auto& style = m_widgetStyles[id];
@@ -600,7 +616,7 @@ namespace GPlatform::Editor
             metric("border_thickness", m_metrics.borderThickness);
             for (const auto& [id, style] : m_widgetStyles)
             {
-                const auto prefix = "widget." + std::to_string(id) + ".";
+                const auto prefix = "widget." + EncodeWidgetKey(id) + ".";
                 const auto widgetColor = [&](const char* field, COLORREF value)
                 { if (value != CLR_INVALID) output << prefix << field << '=' << std::hex << static_cast<unsigned long>(value) << std::dec << '\\n'; };
                 const auto widgetMetric = [&](const char* field, int value)
@@ -677,7 +693,7 @@ namespace GPlatform::Editor
                 {
                     const LRESULT index = SendMessageW(data->list, LB_GETCURSEL, 0, 0);
                     data->target = reinterpret_cast<HWND>(SendMessageW(data->list, LB_GETITEMDATA, index, 0));
-                    const auto* style = data->theme->FindWidgetStyle(StableWidgetId(data->target));
+                    const auto* style = data->theme->FindWidgetStyle(StableWidgetKey(data->target));
                     const auto color = [](COLORREF value, COLORREF fallback)
                     {
                         wchar_t text[16]{};
@@ -750,7 +766,7 @@ namespace GPlatform::Editor
                     style.enabled = SendMessageW(data->enabled, BM_GETCHECK, 0, 0) == BST_CHECKED;
                     style.visible = SendMessageW(data->visible, BM_GETCHECK, 0, 0) == BST_CHECKED;
                     data->saved = false;
-                    if (!data->theme->SetWidgetStyle(StableWidgetId(data->target), style))
+                    if (!data->theme->SetWidgetStyle(StableWidgetKey(data->target), style))
                     {
                         MessageBoxW(window, L"Could not apply this widget style.", L"Widget Inspector", MB_OK | MB_ICONERROR);
                         return 0;
@@ -959,8 +975,8 @@ namespace GPlatform::Editor
     {
         auto* self = reinterpret_cast<ThemeManager*>(context);
         if (!self || !IsWindow(child)) return TRUE;
-        const auto* style = self->FindWidgetStyle(StableWidgetId(child));
-        const auto widgetId = StableWidgetId(child);
+        const auto* style = self->FindWidgetStyle(StableWidgetKey(child));
+        const auto widgetId = StableWidgetKey(child);
         const HFONT font = style && self->m_widgetFonts.contains(widgetId) ? self->m_widgetFonts.at(widgetId) :
             (IsTitleControl(child) ? self->m_titleFont : self->m_bodyFont);
         SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
@@ -1006,8 +1022,8 @@ namespace GPlatform::Editor
     {
         HDC dc = reinterpret_cast<HDC>(wParam);
         const HWND control = reinterpret_cast<HWND>(lParam);
-        const auto* style = FindWidgetStyle(StableWidgetId(control));
-        const auto brush = m_widgetBrushes.find(StableWidgetId(control));
+        const auto* style = FindWidgetStyle(StableWidgetKey(control));
+        const auto brush = m_widgetBrushes.find(StableWidgetKey(control));
         if (style)
         {
             SetTextColor(dc, style->foreground != CLR_INVALID ? style->foreground : m_palette.textPrimary);
@@ -1052,7 +1068,7 @@ namespace GPlatform::Editor
         if (!item) return false;
         if (item->CtlType == ODT_BUTTON)
         {
-            DrawRoundedButton(*item, m_palette, m_metrics, FindWidgetStyle(StableWidgetId(item->hwndItem)));
+            DrawRoundedButton(*item, m_palette, m_metrics, FindWidgetStyle(StableWidgetKey(item->hwndItem)));
             return true;
         }
         if (item->CtlType == ODT_STATIC)
@@ -1078,7 +1094,7 @@ namespace GPlatform::Editor
     {
         if (!notification || notification->code != NM_CUSTOMDRAW) return 0;
         const auto* draw = reinterpret_cast<const NMCUSTOMDRAW*>(notification);
-        const auto* style = FindWidgetStyle(StableWidgetId(notification->hwndFrom));
+        const auto* style = FindWidgetStyle(StableWidgetKey(notification->hwndFrom));
         if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
         if (draw->dwDrawStage == CDDS_ITEMPREPAINT)
         {
