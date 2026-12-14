@@ -75,6 +75,16 @@ int main()
     catch (const std::logic_error&) { closedGroupRejected = true; }
     Require(closedGroupRejected);
 
+    // Failures remain observable through the future and the group-level counters.
+    GPlatform::Core::JobGroup failingGroup(jobs);
+    auto failedGroupedJob = failingGroup.Submit([] { throw std::runtime_error("group task failure"); });
+    bool groupedFailurePropagated = false;
+    try { failedGroupedJob.get(); }
+    catch (const std::runtime_error&) { groupedFailurePropagated = true; }
+    failingGroup.CloseAndWait();
+    Require(groupedFailurePropagated);
+    Require(failingGroup.Snapshot().failed == 1);
+
     // Cancellation is delivered as a real stop token to running group tasks.
     GPlatform::Core::JobGroup cancellableGroup(jobs);
     std::promise<void> groupTaskStarted;
