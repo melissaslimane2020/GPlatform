@@ -54,7 +54,8 @@ namespace GPlatform::Audio
                 const std::uint32_t adaptiveWindow = (std::max)(std::uint32_t{32}, outputFrames / 6);
                 const std::uint32_t window = (std::min)(configuredWindow, adaptiveWindow);
                 const std::uint32_t grain = (std::min)(window, inputFrames);
-                const std::uint32_t overlap = (std::max)(std::uint32_t{16}, grain / 2);
+                const std::uint32_t overlap = (std::min)(grain - 1,
+                    (std::max)(std::uint32_t{16}, grain / 2));
                 const std::uint32_t synthesisHop = grain - overlap;
                 if (synthesisHop == 0) return false;
                 const std::uint32_t search = sampleRate * configuration.searchMilliseconds / 1000;
