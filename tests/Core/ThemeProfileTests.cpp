@@ -178,7 +178,7 @@ int main()
     // and the last active-profile pointer rather than silently dropping themes.
     {
         std::ofstream corrupt(root / L"manifest.cfg", std::ios::binary | std::ios::trunc);
-        corrupt << "manifest_version=broken\\n";
+        corrupt << "manifest_version=broken\n";
     }
     ThemeRepository recovered(root, manager, dispatcher);
     if (!recovered.InitializeRepository()) return 34;
