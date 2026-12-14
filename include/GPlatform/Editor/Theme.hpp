@@ -11,6 +11,7 @@
 
 namespace GPlatform::Editor
 {
+    class ThemeTokenRegistry;
     // One authoritative set of visual tokens for the Windows editor.
     struct ThemePalette
     {
@@ -85,6 +86,8 @@ namespace GPlatform::Editor
 
         [[nodiscard]] const ThemePalette& Palette() const noexcept { return m_palette; }
         [[nodiscard]] const ThemeMetrics& Metrics() const noexcept { return m_metrics; }
+        [[nodiscard]] bool ExportTokens(ThemeTokenRegistry& destination) const noexcept;
+        [[nodiscard]] bool ImportTokens(const ThemeTokenRegistry& source) noexcept;
         [[nodiscard]] HBRUSH MenuBrush() const noexcept { return m_menuBrush; }
         [[nodiscard]] HBRUSH WindowBrush() const noexcept { return m_windowBrush; }
         [[nodiscard]] bool Load(const std::filesystem::path& path) noexcept;
