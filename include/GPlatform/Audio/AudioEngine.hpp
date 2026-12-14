@@ -491,7 +491,7 @@ public:
     [[nodiscard]] bool GetLoopRegionInPcmFrames(std::uint64_t& beginFrame, std::uint64_t& endFrame) const noexcept;
     [[nodiscard]] bool ClearLoopRegion() noexcept;
     [[nodiscard]] bool SetPosition(const std::array<float, 3>& position) noexcept;
-    [[nodiscard]] bool GetSpatialState(AudioVoiceSpatialState& state) const noexcept;
+    [[nodiscard]] bool GetSpatialState(AudioVoiceSpatialState& state) const;
     [[nodiscard]] bool SetDirection(const std::array<float, 3>& direction) noexcept;
     [[nodiscard]] bool SetVelocity(const std::array<float, 3>& velocity) noexcept;
     [[nodiscard]] float GetAcousticOcclusionGain() const noexcept;
