@@ -4,6 +4,7 @@
 #include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Core/RuntimeEventOrchestrator.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
+#include "GPlatform/Core/JobGroup.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
 #include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
@@ -40,6 +41,7 @@ namespace GPlatform::Core
         [[nodiscard]] RuntimeLifecycleState LifecycleState() const noexcept { return m_lifecycleState.load(std::memory_order_acquire); }
 
         JobSystem& Jobs() noexcept { return m_jobs; }
+        [[nodiscard]] JobGroup CreateJobGroup() { return JobGroup(m_jobs); }
         RuntimeTaskCoordinator& Tasks() noexcept { return m_tasks; }
         RuntimeFaultRecovery& Faults() noexcept { return m_faultRecovery; }
         EventBus& Events() noexcept { return m_events; }
