@@ -24,7 +24,10 @@ namespace GPlatform::Runtime
     {
     public:
         explicit GameSessionController(FixedTimestepConfig config = {})
-            : m_pipeline(config), m_plugins(m_scheduler)
+            : m_pipeline(config), m_plugins(m_scheduler, nullptr,
+                RuntimePluginCapability::RuntimeSystems | RuntimePluginCapability::Events |
+                RuntimePluginCapability::SceneRead | RuntimePluginCapability::SceneWrite,
+                [this] { return !m_pipeline.IsExecuting(); })
         {
             RegisterCoreGameplaySystems(m_scheduler);
             m_scheduler.SetExecutionObserver([this](const std::string& name, double milliseconds,
@@ -67,6 +70,7 @@ namespace GPlatform::Runtime
 
         void Stop(Input::InputSystem& input) noexcept
         {
+            if (m_pipeline.IsExecuting()) return;
             std::string ignored;
             (void)m_plugins.UnloadAll(&ignored);
             (void)m_plugins.SetEventBus(nullptr);
