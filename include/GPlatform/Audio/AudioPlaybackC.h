@@ -52,6 +52,11 @@ typedef struct GpAudioFormat {
     uint32_t channels;
 } GpAudioFormat;
 
+typedef struct GpAudioVoiceLifecycleStats {
+    uint64_t voices_created, voices_released, active_voices, peak_active_voices;
+    uint64_t ready, scheduled, playing, paused, virtualized, stopped, finished, failed;
+} GpAudioVoiceLifecycleStats;
+
 typedef struct GpAudioMetadata {
     char title[256]; char artist[256]; char album[256]; char album_artist[256];
     char genre[128]; char comment[512]; char artwork_uri[512];
@@ -81,6 +86,8 @@ uint64_t gp_audio_engine_clock_frames(GpAudioPlaybackEngine* engine);
 int32_t gp_audio_engine_read_pcm(GpAudioPlaybackEngine* engine, float* interleaved_output,
     uint64_t requested_frames, uint64_t* out_frames_read);
 int32_t gp_audio_engine_get_mix_format(GpAudioPlaybackEngine* engine, GpAudioFormat* out_format);
+int32_t gp_audio_engine_get_voice_lifecycle_stats(GpAudioPlaybackEngine* engine,
+    GpAudioVoiceLifecycleStats* out_stats);
 int32_t gp_audio_engine_set_master_volume(GpAudioPlaybackEngine* engine, float volume);
 int32_t gp_audio_engine_set_listener(GpAudioPlaybackEngine* engine,
     const float position[3], const float direction[3], const float world_up[3], const float velocity[3]);
