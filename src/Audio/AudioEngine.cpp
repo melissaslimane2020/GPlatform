@@ -982,6 +982,13 @@ std::uint32_t AudioEngine::GetChannels() const noexcept {
     std::scoped_lock lock(m_state->mutex);
     return m_state->initialized ? ma_engine_get_channels(&m_state->engine) : 0;
 }
+AudioFormatInfo AudioEngine::GetOutputFormat() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return {};
+    return { AudioSampleFormat::Float32, ma_engine_get_sample_rate(&m_state->engine),
+        ma_engine_get_channels(&m_state->engine) };
+}
 std::uint64_t AudioEngine::GetTimeInPcmFrames() const noexcept {
     if (!m_state) return 0;
     std::scoped_lock lock(m_state->mutex);
@@ -1887,6 +1894,30 @@ bool AudioVoice::IsPlaying() const noexcept {
 }
 bool AudioVoice::IsPaused() const noexcept {
     return GetPlaybackState() == AudioPlaybackState::Paused;
+}
+bool AudioVoice::GetSourceFormat(AudioFormatInfo& format) const noexcept {
+    format = {};
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    ma_format nativeFormat = ma_format_unknown;
+    ma_uint32 channels = 0;
+    ma_uint32 sampleRate = 0;
+    if (ma_sound_get_data_format(&m_state->sound, &nativeFormat, &channels, &sampleRate, nullptr, 0) != MA_SUCCESS)
+        return false;
+    AudioSampleFormat mapped = AudioSampleFormat::Unknown;
+    switch (nativeFormat) {
+    case ma_format_u8: mapped = AudioSampleFormat::Unsigned8; break;
+    case ma_format_s16: mapped = AudioSampleFormat::Signed16; break;
+    case ma_format_s24: mapped = AudioSampleFormat::Signed24; break;
+    case ma_format_s32: mapped = AudioSampleFormat::Signed32; break;
+    case ma_format_f32: mapped = AudioSampleFormat::Float32; break;
+    default: break;
+    }
+    format = { mapped, sampleRate, channels };
+    return format.IsValid();
 }
 AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
     if (!m_state) return AudioPlaybackState::Invalidated;
