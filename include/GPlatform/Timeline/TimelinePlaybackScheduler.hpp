@@ -29,6 +29,9 @@ namespace GPlatform::Timeline
         TimelinePlaybackScheduler& operator=(const TimelinePlaybackScheduler&) = delete;
 
         [[nodiscard]] bool Update(const PlaybackSnapshot& snapshot);
+        // Forces every active decoder to seek to the next supplied snapshot, even
+        // when the requested jump is smaller than the normal drift tolerance.
+        void InvalidateForSeek() noexcept { m_forceSeek = true; }
         [[nodiscard]] bool TryGetVideoFrame(const ActiveClip& clip, Media::DecodedSample& frame);
         [[nodiscard]] std::size_t PumpAudio(Audio::TimelineAudioMixer& mixer,
             std::size_t maxBlocksPerClip = 4);
@@ -51,5 +54,6 @@ namespace GPlatform::Timeline
         std::unordered_map<std::string, std::unique_ptr<Entry>> m_entries;
         std::size_t m_failedDecoders = 0;
         bool m_playing = false;
+        bool m_forceSeek = false;
     };
 }
