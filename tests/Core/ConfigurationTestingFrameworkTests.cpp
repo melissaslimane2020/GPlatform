@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -25,12 +26,6 @@ namespace
         Require(static_cast<bool>(output), "could not create test fixture");
         output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
         Require(static_cast<bool>(output), "could not write test fixture");
-    }
-
-    std::string Read(const std::filesystem::path& path)
-    {
-        std::ifstream input(path, std::ios::binary);
-        return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     }
 
     void TestCompatibilityAndMigration(const std::filesystem::path& root)
