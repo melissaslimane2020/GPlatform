@@ -565,6 +565,46 @@ int main()
     assert(energyAfterStop < 1.0e-5f);
     stopAllVoice = {};
 
+    // Schedule a start at an absolute engine PCM frame. The first 257 output
+    // frames must remain silent; the very next frame must contain source PCM.
+    AudioPlaybackOptions scheduledOptions{};
+    scheduledOptions.bus = "Effects";
+    scheduledOptions.spatialBlend = 0.0f;
+    AudioVoice scheduledVoice = engine.PlayFile(wavePath, scheduledOptions);
+    assert(scheduledVoice && scheduledVoice.Stop());
+    const std::uint64_t startFrame = engine.GetTimeInPcmFrames() + 257;
+    assert(scheduledVoice.ScheduleStartAtEngineFrame(startFrame));
+    assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Scheduled);
+    std::vector<float> beforeScheduledStart(257u * 2u);
+    std::uint64_t beforeScheduledStartRead = 0;
+    assert(engine.ReadPcmFrames(beforeScheduledStart.data(), 257, beforeScheduledStartRead));
+    assert(beforeScheduledStartRead == 257);
+    float beforeScheduledStartEnergy = 0.0f;
+    for (float sample : beforeScheduledStart) beforeScheduledStartEnergy += std::abs(sample);
+    assert(beforeScheduledStartEnergy < 1.0e-5f);
+    assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Playing);
+    std::array<float, 2> firstScheduledFrame{};
+    std::uint64_t firstScheduledFrameRead = 0;
+    assert(engine.ReadPcmFrames(firstScheduledFrame.data(), 1, firstScheduledFrameRead));
+    assert(firstScheduledFrameRead == 1);
+    assert(std::abs(firstScheduledFrame[0]) > 0.01f);
+
+    // A scheduled stop is also applied on its exact engine PCM frame.
+    const std::uint64_t stopFrame = engine.GetTimeInPcmFrames() + 257;
+    assert(scheduledVoice.ScheduleStopAtEngineFrame(stopFrame));
+    std::vector<float> beforeScheduledStop(257u * 2u);
+    std::uint64_t beforeScheduledStopRead = 0;
+    assert(engine.ReadPcmFrames(beforeScheduledStop.data(), 257, beforeScheduledStopRead));
+    assert(beforeScheduledStopRead == 257);
+    assert(std::abs(beforeScheduledStop.back()) > 1.0e-5f);
+    std::array<float, 2> firstFrameAfterScheduledStop{};
+    std::uint64_t firstFrameAfterScheduledStopRead = 0;
+    assert(engine.ReadPcmFrames(firstFrameAfterScheduledStop.data(), 1, firstFrameAfterScheduledStopRead));
+    assert(firstFrameAfterScheduledStopRead == 1);
+    assert(std::abs(firstFrameAfterScheduledStop[0]) < 1.0e-5f);
+    assert(scheduledVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
+    scheduledVoice = {};
+
     std::error_code ignored;
     std::filesystem::remove(wavePath, ignored);
 
