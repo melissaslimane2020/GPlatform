@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/Audio/AudioDspChain.hpp"
+#include "GPlatform/Audio/AudioAutomation.hpp"
 #include <cstddef>
 #include <array>
 #include <filesystem>
@@ -236,6 +237,14 @@ struct AudioPlaybackEventStats {
     std::uint64_t queued = 0;
     std::uint64_t peakQueued = 0;
 };
+struct AudioAutomationStats {
+    std::uint64_t evaluationPasses = 0;
+    std::uint64_t valuesApplied = 0;
+    std::uint64_t failedApplications = 0;
+    std::uint64_t invalidTracks = 0;
+    std::uint64_t lastEvaluatedFrame = 0;
+    std::size_t trackCount = 0;
+};
 
 struct AudioPlaybackOptions {
     // Uses miniaudio's resource-manager streaming decoder (background decode and bounded PCM buffering)
@@ -401,6 +410,13 @@ public:
     // Drains up to maxEvents in FIFO order. Events are produced by actual voice state transitions.
     [[nodiscard]] std::vector<AudioPlaybackEvent> DrainPlaybackEvents(std::size_t maxEvents = 256);
     [[nodiscard]] AudioPlaybackEventStats GetPlaybackEventStats() const noexcept;
+    // Installs validated frame-domain automation. AudioSource targetId is an exact source path;
+    // DspEffect targetId is a bus name and effectIndex identifies the live effect slot.
+    [[nodiscard]] bool SetPlaybackAutomationTracks(std::vector<AudioAutomationTrack> tracks);
+    void ClearPlaybackAutomationTracks() noexcept;
+    // Evaluate on the control/update thread using the same absolute PCM-frame domain as playback.
+    [[nodiscard]] bool EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexcept;
+    [[nodiscard]] AudioAutomationStats GetPlaybackAutomationStats() const noexcept;
     [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
 private:
     std::shared_ptr<Detail::AudioEngineState> m_state;
