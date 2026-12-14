@@ -459,6 +459,8 @@ int main()
     {
         AudioVoice loopVoice = engine.PlayFile(wavePath, completedOptions);
         assert(loopVoice);
+        assert(!loopVoice.SetLoopRegionInPcmFrames(300, 100));
+        assert(!loopVoice.SetLoopRegionInPcmFrames(0, 4801));
         assert(loopVoice.SetLoopRegionInPcmFrames(100, 300));
         std::uint64_t loopBegin = 0, loopEnd = 0;
         assert(loopVoice.GetLoopRegionInPcmFrames(loopBegin, loopEnd));
