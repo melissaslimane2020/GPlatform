@@ -36,10 +36,16 @@ void CopyText(char* target, std::size_t capacity, const std::string& value) {
     std::memcpy(target, value.data(), count);
     target[count] = '\0';
 }
+std::string ReadText(const char* value, std::size_t capacity) {
+    const char* end = std::find(value, value + capacity, '\\0');
+    return std::string(value, end);
+}
 AudioPlaybackMetadata ConvertMetadata(const GpAudioMetadata& value) {
     AudioPlaybackMetadata m{};
-    m.title=value.title; m.artist=value.artist; m.album=value.album; m.albumArtist=value.album_artist;
-    m.genre=value.genre; m.comment=value.comment; m.artworkUri=value.artwork_uri;
+    m.title=ReadText(value.title,sizeof(value.title)); m.artist=ReadText(value.artist,sizeof(value.artist));
+    m.album=ReadText(value.album,sizeof(value.album)); m.albumArtist=ReadText(value.album_artist,sizeof(value.album_artist));
+    m.genre=ReadText(value.genre,sizeof(value.genre)); m.comment=ReadText(value.comment,sizeof(value.comment));
+    m.artworkUri=ReadText(value.artwork_uri,sizeof(value.artwork_uri));
     m.year=value.year; m.trackNumber=value.track_number; m.trackCount=value.track_count;
     m.discNumber=value.disc_number; m.discCount=value.disc_count;
     m.durationMilliseconds=value.duration_milliseconds; return m;
