@@ -2736,14 +2736,6 @@ AudioVoiceSpatialManagerStats AudioEngine::UpdateVoiceSpatialStates() {
     ++stats.updatePasses;
     stats.spatialVoices = 0;
     stats.nonSpatialVoices = 0;
-    const auto listenerPosition = m_state->listenerPosition;
-    const auto listenerVelocity = m_state->listenerVelocity;
-    const auto forward = m_state->listenerDirection;
-    const auto up = m_state->listenerWorldUp;
-    const std::array<float, 3> right{
-        forward[1]*up[2]-forward[2]*up[1],
-        forward[2]*up[0]-forward[0]*up[2],
-        forward[0]*up[1]-forward[1]*up[0]};
     for (auto it = m_state->voices.begin(); it != m_state->voices.end();) {
         auto voice = it->lock();
         if (!voice || !voice->initialized.load(std::memory_order_acquire)) {
@@ -2754,13 +2746,39 @@ AudioVoiceSpatialManagerStats AudioEngine::UpdateVoiceSpatialStates() {
         ++stats.voicesEvaluated;
         if (voice->spatialBlend > 0.0f) ++stats.spatialVoices;
         else ++stats.nonSpatialVoices;
+        std::uint32_t selectedListener = voice->pinnedListenerIndex;
+        if (selectedListener >= m_state->listenerCount) {
+            float closestDistanceSquared = (std::numeric_limits<float>::max)();
+            selectedListener = 0;
+            for (std::uint32_t index = 0; index < m_state->listenerCount; ++index) {
+                const auto& candidate = m_state->listeners[index];
+                const float dx = voice->position[0]-candidate.position[0];
+                const float dy = voice->position[1]-candidate.position[1];
+                const float dz = voice->position[2]-candidate.position[2];
+                const float distanceSquared = dx*dx+dy*dy+dz*dz;
+                if (distanceSquared < closestDistanceSquared) {
+                    closestDistanceSquared = distanceSquared;
+                    selectedListener = index;
+                }
+            }
+        }
+        const auto& listener = m_state->listeners[selectedListener];
+        const auto listenerPosition = listener.position;
+        const auto listenerVelocity = listener.velocity;
+        const auto forward = listener.direction;
+        const auto up = listener.worldUp;
+        const std::array<float, 3> right{
+            forward[1]*up[2]-forward[2]*up[1],
+            forward[2]*up[0]-forward[0]*up[2],
+            forward[0]*up[1]-forward[1]*up[0]};
         if (voice->cachedSpatialRevision == voice->spatialRevision &&
-            voice->cachedListenerRevision == m_state->listenerSpatialRevision) {
+            voice->cachedListenerRevision == listener.revision) {
             ++stats.unchangedStates;
             continue;
         }
         AudioVoiceSpatialState snapshot{};
         snapshot.voiceId = voice->identity;
+        snapshot.listenerIndex = selectedListener;
         snapshot.revision = voice->spatialRevision;
         snapshot.state = voice->playbackState;
         snapshot.position = voice->position;
@@ -2791,7 +2809,7 @@ AudioVoiceSpatialManagerStats AudioEngine::UpdateVoiceSpatialStates() {
             snapshot.relativeVelocity[2]*(-snapshot.directionToListener[2]);
         voice->cachedSpatialState = std::move(snapshot);
         voice->cachedSpatialRevision = voice->spatialRevision;
-        voice->cachedListenerRevision = m_state->listenerSpatialRevision;
+        voice->cachedListenerRevision = listener.revision;
         ++stats.changedStates;
     }
     stats.lastListenerRevision = m_state->listenerSpatialRevision;
