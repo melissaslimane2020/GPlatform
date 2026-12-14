@@ -191,6 +191,15 @@ struct AudioPlaybackMetadata {
     std::uint32_t discCount = 0;
     std::uint64_t durationMilliseconds = 0;
 };
+struct AudioPlaybackHistoryEntry {
+    std::string sourcePath;
+    AudioPlaybackMetadata metadata{};
+    std::uint64_t positionFrames = 0;
+    std::uint64_t durationFrames = 0;
+    std::uint32_t sampleRate = 0;
+    std::uint64_t playCount = 0;
+    bool completed = false;
+};
 struct AudioPlaybackError {
     AudioPlaybackErrorCode code = AudioPlaybackErrorCode::None;
     std::int32_t nativeResult = 0;
@@ -253,6 +262,14 @@ public:
     [[nodiscard]] bool SetMetadata(const AudioPlaybackMetadata& metadata);
     // Reopens both playback paths and resumes from the last readable source frame.
     [[nodiscard]] bool RecoverDecoder() noexcept;
+    // History is persisted by the caller to an application-owned file.
+    [[nodiscard]] bool RecordPlaybackHistory(const AudioVoice& voice);
+    [[nodiscard]] std::vector<AudioPlaybackHistoryEntry> GetPlaybackHistory() const;
+    [[nodiscard]] bool SavePlaybackHistory(const std::filesystem::path& file) const;
+    [[nodiscard]] bool LoadPlaybackHistory(const std::filesystem::path& file);
+    // Opens a source and seeks to its last recorded position when a matching entry exists.
+    [[nodiscard]] AudioVoice ResumeFromHistory(const std::filesystem::path& path,
+        const AudioPlaybackOptions& options = {});
     [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
     [[nodiscard]] AudioPlaybackState GetPlaybackState() const noexcept;
     [[nodiscard]] bool Play() noexcept;
