@@ -4,6 +4,8 @@
 
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace GPlatform::Core
@@ -61,8 +63,8 @@ namespace GPlatform::Core
                         return Fail(issues, key, {}, "A command-line setting is missing its value.");
                     value = arguments[++i];
                 }
-                if (key.empty() || value.empty())
-                    return Fail(issues, key, value, "Command-line setting keys and values cannot be empty.");
+                if (key.empty())
+                    return Fail(issues, key, value, "Command-line setting keys cannot be empty.");
                 overrides.insert_or_assign(std::move(key), std::move(value));
             }
 
