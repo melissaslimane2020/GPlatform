@@ -7,6 +7,8 @@
 #include <array>
 #include <charconv>
 #include <cwchar>
+#include <commdlg.h>
+#include <sstream>
 #include <limits>
 #include <string>
 #include <vector>
@@ -42,6 +44,10 @@ namespace GPlatform::Editor
         constexpr int PreviewId = 126;
         constexpr int ApplyStatePatchId = 127;
         constexpr int WidgetBorderThicknessId = 128;
+        constexpr int CompareId = 130;
+        constexpr int ApplyPresetId = 131;
+        constexpr int SavePresetId = 132;
+        constexpr int ExportId = 133;
 
         constexpr std::array<const wchar_t*, 8> CategoryNames{
             L"Colors", L"Typography", L"Spacing", L"Components",
@@ -209,6 +215,8 @@ namespace GPlatform::Editor
             SetText(state.widgetHeight, style.height < 0 ? L"-1" : std::to_wstring(style.height));
             SetText(state.widgetBorderThickness, style.borderThickness < 0 ? L"-1" : std::to_wstring(style.borderThickness));
             if (state.preview) InvalidateRect(state.preview, nullptr, TRUE);
+            SetWindowTextW(state.owner, state.model.HasUnsavedChanges()
+                ? L"GPlatform — Theme Designer *" : L"GPlatform — Theme Designer");
         }
 
         struct WidgetEnumeration
@@ -345,6 +353,29 @@ namespace GPlatform::Editor
             return DefWindowProcW(window, message, wParam, lParam);
         }
 
+        std::filesystem::path ChooseThemeFile(HWND owner, bool save)
+        {
+            wchar_t path[MAX_PATH]{};
+            constexpr wchar_t filter[] = L"GPlatform Theme (*.gtheme;*.cfg)\\0*.gtheme;*.cfg\\0All Files (*.*)\\0*.*\\0\\0";
+            OPENFILENAMEW dialog{};
+            dialog.lStructSize = sizeof(dialog);
+            dialog.hwndOwner = owner;
+            dialog.lpstrFilter = filter;
+            dialog.lpstrFile = path;
+            dialog.nMaxFile = static_cast<DWORD>(std::size(path));
+            dialog.lpstrDefExt = L"gtheme";
+            dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
+                (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+            const BOOL accepted = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
+            return accepted ? std::filesystem::path(path) : std::filesystem::path{};
+        }
+
+        const wchar_t* CategoryLabel(ThemeDesignerCategory category)
+        {
+            const auto index = static_cast<std::size_t>(category);
+            return index < CategoryNames.size() ? CategoryNames[index] : L"Unknown";
+        }
+
         void UpdateActionState(DesignerState& state)
         {
             EnableWindow(GetDlgItem(state.owner, UndoId), state.model.CanUndo());
@@ -370,6 +401,10 @@ namespace GPlatform::Editor
                 state->categories = AddControl(window, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL, 12, 34, 150, 235, CategoryListId);
                 state->tokens = AddControl(window, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL, 174, 34, 330, 235, TokenListId);
                 state->widgets = AddControl(window, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL | LBS_NOINTEGRALHEIGHT, 12, 300, 492, 360, WidgetListId);
+                AddControl(window, L"BUTTON", L"Compare", BS_PUSHBUTTON, 520, 8, 82, 26, CompareId);
+                AddControl(window, L"BUTTON", L"Apply Preset", BS_PUSHBUTTON, 610, 8, 100, 26, ApplyPresetId);
+                AddControl(window, L"BUTTON", L"Save Preset", BS_PUSHBUTTON, 718, 8, 100, 26, SavePresetId);
+                AddControl(window, L"BUTTON", L"Export", BS_PUSHBUTTON, 826, 8, 82, 26, ExportId);
                 AddControl(window, L"STATIC", L"Categories", SS_LEFT, 12, 10, 150, 20, -1);
                 AddControl(window, L"STATIC", L"Registered tokens", SS_LEFT, 174, 10, 330, 20, -1);
                 AddControl(window, L"STATIC", L"Live Widgets (stable logical keys)", SS_LEFT, 12, 276, 492, 20, -1);
@@ -462,6 +497,42 @@ namespace GPlatform::Editor
                 if (command == PreviewStateId && HIWORD(wParam) == CBN_SELCHANGE)
                 {
                     if (state->preview) InvalidateRect(state->preview, nullptr, TRUE);
+                    return 0;
+                }
+                if (command == CompareId)
+                {
+                    const auto differences = state->model.Compare();
+                    std::wostringstream report;
+                    report << L"Theme differences: " << differences.size() << L"\\r\\n\\r\\n";
+                    for (const auto& difference : differences)
+                    {
+                        report << CategoryLabel(difference.category) << L" | "
+                            << Widen(difference.key) << L"\\r\\n  Before: "
+                            << Widen(difference.before) << L"\\r\\n  After: "
+                            << Widen(difference.after) << L"\\r\\n\\r\\n";
+                        if (report.tellp() > 24000) { report << L"... report truncated"; break; }
+                    }
+                    const auto message = report.str();
+                    MessageBoxW(window, message.c_str(), L"Theme Comparison", MB_OK | MB_ICONINFORMATION);
+                    return 0;
+                }
+                if (command == ApplyPresetId)
+                {
+                    const auto preset = ChooseThemeFile(window, false);
+                    if (preset.empty()) return 0;
+                    const bool applied = state->model.ApplyPreset(preset);
+                    SetStatus(*state, applied ? L"Preset loaded into the live theme and added to Undo history." :
+                        L"Preset import failed; the previous theme snapshot was restored.", !applied);
+                    if (applied) { PopulateTokens(*state); PopulateWidgetFields(*state); UpdateActionState(*state); }
+                    return 0;
+                }
+                if (command == SavePresetId || command == ExportId)
+                {
+                    const auto output = ChooseThemeFile(window, true);
+                    if (output.empty()) return 0;
+                    const bool exported = state->model.Export(output);
+                    SetStatus(*state, exported ? L"Complete theme (tokens, Widget overrides and State Styles) exported." :
+                        L"Theme export failed validation or file persistence.", !exported);
                     return 0;
                 }
                 if (command == ApplyTokenId)
