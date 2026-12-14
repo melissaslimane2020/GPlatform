@@ -16,6 +16,13 @@ namespace GPlatform::Editor
         [[nodiscard]] const std::unordered_map<std::string, ThemeWidgetStyle>& BaseStyles() const noexcept { return m_baseStyles; }
         [[nodiscard]] bool SetStateStyle(const std::string& widgetKey, WidgetVisualState state,
             const WidgetStylePatch& patch) noexcept;
+        [[nodiscard]] const WidgetStylePatch* FindStateStyle(const std::string& widgetKey, WidgetVisualState state) const noexcept;
+        struct Entry
+        {
+            std::array<WidgetStylePatch, static_cast<std::size_t>(WidgetVisualState::Count)> styles{};
+            WidgetVisualState active = WidgetVisualState::Normal;
+        };
+        [[nodiscard]] const std::unordered_map<std::string, Entry>& StateEntries() const noexcept { return m_entries; }
         [[nodiscard]] bool RemoveStateStyle(const std::string& widgetKey, WidgetVisualState state) noexcept;
         [[nodiscard]] bool SetState(const std::string& widgetKey, WidgetVisualState state) noexcept;
         [[nodiscard]] WidgetVisualState GetState(const std::string& widgetKey) const noexcept;
@@ -27,11 +34,6 @@ namespace GPlatform::Editor
         void Clear() noexcept;
 
     private:
-        struct Entry
-        {
-            std::array<WidgetStylePatch, static_cast<std::size_t>(WidgetVisualState::Count)> styles{};
-            WidgetVisualState active = WidgetVisualState::Normal;
-        };
         std::unordered_map<std::string, Entry> m_entries;
         std::unordered_map<std::string, ThemeWidgetStyle> m_baseStyles;
     };
