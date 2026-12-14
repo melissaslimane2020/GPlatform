@@ -1,6 +1,6 @@
 #include "GPlatform/Core/JobSystem.hpp"
 
-#include <algorithm>
+#include <algorithm>\n\nnamespace\n{\n    thread_local const GPlatform::Core::JobSystem* g_currentJobSystem = nullptr;\n    thread_local std::size_t g_currentWorkerIndex = GPlatform::Core::JobSystem::ExternalThreadIndex;\n}\n
 
 namespace GPlatform::Core
 {
@@ -140,40 +140,49 @@ namespace GPlatform::Core
         return m_stealCount.load(std::memory_order_relaxed);
     }
 
+    std::size_t JobSystem::CurrentWorkerIndex() const noexcept
+    {
+        return g_currentJobSystem == this ? g_currentWorkerIndex : ExternalThreadIndex;
+    }
+
     bool JobSystem::TryTakeJob(const std::size_t workerIndex,
         std::function<void()>& job) noexcept
     {
         const auto count = m_queues.size();
-        if (count == 0)
+        if (count == 0 || workerIndex >= count)
             return false;
+        const auto workerBit = std::uint32_t{1} << workerIndex;
 
-        // The owning worker takes the newest local job (LIFO), improving cache
-        // locality and depth-first execution of recursively submitted work.
+        // Owners prefer their newest eligible job. Ineligible pinned jobs stay queued.
         {
             auto& queue = *m_queues[workerIndex];
             std::scoped_lock lock(queue.mutex);
             for (auto& priorityQueue : queue.jobs)
-                if (!priorityQueue.empty())
+                for (auto iterator = priorityQueue.end(); iterator != priorityQueue.begin();)
                 {
-                    job = std::move(priorityQueue.back());
-                    priorityQueue.pop_back();
+                    --iterator;
+                    if ((iterator->allowedWorkers & workerBit) == 0)
+                        continue;
+                    job = std::move(iterator->execute);
+                    priorityQueue.erase(iterator);
                     m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
                     return true;
                 }
         }
 
-        // An idle worker steals the oldest job from another worker (FIFO),
-        // leaving that worker's newest, cache-hot work in its own deque.
+        // Stealing is legal only when the thief is explicitly allowed by the job mask.
         for (std::size_t offset = 1; offset < count; ++offset)
         {
             const auto victimIndex = (workerIndex + offset) % count;
             auto& victim = *m_queues[victimIndex];
             std::scoped_lock lock(victim.mutex);
             for (auto& priorityQueue : victim.jobs)
-                if (!priorityQueue.empty())
+                for (auto iterator = priorityQueue.begin(); iterator != priorityQueue.end(); ++iterator)
                 {
-                    job = std::move(priorityQueue.front());
-                    priorityQueue.pop_front();
+                    if ((iterator->allowedWorkers & workerBit) == 0)
+                        continue;
+                    job = std::move(iterator->execute);
+                    priorityQueue.erase(iterator);
                     m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel);
                     m_stealCount.fetch_add(1, std::memory_order_relaxed);
                     return true;
@@ -189,6 +198,8 @@ namespace GPlatform::Core
 
     void JobSystem::WorkerLoop(const std::size_t workerIndex) noexcept
     {
+        g_currentJobSystem = this;
+        g_currentWorkerIndex = workerIndex;
         for (;;)
         {
             std::function<void()> job;
@@ -209,6 +220,8 @@ namespace GPlatform::Core
             {
                 ++m_exitedWorkers;
                 m_condition.notify_all();
+                g_currentJobSystem = nullptr;
+                g_currentWorkerIndex = ExternalThreadIndex;
                 return;
             }
             // A pending item may briefly be locked by another thief. Recheck

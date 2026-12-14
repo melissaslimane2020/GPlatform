@@ -105,6 +105,41 @@ int main()
     Require(cancelledSnapshot.outstanding == 0);
     Require(cancelledSnapshot.cancelled == 1);
 
+    // Affinity is enforced by the dequeue path: pinned jobs cannot be stolen by other workers.
+    std::atomic<int> affinityExecutions{0};
+    std::atomic<bool> wrongAffinityWorker{false};
+    std::vector<std::future<void>> affinityJobs;
+    affinityJobs.reserve(64);
+    for (int index = 0; index < 64; ++index)
+    {
+        affinityJobs.push_back(jobs.Submit(GPlatform::Core::JobAffinity::Worker(1),
+            [&jobs, &affinityExecutions, &wrongAffinityWorker]
+            {
+                if (jobs.CurrentWorkerIndex() != 1)
+                    wrongAffinityWorker.store(true, std::memory_order_relaxed);
+                affinityExecutions.fetch_add(1, std::memory_order_relaxed);
+            }));
+    }
+    for (auto& job : affinityJobs) job.get();
+    Require(affinityExecutions.load(std::memory_order_relaxed) == 64);
+    Require(!wrongAffinityWorker.load(std::memory_order_relaxed));
+    Require(jobs.CurrentWorkerIndex() == GPlatform::Core::JobSystem::ExternalThreadIndex);
+
+    bool invalidAffinityRejected = false;
+    try
+    {
+        (void)jobs.Submit(GPlatform::Core::JobAffinity::Worker(31), [] {});
+    }
+    catch (const std::invalid_argument&) { invalidAffinityRejected = true; }
+    Require(invalidAffinityRejected);
+    bool emptyAffinityRejected = false;
+    try
+    {
+        (void)jobs.Submit(GPlatform::Core::JobAffinity::Workers(0), [] {});
+    }
+    catch (const std::invalid_argument&) { emptyAffinityRejected = true; }
+    Require(emptyAffinityRejected);
+
     auto sum = jobs.Submit([](int left, int right) { return left + right; }, 19, 23);
     Require(sum.get() == 42);
 

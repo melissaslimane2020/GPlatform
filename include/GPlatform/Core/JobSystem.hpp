@@ -21,6 +21,23 @@ namespace GPlatform::Core
 {
     enum class JobPriority : std::uint8_t { Critical = 0, High = 1, Normal = 2, Low = 3, Background = 4 };
 
+    // A worker bit mask. Worker indices are stable for one JobSystem::Start cycle.
+    // Any() permits all workers; Worker(n) pins a job to exactly one worker.
+    struct JobAffinity
+    {
+        std::uint32_t workerMask = UINT32_MAX;
+
+        [[nodiscard]] static constexpr JobAffinity Any() noexcept { return {UINT32_MAX}; }
+        [[nodiscard]] static constexpr JobAffinity Worker(const std::size_t index) noexcept
+        {
+            return {index < 32 ? (std::uint32_t{1} << index) : 0u};
+        }
+        [[nodiscard]] static constexpr JobAffinity Workers(const std::uint32_t mask) noexcept
+        {
+            return {mask};
+        }
+    };
+
     struct JobSystemShutdownReport
     {
         bool completed = false;
@@ -50,17 +67,37 @@ namespace GPlatform::Core
         [[nodiscard]] std::size_t PendingCount() const noexcept;
         [[nodiscard]] std::size_t WorkerCount() const noexcept;
         [[nodiscard]] std::size_t StealCount() const noexcept;
+        // Returns the executing worker index, or ExternalThreadIndex outside this pool.
+        [[nodiscard]] std::size_t CurrentWorkerIndex() const noexcept;
+        static constexpr std::size_t ExternalThreadIndex = static_cast<std::size_t>(-1);
 
         template<class Function, class... Args>
         auto Submit(Function&& function, Args&&... args)
             -> std::future<std::invoke_result_t<Function, Args...>>
         {
-            return Submit(JobPriority::Normal, std::forward<Function>(function),
-                std::forward<Args>(args)...);
+            return Submit(JobPriority::Normal, JobAffinity::Any(),
+                std::forward<Function>(function), std::forward<Args>(args)...);
         }
 
         template<class Function, class... Args>
         auto Submit(JobPriority priority, Function&& function, Args&&... args)
+            -> std::future<std::invoke_result_t<Function, Args...>>
+        {
+            return Submit(priority, JobAffinity::Any(),
+                std::forward<Function>(function), std::forward<Args>(args)...);
+        }
+
+        template<class Function, class... Args>
+        auto Submit(JobAffinity affinity, Function&& function, Args&&... args)
+            -> std::future<std::invoke_result_t<Function, Args...>>
+        {
+            return Submit(JobPriority::Normal, affinity,
+                std::forward<Function>(function), std::forward<Args>(args)...);
+        }
+
+        template<class Function, class... Args>
+        auto Submit(JobPriority priority, JobAffinity affinity,
+            Function&& function, Args&&... args)
             -> std::future<std::invoke_result_t<Function, Args...>>
         {
             const auto priorityIndex = static_cast<std::size_t>(priority);
@@ -75,23 +112,45 @@ namespace GPlatform::Core
                 std::scoped_lock lock(m_mutex);
                 if (!m_accepting || m_queues.empty())
                     throw std::logic_error("JobSystem is not accepting jobs");
-                const auto index = m_nextQueue.fetch_add(1, std::memory_order_relaxed) % m_queues.size();
+                const auto count = m_queues.size();
+                const auto availableMask = count == 32
+                    ? UINT32_MAX : ((std::uint32_t{1} << count) - 1u);
+                const auto allowedMask = affinity.workerMask & availableMask;
+                if (allowedMask == 0)
+                    throw std::invalid_argument("Job affinity does not include an available worker");
+                const auto start = m_nextQueue.fetch_add(1, std::memory_order_relaxed) % count;
+                std::size_t target = count;
+                for (std::size_t offset = 0; offset < count; ++offset)
                 {
-                    std::scoped_lock queueLock(m_queues[index]->mutex);
-                    m_queues[index]->jobs[priorityIndex].emplace_back([task] { (*task)(); });
+                    const auto candidate = (start + offset) % count;
+                    if ((allowedMask & (std::uint32_t{1} << candidate)) != 0)
+                    {
+                        target = candidate;
+                        break;
+                    }
+                }
+                {
+                    std::scoped_lock queueLock(m_queues[target]->mutex);
+                    m_queues[target]->jobs[priorityIndex].emplace_back(
+                        ScheduledJob{[task] { (*task)(); }, allowedMask});
                     m_pendingJobs.fetch_add(1, std::memory_order_release);
                 }
             }
-            m_condition.notify_one();
+            m_condition.notify_all();
             return result;
         }
 
     private:
         static constexpr std::size_t PriorityCount = 5;
+        struct ScheduledJob
+        {
+            std::function<void()> execute;
+            std::uint32_t allowedWorkers = UINT32_MAX;
+        };
         struct WorkerQueue
         {
             std::mutex mutex;
-            std::array<std::deque<std::function<void()>>, PriorityCount> jobs;
+            std::array<std::deque<ScheduledJob>, PriorityCount> jobs;
         };
 
         [[nodiscard]] bool TryTakeJob(std::size_t workerIndex,
