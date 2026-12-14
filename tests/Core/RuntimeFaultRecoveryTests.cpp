@@ -1,4 +1,6 @@
 #include "GPlatform/Core/RuntimeFaultRecovery.hpp"
+#include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
+#include "GPlatform/Core/JobSystem.hpp"
 
 #include <cassert>
 #include <filesystem>
@@ -37,6 +39,25 @@ int main()
     assert(!failing.Recover("renderer", 3));
     assert(attempts == 3);
     assert(failing.IsFaulted("renderer") && failing.IsIsolated("renderer") && failing.IsSafeMode());
+
+    JobSystem jobs;
+    assert(jobs.Start(1));
+    RuntimeFaultRecovery taskRecovery;
+    assert(taskRecovery.RegisterSubsystem("physics-task", {},
+        [] { return true; }, [] { return true; }));
+    RuntimeTaskCoordinator coordinator;
+    coordinator.SetFaultHandler([&](const std::string& name, const std::string& message)
+    {
+        assert(taskRecovery.ReportFault(name, message, RuntimeFaultSeverity::Serious));
+    });
+    assert(coordinator.RegisterTask("physics-task", {}, {},
+        [] { throw std::runtime_error("physics integration failed"); }));
+    bool taskExceptionObserved = false;
+    try { (void)coordinator.Execute(jobs); }
+    catch (const std::runtime_error&) { taskExceptionObserved = true; }
+    assert(taskExceptionObserved && taskRecovery.IsFaulted("physics-task"));
+    assert(taskRecovery.Recover("physics-task"));
+    jobs.Shutdown();
 
     RuntimeFaultRecovery critical;
     assert(critical.RegisterSubsystem("audio", {}, [] { return true; }, [] { return true; }));
