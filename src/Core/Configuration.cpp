@@ -37,8 +37,14 @@ namespace GPlatform::Core
             char* end = nullptr;
             errno = 0;
             value = std::strtod(owned.c_str(), &end);
-            return errno != ERANGE && end == owned.c_str() + owned.size() && end != owned.c_str() &&
-                std::isfinite(value);
+            return errno != ERANGE && end == owned.c_str() + owned.size() &&
+                end != owned.c_str() && std::isfinite(value);
+        }
+
+        void AddIssue(std::vector<ConfigurationValidationIssue>& issues, std::string key,
+            std::string value, std::string code, std::string message)
+        {
+            issues.push_back({std::move(key), std::move(message), std::move(value), std::move(code)});
         }
     }
 
@@ -61,10 +67,55 @@ namespace GPlatform::Core
         const auto key = definition.key;
         const auto defaultValue = definition.defaultValue;
         m_definitions.emplace(key, std::move(definition));
-        if (!ValidateValue(key, defaultValue, error)) {
+        std::string validationError;
+        if (!ValidateValue(key, defaultValue, &validationError))
+        {
             m_definitions.erase(key);
+            if (error) *error = "Invalid default value for '" + key + "': " + validationError;
             return false;
         }
+        if (error) error->clear();
+        return true;
+    }
+
+    bool ConfigurationSchema::AddDependency(ConfigurationDependencyRule rule, std::string* error)
+    {
+        const auto fail = [&](const std::string& message) {
+            if (error) *error = message;
+            return false;
+        };
+        if (rule.triggerKey.empty() || rule.dependentKey.empty())
+            return fail("Dependency trigger and dependent keys are required.");
+        if (rule.triggerKey == rule.dependentKey)
+            return fail("A setting cannot depend on itself.");
+        if (rule.triggerValues.empty())
+            return fail("A dependency must declare at least one trigger value.");
+        if (!Find(rule.triggerKey) || !Find(rule.dependentKey))
+            return fail("Both dependency settings must be registered before adding the rule.");
+
+        for (const auto& value : rule.triggerValues)
+        {
+            std::string validationError;
+            if (!ValidateValue(rule.triggerKey, value, &validationError))
+                return fail("Invalid trigger value for '" + rule.triggerKey + "': " + validationError);
+        }
+        for (const auto& value : rule.allowedValues)
+        {
+            std::string validationError;
+            if (!ValidateValue(rule.dependentKey, value, &validationError))
+                return fail("Invalid allowed dependent value for '" + rule.dependentKey + "': " + validationError);
+        }
+        for (const auto& value : rule.forbiddenValues)
+        {
+            std::string validationError;
+            if (!ValidateValue(rule.dependentKey, value, &validationError))
+                return fail("Invalid forbidden dependent value for '" + rule.dependentKey + "': " + validationError);
+            if (std::find(rule.allowedValues.begin(), rule.allowedValues.end(), value) != rule.allowedValues.end())
+                return fail("A dependency value cannot be both allowed and forbidden.");
+        }
+        if (rule.message.empty())
+            rule.message = "'" + rule.triggerKey + "' requires a compatible value for '" + rule.dependentKey + "'.";
+        m_dependencies.push_back(std::move(rule));
         if (error) error->clear();
         return true;
     }
@@ -139,64 +190,156 @@ namespace GPlatform::Core
             const auto found = values.find(key);
             if (found == values.end())
             {
-                if (definition.required) issues.push_back({key, "Required setting is missing."});
+                if (definition.required)
+                    AddIssue(issues, key, {}, "required.missing", "Required setting is missing.");
                 continue;
             }
             std::string error;
-            if (!ValidateValue(key, found->second, &error)) issues.push_back({key, std::move(error)});
+            if (!ValidateValue(key, found->second, &error))
+                AddIssue(issues, key, found->second, "value.invalid", std::move(error));
+        }
+
+        for (const auto& rule : m_dependencies)
+        {
+            const auto trigger = values.find(rule.triggerKey);
+            if (trigger == values.end() ||
+                std::find(rule.triggerValues.begin(), rule.triggerValues.end(), trigger->second) == rule.triggerValues.end())
+                continue;
+
+            const auto dependent = values.find(rule.dependentKey);
+            if (dependent == values.end())
+            {
+                AddIssue(issues, rule.dependentKey, {}, "dependency.missing", rule.message);
+                continue;
+            }
+            if (!rule.allowedValues.empty() &&
+                std::find(rule.allowedValues.begin(), rule.allowedValues.end(), dependent->second) == rule.allowedValues.end())
+            {
+                AddIssue(issues, rule.dependentKey, dependent->second, "dependency.value_not_allowed", rule.message);
+                continue;
+            }
+            if (std::find(rule.forbiddenValues.begin(), rule.forbiddenValues.end(), dependent->second) !=
+                rule.forbiddenValues.end())
+                AddIssue(issues, rule.dependentKey, dependent->second, "dependency.conflict", rule.message);
         }
         return issues.empty();
     }
 
-    bool Configuration::Load(const std::filesystem::path& path)
+    bool Configuration::Load(const std::filesystem::path& path,
+        std::vector<ConfigurationValidationIssue>* issues)
     {
+        if (issues) issues->clear();
         std::ifstream input(path);
-        if (!input) return false;
+        if (!input)
+        {
+            if (issues) AddIssue(*issues, path.string(), {}, "io.open_failed", "Configuration file could not be opened.");
+            return false;
+        }
         std::unordered_map<std::string, std::string> parsed;
         std::string line;
+        std::size_t lineNumber = 0;
         while (std::getline(input, line))
         {
+            ++lineNumber;
             line = Trim(std::move(line));
             if (line.empty() || line.front() == '#' || line.front() == ';') continue;
             const auto separator = line.find('=');
-            if (separator == std::string::npos) return false;
+            if (separator == std::string::npos)
+            {
+                if (issues) AddIssue(*issues, path.string(), line, "parse.missing_separator",
+                    "Line " + std::to_string(lineNumber) + " has no '=' separator.");
+                return false;
+            }
             auto key = Trim(line.substr(0, separator));
             auto value = Trim(line.substr(separator + 1));
-            if (key.empty()) return false;
+            if (key.empty())
+            {
+                if (issues) AddIssue(*issues, path.string(), line, "parse.empty_key",
+                    "Line " + std::to_string(lineNumber) + " has an empty setting key.");
+                return false;
+            }
             parsed.insert_or_assign(std::move(key), std::move(value));
         }
-        if (input.bad()) return false;
+        if (input.bad())
+        {
+            if (issues) AddIssue(*issues, path.string(), {}, "io.read_failed", "An I/O error occurred while reading configuration.");
+            return false;
+        }
         auto candidate = m_values;
         for (auto& [key, value] : parsed) candidate.insert_or_assign(key, value);
         if (m_schema)
         {
-            std::vector<ConfigurationValidationIssue> issues;
-            if (!m_schema->Validate(candidate, issues)) return false;
+            std::vector<ConfigurationValidationIssue> localIssues;
+            if (!m_schema->Validate(candidate, localIssues))
+            {
+                if (issues) *issues = std::move(localIssues);
+                return false;
+            }
         }
         m_values = std::move(candidate);
         return true;
     }
 
-    bool Configuration::Save(const std::filesystem::path& path) const
+    bool Configuration::Save(const std::filesystem::path& path,
+        std::vector<ConfigurationValidationIssue>* issues) const
     {
+        if (issues) issues->clear();
         if (m_schema)
         {
-            std::vector<ConfigurationValidationIssue> issues;
-            if (!m_schema->Validate(m_values, issues)) return false;
+            std::vector<ConfigurationValidationIssue> localIssues;
+            if (!m_schema->Validate(m_values, localIssues))
+            {
+                if (issues) *issues = std::move(localIssues);
+                return false;
+            }
         }
         std::ofstream output(path, std::ios::trunc);
-        if (!output) return false;
+        if (!output)
+        {
+            if (issues) AddIssue(*issues, path.string(), {}, "io.open_failed", "Configuration file could not be opened for writing.");
+            return false;
+        }
         for (const auto& [key, value] : m_values)
             output << key << " = " << value << '\n';
         output.flush();
-        return static_cast<bool>(output);
+        if (!output)
+        {
+            if (issues) AddIssue(*issues, path.string(), {}, "io.write_failed", "Configuration file could not be written completely.");
+            return false;
+        }
+        return true;
     }
 
     bool Configuration::Set(std::string key, std::string value)
     {
         if (key.empty()) return false;
-        if (m_schema && m_schema->Find(key) && !m_schema->ValidateValue(key, value)) return false;
-        m_values.insert_or_assign(std::move(key), std::move(value));
+        return SetMany({{std::move(key), std::move(value)}});
+    }
+
+    bool Configuration::SetMany(const std::unordered_map<std::string, std::string>& values,
+        std::vector<ConfigurationValidationIssue>* issues)
+    {
+        if (issues) issues->clear();
+        auto candidate = m_values;
+        for (const auto& [key, value] : values)
+        {
+            if (key.empty())
+            {
+                if (issues) AddIssue(*issues, {}, value, "key.empty", "Setting key cannot be empty.");
+                return false;
+            }
+            candidate.insert_or_assign(key, value);
+        }
+        if (m_schema)
+        {
+            std::vector<ConfigurationValidationIssue> localIssues;
+            if (!m_schema->Validate(candidate, localIssues))
+            {
+                if (issues) *issues = std::move(localIssues);
+                return false;
+            }
+        }
+        m_values = std::move(candidate);
         return true;
     }
 
