@@ -745,11 +745,6 @@ namespace GPlatform::Editor
             SendMessageW(data->list, LB_SETITEMDATA, index, reinterpret_cast<LPARAM>(child));
             return TRUE;
         };
-        EnumThreadWindows(GetCurrentThreadId(), [](HWND top, LPARAM parameter) -> BOOL
-        {
-            if (top == reinterpret_cast<HWND>(parameter)) return TRUE;
-            return EnumChildWindows(top, enumerate, parameter);
-        }, reinterpret_cast<LPARAM>(&state));
         EnumChildWindows(owner, enumerate, reinterpret_cast<LPARAM>(&state));
         EnableWindow(owner, FALSE);
         MSG message{};
