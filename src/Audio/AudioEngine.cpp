@@ -729,6 +729,15 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             it = m_state->voices.erase(it);
             continue;
         }
+        // A naturally completed one-shot must release its native decoder and
+        // voice-budget slot even when the caller still retains its handle.
+        // Paused voices are deliberately retained and remain budgeted.
+        if (!existing->paused && ma_sound_at_end(&existing->sound))
+        {
+            existing->DestroyLocked();
+            it = m_state->voices.erase(it);
+            continue;
+        }
         ++activeVoiceCount;
         if (!lowestPriorityVoice || existing->priority < lowestPriorityVoice->priority)
             lowestPriorityVoice = existing;
