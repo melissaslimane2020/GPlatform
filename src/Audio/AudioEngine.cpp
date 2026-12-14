@@ -3054,8 +3054,25 @@ bool AudioEngine::SetPlaybackAutomationTracks(std::vector<AudioAutomationTrack> 
         for (const auto& key : track.lane.Keys())
             if (!std::isfinite(key.value) || key.value < minimum || key.value > maximum) return false;
     }
+    for (const auto& track : tracks) {
+        if (track.binding.targetKind != AudioAutomationTargetKind::AudioVoice) continue;
+        bool found = false;
+        for (const auto& weak : m_state->voices) {
+            const auto voice = weak.lock();
+            if (voice && voice->identity != 0 &&
+                std::to_string(voice->identity) == track.binding.targetId &&
+                voice->initialized.load(std::memory_order_acquire) &&
+                voice->lifecycleRegistered && !voice->invalidated) { found = true; break; }
+        }
+        if (!found) return false;
+    }
     m_state->automationTracks = std::move(tracks);
     m_state->automationStats.trackCount = m_state->automationTracks.size();
+    m_state->automationStats.voiceTrackCount = static_cast<std::size_t>(std::count_if(
+        m_state->automationTracks.begin(), m_state->automationTracks.end(),
+        [](const AudioAutomationTrack& track) {
+            return track.binding.targetKind == AudioAutomationTargetKind::AudioVoice;
+        }));
     return true;
 }
 
@@ -3064,6 +3081,7 @@ void AudioEngine::ClearPlaybackAutomationTracks() noexcept {
     std::scoped_lock lock(m_state->mutex);
     m_state->automationTracks.clear();
     m_state->automationStats.trackCount = 0;
+    m_state->automationStats.voiceTrackCount = 0;
 }
 
 bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexcept {
@@ -3091,7 +3109,8 @@ bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexce
         bool succeeded = false;
         if (binding.targetKind == AudioAutomationTargetKind::Bus) {
             succeeded = SetBusVolume(binding.targetId, value);
-        } else if (binding.targetKind == AudioAutomationTargetKind::AudioSource) {
+        } else if (binding.targetKind == AudioAutomationTargetKind::AudioSource ||
+                   binding.targetKind == AudioAutomationTargetKind::AudioVoice) {
             std::vector<AudioVoice> targets;
             {
                 std::scoped_lock lock(m_state->mutex);
@@ -3101,8 +3120,11 @@ bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexce
                         auto voice = it->lock();
                         if (!voice) { it = m_state->voices.erase(it); continue; }
                         ++it;
-                        if (voice->sourcePath == binding.targetId &&
-                            voice->initialized.load(std::memory_order_acquire))
+                        const bool matches = binding.targetKind == AudioAutomationTargetKind::AudioVoice
+                            ? std::to_string(voice->identity) == binding.targetId
+                            : voice->sourcePath == binding.targetId;
+                        if (matches && voice->initialized.load(std::memory_order_acquire) &&
+                            voice->lifecycleRegistered && !voice->invalidated)
                             targets.push_back(AudioVoice(std::move(voice)));
                     }
                 } catch (...) { ++failed; continue; }
@@ -3118,8 +3140,14 @@ bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexce
                 case AudioAutomationParameter::DopplerFactor: changed = voice.SetDopplerFactor(value); break;
                 default: break;
                 }
-                if (changed) { ++applied; succeeded = true; }
-                else ++failed;
+                if (changed) {
+                    ++applied;
+                    if (binding.targetKind == AudioAutomationTargetKind::AudioVoice) {
+                        std::scoped_lock statsLock(m_state->mutex);
+                        ++m_state->automationStats.voiceValuesApplied;
+                    }
+                    succeeded = true;
+                } else ++failed;
             }
         } else if (binding.targetKind == AudioAutomationTargetKind::DspEffect) {
             auto update = std::find_if(effects.begin(), effects.end(), [&](const EffectUpdate& item) {
@@ -4380,6 +4408,22 @@ bool AudioVoice::ClearLoopRegion() noexcept {
         return false;
     }
     return true;
+}
+float AudioVoice::GetVolume() const noexcept {
+    if (!m_state) return 0.0f;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return 0.0f;
+    std::scoped_lock lock(owner->mutex);
+    return owner->initialized && m_state->initialized.load(std::memory_order_acquire)
+        ? m_state->volume : 0.0f;
+}
+float AudioVoice::GetPitch() const noexcept {
+    if (!m_state) return 0.0f;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return 0.0f;
+    std::scoped_lock lock(owner->mutex);
+    return owner->initialized && m_state->initialized.load(std::memory_order_acquire)
+        ? m_state->pitch : 0.0f;
 }
 float AudioVoice::GetAcousticOcclusionGain() const noexcept {
     if (!m_state) return 1.0f;
