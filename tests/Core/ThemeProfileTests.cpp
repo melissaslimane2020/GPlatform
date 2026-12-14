@@ -57,6 +57,7 @@ int main()
 
     if (!repository.InitializeRepository()) return 2;
     if (repository.ListProfiles().size() != 1 || repository.GetActiveProfile().name != "Default") return 3;
+    const auto defaultProfileId = repository.GetActiveProfile().profileId;
     if (repository.CreateProfile("") || repository.CreateProfile("Default")) return 4;
 
     ThemeTokenRegistry darkTokens;
@@ -183,6 +184,14 @@ int main()
     if (!recovered.InitializeRepository()) return 34;
     if (recovered.GetActiveProfile().profileId != activeBeforeRestart ||
         recovered.ListProfiles().size() < 3) return 35;
+
+    // If the last active profile is corrupt, startup must select the persisted
+    // Default profile rather than an arbitrary directory entry.
+    if (!ReplaceVersion(darkFile, "999")) return 47;
+    ThemeRepository fallback(root, manager, dispatcher);
+    if (!fallback.InitializeRepository()) return 48;
+    if (fallback.GetActiveProfile().profileId != defaultProfileId ||
+        manager.Palette().accent != ThemePalette{}.accent) return 49;
 
     CoUninitialize();
     return 0;
