@@ -499,6 +499,7 @@ struct AudioVoiceState {
     bool nonSpatialInitialized = false;
     std::uint64_t memoryReservationBytes = 0;
     bool memoryReservationActive = false;
+    bool lifecycleRegistered = false;
     AudioPlaybackState playbackState = AudioPlaybackState::Ready;
     float priority = 1.0f;
     bool stealable = true;
@@ -566,6 +567,7 @@ struct AudioEngineState {
     std::string lastError;
     AudioPlaybackError lastErrorInfo{};
     AudioResourceOwnershipStats resourceOwnershipStats{};
+    AudioVoiceLifecycleStats voiceLifecycleStats{};
     AudioMemoryBudgetStats memoryBudgetStats{};
     std::vector<AudioPlaybackHistoryEntry> playbackHistory;
     std::vector<AudioPlaybackEvent> playbackEvents;
@@ -791,6 +793,12 @@ static void ProcessAudioCommands(AudioEngineState* state) noexcept {
 void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
     if (playbackState != AudioPlaybackState::Finished) playbackState = AudioPlaybackState::Invalidated;
     const auto engineState = owner.lock();
+    if (lifecycleRegistered && engineState) {
+        lifecycleRegistered = false;
+        ++engineState->voiceLifecycleStats.voicesReleased;
+        if (engineState->voiceLifecycleStats.activeVoices != 0)
+            --engineState->voiceLifecycleStats.activeVoices;
+    }
     if (initialized.exchange(false, std::memory_order_acq_rel)) {
         ma_sound_uninit(&sound);
         if (engineState) {
@@ -1433,6 +1441,11 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Started);
     try { m_state->voices.emplace_back(voice); }
     catch (...) { voice->DestroyLocked(); throw; }
+    voice->lifecycleRegistered = true;
+    ++m_state->voiceLifecycleStats.voicesCreated;
+    ++m_state->voiceLifecycleStats.activeVoices;
+    m_state->voiceLifecycleStats.peakActiveVoices = std::max(
+        m_state->voiceLifecycleStats.peakActiveVoices, m_state->voiceLifecycleStats.activeVoices);
     // Commit concurrency and global voice-budget replacements only after the
     // new voice is fully initialized, started, and registered.
     if (concurrencyVictim) {
@@ -2636,6 +2649,30 @@ AudioPlaybackError AudioEngine::GetLastErrorInfo() const {
     std::scoped_lock lock(m_state->mutex);
     return m_state->lastErrorInfo;
 }
+AudioVoiceLifecycleStats AudioEngine::GetVoiceLifecycleStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    auto stats = m_state->voiceLifecycleStats;
+    stats.readyVoices = stats.scheduledVoices = stats.playingVoices = stats.pausedVoices = 0;
+    stats.virtualizedVoices = stats.stoppedVoices = stats.finishedVoices = stats.failedVoices = 0;
+    for (const auto& weak : m_state->voices) {
+        const auto voice = weak.lock();
+        if (!voice || !voice->lifecycleRegistered ||
+            !voice->initialized.load(std::memory_order_acquire)) continue;
+        switch (voice->playbackState) {
+        case AudioPlaybackState::Ready: ++stats.readyVoices; break;
+        case AudioPlaybackState::Scheduled: ++stats.scheduledVoices; break;
+        case AudioPlaybackState::Playing: ++stats.playingVoices; break;
+        case AudioPlaybackState::Paused: ++stats.pausedVoices; break;
+        case AudioPlaybackState::Virtualized: ++stats.virtualizedVoices; break;
+        case AudioPlaybackState::Stopped: ++stats.stoppedVoices; break;
+        case AudioPlaybackState::Finished: ++stats.finishedVoices; break;
+        case AudioPlaybackState::Failed: ++stats.failedVoices; break;
+        case AudioPlaybackState::Invalidated: break;
+        }
+    }
+    return stats;
+}
 AudioResourceOwnershipStats AudioEngine::GetResourceOwnershipStats() const noexcept {
     if (!m_state) return {};
     std::scoped_lock lock(m_state->mutex);
@@ -2969,6 +3006,22 @@ AudioPlaybackError AudioVoice::GetLastErrorInfo() const {
 AudioVoice::operator bool() const noexcept {
     if (!m_state) return false; const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex); return owner->initialized && m_state->initialized.load(std::memory_order_acquire);
+}
+bool AudioVoice::Release() noexcept {
+    if (!m_state) return false;
+    const auto state = m_state;
+    const auto owner = state->owner.lock();
+    if (!owner) { m_state.reset(); return false; }
+    std::scoped_lock lock(owner->mutex);
+    if (!state->lifecycleRegistered || !owner->initialized ||
+        !state->initialized.load(std::memory_order_acquire)) {
+        m_state.reset();
+        return false;
+    }
+    RecordPlaybackHistoryLocked(*owner, *state);
+    state->DestroyLocked();
+    m_state.reset();
+    return true;
 }
 bool AudioVoice::IsPlaying() const noexcept {
     return GetPlaybackState() == AudioPlaybackState::Playing;
