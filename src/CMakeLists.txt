@@ -5,6 +5,7 @@ include(CMakePackageConfigHelpers)
 add_library(GPlatformRuntime STATIC
     Core/AtomicConfigurationStore.cpp
     Core/Configuration.cpp
+    Core/JobSystem.cpp
     Core/ConfigurationSecurity.cpp
     Core/ConfigurationProfiles.cpp
     Scene/World.cpp
@@ -166,7 +167,6 @@ endif()
 add_executable(GPlatform WIN32
     Core/Logger.cpp
     Modeling/Geometry/MeshOperations.cpp
-    Core/JobSystem.cpp
     Core/EngineRuntime.cpp
     Scene/SceneCommandProcessor.cpp
     Editor/EditorPanels.cpp
