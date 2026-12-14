@@ -456,29 +456,7 @@ struct AudioVoiceState {
     ma_uint64 scheduledStopFrame = 0;
     ma_uint64 startEngineFrame = 0;
     float pitch = 1.0f;
-    void DestroyLocked(bool duringEngineShutdown = false) noexcept {
-        if (playbackState != AudioPlaybackState::Finished) playbackState = AudioPlaybackState::Invalidated;
-        const auto engineState = owner.lock();
-        if (initialized.exchange(false, std::memory_order_acq_rel)) {
-            ma_sound_uninit(&sound);
-            if (engineState) {
-                ++engineState->resourceOwnershipStats.nativeSoundsReleased;
-                if (engineState->resourceOwnershipStats.activeNativeSounds != 0)
-                    --engineState->resourceOwnershipStats.activeNativeSounds;
-                if (duringEngineShutdown) ++engineState->resourceOwnershipStats.shutdownReleasedSounds;
-            }
-        }
-        if (nonSpatialInitialized) {
-            ma_sound_uninit(&nonSpatialSound);
-            nonSpatialInitialized = false;
-            if (engineState) {
-                ++engineState->resourceOwnershipStats.nativeSoundsReleased;
-                if (engineState->resourceOwnershipStats.activeNativeSounds != 0)
-                    --engineState->resourceOwnershipStats.activeNativeSounds;
-                if (duringEngineShutdown) ++engineState->resourceOwnershipStats.shutdownReleasedSounds;
-            }
-        }
-    }
+    void DestroyLocked(bool duringEngineShutdown = false) noexcept;
     ~AudioVoiceState();
 };
 struct AudioEngineState {
@@ -666,6 +644,29 @@ static void ProcessAudioCommands(AudioEngineState* state) noexcept {
     }
     if (pendingAtBoundary > state->maxCommandsPerCallback && processed == processingLimit)
         state->commandDeferredCallbacks.fetch_add(1, std::memory_order_relaxed);
+}
+void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
+    if (playbackState != AudioPlaybackState::Finished) playbackState = AudioPlaybackState::Invalidated;
+    const auto engineState = owner.lock();
+    if (initialized.exchange(false, std::memory_order_acq_rel)) {
+        ma_sound_uninit(&sound);
+        if (engineState) {
+            ++engineState->resourceOwnershipStats.nativeSoundsReleased;
+            if (engineState->resourceOwnershipStats.activeNativeSounds != 0)
+                --engineState->resourceOwnershipStats.activeNativeSounds;
+            if (duringEngineShutdown) ++engineState->resourceOwnershipStats.shutdownReleasedSounds;
+        }
+    }
+    if (nonSpatialInitialized) {
+        ma_sound_uninit(&nonSpatialSound);
+        nonSpatialInitialized = false;
+        if (engineState) {
+            ++engineState->resourceOwnershipStats.nativeSoundsReleased;
+            if (engineState->resourceOwnershipStats.activeNativeSounds != 0)
+                --engineState->resourceOwnershipStats.activeNativeSounds;
+            if (duringEngineShutdown) ++engineState->resourceOwnershipStats.shutdownReleasedSounds;
+        }
+    }
 }
 AudioVoiceState::~AudioVoiceState() {
     if (!initialized.load(std::memory_order_acquire)) return;
