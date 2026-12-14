@@ -258,6 +258,7 @@ if(GPLATFORM_BUILD_TESTS)
         tests/Core/ThemeTests.cpp
         src/Editor/Theme.cpp
         src/Editor/ThemeTokens.cpp
+        src/Editor/ThemeDesignerModel.cpp
         src/Editor/WidgetStylingEngine.cpp
         src/Editor/Win32WidgetStylingAdapter.cpp
     )
@@ -266,6 +267,20 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformThemeTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformThemeTests PRIVATE comctl32 comdlg32 user32 gdi32)
     add_test(NAME GPlatform.Theme COMMAND GPlatformThemeTests)
+
+    add_executable(GPlatformThemeDesignerTests
+        tests/Core/ThemeDesignerTests.cpp
+        src/Editor/Theme.cpp
+        src/Editor/ThemeTokens.cpp
+        src/Editor/ThemeDesignerModel.cpp
+        src/Editor/WidgetStylingEngine.cpp
+        src/Editor/Win32WidgetStylingAdapter.cpp
+    )
+    target_include_directories(GPlatformThemeDesignerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformThemeDesignerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformThemeDesignerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformThemeDesignerTests PRIVATE comctl32 comdlg32 user32 gdi32)
+    add_test(NAME GPlatform.ThemeDesigner COMMAND GPlatformThemeDesignerTests)
 
     add_executable(GPlatformWin32WidgetStylingAdapterTests
         tests/Core/Win32WidgetStylingAdapterTests.cpp
