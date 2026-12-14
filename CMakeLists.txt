@@ -268,6 +268,15 @@ if(GPLATFORM_BUILD_TESTS)
     target_include_directories(GPlatformThemeLayoutTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformThemeLayoutTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ThemeLayout COMMAND GPlatformThemeLayoutTests)
+
+    add_executable(GPlatformThemeTokenTests
+        tests/Core/ThemeTokenTests.cpp
+        src/Editor/ThemeTokens.cpp
+    )
+    target_include_directories(GPlatformThemeTokenTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformThemeTokenTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformThemeTokenTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.ThemeTokens COMMAND GPlatformThemeTokenTests)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
