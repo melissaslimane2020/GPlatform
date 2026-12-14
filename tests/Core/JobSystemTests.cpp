@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -25,6 +26,23 @@ int main()
 
     auto sum = jobs.Submit([](int left, int right) { return left + right; }, 19, 23);
     Require(sum.get() == 42);
+
+    // Force a queue imbalance: even submissions are routed to worker 0 and
+    // deliberately take longer, while worker 1 drains its own short jobs and
+    // must steal older work from worker 0's deque.
+    std::vector<std::future<void>> imbalancedJobs;
+    imbalancedJobs.reserve(400);
+    for (int index = 0; index < 400; ++index)
+    {
+        imbalancedJobs.push_back(jobs.Submit([index]
+        {
+            if ((index % 2) == 0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }));
+    }
+    for (auto& job : imbalancedJobs) job.get();
+    Require(jobs.StealCount() > 0);
+    Require(jobs.PendingCount() == 0);
 
     // Read/read access to the same runtime resource is safe to execute in parallel.
     GPlatform::Core::RuntimeTaskCoordinator coordinator;
