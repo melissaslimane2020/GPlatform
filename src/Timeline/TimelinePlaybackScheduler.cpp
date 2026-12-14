@@ -246,11 +246,11 @@ namespace GPlatform::Timeline
             }
             std::uint32_t blockSampleRate = m_audioSampleRate;
             const double effectiveStretchRate =
-                entry.activeClip.clip.playbackRate / m_timelinePlaybackRate;
+                entry.activeClip.clip.playbackRate * m_timelinePlaybackRate;
             if (m_pitchPreservationEnabled)
             {
                 const long double adjustedRate =
-                    static_cast<long double>(m_audioSampleRate) * m_timelinePlaybackRate;
+                    static_cast<long double>(m_audioSampleRate) / m_timelinePlaybackRate;
                 if (!std::isfinite(effectiveStretchRate) || effectiveStretchRate < 0.05 ||
                     effectiveStretchRate > 8.0 ||
                     adjustedRate < 1.0L ||
