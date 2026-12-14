@@ -329,6 +329,7 @@ int main()
     config.noDevice = true;
     config.sampleRate = 48000;
     config.channels = 2;
+    config.maxVoices = 1;
     assert(engine.Initialize(config));
     assert(engine.IsInitialized());
 
@@ -438,6 +439,24 @@ int main()
     std::array<float, 256> meterOutput{};
     std::uint64_t meterFramesRead = 0;
     assert(engine.ReadPcmFrames(meterOutput.data(), 128, meterFramesRead));
+
+    // A malformed high-priority replacement must not steal the currently
+    // playing voice when decoder initialization fails under a one-voice budget.
+    const auto malformedPath = std::filesystem::temp_directory_path() / "gplatform-audio-malformed-replacement.wav";
+    {
+        std::ofstream malformed(malformedPath, std::ios::binary | std::ios::trunc);
+        assert(malformed);
+        malformed.write("not-a-wave-file", 15);
+        malformed.flush();
+        assert(malformed);
+    }
+    AudioPlaybackOptions replacementOptions = playback;
+    replacementOptions.priority = 1.0f;
+    assert(!engine.PlayFile(malformedPath, replacementOptions));
+    assert(voice.IsPlaying());
+    std::error_code malformedCleanup;
+    std::filesystem::remove(malformedPath, malformedCleanup);
+
     const auto meterStats = engine.GetBusDspRuntimeStats("Effects");
     assert(meterStats.callbackCount > 0);
     assert(meterStats.peakLevel > 0.0f);
