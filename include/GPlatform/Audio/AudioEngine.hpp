@@ -351,10 +351,12 @@ struct AudioPlaybackStateSnapshot {
     AudioVoiceEnvelopeState envelopeState{};
     float envelopeReleaseStartGain = 1.0f;
 };
-enum class AudioPlaybackEventType : std::uint8_t { Started, Finished, Stopped, Failed };
+enum class AudioPlaybackEventType : std::uint8_t { Created, Started, Paused, Resumed, Scheduled, Finished, Stopped, Failed, Virtualized, Reactivated, Released };
 struct AudioPlaybackEvent {
     std::uint64_t sequence = 0;
+    std::uint64_t voiceId = 0;
     AudioPlaybackEventType type = AudioPlaybackEventType::Started;
+    AudioPlaybackState playbackState = AudioPlaybackState::Ready;
     std::string sourcePath;
     std::uint64_t engineFrame = 0;
     std::uint64_t sourceFrame = 0;
