@@ -1,5 +1,6 @@
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeTokens.hpp"
+#include "GPlatform/Editor/WidgetStylingEngine.hpp"
 
 #include <commctrl.h>
 #include <commdlg.h>
@@ -477,6 +478,8 @@ namespace GPlatform::Editor
         }
     }
 
+    ThemeManager::ThemeManager() : m_stylingEngine(std::make_unique<WidgetStylingEngine>()) {}
+
     ThemeManager& ThemeManager::Instance() noexcept
     {
         static ThemeManager instance;
@@ -643,6 +646,7 @@ namespace GPlatform::Editor
         m_palette = ThemePalette{};
         m_metrics = ThemeMetrics{};
         m_widgetStyles.clear();
+        if (m_stylingEngine) m_stylingEngine->Clear();
         m_widgetIdentityOverrides.clear();
         RebuildResources();
     }
@@ -661,6 +665,16 @@ namespace GPlatform::Editor
         m_metrics = metrics;
         RebuildResources();
         return true;
+    }
+
+    bool ThemeManager::SetWidgetStateStyle(const WidgetKey& key, WidgetVisualState state, const WidgetStylePatch& patch) noexcept
+    {
+        return m_stylingEngine && m_stylingEngine->SetStateStyle(key, state, patch);
+    }
+
+    bool ThemeManager::SetWidgetState(const WidgetKey& key, WidgetVisualState state) noexcept
+    {
+        return m_stylingEngine && m_stylingEngine->SetState(key, state);
     }
 
     bool ThemeManager::SetWidgetStyle(const WidgetKey& controlId, const ThemeWidgetStyle& style) noexcept
@@ -1330,7 +1344,18 @@ namespace GPlatform::Editor
         if (!item) return false;
         if (item->CtlType == ODT_BUTTON)
         {
-            DrawRoundedButton(*item, m_palette, m_metrics, FindWidgetStyle(StableWidgetKey(item->hwndItem)));
+            const auto key = StableWidgetKey(item->hwndItem);
+            WidgetVisualState state = WidgetVisualState::Normal;
+            if ((item->itemState & ODS_DISABLED) != 0) state = WidgetVisualState::Disabled;
+            else if ((item->itemState & ODS_SELECTED) != 0) state = WidgetVisualState::Pressed;
+            else if ((item->itemState & ODS_CHECKED) != 0) state = WidgetVisualState::Selected;
+            else if ((item->itemState & ODS_HOTLIGHT) != 0) state = WidgetVisualState::Hover;
+            else if ((item->itemState & ODS_FOCUS) != 0) state = WidgetVisualState::Focus;
+            if (m_stylingEngine) (void)m_stylingEngine->SetState(key, state);
+            const auto* base = FindWidgetStyle(key);
+            const ThemeWidgetStyle inherited = base ? *base : ThemeWidgetStyle{};
+            const auto resolved = m_stylingEngine ? m_stylingEngine->Resolve(key, inherited) : inherited;
+            DrawRoundedButton(*item, m_palette, m_metrics, &resolved);
             return true;
         }
         if (item->CtlType == ODT_STATIC)
