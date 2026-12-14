@@ -76,7 +76,8 @@ namespace GPlatform::Editor
         [[nodiscard]] bool ExportTokens(ThemeTokenRegistry& destination) const noexcept;
         [[nodiscard]] bool LoadSnapshot(const std::filesystem::path& path, ThemeTokenRegistry& tokens,
             std::unordered_map<WidgetKey, ThemeWidgetStyle>& widgetStyles,
-            std::unordered_map<WidgetKey, WidgetStylingEngine::Entry>& widgetStates) const noexcept;
+            std::unordered_map<WidgetKey, WidgetStylingEngine::Entry>& widgetStates,
+            std::unordered_map<WidgetKey, WidgetKey>* widgetIdentityOverrides = nullptr) const noexcept;
         [[nodiscard]] bool ImportTokens(const ThemeTokenRegistry& source) noexcept;
         [[nodiscard]] bool SetWidgetStateStyle(const std::string& key, WidgetVisualState state, const WidgetStylePatch& patch) noexcept;
         [[nodiscard]] const WidgetStylePatch* FindWidgetStateStyle(const std::string& key, WidgetVisualState state) const noexcept;
@@ -100,6 +101,8 @@ namespace GPlatform::Editor
         [[nodiscard]] ResolvedWidgetStyle ResolveWidgetStyle(const WidgetKey& key, const ThemeWidgetStyle& base, WidgetVisualState state) const noexcept;
         [[nodiscard]] const std::unordered_map<WidgetKey, ThemeWidgetStyle>& WidgetStyles() const noexcept;
         [[nodiscard]] const std::unordered_map<WidgetKey, WidgetStylingEngine::Entry>& WidgetStateEntries() const noexcept;
+        [[nodiscard]] const std::unordered_map<WidgetKey, WidgetKey>& WidgetIdentityOverrides() const noexcept
+        { return m_widgetIdentityOverrides; }
         void ClearWidgetStyles() noexcept;
         [[nodiscard]] bool EditPalette(HWND owner, const std::filesystem::path& path) noexcept;
         [[nodiscard]] bool EditWidgetInspector(HWND owner, const std::filesystem::path& path) noexcept;
