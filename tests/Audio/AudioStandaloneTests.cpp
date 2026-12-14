@@ -737,9 +737,9 @@ int main()
         queue.SetRepeatMode(AudioQueueRepeatMode::RepeatAll);
         assert(queue.Play());
         assert(queue.Next());
-        assert(queue.GetSnapshot().currentItemId == secondId);
-        assert(queue.Previous());
         assert(queue.GetSnapshot().currentItemId == firstId);
+        assert(queue.Previous());
+        assert(queue.GetSnapshot().currentItemId == secondId);
         queue.Clear();
         assert(queue.GetSnapshot().state == AudioQueueState::Empty);
         assert(queue.GetSnapshot().items.empty());
