@@ -487,6 +487,7 @@ namespace GPlatform::Editor
         std::lock_guard lock(m_mutex);
         if (!m_manager || m_dataDirectory.empty()) return false;
         std::vector<ThemeProfileInfo> recovered;
+        m_defaultProfileId.clear();
         const auto profilesRoot = m_dataDirectory / L"Profiles";
         std::error_code error;
         std::filesystem::create_directories(profilesRoot, error);
@@ -516,8 +517,8 @@ namespace GPlatform::Editor
             const auto file = ProfileFile(info.profileId);
             std::filesystem::create_directories(file.parent_path(), error);
             if (error || !m_manager->Save(file)) { SetError("Could not reconstruct a Default profile."); return false; }
-            recovered.push_back(std::move(info));
             m_defaultProfileId = info.profileId;
+            recovered.push_back(std::move(info));
         }
 
         std::string requestedActive, requestedDefault;
@@ -637,10 +638,13 @@ namespace GPlatform::Editor
         std::filesystem::rename(originalDirectory, tombstone, error);
         if (error) { SetError("Could not stage profile deletion."); return false; }
         const auto backup = *found;
+        const auto previousDefault = m_defaultProfileId;
         const auto index = static_cast<std::size_t>(std::distance(m_profiles.begin(), found));
         m_profiles.erase(found);
+        if (profileId == previousDefault) m_defaultProfileId = m_activeProfileId;
         if (!WriteManifest())
         {
+            m_defaultProfileId = previousDefault;
             m_profiles.insert(m_profiles.begin() + static_cast<std::ptrdiff_t>(index), backup);
             std::filesystem::rename(tombstone, originalDirectory, error);
             return false;
