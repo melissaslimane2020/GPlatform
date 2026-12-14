@@ -262,7 +262,7 @@ namespace GPlatform::Timeline
                 c.automation.resize(laneCount);
                 for (auto& lane : c.automation)
                 {
-                    if (!ReadEnum(in, lane.property, static_cast<std::uint8_t>(ClipProperty::Rotation)))
+                    if (!ReadEnum(in, lane.property, static_cast<std::uint8_t>(ClipProperty::AudioFadeOut)))
                         return false;
                     std::uint32_t keyCount = 0;
                     if (!Read(in, keyCount) || keyCount > MaxKeysPerLane ||
