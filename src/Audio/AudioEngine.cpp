@@ -1319,10 +1319,10 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
                 ma_sound_seek_to_pcm_frame(&voice->nonSpatialSound, cursor) == MA_SUCCESS) {
                 ma_sound_set_start_time_in_pcm_frames(&voice->sound, startFrame);
                 ma_sound_set_start_time_in_pcm_frames(&voice->nonSpatialSound, startFrame);
-                const ma_result primary = ma_sound_start(&voice->sound);
-                const ma_result secondary = primary == MA_SUCCESS
-                    ? ma_sound_start(&voice->nonSpatialSound) : MA_ERROR;
-                if (primary == MA_SUCCESS && secondary == MA_SUCCESS) {
+                const bool primaryStarted = ma_sound_start(&voice->sound) == MA_SUCCESS;
+                const bool secondaryStarted = primaryStarted &&
+                    ma_sound_start(&voice->nonSpatialSound) == MA_SUCCESS;
+                if (primaryStarted && secondaryStarted) {
                     voice->startEngineFrame = startFrame;
                     voice->playbackState = AudioPlaybackState::Playing;
                     voice->isVirtualized = false;
