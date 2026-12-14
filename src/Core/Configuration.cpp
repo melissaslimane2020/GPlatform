@@ -1,5 +1,6 @@
 #include "GPlatform/Core/Configuration.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cerrno>
 #include <cmath>
@@ -68,7 +69,7 @@ namespace GPlatform::Core
         return true;
     }
 
-    const ConfigurationSettingDefinition* ConfigurationSchema::Find(std::string_view key) const noexcept
+    const ConfigurationSettingDefinition* ConfigurationSchema::Find(std::string_view key) const
     {
         const auto found = m_definitions.find(std::string(key));
         return found == m_definitions.end() ? nullptr : &found->second;
