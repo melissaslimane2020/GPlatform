@@ -398,6 +398,33 @@ struct AudioPlaybackOptions {
     // Metadata supplied by the media/library layer and attached to this playback instance.
     AudioPlaybackMetadata metadata{};
 };
+struct AudioVoiceSpatialState {
+    std::uint64_t voiceId = 0;
+    std::uint64_t revision = 0;
+    AudioPlaybackState state = AudioPlaybackState::Ready;
+    std::array<float, 3> position{};
+    std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
+    std::array<float, 3> velocity{};
+    std::array<float, 3> directionToListener{};
+    std::array<float, 3> relativeVelocity{};
+    float distanceToListener = 0.0f;
+    float radialVelocity = 0.0f;
+    float azimuthRadians = 0.0f;
+    float elevationRadians = 0.0f;
+    float spatialBlend = 0.0f;
+    bool spatialized = false;
+    bool virtualized = false;
+    std::string acousticZone;
+};
+struct AudioVoiceSpatialManagerStats {
+    std::uint64_t updatePasses = 0;
+    std::uint64_t voicesEvaluated = 0;
+    std::uint64_t changedStates = 0;
+    std::uint64_t unchangedStates = 0;
+    std::uint64_t spatialVoices = 0;
+    std::uint64_t nonSpatialVoices = 0;
+    std::uint64_t lastListenerRevision = 0;
+};
 struct AudioVoiceOwnershipStats {
     std::uint64_t ownershipChecks = 0;
     std::uint64_t acceptedOwnershipChecks = 0;
@@ -464,6 +491,7 @@ public:
     [[nodiscard]] bool GetLoopRegionInPcmFrames(std::uint64_t& beginFrame, std::uint64_t& endFrame) const noexcept;
     [[nodiscard]] bool ClearLoopRegion() noexcept;
     [[nodiscard]] bool SetPosition(const std::array<float, 3>& position) noexcept;
+    [[nodiscard]] bool GetSpatialState(AudioVoiceSpatialState& state) const noexcept;
     [[nodiscard]] bool SetDirection(const std::array<float, 3>& direction) noexcept;
     [[nodiscard]] bool SetVelocity(const std::array<float, 3>& velocity) noexcept;
     [[nodiscard]] float GetAcousticOcclusionGain() const noexcept;
@@ -554,6 +582,10 @@ public:
     // Call after listener/voice transforms are updated; performs distance-based suspend/reactivate.
     [[nodiscard]] AudioVoiceVirtualizationStats UpdateVoiceVirtualization() noexcept;
     [[nodiscard]] AudioVoiceVirtualizationStats GetVoiceVirtualizationStats() const noexcept;
+    // Refreshes cached per-voice spatial state against the current listener transform.
+    [[nodiscard]] AudioVoiceSpatialManagerStats UpdateVoiceSpatialStates() noexcept;
+    [[nodiscard]] AudioVoiceSpatialManagerStats GetVoiceSpatialManagerStats() const noexcept;
+    [[nodiscard]] std::vector<AudioVoiceSpatialState> GetVoiceSpatialStates() const;
     [[nodiscard]] bool SetConcurrencyRule(const AudioConcurrencyRule& rule);
     [[nodiscard]] bool RemoveConcurrencyRule(AudioConcurrencyScope scope, const std::string& key);
     [[nodiscard]] AudioConcurrencyStats GetConcurrencyStats() const noexcept;
