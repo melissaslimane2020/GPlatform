@@ -76,7 +76,7 @@ int main()
         const auto legacyPath = root / "legacy.cfg";
         {
             std::ofstream legacy(legacyPath, std::ios::binary | std::ios::trunc);
-            legacy << "editor.language = ar\\n";
+            legacy << "editor.language = ar\n";
         }
         Configuration legacyConfiguration;
         Require(legacyConfiguration.Load(legacyPath, &issues), "legacy configuration was not accepted");
