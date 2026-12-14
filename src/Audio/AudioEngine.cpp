@@ -1939,11 +1939,13 @@ bool AudioVoice::RecoverDecoder() noexcept {
     } else if (m_state->initialized.load(std::memory_order_acquire) &&
         ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &resumeFrame) != MA_SUCCESS) {
         owner->lastError = "Decoder recovery could not read the current PCM cursor.";
+        m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, 0, owner->lastError, m_state->sourcePath};
         return false;
     }
     const auto busIt = owner->buses.find(m_state->busName);
     if (busIt == owner->buses.end() || !busIt->second || !busIt->second->initialized) {
         owner->lastError = "Decoder recovery failed: the original audio bus is no longer available.";
+        m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, 0, owner->lastError, m_state->sourcePath};
         return false;
     }
 
@@ -1961,6 +1963,7 @@ bool AudioVoice::RecoverDecoder() noexcept {
         m_state->playbackState = AudioPlaybackState::Failed;
         owner->lastError = std::string("Decoder recovery failed while reopening the spatial source: ") +
             ma_result_description(result);
+        m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, static_cast<std::int32_t>(result), owner->lastError, m_state->sourcePath};
         return false;
     }
     m_state->initialized.store(true, std::memory_order_release);
@@ -1972,6 +1975,7 @@ bool AudioVoice::RecoverDecoder() noexcept {
         m_state->playbackState = AudioPlaybackState::Failed;
         owner->lastError = std::string("Decoder recovery failed while reopening the non-spatial source: ") +
             ma_result_description(result);
+        m_state->lastError = {AudioPlaybackErrorCode::RecoveryFailed, static_cast<std::int32_t>(result), owner->lastError, m_state->sourcePath};
         return false;
     }
     m_state->nonSpatialInitialized = true;
@@ -2040,8 +2044,11 @@ AudioPlaybackState AudioVoice::GetPlaybackState() const noexcept {
     if (!owner) return AudioPlaybackState::Invalidated;
     std::scoped_lock lock(owner->mutex);
     if (!owner->initialized) return AudioPlaybackState::Invalidated;
-    if (!m_state->initialized.load(std::memory_order_acquire))
-        return m_state->playbackState == AudioPlaybackState::Finished ? AudioPlaybackState::Finished : AudioPlaybackState::Invalidated;
+    if (!m_state->initialized.load(std::memory_order_acquire)) {
+        if (m_state->playbackState == AudioPlaybackState::Finished) return AudioPlaybackState::Finished;
+        if (m_state->playbackState == AudioPlaybackState::Failed) return AudioPlaybackState::Failed;
+        return AudioPlaybackState::Invalidated;
+    }
     const ma_uint64 engineFrame = ma_engine_get_time_in_pcm_frames(&owner->engine);
     const bool primaryPlaying = ma_sound_is_playing(&m_state->sound) == MA_TRUE;
     const bool secondaryPlaying = ma_sound_is_playing(&m_state->nonSpatialSound) == MA_TRUE;
