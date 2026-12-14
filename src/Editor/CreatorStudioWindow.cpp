@@ -420,6 +420,7 @@ bool ShowCreatorStudioWindow(HWND owner, HINSTANCE instance,
         CW_USEDEFAULT, CW_USEDEFAULT, 820, 560, owner, nullptr, instance, nullptr);
     if (!g_window) return false;
     ThemeManager::Instance().SetRootIdentity(g_window, "gplatform.creator-studio");
+    (void)ThemeManager::Instance().RegisterWidgetTreeLogicalIdentities(g_window);
     ThemeManager::Instance().ApplyToWindow(g_window);
     ShowWindow(g_window, SW_SHOW); UpdateWindow(g_window);
     return true;
