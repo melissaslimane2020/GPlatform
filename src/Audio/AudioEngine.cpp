@@ -809,9 +809,14 @@ static void ProcessAudioCommands(AudioEngineState* state) noexcept {
     if (pendingAtBoundary > state->maxCommandsPerCallback && processed == processingLimit)
         state->commandDeferredCallbacks.fetch_add(1, std::memory_order_relaxed);
 }
+static bool TransitionVoiceStateLocked(AudioEngineState& engine, AudioVoiceState& voice,
+    AudioPlaybackState next) noexcept;
 void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
-    if (playbackState != AudioPlaybackState::Finished) playbackState = AudioPlaybackState::Invalidated;
     const auto engineState = owner.lock();
+    if (playbackState != AudioPlaybackState::Finished && engineState)
+        (void)TransitionVoiceStateLocked(*engineState, *this, AudioPlaybackState::Invalidated);
+    else if (playbackState != AudioPlaybackState::Finished)
+        playbackState = AudioPlaybackState::Invalidated;
     if (lifecycleRegistered && engineState) {
         lifecycleRegistered = false;
         ++engineState->voiceLifecycleStats.voicesReleased;
@@ -1604,7 +1609,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     result = ma_sound_start(&voice->sound);
     if (result == MA_SUCCESS) result = ma_sound_start(&voice->nonSpatialSound);
     if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = std::string("Playback start failed: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::PlaybackStartFailed, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
-    voice->playbackState = options.startAtEngineFrame ? AudioPlaybackState::Scheduled : AudioPlaybackState::Playing;
+    (void)TransitionVoiceStateLocked(*m_state, *voice,
+        options.startAtEngineFrame ? AudioPlaybackState::Scheduled : AudioPlaybackState::Playing);
     voice->scheduledStartFrame = options.startAtEngineFrame.value_or(0);
     if (!options.startAtEngineFrame)
         PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Started);
@@ -3443,8 +3449,9 @@ bool AudioVoice::RecoverDecoder() noexcept {
         m_state->pausedFrame = resumeFrame;
         (void)TransitionVoiceStateLocked(*owner, *m_state, AudioPlaybackState::Paused);
     } else {
-        m_state->playbackState = previousState == AudioPlaybackState::Playing
-            ? AudioPlaybackState::Playing : AudioPlaybackState::Stopped;
+        (void)TransitionVoiceStateLocked(*owner, *m_state,
+            previousState == AudioPlaybackState::Playing
+                ? AudioPlaybackState::Playing : AudioPlaybackState::Stopped);
     }
     ApplySpatialBlendGains(*m_state);
     owner->lastError.clear();
