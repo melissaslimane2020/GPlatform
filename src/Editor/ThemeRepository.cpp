@@ -478,6 +478,8 @@ namespace GPlatform::Editor
     {
         std::lock_guard lock(m_mutex);
         std::string normalized;
+        if (ThemePreviewSession::HasActiveSession(*m_manager))
+        { SetError("A profile cannot be captured while a Live Preview transaction is uncommitted."); return false; }
         if (!ValidateName(name, &normalized) || NameExists(normalized))
         { SetError("Profile name is empty, invalid, or already exists."); return false; }
         ThemeProfileInfo info;
@@ -655,6 +657,8 @@ namespace GPlatform::Editor
         std::lock_guard lock(m_mutex);
         if (m_activeProfileId.empty() || !m_manager)
         { SetError("There is no active theme profile to save."); return false; }
+        if (ThemePreviewSession::HasActiveSession(*m_manager))
+        { SetError("The active profile cannot be persisted while Live Preview is uncommitted."); return false; }
         auto* active = FindProfile(m_activeProfileId);
         if (!active) { SetError("The active profile is missing from the manifest."); return false; }
         const auto file = ProfileFile(m_activeProfileId);
