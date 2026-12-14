@@ -121,6 +121,7 @@ struct AudioTimelineSourceNode
     std::uint64_t ringCapacityFrames = 0;
     std::uint32_t ringChannels = 0;
     std::atomic<std::uint64_t> ringReadFrame{0}, ringWriteFrame{0};
+    std::atomic<bool> clearRequested{false};
     std::atomic<std::uint64_t> framesWritten{0}, framesConsumed{0};
     std::atomic<std::uint64_t> underflowEvents{0}, underflowFrames{0};
     std::atomic<std::uint64_t> overflowEvents{0}, overflowFrames{0};
@@ -145,6 +146,10 @@ static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* 
     if (callback != nullptr && context != nullptr) {
         callback(context, output[0], frames, channels, source->sampleRate, firstDeviceFrame);
     } else if (source->ringCapacityFrames != 0 && source->ringChannels == channels) {
+        if (source->clearRequested.exchange(false, std::memory_order_acq_rel)) {
+            const std::uint64_t latestWrite = source->ringWriteFrame.load(std::memory_order_acquire);
+            source->ringReadFrame.store(latestWrite, std::memory_order_release);
+        }
         const std::uint64_t readFrame = source->ringReadFrame.load(std::memory_order_relaxed);
         const std::uint64_t writeFrame = source->ringWriteFrame.load(std::memory_order_acquire);
         const std::uint64_t available = writeFrame >= readFrame
@@ -950,7 +955,8 @@ bool AudioEngine::ClearTimelinePcmBuffer() noexcept
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized || !m_state->timelineSourceNode.initialized) return false;
     auto& source = m_state->timelineSourceNode;
-    source.ringReadFrame.store(source.ringWriteFrame.load(std::memory_order_acquire), std::memory_order_release);
+    // The audio callback owns the read cursor; request a flush at its next block boundary.
+    source.clearRequested.store(true, std::memory_order_release);
     return true;
 }
 std::uint64_t AudioEngine::GetTimelineDeviceFramePosition() const noexcept
