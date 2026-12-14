@@ -107,7 +107,7 @@ int main()
         Require(!ConfigurationProfileManager::Load(ConfigurationProfile::Editor,
             root, configuration, &issues), "schema-invalid profile value was accepted");
         Require(configuration.Get("runtime.profile") == beforeFailure,
-            "schema-invalid profile partially mutated live configuration");
+            "schema-invalid profile partially mutated configuration");
         bool sawInvalidBoolean = false;
         for (const auto& issue : issues)
             if (issue.key == "renderer.vsync" && issue.code == "value.invalid")
@@ -121,15 +121,65 @@ int main()
         Require(!ConfigurationProfileManager::Load(ConfigurationProfile::Editor,
             root, configuration, &issues), "profile identity mismatch was accepted");
         Require(configuration.Get("runtime.profile") == beforeFailure,
-            "identity mismatch partially mutated live configuration");
+            "identity mismatch partially mutated configuration");
+
+        const auto legacy = root / "User.cfg";
+        {
+            std::ofstream output(legacy);
+            output << "# legacy user settings\n";
+            output << "renderer.vsync_enabled = false\n";
+            output << "editor.autosave = true\n";
+            output << "editor.autosave_interval = 45\n";
+            output << "jobs.thread_count = 7\n";
+            output << "custom.plugin.setting = preserve-me\n";
+        }
+        ConfigurationMigrationManager migrations;
+        ConfigurationMigrationReport report;
+        Require(migrations.Migrate(legacy, ConfigurationMigrationManager::CurrentVersion,
+            report, &issues), "legacy configuration migration failed");
+        Require(report.sourceVersion == 1 && report.targetVersion == 2,
+            "migration version report is incorrect");
+        Require(report.appliedMigrations.size() == 1 && !report.backupPath.empty(),
+            "migration registry or backup report is missing");
+        Configuration migrated;
+        Require(migrated.Load(legacy, &issues), "migrated configuration could not be loaded");
+        Require(migrated.Get("renderer.vsync") == "false", "legacy renderer key was not transformed");
+        Require(migrated.Get("editor.auto_save") == "true", "legacy autosave key was not transformed");
+        Require(migrated.GetInt("editor.auto_save_interval_seconds", 0) == 45,
+            "legacy autosave interval was not transformed");
+        Require(migrated.GetInt("jobs.worker_count", 0) == 7, "legacy worker count was not transformed");
+        Require(migrated.Get("custom.plugin.setting") == "preserve-me",
+            "unknown plugin setting was lost during migration");
+        Require(migrated.Get("configuration.version") == "2", "new version marker was not written");
+        Require(std::filesystem::exists(report.backupPath), "pre-migration backup does not exist");
+
+        ConfigurationMigrationReport repeated;
+        Require(migrations.Migrate(legacy, ConfigurationMigrationManager::CurrentVersion,
+            repeated, &issues), "idempotent second migration failed");
+        Require(repeated.appliedMigrations.empty() && repeated.backupPath.empty(),
+            "already-current configuration was migrated or backed up again");
+
+        const auto future = root / "Future.cfg";
+        { std::ofstream output(future); output << "configuration.version = 99\n"; }
+        Require(!migrations.Migrate(future, ConfigurationMigrationManager::CurrentVersion,
+            repeated, &issues), "future configuration version was accepted");
+        Require(!issues.empty() && issues.front().code == "migration.newer_version",
+            "future version rejection did not provide a diagnostic");
+
+        const auto invalid = root / "Invalid.cfg";
+        { std::ofstream output(invalid); output << "broken-line-without-equals\n"; }
+        Require(!migrations.Migrate(invalid, ConfigurationMigrationManager::CurrentVersion,
+            repeated, &issues), "malformed legacy configuration was migrated");
+        Require(!std::filesystem::exists(invalid.string() + ".pre-migration-v1.bak"),
+            "backup was created for a file that failed parsing");
 
         std::filesystem::remove_all(root);
-        std::cout << "Configuration profile tests passed.\n";
+        std::cout << "Configuration profile and migration tests passed.\n";
         return 0;
     }
     catch (const std::exception& exception)
     {
-        std::cerr << "Configuration profile tests failed: " << exception.what() << '\n';
+        std::cerr << "Configuration profile and migration tests failed: " << exception.what() << '\n';
         return 1;
     }
 }
