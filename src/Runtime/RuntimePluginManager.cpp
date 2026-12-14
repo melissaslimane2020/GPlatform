@@ -1,4 +1,5 @@
 #include "GPlatform/Runtime/RuntimePluginManager.hpp"
+#include "GPlatform/Runtime/RuntimeDiagnostics.hpp"
 
 #include <algorithm>
 #include <array>
@@ -47,6 +48,30 @@ namespace GPlatform::Runtime
         {
             return value && value[0] != '\0';
         }
+
+        struct PluginFaultState final
+        {
+            void Fail(const std::string& message) noexcept
+            {
+                try
+                {
+                    std::scoped_lock lock(mutex);
+                    if (!faulted.exchange(true, std::memory_order_acq_rel))
+                        error = message;
+                }
+                catch (...) { faulted.store(true, std::memory_order_release); }
+            }
+
+            [[nodiscard]] std::string Message() const
+            {
+                std::scoped_lock lock(mutex);
+                return error.empty() ? "Plugin callback reported an unspecified failure." : error;
+            }
+
+            std::atomic_bool faulted{false};
+            mutable std::mutex mutex;
+            std::string error;
+        };
 
         struct CallbackGate final
         {
@@ -104,6 +129,8 @@ namespace GPlatform::Runtime
         std::vector<Scene::SystemToken> systemTokens;
         std::vector<std::function<void()>> cleanup;
         std::shared_ptr<CallbackGate> callbackGate = std::make_shared<CallbackGate>();
+        std::shared_ptr<PluginFaultState> faultState = std::make_shared<PluginFaultState>();
+        std::atomic_bool faultHandled{false};
         RuntimePluginHostApiV1 api{};
     };
 
@@ -121,12 +148,19 @@ namespace GPlatform::Runtime
             {
                 const std::string qualifiedName = state->pluginId + "::" + name;
                 const auto gate = state->callbackGate;
+                const auto fault = state->faultState;
                 const auto token = state->scheduler->RegisterSystem(qualifiedName, priority,
-                    [gate, update, userData](Scene::World& world, float deltaSeconds)
+                    [gate, fault, update, userData](Scene::World& world, float deltaSeconds)
                     {
-                        if (!gate->Enter()) return;
+                        if (fault->faulted.load(std::memory_order_acquire) || !gate->Enter()) return;
                         CallbackGuard guard{gate};
-                        update(userData, &world, deltaSeconds);
+                        try
+                        {
+                            if (!update(userData, &world, deltaSeconds))
+                                fault->Fail("Plugin system callback returned failure.");
+                        }
+                        catch (const std::exception& exception) { fault->Fail(exception.what()); }
+                        catch (...) { fault->Fail("Plugin system callback threw an unknown exception."); }
                     });
                 state->systemTokens.push_back(token);
                 return true;
@@ -146,13 +180,21 @@ namespace GPlatform::Runtime
             {
                 const std::string subscribedName(eventName);
                 const auto gate = state->callbackGate;
+                const auto fault = state->faultState;
                 const auto token = state->events->Subscribe<RuntimePluginEventEnvelope>(
-                    [gate, subscribedName, callback, userData](const RuntimePluginEventEnvelope& event)
+                    [gate, fault, subscribedName, callback, userData](const RuntimePluginEventEnvelope& event)
                     {
-                        if (event.name != subscribedName || !gate->Enter()) return;
+                        if (event.name != subscribedName ||
+                            fault->faulted.load(std::memory_order_acquire) || !gate->Enter()) return;
                         CallbackGuard guard{gate};
-                        callback(userData, event.name.c_str(),
-                            event.payload.empty() ? nullptr : event.payload.data(), event.payload.size());
+                        try
+                        {
+                            if (!callback(userData, event.name.c_str(),
+                                event.payload.empty() ? nullptr : event.payload.data(), event.payload.size()))
+                                fault->Fail("Plugin event callback returned failure: " + subscribedName);
+                        }
+                        catch (const std::exception& exception) { fault->Fail(exception.what()); }
+                        catch (...) { fault->Fail("Plugin event callback threw an unknown exception."); }
                     });
                 state->cleanup.emplace_back([events = state->events, token]
                 {
@@ -520,6 +562,30 @@ namespace GPlatform::Runtime
         return true;
     }
 
+
+    std::size_t RuntimePluginManager::ProcessPendingFaults(
+        RuntimeDiagnostics& diagnostics, std::uint64_t frameIndex)
+    {
+        if (!IsAtSafePoint()) return 0;
+
+        std::size_t disabledPlugins = 0;
+        for (auto& plugin : m_plugins)
+        {
+            if (!plugin.hostState || !plugin.hostState->faultState ||
+                !plugin.hostState->faultState->faulted.load(std::memory_order_acquire) ||
+                plugin.hostState->faultHandled.exchange(true, std::memory_order_acq_rel))
+                continue;
+
+            for (const auto token : plugin.hostState->systemTokens)
+                (void)m_scheduler.SetEnabled(token, false);
+
+            const std::string detail = plugin.hostState->faultState->Message();
+            diagnostics.RecordSystemHealth("Plugin:" + plugin.info.id, false, detail, frameIndex);
+            ++disabledPlugins;
+        }
+        return disabledPlugins;
+    }
+
     bool RuntimePluginManager::PublishEvent(const std::string& eventName,
         const void* payload, std::size_t payloadSize) const noexcept
     {
@@ -551,7 +617,16 @@ namespace GPlatform::Runtime
     {
         std::vector<RuntimePluginInfo> result;
         result.reserve(m_plugins.size());
-        for (const auto& plugin : m_plugins) result.push_back(plugin.info);
+        for (const auto& plugin : m_plugins)
+        {
+            RuntimePluginInfo info = plugin.info;
+            if (plugin.hostState && plugin.hostState->faultState)
+            {
+                info.healthy = !plugin.hostState->faultState->faulted.load(std::memory_order_acquire);
+                if (!info.healthy) info.lastError = plugin.hostState->faultState->Message();
+            }
+            result.push_back(std::move(info));
+        }
         return result;
     }
 }
