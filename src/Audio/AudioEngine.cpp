@@ -393,6 +393,7 @@ struct AudioVoiceState {
     bool nonSpatialInitialized = false;
     AudioPlaybackState playbackState = AudioPlaybackState::Ready;
     float priority = 1.0f;
+    bool stealable = true;
     float volume = 1.0f;
     float spatialBlend = 0.0f;
     ma_uint64 pausedFrame = 0;
@@ -430,6 +431,7 @@ struct AudioEngineState {
     unsigned int maxCommandsPerCallback = 32;
     unsigned int maxBusSlots = 64;
     unsigned int maxVoices = 256;
+    AudioVoiceStealingStats voiceStealingStats{};
     unsigned int nextCommandSlot = 0;
     std::uint64_t commandGeneration = 0;
     std::vector<std::weak_ptr<AudioVoiceState>> voices;
@@ -571,6 +573,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->timelineSourceNode.deviceFrames.store(0, std::memory_order_relaxed);
     m_state->maxBusSlots = config.maxBuses;
     m_state->maxVoices = config.maxVoices;
+    m_state->voiceStealingStats = {};
     m_state->nextCommandSlot = 0;
     ++m_state->commandGeneration;
     if (m_state->commandGeneration == 0) ++m_state->commandGeneration;
@@ -745,9 +748,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             it = m_state->voices.erase(it);
             continue;
         }
-        // A naturally completed one-shot must release its native decoder and
-        // voice-budget slot even when the caller still retains its handle.
-        // Paused voices are deliberately retained and remain budgeted.
+        // Reclaim completed one-shots even if callers retain their handles.
         if (existing->playbackState == AudioPlaybackState::Playing && ma_sound_at_end(&existing->sound))
             existing->playbackState = AudioPlaybackState::Finished;
         if (existing->playbackState == AudioPlaybackState::Finished)
@@ -757,21 +758,37 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             continue;
         }
         ++activeVoiceCount;
-        if (!lowestPriorityVoice || existing->priority < lowestPriorityVoice->priority)
+        if (!existing->stealable)
+        {
+            ++m_state->voiceStealingStats.protectedVoicesSkipped;
+        }
+        else if (existing->playbackState != AudioPlaybackState::Playing)
+        {
+            // Paused and future-scheduled voices are reservations, not victims.
+            ++m_state->voiceStealingStats.pausedOrScheduledVoicesSkipped;
+        }
+        else if (!lowestPriorityVoice ||
+            existing->priority < lowestPriorityVoice->priority ||
+            (existing->priority == lowestPriorityVoice->priority &&
+                existing->startEngineFrame < lowestPriorityVoice->startEngineFrame))
+        {
             lowestPriorityVoice = existing;
+        }
         ++it;
     }
     if (activeVoiceCount >= m_state->maxVoices)
     {
-        // A future start cannot safely steal a live voice now: doing so would
-        // create a silent gap before the scheduled frame. Require free capacity.
+        ++m_state->voiceStealingStats.stealAttempts;
+        // A future start cannot evict a live voice before its scheduled frame.
         if (options.startAtEngineFrame || !lowestPriorityVoice || options.priority <= lowestPriorityVoice->priority)
         {
-            m_state->lastError = "Audio voice budget is full; the requested source does not outrank an active voice.";
+            ++m_state->voiceStealingStats.rejectedAtCapacity;
+            m_state->lastError = "Audio voice budget is full; no eligible lower-priority voice can be stolen.";
             return {};
         }
     }
     voice->priority = options.priority;
+    voice->stealable = options.stealable;
     voice->pitch = options.pitch;
     voice->startEngineFrame = options.startAtEngineFrame.value_or(currentEngineFrame);
     const ma_uint32 flags = options.stream ? MA_SOUND_FLAG_STREAM : 0;
@@ -816,7 +833,15 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     // Commit the steal only after the replacement is live and owned by the
     // engine. Until this point every failure path preserves the previous voice.
     if (activeVoiceCount >= m_state->maxVoices && lowestPriorityVoice)
+    {
         lowestPriorityVoice->DestroyLocked();
+        ++m_state->voiceStealingStats.voicesStolen;
+    }
+    const auto liveVoiceCount = activeVoiceCount >= m_state->maxVoices
+        ? activeVoiceCount : activeVoiceCount + 1;
+    m_state->voiceStealingStats.peakActiveVoices =
+        (std::max)(m_state->voiceStealingStats.peakActiveVoices,
+            static_cast<std::uint64_t>(liveVoiceCount));
     m_state->lastError.clear();
     return AudioVoice(std::move(voice));
 }
@@ -1204,6 +1229,11 @@ AudioCommandSubmissionResult AudioEngine::SubmitBusDspEnabledCommand(AudioBusCom
     return AudioCommandSubmissionResult::InvalidTarget;
 }
 
+AudioVoiceStealingStats AudioEngine::GetVoiceStealingStats() const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    return m_state->voiceStealingStats;
+}
 AudioCommandQueueStats AudioEngine::GetCommandQueueStats() const noexcept {
     AudioCommandQueueStats stats;
     if (!m_state) return stats;
@@ -1644,6 +1674,14 @@ bool AudioVoice::SetPriority(float priority) noexcept {
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex); if (!owner->initialized || !m_state->initialized) return false;
     m_state->priority = priority; return true;
+}
+bool AudioVoice::SetStealable(bool stealable) noexcept {
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    m_state->stealable = stealable;
+    return true;
 }
 bool AudioVoice::SetLooping(bool looping) noexcept {
     if (!m_state) return false; const auto owner = m_state->owner.lock(); if (!owner) return false;
