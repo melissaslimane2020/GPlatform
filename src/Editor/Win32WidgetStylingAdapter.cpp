@@ -180,9 +180,11 @@ namespace GPlatform::Editor
     {
         if (!IsWindowEnabled(widget)) return WidgetVisualState::Disabled;
         if (GetCapture() == widget && (GetKeyState(VK_LBUTTON) & 0x8000) != 0) return WidgetVisualState::Pressed;
+        const WidgetVisualState current = m_engine && m_resolver ?
+            m_engine->GetState(m_resolver(widget)) : WidgetVisualState::Normal;
+        if (current == WidgetVisualState::Selected || current == WidgetVisualState::Pressed) return current;
         if (GetFocus() == widget) return WidgetVisualState::Focus;
-        if (m_engine && m_resolver) return m_engine->GetState(m_resolver(widget));
-        return WidgetVisualState::Normal;
+        return current;
     }
 
     ResolvedWidgetStyle Win32WidgetStylingAdapter::ResolveKey(const std::string& key, WidgetVisualState state) noexcept
@@ -251,8 +253,7 @@ namespace GPlatform::Editor
                 SetWindowLongPtrW(child, GWL_STYLE, (nativeStyle & ~BS_TYPEMASK) | BS_OWNERDRAW);
         }
         if (!key.empty()) {
-            auto range = self.m_widgetWindows.equal_range(key);
-            for (auto it = range.first; it != range.second;) {
+            for (auto it = self.m_widgetWindows.begin(); it != self.m_widgetWindows.end();) {
                 if (it->second == child) it = self.m_widgetWindows.erase(it);
                 else ++it;
             }
@@ -315,7 +316,8 @@ namespace GPlatform::Editor
                 state = wParam ? WidgetVisualState::Normal : WidgetVisualState::Disabled;
                 break;
             case WM_CAPTURECHANGED:
-                state = IsWindowEnabled(window) ? WidgetVisualState::Normal : WidgetVisualState::Disabled;
+                state = !IsWindowEnabled(window) ? WidgetVisualState::Disabled :
+                    GetFocus() == window ? WidgetVisualState::Focus : WidgetVisualState::Normal;
                 break;
             default: update = false; break;
             }
