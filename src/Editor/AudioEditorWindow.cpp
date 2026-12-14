@@ -1303,6 +1303,7 @@ bool ShowAudioEditorWindow(HWND owner, HINSTANCE instance, Runtime::GameRuntime&
             owner, nullptr, instance, nullptr);
         if (!g_window) return false;
         ThemeManager::Instance().SetRootIdentity(g_window, "gplatform.audio-editor");
+        (void)ThemeManager::Instance().RegisterWidgetTreeLogicalIdentities(g_window);
         ThemeManager::Instance().ApplyToWindow(g_window);
     }
     RefreshAssets();
