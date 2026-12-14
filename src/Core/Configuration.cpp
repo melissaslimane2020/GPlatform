@@ -1,9 +1,13 @@
 #include "GPlatform/Core/Configuration.hpp"
 
 #include <charconv>
+#include <cerrno>
+#include <cmath>
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace GPlatform::Core
@@ -17,6 +21,130 @@ namespace GPlatform::Core
             const auto last = value.find_last_not_of(" \t\r\n");
             return value.substr(first, last - first + 1);
         }
+
+        std::string Lower(std::string value)
+        {
+            for (auto& character : value)
+                character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+            return value;
+        }
+
+        bool ParseNumber(std::string_view text, double& value)
+        {
+            if (text.empty()) return false;
+            std::string owned(text);
+            char* end = nullptr;
+            errno = 0;
+            value = std::strtod(owned.c_str(), &end);
+            return errno != ERANGE && end == owned.c_str() + owned.size() && end != owned.c_str() &&
+                std::isfinite(value);
+        }
+    }
+
+    bool ConfigurationSchema::Register(ConfigurationSettingDefinition definition, std::string* error)
+    {
+        const auto fail = [&](const char* message) {
+            if (error) *error = message;
+            return false;
+        };
+        if (definition.key.empty()) return fail("Setting key cannot be empty.");
+        if (m_definitions.contains(definition.key)) return fail("Setting key is already registered.");
+        if (definition.minimum && definition.maximum && *definition.minimum > *definition.maximum)
+            return fail("Minimum constraint cannot exceed maximum constraint.");
+        if (definition.minLength > definition.maxLength)
+            return fail("Minimum string length cannot exceed maximum string length.");
+        if (definition.type == ConfigurationValueType::Enumeration && definition.allowedValues.empty())
+            return fail("Enumeration settings must declare at least one allowed value.");
+        if (definition.type != ConfigurationValueType::Enumeration && !definition.allowedValues.empty())
+            return fail("Allowed values are only valid for enumeration settings.");
+        const auto key = definition.key;
+        const auto defaultValue = definition.defaultValue;
+        m_definitions.emplace(key, std::move(definition));
+        if (!ValidateValue(key, defaultValue, error)) {
+            m_definitions.erase(key);
+            return false;
+        }
+        if (error) error->clear();
+        return true;
+    }
+
+    const ConfigurationSettingDefinition* ConfigurationSchema::Find(std::string_view key) const noexcept
+    {
+        const auto found = m_definitions.find(std::string(key));
+        return found == m_definitions.end() ? nullptr : &found->second;
+    }
+
+    bool ConfigurationSchema::ValidateValue(std::string_view key, std::string_view value, std::string* error) const
+    {
+        const auto fail = [&](const char* message) {
+            if (error) *error = message;
+            return false;
+        };
+        const auto* definition = Find(key);
+        if (!definition) return true;
+        if (value.size() < definition->minLength || value.size() > definition->maxLength)
+            return fail("Value length violates the setting constraints.");
+
+        double numericValue = 0.0;
+        switch (definition->type)
+        {
+        case ConfigurationValueType::String:
+            break;
+        case ConfigurationValueType::Integer:
+        {
+            long long parsed = 0;
+            const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
+            if (value.empty() || result.ec != std::errc{} || result.ptr != value.data() + value.size())
+                return fail("Value must be a valid integer.");
+            numericValue = static_cast<double>(parsed);
+            break;
+        }
+        case ConfigurationValueType::Number:
+            if (!ParseNumber(value, numericValue)) return fail("Value must be a finite number.");
+            break;
+        case ConfigurationValueType::Boolean:
+        {
+            const auto normalized = Lower(std::string(value));
+            if (normalized != "true" && normalized != "false" && normalized != "1" &&
+                normalized != "0" && normalized != "yes" && normalized != "no" &&
+                normalized != "on" && normalized != "off")
+                return fail("Value must be a boolean (true/false, 1/0, yes/no, on/off).");
+            break;
+        }
+        case ConfigurationValueType::Enumeration:
+            if (std::find(definition->allowedValues.begin(), definition->allowedValues.end(), value) ==
+                definition->allowedValues.end())
+                return fail("Value is not one of the allowed enumeration values.");
+            break;
+        }
+        if (definition->type == ConfigurationValueType::Integer ||
+            definition->type == ConfigurationValueType::Number)
+        {
+            if (definition->minimum && numericValue < *definition->minimum)
+                return fail("Value is below the minimum constraint.");
+            if (definition->maximum && numericValue > *definition->maximum)
+                return fail("Value exceeds the maximum constraint.");
+        }
+        if (error) error->clear();
+        return true;
+    }
+
+    bool ConfigurationSchema::Validate(const std::unordered_map<std::string, std::string>& values,
+        std::vector<ConfigurationValidationIssue>& issues) const
+    {
+        issues.clear();
+        for (const auto& [key, definition] : m_definitions)
+        {
+            const auto found = values.find(key);
+            if (found == values.end())
+            {
+                if (definition.required) issues.push_back({key, "Required setting is missing."});
+                continue;
+            }
+            std::string error;
+            if (!ValidateValue(key, found->second, &error)) issues.push_back({key, std::move(error)});
+        }
+        return issues.empty();
     }
 
     bool Configuration::Load(const std::filesystem::path& path)
@@ -37,13 +165,24 @@ namespace GPlatform::Core
             parsed.insert_or_assign(std::move(key), std::move(value));
         }
         if (input.bad()) return false;
-        for (auto& [key, value] : parsed)
-            m_values.insert_or_assign(std::move(key), std::move(value));
+        auto candidate = m_values;
+        for (auto& [key, value] : parsed) candidate.insert_or_assign(key, value);
+        if (m_schema)
+        {
+            std::vector<ConfigurationValidationIssue> issues;
+            if (!m_schema->Validate(candidate, issues)) return false;
+        }
+        m_values = std::move(candidate);
         return true;
     }
 
     bool Configuration::Save(const std::filesystem::path& path) const
     {
+        if (m_schema)
+        {
+            std::vector<ConfigurationValidationIssue> issues;
+            if (!m_schema->Validate(m_values, issues)) return false;
+        }
         std::ofstream output(path, std::ios::trunc);
         if (!output) return false;
         for (const auto& [key, value] : m_values)
@@ -52,9 +191,12 @@ namespace GPlatform::Core
         return static_cast<bool>(output);
     }
 
-    void Configuration::Set(std::string key, std::string value)
+    bool Configuration::Set(std::string key, std::string value)
     {
-        if (!key.empty()) m_values.insert_or_assign(std::move(key), std::move(value));
+        if (key.empty()) return false;
+        if (m_schema && m_schema->Find(key) && !m_schema->ValidateValue(key, value)) return false;
+        m_values.insert_or_assign(std::move(key), std::move(value));
+        return true;
     }
 
     std::string Configuration::Get(std::string_view key, std::string fallback) const
@@ -78,9 +220,7 @@ namespace GPlatform::Core
     {
         const auto found = m_values.find(std::string(key));
         if (found == m_values.end()) return fallback;
-        std::string value = found->second;
-        for (auto& character : value)
-            character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+        const std::string value = Lower(found->second);
         if (value == "true" || value == "1" || value == "yes" || value == "on") return true;
         if (value == "false" || value == "0" || value == "no" || value == "off") return false;
         return fallback;
@@ -89,5 +229,43 @@ namespace GPlatform::Core
     bool Configuration::Contains(std::string_view key) const
     {
         return m_values.contains(std::string(key));
+    }
+
+    bool Configuration::AttachSchema(std::shared_ptr<const ConfigurationSchema> schema,
+        bool applyDefaults, std::vector<ConfigurationValidationIssue>* issues)
+    {
+        if (!schema) return false;
+        auto candidate = m_values;
+        if (applyDefaults)
+            for (const auto& [key, definition] : schema->Definitions())
+                candidate.try_emplace(key, definition.defaultValue);
+        std::vector<ConfigurationValidationIssue> localIssues;
+        if (!schema->Validate(candidate, localIssues))
+        {
+            if (issues) *issues = std::move(localIssues);
+            return false;
+        }
+        m_values = std::move(candidate);
+        m_schema = std::move(schema);
+        if (issues) issues->clear();
+        return true;
+    }
+
+    bool Configuration::ApplyDefaults()
+    {
+        if (!m_schema) return false;
+        auto candidate = m_values;
+        for (const auto& [key, definition] : m_schema->Definitions())
+            candidate.try_emplace(key, definition.defaultValue);
+        std::vector<ConfigurationValidationIssue> issues;
+        if (!m_schema->Validate(candidate, issues)) return false;
+        m_values = std::move(candidate);
+        return true;
+    }
+
+    bool Configuration::Validate(std::vector<ConfigurationValidationIssue>& issues) const
+    {
+        if (!m_schema) { issues.clear(); return true; }
+        return m_schema->Validate(m_values, issues);
     }
 }
