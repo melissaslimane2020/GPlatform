@@ -168,6 +168,7 @@ add_executable(GPlatform WIN32
     Scene/SceneCommandProcessor.cpp
     Editor/EditorPanels.cpp
     Editor/Theme.cpp
+    Editor/ThemeTokens.cpp
     Editor/AudioEditorWindow.cpp
     Creator/ScreenRecorder.cpp
     Creator/Mp4Validator.cpp
