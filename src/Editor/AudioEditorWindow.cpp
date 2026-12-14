@@ -1308,6 +1308,10 @@ bool ShowAudioEditorWindow(HWND owner, HINSTANCE instance, Runtime::GameRuntime&
         GetThemeChangeDispatcher().Subscribe(g_window,
             [](HWND root, const ThemeChangeSet&) {
                 ThemeManager::Instance().ApplyToWindow(root);
+                RECT client{};
+                if (GetClientRect(root, &client))
+                    SendMessageW(root, WM_SIZE, SIZE_RESTORED,
+                        MAKELPARAM(client.right - client.left, client.bottom - client.top));
                 InvalidateRect(root, nullptr, FALSE);
             });
         (void)ThemeManager::Instance().RegisterWidgetTreeLogicalIdentities(g_window);
