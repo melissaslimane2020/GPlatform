@@ -4360,8 +4360,9 @@ bool AudioVoice::SetListenerIndex(std::uint32_t listenerIndex) noexcept {
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex);
     if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire) ||
-        listenerIndex >= owner->listenerCount) return false;
-    ma_sound_set_pinned_listener_index(&m_state->sound, listenerIndex);
+        (listenerIndex != AudioClosestListenerIndex && listenerIndex >= owner->listenerCount)) return false;
+    ma_sound_set_pinned_listener_index(&m_state->sound,
+        listenerIndex == AudioClosestListenerIndex ? MA_LISTENER_INDEX_CLOSEST : listenerIndex);
     m_state->pinnedListenerIndex = listenerIndex;
     ++m_state->spatialRevision;
     return true;
