@@ -36,26 +36,28 @@ namespace GPlatform::Editor
                 a.fontFace == b.fontFace && a.enabled == b.enabled && a.visible == b.visible;
         }
 
-        void PublishCurrentTheme(ThemeManager& manager) noexcept
+        bool PublishCurrentTheme(ThemeManager& manager, ThemePreviewSession& session) noexcept
         {
             try
             {
+                if (!session.IsActive() && !session.Begin()) return false;
                 ThemeChangeSet changes;
                 changes.hasTokens = manager.ExportTokens(changes.tokens);
-                if (!changes.hasTokens) return;
+                if (!changes.hasTokens) return false;
                 changes.replaceWidgetStylesAndStates = true;
                 changes.widgetStyles = manager.WidgetStyles();
                 changes.widgetStates = manager.WidgetStateEntries();
-                GetThemeChangeDispatcher().Publish(changes);
+                return session.ApplyPreview(changes);
             }
-            catch (...) { /* A notification failure must not corrupt the model mutation. */ }
+            catch (...) { return false; }
         }
     }
 
-    ThemeDesignerModel::ThemeDesignerModel(ThemeManager& manager) noexcept : m_manager(&manager)
+    ThemeDesignerModel::ThemeDesignerModel(ThemeManager& manager) noexcept : m_manager(&manager), m_previewSession(manager)
     {
         (void)Capture(m_current);
         m_saved = m_current;
+        (void)m_previewSession.Begin();
     }
 
     std::vector<std::string> ThemeDesignerModel::AllTokenKeys()
@@ -109,8 +111,7 @@ namespace GPlatform::Editor
             if (!m_manager->SetWidgetState(key, entry.active)) return false;
         }
         if (!Capture(m_current)) return false;
-        PublishCurrentTheme(*m_manager);
-        return true;
+        return PublishCurrentTheme(*m_manager, m_previewSession);
     }
 
     bool ThemeDesignerModel::CommitMutation(const Snapshot& before) noexcept
@@ -124,7 +125,11 @@ namespace GPlatform::Editor
             m_history.emplace_back(before, after);
             m_historyCursor = m_history.size();
             m_current = std::move(after);
-            PublishCurrentTheme(*m_manager);
+            if (!PublishCurrentTheme(*m_manager, m_previewSession))
+            {
+                (void)Restore(before);
+                return false;
+            }
             return true;
         }
         catch (...)
@@ -136,7 +141,9 @@ namespace GPlatform::Editor
 
     bool ThemeDesignerModel::Load(const std::filesystem::path& path)
     {
-        if (!m_manager || path.empty() || !m_manager->Load(path)) return false;
+        if (!m_manager || path.empty()) return false;
+        if (m_previewSession.IsActive() && !m_previewSession.Cancel()) return false;
+        if (!m_manager->Load(path)) return false;
         Snapshot loaded;
         if (!Capture(loaded)) return false;
         m_path = path;
@@ -147,13 +154,16 @@ namespace GPlatform::Editor
         m_loaded = true;
         m_selectedToken.clear();
         m_selectedWidget.clear();
-        PublishCurrentTheme(*m_manager);
-        return true;
+        if (!m_previewSession.Begin()) return false;
+        return PublishCurrentTheme(*m_manager, m_previewSession);
     }
 
     bool ThemeDesignerModel::Save(const std::filesystem::path& path)
     {
-        if (!m_manager || path.empty() || !IsValid() || !m_manager->Save(path)) return false;
+        if (!m_manager || path.empty() || !IsValid()) return false;
+        m_previewSession.SetCommitPath(path);
+        if (!m_previewSession.IsActive() && !m_previewSession.Begin()) return false;
+        if (!m_previewSession.Commit()) return false;
         Snapshot saved;
         if (!Capture(saved)) return false;
         m_path = path;
@@ -162,6 +172,7 @@ namespace GPlatform::Editor
         m_history.clear();
         m_historyCursor = 0;
         m_loaded = true;
+        (void)m_previewSession.Begin();
         return true;
     }
 
@@ -274,7 +285,12 @@ namespace GPlatform::Editor
 
     bool ThemeDesignerModel::CancelChanges()
     {
-        if (!Restore(m_saved)) return false;
+        if (m_previewSession.IsActive())
+        {
+            if (!m_previewSession.Cancel()) return false;
+            if (!Capture(m_current)) return false;
+        }
+        else if (!Restore(m_saved)) return false;
         m_history.clear();
         m_historyCursor = 0;
         return true;
