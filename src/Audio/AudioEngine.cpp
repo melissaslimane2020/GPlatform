@@ -901,8 +901,10 @@ static bool IsValidVoiceStateTransition(AudioPlaybackState from, AudioPlaybackSt
         return to == AudioPlaybackState::Playing || to == AudioPlaybackState::Scheduled ||
             to == AudioPlaybackState::Failed || to == AudioPlaybackState::Invalidated;
     case AudioPlaybackState::Finished:
+        return to == AudioPlaybackState::Playing || to == AudioPlaybackState::Invalidated;
     case AudioPlaybackState::Failed:
-        return to == AudioPlaybackState::Invalidated;
+        // An explicit successful decoder recovery returns a failed voice to Stopped.
+        return to == AudioPlaybackState::Stopped || to == AudioPlaybackState::Invalidated;
     case AudioPlaybackState::Invalidated:
         return false;
     }
