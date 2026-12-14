@@ -129,6 +129,10 @@ namespace GPlatform::Audio
                     source.enabled.store(false, std::memory_order_relaxed);
                     source.current = nullptr;
                     source.currentOffset = 0;
+                    source.gainInitialized = false;
+                    source.gainCurrentLeft = source.gainCurrentRight = 0.0f;
+                    source.gainObservedLeft = source.gainObservedRight = 0.0f;
+                    source.gainRampRemaining = 0;
                     source.write.store(0, std::memory_order_relaxed);
                     source.read.store(0, std::memory_order_relaxed);
                     source.enabled.store(true, std::memory_order_release);
@@ -325,8 +329,35 @@ namespace GPlatform::Audio
 
                                         const auto sourceOffset = static_cast<std::size_t>(sourceFrame) * OutputChannels;
                     const auto outputOffset = static_cast<std::size_t>(frame) * OutputChannels;
-                    output[outputOffset] += block->samples[sourceOffset] * block->leftGain;
-                    output[outputOffset + 1] += block->samples[sourceOffset + 1] * block->rightGain;
+                    if (!source.gainInitialized)
+                    {
+                        source.gainCurrentLeft = source.gainObservedLeft = block->leftGain;
+                        source.gainCurrentRight = source.gainObservedRight = block->rightGain;
+                        source.gainInitialized = true;
+                    }
+                    else if (block->leftGain != source.gainObservedLeft ||
+                        block->rightGain != source.gainObservedRight)
+                    {
+                        source.gainObservedLeft = block->leftGain;
+                        source.gainObservedRight = block->rightGain;
+                        source.gainRampRemaining = (std::max)(1u, sampleRate / 100u);
+                        source.gainRampStepLeft = (source.gainObservedLeft - source.gainCurrentLeft) /
+                            static_cast<float>(source.gainRampRemaining);
+                        source.gainRampStepRight = (source.gainObservedRight - source.gainCurrentRight) /
+                            static_cast<float>(source.gainRampRemaining);
+                    }
+                    if (source.gainRampRemaining != 0)
+                    {
+                        source.gainCurrentLeft += source.gainRampStepLeft;
+                        source.gainCurrentRight += source.gainRampStepRight;
+                        if (--source.gainRampRemaining == 0)
+                        {
+                            source.gainCurrentLeft = source.gainObservedLeft;
+                            source.gainCurrentRight = source.gainObservedRight;
+                        }
+                    }
+                    output[outputOffset] += block->samples[sourceOffset] * source.gainCurrentLeft;
+                    output[outputOffset + 1] += block->samples[sourceOffset + 1] * source.gainCurrentRight;
                     coverage[frame] = 1;
                 }
                 source.readers.fetch_sub(1, std::memory_order_release);
@@ -472,6 +503,11 @@ namespace GPlatform::Audio
             std::atomic<bool> enabled{false};
             const Block* current = nullptr;
             std::uint32_t currentOffset = 0;
+            float gainCurrentLeft = 0.0f, gainCurrentRight = 0.0f;
+            float gainObservedLeft = 0.0f, gainObservedRight = 0.0f;
+            float gainRampStepLeft = 0.0f, gainRampStepRight = 0.0f;
+            std::uint32_t gainRampRemaining = 0;
+            bool gainInitialized = false;
         };
 
         [[nodiscard]] static bool ValidSource(int index) noexcept
