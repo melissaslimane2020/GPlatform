@@ -1,4 +1,5 @@
 #include "GPlatform/Editor/WidgetStylingEngine.hpp"
+#include <stdexcept>
 
 namespace GPlatform::Editor
 {
@@ -8,6 +9,25 @@ namespace GPlatform::Editor
         {
             return static_cast<unsigned>(state) < static_cast<unsigned>(WidgetVisualState::Count);
         }
+    }
+
+    bool WidgetStylingEngine::SetBaseStyle(const std::string& key, const ThemeWidgetStyle& style) noexcept
+    {
+        if (key.empty()) return false;
+        try { m_baseStyles[key] = style; return true; }
+        catch (...) { return false; }
+    }
+
+    ThemeWidgetStyle& WidgetStylingEngine::EditBaseStyle(const std::string& key)
+    {
+        if (key.empty()) throw std::invalid_argument("Widget key cannot be empty.");
+        return m_baseStyles[key];
+    }
+
+    const ThemeWidgetStyle* WidgetStylingEngine::FindBaseStyle(const std::string& key) const noexcept
+    {
+        const auto found = m_baseStyles.find(key);
+        return found == m_baseStyles.end() ? nullptr : &found->second;
     }
 
     bool WidgetStylingEngine::SetStateStyle(const std::string& key, WidgetVisualState state,
@@ -66,6 +86,6 @@ namespace GPlatform::Editor
         return result;
     }
 
-    void WidgetStylingEngine::RemoveWidget(const std::string& key) noexcept { m_entries.erase(key); }
-    void WidgetStylingEngine::Clear() noexcept { m_entries.clear(); }
+    void WidgetStylingEngine::RemoveWidget(const std::string& key) noexcept { m_entries.erase(key); m_baseStyles.erase(key); }
+    void WidgetStylingEngine::Clear() noexcept { m_entries.clear(); m_baseStyles.clear(); }
 }
