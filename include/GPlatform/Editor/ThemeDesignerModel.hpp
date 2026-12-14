@@ -2,6 +2,7 @@
 
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeTokens.hpp"
+#include "GPlatform/Editor/ThemePreviewSession.hpp"
 
 #include <filesystem>
 #include <unordered_map>
@@ -92,6 +93,7 @@ namespace GPlatform::Editor
         [[nodiscard]] static std::vector<std::string> AllTokenKeys();
 
         ThemeManager* m_manager = nullptr;
+        ThemePreviewSession m_previewSession;
         Snapshot m_saved;
         Snapshot m_current;
         std::vector<std::pair<Snapshot, Snapshot>> m_history;
