@@ -47,3 +47,6 @@ See [docs/WORLD_STATE_SYNCHRONIZATION.md](docs/WORLD_STATE_SYNCHRONIZATION.md) f
 ## Asynchronous scene loading
 
 See [docs/ASYNC_SCENE_LOADING.md](docs/ASYNC_SCENE_LOADING.md) for worker-thread scene parsing and validation, non-blocking owner-thread commits, cancellation, failure handling, progress reporting, and integration tests.
+## Scene instancing
+
+See [docs/SCENE_INSTANCING.md](docs/SCENE_INSTANCING.md) for deep scene-template snapshots, independent scene/world instances, entity/component cloning, hierarchy preservation, ownership boundaries, and integration tests.
