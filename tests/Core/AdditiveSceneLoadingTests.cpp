@@ -25,7 +25,6 @@ namespace
         scene.id = "additive-fixture-" + std::to_string(std::hash<std::wstring>{}(name));
         scene.name = name;
         entityId = scene.world.CreateEntity(entityName);
-        scene.world.AddComponent<AdditiveTestComponent>(entityId, AdditiveTestComponent{42});
         if (parentId != 0) (void)scene.world.SetParent(entityId, parentId);
         const auto path = std::filesystem::temp_directory_path() /
             (scene.id + ".gscene");
@@ -133,7 +132,7 @@ namespace
                 "Completed additive requests could not be released.");
         }
 
-        jobs.Stop();
+        (void)jobs.Shutdown();
         std::error_code ignored;
         std::filesystem::remove(firstPath, ignored);
         std::filesystem::remove(secondPath, ignored);
