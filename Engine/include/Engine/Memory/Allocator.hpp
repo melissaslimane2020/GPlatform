@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <unordered_map>
 #include <utility>
@@ -20,6 +21,19 @@ public:
  BudgetAllocator(const BudgetAllocator&)=delete;BudgetAllocator& operator=(const BudgetAllocator&)=delete;
  void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t,std::size_t)noexcept override;
  bool set_limit(std::size_t)noexcept;std::size_t limit()const noexcept;std::size_t live_bytes()const noexcept;std::size_t peak_bytes()const noexcept;std::size_t live_allocations()const noexcept;
+};
+enum class MemoryViolation : std::uint8_t { None, BufferUnderflow, BufferOverflow, UseAfterFree, DoubleFree, InvalidFree };
+struct MemorySafetyStats { std::size_t live_allocations{},live_bytes{},quarantined_allocations{},quarantined_bytes{}; std::uint64_t buffer_underflows{},buffer_overflows{},use_after_free{},double_frees{},invalid_frees{}; MemoryViolation last_violation{MemoryViolation::None}; };
+class GuardedAllocator final:public IAllocator {
+ struct Block{void* raw{};std::byte* user{};std::size_t bytes{},total{},alignment{};};
+ IAllocator& upstream_;mutable std::mutex mutex_;std::unordered_map<void*,Block> live_,freed_;std::deque<Block> quarantine_;std::size_t quarantine_limit_,quarantine_bytes_{},live_bytes_{};MemorySafetyStats stats_{};
+ static constexpr std::size_t GuardSize=16;
+ bool guards_intact(const Block&)const noexcept;bool freed_pattern_intact(const Block&)const noexcept;void record_violation(MemoryViolation)noexcept;void release_oldest()noexcept;
+public:
+ explicit GuardedAllocator(IAllocator&,std::size_t quarantine_limit_bytes=1024*1024)noexcept;~GuardedAllocator()override;
+ GuardedAllocator(const GuardedAllocator&)=delete;GuardedAllocator& operator=(const GuardedAllocator&)=delete;
+ void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t=0,std::size_t=alignof(std::max_align_t))noexcept override;
+ bool validate()noexcept;MemorySafetyStats stats()const noexcept;void set_quarantine_limit(std::size_t)noexcept;void drain_quarantine()noexcept;
 };
 class PoolAllocator final:public IAllocator{struct Node{Node* next;};std::byte* storage_{};Node* free_{};std::size_t block_size_{},capacity_{},available_{};std::vector<std::uint8_t> in_use_;mutable std::mutex mutex_;
 public:PoolAllocator(std::size_t block_size,std::size_t blocks);~PoolAllocator()override;PoolAllocator(const PoolAllocator&)=delete;PoolAllocator& operator=(const PoolAllocator&)=delete;void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t,std::size_t)noexcept override;std::size_t available()const noexcept;};

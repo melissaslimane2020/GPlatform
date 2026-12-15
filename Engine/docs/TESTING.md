@@ -28,3 +28,6 @@ Consumers use find_package(Engine CONFIG REQUIRED) and link Engine::Engine. A te
 
 ## Memory benchmark
 Build `engine_memory_benchmark` and run `./engine_memory_benchmark 1000000`. It emits CSV with completed operations, elapsed wall time, operations/second, and peak requested bytes. Compare runs on the same machine, compiler, build type, and iteration count; the harness is a measurement tool, not a portable performance guarantee.
+
+## Guarded allocator tests
+The dedicated memory-safety test exercises prefix/suffix red-zones, freed-payload mutation during quarantine, double/foreign frees, alignment, and quarantine eviction. Run under ASan/UBSan/TSan in separate instrumented builds. Sanitizers are defect detectors, not proof of absence of defects or production mitigations. Reference: https://clang.llvm.org/docs/AddressSanitizer.html
