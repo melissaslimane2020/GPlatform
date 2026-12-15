@@ -1,4 +1,7 @@
 #include "GPlatform/Scene/WorldStreamingSystem.hpp"
+#include "GPlatform/Scene/WorldPartitioningSystem.hpp"
+
+#include <limits>
 
 #include <cstdlib>
 #include <iostream>
@@ -92,6 +95,102 @@ namespace
         Require(streaming.Update(world, distant), "Failed-save completion update failed.");
         Require(world.FindEntity(1) != nullptr, "Failed persistence incorrectly removed live entities.");
         Require(streaming.Stats().saveFailures == 1, "Save failure was not counted.");
+    }
+
+    void TestWorldPartitioningAndSpatialQueries()
+    {
+        WorldPartitionConfig config;
+        config.regionSize = 100.0;
+        WorldPartitioningSystem partitioning(config);
+        World world;
+
+        const EntityId west = world.CreateEntity("west-boundary");
+        TransformComponent westTransform;
+        westTransform.position[0] = -0.01f;
+        westTransform.position[2] = 0.0f;
+        world.AddComponent<TransformComponent>(west, westTransform);
+
+        const EntityId northEast = world.CreateEntity("north-east");
+        TransformComponent northEastTransform;
+        northEastTransform.position[0] = 100.0f;
+        northEastTransform.position[2] = 100.0f;
+        world.AddComponent<TransformComponent>(northEast, northEastTransform);
+
+        (void)world.CreateEntity("non-spatial-entity");
+        std::string error;
+        Require(partitioning.Synchronize(world, &error), "Initial world partition synchronization failed.");
+        Require(partitioning.Validate(world, &error), "Initial partition index invariants failed.");
+
+        WorldRegionKey key;
+        Require(partitioning.FindRegion(west, key) && key == WorldRegionKey{-1, 0},
+            "Negative world coordinates were not assigned using floor semantics.");
+        Require(partitioning.FindRegion(northEast, key) && key == WorldRegionKey{1, 1},
+            "Exact positive region boundaries were not assigned to the next region.");
+
+        const auto initialStats = partitioning.Stats();
+        Require(initialStats.regions == 2 && initialStats.assignedEntities == 2 &&
+            initialStats.unassignedEntities == 1,
+            "Partition statistics do not reflect actual ECS membership.");
+
+        const auto nearby = partitioning.QueryEntities(world, {-10.0, -10.0, 10.0, 10.0});
+        Require(nearby.size() == 1 && nearby.front().id == west,
+            "Exact spatial query returned incorrect entities.");
+        Require(partitioning.GetRegionEntities({-1, 0}).size() == 1,
+            "Region membership lookup returned incorrect entity count.");
+        Require(partitioning.GetNeighbors({0, 0}, false).size() == 4 &&
+            partitioning.GetNeighbors({0, 0}, true).size() == 8,
+            "Cardinal/diagonal neighbor enumeration is incorrect.");
+
+        auto* movedTransform = world.GetComponent<TransformComponent>(west);
+        Require(movedTransform != nullptr, "Expected transform component was not found.");
+        movedTransform->position[0] = 101.0f;
+        movedTransform->position[2] = 101.0f;
+        Require(partitioning.Synchronize(world, &error), "Partition migration synchronization failed.");
+        Require(partitioning.FindRegion(west, key) && key == WorldRegionKey{1, 1},
+            "Entity movement did not migrate its spatial partition membership.");
+        Require(partitioning.Stats().migrationCount == 1,
+            "Partition migration was not recorded exactly once.");
+        Require(partitioning.Validate(world, &error), "Partition invariants failed after migration.");
+
+        Require(world.DestroyEntity(northEast), "Test entity destruction failed.");
+        Require(partitioning.Synchronize(world, &error), "Partition removal synchronization failed.");
+        Require(!partitioning.FindRegion(northEast, key),
+            "Destroyed entity remained in the partition index.");
+        Require(partitioning.Stats().removalCount == 1,
+            "Destroyed entity removal was not recorded.");
+
+        WorldPartitionAabb bounds;
+        Require(partitioning.GetRegionBounds({1, 1}, bounds) &&
+            bounds.minX == 100.0 && bounds.minZ == 100.0 &&
+            bounds.maxX == 200.0 && bounds.maxZ == 200.0,
+            "Partition world-space bounds are incorrect.");
+
+        WorldRegionKey invalid;
+        Require(!partitioning.ToRegion(std::numeric_limits<double>::quiet_NaN(), 0.0, invalid),
+            "Non-finite coordinates must be rejected.");
+        World otherWorld;
+        Require(!partitioning.Synchronize(otherWorld, &error),
+            "A partition index must reject a different World instance.");
+        partitioning.Reset();
+        Require(partitioning.Synchronize(otherWorld, &error),
+            "Reset did not allow the partition index to bind to a replacement World.");
+    }
+
+    void TestWorldPartitioningRejectsInvalidConfiguration()
+    {
+        bool rejected = false;
+        try
+        {
+            WorldPartitionConfig config;
+            config.regionSize = 0.0;
+            WorldPartitioningSystem invalid(config);
+            (void)invalid;
+        }
+        catch (const std::invalid_argument&)
+        {
+            rejected = true;
+        }
+        Require(rejected, "World partitioning accepted a zero-sized region.");
     }
 }
 
