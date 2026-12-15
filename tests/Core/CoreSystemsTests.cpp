@@ -3,7 +3,6 @@
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
 #include "GPlatform/Core/SystemScheduler.hpp"
-#include "GPlatform/Core/SystemScheduler.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
@@ -104,6 +103,71 @@ int main()
     selfToken = events.Subscribe<Ping>([&](const Ping&) { Require(events.Unsubscribe<Ping>(selfToken)); });
     events.Publish(Ping{1});
     events.Publish(Ping{1});
+
+    // Component lifecycle events distinguish first insertion, replacement/update,
+    // explicit removal, entity teardown, and component-set replacement.
+    {
+        struct LifecycleProbe { int value = 0; };
+        using namespace GPlatform::Scene;
+        Core::EventBus lifecycleBus;
+        World lifecycleWorld;
+        lifecycleWorld.SetEventBus(&lifecycleBus);
+        std::vector<ComponentLifecycleEvent> lifecycleEvents;
+        lifecycleBus.Subscribe<ComponentLifecycleEvent>([&](const ComponentLifecycleEvent& event)
+        {
+            if (event.component == std::type_index(typeid(LifecycleProbe)))
+                lifecycleEvents.push_back(event);
+        });
+
+        const auto first = lifecycleWorld.CreateEntity("Lifecycle first");
+        const auto firstHandle = lifecycleWorld.GetHandle(first);
+        lifecycleWorld.AddComponent<LifecycleProbe>(first, LifecycleProbe{1});
+        Require(lifecycleWorld.GetComponent<LifecycleProbe>(first)->value == 1);
+        lifecycleWorld.AddComponent<LifecycleProbe>(first, LifecycleProbe{2});
+        Require(lifecycleWorld.GetComponent<LifecycleProbe>(first)->value == 2);
+        Require(lifecycleWorld.RemoveComponent<LifecycleProbe>(first));
+        Require(!lifecycleWorld.RemoveComponent<LifecycleProbe>(first));
+        Require(lifecycleEvents.size() == 3);
+        Require(lifecycleEvents[0].action == ComponentLifecycleAction::Created);
+        Require(lifecycleEvents[1].action == ComponentLifecycleAction::Updated);
+        Require(lifecycleEvents[2].action == ComponentLifecycleAction::Destroyed);
+        for (const auto& event : lifecycleEvents)
+            Require(event.entity == first && event.handle == firstHandle);
+
+        lifecycleEvents.clear();
+        const auto second = lifecycleWorld.CreateEntity("Lifecycle teardown");
+        const auto secondHandle = lifecycleWorld.GetHandle(second);
+        lifecycleWorld.AddComponent<LifecycleProbe>(second, LifecycleProbe{3});
+        Require(lifecycleWorld.DestroyEntity(secondHandle));
+        Require(lifecycleEvents.size() == 2);
+        Require(lifecycleEvents[0].action == ComponentLifecycleAction::Created);
+        Require(lifecycleEvents[1].action == ComponentLifecycleAction::Destroyed);
+        Require(lifecycleEvents[1].handle == secondHandle);
+        Require(lifecycleWorld.ComponentCount<LifecycleProbe>() == 0);
+
+        // Replacing a destination's component set emits destruction for the old
+        // instance and creation for the copied-in instance.
+        lifecycleEvents.clear();
+        const auto source = lifecycleWorld.CreateEntity("Lifecycle source");
+        const auto destination = lifecycleWorld.CreateEntity("Lifecycle destination");
+        lifecycleWorld.AddComponent<LifecycleProbe>(source, LifecycleProbe{10});
+        lifecycleWorld.AddComponent<LifecycleProbe>(destination, LifecycleProbe{20});
+        lifecycleEvents.clear();
+        Require(lifecycleWorld.ReplaceEntityComponentsFrom(destination, lifecycleWorld, source) == false);
+        World sourceWorld;
+        World destinationWorld;
+        sourceWorld.AddComponent<LifecycleProbe>(sourceWorld.CreateEntity("Source"), LifecycleProbe{30});
+        const auto destinationEntity = destinationWorld.CreateEntity("Destination");
+        destinationWorld.AddComponent<LifecycleProbe>(destinationEntity, LifecycleProbe{40});
+        destinationWorld.SetEventBus(&lifecycleBus);
+        lifecycleEvents.clear();
+        Require(destinationWorld.ReplaceEntityComponentsFrom(destinationEntity, sourceWorld,
+            sourceWorld.GetEntities().front().id));
+        Require(lifecycleEvents.size() == 2);
+        Require(lifecycleEvents[0].action == ComponentLifecycleAction::Destroyed);
+        Require(lifecycleEvents[1].action == ComponentLifecycleAction::Created);
+        Require(destinationWorld.GetComponent<LifecycleProbe>(destinationEntity)->value == 30);
+    }
 
     // ECS system scheduling: stable dependency order, disabled/failed dependency
     // propagation, cycle/missing dependency validation, and runtime registration rules.
