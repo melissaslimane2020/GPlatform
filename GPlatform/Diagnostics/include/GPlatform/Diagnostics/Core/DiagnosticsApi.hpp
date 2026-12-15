@@ -59,14 +59,14 @@ struct TraceId{std::string value;static TraceId Generate();bool Empty()const{ret
 struct TraceContext{TraceId traceId;std::string spanId,parentSpanId;};
 struct Span{TraceContext context;std::string name;std::chrono::steady_clock::time_point start,end;bool ended{};};
 class Tracer{public:explicit Tracer(std::size_t capacity=100000):capacity_(std::max<std::size_t>(1,capacity)){}std::shared_ptr<Span>StartSpan(std::string,const TraceContext*parent=nullptr);void EndSpan(const std::shared_ptr<Span>&);std::vector<Span>Snapshot()const;void Clear();private:std::size_t capacity_;mutable std::mutex mutex_;std::vector<Span>spans_;};
-class SpanScope{public:SpanScope(Tracer&t,std::string n,const TraceContext*p=nullptr):t_(t),s_(t.StartSpan(std::move(n),p)){}~SpanScope(){t_.EndSpan(s_);}std::shared_ptr<Span>Get()const{return s_;}private:Tracer&t_;std::shared_ptr<Span>s_;};
+class SpanScope{public:SpanScope(Tracer&t,std::string n,const TraceContext*p=nullptr):t_(t),s_(t.StartSpan(std::move(n),p)){}SpanScope(const SpanScope&)=delete;SpanScope&operator=(const SpanScope&)=delete;~SpanScope(){t_.EndSpan(s_);}std::shared_ptr<Span>Get()const{return s_;}private:Tracer&t_;std::shared_ptr<Span>s_;};
 struct ProfileEntry{std::uint64_t calls{};double totalMs{},minMs{},maxMs{};};
 struct ProfileSnapshot{std::map<std::string,ProfileEntry>entries;};
 class Profiler{public:void Record(std::string,double);ProfileSnapshot Snapshot()const;void Reset();private:mutable std::mutex mutex_;ProfileSnapshot data_;};
-class ProfileScope{public:ProfileScope(Profiler&p,std::string n):p_(p),n_(std::move(n)){}~ProfileScope(){p_.Record(n_,timer_.ElapsedMilliseconds());}private:Profiler&p_;std::string n_;Timer timer_;};
+class ProfileScope{public:ProfileScope(Profiler&p,std::string n):p_(p),n_(std::move(n)){}ProfileScope(const ProfileScope&)=delete;ProfileScope&operator=(const ProfileScope&)=delete;~ProfileScope(){p_.Record(n_,timer_.ElapsedMilliseconds());}private:Profiler&p_;std::string n_;Timer timer_;};
 struct CrashReport{std::string application,reason,platform;std::vector<std::string>breadcrumbs;};
 class MinidumpWriter{public:static DiagnosticResult<void>Write(const std::filesystem::path&);};
-class CrashReporter{public:explicit CrashReporter(std::filesystem::path p):directory_(std::move(p)){}~CrashReporter();DiagnosticResult<std::filesystem::path>Write(const CrashReport&);DiagnosticResult<void>InstallTerminateHandler();private:static void TerminateHandler()noexcept;std::filesystem::path directory_;static std::atomic<CrashReporter*>active_;static std::terminate_handler previousHandler_;};
+class CrashReporter{public:explicit CrashReporter(std::filesystem::path p):directory_(std::move(p)){}~CrashReporter();CrashReporter(const CrashReporter&)=delete;CrashReporter&operator=(const CrashReporter&)=delete;DiagnosticResult<std::filesystem::path>Write(const CrashReport&);DiagnosticResult<void>InstallTerminateHandler();private:static void TerminateHandler()noexcept;std::filesystem::path directory_;static std::atomic<CrashReporter*>active_;static std::terminate_handler previousHandler_;};
 class CrashHandler{public:static DiagnosticResult<void>Install(CrashReporter& reporter){return reporter.InstallTerminateHandler();}};
 struct HealthCheck{std::string name;std::function<DiagnosticResult<void>()>check;};
 struct DiagnosticAlert{std::string check,message;DiagnosticSeverity severity{DiagnosticSeverity::Warning};};
