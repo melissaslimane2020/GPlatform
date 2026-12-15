@@ -31,3 +31,7 @@ See [docs/EVENT_MIDDLEWARE_PIPELINE.md](docs/EVENT_MIDDLEWARE_PIPELINE.md) for t
 ## Scope
 
 This is an actively developing editor foundation, not yet a complete game engine. Rendering, viewport, physics, audio, scripting, asset importers, and game packaging remain future work. No Windows build or runtime test is claimed until verified with MSVC on Windows.
+
+## World streaming
+
+See [docs/WORLD_STREAMING.md](docs/WORLD_STREAMING.md) for asynchronous region loading, ECS-safe commits, persistence-before-unload, scheduler integration, diagnostics, and provider requirements.
