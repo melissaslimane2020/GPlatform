@@ -8,7 +8,7 @@
 #include <string_view>
 namespace Engine {
 class MemoryManager {
- struct PoolEntry { std::unique_ptr<PoolAllocator> allocator; EngineResourceGovernor::Reservation reservation; };
+ struct PoolEntry { EngineResourceGovernor::Reservation reservation; std::unique_ptr<PoolAllocator> allocator; };
  HeapAllocator heap_;
  EngineResourceGovernor governor_;
  GovernedAllocator governed_;
@@ -20,6 +20,7 @@ class MemoryManager {
  std::unordered_map<void*,CategorizedAllocation> categorized_live_;
 public:
  explicit MemoryManager(std::size_t global_limit=256u*1024u*1024u);
+ ~MemoryManager();
  void* allocate(std::size_t bytes,std::size_t alignment=alignof(std::max_align_t)){return tracked_.allocate(bytes,alignment);}
  void* allocate(std::string_view category,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t));
  void deallocate(void* p)noexcept;
