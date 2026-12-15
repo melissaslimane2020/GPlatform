@@ -1,5 +1,6 @@
 #include "Engine/Memory/EngineResourceGovernor.hpp"
 #include "Engine/Memory/MemoryManager.hpp"
+#include "Engine/Runtime/Engine.hpp"
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -10,9 +11,27 @@
 #include <thread>
 #include <vector>
 using Engine::EngineResourceGovernor;
+
+class MemoryConsumerSubsystem final:public Engine::ISubsystem {
+ Engine::MemoryManager* memory_{};void* allocation_{};
+public:
+ void bind_memory_manager(Engine::MemoryManager& memory)noexcept override{memory_=&memory;}
+ std::string_view name()const noexcept override{return "memory-consumer";}
+ Engine::Result<void> initialize()override{if(!memory_)return Engine::Result<void>::failure(Engine::ErrorCode::InvalidState,"Memory manager was not injected");allocation_=memory_->allocate(64);if(!allocation_)return Engine::Result<void>::failure(Engine::ErrorCode::Internal,"Governed allocation failed");return Engine::Result<void>::success();}
+ void update(double)override{}
+ void shutdown()noexcept override{if(memory_&&allocation_)memory_->deallocate(allocation_);allocation_=nullptr;}
+};
+
 static void setup(EngineResourceGovernor& g){assert(g.set_category_limit("textures",600));assert(g.set_category_limit("geometry",400));}
 static void unit(){EngineResourceGovernor g(1000);setup(g);auto a=g.try_reserve("textures",400);assert(a&&a.bytes()==400);auto b=g.try_reserve("geometry",400);assert(b);assert(!g.try_reserve("textures",201));auto s=g.snapshot();assert(s.global_used==800&&s.global_peak==800);assert(s.categories.at("textures").used==400);a.reset();assert(g.snapshot().global_used==400);}
 static void integration(){
+ Engine::EngineRuntime runtime;
+ auto consumer=std::make_unique<MemoryConsumerSubsystem>();
+ assert(runtime.add_subsystem(std::move(consumer)));
+ assert(runtime.initialize(1));
+ assert(runtime.memory().resource_snapshot().global_used==64);
+ runtime.shutdown();
+ assert(runtime.memory().resource_snapshot().global_used==0);
  Engine::MemoryManager memory(1024);
  assert(memory.set_category_limit("general",768));
  void* p=memory.allocate(700,64);assert(p&&memory.live_bytes()==700);auto leaks=memory.leaks();assert(leaks.size()==1&&leaks.front().second.bytes==700);
