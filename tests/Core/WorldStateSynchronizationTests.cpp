@@ -107,6 +107,30 @@ namespace
             "Conflict/rejection counters are incorrect.");
     }
 
+    void TestSchedulerIntegration()
+    {
+        World world;
+        SystemScheduler scheduler;
+        WorldStateSynchronization<PublishedWorldState> sync(
+            [](const World& source, PublishedWorldState& snapshot, std::string&)
+            {
+                snapshot.entities = source.EntityCount();
+                return true;
+            });
+        const auto token = sync.RegisterWith(scheduler);
+        Require(token != 0, "Scheduler registration returned an invalid token.");
+        (void)sync.Submit([](World& target, std::string&)
+        {
+            (void)target.CreateEntity("scheduler-committed");
+            return true;
+        });
+        scheduler.Update(world, 1.0f / 60.0f);
+        Require(world.EntityCount() == 1 && sync.Version() == 1,
+            "Scheduler did not drain and commit the queued world transaction.");
+        Require(sync.ReadSnapshot() && sync.ReadSnapshot()->entities == 1,
+            "Scheduler integration did not publish the resulting snapshot.");
+    }
+
     void TestQueueCapacityAndThreadOwnership()
     {
         WorldStateSynchronization<PublishedWorldState> sync(
@@ -137,6 +161,7 @@ int main()
         TestCrossThreadSubmissionAndSnapshotPublication();
         TestOptimisticConflictAndRejectedMutation();
         TestQueueCapacityAndThreadOwnership();
+        TestSchedulerIntegration();
         std::cout << "PASS world state synchronization: concurrent producers, snapshots, version conflicts, queue bounds, owner-thread enforcement\n";
         return EXIT_SUCCESS;
     }
