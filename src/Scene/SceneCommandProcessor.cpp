@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Scene/CommandParameterExtractor.hpp"
 
 #include <Windows.h>
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <cwctype>
 #include <initializer_list>
 #include <memory>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -235,25 +237,15 @@ namespace GPlatform::Scene
             }
 
             std::vector<float> positional;
+            std::wstring namedParameterText;
+            std::vector<std::size_t> namedParameterColumns;
             for (std::size_t i = args; i < tokens.size(); ++i)
             {
-                const auto equal = tokens[i].value.find(L'=');
-                if (equal != std::wstring::npos)
+                if (tokens[i].value.find(L'=') != std::wstring::npos)
                 {
-                    const auto key = Lower(tokens[i].value.substr(0, equal));
-                    const auto valueText = tokens[i].value.substr(equal + 1);
-                    const int axis = key == L"x" ? 0 : key == L"y" ? 1 : key == L"z" ? 2 : -1;
-                    if (axis < 0 || command.specified[axis])
-                    {
-                        AddDiagnostic(result, tokens[i], line, L"Unknown or duplicate axis; use x=, y=, or z=.");
-                        return;
-                    }
-                    if (!ParseFloat(valueText, command.values[axis]))
-                    {
-                        AddDiagnostic(result, tokens[i], line, L"Axis value must be a finite number.");
-                        return;
-                    }
-                    command.specified[axis] = true;
+                    if (!namedParameterText.empty()) namedParameterText.push_back(L' ');
+                    namedParameterColumns.push_back(tokens[i].column);
+                    namedParameterText += tokens[i].value;
                 }
                 else
                 {
@@ -264,6 +256,55 @@ namespace GPlatform::Scene
                         return;
                     }
                     positional.push_back(number);
+                }
+            }
+
+            if (!namedParameterText.empty())
+            {
+                const auto extracted = CommandParameterExtractor::Extract(namedParameterText);
+                if (!extracted.Succeeded())
+                {
+                    const std::size_t column = namedParameterColumns.empty() ? tokens[args].column : namedParameterColumns.front();
+                    result.diagnostics.push_back({line, column, extracted.diagnostics.front().message});
+                    return;
+                }
+                for (const auto& parameter : extracted.parameters)
+                {
+                    const int axis = parameter.name == L"x" ? 0 :
+                        parameter.name == L"y" ? 1 : parameter.name == L"z" ? 2 : -1;
+                    if (axis < 0 || command.specified[axis])
+                    {
+                        result.diagnostics.push_back({line, command.column,
+                            L"Unknown or duplicate axis; use x=, y=, or z=."});
+                        return;
+                    }
+
+                    const bool compatible =
+                        parameter.type == CommandParameterType::Number ||
+                        (parameter.type == CommandParameterType::Length &&
+                            (command.kind == SceneCommandKind::SetPosition ||
+                             command.kind == SceneCommandKind::Translate)) ||
+                        (parameter.type == CommandParameterType::Angle &&
+                            command.kind == SceneCommandKind::SetRotation);
+                    if (!compatible)
+                    {
+                        result.diagnostics.push_back({line, command.column,
+                            command.kind == SceneCommandKind::SetRotation
+                                ? L"Rotation axes accept plain numbers (radians) or deg/rad angles."
+                                : command.kind == SceneCommandKind::SetPosition || command.kind == SceneCommandKind::Translate
+                                    ? L"Position axes accept plain numbers or m/cm/mm lengths."
+                                    : L"Scale axes accept finite numeric factors only."});
+                        return;
+                    }
+                    if (!std::isfinite(parameter.numericValue) ||
+                        parameter.numericValue > static_cast<double>((std::numeric_limits<float>::max)()) ||
+                        parameter.numericValue < -static_cast<double>((std::numeric_limits<float>::max)()))
+                    {
+                        result.diagnostics.push_back({line, command.column, L"Parameter is outside the supported float range."});
+                        return;
+                    }
+                    command.values[axis] = static_cast<float>(parameter.numericValue);
+                    command.specified[axis] = true;
                 }
             }
 
