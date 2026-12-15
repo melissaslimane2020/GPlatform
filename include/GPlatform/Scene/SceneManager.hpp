@@ -5,6 +5,7 @@
 #include "GPlatform/Scene/SceneDependencyGraph.hpp"
 #include "GPlatform/Scene/SceneInstancingSystem.hpp"
 #include "GPlatform/Scene/SceneReferenceManager.hpp"
+#include "GPlatform/Scene/SceneProfiler.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -121,6 +122,16 @@ namespace GPlatform::Scene
         [[nodiscard]] const SceneInstancingSystem& GetSceneInstancingSystem() const noexcept
         { return m_instancing; }
 
+        // Runtime entry points: the game loop reports measured frame and phase
+        // durations against the exact active or instantiated scene identity.
+        void RecordSceneFrame(const Scene& scene, double frameMilliseconds)
+        { m_profiler.RecordFrame(scene, frameMilliseconds); }
+        void RecordScenePhase(const std::string& sceneId, const std::string& phase,
+            double milliseconds)
+        { m_profiler.RecordPhase(sceneId, phase, milliseconds); }
+        [[nodiscard]] SceneProfiler& GetSceneProfiler() noexcept { return m_profiler; }
+        [[nodiscard]] const SceneProfiler& GetSceneProfiler() const noexcept { return m_profiler; }
+
         void Close() noexcept;
         [[nodiscard]] Scene* GetCurrentScene() noexcept { return m_current.get(); }
         [[nodiscard]] const Scene* GetCurrentScene() const noexcept { return m_current.get(); }
@@ -147,6 +158,7 @@ namespace GPlatform::Scene
         SceneDependencyGraph m_dependencyGraph;
         SceneInstancingSystem m_instancing;
         SceneReferenceManager m_references;
+        SceneProfiler m_profiler;
         std::string m_editorSandboxId;
         std::string m_editorSandboxBaseSceneId;
         std::uint64_t m_editorSandboxBaseGeneration = 0;
