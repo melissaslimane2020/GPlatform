@@ -9,7 +9,7 @@
 #include "Engine/Memory/EngineResourceGovernor.hpp"
 namespace Engine {
 class IAllocator{public:virtual ~IAllocator()=default;virtual void* allocate(std::size_t bytes,std::size_t alignment=alignof(std::max_align_t))=0;virtual void deallocate(void*,std::size_t bytes=0,std::size_t alignment=alignof(std::max_align_t))noexcept=0;};
-class HeapAllocator final:public IAllocator{public:void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t,std::size_t)noexcept override;};
+class HeapAllocator final:public IAllocator{public:void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t=0,std::size_t=alignof(std::max_align_t))noexcept override;};
 struct AllocationRecord{std::size_t bytes{},alignment{};};
 
  // Applies governor quotas to each real upstream allocation. Governor lifetime must
@@ -24,12 +24,12 @@ struct AllocationRecord{std::size_t bytes{},alignment{};};
   ~GovernedAllocator()override;
   GovernedAllocator(const GovernedAllocator&)=delete; GovernedAllocator& operator=(const GovernedAllocator&)=delete;
   void* allocate(std::size_t,std::size_t)override;
-  void deallocate(void*,std::size_t,std::size_t)noexcept override;
+  void deallocate(void*,std::size_t=0,std::size_t=alignof(std::max_align_t))noexcept override;
   std::size_t live_allocations()const noexcept;
  };
 
 class TrackingAllocator final:public IAllocator{IAllocator& upstream_;mutable std::mutex mutex_;std::unordered_map<void*,AllocationRecord> live_;std::size_t live_bytes_{},peak_bytes_{};
-public:explicit TrackingAllocator(IAllocator& a):upstream_(a){}~TrackingAllocator()override;void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t,std::size_t)noexcept override;std::vector<std::pair<void*,AllocationRecord>> leaks()const;std::size_t live_allocations()const;std::size_t live_bytes()const;std::size_t peak_bytes()const;};
+public:explicit TrackingAllocator(IAllocator& a):upstream_(a){}~TrackingAllocator()override;void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t=0,std::size_t=alignof(std::max_align_t))noexcept override;std::vector<std::pair<void*,AllocationRecord>> leaks()const;std::size_t live_allocations()const;std::size_t live_bytes()const;std::size_t peak_bytes()const;};
 // Enforces a hard byte budget across concurrent callers. Unknown and duplicate frees are ignored.
 class BudgetAllocator final:public IAllocator{
  IAllocator& upstream_;mutable std::mutex mutex_;std::unordered_map<void*,AllocationRecord> live_;std::size_t limit_,live_bytes_{},peak_bytes_{};
@@ -37,7 +37,7 @@ public:
  explicit BudgetAllocator(IAllocator& upstream,std::size_t byte_limit):upstream_(upstream),limit_(byte_limit){}
  ~BudgetAllocator()override;
  BudgetAllocator(const BudgetAllocator&)=delete;BudgetAllocator& operator=(const BudgetAllocator&)=delete;
- void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t,std::size_t)noexcept override;
+ void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t=0,std::size_t=alignof(std::max_align_t))noexcept override;
  bool set_limit(std::size_t)noexcept;std::size_t limit()const noexcept;std::size_t live_bytes()const noexcept;std::size_t peak_bytes()const noexcept;std::size_t live_allocations()const noexcept;
 };
 enum class MemoryViolation : std::uint8_t { None, BufferUnderflow, BufferOverflow, UseAfterFree, DoubleFree, InvalidFree };
@@ -54,5 +54,5 @@ public:
  bool validate()noexcept;MemorySafetyStats stats()const noexcept;void set_quarantine_limit(std::size_t)noexcept;void drain_quarantine()noexcept;
 };
 class PoolAllocator final:public IAllocator{struct Node{Node* next;};std::byte* storage_{};Node* free_{};std::size_t block_size_{},capacity_{},available_{};std::vector<std::uint8_t> in_use_;mutable std::mutex mutex_;
-public:PoolAllocator(std::size_t block_size,std::size_t blocks);~PoolAllocator()override;PoolAllocator(const PoolAllocator&)=delete;PoolAllocator& operator=(const PoolAllocator&)=delete;void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t,std::size_t)noexcept override;std::size_t available()const noexcept;};
+public:PoolAllocator(std::size_t block_size,std::size_t blocks);~PoolAllocator()override;PoolAllocator(const PoolAllocator&)=delete;PoolAllocator& operator=(const PoolAllocator&)=delete;void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t=0,std::size_t=alignof(std::max_align_t))noexcept override;std::size_t available()const noexcept;};
 }
