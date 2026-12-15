@@ -14,95 +14,50 @@
 #include <filesystem>
 #include <span>
 #include <type_traits>
-
 namespace Engine {
 enum class EngineState{Created,Initializing,Initialized,Running,Stopping,Stopped,Failed};
 enum class FaultIsolationPolicy{FailFast,QuarantineSubsystem};
 enum class SubsystemHealth{Registered,Initialized,Quarantined,Stopped};
 struct SubsystemFault{std::string subsystem;Error error;std::uint64_t tick{};};
-struct SubsystemSnapshot {
- std::string name;
- SubsystemHealth health{SubsystemHealth::Registered};
- Serialization::Value state;
-};
-struct EngineRuntimeSnapshot {
+struct SubsystemSnapshot{std::string name;SubsystemHealth health{SubsystemHealth::Registered};Serialization::Value state;};
+struct EngineRuntimeSnapshot{
  static constexpr std::uint32_t CurrentVersion=1;
- std::uint32_t version{CurrentVersion};
- std::uint64_t tick_count{};
- bool deterministic{};
- std::uint32_t tick_rate_numerator{60},tick_rate_denominator{1};
- std::uint64_t rng_state{};
+ std::uint32_t version{CurrentVersion};std::uint64_t tick_count{};bool deterministic{};
+ std::uint32_t tick_rate_numerator{60},tick_rate_denominator{1};std::uint64_t rng_state{};
  FaultIsolationPolicy fault_policy{FaultIsolationPolicy::FailFast};
- std::vector<SubsystemSnapshot> subsystems;
- std::vector<SubsystemFault> faults;
+ std::vector<SubsystemSnapshot> subsystems;std::vector<SubsystemFault> faults;
 };
-class EngineSnapshotCodec {
+class EngineSnapshotCodec{public:static Result<std::vector<std::byte>> encode(const EngineRuntimeSnapshot&);static Result<EngineRuntimeSnapshot> decode(std::span<const std::byte>);};
+class EngineSnapshotStore{public:static Result<void> save(const std::filesystem::path&,const EngineRuntimeSnapshot&);static Result<EngineRuntimeSnapshot> load(const std::filesystem::path&);};
+class ISubsystem{
 public:
- static Result<std::vector<std::byte>> encode(const EngineRuntimeSnapshot&);
- static Result<EngineRuntimeSnapshot> decode(std::span<const std::byte>);
+ virtual ~ISubsystem()=default;virtual std::string_view name()const noexcept=0;
+ virtual Result<void> initialize()=0;virtual void update(double)=0;virtual void shutdown()noexcept=0;
+ virtual Result<Serialization::Value> capture_state()const{return Result<Serialization::Value>::failure(ErrorCode::InvalidState,"Subsystem does not support state snapshots",std::string(name()));}
+ virtual Result<void> validate_restore_state(const Serialization::Value&)const{return Result<void>::failure(ErrorCode::InvalidState,"Subsystem does not support state restoration",std::string(name()));}
+ virtual Result<void> restore_state(const Serialization::Value&){return Result<void>::failure(ErrorCode::InvalidState,"Subsystem does not support state restoration",std::string(name()));}
 };
-class EngineSnapshotStore {
+class EngineRuntime{
+ EngineState state_{EngineState::Created};std::vector<std::unique_ptr<ISubsystem>> systems_;
+ std::vector<std::vector<std::string>> dependencies_;std::vector<std::size_t> execution_order_,initialized_order_;
+ std::vector<SubsystemHealth> health_;std::vector<SubsystemFault> faults_;
+ FaultIsolationPolicy fault_policy_{FaultIsolationPolicy::FailFast};std::uint64_t tick_count_{};
+ bool deterministic_mode_{};std::uint32_t tick_rate_numerator_{60},tick_rate_denominator_{1};
+ std::uint64_t rng_state_{};double fixed_delta_{1.0/60.0};std::unique_ptr<ThreadPool> workers_;
+ EventBus events_;AdvancedEventBus advanced_events_;Clock clock_;mutable std::mutex snapshot_mutex_;
+ Result<std::vector<std::size_t>> build_execution_order()const;
 public:
- // The journal provides framed checksums and synchronous durability barriers.
- static Result<void> save(const std::filesystem::path&,const EngineRuntimeSnapshot&);
- static Result<EngineRuntimeSnapshot> load(const std::filesystem::path&);
-};
-class ISubsystem {
-public:
- virtual ~ISubsystem()=default;
- virtual std::string_view name()const noexcept=0;
- virtual Result<void> initialize()=0;
- virtual void update(double)=0;
- virtual void shutdown()noexcept=0;
- // A subsystem must opt in explicitly; the default fails closed rather than saving an incomplete snapshot.
- virtual Result<Serialization::Value> capture_state()const {
-  return Result<Serialization::Value>::failure(ErrorCode::InvalidState,"Subsystem does not support state snapshots",std::string(name()));
- }
- // Validate must be side-effect free. restore_state must provide a strong failure guarantee.
- virtual Result<void> validate_restore_state(const Serialization::Value&)const {
-  return Result<void>::failure(ErrorCode::InvalidState,"Subsystem does not support state restoration",std::string(name()));
- }
- virtual Result<void> restore_state(const Serialization::Value&) {
-  return Result<void>::failure(ErrorCode::InvalidState,"Subsystem does not support state restoration",std::string(name()));
- }
-};
-class EngineRuntime {
- EngineState state_{EngineState::Created};
- std::vector<std::unique_ptr<ISubsystem>> systems_;
- std::size_t initialized_count_{};
- std::vector<SubsystemHealth> health_;
- std::vector<SubsystemFault> faults_;
- FaultIsolationPolicy fault_policy_{FaultIsolationPolicy::FailFast};
- std::uint64_t tick_count_{};
- bool deterministic_mode_{};
- std::uint32_t tick_rate_numerator_{60},tick_rate_denominator_{1};
- std::uint64_t rng_state_{};
- double fixed_delta_{1.0/60.0};
- std::unique_ptr<ThreadPool> workers_;
- EventBus events_;
- AdvancedEventBus advanced_events_;
- Clock clock_;
- mutable std::mutex snapshot_mutex_;
-public:
- ~EngineRuntime();
- Result<void> add_subsystem(std::unique_ptr<ISubsystem>);
+ ~EngineRuntime();Result<void> add_subsystem(std::unique_ptr<ISubsystem>);
+ Result<void> add_subsystem(std::unique_ptr<ISubsystem>,std::vector<std::string> dependencies);
  Result<void> set_fault_isolation_policy(FaultIsolationPolicy);
  Result<void> set_deterministic_execution(std::uint32_t,std::uint32_t,std::uint64_t);
- std::uint64_t random_u64()noexcept;
- double random_unit()noexcept;
- bool deterministic_mode()const noexcept{return deterministic_mode_;}
- double simulation_delta()const noexcept{return fixed_delta_;}
- Result<void> initialize(std::size_t workers=0);
- Result<void> start();
- Result<void> tick();
- void shutdown()noexcept;
+ std::uint64_t random_u64()noexcept;double random_unit()noexcept;
+ bool deterministic_mode()const noexcept{return deterministic_mode_;}double simulation_delta()const noexcept{return fixed_delta_;}
+ Result<void> initialize(std::size_t workers=0);Result<void> start();Result<void> tick();void shutdown()noexcept;
  [[nodiscard]] Result<EngineRuntimeSnapshot> capture_snapshot()const;
- // Restore only into an initialized, not-yet-started runtime with the same subsystem layout.
  Result<void> restore_snapshot(const EngineRuntimeSnapshot&);
- EngineState state()const noexcept{return state_;}
- EventBus& events()noexcept{return events_;}
- AdvancedEventBus& advanced_events()noexcept{return advanced_events_;}
- ThreadPool* workers()noexcept{return workers_.get();}
+ EngineState state()const noexcept{return state_;}EventBus& events()noexcept{return events_;}
+ AdvancedEventBus& advanced_events()noexcept{return advanced_events_;}ThreadPool* workers()noexcept{return workers_.get();}
  const std::vector<SubsystemHealth>& subsystem_health()const noexcept{return health_;}
  const std::vector<SubsystemFault>& subsystem_faults()const noexcept{return faults_;}
  std::uint64_t tick_count()const noexcept{return tick_count_;}

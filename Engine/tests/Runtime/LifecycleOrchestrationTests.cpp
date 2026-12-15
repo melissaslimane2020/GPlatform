@@ -1,0 +1,30 @@
+#include "Engine/Runtime/Engine.hpp"
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+struct Trace{std::mutex mutex;std::vector<std::string> values;void push(std::string v){std::lock_guard lock(mutex);values.push_back(std::move(v));}};
+struct Probe final:Engine::ISubsystem{
+ std::string id;Trace* trace{};std::atomic_int* updates{};bool fail_init{},fail_update{};
+ Probe(std::string n,Trace* t=nullptr,std::atomic_int* u=nullptr,bool fi=false,bool fu=false):id(std::move(n)),trace(t),updates(u),fail_init(fi),fail_update(fu){}
+ std::string_view name()const noexcept override{return id;}
+ Engine::Result<void> initialize()override{if(trace)trace->push("init:"+id);if(fail_init)return Engine::Result<void>::failure(Engine::ErrorCode::Internal,"injected initialize failure");return Engine::Result<void>::success();}
+ void update(double)override{if(trace)trace->push("update:"+id);if(updates)++*updates;if(fail_update)throw std::runtime_error("injected update failure");}
+ void shutdown()noexcept override{if(trace)trace->push("stop:"+id);}
+};
+static std::unique_ptr<Probe> make_probe(const char* n,Trace* t=nullptr,std::atomic_int* u=nullptr,bool fi=false,bool fu=false){return std::make_unique<Probe>(n,t,u,fi,fu);}
+int main(int argc,char** argv){
+ const std::string mode=argc>1?argv[1]:"unit";
+ if(mode=="unit"){Trace t;Engine::EngineRuntime e;assert(e.add_subsystem(make_probe("render",&t),{"assets"}));assert(e.add_subsystem(make_probe("assets",&t)));assert(e.add_subsystem(make_probe("audio",&t),{"assets"}));assert(e.initialize(1));assert((t.values==std::vector<std::string>{"init:assets","init:render","init:audio"}));assert(e.start());assert(e.tick());assert((std::vector<std::string>(t.values.end()-3,t.values.end())==std::vector<std::string>{"update:assets","update:render","update:audio"}));e.shutdown();assert((std::vector<std::string>(t.values.end()-3,t.values.end())==std::vector<std::string>{"stop:audio","stop:render","stop:assets"}));assert(e.state()==Engine::EngineState::Stopped);e.shutdown();return 0;}
+ if(mode=="integration"){Trace t;Engine::EngineRuntime e;assert(e.add_subsystem(make_probe("consumer",&t),{"provider"}));assert(e.add_subsystem(make_probe("provider",&t)));assert(e.initialize(2));assert(e.start());assert(e.tick());e.shutdown();assert((t.values==std::vector<std::string>{"init:provider","init:consumer","update:provider","update:consumer","stop:consumer","stop:provider"}));return 0;}
+ if(mode=="recovery"){Trace t;Engine::EngineRuntime e;assert(e.add_subsystem(make_probe("first",&t)));assert(e.add_subsystem(make_probe("broken",&t,nullptr,true),{"first"}));assert(!e.initialize(1));assert(e.state()==Engine::EngineState::Failed);assert((t.values==std::vector<std::string>{"init:first","init:broken","stop:broken","stop:first"}));e.shutdown();assert(e.state()==Engine::EngineState::Stopped);return 0;}
+ if(mode=="security"){Engine::EngineRuntime m;assert(m.add_subsystem(make_probe("a"),{"absent"}));assert(!m.initialize(1)&&m.state()==Engine::EngineState::Created);Engine::EngineRuntime c;assert(c.add_subsystem(make_probe("a"),{"b"}));assert(c.add_subsystem(make_probe("b"),{"a"}));assert(!c.initialize(1)&&c.state()==Engine::EngineState::Created);Engine::EngineRuntime d;assert(d.add_subsystem(make_probe("a")));assert(!d.add_subsystem(make_probe("a")));Engine::EngineRuntime x;assert(!x.add_subsystem(make_probe("a"),{"a"}));Engine::EngineRuntime locked;assert(locked.add_subsystem(make_probe("a")));assert(locked.initialize(1));assert(!locked.add_subsystem(make_probe("late")));locked.shutdown();return 0;}
+ if(mode=="concurrency"){std::atomic_int done{};std::vector<std::thread> ts;for(int i=0;i<8;++i)ts.emplace_back([&]{Engine::EngineRuntime e;assert(e.add_subsystem(make_probe("base")));assert(e.add_subsystem(make_probe("child"),{"base"}));assert(e.initialize(1));assert(e.start());for(int j=0;j<100;++j)assert(e.tick());e.shutdown();++done;});for(auto& t:ts)t.join();assert(done==8);return 0;}
+ if(mode=="stress"){std::atomic_int updates{};Engine::EngineRuntime e;assert(e.add_subsystem(make_probe("base",nullptr,&updates)));assert(e.add_subsystem(make_probe("child",nullptr,&updates),{"base"}));assert(e.initialize(2));assert(e.start());auto begin=std::chrono::steady_clock::now();for(int i=0;i<100000;++i)assert(e.tick());auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count();assert(updates==200000);e.shutdown();std::cout<<"ticks,updates,elapsed_ns,ticks_per_second\n100000,"<<updates<<","<<ns<<","<<(ns?100000000000000.0/static_cast<double>(ns):0.0)<<"\n";return 0;}
+ return 2;
+}
