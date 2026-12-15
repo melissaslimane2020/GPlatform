@@ -121,7 +121,7 @@ namespace
         Logger::Shutdown();
     }
 
-    void TestSizeBasedRotation(const std::filesystem::path& root)
+    void TestSizeBasedRotation()
     {
         using namespace GPlatform::Core;
         Require(Logger::Initialize(), "Logger failed to initialize for rotation test.");
@@ -186,7 +186,7 @@ int main()
     {
         TestConcurrentEnqueueAndDrain(root);
         TestRuntimeFiltering();
-        TestSizeBasedRotation(root);
+        TestSizeBasedRotation();
         TestRestart();
         std::filesystem::remove_all(root, error);
         return 0;
