@@ -27,8 +27,7 @@ namespace
         StartWorldId = 15013, PauseWorldId = 15014, ResumeWorldId = 15015,
         StopWorldId = 15016, DestroyWorldId = 15017, CreateEntityId = 15020,
         DeleteEntityId = 15021, RenameEntityId = 15022, AddTransformId = 15023,
-        RemoveTransformId = 15024, AddModelId = 15025, RemoveModelId = 15026,
-        SaveWorldId = 15030, LoadWorldId = 15031, ValidateWorldId = 15032;
+        RemoveTransformId = 15024, SaveWorldId = 15030, LoadWorldId = 15031, ValidateWorldId = 15032;
 
     HWND g_window = nullptr, g_worlds = nullptr, g_entities = nullptr,
         g_worldName = nullptr, g_entityName = nullptr, g_status = nullptr;
@@ -285,14 +284,6 @@ namespace
             if (world && SelectedEntity() && world->RemoveComponent<Scene::TransformComponent>(SelectedEntity()))
             { RefreshEntities(); Status(L"Transform component removed."); return; }
             break;
-        case AddModelId:
-            if (world && SelectedEntity() && !world->HasComponent<Scene::ModelComponent>(SelectedEntity()))
-            { world->AddComponent<Scene::ModelComponent>(SelectedEntity()); RefreshEntities(); Status(L"Model component added (asset GUID can be assigned by the inspector)."); return; }
-            break;
-        case RemoveModelId:
-            if (world && SelectedEntity() && world->RemoveComponent<Scene::ModelComponent>(SelectedEntity()))
-            { RefreshEntities(); Status(L"Model component removed."); return; }
-            break;
         case SaveWorldId:
             if (world)
             {
@@ -479,7 +470,7 @@ bool ShowWorldEditorWindow(HWND owner, HINSTANCE instance, Scene::SceneManager* 
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1); wc.lpszClassName = ClassName;
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
     HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, ClassName, L"GPlatform — World Editor",
-        WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 860, 520,
+        WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 860, 600,
         owner, nullptr, instance, nullptr);
     return window != nullptr;
 }
