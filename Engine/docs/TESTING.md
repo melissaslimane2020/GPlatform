@@ -210,3 +210,42 @@ The `engine_config_archive_fuzzer` target sends bounded arbitrary byte sequences
 Use a separate, versioned corpus per target and preserve any reproducer that crashes. The harness is an initial parser-coverage target, not exhaustive fuzz coverage of every Engine subsystem, ABI boundary, or plugin worker. Fuzzing is not available with MSVC through this target; use a supported Clang/libFuzzer toolchain.
 
 The report records source revision, host/toolchain details, sanitizer mode, fuzz mode, CTest inventory, and repeat count. A report is PASS only after configure, build, inventory, all selected CTest repetitions, and the required category gate succeed. Cross-platform qualification still requires separate native runs on each target OS/architecture. Sanitizer and fuzz options do not themselves prove absence of memory errors.
+
+
+## Reproducible performance and scalability benchmarks
+
+The optional `engine_performance_benchmarks` executable runs real Engine workloads against `ThreadPool`, `EventBus`, and `MemoryManager`. It is deliberately not registered as a pass/fail CTest: throughput and latency depend on the host, scheduler, thermal state, and background load, so a timing threshold would make ordinary CI flaky.
+
+Configure and build the benchmark target:
+
+```sh
+cmake -S . -B ../Engine-build-bench -DCMAKE_BUILD_TYPE=Release -DENGINE_BUILD_TESTS=ON -DENGINE_BUILD_BENCHMARKS=ON
+cmake --build ../Engine-build-bench --target engine_performance_benchmarks --config Release --parallel 4
+```
+
+Run a repeatable workload and preserve the raw JSON evidence:
+
+```sh
+../Engine-build-bench/engine_performance_benchmarks --tasks 100000 --events 100000 --resources 100000 --threads 1,2,4,8 --warmup 2 --repeat 10 --output ../Engine-build-bench/performance.json
+python3 tools/analyze_performance.py ../Engine-build-bench/performance.json
+python3 tools/analyze_performance.py ../Engine-build-bench/performance.json --json > ../Engine-build-bench/performance-analysis.json
+```
+
+On Windows, invoke the executable from the selected configuration directory when using a multi-configuration generator (for example, `../Engine-build-bench/Release/engine_performance_benchmarks.exe`). The target links the Windows process-status API only on Windows.
+
+### Measurements produced
+
+- CPU: process CPU time and CPU percentage expressed as one-core equivalents. Values can exceed 100% when multiple cores are busy; this is not a percentage capped at 100.
+- RAM: process peak resident set size (RSS), plus the Engine MemoryManager's live requested bytes at the allocation high-water point. RSS is process-wide and includes more than Engine-managed allocations.
+- Task latency: end-to-end submit-to-completion p50/p95/p99, task throughput, and isolated task-phase wall time.
+- Event delivery: synchronous EventBus publish-to-callback p50/p95/p99, callback count/checksum, event throughput, and isolated event-phase wall time.
+- Resource pressure: real 64-byte MemoryManager allocate/deallocate operations, peak live requested bytes, allocation throughput, and a post-run assertion that all allocations were released.
+- Scalability: the same configured workload is executed at each requested worker count, allowing throughput scaling and parallel efficiency to be compared.
+
+The analyzer reports the median and min/max range over raw repetitions, compares task throughput against the smallest worker-count baseline, and flags throughput regression or parallel efficiency below 50%. Its bottleneck label identifies only the slowest measured phase (tasks, events, or allocations); it is a coarse phase-level heuristic, not a function-level sampling profiler. Use a native profiler such as Linux `perf`, Windows Performance Analyzer, or Instruments to locate individual hot functions.
+
+### Reproducibility protocol and limits
+
+Keep compiler/version, standard library, Release flags, OS/kernel, CPU model, power mode, worker counts, workload sizes, warmup count, and repeat count fixed when comparing commits. Close unrelated CPU/memory-heavy applications, run on an otherwise idle host, and retain the raw JSON alongside the analyzed report. Compare medians and ranges, not a single run. Run at least 10 measured repetitions after warmup for release comparisons. Repeat natively on each target architecture; a desktop measurement does not qualify Android or another platform.
+
+The benchmark reports the host OS, compiler family/version, hardware thread count, workload, warmups, repetitions, and raw samples. CPU model and exact build flags should be captured in the surrounding benchmark record when the host does not expose them through the executable. Peak RSS may be unavailable on unsupported platforms and is then reported as zero. The harness measures Engine ThreadPool, EventBus, and MemoryManager paths; it does not claim to benchmark every Engine subsystem, GPU work, external libraries, kernel scheduling internals, or whole-application frame time. No performance number, bottleneck, speedup, or cross-platform qualification is claimed until the executable has been built and run on the target machine.
