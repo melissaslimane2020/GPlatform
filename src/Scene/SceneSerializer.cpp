@@ -241,19 +241,25 @@ namespace GPlatform::Scene
                 {
                     EntityId id = 0;
                     std::string assetGuid;
-                    if (!(row >> id >> std::quoted(assetGuid)) || assetGuid.empty() || !candidate.world.FindEntity(id)) return false;
+                    if (!(row >> id >> std::quoted(assetGuid)) || assetGuid.empty() ||
+                        !candidate.world.FindEntity(id) || candidate.world.GetComponent<ModelComponent>(id))
+                        return false;
                     candidate.world.AddComponent<ModelComponent>(id, ModelComponent{std::move(assetGuid)});
                 }
                 else if (command == "MATERIAL")
                 {
                     EntityId id = 0; std::string guid;
-                    if (!(row >> id >> std::quoted(guid)) || guid.empty() || !candidate.world.FindEntity(id)) return false;
+                    if (!(row >> id >> std::quoted(guid)) || guid.empty() ||
+                        !candidate.world.FindEntity(id) || candidate.world.GetComponent<MaterialComponent>(id))
+                        return false;
                     candidate.world.AddComponent<MaterialComponent>(id, MaterialComponent{std::move(guid)});
                 }
                 else if (command == "TEXTURE")
                 {
                     EntityId id = 0; std::string guid;
-                    if (!(row >> id >> std::quoted(guid)) || guid.empty() || !candidate.world.FindEntity(id)) return false;
+                    if (!(row >> id >> std::quoted(guid)) || guid.empty() ||
+                        !candidate.world.FindEntity(id) || candidate.world.GetComponent<TextureComponent>(id))
+                        return false;
                     candidate.world.AddComponent<TextureComponent>(id, TextureComponent{std::move(guid)});
                 }
                 else if (command == "AUDIO_SOURCE")
@@ -272,7 +278,8 @@ namespace GPlatform::Scene
                     {
                         int playOnAwake = 1;
                         if (!(row >> std::quoted(source.displayName) >> source.dopplerFactor >>
-                            source.priority >> playOnAwake)) return false;
+                            source.priority >> playOnAwake) || (playOnAwake != 0 && playOnAwake != 1))
+                            return false;
                         source.playOnAwake = playOnAwake != 0;
                         {
                             if (!(row >> source.spatialBlend)) return false;
@@ -297,8 +304,10 @@ namespace GPlatform::Scene
                     for (float& value : transform.rotation) if (!(row >> value)) return false;
                     for (float& value : transform.scale) if (!(row >> value)) return false;
                     if (!candidate.world.FindEntity(id)) return false;
-                    for (const float value : transform.position) if (!std::isfinite(value)) return false;
-                    for (const float value : transform.rotation) if (!std::isfinite(value)) return false;
+                    for (const float value : transform.position)
+                        if (!std::isfinite(value) || std::abs(value) > 1.0e6f) return false;
+                    for (const float value : transform.rotation)
+                        if (!std::isfinite(value) || std::abs(value) > 1.0e6f) return false;
                     for (const float value : transform.scale)
                         if (!std::isfinite(value) || std::abs(value) > 1.0e6f) return false;
                     if (candidate.world.GetComponent<TransformComponent>(id)) return false;
