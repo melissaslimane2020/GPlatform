@@ -2,6 +2,7 @@
 
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
+#include "GPlatform/Scene/SceneSerializer.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -99,8 +100,6 @@ namespace GPlatform::Scene
             return request->id;
         }
 
-        // Cancellation is cooperative: an in-progress file parse is allowed to
-        // finish safely, but its candidate is discarded and never activated.
         [[nodiscard]] bool Cancel(const std::uint64_t requestId) noexcept
         {
             const auto request = Find(requestId);
@@ -131,9 +130,6 @@ namespace GPlatform::Scene
             }
         }
 
-        // Commits at most maxCommits ready candidates. This is intentionally
-        // called from the main/editor thread so SceneManager and its EventBus
-        // are never mutated by a worker.
         [[nodiscard]] std::size_t Pump(SceneManager& manager,
             const std::size_t maxCommits = 1)
         {
