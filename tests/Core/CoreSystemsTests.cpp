@@ -8,6 +8,7 @@
 #include "GPlatform/Project/ProjectManifest.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Scene/World.hpp"
+#include "GPlatform/Scene/WorldSerializer.hpp"
 #include "GPlatform/Scene/StructuralChangeCommandBuffer.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
@@ -925,6 +926,63 @@ int main()
     Require(loaded.GetInt("workers", 0) == 4);
     Require(loaded.GetBool("defaults.preserved", false));
     std::filesystem::remove(configPath, ignored);
+
+    // Versioned ECS archive: entity identity/name/enabled state, hierarchy,
+    // built-in transform and explicitly registered component payloads round-trip.
+    {
+        using namespace GPlatform::Scene;
+        WorldSerializer serializer;
+        serializer.RegisterCoreComponents();
+        serializer.Register<ModelComponent>("gplatform.model", 1,
+            [](std::ostream& out, const ModelComponent& value) {
+                const auto size = static_cast<std::uint32_t>(value.assetGuid.size());
+                out.write(reinterpret_cast<const char*>(&size), sizeof(size));
+                out.write(value.assetGuid.data(), static_cast<std::streamsize>(size));
+            },
+            [](std::istream& in, std::uint32_t) {
+                std::uint32_t size = 0;
+                in.read(reinterpret_cast<char*>(&size), sizeof(size));
+                if (!in || size > 1024 * 1024) throw std::runtime_error("Invalid model GUID");
+                ModelComponent value;
+                value.assetGuid.resize(size);
+                in.read(value.assetGuid.data(), static_cast<std::streamsize>(size));
+                if (!in) throw std::runtime_error("Truncated model GUID");
+                return value;
+            });
+
+        World source;
+        const auto parent = source.CreateEntity("Parent entity");
+        const auto child = source.CreateEntity("Child entity");
+        source.FindEntity(child)->enabled = false;
+        Require(source.SetParent(child, parent));
+        source.AddComponent<ModelComponent>(child, ModelComponent{"asset://soldier/alpha"});
+        Require(source.UpdateComponent<TransformComponent>(child, [](TransformComponent& transform) {
+            transform.position[0] = 12.5f;
+            transform.scale[1] = 1.75f;
+        }));
+
+        std::stringstream archive(std::ios::in | std::ios::out | std::ios::binary);
+        std::string serializationError;
+        Require(serializer.Save(source, archive, &serializationError));
+        World restored;
+        archive.seekg(0);
+        Require(serializer.Load(restored, archive, &serializationError));
+        Require(restored.EntityCount() == 2);
+        Require(restored.FindEntity(child) && restored.FindEntity(child)->name == "Child entity");
+        Require(!restored.FindEntity(child)->enabled);
+        Require(restored.GetParent(child) == parent);
+        const auto* model = restored.GetComponent<ModelComponent>(child);
+        Require(model && model->assetGuid == "asset://soldier/alpha");
+        const auto* transform = restored.GetComponent<TransformComponent>(child);
+        Require(transform && std::abs(transform->position[0] - 12.5f) < 0.0001f);
+        Require(transform && std::abs(transform->scale[1] - 1.75f) < 0.0001f);
+
+        const auto beforeFailedLoad = restored.EntityCount();
+        std::stringstream invalidArchive("not-an-ecs-archive", std::ios::in | std::ios::binary);
+        Require(!serializer.Load(restored, invalidArchive, &serializationError));
+        Require(restored.EntityCount() == beforeFailedLoad);
+    }
+
     CoUninitialize();
     return 0;
 }
