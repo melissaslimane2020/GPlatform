@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Scene/SceneIntegrity.hpp"
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -110,8 +111,9 @@ namespace GPlatform::Scene
                 file.flush();
                 if (!file) return false;
             }
-            // Replace the committed scene only after the complete temporary file
-            // has been flushed. Never delete the last good scene as a rename fallback.
+            // Seal the complete temporary archive before replacing the last good file.
+            // A failed digest write leaves the committed scene untouched.
+            if (!SceneIntegrity::AppendChecksum(temporary)) return false;
             return MoveFileExW(temporary.c_str(), path.c_str(),
                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
         }
@@ -122,6 +124,8 @@ namespace GPlatform::Scene
     {
         try
         {
+            bool hasChecksum = false;
+            if (!SceneIntegrity::Verify(path, &hasChecksum)) return false;
             std::ifstream file(path, std::ios::binary);
             std::string signature;
             unsigned version = 0;
@@ -237,6 +241,11 @@ namespace GPlatform::Scene
                         !parentedEntities.insert(child).second)
                         return false;
                     parentRecords.emplace_back(child, parent);
+                }
+                else if (command == "GPLATFORM_SHA256" && hasChecksum)
+                {
+                    // The trailer has already been verified over all preceding bytes.
+                    break;
                 }
                 else return false;
             }
