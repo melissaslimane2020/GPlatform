@@ -284,6 +284,54 @@ int main()
     Require(world.DestroyEntity(entity));
     Require(entitiesDestroyed == 1);
 
+    // Runtime handles are capabilities, not aliases for reusable numeric IDs.
+    // Recreating an explicitly requested ID must never revive a destroyed handle.
+    {
+        using namespace GPlatform::Scene;
+        World identityWorld;
+        World foreignWorld;
+        constexpr EntityId reusedId = 7001;
+        const auto firstId = identityWorld.CreateEntity("First lifetime", reusedId);
+        const auto staleHandle = identityWorld.GetHandle(firstId);
+        Require(staleHandle && identityWorld.IsAlive(staleHandle));
+        Require(identityWorld.FindEntity(staleHandle) != nullptr);
+        Require(identityWorld.AddComponent<TestComponent>(staleHandle, TestComponent{41}).value == 41);
+        Require(identityWorld.DestroyEntity(staleHandle));
+        Require(!identityWorld.IsAlive(staleHandle));
+        Require(identityWorld.FindEntity(staleHandle) == nullptr);
+        Require(identityWorld.GetComponent<TestComponent>(staleHandle) == nullptr);
+        Require(!identityWorld.RemoveComponent<TestComponent>(staleHandle));
+        Require(!identityWorld.DestroyEntity(staleHandle));
+
+        const auto secondId = identityWorld.CreateEntity("Second lifetime", reusedId);
+        const auto currentHandle = identityWorld.GetHandle(secondId);
+        Require(currentHandle && currentHandle.generation != staleHandle.generation);
+        Require(!identityWorld.IsAlive(staleHandle));
+        Require(identityWorld.FindEntity(staleHandle) == nullptr);
+        Require(identityWorld.GetComponent<TransformComponent>(staleHandle) == nullptr);
+        Require(identityWorld.IsAlive(currentHandle));
+        Require(identityWorld.GetComponent<TransformComponent>(currentHandle) != nullptr);
+        Require(!identityWorld.DestroyEntity(staleHandle));
+        Require(identityWorld.IsAlive(currentHandle));
+
+        const auto foreignEntity = foreignWorld.CreateEntity("Foreign world", reusedId);
+        const auto foreignHandle = foreignWorld.GetHandle(foreignEntity);
+        Require(foreignHandle.id == currentHandle.id);
+        Require(foreignHandle.generation == currentHandle.generation);
+        Require(foreignHandle.world != currentHandle.world);
+        Require(!identityWorld.IsAlive(foreignHandle));
+        Require(identityWorld.FindEntity(foreignHandle) == nullptr);
+        Require(identityWorld.GetComponent<TransformComponent>(foreignHandle) == nullptr);
+        Require(!identityWorld.DestroyEntity(foreignHandle));
+
+        bool rejectedStaleMutation = false;
+        try { (void)identityWorld.AddComponent<TestComponent>(staleHandle, TestComponent{99}); }
+        catch (const std::invalid_argument&) { rejectedStaleMutation = true; }
+        Require(rejectedStaleMutation);
+        Require(identityWorld.GetComponent<TestComponent>(currentHandle) == nullptr);
+        Require(identityWorld.DestroyEntity(currentHandle));
+    }
+
     // Hierarchy and object-context operations must preserve real ECS relationships
     // and copy serialized audio settings without sharing component storage.
     GPlatform::Scene::World contextWorld;
