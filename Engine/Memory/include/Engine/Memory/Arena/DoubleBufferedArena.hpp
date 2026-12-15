@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <mutex>
+#include <new>
 #include <utility>
 
 namespace Engine {
@@ -13,21 +14,26 @@ namespace Engine {
 // region being reused. The caller must ensure that the previous use of that
 // region (for example, GPU work referencing it) has completed before reuse.
 class DoubleBufferedArena final {
-    LinearArena buffers_[2];
+    LinearArena first_;
+    LinearArena second_;
     mutable std::mutex mutex_;
     unsigned active_{};
     std::uint64_t frame_index_{};
 
+    LinearArena& active_buffer() noexcept {
+        return active_ == 0 ? first_ : second_;
+    }
+
 public:
     explicit DoubleBufferedArena(std::size_t capacity_per_buffer)
-        : buffers_{LinearArena(capacity_per_buffer), LinearArena(capacity_per_buffer)} {}
+        : first_(capacity_per_buffer), second_(capacity_per_buffer) {}
     DoubleBufferedArena(const DoubleBufferedArena&) = delete;
     DoubleBufferedArena& operator=(const DoubleBufferedArena&) = delete;
 
     void begin_frame() noexcept {
         std::lock_guard lock(mutex_);
         active_ ^= 1u;
-        buffers_[active_].reset();
+        active_buffer().reset();
         if (frame_index_ == std::numeric_limits<std::uint64_t>::max()) {
             frame_index_ = 1;
         } else {
@@ -38,12 +44,13 @@ public:
     void* allocate(std::size_t bytes,
                    std::size_t alignment = alignof(std::max_align_t)) {
         std::lock_guard lock(mutex_);
-        return buffers_[active_].allocate(bytes, alignment);
+        return active_buffer().allocate(bytes, alignment);
     }
 
     template<class T, class... Args>
     T* create(Args&&... args) {
-        void* storage = allocate(sizeof(T), alignof(T));
+        std::lock_guard lock(mutex_);
+        void* storage = active_buffer().allocate(sizeof(T), alignof(T));
         return storage ? ::new (storage) T(std::forward<Args>(args)...) : nullptr;
     }
 
@@ -54,11 +61,11 @@ public:
 
     std::size_t used() const noexcept {
         std::lock_guard lock(mutex_);
-        return buffers_[active_].used();
+        return active_buffer().used();
     }
 
     std::size_t capacity_per_buffer() const noexcept {
-        return buffers_[0].capacity();
+        return first_.capacity();
     }
 };
 
