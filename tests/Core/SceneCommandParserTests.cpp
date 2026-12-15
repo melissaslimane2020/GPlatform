@@ -15,9 +15,10 @@ int main()
             L"rotate x=0 y=1.5708 z=0\n"
             L"scale x=1 y=2 z=1\n"
             L"rename name=\"Guard Prime\"\n"
-            L"reset transform");
+            L"reset transform\\n"
+            L"set position x=9");
         assert(parsed.Succeeded());
-        assert(parsed.commands.size() == 7);
+        assert(parsed.commands.size() == 8);
         assert(parsed.commands[0].kind == SceneCommandKind::CreateEntity);
         assert(parsed.commands[0].text == L"Guard Alpha");
         assert(parsed.commands[1].kind == SceneCommandKind::SetPosition);
@@ -29,6 +30,8 @@ int main()
         assert(parsed.commands[5].kind == SceneCommandKind::RenameEntity);
         assert(parsed.commands[5].text == L"Guard Prime");
         assert(parsed.commands[6].kind == SceneCommandKind::ResetTransform);
+        assert(parsed.commands[7].kind == SceneCommandKind::SetPosition);
+        assert(parsed.commands[7].specified[0] && parsed.commands[7].values[0] == 9.0f);
     }
 
     {
@@ -36,10 +39,11 @@ int main()
             L"move x=nan\nmove x=1 x=2\nteleport x=4\ncreate entity");
         assert(!parsed.Succeeded());
         assert(parsed.commands.empty());
-        assert(parsed.diagnostics.size() == 4);
+        assert(parsed.diagnostics.size() == 5);
         assert(parsed.diagnostics[0].line == 1);
         assert(parsed.diagnostics[1].line == 2);
         assert(parsed.diagnostics[2].message == L"Unknown command verb.");
+        assert(parsed.diagnostics[4].line == 5);
     }
 
     {
