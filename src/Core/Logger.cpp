@@ -294,7 +294,7 @@ namespace GPlatform::Core
             record.category.assign(category);
             record.timestamp = std::chrono::system_clock::now();
             record.threadId = static_cast<std::uint64_t>(GetCurrentThreadId());
-            record.subsystem.assign(subsystem);
+            record.subsystem.assign(subsystem.empty() ? (source.empty() ? L"General" : source) : subsystem);
             std::unique_lock lock(state.mutex);
             if (!state.running || state.stopping)
             {
