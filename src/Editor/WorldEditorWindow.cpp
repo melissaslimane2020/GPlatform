@@ -2,6 +2,7 @@
 #include "GPlatform/Scene/MultiWorldManager.hpp"
 #include "GPlatform/Scene/WorldHierarchyManager.hpp"
 #include "GPlatform/Scene/WorldPersistenceSystem.hpp"
+#include "GPlatform/Scene/Scene.hpp"
 
 #include <commdlg.h>
 #include <commctrl.h>
@@ -261,9 +262,46 @@ namespace
             {
                 const auto path = ChooseSnapshot(false);
                 if (path.empty()) return;
-                const auto result = g_persistence.Load(*world, path);
-                if (result) { Refresh(); Status(L"World snapshot loaded and hierarchy validated."); return; }
-                Status(std::wstring(result.error.begin(), result.error.end())); return;
+                // Load into a staging World first. Replacing the World's identity in-place
+                // would invalidate MultiWorldManager's runtime-isolation registration.
+                Scene::Scene candidate;
+                const auto loaded = g_persistence.Load(candidate.world, path);
+                if (!loaded)
+                { Status(std::wstring(loaded.error.begin(), loaded.error.end())); return; }
+                const std::string importedId = "editor-import-" + std::to_string(g_nextWorld++);
+                if (!g_manager.CreateWorld(importedId, path.stem().string(), &error) ||
+                    !g_manager.InitializeWorld(importedId, &error))
+                {
+                    if (g_manager.ContainsWorld(importedId)) (void)g_manager.DestroyWorld(importedId);
+                    Status(std::wstring(error.begin(), error.end())); return;
+                }
+                Scene::World* imported = g_manager.GetWorld(importedId);
+                bool copied = imported != nullptr;
+                for (const auto& entity : candidate.world.GetEntities())
+                {
+                    if (!copied) break;
+                    const auto newId = imported->CreateEntity(entity.name, entity.id);
+                    if (auto* created = imported->FindEntity(newId)) created->enabled = entity.enabled;
+                    copied = candidate.world.CopyEntityComponentsTo(entity.id, *imported, newId);
+                }
+                if (copied)
+                {
+                    for (const auto& entity : candidate.world.GetEntities())
+                    {
+                        const auto parent = candidate.world.GetParent(entity.id);
+                        if (parent != 0 && !imported->SetParent(entity.id, parent))
+                        { copied = false; break; }
+                    }
+                }
+                if (!copied)
+                {
+                    (void)g_manager.DestroyWorld(importedId);
+                    Status(L"Snapshot entities or hierarchy could not be copied into a managed world."); return;
+                }
+                (void)g_manager.SetActiveWorld(importedId);
+                RefreshWorlds(importedId); RefreshEntities();
+                Status(L"Snapshot imported as a new managed world; runtime identity and isolation remain valid.");
+                return;
             }
             break;
         case ValidateWorldId:
