@@ -1,6 +1,7 @@
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Core/Guid.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Scene/TransactionalSceneStore.hpp"
 #include "GPlatform/Scene/SceneRecoverySystem.hpp"
 #include <new>
 #include <utility>
@@ -273,7 +274,7 @@ namespace GPlatform::Scene
             RecordFailure("Could not inspect the existing scene file before saving.", SceneLifecycleState::Active);
             return false;
         }
-        if (!SceneSerializer::Save(*m_current, m_currentPath))
+        if (!TransactionalSceneStore{}.Save(*m_current, m_currentPath))
         {
             RecordFailure("Scene serialization or atomic file commit failed.", SceneLifecycleState::Active);
             return false;
@@ -440,7 +441,7 @@ namespace GPlatform::Scene
             RecordFailure("Could not inspect the Save As destination before saving.", SceneLifecycleState::Active);
             return false;
         }
-        if (!SceneSerializer::Save(*m_current, path))
+        if (!TransactionalSceneStore{}.Save(*m_current, path))
         {
             RecordFailure("Scene Save As serialization or atomic file commit failed.",
                 SceneLifecycleState::Active);
