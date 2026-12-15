@@ -106,25 +106,26 @@ public:
  template<class F>
  auto submit_with_options(TaskOptions options,F&& function)->std::future<std::invoke_result_t<std::decay_t<F>&>> {
   using Fn=std::decay_t<F>;using R=std::invoke_result_t<Fn&>;
-  struct State { std::promise<R> promise; Fn fn; TaskOptions options; std::uint32_t attempts{0}; };
-  auto state=std::make_shared<State>(State{{},std::forward<F>(function),options,0});
+  struct State { std::promise<R> promise; Fn fn; TaskOptions options; std::uint32_t attempts{0}; std::shared_ptr<std::function<void()>> job; };
+  auto state=std::make_shared<State>(State{{},std::forward<F>(function),options,0,{}});
   auto future=state->promise.get_future();
-  auto job=std::make_shared<std::function<void()>>();
-  *job=[this,state,job]() mutable {
+  state->job=std::make_shared<std::function<void()>>();
+  *state->job=[this,state]() mutable {
    if(state->options.skip_if_deadline_missed&&state->options.deadline&&TaskOptions::Clock::now()>*state->options.deadline) {
-    try{state->promise.set_exception(std::make_exception_ptr(TaskDeadlineExceeded()));}catch(...){} return;
+    try{state->promise.set_exception(std::make_exception_ptr(TaskDeadlineExceeded()));}catch(...){} state->job.reset();return;
    }
    try {
     if constexpr(std::is_void_v<R>){std::invoke(state->fn);state->promise.set_value();}
     else state->promise.set_value(std::invoke(state->fn));
+    state->job.reset();
    } catch(...) {
     auto error=std::current_exception();
     if(state->attempts<state->options.max_retries&&!stopping_.load(std::memory_order_acquire)) {
      ++state->attempts;retries_.fetch_add(1,std::memory_order_relaxed);
-     try{enqueue(*job,state->options);return;}catch(...){error=std::current_exception();}
+     try{enqueue(*state->job,state->options);return;}catch(...){error=std::current_exception();}
     }
     failed_.fetch_add(1,std::memory_order_relaxed);
-    try{state->promise.set_exception(error);}catch(...){}
+    try{state->promise.set_exception(error);}catch(...){} state->job.reset();
    }
   };
   enqueue(*job,state->options);
