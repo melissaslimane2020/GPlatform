@@ -54,10 +54,18 @@ namespace GPlatform::Scene
             {
                 while (i < text.size() && std::iswspace(text[i])) ++i;
                 if (i == text.size() || text[i] == L'#') break;
+
                 Token token;
                 token.column = baseColumn + i;
-                if (text[i] == L'"' || text[i] == L'\'')
+                while (i < text.size() && !std::iswspace(text[i]))
                 {
+                    if (text[i] == L'#' && token.value.empty()) break;
+                    if (text[i] != L'"' && text[i] != L'\\'')
+                    {
+                        token.value.push_back(text[i++]);
+                        continue;
+                    }
+
                     token.quoted = true;
                     const wchar_t quote = text[i++];
                     bool closed = false;
@@ -66,7 +74,7 @@ namespace GPlatform::Scene
                         const wchar_t c = text[i++];
                         if (c == quote) { closed = true; break; }
                         if (c == L'\\' && i < text.size() &&
-                            (text[i] == quote || text[i] == L'\\'))
+                            (text[i] == quote || text[i] == L'\\\\'))
                             token.value.push_back(text[i++]);
                         else token.value.push_back(c);
                     }
@@ -76,13 +84,8 @@ namespace GPlatform::Scene
                         return false;
                     }
                 }
-                else
-                {
-                    const std::size_t start = i;
-                    while (i < text.size() && !std::iswspace(text[i])) ++i;
-                    token.value = text.substr(start, i - start);
-                }
                 if (!token.value.empty()) tokens.push_back(std::move(token));
+                if (i < text.size() && text[i] == L'#') break;
             }
             return true;
         }
