@@ -58,6 +58,7 @@ endif()
 # The audio library is a first-class target, not a private source file of Runtime.
 add_subdirectory(audio)
 add_subdirectory(GPlatform/Events)
+add_subdirectory(GPlatform/Diagnostics)
 add_subdirectory(src)
 
 # Make the shipped environment profiles available from the build/portable working directory.
