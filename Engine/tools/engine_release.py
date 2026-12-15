@@ -106,14 +106,15 @@ def make_manifest(package: Path, release_id: str, version: str, target: str,
     }
 
 
-def verify_release(path: Path) -> dict[str, Any]:
+def verify_release(path: Path, expected_release_id: str | None = None) -> dict[str, Any]:
     manifest_path = path / MANIFEST
     if not manifest_path.is_file():
         raise ValueError(f"release manifest missing: {manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("schema") != "gplatform.engine.release.v1":
         raise ValueError("unsupported or invalid release manifest schema")
-    if manifest.get("release_id") != path.name:
+    expected_id = expected_release_id if expected_release_id is not None else path.name
+    if manifest.get("release_id") != expected_id:
         raise ValueError("release manifest ID does not match its immutable directory name")
     expected = manifest.get("files")
     if not isinstance(expected, dict) or not expected:
@@ -166,7 +167,9 @@ def stage(args) -> dict[str, Any]:
             manifest = make_manifest(staging, release_id, args.version, args.target, args.revision)
             (staging / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
                                             encoding="utf-8")
-            verify_release(staging)
+            # The staging directory has a temporary name; validate against the
+            # final immutable release ID before the atomic publication rename.
+            verify_release(staging, expected_release_id=release_id)
             os.replace(staging, destination)
         except Exception:
             shutil.rmtree(staging, ignore_errors=True)
