@@ -3,6 +3,7 @@
 #include <cmath>
 #include <limits>
 #include <queue>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 namespace Engine {
@@ -54,7 +55,20 @@ Result<void> EngineRuntime::tick(){
  if(state_!=EngineState::Running)return Result<void>::failure(ErrorCode::InvalidState,"Engine is not running");
  if(tick_count_==std::numeric_limits<std::uint64_t>::max())return Result<void>::failure(ErrorCode::InvalidState,"Simulation tick counter exhausted");
  const auto dt=deterministic_mode_?fixed_delta_:clock_.tick();++tick_count_;
- for(const auto i:execution_order_){if(health_[i]!=SubsystemHealth::Initialized)continue;try{systems_[i]->update(dt);}
+ for(const auto i:execution_order_){
+  if(health_[i]!=SubsystemHealth::Initialized)continue;
+  std::string unavailable_dependency;
+  for(const auto& dependency:dependencies_[i]){
+   for(std::size_t j=0;j<systems_.size();++j)if(systems_[j]->name()==dependency&&health_[j]!=SubsystemHealth::Initialized){unavailable_dependency=dependency;break;}
+   if(!unavailable_dependency.empty())break;
+  }
+  if(!unavailable_dependency.empty()){
+   systems_[i]->shutdown();health_[i]=SubsystemHealth::Quarantined;
+   Error fault{ErrorCode::InvalidState,"Subsystem dependency is not healthy",unavailable_dependency};
+   if(faults_.size()<256)faults_.push_back({std::string(systems_[i]->name()),std::move(fault),tick_count_});
+   continue;
+  }
+  try{systems_[i]->update(dt);}
   catch(const std::exception& e){Error fault{ErrorCode::Internal,e.what(),std::string(systems_[i]->name())};if(faults_.size()<256)faults_.push_back({std::string(systems_[i]->name()),fault,tick_count_});if(fault_policy_==FaultIsolationPolicy::FailFast){state_=EngineState::Failed;return Result<void>::failure(std::move(fault));}systems_[i]->shutdown();health_[i]=SubsystemHealth::Quarantined;}
   catch(...){Error fault{ErrorCode::Internal,"Unknown subsystem update exception",std::string(systems_[i]->name())};if(faults_.size()<256)faults_.push_back({std::string(systems_[i]->name()),fault,tick_count_});if(fault_policy_==FaultIsolationPolicy::FailFast){state_=EngineState::Failed;return Result<void>::failure(std::move(fault));}systems_[i]->shutdown();health_[i]=SubsystemHealth::Quarantined;}
  }
