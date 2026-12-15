@@ -265,21 +265,23 @@ namespace GPlatform::Scene
             if (m_isTicking) return Fail(error, "Worlds cannot be destroyed during a multi-world tick.");
             bool success = true;
             std::string failures;
+            std::vector<ManagedWorldDestroyedEvent> removedEvents;
+            removedEvents.reserve(m_worlds.size());
             for (auto& [id, entry] : m_worlds)
             {
+                const auto runtimeWorldId = entry.lifecycle->GetWorld()
+                    ? entry.lifecycle->GetWorld()->GetWorldId() : 0;
                 if (!entry.lifecycle->Shutdown())
                 {
                     success = false;
                     if (!failures.empty()) failures += "; ";
                     failures += id + ": " + entry.lifecycle->LastError();
                 }
+                else removedEvents.push_back({id, runtimeWorldId});
             }
             if (!success) return Fail(error, failures);
-            for (const auto& [id, entry] : m_worlds)
-            {
-                (void)entry;
-                PublishManagerEvent(ManagedWorldDestroyedEvent{id, 0});
-            }
+            for (const auto& event : removedEvents)
+                PublishManagerEvent(event);
             const std::string previous = m_activeWorld;
             m_worlds.clear();
             m_activeWorld.clear();
