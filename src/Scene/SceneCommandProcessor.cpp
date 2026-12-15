@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cwchar>
 #include <cwctype>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <string_view>
