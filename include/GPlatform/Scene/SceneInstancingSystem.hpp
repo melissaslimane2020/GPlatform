@@ -64,6 +64,7 @@ namespace GPlatform::Scene
             auto snapshot = CloneScene(source, templateId, error);
             if (!snapshot) return false;
             snapshot->id = templateId;
+            snapshot->name = source.name;
             snapshot->dirty = false;
             m_templates.emplace(templateId, std::move(snapshot));
             ClearError(error);
@@ -78,6 +79,7 @@ namespace GPlatform::Scene
             auto snapshot = CloneScene(source, templateId, error);
             if (!snapshot) return false;
             snapshot->id = templateId;
+            snapshot->name = source.name;
             snapshot->dirty = false;
             m_templates.insert_or_assign(templateId, std::move(snapshot));
             ClearError(error);
