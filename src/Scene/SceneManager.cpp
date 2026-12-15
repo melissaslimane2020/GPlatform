@@ -15,6 +15,84 @@ namespace GPlatform::Scene
         });
     }
 
+    bool SceneManager::BeginEditorSandbox(std::string* error)
+    {
+        if (!m_current || m_state != SceneLifecycleState::Active)
+        {
+            if (error) *error = "Editor sandbox requires an active scene.";
+            return false;
+        }
+        if (HasEditorSandbox())
+        {
+            if (error) *error = "An editor sandbox is already active.";
+            return false;
+        }
+        std::string instanceId;
+        if (!m_instancing.Instantiate(*m_current, instanceId, error)) return false;
+        m_editorSandboxId = std::move(instanceId);
+        m_editorSandboxBaseSceneId = m_current->id;
+        m_editorSandboxBaseGeneration = m_generation;
+        if (error) error->clear();
+        return true;
+    }
+
+    Scene* SceneManager::GetEditorSandbox() noexcept
+    {
+        if (!HasEditorSandbox() || !m_current ||
+            m_current->id != m_editorSandboxBaseSceneId ||
+            m_generation != m_editorSandboxBaseGeneration) return nullptr;
+        return m_instancing.GetInstance(m_editorSandboxId);
+    }
+
+    const Scene* SceneManager::GetEditorSandbox() const noexcept
+    {
+        if (!HasEditorSandbox() || !m_current ||
+            m_current->id != m_editorSandboxBaseSceneId ||
+            m_generation != m_editorSandboxBaseGeneration) return nullptr;
+        return m_instancing.GetInstance(m_editorSandboxId);
+    }
+
+    bool SceneManager::CommitEditorSandbox(std::string* error)
+    {
+        Scene* sandbox = GetEditorSandbox();
+        if (!sandbox)
+        {
+            if (error) *error = "Editor sandbox is missing or its source scene has changed.";
+            return false;
+        }
+        Scene candidate = std::move(*sandbox);
+        candidate.id = m_editorSandboxBaseSceneId;
+        candidate.dirty = true;
+        const std::string instanceId = m_editorSandboxId;
+        m_editorSandboxId.clear();
+        m_editorSandboxBaseSceneId.clear();
+        m_editorSandboxBaseGeneration = 0;
+        (void)m_instancing.DestroyInstance(instanceId);
+        if (!ReplaceCurrentScene(std::move(candidate)))
+        {
+            if (error) *error = "The isolated scene could not be committed.";
+            return false;
+        }
+        if (error) error->clear();
+        return true;
+    }
+
+    bool SceneManager::DiscardEditorSandbox() noexcept
+    {
+        if (!HasEditorSandbox()) return false;
+        ClearEditorSandbox();
+        return true;
+    }
+
+    void SceneManager::ClearEditorSandbox() noexcept
+    {
+        if (!m_editorSandboxId.empty())
+            (void)m_instancing.DestroyInstance(m_editorSandboxId);
+        m_editorSandboxId.clear();
+        m_editorSandboxBaseSceneId.clear();
+        m_editorSandboxBaseGeneration = 0;
+    }
+
     void SceneManager::SetEventBus(Core::EventBus* events) noexcept
     {
         m_events = events;
@@ -78,6 +156,7 @@ namespace GPlatform::Scene
             Transition(SceneLifecycleState::Closing, "previous scene deactivation started");
             PublishClosed();
         }
+        ClearEditorSandbox();
         m_current = std::move(next);
         m_currentPath.clear();
         ++m_generation;
@@ -112,6 +191,7 @@ namespace GPlatform::Scene
                 Transition(SceneLifecycleState::Closing, "previous scene deactivation started");
                 PublishClosed();
             }
+            ClearEditorSandbox();
             m_current = std::move(candidate);
             m_currentPath = path;
             ++m_generation;
@@ -143,6 +223,7 @@ namespace GPlatform::Scene
             return;
         }
 
+        ClearEditorSandbox();
         Transition(SceneLifecycleState::Closing, "scene close started");
         PublishClosed();
         m_current.reset();
@@ -196,6 +277,7 @@ namespace GPlatform::Scene
                 return false;
             }
             candidate->dirty = false;
+            ClearEditorSandbox();
             Transition(SceneLifecycleState::Closing, "current scene deactivation before reload");
             PublishClosed();
             m_current = std::move(candidate);
@@ -239,6 +321,7 @@ namespace GPlatform::Scene
     bool SceneManager::ReplaceCurrentScene(Scene&& candidate)
     {
         if (!m_current || candidate.id.empty()) return false;
+        ClearEditorSandbox();
         Transition(SceneLifecycleState::Closing, "current scene deactivation before replacement");
         PublishClosed();
         candidate.dirty = true;
@@ -267,6 +350,7 @@ namespace GPlatform::Scene
             *next = std::move(candidate);
             next->dirty = false;
 
+            ClearEditorSandbox();
             if (m_current)
             {
                 Transition(SceneLifecycleState::Closing,
