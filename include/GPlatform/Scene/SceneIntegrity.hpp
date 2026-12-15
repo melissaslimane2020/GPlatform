@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <stdexcept>
 #include <vector>
 
 #pragma comment(lib, "bcrypt.lib")
