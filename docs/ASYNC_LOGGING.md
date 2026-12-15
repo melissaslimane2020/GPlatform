@@ -5,6 +5,10 @@ GPlatform's editor logger uses a dedicated writer thread. Calls to `Logger::Writ
 ## Runtime behavior
 
 - The writer appends UTF-8 records to `%LOCALAPPDATA%/GPlatform/Logs/editor.log`.
+- The writer rotates the active file before a write would exceed the configured size (10 MiB by default), and rotates on the first write after the local calendar date changes.
+- Archives use timestamped names (`editor.YYYYMMDD-HHMMSS.log`, with a collision suffix when needed); the default retention policy keeps the five newest archives.
+- `Logger::SetRotationPolicy` changes the size limit, archive retention count, and daily-rotation switch safely while the logger is running. A zero size limit disables size rotation; a zero archive count removes the old active file rather than retaining an archive.
+- Rotation runs on the existing writer thread, so producers continue to enqueue records without performing filesystem rotation themselves. If an archive rename fails, the writer reopens the active file and continues where possible rather than intentionally discarding queued records.
 - The queue is bounded to 8,192 waiting records (plus at most one record being written).
 - Informational records are dropped when the queue is full. Warning and error producers wait for queue capacity, providing backpressure instead of silently discarding important diagnostics.
 - `Logger::Statistics()` reports accepted, persisted, and dropped records, current queue depth, capacity, and worker state.
@@ -24,4 +28,4 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure -R GPlatform.AsyncLogger
 ```
 
-The asynchronous logger test exercises concurrent producers, informational/warning/error records, Unicode text, flush/drain behavior, persisted line counts, idempotent shutdown, and logger restart.
+The asynchronous logger test exercises concurrent producers, informational/warning/error records, Unicode text, flush/drain behavior, size-triggered rotation, archive retention, persisted record counts, idempotent shutdown, and logger restart. Daily rotation is driven by the local calendar date and is evaluated by the writer before each persisted record.
