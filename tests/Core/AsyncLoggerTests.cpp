@@ -79,6 +79,7 @@ namespace
         Require(failingSinkId != 0, "Logger rejected the failure-isolation test sink.");
 
         const auto callerThreadId = static_cast<std::uint64_t>(GetCurrentThreadId());
+        const auto logPath = Logger::LogPath();
         Logger::Write(LogLevel::Warning, L"custom-sink-record-سلام", L"Tests", L"OutputSinks", L"Rendering");
         Require(!Logger::Flush(), "Logger did not report a failing custom sink Flush.");
         Require(sink->writes.load() == 1, "A failing sink prevented delivery to another output sink.");
@@ -98,6 +99,20 @@ namespace
                 sink->lastRecord.formattedMessage.find(L"[subsystem=Rendering]") != std::wstring::npos,
                 "Formatted log output omitted contextual metadata.");
         }
+
+        std::ifstream persistedLog(logPath, std::ios::binary);
+        Require(persistedLog.is_open(), "Contextual log file could not be reopened.");
+        bool persistedContext = false;
+        std::string persistedLine;
+        while (std::getline(persistedLog, persistedLine))
+        {
+            if (persistedLine.find("custom-sink-record-") == std::string::npos) continue;
+            Require(persistedLine.find("[thread=") != std::string::npos &&
+                persistedLine.find("[subsystem=Rendering]") != std::string::npos,
+                "Persisted file output omitted contextual metadata.");
+            persistedContext = true;
+        }
+        Require(persistedContext, "Contextual log record was not persisted to the file sink.");
 
         Require(Logger::RemoveSink(failingSinkId), "Logger failed to remove the failing output sink.");
         Require(Logger::Flush(), "Logger did not recover after removing the failing sink.");
