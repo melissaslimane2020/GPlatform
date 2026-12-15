@@ -27,6 +27,7 @@
 #include "Engine/Runtime/Engine.hpp"
 #include "Engine/Serialization/BinaryArchive.hpp"
 #include "Engine/Serialization/SchemaRegistry.hpp"
+#include "Engine/Serialization/UniversalSerializer.hpp"
 #include "Engine/Tasks/TaskScheduler.hpp"
 #include "Engine/Tasks/RealTimeTaskScheduler.hpp"
 #include "Engine/Tasks/TaskGraph.hpp"
