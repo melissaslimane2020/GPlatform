@@ -87,9 +87,8 @@ namespace GPlatform::Scene
             try
             {
                 const auto types = world.RegisteredComponentTypes();
-                for (const auto type : types)
-                    if (!m_byType.count(type))
-                        throw std::runtime_error("World contains an unregistered component type");
+                if (world.EntityCount() > MaximumRecords)
+                    throw std::runtime_error("ECS entity count exceeds safety limit");
                 Write(output, std::uint32_t{0x47504353}); // GPCS
                 Write(output, CurrentFormatVersion);
                 Write(output, static_cast<std::uint32_t>(world.EntityCount()));
@@ -101,8 +100,15 @@ namespace GPlatform::Scene
                     Write(output, world.GetParent(entity.id));
                     std::vector<const Codec*> present;
                     for (const auto type : types)
-                        if (world.HasComponentType(entity.id, type))
-                            present.push_back(&m_byType.at(type));
+                    {
+                        if (!world.HasComponentType(entity.id, type)) continue;
+                        const auto codec = m_byType.find(type);
+                        if (codec == m_byType.end())
+                            throw std::runtime_error("World contains an unregistered component type");
+                        present.push_back(&codec->second);
+                    }
+                    if (present.size() > MaximumRecords)
+                        throw std::runtime_error("ECS component count exceeds safety limit");
                     Write(output, static_cast<std::uint32_t>(present.size()));
                     for (const Codec* codec : present)
                     {
