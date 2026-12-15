@@ -34,3 +34,6 @@ The dedicated memory-safety test exercises prefix/suffix red-zones, freed-payloa
 
 ## Lock-free queue validation
 CTest registers `engine_lockfree_unit`, `engine_lockfree_concurrency`, `engine_lockfree_stress`, and `engine_lockfree_failure_recovery`. The stress executable accepts an item count (default 1,000,000); CTest uses 250,000. Run these in separate ASan/UBSan and TSan builds. Record compiler, standard library, CPU, build type, and sanitizer configuration for reproducible measurements. No benchmark result is claimed by adding these tests.
+
+## Advanced thread scheduling validation
+CTest targets: `engine_thread_scheduling_unit`, `engine_thread_scheduling_integration`, `engine_thread_scheduling_concurrency`, `engine_thread_scheduling_stress`, and `engine_thread_scheduling_failure_recovery`. The stress executable accepts a task count and emits CSV containing elapsed nanoseconds, tasks/second, and steal count. Reproduce with the same compiler, standard library, CPU quota, worker count, build type, and task count; run separately under TSan and ASan/UBSan. This harness has not been executed in the implementation session, so it supplies no measured performance claim.
