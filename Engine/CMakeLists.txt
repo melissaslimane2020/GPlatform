@@ -372,6 +372,21 @@ if(ENGINE_BUILD_TESTS)
   endif()
  endforeach()
 endif()
+if(ENGINE_BUILD_TESTS)
+ get_property(_engine_registered_tests DIRECTORY PROPERTY TESTS)
+ if(ENGINE_ENABLE_ASAN AND NOT MSVC)
+  set_tests_properties(${_engine_registered_tests} PROPERTIES
+   ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1:halt_on_error=1")
+ endif()
+ if(ENGINE_ENABLE_UBSAN)
+  set_tests_properties(${_engine_registered_tests} PROPERTIES
+   ENVIRONMENT "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1")
+ endif()
+ if(ENGINE_ENABLE_TSAN)
+  set_tests_properties(${_engine_registered_tests} PROPERTIES
+   ENVIRONMENT "TSAN_OPTIONS=halt_on_error=1")
+ endif()
+endif()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
  add_test(NAME engine_verification_policy_unit
