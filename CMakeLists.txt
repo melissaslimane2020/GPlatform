@@ -207,6 +207,16 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.WorldResourceOwnership COMMAND GPlatformWorldResourceOwnershipTests)
     set_tests_properties(GPlatform.WorldResourceOwnership PROPERTIES LABELS "world;resources;lifecycle" TIMEOUT 60)
 
+    add_executable(GPlatformUnknownComponentPreservationTests
+        tests/Core/UnknownComponentPreservationTests.cpp
+    )
+    target_include_directories(GPlatformUnknownComponentPreservationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformUnknownComponentPreservationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformUnknownComponentPreservationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformUnknownComponentPreservationTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.UnknownComponentPreservation COMMAND GPlatformUnknownComponentPreservationTests)
+    set_tests_properties(GPlatform.UnknownComponentPreservation PROPERTIES LABELS "scene;serialization;compatibility" TIMEOUT 60)
+
     add_executable(GPlatformComponentReflectionTests
         tests/Core/ComponentReflectionTests.cpp
     )

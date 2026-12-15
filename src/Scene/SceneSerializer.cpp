@@ -102,6 +102,18 @@ namespace GPlatform::Scene
                         file << '\n';
                     }
                 }
+                // Preserve forward-compatible component records byte-for-byte (apart from
+                // the record line terminator) when saving with an older runtime.
+                for (const auto& opaqueRecord : scene.unknownComponentRecords)
+                {
+                    if (opaqueRecord.empty() || opaqueRecord.find_first_of("\r\n") != std::string::npos)
+                        return false;
+                    std::istringstream opaqueRow(opaqueRecord);
+                    std::string opaqueCommand;
+                    if (!(opaqueRow >> opaqueCommand) || opaqueCommand == "GPLATFORM_SHA256")
+                        return false;
+                    file << opaqueRecord << '\n';
+                }
                 // Parent records are emitted after entities so loading never depends on
                 // whether a parent appeared before or after its child in entity order.
                 for (const auto& entity : scene.world.GetEntities())
@@ -250,7 +262,12 @@ namespace GPlatform::Scene
                     // The trailer has already been verified over all preceding bytes.
                     break;
                 }
-                else return false;
+                else
+                {
+                    // Unknown command records are opaque forward-version components.
+                    // Retain the complete original line; do not parse, normalize, or discard payload fields.
+                    candidate.unknownComponentRecords.push_back(line);
+                }
             }
             for (const auto& [child, parent] : parentRecords)
                 if (!candidate.world.SetParent(child, parent)) return false;
