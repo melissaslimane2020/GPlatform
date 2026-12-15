@@ -150,7 +150,8 @@ def main() -> int:
                 inventory = []
         test_result = run_command(["ctest", "--test-dir", str(build),
                                    "-C", args.config, "--output-on-failure",
-                                   "--no-tests=error", "--parallel", "1"] +\n                                   (["--repeat", "until-fail:" + str(args.repeat)] if args.repeat > 1 else []))
+                                   "--no-tests=error", "--parallel", "1"] +
+                                   (["--repeat", "until-fail:" + str(args.repeat)] if args.repeat > 1 else []))
 
     passed, reasons = evaluate_gate(
         configure["exit_code"] == 0, build_result["exit_code"] == 0,
@@ -164,7 +165,8 @@ def main() -> int:
                    "path": str(source)},
         "environment": {"os": platform.platform(), "architecture": platform.machine(),
                         "python": sys.version, "cmake": cmake_version["stdout"].strip(),
-                        "configuration": args.config, "jobs": max(1, args.jobs),\n                        "sanitizer": args.sanitizer, "fuzzing_enabled": args.fuzz},
+                        "configuration": args.config, "jobs": max(1, args.jobs),
+                        "sanitizer": args.sanitizer, "fuzzing_enabled": args.fuzz},
         "required_categories": list(REQUIRED),
         "test_inventory": inventory,
         "category_coverage": {category: sorted(name for name in inventory
