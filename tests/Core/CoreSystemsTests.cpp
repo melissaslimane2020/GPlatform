@@ -154,11 +154,6 @@ int main()
         // Replacing a destination's component set emits destruction for the old
         // instance and creation for the copied-in instance.
         lifecycleEvents.clear();
-        const auto source = lifecycleWorld.CreateEntity("Lifecycle source");
-        const auto destination = lifecycleWorld.CreateEntity("Lifecycle destination");
-        lifecycleWorld.AddComponent<LifecycleProbe>(source, LifecycleProbe{10});
-        lifecycleWorld.AddComponent<LifecycleProbe>(destination, LifecycleProbe{20});
-        lifecycleEvents.clear();
         World sourceWorld;
         World destinationWorld;
         sourceWorld.AddComponent<LifecycleProbe>(sourceWorld.CreateEntity("Source"), LifecycleProbe{30});
