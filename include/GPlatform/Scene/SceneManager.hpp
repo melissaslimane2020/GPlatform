@@ -4,6 +4,7 @@
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneDependencyGraph.hpp"
 #include "GPlatform/Scene/SceneInstancingSystem.hpp"
+#include "GPlatform/Scene/SceneReferenceManager.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -100,6 +101,10 @@ namespace GPlatform::Scene
         { return m_instancing.GetInstance(instanceId); }
         [[nodiscard]] bool DestroySceneInstance(const std::string& instanceId)
         { return m_instancing.DestroyInstance(instanceId); }
+        [[nodiscard]] SceneReferenceManager& GetSceneReferenceManager() noexcept
+        { return m_references; }
+        [[nodiscard]] const SceneReferenceManager& GetSceneReferenceManager() const noexcept
+        { return m_references; }
         [[nodiscard]] SceneInstancingSystem& GetSceneInstancingSystem() noexcept
         { return m_instancing; }
         [[nodiscard]] const SceneInstancingSystem& GetSceneInstancingSystem() const noexcept
@@ -130,6 +135,7 @@ namespace GPlatform::Scene
         ScenePtr m_current{nullptr, SceneDeleter{&m_scenePool}};
         SceneDependencyGraph m_dependencyGraph;
         SceneInstancingSystem m_instancing;
+        SceneReferenceManager m_references;
         std::filesystem::path m_currentPath;
         Core::EventBus* m_events = nullptr;
         SceneLifecycleState m_state = SceneLifecycleState::Empty;
