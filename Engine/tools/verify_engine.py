@@ -148,8 +148,10 @@ def main() -> int:
                              if item.get("name")]
             except (json.JSONDecodeError, AttributeError, TypeError):
                 inventory = []
+        test_output_log = build / "ctest-repeat-output.log"
         test_result = run_command(["ctest", "--test-dir", str(build),
                                    "-C", args.config, "--output-on-failure",
+                                   "--output-log", str(test_output_log),
                                    "--no-tests=error", "--parallel", "1"] +
                                    (["--repeat", "until-fail:" + str(args.repeat)] if args.repeat > 1 else []))
 
@@ -173,7 +175,7 @@ def main() -> int:
                                                if category in classify_test(name))
                               for category in REQUIRED},
         "commands": {"configure": configure, "build": build_result,
-                     "test_inventory": inventory_result, "ctest": test_result},
+                     "test_inventory": inventory_result, "ctest": test_result,\n                     "ctest_output_log": str(test_output_log) if configure["exit_code"] == 0 else None},
         "security_scope": {
             "security_category_present": bool(classify_test_names(inventory, "security")),
             "full_ctest_suite_passed": test_result["exit_code"] == 0,

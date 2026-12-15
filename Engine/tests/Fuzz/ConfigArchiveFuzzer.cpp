@@ -1,8 +1,10 @@
 #include "Engine/Configuration/ConfigStore.hpp"
 #include "Engine/Serialization/BinaryArchive.hpp"
+#include "Engine/Plugins/PluginABI.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string_view>
 
@@ -17,6 +19,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         const auto serialized = parsed.value().serialize();
         auto round_trip = Engine::ConfigStore::parse(serialized);
         if (round_trip) (void)round_trip.value().size();
+    }
+
+    if (size >= sizeof(Engine::PluginAbiDescriptor)) {
+        Engine::PluginAbiDescriptor descriptor{};
+        std::memcpy(&descriptor, bytes, sizeof(descriptor));
+        (void)Engine::is_plugin_abi_compatible(descriptor);
     }
 
     Engine::BinaryReader reader(std::span<const std::byte>(bytes, size));
