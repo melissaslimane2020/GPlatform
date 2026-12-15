@@ -48,6 +48,14 @@ namespace GPlatform::Scene
         [[nodiscard]] bool ReloadCurrentScene();
         [[nodiscard]] bool RestoreCurrentSceneFrom(const std::filesystem::path& snapshotPath);
         [[nodiscard]] bool ReplaceCurrentScene(Scene&& candidate);
+
+        // The editor mutates a private scene copy until commit is explicitly requested.
+        [[nodiscard]] bool BeginEditorSandbox(std::string* error = nullptr);
+        [[nodiscard]] Scene* GetEditorSandbox() noexcept;
+        [[nodiscard]] const Scene* GetEditorSandbox() const noexcept;
+        [[nodiscard]] bool HasEditorSandbox() const noexcept { return !m_editorSandboxId.empty(); }
+        [[nodiscard]] bool CommitEditorSandbox(std::string* error = nullptr);
+        [[nodiscard]] bool DiscardEditorSandbox() noexcept;
         // Atomically activates a fully parsed/validated candidate. Unlike
         // ReplaceCurrentScene this also supports an initially empty manager.
         [[nodiscard]] bool ActivateLoadedScene(Scene&& candidate,
@@ -139,6 +147,10 @@ namespace GPlatform::Scene
         SceneDependencyGraph m_dependencyGraph;
         SceneInstancingSystem m_instancing;
         SceneReferenceManager m_references;
+        std::string m_editorSandboxId;
+        std::string m_editorSandboxBaseSceneId;
+        std::uint64_t m_editorSandboxBaseGeneration = 0;
+        void ClearEditorSandbox() noexcept;
         std::filesystem::path m_currentPath;
         Core::EventBus* m_events = nullptr;
         SceneLifecycleState m_state = SceneLifecycleState::Empty;
