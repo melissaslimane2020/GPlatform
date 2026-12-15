@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneInstancingSystem.hpp"
+#include "GPlatform/Scene/SceneManager.hpp"
 
 #include <cstdlib>
 #include <iostream>
