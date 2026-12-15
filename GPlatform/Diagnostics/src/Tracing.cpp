@@ -1,3 +1,5 @@
+
+#include <sstream>
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 namespace GPlatform::Diagnostics {
 TraceId TraceId::Generate(){static std::atomic<std::uint64_t>n{1};std::ostringstream o;o<<std::hex<<std::chrono::steady_clock::now().time_since_epoch().count()<<n.fetch_add(1);return{o.str()};}
