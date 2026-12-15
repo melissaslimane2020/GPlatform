@@ -665,6 +665,16 @@ int main()
         Require(commandWorld.EntityCount() == 3);
         Require(!failedBatch.Succeeded());
 
+        // Tickets are batch-scoped: a ticket retained from a previous flush
+        // cannot alias a newly-created entity at the same ticket index.
+        const auto freshTicket = commands.CreateEntity("Fresh batch entity");
+        Require(commands.AddComponent<DeferredProbe>(survivor, DeferredProbe{99}));
+        Require(commands.AddComponent<DeferredProbe>(freshTicket, DeferredProbe{3}));
+        const auto ticketBatch = commands.Flush();
+        Require(ticketBatch.submitted == 3 && ticketBatch.applied == 2 && ticketBatch.failed == 1);
+        Require(static_cast<bool>(freshTicket));
+        Require(commandWorld.EntityCount() == 4);
+
         // Component replacement/removal and entity removal are also deferred.
         const auto currentHandle = commandWorld.GetHandle(parentId);
         Require(commands.AddComponent<DeferredProbe>(currentHandle, DeferredProbe{10}));
