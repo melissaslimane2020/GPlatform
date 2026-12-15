@@ -18,6 +18,7 @@
 #include "GPlatform/Project/ProjectDocument.hpp"
 #include "GPlatform/Project/ProjectRecoveryService.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
+#include "GPlatform/Scene/AsyncSceneLoader.hpp"
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Runtime/GameRuntime.hpp"
 #include "GPlatform/Timeline/TimelineEngine.hpp"
@@ -116,6 +117,8 @@ namespace
     GPlatform::Project::AutoSaveService g_projectAutoSave;
     std::unique_ptr<GPlatform::Project::AssetPipeline> g_assetPipeline;
     GPlatform::Scene::SceneManager g_scenes;
+    std::unique_ptr<GPlatform::Scene::AsyncSceneLoader> g_asyncSceneLoader;
+    std::uint64_t g_activeSceneLoadRequest = 0;
     GPlatform::Editor::EditorPanels g_panels;
     GPlatform::Input::InputSystem g_input;
     GPlatform::Runtime::GameRuntime g_gameRuntime;
@@ -162,6 +165,14 @@ namespace
     HWND g_mainWindow = nullptr;
     std::unique_ptr<GPlatform::Editor::ThemeRepository> g_themeRepository;
     ULONGLONG g_lastAutoSaveTick = 0;
+
+    void CancelPendingSceneLoad() noexcept
+    {
+        if (!g_asyncSceneLoader || g_activeSceneLoadRequest == 0) return;
+        (void)g_asyncSceneLoader->Cancel(g_activeSceneLoadRequest);
+        (void)g_asyncSceneLoader->Forget(g_activeSceneLoadRequest);
+        g_activeSceneLoadRequest = 0;
+    }
 
     std::filesystem::path ChooseFile(HWND owner, bool save, const wchar_t* filter, const wchar_t* extension)
     {
@@ -1923,6 +1934,7 @@ namespace
         constexpr wchar_t filter[] = L"GPlatform Project (*.gproj)\0*.gproj\0All Files (*.*)\0*.*\0\0";
         const auto path = ChooseFile(window, true, filter, L"gproj");
         if (path.empty()) return;
+        CancelPendingSceneLoad();
 
         if (g_project.IsOpen())
         {
@@ -2634,6 +2646,35 @@ namespace
             if (wParam == 1)
             {
                 g_runtime.BeginFrame();
+                if (g_asyncSceneLoader)
+                {
+                    (void)g_asyncSceneLoader->Pump(g_scenes, 1);
+                    if (g_activeSceneLoadRequest != 0)
+                    {
+                        GPlatform::Scene::AsyncSceneLoadStatus loadStatus;
+                        if (g_asyncSceneLoader->GetStatus(g_activeSceneLoadRequest, loadStatus))
+                        {
+                            if (loadStatus.state == GPlatform::Scene::AsyncSceneLoadState::Active)
+                            {
+                                (void)g_asyncSceneLoader->Forget(g_activeSceneLoadRequest);
+                                g_activeSceneLoadRequest = 0;
+                            }
+                            else if (loadStatus.state == GPlatform::Scene::AsyncSceneLoadState::Failed)
+                            {
+                                const std::wstring detail(loadStatus.error.begin(), loadStatus.error.end());
+                                MessageBoxW(window, (L"Scene could not be loaded: " + detail).c_str(),
+                                    WindowTitle, MB_OK | MB_ICONERROR);
+                                (void)g_asyncSceneLoader->Forget(g_activeSceneLoadRequest);
+                                g_activeSceneLoadRequest = 0;
+                            }
+                            else if (loadStatus.state == GPlatform::Scene::AsyncSceneLoadState::Cancelled)
+                            {
+                                (void)g_asyncSceneLoader->Forget(g_activeSceneLoadRequest);
+                                g_activeSceneLoadRequest = 0;
+                            }
+                        }
+                    }
+                }
                 const auto frameTime = std::chrono::steady_clock::now();
                 const double frameDelta = std::chrono::duration<double>(frameTime - g_lastFrameTime).count();
                 g_lastFrameTime = frameTime;
@@ -2912,6 +2953,7 @@ namespace
                 return 0;
             case CommandNewScene:
                 if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
+                CancelPendingSceneLoad();
                 (void)g_scenes.NewScene();
                 RefreshEditor(window);
                 return 0;
@@ -2920,8 +2962,23 @@ namespace
                 if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
                 constexpr wchar_t filter[] = L"GPlatform Scene (*.gscene)\0*.gscene\0All Files (*.*)\0*.*\0\0";
                 const auto path = ChooseFile(window, false, filter, L"gscene");
-                if (!path.empty() && !g_scenes.OpenScene(path))
-                    MessageBoxW(window, L"Scene file is invalid or unsupported.", WindowTitle, MB_OK | MB_ICONERROR);
+                if (!path.empty())
+                {
+                    CancelPendingSceneLoad();
+                    try
+                    {
+                        if (g_asyncSceneLoader)
+                            g_activeSceneLoadRequest = g_asyncSceneLoader->Request(path);
+                        else
+                            MessageBoxW(window, L"Background scene loading is not initialized.", WindowTitle, MB_OK | MB_ICONERROR);
+                    }
+                    catch (const std::exception& exception)
+                    {
+                        const std::string message(exception.what());
+                        const std::wstring detail(message.begin(), message.end());
+                        MessageBoxW(window, (L"Scene load could not be queued: " + detail).c_str(), WindowTitle, MB_OK | MB_ICONERROR);
+                    }
+                }
                 RefreshEditor(window);
                 return 0;
             }
@@ -3027,6 +3084,7 @@ namespace
             GPlatform::Editor::CloseLogViewerWindow();
             if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
             KillTimer(window, 1);
+            CancelPendingSceneLoad();
             const bool sceneSaved = !g_scenes.GetCurrentScene() ||
                 !g_scenes.GetCurrentScene()->dirty || g_scenes.SaveCurrentScene();
             const bool projectSaved = !g_project.IsOpen() ||
@@ -3164,6 +3222,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         return EXIT_FAILURE;
     }
     g_scenes.SetEventBus(&g_runtime.Events());
+    g_asyncSceneLoader = std::make_unique<GPlatform::Scene::AsyncSceneLoader>(g_runtime.Jobs());
     ConnectEngineEvents();
     (void)g_scenes.NewScene();
     GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"GPlatform startup. Version " GPLATFORM_VERSION);
@@ -3177,6 +3236,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     }
 
     DestroyTimelineSession();
+    CancelPendingSceneLoad();
+    g_asyncSceneLoader.reset();
     g_scenes.Close();
     ResetAssetPipeline();
     g_assets.Clear();
