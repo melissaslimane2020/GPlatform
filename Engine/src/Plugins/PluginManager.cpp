@@ -1,4 +1,5 @@
 #include "Engine/Plugins/PluginManager.hpp"
+#include "Engine/Plugins/PluginABI.hpp"
 #include <algorithm>
 #include <exception>
 namespace Engine {
@@ -6,6 +7,12 @@ PluginManager::~PluginManager(){unload_all();}
 Result<std::shared_ptr<PluginManager::Loaded>> PluginManager::prepare(const std::filesystem::path&p){
  auto report=validate_plugin_file(p,policy_);if(!report)return Result<std::shared_ptr<Loaded>>::failure(report.error());
  auto item=std::make_shared<Loaded>();auto opened=item->library.open(report.value().canonical_path);if(!opened)return Result<std::shared_ptr<Loaded>>::failure(opened.error());
+ auto abi_fn=reinterpret_cast<EngineGetPluginAbiDescriptorFn>(item->library.symbol("EngineGetPluginAbiDescriptor"));
+ if(!abi_fn)return Result<std::shared_ptr<Loaded>>::failure(ErrorCode::InvalidState,"Plugin ABI descriptor export is missing; legacy/unversioned plugins are rejected",p.string());
+ const PluginAbiDescriptor* descriptor=nullptr;
+ try{descriptor=abi_fn();}catch(...){return Result<std::shared_ptr<Loaded>>::failure(ErrorCode::InvalidState,"Plugin ABI descriptor query threw",p.string());}
+ if(!descriptor)return Result<std::shared_ptr<Loaded>>::failure(ErrorCode::InvalidState,"Plugin ABI descriptor is null",p.string());
+ if(!is_plugin_abi_compatible(*descriptor))return Result<std::shared_ptr<Loaded>>::failure(ErrorCode::InvalidState,"Plugin ABI is incompatible with this Engine build",p.string());
  auto create=reinterpret_cast<PluginCreateFn>(item->library.symbol("EngineCreatePlugin"));auto destroy=reinterpret_cast<PluginDestroyFn>(item->library.symbol("EngineDestroyPlugin"));
  if(!create||!destroy)return Result<std::shared_ptr<Loaded>>::failure(ErrorCode::NotFound,"Required plugin factory/destructor exports are missing",p.string());
  IPlugin*raw=nullptr;try{raw=create();}catch(const std::exception&e){return Result<std::shared_ptr<Loaded>>::failure(ErrorCode::Internal,e.what(),p.string());}catch(...){return Result<std::shared_ptr<Loaded>>::failure(ErrorCode::Internal,"Plugin factory threw",p.string());}
