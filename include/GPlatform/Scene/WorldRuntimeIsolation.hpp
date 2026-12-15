@@ -93,7 +93,8 @@ namespace GPlatform::Scene
         [[nodiscard]] bool RegisterResource(std::uint64_t worldId, World& world,
             std::string key, std::shared_ptr<Resource> resource)
         {
-            if (!worldId || world.GetWorldId() != worldId) return false;
+            if (!worldId || world.GetWorldId() != worldId ||
+                (s_currentWorld != 0 && s_currentWorld != worldId)) return false;
             std::scoped_lock lock(m_mutex);
             const auto found = m_partitions.find(worldId);
             return found != m_partitions.end() &&
@@ -104,7 +105,8 @@ namespace GPlatform::Scene
         [[nodiscard]] WorldResourceOwnership::Lease<Resource>
         AcquireResource(std::uint64_t worldId, World& borrower, const std::string& key)
         {
-            if (!worldId || borrower.GetWorldId() != worldId) return {};
+            if (!worldId || borrower.GetWorldId() != worldId ||
+                (s_currentWorld != 0 && s_currentWorld != worldId)) return {};
             std::scoped_lock lock(m_mutex);
             const auto found = m_partitions.find(worldId);
             return found == m_partitions.end()
