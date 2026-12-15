@@ -683,6 +683,8 @@ namespace GPlatform::Editor
     {
         (void)m_commandScheduler.CancelAll();
         m_scheduledCommandScene = nullptr;
+        m_scheduledCommandSceneId.clear();
+        m_scheduledCommandWorldId = 0;
         (void)m_audioPreview.Stop();
         m_undoHistory.clear();
         m_redoHistory.clear();
