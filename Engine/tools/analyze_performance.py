@@ -41,7 +41,6 @@ def analyze(report):
         task = median_range(rows, "task_throughput_per_second")
         event = median_range(rows, "event_throughput_per_second")
         alloc = median_range(rows, "allocation_operations_per_second")
-        p95 = median_range(rows, "task_latency_ns")
         task_p95_values = [float(row["task_latency_ns"]["p95"]) for row in rows]
         event_p95_values = [float(row["event_latency_ns"]["p95"]) for row in rows]
         cpu = median_range(rows, "cpu_percent_one_core_equivalent")
