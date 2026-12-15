@@ -81,6 +81,7 @@ namespace GPlatform::Core
         static bool Initialize();
         static void Shutdown() noexcept;
         static void Write(LogLevel level, std::wstring_view message) noexcept;
+        // The legacy overload uses source as subsystem; the explicit overload preserves the supplied subsystem.
         static void Write(LogLevel level, std::wstring_view message,
             std::wstring_view source, std::wstring_view category) noexcept;
         static void Write(LogLevel level, std::wstring_view message,
