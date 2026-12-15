@@ -68,3 +68,7 @@ See [docs/DIFFERENTIAL_SCENE_SNAPSHOTS.md](docs/DIFFERENTIAL_SCENE_SNAPSHOTS.md)
 ## Asset reference resolution
 
 See [docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md) for durable asset reference validation, stale-reference recovery by verified content identity, safe rebinding, ambiguity handling, and regression test coverage.
+
+## Transactional scene saves
+
+See [docs/TRANSACTIONAL_SCENE_SAVE.md](docs/TRANSACTIONAL_SCENE_SAVE.md) for verified previous-generation backups, atomic commit, read-back validation, rollback behavior, synchronous/asynchronous save integration, and focused tests.
