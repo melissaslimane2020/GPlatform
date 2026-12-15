@@ -54,6 +54,8 @@ namespace GPlatform::Core
         std::vector<std::wstring> excludedSources;
         std::vector<std::wstring> includedCategories;
         std::vector<std::wstring> excludedCategories;
+        std::vector<std::wstring> includedSubsystems;
+        std::vector<std::wstring> excludedSubsystems;
     };
 
     struct LogRotationPolicy final
@@ -61,6 +63,16 @@ namespace GPlatform::Core
         std::uintmax_t maximumFileBytes = 10u * 1024u * 1024u;
         std::size_t maximumArchives = 5;
         bool rotateDaily = true;
+    };
+
+    // Immutable snapshots are atomically published to producer and writer threads.
+    // A successful update affects new records without stopping or restarting the logger.
+    struct RuntimeLogConfig final
+    {
+        LogFilter filter{};
+        LogRotationPolicy rotationPolicy{};
+        bool enabled = true;
+        std::uint64_t generation = 0;
     };
 
     struct LoggerStatistics final
@@ -92,6 +104,11 @@ namespace GPlatform::Core
         static bool SetRotationPolicy(LogRotationPolicy policy) noexcept;
         static LogRotationPolicy GetRotationPolicy() noexcept;
         static LogFilter GetFilter();
+        // Atomically replaces the complete live configuration. Invalid updates leave
+        // the previous snapshot untouched; generation increases on every successful update.
+        static bool SetRuntimeConfig(RuntimeLogConfig config) noexcept;
+        static RuntimeLogConfig GetRuntimeConfig() noexcept;
+        static void ResetRuntimeConfig() noexcept;
         static bool Flush() noexcept;
         static LoggerStatistics Statistics() noexcept;
         static std::filesystem::path LogPath();
