@@ -21,6 +21,7 @@ namespace GPlatform::Editor
 namespace
 {
     constexpr wchar_t ClassName[] = L"GPlatform.WorldEditor.Window";
+    constexpr UINT_PTR WorldTickTimerId = 15050;
     constexpr int WorldListId = 15001, EntityListId = 15002, WorldNameId = 15003,
         EntityNameId = 15004, StatusId = 15005;
     constexpr int CreateWorldId = 15010, ActivateWorldId = 15011, InitializeWorldId = 15012,
@@ -431,8 +432,19 @@ namespace
                 Control(window,L"BUTTON",b.text,BS_PUSHBUTTON,b.x,446,b.w,26,b.id);
             g_status = Control(window, L"STATIC", L"Ready. Create a world to begin editing.", SS_LEFT, 12, 478, 820, 28, StatusId);
             RefreshWorlds(); RefreshEntities();
+            SetTimer(window, WorldTickTimerId, 16, nullptr);
             return 0;
         }
+        case WM_TIMER:
+            if (wParam == WorldTickTimerId && g_manager.WorldCount() > 0)
+            {
+                std::string error;
+                if (!g_manager.TickAll(0.016f, &error) && !error.empty())
+                    Status(std::wstring(error.begin(), error.end()));
+                RefreshWorlds(SelectedWorldId());
+                return 0;
+            }
+            break;
         case WM_COMMAND:
             if (LOWORD(wParam) == WorldListId && HIWORD(wParam) == LBN_SELCHANGE)
             { RefreshEntities(); return 0; }
@@ -457,7 +469,7 @@ namespace
             }
             HandleCommand(LOWORD(wParam)); return 0;
         case WM_CLOSE: DestroyWindow(window); return 0;
-        case WM_DESTROY: g_window = nullptr; g_worlds = nullptr; g_entities = nullptr; return 0;
+        case WM_DESTROY: KillTimer(window, WorldTickTimerId); g_window = nullptr; g_worlds = nullptr; g_entities = nullptr; return 0;
         }
         return DefWindowProcW(window, message, wParam, lParam);
     }
