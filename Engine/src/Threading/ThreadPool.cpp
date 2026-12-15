@@ -16,10 +16,11 @@ ThreadPool::ThreadPool(std::size_t n) {
  try { for(std::size_t i=0;i<n;++i)workers_.emplace_back([this,i]{worker(i);}); }
  catch(...) { stopping_.store(true,std::memory_order_release);cv_.notify_all();for(auto& t:workers_)if(t.joinable())t.join();throw; }
 }
-void ThreadPool::enqueue(std::function<void()> job,TaskPriority priority) {
+void ThreadPool::enqueue(std::function<void()> job,TaskPriority priority) { TaskOptions options;options.priority=priority;enqueue(std::move(job),options);}
+void ThreadPool::enqueue(std::function<void()> job,const TaskOptions& options) {
  std::lock_guard lifecycle(lifecycle_mutex_);
  if(stopping_.load(std::memory_order_acquire))throw std::runtime_error("ThreadPool stopped");
- WorkItem item{std::move(job),priority,sequence_.fetch_add(1,std::memory_order_relaxed),std::chrono::steady_clock::now()};
+ WorkItem item{std::move(job),options.priority,sequence_.fetch_add(1,std::memory_order_relaxed),std::chrono::steady_clock::now(),options.deadline,options.skip_if_deadline_missed};
  if(current_pool_==this && current_worker_<local_queues_.size()) {
   auto& q=*local_queues_[current_worker_];std::lock_guard lock(q.mutex);q.items.push_back(std::move(item));queued_.fetch_add(1,std::memory_order_release);
  } else {
@@ -39,7 +40,9 @@ bool ThreadPool::take_best(std::deque<WorkItem>& q,WorkItem& out,bool prefer_new
  for(auto it=std::next(q.begin());it!=q.end();++it) {
   const int candidate=score(*it);
   const bool preferred_tie=prefer_newest ? it->sequence>best->sequence : it->sequence<best->sequence;
-  if(candidate>best_score || (candidate==best_score && preferred_tie)){best=it;best_score=candidate;}
+  const bool deadline_preferred=(it->deadline&&best->deadline&&*it->deadline<*best->deadline)||(it->deadline&&!best->deadline);
+  const bool same_deadline=it->deadline==best->deadline;
+  if(candidate>best_score || (candidate==best_score&&(deadline_preferred||(same_deadline&&preferred_tie)))){best=it;best_score=candidate;}
  }
  out=std::move(*best);q.erase(best);return true;
 }
@@ -76,8 +79,17 @@ bool ThreadPool::steal(std::size_t thief,WorkItem& out) {
 bool ThreadPool::execute_one(std::size_t index) {
  WorkItem item;
  if(!(take_local(index,item)||take_global(item)||steal(index,item)))return false;
+ const auto started=std::chrono::steady_clock::now();
+ const auto wait_ns=static_cast<std::uint64_t>(std::max<std::int64_t>(0,std::chrono::duration_cast<std::chrono::nanoseconds>(started-item.enqueued).count()));
+ total_queue_wait_ns_.fetch_add(wait_ns,std::memory_order_relaxed);
+ auto update_max=[](std::atomic<std::uint64_t>& target,std::uint64_t value){auto old=target.load(std::memory_order_relaxed);while(old<value&&!target.compare_exchange_weak(old,value,std::memory_order_relaxed)){}};
+ update_max(max_queue_wait_ns_,wait_ns);
  active_.fetch_add(1,std::memory_order_relaxed);
  try{item.function();}catch(...){}
+ const auto finished=std::chrono::steady_clock::now();
+ const auto run_ns=static_cast<std::uint64_t>(std::max<std::int64_t>(0,std::chrono::duration_cast<std::chrono::nanoseconds>(finished-started).count()));
+ total_execution_ns_.fetch_add(run_ns,std::memory_order_relaxed);update_max(max_execution_ns_,run_ns);
+ if(item.deadline&&finished>*item.deadline)deadline_misses_.fetch_add(1,std::memory_order_relaxed);
  active_.fetch_sub(1,std::memory_order_relaxed);
  completed_.fetch_add(1,std::memory_order_relaxed);
  return true;
@@ -109,7 +121,7 @@ void ThreadPool::shutdown() {
  for(auto& t:workers_)if(t.joinable())t.join();
 }
 ThreadPoolStats ThreadPool::stats()const noexcept {
- return {submitted_.load(std::memory_order_relaxed),completed_.load(std::memory_order_relaxed),stolen_.load(std::memory_order_relaxed),queued_.load(std::memory_order_relaxed),active_.load(std::memory_order_relaxed),steal_attempts_.load(std::memory_order_relaxed),failed_steals_.load(std::memory_order_relaxed)};
+ return {submitted_.load(std::memory_order_relaxed),completed_.load(std::memory_order_relaxed),stolen_.load(std::memory_order_relaxed),queued_.load(std::memory_order_relaxed),active_.load(std::memory_order_relaxed),steal_attempts_.load(std::memory_order_relaxed),failed_steals_.load(std::memory_order_relaxed),deadline_misses_.load(std::memory_order_relaxed),retries_.load(std::memory_order_relaxed),failed_.load(std::memory_order_relaxed),total_queue_wait_ns_.load(std::memory_order_relaxed),max_queue_wait_ns_.load(std::memory_order_relaxed),total_execution_ns_.load(std::memory_order_relaxed),max_execution_ns_.load(std::memory_order_relaxed)};
 }
 ThreadPool::~ThreadPool(){shutdown();}
 }
