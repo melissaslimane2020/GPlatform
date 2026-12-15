@@ -161,8 +161,8 @@ namespace
                 std::this_thread::sleep_for(std::chrono::milliseconds(4));
 
                 const auto stableId = static_cast<EntityId>(
-                    1000000LL + (static_cast<std::int64_t>(key.x) + 100LL) * 1000LL +
-                    (static_cast<std::int64_t>(key.z) + 100LL));
+                    (static_cast<std::int64_t>(key.x) + 2LL) * 5LL +
+                    (static_cast<std::int64_t>(key.z) + 2LL) + 1LL);
                 const auto entity = payload.CreateEntity("streamed-stress-region", stableId);
                 TransformComponent transform;
                 transform.position[0] = static_cast<float>(key.x) * 64.0f + 1.0f;
