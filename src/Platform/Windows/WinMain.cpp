@@ -3,6 +3,7 @@
 #include "GPlatform/Editor/EditorPanels.hpp"
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
+#include "GPlatform/Editor/LogViewerWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeRepository.hpp"
 #include "GPlatform/Editor/ThemeProfilesDialog.hpp"
@@ -101,7 +102,8 @@ namespace
         CommandThemeReset = 1201,
         CommandWidgetInspector = 1202,
         CommandThemeDesigner = 1203,
-        CommandThemeProfiles = 1204
+        CommandThemeProfiles = 1204,
+        CommandLogViewer = 1042
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -2505,6 +2507,7 @@ namespace
         HMENU window = CreatePopupMenu();
         AppendMenuW(window, MF_STRING, CommandAudioEditor, L"Audio Editor");
         AppendMenuW(window, MF_STRING, CommandCreatorStudio, L"Creator Studio");
+        AppendMenuW(window, MF_STRING, CommandLogViewer, L"Log Viewer");
         AppendMenuW(window, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(window, MF_STRING, CommandResetLayout, L"Reset Workspace Layout");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"Window");
@@ -2866,6 +2869,13 @@ namespace
                 return 0;
             case CommandUndo: (void)g_panels.Undo(g_scenes.GetCurrentScene()); return 0;
             case CommandRedo: (void)g_panels.Redo(g_scenes.GetCurrentScene()); return 0;
+            case CommandLogViewer:
+            {
+                const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
+                if (!GPlatform::Editor::ShowLogViewerWindow(window, instance))
+                    MessageBoxW(window, L"Log Viewer could not be initialized or connected to the logger.", WindowTitle, MB_OK | MB_ICONERROR);
+                return 0;
+            }
             case CommandAudioEditor:
             {
                 const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
@@ -3008,6 +3018,7 @@ namespace
                     L"Active theme profile could not be saved during editor shutdown.");
             GPlatform::Editor::CloseAudioEditorWindow();
             GPlatform::Editor::CloseCreatorStudioWindow();
+            GPlatform::Editor::CloseLogViewerWindow();
             if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
             KillTimer(window, 1);
             const bool sceneSaved = !g_scenes.GetCurrentScene() ||
