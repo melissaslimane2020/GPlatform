@@ -1,8 +1,13 @@
 # Architecture file map
-- `include/GPlatform/Diagnostics/Core/DiagnosticsApi.hpp`: implemented public types and contracts.
-- Category headers under `Core`, `Logging`, `Sinks`, `Storage`, `Metrics`, `Tracing`, `Profiling`, `Crash`, `Health`, `Export`, `Platform`: focused include paths.
-- `src/Diagnostics.cpp`: lifecycle, storage, health and platform services.
-- `src/Logger.cpp`: queue, redaction and sink implementations.
-- `src/Metrics.cpp`, `src/Tracing.cpp`, `src/CrashReporter.cpp`, `src/Exporters.cpp`: telemetry, reports and export implementations.
-- `integrations/`: subsystem-neutral instrumentation adapters.
-- `tests/`: executable behavioral checks; `examples/`: usage programs.
+- `include/GPlatform/Diagnostics/Core/DiagnosticsApi.hpp`: shared public API contracts and concrete type declarations.
+- Focused public headers under `Core`, `Logging`, `Sinks`, `Storage`, `Metrics`, `Tracing`, `Profiling`, `Crash`, `Health`, `Export` and `Platform` expose those APIs.
+- `src/Core/DiagnosticsService.cpp`: lifecycle and singleton service.
+- `src/Logging/Logger.cpp`: bounded asynchronous queue, worker, filtering and redaction.
+- `src/Sinks/Sinks.cpp`: console, file, rotating file, debugger and memory sinks.
+- `src/Storage/Storage.cpp`: archive enumeration, retention and storage initialization.
+- `src/Metrics/Metrics.cpp`, `src/Tracing/Tracing.cpp`, `src/Profiling/Profiler.cpp`: metrics, spans and CPU scope profiling.
+- `src/Crash/CrashReporter.cpp`: textual crash report and Windows DbgHelp minidump.
+- `src/Health/HealthMonitor.cpp`, `src/Export/Exporters.cpp`, `src/Platform/PlatformDiagnostics.cpp`: health evaluation, exports and platform facts.
+- `integrations/`: public instrumentation adapter implementations; host subsystem callsites opt into them.
+- `tests/`: Unit, Integration, Concurrency, Stress, Security, FailureRecovery, Platform and Packaging behavior tests.
+- `examples/`: runnable logging, custom sink, metrics and distributed tracing programs.
