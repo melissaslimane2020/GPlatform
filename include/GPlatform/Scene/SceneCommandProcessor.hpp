@@ -2,16 +2,63 @@
 
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Scene/Scene.hpp"
+
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace GPlatform::Scene
 {
+    enum class SceneCommandKind
+    {
+        CreateEntity,
+        RenameEntity,
+        SetPosition,
+        Translate,
+        SetRotation,
+        SetScale,
+        ResetTransform
+    };
+
+    struct SceneCommand
+    {
+        SceneCommandKind kind = SceneCommandKind::SetPosition;
+        std::wstring text;
+        float values[3]{};
+        bool specified[3]{};
+        std::size_t line = 1;
+        std::size_t column = 1;
+    };
+
+    struct SceneCommandDiagnostic
+    {
+        std::size_t line = 1;
+        std::size_t column = 1;
+        std::wstring message;
+    };
+
+    struct SceneCommandParseResult
+    {
+        std::vector<SceneCommand> commands;
+        std::vector<SceneCommandDiagnostic> diagnostics;
+        [[nodiscard]] bool Succeeded() const noexcept { return diagnostics.empty(); }
+    };
+
+    // Parses natural-language command lines into a validated, typed command AST.
+    // Parsing is side-effect free: no scene/world mutation occurs here.
+    class SceneCommandParser final
+    {
+    public:
+        [[nodiscard]] static SceneCommandParseResult Parse(const std::wstring& instructions);
+    };
+
     struct SceneCommandReport
     {
         std::size_t appliedCommands = 0;
         std::size_t rejectedCommands = 0;
+        std::size_t parsedCommands = 0;
         EntityId selectedEntity = 0;
+        std::vector<SceneCommandDiagnostic> diagnostics;
         std::wstring summary;
     };
 
