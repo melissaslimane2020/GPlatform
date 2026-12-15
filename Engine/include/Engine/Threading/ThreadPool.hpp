@@ -29,6 +29,9 @@ class ThreadPool {
  };
  struct WorkerQueue { std::mutex mutex; std::deque<WorkItem> items; };
  std::mutex lifecycle_mutex_, global_mutex_;
+ // Serializes external joiners. Worker-initiated shutdown must not acquire it,
+ // otherwise an external joiner could wait for that worker while it waits here.
+ std::mutex shutdown_mutex_;
  std::condition_variable cv_;
  std::deque<WorkItem> global_queue_;
  std::vector<std::unique_ptr<WorkerQueue>> local_queues_;
