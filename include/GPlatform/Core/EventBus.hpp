@@ -351,9 +351,15 @@ namespace GPlatform::Core
                     ++state->blockedProducers;
                     state->spaceAvailable.wait(lock, [&state]
                     {
-                        return state->pending < state->capacity;
+                        return state->pending < state->capacity ||
+                            state->policy != EventQueueOverflowPolicy::BlockProducer;
                     });
                     --state->blockedProducers;
+                    if (state->pending >= state->capacity)
+                    {
+                        ++state->rejected;
+                        throw std::overflow_error("Event queue backpressure policy changed while producer was blocked.");
+                    }
                 }
                 else
                 {
