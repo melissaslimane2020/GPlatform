@@ -2,6 +2,7 @@
 
 #include "GPlatform/Scene/World.hpp"
 #include "GPlatform/Scene/WorldRegionKey.hpp"
+#include "GPlatform/Scene/SystemScheduler.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -93,6 +95,17 @@ namespace GPlatform::Scene
         WorldPartitioningSystem& operator=(const WorldPartitioningSystem&) = delete;
 
         [[nodiscard]] const WorldPartitionConfig& Config() const noexcept { return m_config; }
+
+        [[nodiscard]] SystemToken RegisterWith(SystemScheduler& scheduler, int priority = -900)
+        {
+            return scheduler.RegisterSystem("WorldPartitioningSystem", priority,
+                [this](World& world, float)
+                {
+                    std::string error;
+                    if (!Synchronize(world, &error))
+                        throw std::runtime_error(error);
+                });
+        }
 
         [[nodiscard]] bool Synchronize(World& world, std::string* error = nullptr)
         {
@@ -346,8 +359,26 @@ namespace GPlatform::Scene
                         return Fail(error, "Partition index invariant failed for an indexed entity.");
                 }
             }
-            if (indexed != m_membership.size() || m_membership.size() != m_handles.size())
-                return Fail(error, "Partition membership and region indexes have different entity counts.");
+            std::size_t spatialEntities = 0;
+            std::size_t nonSpatialEntities = 0;
+            for (const Entity& entity : world.GetEntities())
+            {
+                const auto* transform = world.GetComponent<TransformComponent>(entity.id);
+                if (!transform)
+                {
+                    ++nonSpatialEntities;
+                    continue;
+                }
+                ++spatialEntities;
+                WorldRegionKey expected;
+                const auto membership = m_membership.find(entity.id);
+                if (!ToRegion(transform->position[0], transform->position[2], expected) ||
+                    membership == m_membership.end() || membership->second != expected)
+                    return Fail(error, "A spatial ECS entity is missing or stale in the partition index.");
+            }
+            if (indexed != m_membership.size() || m_membership.size() != m_handles.size() ||
+                spatialEntities != m_membership.size() || nonSpatialEntities != m_unassignedEntities)
+                return Fail(error, "Partition membership, region, or unassigned entity counts are inconsistent.");
             if (error) error->clear();
             return true;
         }
