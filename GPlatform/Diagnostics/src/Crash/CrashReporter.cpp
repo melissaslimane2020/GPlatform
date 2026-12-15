@@ -8,7 +8,8 @@
 #endif
 namespace GPlatform::Diagnostics {
 std::atomic<CrashReporter*>CrashReporter::active_{nullptr};
-CrashReporter::~CrashReporter(){CrashReporter* expected=this;active_.compare_exchange_strong(expected,nullptr);}
+std::terminate_handler CrashReporter::previousHandler_{nullptr};
+CrashReporter::~CrashReporter(){CrashReporter* expected=this;if(active_.compare_exchange_strong(expected,nullptr)){if(std::get_terminate()==&CrashReporter::TerminateHandler)std::set_terminate(previousHandler_);previousHandler_=nullptr;}}
 DiagnosticResult<void>MinidumpWriter::Write(const std::filesystem::path& path){
 #if defined(_WIN32)
  std::error_code ec;if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path(),ec);
@@ -23,5 +24,6 @@ DiagnosticResult<void>MinidumpWriter::Write(const std::filesystem::path& path){
 #endif
 }
 DiagnosticResult<std::filesystem::path>CrashReporter::Write(const CrashReport&r){std::error_code ec;std::filesystem::create_directories(directory_,ec);if(ec)return{DiagnosticError::IoFailure,ec.message()};auto p=directory_/("crash-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count())+".txt");std::ofstream f(p);if(!f)return{DiagnosticError::IoFailure,"cannot create crash report"};auto dumpPath=p;dumpPath.replace_extension(".dmp");auto dumpResult=MinidumpWriter::Write(dumpPath);f<<"application="<<r.application<<"\nreason="<<r.reason<<"\nplatform="<<r.platform<<"\nminidump="<<(dumpResult?"written":dumpResult.Message())<<"\nbreadcrumbs:\n";for(auto&b:r.breadcrumbs)f<<"- "<<b<<"\n";f.flush();if(!f)return{DiagnosticError::IoFailure,"cannot flush crash report"};return p;}
-DiagnosticResult<void>CrashReporter::InstallTerminateHandler(){CrashReporter*expected=nullptr;if(!active_.compare_exchange_strong(expected,this)&&expected!=this)return{DiagnosticError::AlreadyInitialized,"terminate handler already owned"};std::set_terminate([]{if(auto*r=active_.load()){CrashReport c;c.application="GPlatform";c.reason="std::terminate";c.platform=PlatformDiagnostics::Name();(void)r->Write(c);}std::abort();});return{};}
+void CrashReporter::TerminateHandler()noexcept{if(auto*r=active_.load()){CrashReport c;c.application="GPlatform";c.reason="std::terminate";c.platform=PlatformDiagnostics::Name();(void)r->Write(c);}auto previous=previousHandler_;if(previous&&previous!=&CrashReporter::TerminateHandler)previous();std::abort();}
+DiagnosticResult<void>CrashReporter::InstallTerminateHandler(){CrashReporter*expected=nullptr;if(!active_.compare_exchange_strong(expected,this)){if(expected==this)return{};return{DiagnosticError::AlreadyInitialized,"terminate handler already owned"};}previousHandler_=std::set_terminate(&CrashReporter::TerminateHandler);return{};}
 }
