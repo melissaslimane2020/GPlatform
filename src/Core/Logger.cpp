@@ -24,6 +24,7 @@ namespace GPlatform::Core
         struct LoggerState final
         {
             std::mutex mutex;
+            std::mutex lifecycleMutex;
             std::condition_variable hasWork;
             std::condition_variable hasSpace;
             std::condition_variable drained;
@@ -96,6 +97,7 @@ namespace GPlatform::Core
     bool Logger::Initialize()
     {
         auto& state = State();
+        std::lock_guard lifecycleLock(state.lifecycleMutex);
         std::unique_lock lock(state.mutex);
         if (state.running) return true;
         if (state.writer.joinable()) return false;
@@ -274,6 +276,7 @@ namespace GPlatform::Core
         try
         {
             auto& state = State();
+            std::lock_guard lifecycleLock(state.lifecycleMutex);
             {
                 std::lock_guard lock(state.mutex);
                 if (!state.writer.joinable())
