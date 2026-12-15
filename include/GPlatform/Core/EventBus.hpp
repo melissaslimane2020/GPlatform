@@ -54,20 +54,29 @@ namespace GPlatform::Core
     {
     public:
         EventSubscription() = default;
-        explicit EventSubscription(const std::shared_ptr<std::atomic_bool>& active) noexcept : m_active(active) {}
+        EventSubscription(const std::shared_ptr<std::atomic_bool>& active, const std::shared_ptr<std::recursive_mutex>& callbackMutex) noexcept : m_active(active), m_callbackMutex(callbackMutex) {}
         EventSubscription(const EventSubscription&) = delete;
         EventSubscription& operator=(const EventSubscription&) = delete;
         EventSubscription(EventSubscription&& other) noexcept : m_active(std::move(other.m_active)) {}
         EventSubscription& operator=(EventSubscription&& other) noexcept
         {
-            if (this != &other) { Reset(); m_active = std::move(other.m_active); }
+            if (this != &other) { Reset(); m_active = std::move(other.m_active); m_callbackMutex = std::move(other.m_callbackMutex); }
             return *this;
         }
         ~EventSubscription() { Reset(); }
         void Reset() noexcept
         {
-            if (auto active = m_active.lock()) active->store(false, std::memory_order_release);
+            if (auto active = m_active.lock())
+            {
+                if (auto callbackMutex = m_callbackMutex.lock())
+                {
+                    std::scoped_lock invocationLock(*callbackMutex);
+                    active->store(false, std::memory_order_release);
+                }
+                else active->store(false, std::memory_order_release);
+            }
             m_active.reset();
+            m_callbackMutex.reset();
         }
         [[nodiscard]] bool IsActive() const noexcept
         {
@@ -77,6 +86,7 @@ namespace GPlatform::Core
         explicit operator bool() const noexcept { return IsActive(); }
     private:
         std::weak_ptr<std::atomic_bool> m_active;
+        std::weak_ptr<std::recursive_mutex> m_callbackMutex;
     };
 
     // Typed event delivery with optional explicit route and system destinations.
@@ -101,6 +111,9 @@ namespace GPlatform::Core
         {
             std::uint64_t id = 0;
             std::shared_ptr<std::atomic_bool> active = std::make_shared<std::atomic_bool>(true);
+            // Serializes invocations of the same listener and coordinates cancellation.
+            // Recursive locking permits a listener to unsubscribe itself safely.
+            std::shared_ptr<std::recursive_mutex> callbackMutex = std::make_shared<std::recursive_mutex>();
             std::function<void(const void*)> callback;
         };
 
@@ -167,8 +180,9 @@ namespace GPlatform::Core
             PruneLocked();
             auto slot = MakeSlot<Event>(std::forward<Function>(function));
             auto active = slot->active;
+            auto callbackMutex = slot->callbackMutex;
             m_slots[typeid(Event)].push_back(std::move(slot));
-            return EventSubscription(active);
+            return EventSubscription(active, callbackMutex);
         }
 
         // Register a listener for a named route and a concrete target system.
@@ -197,8 +211,9 @@ namespace GPlatform::Core
             PruneLocked();
             auto slot = MakeSlot<Event>(std::forward<Function>(function));
             auto active = slot->active;
+            auto callbackMutex = slot->callbackMutex;
             m_routes[typeid(Event)].push_back(RouteRegistration{std::move(route), std::move(targetSystem), std::move(slot)});
-            return EventSubscription(active);
+            return EventSubscription(active, callbackMutex);
         }
 
         std::size_t PruneExpiredSubscriptions() noexcept
@@ -317,9 +332,11 @@ namespace GPlatform::Core
             if (found == m_routes.end()) return false;
             for (auto& registration : found->second)
             {
-                if (registration.slot->id == id &&
-                    registration.slot->active->exchange(false, std::memory_order_acq_rel))
-                    return true;
+                if (registration.slot->id == id)
+                {
+                    std::scoped_lock invocationLock(*registration.slot->callbackMutex);
+                    if (registration.slot->active->exchange(false, std::memory_order_acq_rel)) return true;
+                }
             }
             return false;
         }
@@ -328,10 +345,17 @@ namespace GPlatform::Core
         {
             std::scoped_lock lock(m_mutex);
             for (auto& entry : m_slots)
-                for (auto& slot : entry.second) slot->active->store(false, std::memory_order_release);
+                for (auto& slot : entry.second)
+                {
+                    std::scoped_lock invocationLock(*slot->callbackMutex);
+                    slot->active->store(false, std::memory_order_release);
+                }
             for (auto& entry : m_routes)
                 for (auto& registration : entry.second)
+                {
+                    std::scoped_lock invocationLock(*registration.slot->callbackMutex);
                     registration.slot->active->store(false, std::memory_order_release);
+                }
             m_slots.clear();
             m_routes.clear();
         }
@@ -434,6 +458,7 @@ namespace GPlatform::Core
             std::size_t delivered = 0;
             for (const auto& slot : snapshot)
             {
+                std::scoped_lock invocationLock(*slot->callbackMutex);
                 if (!slot->active->load(std::memory_order_acquire)) continue;
                 try
                 {
@@ -472,8 +497,11 @@ namespace GPlatform::Core
             if (found == map.end()) return false;
             for (const auto& slot : found->second)
             {
-                if (slot->id == id && slot->active->exchange(false, std::memory_order_acq_rel))
-                    return true;
+                if (slot->id == id)
+                {
+                    std::scoped_lock invocationLock(*slot->callbackMutex);
+                    if (slot->active->exchange(false, std::memory_order_acq_rel)) return true;
+                }
             }
             return false;
         }
