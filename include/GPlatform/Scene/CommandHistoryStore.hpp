@@ -5,6 +5,7 @@
 #include <cctype>
 #include <exception>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -139,6 +140,9 @@ namespace GPlatform::Scene
 
         [[nodiscard]] static std::filesystem::path DefaultPath()
         {
+            if (const char* localAppData = std::getenv("LOCALAPPDATA");
+                localAppData && *localAppData)
+                return std::filesystem::path(localAppData) / "GPlatform" / "CommandHistory.gph";
             return std::filesystem::current_path() / "Saved" / "CommandHistory.gph";
         }
 
