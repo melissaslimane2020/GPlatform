@@ -3,6 +3,7 @@
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Scene/SystemScheduler.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
