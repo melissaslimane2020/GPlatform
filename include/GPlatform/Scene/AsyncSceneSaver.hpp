@@ -14,6 +14,7 @@
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace GPlatform::Scene
 {
@@ -108,17 +109,32 @@ namespace GPlatform::Scene
                     request->progress.store(0.15f, std::memory_order_release);
                     // SceneSerializer performs validation and an atomic temporary-
                     // file commit. A failed write leaves the previous target intact.
-                    const bool saved = SceneSerializer::Save(*request->snapshot, request->path);
-                    if (!saved)
+                    try
                     {
-                        SetError(*request, "Scene serialization or atomic file commit failed.");
+                        const bool saved = SceneSerializer::Save(*request->snapshot, request->path);
+                        if (!saved)
+                        {
+                            SetError(*request, "Scene serialization or atomic file commit failed.");
+                            request->state.store(AsyncSceneSaveState::Failed, std::memory_order_release);
+                            request->progress.store(0.0f, std::memory_order_release);
+                        }
+                        else
+                        {
+                            request->progress.store(1.0f, std::memory_order_release);
+                            request->state.store(AsyncSceneSaveState::Completed, std::memory_order_release);
+                        }
+                    }
+                    catch (const std::exception& exception)
+                    {
+                        SetError(*request, exception.what());
                         request->state.store(AsyncSceneSaveState::Failed, std::memory_order_release);
                         request->progress.store(0.0f, std::memory_order_release);
                     }
-                    else
+                    catch (...)
                     {
-                        request->progress.store(1.0f, std::memory_order_release);
-                        request->state.store(AsyncSceneSaveState::Completed, std::memory_order_release);
+                        SetError(*request, "Unknown worker failure while saving scene.");
+                        request->state.store(AsyncSceneSaveState::Failed, std::memory_order_release);
+                        request->progress.store(0.0f, std::memory_order_release);
                     }
                     request->snapshot.reset();
                 });
