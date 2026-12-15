@@ -42,3 +42,10 @@ The asynchronous logger test exercises concurrent producers, informational/warni
 - `Logger::Statistics()` exposes cumulative deleted file/byte counts, protected-file encounters, cleanup errors, and the Unix timestamp of the last recorded sweep.
 
 The asynchronous logger test creates aged, recent, protected, and unrelated files and verifies actual deletion, preservation, and reclaimed-byte statistics.
+## Sensitive-data protection
+
+Every record is sanitized synchronously at the Logger::Write ingress boundary, before it is queued, formatted, persisted, sent to the debugger, or delivered to any registered sink. File, console/debugger, Log Viewer capture, and remote/custom sinks therefore receive the same sanitized record, never the caller's original message.
+
+The built-in redactor masks common credential assignments (passwords, API keys, secrets, access/refresh tokens, client secrets, cookies, authorization headers, session identifiers and credentials), Bearer/Basic authorization values, compact JWT-like triples, and PEM private-key blocks. It also sanitizes source, category, and subsystem metadata. Each field is bounded to 64 Ki characters before scanning; oversized values are truncated with an explicit marker. Logger::Statistics().redactedValues reports the cumulative number of masked values in the current logger session. Redaction is always enabled and is not a runtime-disableable logging option.
+
+The security regression test verifies that plaintext credentials do not reach a custom sink, formatted records, or the persisted log file, and that the redaction counter increases.
