@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/WorldResourceOwnership.hpp"
+#include "GPlatform/Scene/WorldRuntimeIsolation.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -103,6 +104,56 @@ namespace
         Require(otherDestroyed == 1 && ownership.ResourceCount() == 0,
             "Final world shutdown did not release its owned resources.");
     }
+    void TestRuntimeTickIsBoundToItsWorldPartition()
+    {
+        WorldLifecycleManager first;
+        WorldLifecycleManager second;
+        WorldRuntimeIsolation isolation;
+        std::uint64_t firstObserved = 0;
+        std::uint64_t secondObserved = 0;
+
+        Require(first.Create() && second.Create(), "Runtime isolation worlds could not be created.");
+        Require(isolation.RegisterWorld(first) && isolation.RegisterWorld(second),
+            "Runtime isolation partitions could not be registered.");
+        Require(first.RegisterSystem("observe-first", 0, [&](World&, float)
+        {
+            firstObserved = WorldRuntimeIsolation::CurrentWorldId();
+        }), "First world observer system could not be registered.");
+        Require(second.RegisterSystem("observe-second", 0, [&](World&, float)
+        {
+            secondObserved = WorldRuntimeIsolation::CurrentWorldId();
+        }), "Second world observer system could not be registered.");
+        Require(first.Initialize() && second.Initialize(),
+            "Runtime isolation worlds could not be initialized.");
+        Require(first.Start() && second.Start(), "Runtime isolation worlds could not start.");
+
+        const auto firstId = first.GetWorld()->GetWorldId();
+        const auto secondId = second.GetWorld()->GetWorldId();
+        Require(isolation.Tick(first, 1.0f), "First isolated world tick failed.");
+        Require(firstObserved == firstId && WorldRuntimeIsolation::CurrentWorldId() == 0,
+            "First world execution escaped its isolation scope.");
+        Require(isolation.Tick(second, 1.0f), "Second isolated world tick failed.");
+        Require(secondObserved == secondId && WorldRuntimeIsolation::CurrentWorldId() == 0,
+            "Second world execution escaped its isolation scope.");
+
+        bool rejectedCrossWorldNesting = false;
+        {
+            auto firstScope = isolation.Enter(firstId);
+            try { auto invalid = isolation.Enter(secondId); (void)invalid; }
+            catch (const std::logic_error&) { rejectedCrossWorldNesting = true; }
+        }
+        Require(rejectedCrossWorldNesting,
+            "Nested execution was allowed to cross world boundaries.");
+        Require(first.Shutdown() && second.Shutdown(),
+            "Runtime isolation lifecycle cleanup failed.");
+        Require(isolation.PartitionCount() == 2,
+            "World shutdown unexpectedly destroyed the isolation manager's partition records.");
+        isolation.UnregisterWorld(firstId);
+        isolation.UnregisterWorld(secondId);
+        Require(isolation.PartitionCount() == 0,
+            "Explicit world unregistration did not release all partitions.");
+    }
+
 }
 
 int main()
@@ -113,6 +164,8 @@ int main()
         std::cout << "PASS explicit world ownership, typed borrowing, deferred reclamation\n";
         TestLifecycleBoundReleaseAndWorldIsolation();
         std::cout << "PASS lifecycle-bound cleanup and multi-world ownership isolation\n";
+        TestRuntimeTickIsBoundToItsWorldPartition();
+        std::cout << "PASS runtime ticks execute inside isolated world scopes\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)
