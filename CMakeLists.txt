@@ -941,3 +941,15 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.TransactionalSceneStore PROPERTIES
         LABELS "scene;serialization;transaction;rollback;integration" TIMEOUT 60)
 endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformCommandHistoryStoreTests
+        tests/Core/CommandHistoryStoreTests.cpp
+    )
+    target_include_directories(GPlatformCommandHistoryStoreTests PRIVATE "\${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformCommandHistoryStoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.CommandHistoryStore COMMAND GPlatformCommandHistoryStoreTests)
+    set_tests_properties(GPlatform.CommandHistoryStore PROPERTIES
+        LABELS "scene;commands;history;persistence" TIMEOUT 30)
+endif()
