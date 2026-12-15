@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/MultiWorldManager.hpp"
+#include "GPlatform/Scene/WorldTimeManagement.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -183,6 +184,76 @@ namespace
         Require(manager.StopWorld("primary"), "Reset world could not be stopped.");
         Require(manager.DestroyAll(), "Final world cleanup failed.");
     }
+
+    void TestIndependentWorldTimeManagement()
+    {
+        MultiWorldManager worlds;
+        Require(worlds.CreateWorld("clock-a", "Clock A") &&
+            worlds.CreateWorld("clock-b", "Clock B"), "Clock worlds could not be created.");
+        Require(worlds.InitializeWorld("clock-a") && worlds.InitializeWorld("clock-b"),
+            "Clock worlds could not be initialized.");
+
+        int ticksA = 0;
+        int ticksB = 0;
+        double receivedDeltaA = 0.0;
+        double receivedDeltaB = 0.0;
+        Require(worlds.GetLifecycle("clock-a")->RegisterSystem("clock-a-counter", 0,
+            [&ticksA, &receivedDeltaA](World&, float delta)
+            { ++ticksA; receivedDeltaA += delta; }) != 0, "Clock A system registration failed.");
+        Require(worlds.GetLifecycle("clock-b")->RegisterSystem("clock-b-counter", 0,
+            [&ticksB, &receivedDeltaB](World&, float delta)
+            { ++ticksB; receivedDeltaB += delta; }) != 0, "Clock B system registration failed.");
+        Require(worlds.StartWorld("clock-a") && worlds.StartWorld("clock-b"),
+            "Clock worlds could not start.");
+
+        WorldTimeManagement time(worlds);
+        const WorldTimeConfig config{0.01, 0.05, 3};
+        Require(time.AttachWorld("clock-a", config) && time.AttachWorld("clock-b", config),
+            "Per-world clocks could not be attached.");
+        Require(time.SetTimeScale("clock-b", 2.0), "Clock B time scale could not be changed.");
+
+        WorldTimeAdvanceResult frameA{};
+        WorldTimeAdvanceResult frameB{};
+        Require(time.AdvanceWorld("clock-a", 0.025, &frameA), "Clock A advance failed.");
+        Require(time.AdvanceWorld("clock-b", 0.025, &frameB), "Clock B advance failed.");
+        Require(frameA.fixedSteps == 2 && frameB.fixedSteps == 3,
+            "Independent fixed-step accumulators or time scaling are incorrect.");
+        Require(ticksA == 2 && ticksB == 3,
+            "ECS systems did not receive the expected fixed simulation ticks.");
+        Require(std::abs(receivedDeltaA - 0.02) < 0.0001 &&
+            std::abs(receivedDeltaB - 0.03) < 0.0001,
+            "World systems received incorrect fixed delta values.");
+
+        Require(time.SetPaused("clock-b", true), "Clock B pause failed.");
+        Require(time.AdvanceWorld("clock-b", 0.04, &frameB) &&
+            frameB.fixedSteps == 0 && ticksB == 3, "Paused world time advanced.");
+        Require(time.SetPaused("clock-b", false), "Clock B resume failed.");
+
+        Require(time.AdvanceWorld("clock-a", 0.20, &frameA),
+            "Clock A bounded catch-up advance failed.");
+        Require(frameA.fixedSteps == 3 && frameA.droppedSeconds > 0.0,
+            "Catch-up limit did not bound simulation work or report discarded time.");
+
+        WorldTimeSnapshot snapshotA{};
+        WorldTimeSnapshot snapshotB{};
+        Require(time.GetSnapshot("clock-a", snapshotA) &&
+            time.GetSnapshot("clock-b", snapshotB), "World time snapshots are unavailable.");
+        Require(snapshotA.simulationTicks == static_cast<std::uint64_t>(ticksA) &&
+            snapshotB.simulationTicks == static_cast<std::uint64_t>(ticksB),
+            "Clock tick counters do not match actual ECS execution.");
+        Require(snapshotA.elapsedSeconds > 0.0 && snapshotB.elapsedSeconds > 0.0,
+            "World-local elapsed simulation time was not accumulated.");
+        Require(!time.SetTimeScale("clock-a", -1.0), "Negative world time scale was accepted.");
+        Require(!time.AttachWorld("clock-a", config), "Duplicate world clock attachment was accepted.");
+        Require(time.ResetClock("clock-a"), "World clock reset failed.");
+        Require(time.GetSnapshot("clock-a", snapshotA) && snapshotA.simulationTicks == 0 &&
+            snapshotA.elapsedSeconds == 0.0, "World clock reset did not clear simulation history.");
+
+        Require(time.DetachWorld("clock-a") && time.DetachWorld("clock-b"),
+            "World clocks could not be detached.");
+        Require(worlds.DestroyAll(), "Clock world cleanup failed.");
+    }
+
 }
 
 int main()
@@ -193,6 +264,8 @@ int main()
         std::cout << "PASS independent worlds, ECS isolation, per-world scheduling and lifecycle\n";
         TestLimitsValidationAndTickControls();
         std::cout << "PASS world limits, time scale, tick controls and input validation\n";
+        TestIndependentWorldTimeManagement();
+        std::cout << "PASS independent world clocks, fixed-step simulation, pause, scaling and bounded catch-up\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)
