@@ -385,6 +385,8 @@ namespace GPlatform::Scene
             return world ? m_runtimeIsolation.AcquireResource<Resource>(
                 world->GetWorldId(), *world, key) : WorldResourceOwnership::Lease<Resource>{};
         }
+        [[nodiscard]] WorldRuntimeIsolation& RuntimeIsolation() noexcept
+        { return m_runtimeIsolation; }
         [[nodiscard]] const WorldRuntimeIsolation& RuntimeIsolation() const noexcept
         { return m_runtimeIsolation; }
 
