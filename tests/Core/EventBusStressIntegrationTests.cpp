@@ -2,11 +2,14 @@
 #include "GPlatform/Core/JobSystem.hpp"
 
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
 #include <chrono>
 #include <future>
 #include <latch>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace
