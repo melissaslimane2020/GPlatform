@@ -16,7 +16,7 @@ Consumers can subscribe to `RuntimeSceneSynchronizedEvent` to update scene-side 
 
 ## Guarantees
 
-- The scheduler callback verifies that the updated `World` is the current `SceneManager` world. It does not dispatch changes from an unrelated or stale world.
+- The scheduler callback verifies that the updated `World` is the exact world owned by the active runtime `Scene`. The SceneManager overload applies the equivalent active-scene check for editor-owned loops.
 - Each consumer owns an independent world-change journal cursor. A consumer cannot acknowledge changes for another consumer.
 - First registration and every scene-generation change trigger a full-resynchronization callback. Consumers must rebuild caches and invalidate old entity handles on this path.
 - Normal frames deliver only records returned by `World::ReadChangesSince`.
@@ -28,7 +28,7 @@ Consumers can subscribe to `RuntimeSceneSynchronizedEvent` to update scene-side 
 
 ## Boundaries
 
-This coordinator is the scene-to-runtime change-dispatch boundary; it does not pretend that renderer, physics, or audio backends exist when they are not implemented. Each backend must register a consumer that applies the delivered changes to its actual resources. GPU calls must remain on the graphics-context owner thread. Cross-thread world mutations should continue to use `WorldStateSynchronization`, which commits commands on the ECS owner thread before this final synchronization stage.
+This coordinator is the scene-to-runtime change-dispatch boundary. The current renderer consumes the active runtime scene during the host render callback, and runtime audio synchronization remains in its existing post-simulation/pre-render path. `RuntimeSceneSynchronizedEvent` is the extension point for additional scene-aware backends; it does not claim that a physics backend or a complete production renderer has been added. GPU calls must remain on the graphics-context owner thread. Cross-thread world mutations should continue to use `WorldStateSynchronization`, which commits commands on the ECS owner thread before this final synchronization stage. `Stats()` is intended to be queried on the scheduler owner thread.
 
 ## Verification status
 
