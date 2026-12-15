@@ -4,7 +4,8 @@
 
 ## Execution and ownership
 
-- `Request(path)` submits scene file parsing and validation to a high-priority worker job. The worker builds a private `Scene` candidate and never reads or mutates the active scene.
+- The editor's File → Open Scene command submits scene file parsing and validation through `Request(path)` to a high-priority worker job. The worker builds a private `Scene` candidate and never reads or mutates the active scene.
+- The editor's frame timer polls the loader and commits completed candidates before viewport rendering. It reports failures without replacing the current scene, cancels stale requests when a new scene/project is selected, and blocks Play mode until a pending scene activation completes.
 - The active scene remains usable while the candidate is being loaded. No live ECS storage, editor state, EventBus, or renderer resource is accessed from the worker.
 - `Pump(sceneManager, maxCommits)` is polled from the editor/runtime owner thread. It checks ready futures without blocking and commits only fully loaded candidates.
 - `SceneManager::ActivateLoadedScene` performs the owner-thread activation, binds the scene EventBus, updates the saved path and generation, and publishes the normal close/activation lifecycle events. It supports both an empty manager and replacement of an existing scene.
