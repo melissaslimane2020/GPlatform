@@ -645,6 +645,14 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_definitions(GPlatformSceneCommandParserTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformSceneCommandParserTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SceneCommandParser COMMAND GPlatformSceneCommandParserTests)
+
+    add_executable(GPlatformEntityTargetResolutionTests
+        tests/Core/EntityTargetResolutionTests.cpp
+    )
+    target_include_directories(GPlatformEntityTargetResolutionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformEntityTargetResolutionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformEntityTargetResolutionTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.EntityTargetResolution COMMAND GPlatformEntityTargetResolutionTests)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
