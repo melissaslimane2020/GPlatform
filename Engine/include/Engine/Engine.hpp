@@ -19,6 +19,7 @@
 #include "Engine/Platform/IFileSystem.hpp"
 #include "Engine/Platform/PlatformInfo.hpp"
 #include "Engine/Plugins/PluginABI.hpp"
+#include "Engine/Plugins/PluginSecurity.hpp"
 #include "Engine/Plugins/PluginRegistry.hpp"
 #include "Engine/Plugins/PluginManager.hpp"
 #include "Engine/Runtime/Engine.hpp"
