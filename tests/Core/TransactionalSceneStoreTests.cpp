@@ -70,6 +70,18 @@ namespace
         destination.id = "must-remain-unchanged";
         destination.world.CreateEntity("Existing live entity");
 
+        // A modified byte must fail the verified SHA-256 trailer and leave live state untouched.
+        {
+            std::fstream tampered(path, std::ios::binary | std::ios::in | std::ios::out);
+            Require(static_cast<bool>(tampered), "Could not open integrity-tampering fixture.");
+            tampered.seekp(25);
+            tampered.put('X');
+        }
+        Require(!SceneSerializer::Load(destination, path), "Tampered archive passed integrity validation.");
+        Require(destination.id == "must-remain-unchanged",
+            "Tampered archive modified the live destination scene.");
+        Require(SceneSerializer::Save(trusted, path), "Could not restore trusted scene after tampering.");
+
         // A single hostile record must be rejected before getline/parser allocations grow.
         {
             std::ofstream hostile(path, std::ios::binary | std::ios::trunc);
