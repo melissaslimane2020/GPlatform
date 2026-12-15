@@ -7,6 +7,7 @@
 `EditorPanels` owns the scheduler and exposes:
 
 - `ScheduleSceneCommandAt(timePoint, instructions, scene)`: queue a one-shot command for a `steady_clock` deadline.
+- `ScheduleSceneCommandAtWallClock(systemTime, instructions, scene)`: queue against an absolute system-clock date/time; it is converted to a monotonic deadline when scheduled.
 - `ScheduleSceneCommandAfter(delay, instructions, scene)`: queue a one-shot command after a relative delay.
 - `PumpScheduledCommands(activeScene)`: dispatch due jobs on the editor's frame/timer thread.
 - The Win32 editor frame timer calls `PumpScheduledCommands` automatically. Callbacks therefore mutate the scene on the editor/scene owner thread rather than on a timer worker thread.
