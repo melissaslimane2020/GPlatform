@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <limits>
 #include <map>
@@ -214,6 +215,109 @@ namespace GPlatform::Scene
         };
 
     public:
+        // Runtime-composable entity query. Required/excluded component sets prune
+        // whole archetypes; predicates then evaluate only entities in matching sets.
+        class EntityQuery
+        {
+        public:
+            explicit EntityQuery(World& world) : m_world(&world) {}
+
+            template<class T> EntityQuery& With()
+            {
+                AddType(m_required, std::type_index(typeid(T)));
+                return *this;
+            }
+            template<class T> EntityQuery& Without()
+            {
+                AddType(m_excluded, std::type_index(typeid(T)));
+                return *this;
+            }
+            template<class T, class Predicate> EntityQuery& Where(Predicate predicate)
+            {
+                With<T>();
+                m_predicates.emplace_back(
+                    [world = m_world, predicate = std::move(predicate)](EntityId id) mutable
+                    {
+                        const T* component = static_cast<const World&>(*world).GetComponent<T>(id);
+                        return component && std::invoke(predicate, *component);
+                    });
+                return *this;
+            }
+            template<class Predicate> EntityQuery& WhereEntity(Predicate predicate)
+            {
+                m_predicates.emplace_back(
+                    [world = m_world, predicate = std::move(predicate)](EntityId id) mutable
+                    {
+                        const Entity* entity = static_cast<const World&>(*world).FindEntity(id);
+                        return entity && std::invoke(predicate, *entity);
+                    });
+                return *this;
+            }
+
+            template<class Function> std::size_t Each(Function&& function) const
+            {
+                if (!m_world || HasContradiction()) return 0;
+                std::size_t matched = 0;
+                for (const auto& [signature, ids] : m_world->m_archetypes)
+                {
+                    if (!MatchesSignature(signature)) continue;
+                    for (const EntityId id : ids)
+                    {
+                        if (!m_world->FindEntity(id)) continue;
+                        bool accepted = true;
+                        for (const auto& predicate : m_predicates)
+                            if (!predicate(id)) { accepted = false; break; }
+                        if (!accepted) continue;
+                        std::invoke(function, id);
+                        ++matched;
+                    }
+                }
+                return matched;
+            }
+            [[nodiscard]] std::size_t Count() const
+            {
+                std::size_t result = 0;
+                Each([&](EntityId) { ++result; });
+                return result;
+            }
+            [[nodiscard]] std::vector<EntityId> ToVector() const
+            {
+                std::vector<EntityId> result;
+                Each([&](EntityId id) { result.push_back(id); });
+                return result;
+            }
+            [[nodiscard]] bool Empty() const { return Count() == 0; }
+
+        private:
+            World* m_world;
+            std::vector<std::type_index> m_required;
+            std::vector<std::type_index> m_excluded;
+            std::vector<std::function<bool(EntityId)>> m_predicates;
+
+            static void AddType(std::vector<std::type_index>& types, std::type_index type)
+            {
+                if (std::find(types.begin(), types.end(), type) == types.end())
+                    types.push_back(type);
+            }
+            [[nodiscard]] bool HasContradiction() const
+            {
+                for (const auto type : m_required)
+                    if (std::find(m_excluded.begin(), m_excluded.end(), type) != m_excluded.end())
+                        return true;
+                return false;
+            }
+            [[nodiscard]] bool MatchesSignature(const ArchetypeSignature& signature) const
+            {
+                for (const auto type : m_required)
+                    if (!std::binary_search(signature.begin(), signature.end(), type)) return false;
+                for (const auto type : m_excluded)
+                    if (std::binary_search(signature.begin(), signature.end(), type)) return false;
+                return true;
+            }
+        };
+
+        [[nodiscard]] EntityQuery Query() { return EntityQuery(*this); }
+
         World();
         World(const World&) = delete;
         World& operator=(const World&) = delete;
