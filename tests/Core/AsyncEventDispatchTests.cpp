@@ -324,5 +324,49 @@ int main()
     Require(!drainedSnapshot.atCapacity);
     Require(boundedCalls.load() == 2);
     Require(boundedJobs.Shutdown().completed);
+
+    // BlockProducer applies backpressure to external producers, but never blocks
+    // a JobSystem worker (which could deadlock the pool).
+    JobSystem blockingJobs;
+    Require(blockingJobs.Start(1));
+    std::promise<void> blockingWorkerStarted;
+    std::promise<void> releaseBlockingWorker;
+    auto blockingRelease = releaseBlockingWorker.get_future().share();
+    auto blockingTask = blockingJobs.Submit([&]
+    {
+        blockingWorkerStarted.set_value();
+        blockingRelease.wait();
+    });
+    blockingWorkerStarted.get_future().wait();
+
+    EventBus blockingEvents;
+    Require(blockingEvents.ConfigureQueue(1, EventQueueOverflowPolicy::BlockProducer));
+    (void)blockingEvents.Subscribe<ProbeEvent>([](const ProbeEvent&) {});
+    auto blockingFirst = blockingEvents.PublishAsync(blockingJobs, ProbeEvent{1});
+    auto blockedProducer = std::async(std::launch::async, [&]
+    {
+        return blockingEvents.PublishAsync(blockingJobs, ProbeEvent{2});
+    });
+    bool producerWasBlocked = false;
+    for (int attempt = 0; attempt < 100000; ++attempt)
+    {
+        if (blockingEvents.QueueSnapshot().blockedProducers == 1)
+        {
+            producerWasBlocked = true;
+            break;
+        }
+        std::this_thread::yield();
+    }
+    releaseBlockingWorker.set_value();
+    Require(producerWasBlocked);
+    blockingTask.get();
+    blockingFirst.get();
+    auto blockingSecond = blockedProducer.get();
+    blockingSecond.get();
+    const auto blockingSnapshot = blockingEvents.QueueSnapshot();
+    Require(blockingSnapshot.pendingEvents == 0);
+    Require(blockingSnapshot.acceptedEvents == 2);
+    Require(blockingSnapshot.blockedProducers == 0);
+    Require(blockingJobs.Shutdown().completed);
     return 0;
 }
