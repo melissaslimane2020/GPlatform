@@ -8,7 +8,27 @@
 #include <thread>
 #include <vector>
 int main(int argc,char** argv){
- const int n=argc>1?std::atoi(argv[1]):250000;Engine::ThreadPool pool(std::max(2u,std::thread::hardware_concurrency()));std::atomic<int> done{0};std::vector<std::future<void>> fs;fs.reserve(n);
- auto start=std::chrono::steady_clock::now();for(int i=0;i<n;++i){auto pr=(i%16==0)?Engine::TaskPriority::High:((i%4==0)?Engine::TaskPriority::Background:Engine::TaskPriority::Normal);fs.push_back(pool.submit(pr,[&]{done.fetch_add(1,std::memory_order_relaxed);}));}
- for(auto& f:fs)f.get();auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();auto s=pool.stats();assert(done==n&&s.completed==static_cast<std::uint64_t>(n));std::cout<<"tasks,elapsed_ns,tasks_per_second,stolen,steal_attempts,failed_steals\n"<<n<<','<<ns<<','<<(ns?static_cast<double>(n)*1e9/ns:0)<<','<<s.stolen<<','<<s.steal_attempts<<','<<s.failed_steals<<'\n';
+ const int n=argc>1?std::atoi(argv[1]):250000;
+ constexpr int producers=8;
+ Engine::ThreadPool pool(std::max(2u,std::thread::hardware_concurrency()));
+ std::atomic<int> done{0};
+ std::vector<std::vector<std::future<void>>> futures(producers);
+ for(auto& batch:futures)batch.reserve(static_cast<std::size_t>(n/producers+1));
+ std::vector<std::thread> submitters;
+ const auto start=std::chrono::steady_clock::now();
+ for(int p=0;p<producers;++p)submitters.emplace_back([&,p]{
+  for(int i=p;i<n;i+=producers){
+   const auto priority=(i%16==0)?Engine::TaskPriority::High:((i%4==0)?Engine::TaskPriority::Background:Engine::TaskPriority::Normal);
+   futures[p].push_back(pool.submit(priority,[&]{done.fetch_add(1,std::memory_order_relaxed);}));
+  }
+ });
+ for(auto& producer:submitters)producer.join();
+ for(auto& batch:futures)for(auto& future:batch)future.get();
+ const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();
+ const auto stats=pool.stats();
+ assert(done==n&&stats.submitted==static_cast<std::uint64_t>(n));
+ assert(stats.completed==static_cast<std::uint64_t>(n)&&stats.queued==0&&stats.active==0);
+ std::cout<<"tasks,producers,elapsed_ns,tasks_per_second,stolen,steal_attempts,failed_steals\n"
+          <<n<<','<<producers<<','<<ns<<','<<(ns?static_cast<double>(n)*1e9/ns:0)
+          <<','<<stats.stolen<<','<<stats.steal_attempts<<','<<stats.failed_steals<<'\n';
 }
