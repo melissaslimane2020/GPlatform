@@ -3,6 +3,7 @@
 #include <Windows.h>
 #include <bcrypt.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
