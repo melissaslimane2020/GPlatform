@@ -4,39 +4,15 @@
 
 ## Runtime integration
 
-The coordinator is registered as the final system in the scene's `SystemScheduler`. Register it after simulation and render-preparation systems so consumers observe the completed state for that frame:
+`GameSessionController` owns the coordinator and integrates it with the actual fixed-step runtime scheduler:
 
-```cpp
-#include "GPlatform/Scene/SceneRuntimeSynchronization.hpp"
+- It registers the runtime event bridge during construction.
+- When a play session starts, it registers the coordinator against that session's isolated runtime `Scene` and a monotonically increasing session generation.
+- The scheduler invokes the coordinator at `INT_MAX` priority, after core gameplay and plugin systems with lower priorities.
+- The coordinator publishes `RuntimeSceneSynchronizedEvent` through the same EventBus used by runtime systems. The event contains the scene ID, session generation, frame number, full-resynchronization flag, and incremental ECS journal batch.
+- Stopping the session unregisters the scheduler callback before destroying the runtime scene. Starting another session establishes a new generation and triggers full resynchronization for every consumer.
 
-Scene::SceneRuntimeSynchronization synchronization;
-synchronization.RegisterConsumer("renderer-scene-cache",
-    [](const Scene::World& world, const Scene::SceneRuntimeSyncContext& context)
-    {
-        if (context.fullResynchronization)
-        {
-            // Rebuild the renderer's scene-side cache from the active world.
-            RebuildSceneCache(world, context.sceneId, context.sceneGeneration);
-            return;
-        }
-
-        for (const auto& change : context.changes.changes)
-            ApplySceneChange(world, change);
-    });
-
-const auto syncToken = synchronization.RegisterWith(systemScheduler, sceneManager);
-
-// Each frame, update the active scene's scheduler. The synchronization callback
-// runs after earlier-priority systems and dispatches their world changes.
-if (auto* active = sceneManager.GetCurrentScene())
-    systemScheduler.Update(active->world, deltaSeconds);
-
-// Before destroying the coordinator, unregister its callback while the scheduler
-// is mutable and before either referenced object is destroyed.
-synchronization.UnregisterFrom(systemScheduler);
-```
-
-The example's `RebuildSceneCache` and `ApplySceneChange` are application-owned consumer functions; the coordinator itself supplies the real scene/world data and dispatch lifecycle.
+Consumers can subscribe to `RuntimeSceneSynchronizedEvent` to update scene-side caches. The standalone `SceneManager` overload remains available for editor or other SceneManager-owned scheduler loops. Register any additional consumers before the first scheduler update, and keep the coordinator and scene alive until its scheduler callback is unregistered.
 
 ## Guarantees
 
