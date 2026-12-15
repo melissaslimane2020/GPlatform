@@ -77,7 +77,7 @@ namespace
             hostile << "GPLATFORM_SCENE 8\nSCENE \"hostile\" \"Hostile\"\n";
             hostile << "UNKNOWN ";
             for (std::size_t i = 0; i < 1024u * 1024u + 1u; ++i) hostile.put('A');
-            hostile << '\\n';
+            hostile << '\n';
         }
         Require(!SceneSerializer::Load(destination, path), "Oversized record was accepted.");
         Require(destination.id == "must-remain-unchanged",
