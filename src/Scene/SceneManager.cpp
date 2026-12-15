@@ -61,15 +61,15 @@ namespace GPlatform::Scene
 
     Scene& SceneManager::NewScene(std::wstring name)
     {
+        Transition(SceneLifecycleState::Creating, "scene creation started");
+        ScenePtr next(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
+        next->id = Core::NewGuid();
+        next->name = std::move(name);
         if (m_current)
         {
             Transition(SceneLifecycleState::Closing, "previous scene deactivation started");
             PublishClosed();
         }
-        Transition(SceneLifecycleState::Creating, "scene creation started");
-        ScenePtr next(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
-        next->id = Core::NewGuid();
-        next->name = std::move(name);
         m_current = std::move(next);
         m_currentPath.clear();
         ++m_generation;
