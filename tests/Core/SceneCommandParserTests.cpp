@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Scene/CommandParameterExtractor.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -71,6 +72,15 @@ int main()
         assert(scene.dirty);
     }
 
+    {
+        const auto parsed = SceneCommandParser::Parse(
+            L"move x=180cm y=-25mm\\nrotate z=90deg");
+        assert(parsed.Succeeded());
+        assert(parsed.commands.size() == 2);
+        assert(std::abs(parsed.commands[0].values[0] - 1.8f) < 0.0001f);
+        assert(std::abs(parsed.commands[0].values[1] + 0.025f) < 0.0001f);
+        assert(std::abs(parsed.commands[1].values[2] - 1.5707963f) < 0.0001f);
+    }
     {
         const auto parsed = CommandParameterExtractor::Extract(
             L"height=180cm noseWidth=12mm rotation=90deg scale=1.25 strength=15% enabled=true label=\"Guard Alpha\" tint=#AABBCC");
