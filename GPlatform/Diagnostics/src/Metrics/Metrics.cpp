@@ -11,6 +11,4 @@ std::shared_ptr<Gauge>MetricRegistry::GetGauge(const std::string&n){std::lock_gu
 std::shared_ptr<Histogram>MetricRegistry::GetHistogram(const std::string&n){std::lock_guard l(mutex_);auto&v=histograms_[n];if(!v)v=std::make_shared<Histogram>();return v;}
 MetricSnapshot MetricRegistry::Snapshot()const{MetricSnapshot s;std::lock_guard l(mutex_);for(auto&[n,v]:counters_)s.values[n]=static_cast<double>(v->Value());for(auto&[n,v]:gauges_)s.values[n]=v->Value();for(auto&[n,v]:histograms_){auto h=v->Snapshot();s.values[n+".count"]=static_cast<double>(h.count);s.values[n+".sum"]=h.sum;}return s;}
 std::string MetricExporter::ToPrometheus(const MetricSnapshot&s){std::ostringstream o;for(auto&[n,v]:s.values){auto k=n;for(char&c:k)if(!std::isalnum(static_cast<unsigned char>(c))&&c!='_')c='_';o<<k<<' '<<v<<'\n';}return o.str();}
-void Profiler::Record(std::string n,double ms){std::lock_guard l(mutex_);auto&e=data_.entries[n];if(e.calls++==0)e.minMs=e.maxMs=ms;else{e.minMs=std::min(e.minMs,ms);e.maxMs=std::max(e.maxMs,ms);}e.totalMs+=ms;}
-ProfileSnapshot Profiler::Snapshot()const{std::lock_guard l(mutex_);return data_;}void Profiler::Reset(){std::lock_guard l(mutex_);data_={};}
 }
