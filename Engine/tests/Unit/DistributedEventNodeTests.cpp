@@ -1,0 +1,6 @@
+#include "Engine/Events/DistributedEventNode.hpp"
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <thread>
+int main(){using namespace std::chrono_literals;Engine::DistributedEventConfig rc;rc.node_id="receiver";rc.cluster_id="test-cluster";rc.bind_address="127.0.0.1";rc.port=0;rc.io_timeout=500ms;Engine::DistributedEventNode receiver(rc);std::atomic<int> got{0};assert(receiver.subscribe("unit",[&](const auto& p){if(p.size()==3&&p[0]==1&&p[2]==3)got++;}));assert(receiver.start());auto sc=rc;sc.node_id="sender";Engine::DistributedEventNode sender(sc);assert(sender.start());assert(sender.publish("127.0.0.1",receiver.port(),"unit",{1,2,3}));for(int i=0;i<200&&got.load()!=1;++i)std::this_thread::sleep_for(1ms);assert(got==1);assert(sender.publish_with_id("127.0.0.1",receiver.port(),"unit",{1,2,3},12345));assert(sender.publish_with_id("127.0.0.1",receiver.port(),"unit",{1,2,3},12345));for(int i=0;i<200&&got.load()!=2;++i)std::this_thread::sleep_for(1ms);assert(got==2);assert(receiver.stats().delivered==2&&receiver.stats().duplicates==1&&sender.stats().published==3);sender.stop();receiver.stop();}
