@@ -968,9 +968,12 @@ int main()
         std::string serializationError;
         Require(serializer.Save(source, archive, &serializationError));
         World restored;
+        GPlatform::Core::EventBus persistenceEvents;
+        restored.SetEventBus(&persistenceEvents);
         archive.seekg(0);
         Require(serializer.Load(restored, archive, &serializationError));
         Require(restored.EntityCount() == 2);
+        Require(restored.GetEventBus() == &persistenceEvents);
         Require(restored.FindEntity(child) && restored.FindEntity(child)->name == "Child entity");
         Require(!restored.FindEntity(child)->enabled);
         Require(restored.GetParent(child) == parent);
