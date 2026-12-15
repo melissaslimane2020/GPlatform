@@ -6,7 +6,14 @@
 
 namespace GPlatform::Scene
 {
-    SceneManager::SceneManager() = default;
+    SceneManager::SceneManager()
+    {
+        m_references.SetWorldResolver([this](const std::string& sceneId) -> World* {
+            if (m_current && m_current->id == sceneId) return &m_current->world;
+            Scene* instance = m_instancing.GetInstance(sceneId);
+            return instance ? &instance->world : nullptr;
+        });
+    }
 
     void SceneManager::SetEventBus(Core::EventBus* events) noexcept
     {
