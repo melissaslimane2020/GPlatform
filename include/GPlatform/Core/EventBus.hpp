@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "GPlatform/Core/EventFilter.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 
 namespace GPlatform::Core
@@ -39,9 +40,13 @@ namespace GPlatform::Core
         };
 
     public:
-        EventBus() = default;
+        EventBus() : m_filter(std::make_shared<EventFilter>()) {}
         EventBus(const EventBus&) = delete;
         EventBus& operator=(const EventBus&) = delete;
+
+        // Configure type-level and predicate-based filtering used by both dispatch paths.
+        [[nodiscard]] EventFilter& Filters() noexcept { return *m_filter; }
+        [[nodiscard]] const EventFilter& Filters() const noexcept { return *m_filter; }
 
         template<class Event, class Function>
         std::uint64_t Subscribe(Function&& function)
@@ -61,6 +66,7 @@ namespace GPlatform::Core
         template<class Event>
         void Publish(const Event& event) const
         {
+            if (!m_filter->Allows(event)) return;
             std::vector<std::shared_ptr<Slot>> snapshot;
             {
                 std::scoped_lock lock(m_mutex);
@@ -104,9 +110,12 @@ namespace GPlatform::Core
                 if (found != m_slots.end()) snapshot = found->second;
             }
 
+            // Keep the filter alive until the queued job evaluates the current policy.
+            const auto filter = m_filter;
             return jobs.Submit(static_cast<JobPriority>(priority),
-                [snapshot = std::move(snapshot), event = std::move(event)]() mutable
+                [snapshot = std::move(snapshot), event = std::move(event), filter]() mutable
                 {
+                    if (!filter->Allows(event)) return;
                     for (const auto& slot : snapshot)
                     {
                         if (!slot->active.load(std::memory_order_acquire)) continue;
@@ -143,6 +152,7 @@ namespace GPlatform::Core
     private:
         mutable std::mutex m_mutex;
         mutable std::unordered_map<std::type_index, std::vector<std::shared_ptr<Slot>>> m_slots;
+        std::shared_ptr<EventFilter> m_filter;
         std::uint64_t m_nextId = 0;
     };
 }

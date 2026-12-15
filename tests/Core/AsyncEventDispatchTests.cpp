@@ -15,6 +15,7 @@ namespace
     }
 
     struct ProbeEvent { int value = 0; };
+    struct OtherEvent { int value = 0; };
 }
 
 int main()
@@ -55,6 +56,65 @@ int main()
     secondDispatch.get();
     Require(observedValue.load(std::memory_order_acquire) == 73);
     Require(laterObserverCalls.load(std::memory_order_acquire) == 2);
+
+    // Real event-type filtering: only the selected event type reaches its observers.
+    std::atomic<int> probeCalls{0};
+    std::atomic<int> otherCalls{0};
+    EventBus filtered;
+    (void)filtered.Subscribe<ProbeEvent>([&](const ProbeEvent&) { ++probeCalls; });
+    (void)filtered.Subscribe<OtherEvent>([&](const OtherEvent&) { ++otherCalls; });
+    filtered.Filters().SetTypeEnabled<OtherEvent>(false);
+    filtered.Publish(ProbeEvent{1});
+    filtered.Publish(OtherEvent{1});
+    Require(probeCalls.load() == 1);
+    Require(otherCalls.load() == 0);
+
+    // Conditions are conjunctive, named, removable and fail closed on exceptions.
+    Require(filtered.Filters().AddRule<ProbeEvent>("positive-value",
+        [](const ProbeEvent& event) { return event.value > 0; }));
+    Require(filtered.Filters().AddRule<ProbeEvent>("bounded-value",
+        [](const ProbeEvent& event) { return event.value < 10; }));
+    Require(!filtered.Filters().AddRule<ProbeEvent>("positive-value",
+        [](const ProbeEvent&) { return true; }));
+    filtered.Publish(ProbeEvent{0});
+    filtered.Publish(ProbeEvent{10});
+    filtered.Publish(ProbeEvent{7});
+    Require(probeCalls.load() == 2);
+    Require(filtered.Filters().AcceptedCount() == 2);
+    Require(filtered.Filters().RejectedCount() == 3);
+
+    Require(filtered.Filters().RemoveRule<ProbeEvent>("bounded-value"));
+    filtered.Publish(ProbeEvent{10});
+    Require(probeCalls.load() == 3);
+    Require(!filtered.Filters().RemoveRule<ProbeEvent>("missing-rule"));
+
+    Require(filtered.Filters().AddRule<ProbeEvent>("throwing-condition",
+        [](const ProbeEvent&) -> bool { throw std::runtime_error("filter failure"); }));
+    filtered.Publish(ProbeEvent{2});
+    Require(probeCalls.load() == 3);
+    Require(filtered.Filters().RejectedCount() == 4);
+
+    // Global disable applies to every type; re-enable restores normal evaluation.
+    filtered.Filters().SetEnabled(false);
+    filtered.Publish(ProbeEvent{2});
+    filtered.Filters().SetEnabled(true);
+    filtered.Filters().ClearRules<ProbeEvent>();
+    filtered.Publish(ProbeEvent{2});
+    Require(probeCalls.load() == 4);
+
+    // Asynchronous delivery evaluates the same filter on the worker before callbacks.
+    std::atomic<int> asyncCalls{0};
+    EventBus asyncFiltered;
+    (void)asyncFiltered.Subscribe<ProbeEvent>([&](const ProbeEvent&) { ++asyncCalls; });
+    Require(asyncFiltered.Filters().AddRule<ProbeEvent>("async-even",
+        [](const ProbeEvent& event) { return event.value % 2 == 0; }));
+    auto rejected = asyncFiltered.PublishAsync(jobs, ProbeEvent{3});
+    auto accepted = asyncFiltered.PublishAsync(jobs, ProbeEvent{4});
+    rejected.get();
+    accepted.get();
+    Require(asyncCalls.load() == 1);
+    Require(asyncFiltered.Filters().AcceptedCount() == 1);
+    Require(asyncFiltered.Filters().RejectedCount() == 1);
 
     const auto shutdown = jobs.Shutdown();
     Require(shutdown.completed);
