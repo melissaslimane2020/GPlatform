@@ -3,7 +3,7 @@
 #include <future>
 #include <set>
 namespace Engine {
-Result<void> TaskGraph::add(std::string id,std::vector<std::string> deps,std::function<Result<void>()> fn,TaskOptions o){if(id.empty()||!fn||o.timeout.count()<0)return Result<void>::failure(ErrorCode::InvalidArgument,"Task id, callable, and non-negative timeout are required");if(nodes_.contains(id))return Result<void>::failure(ErrorCode::AlreadyExists,"Duplicate task",id);if(std::find(deps.begin(),deps.end(),id)!=deps.end())return Result<void>::failure(ErrorCode::InvalidArgument,"Task cannot depend on itself",id);nodes_.emplace(id,Node{id,std::move(deps),std::move(fn),o});return Result<void>::success();}
+Result<void> TaskGraph::add(std::string id,std::vector<std::string> deps,std::function<Result<void>()> fn,TaskGraphOptions o){if(id.empty()||!fn||o.timeout.count()<0)return Result<void>::failure(ErrorCode::InvalidArgument,"Task id, callable, and non-negative timeout are required");if(nodes_.contains(id))return Result<void>::failure(ErrorCode::AlreadyExists,"Duplicate task",id);if(std::find(deps.begin(),deps.end(),id)!=deps.end())return Result<void>::failure(ErrorCode::InvalidArgument,"Task cannot depend on itself",id);nodes_.emplace(id,Node{id,std::move(deps),std::move(fn),o});return Result<void>::success();}
 Result<std::map<std::string,TaskOutcome,std::less<>>> TaskGraph::execute(ThreadPool& pool)const{
  std::map<std::string,TaskOutcome,std::less<>> results;std::set<std::string,std::less<>> pending;for(auto& [id,_]:nodes_)pending.insert(id);
  for(auto& [id,n]:nodes_)for(auto& d:n.dependencies)if(!nodes_.contains(d))return Result<std::map<std::string,TaskOutcome,std::less<>>>::failure(ErrorCode::NotFound,"Unknown dependency "+d,id);
