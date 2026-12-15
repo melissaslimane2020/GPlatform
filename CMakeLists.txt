@@ -608,3 +608,19 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
     add_test(NAME GPlatform.ECSStressIntegration COMMAND GPlatformECSStressIntegrationTests)
     set_tests_properties(GPlatform.ECSStressIntegration PROPERTIES LABELS "stress;ecs;integration" TIMEOUT 120)
 endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldLifecycleTests
+        tests/Core/WorldLifecycleTests.cpp
+    )
+    target_include_directories(GPlatformWorldLifecycleTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldLifecycleTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldLifecycleTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldLifecycleTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldLifecycleTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldLifecycleTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldLifecycle COMMAND GPlatformWorldLifecycleTests)
+endif()
