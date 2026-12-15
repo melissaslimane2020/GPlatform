@@ -1,0 +1,28 @@
+# Command History Management
+
+`CommandHistoryStore` is the durable audit history for scene command submissions. `SceneCommandProcessor::Apply` writes one record for every completed submission, including parser/preflight rejection, target-resolution failure, successful execution, and transaction rollback.
+
+## Storage and format
+
+- Default location: `Saved/CommandHistory.gph`, relative to the editor's working directory. The `Saved` directory is created on first write.
+- The file is append-only and uses a versioned `GPH1` header plus length-prefixed records. This preserves UTF-8 text, Arabic instructions, embedded newlines, and diagnostics without delimiter ambiguity.
+- Each record stores a monotonically assigned ID, Unix timestamp in milliseconds, original command text, selected entity ID, outcome, parsed/applied/rejected counts, summary, and diagnostic messages.
+- A partially written final frame is ignored when reading; malformed complete frames and unsupported headers are reported as errors rather than silently interpreted.
+- Writes are flushed before `Append` reports success. A storage failure does not undo an already committed scene edit; it is surfaced in the returned command report as a diagnostic and warning.
+
+## Runtime API
+
+`CommandHistoryStore` supports:
+- `Append(record)`: persist a command execution result.
+- `ReadAll()`: reload the full ordered history after editor restart.
+- `Search(text)`: case-insensitive filtering over command text, target ID, and summary.
+- `Clear()`: explicitly clear the persisted history.
+- `FilePath()` and `DefaultPath()`: inspect the active storage location.
+
+Each editor process uses a mutex to serialize in-process access. The store is not a multi-process database; do not open the same history file for concurrent writes from multiple editor processes.
+
+## Verification
+
+`tests/Core/CommandHistoryStoreTests.cpp` verifies append, stable ordering/IDs, reload through a new store instance, UTF-8 Arabic command preservation, diagnostics, case-insensitive search, and clear. It is registered as `GPlatform.CommandHistoryStore` when `GPLATFORM_BUILD_TESTS=ON`.
+
+The test has been added but has not been executed in this environment. No build, runtime, or visual validation is claimed.
