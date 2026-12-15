@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
+#include <cwchar>
+#include <limits>
 #include <condition_variable>
 #include <cstdlib>
 #include <ctime>
