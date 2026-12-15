@@ -1,5 +1,6 @@
 #include "Engine/Threading/ThreadPool.hpp"
 #include <atomic>
+#include <chrono>
 #include <cassert>
 #include <future>
 #include <thread>
@@ -39,5 +40,30 @@ int main(){
  assert(drained==2000);
  assert(shutdown_stats.submitted==2000&&shutdown_stats.completed==2000);
  assert(shutdown_stats.queued==0&&shutdown_stats.active==0);
+
+ // Race submission against shutdown. Every submission accepted before the
+ // stop transition must complete; submissions after it must be rejected.
+ Engine::ThreadPool racing_pool(4);
+ std::atomic<int> producers_ready{0},racing_executed{0};
+ std::vector<std::vector<std::future<void>>> racing_futures(4);
+ std::vector<std::thread> racing_producers;
+ for(int p=0;p<4;++p)racing_producers.emplace_back([&,p]{
+  for(int i=0;i<5000;++i) {
+   try {
+    racing_futures[p].push_back(racing_pool.submit([&]{racing_executed.fetch_add(1,std::memory_order_relaxed);}));
+   } catch(const std::runtime_error&) { break; }
+   if(i==100) {
+    producers_ready.fetch_add(1,std::memory_order_release);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+   }
+  }
+ });
+ while(producers_ready.load(std::memory_order_acquire)!=4)std::this_thread::yield();
+ racing_pool.shutdown();
+ for(auto& producer:racing_producers)producer.join();
+ for(auto& batch:racing_futures)for(auto& future:batch)future.get();
+ const auto racing_stats=racing_pool.stats();
+ assert(racing_executed==static_cast<int>(racing_stats.submitted));
+ assert(racing_stats.completed==racing_stats.submitted&&racing_stats.queued==0&&racing_stats.active==0);
 
 }
