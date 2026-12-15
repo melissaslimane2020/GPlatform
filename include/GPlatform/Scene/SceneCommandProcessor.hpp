@@ -2,6 +2,7 @@
 
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/EntityTargetResolver.hpp"
 
 #include <cstddef>
 #include <string>
@@ -69,6 +70,12 @@ namespace GPlatform::Scene
             const std::wstring& instructions,
             Scene& scene,
             EntityId selectedEntity,
+            Core::LinearArena* scratchMemory = nullptr);
+
+        [[nodiscard]] static SceneCommandReport Apply(
+            const std::wstring& instructions,
+            Scene& scene,
+            const EntityTargetQuery& target,
             Core::LinearArena* scratchMemory = nullptr);
     };
 }
