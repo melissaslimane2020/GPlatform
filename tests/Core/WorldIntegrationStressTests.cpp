@@ -37,7 +37,7 @@ namespace
             Require(worlds.CreateWorld(id, id), "Large-world creation failed.");
             auto* lifecycle = worlds.GetLifecycle(id);
             Require(lifecycle != nullptr, "Large-world lifecycle was not registered.");
-            Require(lifecycle->AddInitializer([](World& world, std::string&)
+            Require(lifecycle->AddInitializer([=](World& world, std::string&)
             {
                 for (std::size_t entity = 0; entity < entitiesPerWorld; ++entity)
                 {
@@ -72,7 +72,7 @@ namespace
         for (std::size_t index = 0; index < worldCount; ++index)
         {
             const auto id = "stress-world-" + std::to_string(index);
-            const World* world = worlds.GetWorld(id);
+            World* world = worlds.GetWorld(id);
             Require(world && world->EntityCount() == entitiesPerWorld,
                 "Large-world entity state was corrupted.");
             std::size_t checked = 0;
