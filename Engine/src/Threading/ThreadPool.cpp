@@ -7,7 +7,11 @@ thread_local std::size_t ThreadPool::current_worker_=0;
 ThreadPool::ThreadPool(std::size_t n) {
  if(!n) n=std::max(1u,std::thread::hardware_concurrency());
  local_queues_.reserve(n);
- for(std::size_t i=0;i<n;++i)local_queues_.push_back(std::make_unique<WorkerQueue>());
+ victim_rng_.reserve(n);
+ for(std::size_t i=0;i<n;++i) {
+  local_queues_.push_back(std::make_unique<WorkerQueue>());
+  victim_rng_.push_back(0x9e3779b97f4a7c15ULL ^ ((i+1)*0xbf58476d1ce4e5b9ULL));
+ }
  workers_.reserve(n);
  try { for(std::size_t i=0;i<n;++i)workers_.emplace_back([this,i]{worker(i);}); }
  catch(...) { stopping_.store(true,std::memory_order_release);cv_.notify_all();for(auto& t:workers_)if(t.joinable())t.join();throw; }
@@ -23,7 +27,7 @@ void ThreadPool::enqueue(std::function<void()> job,TaskPriority priority) {
  }
  submitted_.fetch_add(1,std::memory_order_relaxed);cv_.notify_one();
 }
-bool ThreadPool::take_best(std::deque<WorkItem>& q,WorkItem& out) {
+bool ThreadPool::take_best(std::deque<WorkItem>& q,WorkItem& out,bool prefer_newest) {
  if(q.empty())return false;
  const auto now=std::chrono::steady_clock::now();
  auto score=[&](const WorkItem& item) {
@@ -34,25 +38,38 @@ bool ThreadPool::take_best(std::deque<WorkItem>& q,WorkItem& out) {
  auto best=q.begin();int best_score=score(*best);
  for(auto it=std::next(q.begin());it!=q.end();++it) {
   const int candidate=score(*it);
-  if(candidate>best_score || (candidate==best_score && it->sequence<best->sequence)){best=it;best_score=candidate;}
+  const bool preferred_tie=prefer_newest ? it->sequence>best->sequence : it->sequence<best->sequence;
+  if(candidate>best_score || (candidate==best_score && preferred_tie)){best=it;best_score=candidate;}
  }
  out=std::move(*best);q.erase(best);return true;
 }
 bool ThreadPool::take_local(std::size_t index,WorkItem& out) {
  auto& q=*local_queues_[index];std::lock_guard lock(q.mutex);
- if(!take_best(q.items,out))return false;
+ // Owner consumes the newest task among equal effective priorities (LIFO).
+ if(!take_best(q.items,out,true))return false;
  queued_.fetch_sub(1,std::memory_order_acq_rel);return true;
 }
 bool ThreadPool::take_global(WorkItem& out) {
  std::lock_guard lock(global_mutex_);
- if(!take_best(global_queue_,out))return false;
+ if(!take_best(global_queue_,out,false))return false;
  queued_.fetch_sub(1,std::memory_order_acq_rel);return true;
 }
 bool ThreadPool::steal(std::size_t thief,WorkItem& out) {
  const auto count=local_queues_.size();
- for(std::size_t offset=1;offset<count;++offset) {
-  const auto victim=(thief+offset)%count;auto& q=*local_queues_[victim];std::lock_guard lock(q.mutex);
-  if(take_best(q.items,out)){queued_.fetch_sub(1,std::memory_order_acq_rel);stolen_.fetch_add(1,std::memory_order_relaxed);return true;}
+ if(count<2)return false;
+ // Xorshift state is private to the owning worker; visit peers in a randomized
+ // cyclic order so repeated idle workers do not all target worker zero first.
+ auto& state=victim_rng_[thief];
+ state^=state>>12;state^=state<<25;state^=state>>27;
+ const auto start=static_cast<std::size_t>((state*0x2545F4914F6CDD1DULL)%(count-1));
+ for(std::size_t offset=0;offset<count-1;++offset) {
+  auto victim=(start+offset)%(count-1);
+  if(victim>=thief)++victim;
+  steal_attempts_.fetch_add(1,std::memory_order_relaxed);
+  auto& q=*local_queues_[victim];std::lock_guard lock(q.mutex);
+  // Thieves consume the oldest task among equal effective priorities (FIFO).
+  if(take_best(q.items,out,false)){queued_.fetch_sub(1,std::memory_order_acq_rel);stolen_.fetch_add(1,std::memory_order_relaxed);return true;}
+  failed_steals_.fetch_add(1,std::memory_order_relaxed);
  }
  return false;
 }
@@ -76,7 +93,7 @@ void ThreadPool::shutdown() {
  cv_.notify_all();for(auto& t:workers_)if(t.joinable())t.join();workers_.clear();
 }
 ThreadPoolStats ThreadPool::stats()const noexcept {
- return {submitted_.load(std::memory_order_relaxed),completed_.load(std::memory_order_relaxed),stolen_.load(std::memory_order_relaxed),queued_.load(std::memory_order_relaxed),active_.load(std::memory_order_relaxed)};
+ return {submitted_.load(std::memory_order_relaxed),completed_.load(std::memory_order_relaxed),stolen_.load(std::memory_order_relaxed),queued_.load(std::memory_order_relaxed),active_.load(std::memory_order_relaxed),steal_attempts_.load(std::memory_order_relaxed),failed_steals_.load(std::memory_order_relaxed)};
 }
 ThreadPool::~ThreadPool(){shutdown();}
 }

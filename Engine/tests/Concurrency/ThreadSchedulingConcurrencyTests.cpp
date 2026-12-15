@@ -14,5 +14,6 @@ int main(){
  });
  long long expected=0;for(int i=0;i<300;++i)expected+=i*i;
  assert(nested.get()==expected);
- auto stats=pool.stats();assert(completed==20000);assert(stats.submitted==20301&&stats.completed==20301&&stats.queued==0&&stats.active==0);assert(stats.stolen>0);
+ auto stats=pool.stats();assert(completed==20000);assert(stats.submitted==20301&&stats.completed==20301&&stats.queued==0&&stats.active==0);
+ assert(stats.stolen>0&&stats.steal_attempts>=stats.stolen&&stats.failed_steals>0);
 }
