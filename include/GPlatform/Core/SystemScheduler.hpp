@@ -44,7 +44,7 @@ namespace GPlatform::Core
             const auto index = m_systems.size();
             m_indices.emplace(name, index);
             m_systems.push_back(System{std::move(name), std::move(dependencies),
-                std::move(update), true});
+                std::move(update), {}, {}, false, true});
             m_dirty = true;
             m_lastError.clear();
             return true;
