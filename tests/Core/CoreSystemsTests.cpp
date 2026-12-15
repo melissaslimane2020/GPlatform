@@ -125,12 +125,18 @@ int main()
         Require(lifecycleWorld.GetComponent<LifecycleProbe>(first)->value == 1);
         lifecycleWorld.AddComponent<LifecycleProbe>(first, LifecycleProbe{2});
         Require(lifecycleWorld.GetComponent<LifecycleProbe>(first)->value == 2);
+        Require(lifecycleWorld.HasComponent<LifecycleProbe>(firstHandle));
+        Require(lifecycleWorld.UpdateComponent<LifecycleProbe>(firstHandle,
+            [](LifecycleProbe& component) { component.value = 3; }));
+        Require(lifecycleWorld.GetComponent<LifecycleProbe>(first)->value == 3);
         Require(lifecycleWorld.RemoveComponent<LifecycleProbe>(first));
+        Require(!lifecycleWorld.HasComponent<LifecycleProbe>(first));
         Require(!lifecycleWorld.RemoveComponent<LifecycleProbe>(first));
-        Require(lifecycleEvents.size() == 3);
+        Require(lifecycleEvents.size() == 4);
         Require(lifecycleEvents[0].action == ComponentLifecycleAction::Created);
         Require(lifecycleEvents[1].action == ComponentLifecycleAction::Updated);
-        Require(lifecycleEvents[2].action == ComponentLifecycleAction::Destroyed);
+        Require(lifecycleEvents[2].action == ComponentLifecycleAction::Updated);
+        Require(lifecycleEvents[3].action == ComponentLifecycleAction::Destroyed);
         for (const auto& event : lifecycleEvents)
             Require(event.entity == first && event.handle == firstHandle);
 
