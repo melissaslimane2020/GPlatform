@@ -93,7 +93,15 @@ namespace GPlatform::Scene
                 sample.entityCount * sizeof(Entity));
 
             for (const auto& entity : scene.world.GetEntities())
+            {
                 sample.estimatedCpuBytes += static_cast<std::uint64_t>(entity.name.capacity() + 1);
+                if (const auto* model = scene.world.GetComponent<ModelComponent>(entity.id))
+                    sample.estimatedCpuBytes += static_cast<std::uint64_t>(model->assetGuid.capacity() + 1);
+                if (const auto* material = scene.world.GetComponent<MaterialComponent>(entity.id))
+                    sample.estimatedCpuBytes += static_cast<std::uint64_t>(material->assetGuid.capacity() + 1);
+                if (const auto* texture = scene.world.GetComponent<TextureComponent>(entity.id))
+                    sample.estimatedCpuBytes += static_cast<std::uint64_t>(texture->assetGuid.capacity() + 1);
+            }
 
             sample.modelReferenceCount = scene.world.ComponentCount<ModelComponent>();
             sample.materialReferenceCount = scene.world.ComponentCount<MaterialComponent>();
