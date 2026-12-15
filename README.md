@@ -81,3 +81,7 @@ See [docs/TRANSACTIONAL_COMMAND_EXECUTION.md](docs/TRANSACTIONAL_COMMAND_EXECUTI
 ## Conditional command execution
 
 See [docs/CONDITIONAL_COMMAND_EXECUTION.md](docs/CONDITIONAL_COMMAND_EXECUTION.md) for IF / ELSEIF / ELSE / ENDIF blocks, typed boolean expressions, scene-state variables, and transactional branch execution.
+
+## Command scheduling
+
+See [docs/COMMAND_SCHEDULING_SYSTEM.md](docs/COMMAND_SCHEDULING_SYSTEM.md) for deadline-based scene command execution, repeat intervals, pause/resume, cancellation, owner-thread dispatch, and scheduler tests.
