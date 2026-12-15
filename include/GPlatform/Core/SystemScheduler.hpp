@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <future>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -25,6 +26,7 @@ namespace GPlatform::Core
             std::vector<std::string> executed;
             std::vector<std::string> skipped;
             std::vector<std::string> failed;
+            std::vector<std::string> parallelExecuted;
             bool structuralChangesApplied = true;
             [[nodiscard]] bool Succeeded() const noexcept { return failed.empty() && structuralChangesApplied; }
         };
@@ -51,6 +53,35 @@ namespace GPlatform::Core
         [[nodiscard]] bool Register(std::string name, UpdateFunction update)
         {
             return Register(std::move(name), {}, std::move(update));
+        }
+
+        // Parallel execution is opt-in: every system must declare its resource
+        // reads and writes. Undeclared systems remain serial and are never raced.
+        [[nodiscard]] bool RegisterParallel(std::string name,
+            std::vector<std::string> dependencies,
+            std::vector<std::string> reads,
+            std::vector<std::string> writes,
+            UpdateFunction update)
+        {
+            if (m_executing || name.empty() || !update || m_indices.contains(name))
+                return SetError("Invalid or duplicate parallel system registration: " + name);
+            std::unordered_set<std::string> unique;
+            for (const auto& resource : reads)
+                if (resource.empty() || !unique.insert("R:" + resource).second)
+                    return SetError("Invalid read resource declaration for system: " + name);
+            unique.clear();
+            for (const auto& resource : writes)
+                if (resource.empty() || !unique.insert(resource).second)
+                    return SetError("Invalid write resource declaration for system: " + name);
+            for (const auto& resource : writes)
+                if (std::find(reads.begin(), reads.end(), resource) != reads.end())
+                    return SetError("A resource cannot be declared as both read and write: " + resource);
+            if (!Register(std::move(name), std::move(dependencies), std::move(update))) return false;
+            auto& system = m_systems.back();
+            system.reads = std::move(reads);
+            system.writes = std::move(writes);
+            system.parallelSafe = true;
+            return true;
         }
 
         [[nodiscard]] bool AddDependency(const std::string& system, const std::string& prerequisite)
@@ -164,34 +195,97 @@ namespace GPlatform::Core
             m_executing = true;
             std::unordered_set<std::string> completed;
             std::unordered_set<std::string> blocked;
-            for (const auto index : m_order)
+            std::vector<bool> processed(m_systems.size(), false);
+            std::size_t remaining = m_order.size();
+            while (remaining != 0)
             {
-                auto& system = m_systems[index];
-                bool dependencyBlocked = false;
-                for (const auto& dependency : system.dependencies)
-                    if (blocked.contains(dependency) || !completed.contains(dependency))
-                    { dependencyBlocked = true; break; }
-
-                if (!system.enabled || dependencyBlocked)
+                std::vector<std::size_t> ready;
+                for (const auto index : m_order)
                 {
-                    m_lastReport.skipped.push_back(system.name);
-                    blocked.insert(system.name);
-                    continue;
+                    if (processed[index]) continue;
+                    auto& system = m_systems[index];
+                    bool dependencyFailed = false;
+                    bool dependencyPending = false;
+                    for (const auto& dependency : system.dependencies)
+                    {
+                        if (blocked.contains(dependency)) { dependencyFailed = true; break; }
+                        if (!completed.contains(dependency)) dependencyPending = true;
+                    }
+                    if (!system.enabled || dependencyFailed)
+                    {
+                        processed[index] = true;
+                        --remaining;
+                        blocked.insert(system.name);
+                        m_lastReport.skipped.push_back(system.name);
+                    }
+                    else if (!dependencyPending) ready.push_back(index);
+                }
+                if (ready.empty())
+                {
+                    if (remaining != 0)
+                    {
+                        m_lastError = "Scheduler could not make progress through the dependency graph.";
+                        m_executing = false;
+                        return false;
+                    }
+                    break;
                 }
 
-                bool succeeded = false;
-                try { succeeded = system.update(deltaSeconds); }
-                catch (...) { succeeded = false; }
-
-                if (succeeded)
+                // Greedily form a conflict-free batch. Systems without explicit
+                // access declarations are deliberately isolated into serial batches.
+                std::vector<std::size_t> batch{ready.front()};
+                const auto& first = m_systems[ready.front()];
+                if (first.parallelSafe)
                 {
-                    completed.insert(system.name);
-                    m_lastReport.executed.push_back(system.name);
+                    for (std::size_t candidateIndex = 1; candidateIndex < ready.size(); ++candidateIndex)
+                    {
+                        const auto candidate = ready[candidateIndex];
+                        const auto& proposed = m_systems[candidate];
+                        if (!proposed.parallelSafe) continue;
+                        bool conflict = false;
+                        for (const auto selected : batch)
+                            if (Conflicts(m_systems[selected], proposed)) { conflict = true; break; }
+                        if (!conflict) batch.push_back(candidate);
+                    }
+                }
+
+                std::vector<bool> succeeded(batch.size(), false);
+                if (batch.size() == 1)
+                {
+                    try { succeeded[0] = m_systems[batch[0]].update(deltaSeconds); }
+                    catch (...) { succeeded[0] = false; }
                 }
                 else
                 {
-                    blocked.insert(system.name);
-                    m_lastReport.failed.push_back(system.name);
+                    std::vector<std::future<bool>> jobs;
+                    jobs.reserve(batch.size());
+                    for (const auto index : batch)
+                        jobs.emplace_back(std::async(std::launch::async, [this, index, deltaSeconds]
+                        {
+                            try { return m_systems[index].update(deltaSeconds); }
+                            catch (...) { return false; }
+                        }));
+                    for (std::size_t i = 0; i < jobs.size(); ++i)
+                        try { succeeded[i] = jobs[i].get(); } catch (...) { succeeded[i] = false; }
+                }
+
+                for (std::size_t i = 0; i < batch.size(); ++i)
+                {
+                    const auto index = batch[i];
+                    auto& system = m_systems[index];
+                    processed[index] = true;
+                    --remaining;
+                    if (succeeded[i])
+                    {
+                        completed.insert(system.name);
+                        m_lastReport.executed.push_back(system.name);
+                        if (batch.size() > 1) m_lastReport.parallelExecuted.push_back(system.name);
+                    }
+                    else
+                    {
+                        blocked.insert(system.name);
+                        m_lastReport.failed.push_back(system.name);
+                    }
                 }
             }
             try { m_lastReport.structuralChangesApplied = std::invoke(std::forward<PostUpdateFunction>(postUpdate)); }
@@ -220,6 +314,9 @@ namespace GPlatform::Core
             std::string name;
             std::vector<std::string> dependencies;
             UpdateFunction update;
+            std::vector<std::string> reads;
+            std::vector<std::string> writes;
+            bool parallelSafe = false;
             bool enabled = true;
         };
 
@@ -230,6 +327,16 @@ namespace GPlatform::Core
         std::string m_lastError;
         bool m_dirty = true;
         bool m_executing = false;
+
+        [[nodiscard]] static bool Conflicts(const System& a, const System& b)
+        {
+            for (const auto& resource : a.writes)
+                if (std::find(b.writes.begin(), b.writes.end(), resource) != b.writes.end() ||
+                    std::find(b.reads.begin(), b.reads.end(), resource) != b.reads.end()) return true;
+            for (const auto& resource : b.writes)
+                if (std::find(a.reads.begin(), a.reads.end(), resource) != a.reads.end()) return true;
+            return false;
+        }
 
         [[nodiscard]] bool SetError(std::string error)
         {
