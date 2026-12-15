@@ -49,9 +49,14 @@ namespace GPlatform::Runtime
                 Scene::WorldTransform composed;
                 if (!world.GetWorldTransform(id, composed)) return;
                 auto* cached = world.GetComponent<RuntimeTransformComponent>(id);
-                if (!cached) cached = &world.AddComponent<RuntimeTransformComponent>(id);
+                const bool created = cached == nullptr;
+                if (created) cached = &world.AddComponent<RuntimeTransformComponent>(id);
+                if (!cached) return;
+                const bool changed = !cached->valid || cached->world.matrix != composed.matrix;
                 cached->world = composed;
                 cached->valid = true;
+                if (changed && !created)
+                    world.MarkComponentChanged<RuntimeTransformComponent>(id);
             });
         }
     };
@@ -97,15 +102,25 @@ namespace GPlatform::Runtime
                     transform.position[axis] += effectiveVelocity * deltaSeconds;
                 }
 
+                const bool transformChanged =
+                    transform.position[0] != previousPosition[0] ||
+                    transform.position[1] != previousPosition[1] ||
+                    transform.position[2] != previousPosition[2];
+                if (transformChanged)
+                    world.MarkComponentChanged<Scene::TransformComponent>(entityId);
+
                 if (const auto* actor = world.GetComponent<Scene::ActorKindComponent>(entityId))
                 {
                     auto* state = world.GetComponent<ActorMovementStateComponent>(entityId);
                     if (!state) state = &world.AddComponent<ActorMovementStateComponent>(entityId);
+                    const bool movementStateChanged = state->moving != moving;
                     if (!state->moving && moving)
                         world.PublishEvent(Scene::ActorMovementStartedEvent{entityId, actor->kind});
                     else if (state->moving && !moving)
                         world.PublishEvent(Scene::ActorMovementStoppedEvent{entityId, actor->kind});
                     state->moving = moving;
+                    if (movementStateChanged)
+                        world.MarkComponentChanged<ActorMovementStateComponent>(entityId);
 
                     const std::array<float, 3> currentPosition{
                         transform.position[0], transform.position[1], transform.position[2]};
