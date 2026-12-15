@@ -130,6 +130,10 @@ namespace
         policy.maximumArchives = 2;
         policy.rotateDaily = false;
         Require(Logger::SetRotationPolicy(policy), "Logger rejected the size rotation policy.");
+        const auto configured = Logger::GetRotationPolicy();
+        Require(configured.maximumFileBytes == policy.maximumFileBytes &&
+            configured.maximumArchives == policy.maximumArchives && !configured.rotateDaily,
+            "Logger did not return the active rotation policy.");
         const auto activePath = Logger::LogPath();
 
         for (int index = 0; index < 12; ++index)
