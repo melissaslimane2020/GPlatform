@@ -11,6 +11,7 @@
 #include "Engine/Memory/Arena/ArenaScope.hpp"
 #include "Engine/Memory/Arena/FrameArena.hpp"
 #include "Engine/Memory/Arena/DoubleBufferedArena.hpp"
+#include "Engine/Memory/Arena/ThreadLocalArena.hpp"
 #include "Engine/Memory/Ownership/ResourceHandle.hpp"
 #include "Engine/Memory/Ownership/ResourceRef.hpp"
 #include "Engine/Memory/Resources/ResourceManager.hpp"
