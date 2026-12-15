@@ -13,6 +13,7 @@
 #include "ConfigurationResolver.hpp"
 #include "ConfigurationResult.hpp"
 #include "ConfigurationSchema.hpp"
+#include "ConfigurationSecretProtector.hpp"
 #include "ConfigurationSerializer.hpp"
 #include "ConfigurationService.hpp"
 #include "ConfigurationSnapshot.hpp"
