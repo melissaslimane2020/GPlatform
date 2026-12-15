@@ -113,12 +113,14 @@ def main() -> int:
         return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
 
     source = args.source.resolve()
-    build = (args.build or source.parent / (source.name + "-build-verification")).resolve()
+    build = (args.build or source.parent.parent / (source.parent.name + "-engine-build-verification")).resolve()
     report_path = (args.report or build / "engine-verification-report.json").resolve()
-    if build == source or source in build.parents:
-        parser.error("--build must be outside the Engine source tree")
-    if report_path == source or source in report_path.parents:
-        parser.error("--report must be outside the Engine source tree")
+    repo_probe = run_command(["git", "-C", str(source), "rev-parse", "--show-toplevel"])
+    repo_root = Path(repo_probe["stdout"].strip()).resolve() if succeeded(repo_probe) else None
+    if repo_root and (build == repo_root or repo_root in build.parents):
+        parser.error("--build must be outside the Git repository")
+    if repo_root and (report_path == repo_root or repo_root in report_path.parents):
+        parser.error("--report must be outside the Git repository")
     install_prefix = build / "package-install"
     consumer_source = source / "tests" / "Packaging" / "ConsumerSmoke"
     consumer_build = build / "installed-consumer-build"
