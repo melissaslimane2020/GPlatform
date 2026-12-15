@@ -2790,7 +2790,7 @@ namespace
                 return 0;
             }
             case CommandWorldEditor:
-                (void)GPlatform::Editor::ShowWorldEditorWindow(window, reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE)));
+                (void)GPlatform::Editor::ShowWorldEditorWindow(window, reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE)), &g_scenes, [&]() { if (auto* scene = g_scenes.GetCurrentScene()) { g_panels.RefreshHierarchy(scene); g_panels.RenderViewport(scene); } });
                 return 0;
             case CommandNewProject:
                 if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
