@@ -17,8 +17,9 @@ static void integration(){
  assert(memory.set_category_limit("general",768));
  void* p=memory.allocate(700,64);assert(p&&memory.live_bytes()==700);auto leaks=memory.leaks();assert(leaks.size()==1&&leaks.front().second.bytes==700);
  assert(memory.resource_snapshot().global_used==700);
+ int foreign=0;memory.deallocate(&foreign);assert(memory.resource_snapshot().global_used==700);
  assert(memory.allocate(100)==nullptr);
- memory.deallocate(p);assert(memory.live_bytes()==0&&memory.resource_snapshot().global_used==0);
+ memory.deallocate(p);memory.deallocate(p);assert(memory.live_bytes()==0&&memory.resource_snapshot().global_used==0);
  p=memory.allocate(768);assert(p);memory.deallocate(p);
  auto poolResult=memory.create_pool("frame",64,4);assert(poolResult);auto duplicatePool=memory.create_pool("frame",64,4);assert(!duplicatePool);
  assert(memory.resource_snapshot().categories.at("pool:frame").used==256);
