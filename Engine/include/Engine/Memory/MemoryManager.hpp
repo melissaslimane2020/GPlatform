@@ -13,12 +13,16 @@ class MemoryManager {
  EngineResourceGovernor governor_;
  GovernedAllocator governed_;
  TrackingAllocator tracked_;
+ struct CategorizedAllocation { AllocationRecord record; EngineResourceGovernor::Reservation reservation; };
  std::map<std::string,PoolEntry,std::less<>> pools_;
  mutable std::mutex mutex_;
+ mutable std::mutex categorized_mutex_;
+ std::unordered_map<void*,CategorizedAllocation> categorized_live_;
 public:
  explicit MemoryManager(std::size_t global_limit=256u*1024u*1024u);
  void* allocate(std::size_t bytes,std::size_t alignment=alignof(std::max_align_t)){return tracked_.allocate(bytes,alignment);}
- void deallocate(void* p)noexcept{tracked_.deallocate(p);}
+ void* allocate(std::string_view category,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t));
+ void deallocate(void* p)noexcept;
  bool set_global_limit(std::size_t bytes)noexcept{return governor_.set_global_limit(bytes);}
  bool set_category_limit(std::string category,std::size_t bytes){return governor_.set_category_limit(std::move(category),bytes);}
  EngineResourceGovernor::Snapshot resource_snapshot()const{return governor_.snapshot();}
@@ -26,9 +30,9 @@ public:
  PoolAllocator* pool(std::string_view name)noexcept;
  void* allocate_from_pool(std::string_view name,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t))noexcept;
  void deallocate_to_pool(std::string_view name,void* p)noexcept;
- std::size_t live_allocations()const{return tracked_.live_allocations();}
- std::size_t live_bytes()const{return tracked_.live_bytes();}
- std::size_t peak_bytes()const{return tracked_.peak_bytes();}
- auto leaks()const{return tracked_.leaks();}
+ std::size_t live_allocations()const;
+ std::size_t live_bytes()const;
+ std::size_t peak_bytes()const{return governor_.snapshot().global_peak;}
+ std::vector<std::pair<void*,AllocationRecord>> leaks()const;
 };
 }
