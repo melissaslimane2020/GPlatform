@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <typeindex>
@@ -178,6 +179,15 @@ namespace GPlatform::Scene
         // entity ID or generation; component lifecycle events are published.
         [[nodiscard]] bool ReplaceEntityComponentsFrom(EntityId destinationId, const World& source, EntityId sourceId);
         void ReserveEntities(std::size_t count) { m_entities.reserve(count); m_entityIndices.reserve(count); }
+        // Archetypes group entities by their exact registered component signature.
+        [[nodiscard]] std::size_t ArchetypeCount() const noexcept { return m_archetypes.size(); }
+        [[nodiscard]] std::size_t ArchetypeEntityCount(const EntityId id) const noexcept
+        {
+            const auto location = m_entityArchetypes.find(id);
+            if (location == m_entityArchetypes.end()) return 0;
+            const auto archetype = m_archetypes.find(location->second);
+            return archetype == m_archetypes.end() ? 0 : archetype->second.size();
+        }
 
         // Iterates entities containing every requested component. The first component's
         // pool drives iteration; callbacks must not add/remove that component or destroy
@@ -185,15 +195,25 @@ namespace GPlatform::Scene
         template<class First, class... Rest, class Function>
         void ForEach(Function&& function)
         {
-            auto* pool = FindPool<First>();
-            if (!pool) return;
-            for (auto& [id, first] : pool->values)
+            const std::type_index firstType(typeid(First));
+            const std::array<std::type_index, sizeof...(Rest)> requiredTypes{std::type_index(typeid(Rest))...};
+            for (const auto& [signature, entityIds] : m_archetypes)
             {
-                if (!FindEntity(id)) continue;
-                if constexpr (sizeof...(Rest) == 0)
-                    function(id, first);
-                else if ((GetComponent<Rest>(id) && ...))
-                    function(id, first, *GetComponent<Rest>(id)...);
+                if (!std::binary_search(signature.begin(), signature.end(), firstType)) continue;
+                if (!(std::binary_search(signature.begin(), signature.end(), requiredTypes[0]) && ...))
+                {
+                    if constexpr (sizeof...(Rest) > 0) continue;
+                }
+                for (const EntityId id : entityIds)
+                {
+                    if (!FindEntity(id)) continue;
+                    auto* first = GetComponent<First>(id);
+                    if (!first) continue;
+                    if constexpr (sizeof...(Rest) == 0)
+                        function(id, *first);
+                    else
+                        function(id, *first, *GetComponent<Rest>(id)...);
+                }
             }
         }
         void NotifyEntityChanged(EntityId id) const
@@ -219,6 +239,7 @@ namespace GPlatform::Scene
             if (!FindEntity(id)) throw std::invalid_argument("Entity does not exist");
             auto& pool = GetPool<T>();
             auto& component = pool.values.insert_or_assign(id, T(std::forward<Args>(args)...)).first->second;
+            RefreshArchetype(id);
             if constexpr (std::is_same_v<T, ActorKindComponent>)
             {
                 const ActorKind assignedKind = component.kind;
@@ -282,6 +303,7 @@ namespace GPlatform::Scene
                 }
             }
             if (pool->values.erase(id) == 0) return false;
+            RefreshArchetype(id);
             if (m_events)
             {
                 m_events->Publish(ComponentChangedEvent{id, std::type_index(typeid(T)), false});
@@ -303,7 +325,51 @@ namespace GPlatform::Scene
         std::uint64_t m_worldId;
         EntityId m_nextId = 1;
         std::unordered_map<std::type_index, std::shared_ptr<PoolBase>> m_pools;
+        // Exact component signatures are archetype keys; each entity has one
+        // archetype membership and migrates when its signature changes.
+        using ArchetypeSignature = std::vector<std::type_index>;
+        std::map<ArchetypeSignature, std::vector<EntityId>> m_archetypes;
+        std::unordered_map<EntityId, ArchetypeSignature> m_entityArchetypes;
         Core::EventBus* m_events = nullptr;
+
+        void RefreshArchetype(EntityId id)
+        {
+            if (!FindEntity(id)) return;
+            ArchetypeSignature signature;
+            signature.reserve(m_pools.size());
+            for (const auto& [type, pool] : m_pools)
+                if (pool && pool->Contains(id)) signature.push_back(type);
+            std::sort(signature.begin(), signature.end());
+            const auto current = m_entityArchetypes.find(id);
+            if (current != m_entityArchetypes.end() && current->second == signature) return;
+            if (current != m_entityArchetypes.end())
+            {
+                auto oldArchetype = m_archetypes.find(current->second);
+                if (oldArchetype != m_archetypes.end())
+                {
+                    auto& ids = oldArchetype->second;
+                    ids.erase(std::remove(ids.begin(), ids.end(), id), ids.end());
+                    if (ids.empty()) m_archetypes.erase(oldArchetype);
+                }
+                m_entityArchetypes.erase(current);
+            }
+            m_archetypes[signature].push_back(id);
+            m_entityArchetypes.emplace(id, std::move(signature));
+        }
+
+        void RemoveFromArchetype(EntityId id) noexcept
+        {
+            const auto current = m_entityArchetypes.find(id);
+            if (current == m_entityArchetypes.end()) return;
+            auto archetype = m_archetypes.find(current->second);
+            if (archetype != m_archetypes.end())
+            {
+                auto& ids = archetype->second;
+                ids.erase(std::remove(ids.begin(), ids.end(), id), ids.end());
+                if (ids.empty()) m_archetypes.erase(archetype);
+            }
+            m_entityArchetypes.erase(current);
+        }
 
         template<class T> ComponentPool<T>& GetPool()
         {
