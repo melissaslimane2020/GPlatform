@@ -21,6 +21,7 @@
 #include "Engine/Memory/LinearArena.hpp"
 #include "Engine/Memory/Allocator.hpp"
 #include "Engine/Memory/MemoryManager.hpp"
+#include "Engine/Memory/EngineResourceGovernor.hpp"
 #include "Engine/Platform/IFileSystem.hpp"
 #include "Engine/Platform/PlatformInfo.hpp"
 #include "Engine/Platform/PlatformCapabilities.hpp"
