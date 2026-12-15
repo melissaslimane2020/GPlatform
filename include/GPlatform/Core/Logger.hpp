@@ -40,8 +40,6 @@ namespace GPlatform::Core
     public:
         bool Write(const LogRecord& record) noexcept override;
         bool Flush() noexcept override;
-    private:
-        std::mutex* MutexAddress() noexcept;
     };
 
     struct LogFilter final
