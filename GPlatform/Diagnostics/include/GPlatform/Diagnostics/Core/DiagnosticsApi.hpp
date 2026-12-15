@@ -19,6 +19,8 @@
 #include <thread>
 #include <unordered_map>
 #include <variant>
+#include <utility>
+#include <cstddef>
 #include <vector>
 namespace GPlatform::Diagnostics {
 enum class DiagnosticSeverity:std::uint8_t{Trace,Debug,Info,Warning,Error,Critical,Off};
