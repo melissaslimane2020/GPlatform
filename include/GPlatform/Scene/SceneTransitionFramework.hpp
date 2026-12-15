@@ -10,7 +10,9 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <exception>
 #include <string>
+#include <utility>
 
 namespace GPlatform::Scene
 {
@@ -214,6 +216,8 @@ namespace GPlatform::Scene
 
         bool Fail(std::string error)
         {
+            if (m_snapshot.requestId != 0)
+                (void)m_loader.Cancel(m_snapshot.requestId);
             m_snapshot.phase = SceneTransitionPhase::Failed;
             m_snapshot.error = std::move(error);
             m_snapshot.terminal = true;
