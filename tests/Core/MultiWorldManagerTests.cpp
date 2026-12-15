@@ -28,6 +28,15 @@ namespace
         auto* overworldLifecycle = manager.GetLifecycle("overworld");
         auto* dungeonLifecycle = manager.GetLifecycle("dungeon");
         Require(overworldLifecycle && dungeonLifecycle, "Lifecycle managers are missing.");
+        Require(manager.GetEventBus("overworld") && manager.GetEventBus("dungeon") &&
+            manager.GetEventBus("overworld") != manager.GetEventBus("dungeon"),
+            "Worlds do not own independent event buses.");
+        int overworldEntityEvents = 0;
+        int dungeonEntityEvents = 0;
+        manager.GetEventBus("overworld")->Subscribe<EntityCreatedEvent>(
+            [&overworldEntityEvents](const auto&) { ++overworldEntityEvents; });
+        manager.GetEventBus("dungeon")->Subscribe<EntityCreatedEvent>(
+            [&dungeonEntityEvents](const auto&) { ++dungeonEntityEvents; });
         Require(overworldLifecycle->AddInitializer([](World& world, std::string&)
         {
             const auto id = world.CreateEntity("overworld-only");
@@ -47,6 +56,8 @@ namespace
             "Managed worlds share the same World instance.");
         Require(manager.GetWorld("overworld")->GetWorldId() != manager.GetWorld("dungeon")->GetWorldId(),
             "Managed worlds share the same runtime world identity.");
+        Require(overworldEntityEvents == 1 && dungeonEntityEvents == 1,
+            "Entity lifecycle events leaked between independent world event buses.");
 
         int overworldTicks = 0;
         int dungeonTicks = 0;
