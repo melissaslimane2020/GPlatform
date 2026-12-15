@@ -39,6 +39,6 @@ The asynchronous logger test exercises concurrent producers, informational/warni
 - `protectedFileNames` contains exact archive filenames that are exempt from both age/size cleanup and rotation archive pruning. Path separators and traversal names are rejected.
 - `Logger::RunRetentionCleanupNow` performs a synchronous sweep and reports filesystem failures. The logger also sweeps at initialization, at least once per minute while running (including under continuous log traffic), and while idle.
 - When `maximumTotalBytes` is set, the oldest unprotected archives are removed until the retained archive set is within the configured budget. Expired archives are removed regardless of the size budget.
-- `Logger::Statistics()` exposes cumulative deleted file/byte counts, protected-file encounters, cleanup errors, and the Unix timestamp of the last successful sweep.
+- `Logger::Statistics()` exposes cumulative deleted file/byte counts, protected-file encounters, cleanup errors, and the Unix timestamp of the last recorded sweep.
 
 The asynchronous logger test creates aged, recent, protected, and unrelated files and verifies actual deletion, preservation, and reclaimed-byte statistics.
