@@ -139,18 +139,21 @@ namespace GPlatform::Scene
             if (pool && !pool->CanCopy(sourceId)) return false;
         }
         const EntityHandle destinationHandle = GetHandle(destinationId);
+        std::vector<std::type_index> replacedComponents;
         for (auto& [type, pool] : m_pools)
         {
             if (!pool || !pool->Contains(destinationId)) continue;
+            replacedComponents.push_back(type);
             pool->Erase(destinationId);
-            if (m_events)
+        }
+        RefreshArchetype(destinationId);
+        if (m_events)
+            for (const auto type : replacedComponents)
             {
                 m_events->Publish(ComponentLifecycleEvent{destinationId, destinationHandle,
                     type, ComponentLifecycleAction::Destroyed});
                 m_events->Publish(ComponentChangedEvent{destinationId, type, false});
             }
-        }
-        RefreshArchetype(destinationId);
         return source.CopyEntityComponentsTo(sourceId, *this, destinationId);
     }
 
@@ -238,15 +241,18 @@ namespace GPlatform::Scene
             const auto* actor = GetComponent<ActorKindComponent>(current);
             const bool wasActor = actor != nullptr;
             const ActorKind actorKind = wasActor ? actor->kind : ActorKind::Character;
+            std::vector<std::type_index> destroyedComponents;
             for (auto& [type, pool] : m_pools)
             {
                 if (!pool || !pool->Contains(current)) continue;
+                destroyedComponents.push_back(type);
                 pool->Erase(current);
-                if (m_events)
-                    m_events->Publish(ComponentLifecycleEvent{current, destroyedHandle,
-                        type, ComponentLifecycleAction::Destroyed});
             }
             // Publish only after the entity and all its components are fully removed.
+            if (m_events)
+                for (const auto type : destroyedComponents)
+                    m_events->Publish(ComponentLifecycleEvent{current, destroyedHandle,
+                        type, ComponentLifecycleAction::Destroyed});
             if (m_events && wasActor) m_events->Publish(ActorDestroyedEvent{current, actorKind});
             if (m_events) m_events->Publish(EntityDestroyedEvent{current});
         }
