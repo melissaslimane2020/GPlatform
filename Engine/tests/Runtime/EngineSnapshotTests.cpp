@@ -22,7 +22,7 @@ struct Stateful final:ISubsystem{
  }
  Result<void> restore_state(const Serialization::Value& v)override{
   auto valid=validate_restore_state(v);if(!valid)return valid;
-  if(fail_apply)return Result<void>::failure(ErrorCode::Internal,"Injected restore application failure");
+  if(fail_apply){fail_apply=false;value=999;return Result<void>::failure(ErrorCode::Internal,"Injected restore application failure");}
   value=std::get<std::uint64_t>(v.data);return Result<void>::success();
  }
 };
@@ -70,9 +70,9 @@ void recovery(){
  EngineRuntime source;auto a=std::make_unique<Stateful>(5,"a");auto b=std::make_unique<Stateful>(6,"b");
  assert(source.add_subsystem(std::move(a)));assert(source.add_subsystem(std::move(b)));assert(source.initialize());assert(source.start());assert(source.tick());
  auto snap=source.capture_snapshot();assert(snap);
- EngineRuntime target;auto ta=std::make_unique<Stateful>(100,"a");auto tb=std::make_unique<Stateful>(200,"b");tb->fail_apply=true;auto raw_a=ta.get();
+ EngineRuntime target;auto ta=std::make_unique<Stateful>(100,"a");auto tb=std::make_unique<Stateful>(200,"b");tb->fail_apply=true;auto raw_a=ta.get();auto raw_b=tb.get();
  assert(target.add_subsystem(std::move(ta)));assert(target.add_subsystem(std::move(tb)));assert(target.initialize());
- assert(!target.restore_snapshot(snap.value()));assert(raw_a->value==100);source.shutdown();target.shutdown();
+ assert(!target.restore_snapshot(snap.value()));assert(raw_a->value==100);assert(raw_b->value==200);source.shutdown();target.shutdown();
 }
 void security(){
  EngineRuntimeSnapshot s;s.subsystems.push_back({"stateful",SubsystemHealth::Initialized,Serialization::Value{std::uint64_t(1)}});

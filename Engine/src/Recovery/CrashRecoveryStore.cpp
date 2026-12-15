@@ -56,7 +56,8 @@ std::uint32_t CrashRecoveryStore::checksum(std::span<const std::byte> data) noex
 }
 CrashRecoveryStore::CrashRecoveryStore(std::filesystem::path p,CrashRecoveryOptions o):path_(std::move(p)),options_(o){if(options_.maximum_record_bytes<HeaderSize+9)options_.maximum_record_bytes=HeaderSize+9;if(options_.maximum_key_bytes==0)options_.maximum_key_bytes=1;}
 Result<void> CrashRecoveryStore::append_record(std::uint8_t op,std::string_view key,std::span<const std::byte> value){
- if(sequence_==std::numeric_limits<std::uint64_t>::max())return Result<void>::failure(ErrorCode::InvalidState,"Journal sequence exhausted; reopen or rotate the journal");\n if(key.empty()||key.size()>options_.maximum_key_bytes||value.size()>options_.maximum_value_bytes)
+ if(sequence_==std::numeric_limits<std::uint64_t>::max())return Result<void>::failure(ErrorCode::InvalidState,"Journal sequence exhausted; reopen or rotate the journal");
+ if(key.empty()||key.size()>options_.maximum_key_bytes||value.size()>options_.maximum_value_bytes)
   return Result<void>::failure(ErrorCode::InvalidArgument,"Recovery key or value exceeds configured limits");
  if(key.size()>std::numeric_limits<std::uint32_t>::max()||value.size()>std::numeric_limits<std::uint32_t>::max())
   return Result<void>::failure(ErrorCode::InvalidArgument,"Recovery record field is too large");
@@ -66,44 +67,58 @@ Result<void> CrashRecoveryStore::append_record(std::uint8_t op,std::string_view 
  std::vector<std::byte> frame;frame.reserve(HeaderSize+payload.size());frame.insert(frame.end(),Magic.begin(),Magic.end());put32(frame,static_cast<std::uint32_t>(payload.size()));put32(frame,checksum(payload));put64(frame,sequence_+1);frame.insert(frame.end(),payload.begin(),payload.end());
  std::error_code ec;if(!path_.parent_path().empty())std::filesystem::create_directories(path_.parent_path(),ec);
  if(ec)return Result<void>::failure(ErrorCode::Io,ec.message(),path_.string());
- const bool existed=std::filesystem::exists(path_);
- {std::ofstream f(path_,std::ios::binary|std::ios::app);if(!f){opened_=false;return Result<void>::failure(ErrorCode::Io,"Cannot open recovery journal",path_.string());}f.write(reinterpret_cast<const char*>(frame.data()),static_cast<std::streamsize>(frame.size()));f.flush();if(!f){opened_=false;return Result<void>::failure(ErrorCode::Io,"Journal append failed; recover before retrying",path_.string());}}
- auto sync=durable_sync(path_);if(!sync){opened_=false;return sync;}
- if(!existed){auto ds=durable_sync_directory(path_);if(!ds){opened_=false;return ds;}}
+ const bool existed=std::filesystem::exists(path_,ec);
+ if(ec)return Result<void>::failure(ErrorCode::Io,ec.message(),path_.string());
+ std::uintmax_t original_size=0;
+ if(existed){original_size=std::filesystem::file_size(path_,ec);if(ec)return Result<void>::failure(ErrorCode::Io,"Cannot size recovery journal before append: "+ec.message(),path_.string());}
+ if(original_size>options_.maximum_journal_bytes || frame.size()>options_.maximum_journal_bytes-static_cast<std::size_t>(original_size))
+  return Result<void>::failure(ErrorCode::InvalidArgument,"Append would exceed maximum journal file size",path_.string());
+ auto rollback_append=[&]()->bool{
+  std::error_code rollback_error;
+  if(!existed){std::filesystem::remove(path_,rollback_error);return !rollback_error;}
+  std::filesystem::resize_file(path_,original_size,rollback_error);
+  if(rollback_error)return false;
+  return static_cast<bool>(durable_sync(path_));
+ };
+ Result<void> write_result=Result<void>::success();
+ if(options_.append_override)write_result=options_.append_override(path_,frame);
+ else {std::ofstream f(path_,std::ios::binary|std::ios::app);if(!f)write_result=Result<void>::failure(ErrorCode::Io,"Cannot open recovery journal",path_.string());else{f.write(reinterpret_cast<const char*>(frame.data()),static_cast<std::streamsize>(frame.size()));f.flush();if(!f)write_result=Result<void>::failure(ErrorCode::Io,"Journal append failed",path_.string());}}
+ if(!write_result){opened_=false;if(!rollback_append())return Result<void>::failure(ErrorCode::Io,"Journal write failed and append rollback could not be confirmed",path_.string());return write_result;}
+ auto sync=options_.sync_override?options_.sync_override(path_):durable_sync(path_);
+ if(!sync){opened_=false;if(!rollback_append())return Result<void>::failure(ErrorCode::Io,"Journal sync failed and append rollback could not be confirmed",path_.string());return sync;}
+ if(!existed){auto ds=durable_sync_directory(path_);if(!ds){opened_=false;if(!rollback_append())return Result<void>::failure(ErrorCode::Io,"Directory sync failed and append rollback could not be confirmed",path_.string());return ds;}}
  ++sequence_;
  if(op==1)state_[std::string(key)]=std::vector<std::byte>(value.begin(),value.end());else state_.erase(std::string(key));
  return Result<void>::success();
 }
 Result<CrashRecoveryReport> CrashRecoveryStore::recover(){
- std::lock_guard lock(mutex_);state_.clear();sequence_=0;opened_=false;CrashRecoveryReport report;
- std::error_code ec;if(!std::filesystem::exists(path_,ec)){if(ec)return Result<CrashRecoveryReport>::failure(ErrorCode::Io,ec.message(),path_.string());opened_=true;return Result<CrashRecoveryReport>::success(report);}
- std::ifstream f(path_,std::ios::binary|std::ios::ate);if(!f)return Result<CrashRecoveryReport>::failure(ErrorCode::Io,"Cannot open recovery journal",path_.string());
- auto end=f.tellg();if(end<0)return Result<CrashRecoveryReport>::failure(ErrorCode::Io,"Cannot size recovery journal",path_.string());
- const auto size=static_cast<std::uint64_t>(end);if(size>static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"Journal exceeds addressable size",path_.string());
- std::vector<std::byte> bytes(static_cast<std::size_t>(size));f.seekg(0);if(!bytes.empty()&&!f.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return Result<CrashRecoveryReport>::failure(ErrorCode::Io,"Journal read failed",path_.string());
- std::size_t off=0,last_good=0;std::uint64_t expected=1;
+ std::lock_guard lock(mutex_);state_.clear();sequence_=0;opened_=false;CrashRecoveryReport report;std::error_code ec;
+ if(!std::filesystem::exists(path_,ec)){if(ec)return Result<CrashRecoveryReport>::failure(ErrorCode::Io,ec.message(),path_.string());opened_=true;return Result<CrashRecoveryReport>::success(report);}
+ const auto size=std::filesystem::file_size(path_,ec);
+ if(ec)return Result<CrashRecoveryReport>::failure(ErrorCode::Io,"Cannot size recovery journal: "+ec.message(),path_.string());
+ if(size>options_.maximum_journal_bytes)return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"Journal exceeds configured maximum file size",path_.string());
+ if(size>static_cast<std::uintmax_t>(std::numeric_limits<std::size_t>::max())||size>static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max()))return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"Journal exceeds addressable read size",path_.string());
+ std::ifstream f(path_,std::ios::binary);if(!f)return Result<CrashRecoveryReport>::failure(ErrorCode::Io,"Cannot open recovery journal",path_.string());
+ std::vector<std::byte> bytes(static_cast<std::size_t>(size));if(!bytes.empty()&&!f.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return Result<CrashRecoveryReport>::failure(ErrorCode::Io,"Journal read failed",path_.string());
+ std::map<std::string,std::vector<std::byte>,std::less<>> candidate;std::uint64_t candidate_sequence=0,expected=1;std::size_t off=0,last_good=0;
  while(off<bytes.size()){
-  const auto remaining=bytes.size()-off;
-  if(remaining<HeaderSize){report.repaired_tail=true;break;}
+  const auto remaining=bytes.size()-off;if(remaining<HeaderSize){report.repaired_tail=true;break;}
   if(!std::equal(Magic.begin(),Magic.end(),bytes.begin()+static_cast<std::ptrdiff_t>(off)))return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"Invalid journal magic before end of log",path_.string());
   const auto len=get32(bytes.data()+off+4),crc=get32(bytes.data()+off+8);const auto seq=get64(bytes.data()+off+12);
   if(len>options_.maximum_record_bytes-HeaderSize)return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"Journal frame exceeds configured limit",path_.string());
   if(remaining-HeaderSize<len){report.repaired_tail=true;break;}
-  auto payload=std::span<const std::byte>(bytes.data()+off+HeaderSize,len);
+  const auto payload=std::span<const std::byte>(bytes.data()+off+HeaderSize,len);
   if(checksum(payload)!=crc)return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"Journal checksum mismatch; refusing unsafe replay",path_.string());
   if(seq!=expected)return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"Journal sequence discontinuity",path_.string());
   if(payload.size()<9)return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"Journal payload header truncated",path_.string());
   const auto op=std::to_integer<std::uint8_t>(payload[0]);const auto kl=get32(payload.data()+1),vl=get32(payload.data()+5);
-  if((op!=1&&op!=2)||kl==0||kl>options_.maximum_key_bytes||vl>options_.maximum_value_bytes||
-     std::uint64_t(9)+kl+vl!=payload.size()||(op==2&&vl!=0))
-   return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"Invalid journal operation payload",path_.string());
-  std::string key(reinterpret_cast<const char*>(payload.data()+9),kl);
-  if(key.find('\0')!=std::string::npos)return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"NUL byte in journal key",path_.string());
-  if(op==1)state_[std::move(key)]=std::vector<std::byte>(payload.begin()+9+kl,payload.end());else state_.erase(key);
-  ++report.recovered_records;sequence_=seq;expected=seq+1;off+=HeaderSize+len;last_good=off;
+  if((op!=1&&op!=2)||kl==0||kl>options_.maximum_key_bytes||vl>options_.maximum_value_bytes||std::uint64_t(9)+kl+vl!=payload.size()||(op==2&&vl!=0))return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"Invalid journal operation payload",path_.string());
+  std::string key(reinterpret_cast<const char*>(payload.data()+9),kl);if(key.find('\0')!=std::string::npos)return Result<CrashRecoveryReport>::failure(ErrorCode::CorruptData,"NUL byte in journal key",path_.string());
+  if(op==1)candidate[std::move(key)]=std::vector<std::byte>(payload.begin()+9+kl,payload.end());else candidate.erase(key);
+  ++report.recovered_records;candidate_sequence=seq;expected=seq+1;off+=HeaderSize+len;last_good=off;
  }
- if(report.repaired_tail){report.discarded_incomplete_bytes=bytes.size()-last_good;std::filesystem::resize_file(path_,last_good,ec);if(ec)return Result<CrashRecoveryReport>::failure(ErrorCode::Io,"Cannot truncate incomplete journal tail: "+ec.message(),path_.string());auto s=durable_sync(path_);if(!s)return Result<CrashRecoveryReport>::failure(s.error());}
- report.last_sequence=sequence_;opened_=true;return Result<CrashRecoveryReport>::success(report);
+ if(report.repaired_tail){report.discarded_incomplete_bytes=bytes.size()-last_good;std::filesystem::resize_file(path_,last_good,ec);if(ec)return Result<CrashRecoveryReport>::failure(ErrorCode::Io,"Cannot truncate incomplete journal tail: "+ec.message(),path_.string());auto synced=durable_sync(path_);if(!synced)return Result<CrashRecoveryReport>::failure(synced.error());}
+ report.last_sequence=candidate_sequence;state_=std::move(candidate);sequence_=candidate_sequence;opened_=true;return Result<CrashRecoveryReport>::success(report);
 }
 Result<void> CrashRecoveryStore::put(std::string_view k,std::span<const std::byte> v){std::lock_guard lock(mutex_);if(!opened_)return Result<void>::failure(ErrorCode::InvalidState,"Call recover() before writing");return append_record(1,k,v);}
 Result<void> CrashRecoveryStore::erase(std::string_view k){std::lock_guard lock(mutex_);if(!opened_)return Result<void>::failure(ErrorCode::InvalidState,"Call recover() before writing");return append_record(2,k,{});}
