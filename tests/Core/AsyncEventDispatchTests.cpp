@@ -116,6 +116,60 @@ int main()
     Require(asyncFiltered.Filters().AcceptedCount() == 1);
     Require(asyncFiltered.Filters().RejectedCount() == 1);
 
+    // Explicit routing: a route can fan out to its registered systems,
+    // while strict targeting delivers to only the requested system/listener set.
+    EventBus routed;
+    std::atomic<int> combatCalls{0};
+    std::atomic<int> uiCalls{0};
+    std::atomic<int> audioCalls{0};
+    const auto combatRoute = routed.SubscribeRoute<ProbeEvent>(
+        "game.damage", "CombatSystem",
+        [&](const ProbeEvent& event) { if (event.value == 42) ++combatCalls; });
+    (void)routed.SubscribeRoute<ProbeEvent>(
+        "game.damage", "UISystem",
+        [&](const ProbeEvent&) { ++uiCalls; });
+    (void)routed.SubscribeRoute<ProbeEvent>(
+        "game.damage", "AudioSystem",
+        [&](const ProbeEvent&) { ++audioCalls; });
+    (void)routed.SubscribeRoute<ProbeEvent>(
+        "ui.damage", "UISystem",
+        [&](const ProbeEvent&) { uiCalls.fetch_add(10); });
+
+    Require(routed.PublishRouted("game.damage", ProbeEvent{42}) == 3);
+    Require(combatCalls.load() == 1 && uiCalls.load() == 1 && audioCalls.load() == 1);
+    Require(routed.PublishToTarget("game.damage", "CombatSystem", ProbeEvent{42}) == 1);
+    Require(combatCalls.load() == 2 && uiCalls.load() == 1 && audioCalls.load() == 1);
+    Require(routed.PublishToSystem("UISystem", ProbeEvent{7}) == 2);
+    Require(uiCalls.load() == 12);
+
+    // Route delivery honours the same fail-closed EventFilter as normal dispatch.
+    Require(routed.Filters().AddRule<ProbeEvent>("routed-positive",
+        [](const ProbeEvent& event) { return event.value > 0; }));
+    Require(routed.PublishToTarget("game.damage", "CombatSystem", ProbeEvent{0}) == 0);
+    Require(combatCalls.load() == 2);
+
+    // Async route targeting uses the real JobSystem queue and reports completed deliveries.
+    auto routedAsync = routed.PublishToTargetAsync(
+        jobs, "game.damage", "AudioSystem", ProbeEvent{42}, EventPriority::High);
+    Require(routedAsync.get() == 1);
+    Require(audioCalls.load() == 2);
+
+    // Unsubscribe prevents a routed callback from firing on subsequent publications.
+    Require(routed.UnsubscribeRoute<ProbeEvent>(combatRoute));
+    Require(routed.PublishToTarget("game.damage", "CombatSystem", ProbeEvent{42}) == 0);
+    Require(combatCalls.load() == 2);
+    bool emptyRouteRejected = false;
+    try
+    {
+        (void)routed.SubscribeRoute<ProbeEvent>("", "CombatSystem",
+            [](const ProbeEvent&) {});
+    }
+    catch (const std::invalid_argument&)
+    {
+        emptyRouteRejected = true;
+    }
+    Require(emptyRouteRejected);
+
     const auto shutdown = jobs.Shutdown();
     Require(shutdown.completed);
 
