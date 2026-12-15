@@ -67,6 +67,7 @@ namespace GPlatform::Scene
 
         void BindCurrentScene() noexcept;
         void PublishActivated() noexcept;
+        void PublishClosed() noexcept;
         void Transition(SceneLifecycleState next, const char* reason) noexcept;
         void RecordFailure(const char* reason, SceneLifecycleState restoreState) noexcept;
         Core::PoolAllocator m_scenePool{sizeof(Scene), 2};
