@@ -362,6 +362,11 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformEditTransactionTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.EditTransactions COMMAND GPlatformEditTransactionTests)
 
+    add_executable(GPlatformSceneChangeHistoryTests tests/Core/SceneChangeHistoryTests.cpp)
+    target_include_directories(GPlatformSceneChangeHistoryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformSceneChangeHistoryTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SceneChangeHistory COMMAND GPlatformSceneChangeHistoryTests)
+
     add_executable(GPlatformRuntimeApiTests tests/Core/RuntimeApiTests.cpp)
     target_include_directories(GPlatformRuntimeApiTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformRuntimeApiTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
