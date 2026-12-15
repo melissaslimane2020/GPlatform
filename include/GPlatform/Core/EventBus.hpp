@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "GPlatform/Core/EventFilter.hpp"
+#include "GPlatform/Core/EventSchema.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 
 namespace GPlatform::Core
@@ -130,6 +131,19 @@ namespace GPlatform::Core
         EventBus(const EventBus&) = delete;
         EventBus& operator=(const EventBus&) = delete;
 
+        template<class Event>
+        [[nodiscard]] bool RegisterSchema(std::string* error = nullptr)
+        {
+            return m_schemaRegistry.Register<Event>(error);
+        }
+
+        template<class Event>
+        [[nodiscard]] SchemaValidationResult ValidateSchema(
+            const Event& event, std::uint32_t incomingVersion = EventSchema<Event>::Version) const
+        {
+            return m_schemaRegistry.Validate(event, incomingVersion);
+        }
+
         // Configure type-level and predicate-based filtering used by all dispatch paths.
         [[nodiscard]] EventFilter& Filters() noexcept { return *m_filter; }
         [[nodiscard]] const EventFilter& Filters() const noexcept { return *m_filter; }
@@ -238,16 +252,51 @@ namespace GPlatform::Core
         template<class Event>
         void Publish(const Event& event) const
         {
+            const auto validation = ValidateSchema(event);
+            if (!validation) throw std::invalid_argument(validation.message);
             if (!m_filter->Allows(event)) return;
             const auto snapshot = SnapshotTyped<Event>();
             Dispatch(snapshot, event);
+        }
+
+        template<class Event>
+        void PublishVersioned(const Event& event, std::uint32_t incomingVersion) const
+        {
+            const auto validation = ValidateSchema(event, incomingVersion);
+            if (!validation) throw std::invalid_argument(validation.message);
+            if (!m_filter->Allows(event)) return;
+            const auto snapshot = SnapshotTyped<Event>();
+            Dispatch(snapshot, event);
+        }
+
+        template<class Event>
+        [[nodiscard]] std::future<void> PublishVersionedAsync(
+            JobSystem& jobs, Event event, std::uint32_t incomingVersion,
+            EventPriority priority = EventPriority::Normal) const
+        {
+            ValidatePriority(priority);
+            const auto validation = ValidateSchema(event, incomingVersion);
+            if (!validation) throw std::invalid_argument(validation.message);
+            auto queueReservation = ReserveQueueSlot(jobs);
+            const auto snapshot = SnapshotTyped<Event>();
+            const auto filter = m_filter;
+            return jobs.Submit(static_cast<JobPriority>(priority),
+                [snapshot, event = std::move(event), filter,
+                    queueReservation = std::move(queueReservation)]() mutable
+                {
+                    if (!filter->Allows(event)) return;
+                    Dispatch(snapshot, event);
+                });
         }
 
         // Deliver only to listeners registered on the named route.
         template<class Event>
         [[nodiscard]] std::size_t PublishRouted(const std::string& route, const Event& event) const
         {
-            if (route.empty() || !m_filter->Allows(event)) return 0;
+            if (route.empty()) return 0;
+            const auto validation = ValidateSchema(event);
+            if (!validation) throw std::invalid_argument(validation.message);
+            if (!m_filter->Allows(event)) return 0;
             const auto snapshot = SnapshotRoute<Event>(route, {});
             return Dispatch(snapshot, event);
         }
@@ -257,7 +306,10 @@ namespace GPlatform::Core
         [[nodiscard]] std::size_t PublishToSystem(const std::string& targetSystem,
             const Event& event) const
         {
-            if (targetSystem.empty() || !m_filter->Allows(event)) return 0;
+            if (targetSystem.empty()) return 0;
+            const auto validation = ValidateSchema(event);
+            if (!validation) throw std::invalid_argument(validation.message);
+            if (!m_filter->Allows(event)) return 0;
             const auto snapshot = SnapshotRoute<Event>({}, targetSystem);
             return Dispatch(snapshot, event);
         }
@@ -267,7 +319,10 @@ namespace GPlatform::Core
         [[nodiscard]] std::size_t PublishToTarget(const std::string& route,
             const std::string& targetSystem, const Event& event) const
         {
-            if (route.empty() || targetSystem.empty() || !m_filter->Allows(event)) return 0;
+            if (route.empty() || targetSystem.empty()) return 0;
+            const auto validation = ValidateSchema(event);
+            if (!validation) throw std::invalid_argument(validation.message);
+            if (!m_filter->Allows(event)) return 0;
             const auto snapshot = SnapshotRoute<Event>(route, targetSystem);
             return Dispatch(snapshot, event);
         }
@@ -307,6 +362,8 @@ namespace GPlatform::Core
             JobSystem& jobs, Event event, const EventPriority priority) const
         {
             ValidatePriority(priority);
+            const auto validation = ValidateSchema(event);
+            if (!validation) throw std::invalid_argument(validation.message);
             auto queueReservation = ReserveQueueSlot(jobs);
             const auto snapshot = SnapshotTyped<Event>();
             const auto filter = m_filter;
@@ -479,6 +536,8 @@ namespace GPlatform::Core
             std::string targetSystem, Event event, EventPriority priority) const
         {
             ValidatePriority(priority);
+            const auto validation = ValidateSchema(event);
+            if (!validation) throw std::invalid_argument(validation.message);
             auto queueReservation = ReserveQueueSlot(jobs);
             const auto snapshot = SnapshotRoute<Event>(route, targetSystem);
             const auto filter = m_filter;
@@ -511,6 +570,7 @@ namespace GPlatform::Core
         std::unordered_map<std::type_index, std::vector<RouteRegistration>> m_routes;
         std::shared_ptr<EventFilter> m_filter;
         std::shared_ptr<QueueState> m_queue;
+        mutable EventSchemaRegistry m_schemaRegistry;
         std::uint64_t m_nextId = 0;
     };
 }
