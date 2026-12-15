@@ -39,3 +39,8 @@ See [docs/WORLD_STREAMING.md](docs/WORLD_STREAMING.md) for asynchronous region l
 ## World persistence
 
 See [docs/WORLD_PERSISTENCE.md](docs/WORLD_PERSISTENCE.md) for staged world snapshots, atomic scene-file commits, hierarchy validation, strict component-codec coverage, and failure-safe restore behavior.
+
+
+## World state synchronization
+
+See [docs/WORLD_STATE_SYNCHRONIZATION.md](docs/WORLD_STATE_SYNCHRONIZATION.md) for the bounded cross-thread command queue, owner-thread ECS commits, optimistic version checks, immutable snapshots, scheduler integration, diagnostics, and concurrency tests.
