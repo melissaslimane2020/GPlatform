@@ -14,6 +14,22 @@ std::size_t TrackingAllocator::live_allocations()const{std::lock_guard l(mutex_)
 std::size_t TrackingAllocator::live_bytes()const{std::lock_guard l(mutex_);return live_bytes_;}
 std::size_t TrackingAllocator::peak_bytes()const{std::lock_guard l(mutex_);return peak_bytes_;}
 
+GovernedAllocator::~GovernedAllocator(){std::lock_guard l(mutex_);for(auto& [p,r]:live_)upstream_.deallocate(p,r.bytes,r.alignment);live_.clear();}
+void* GovernedAllocator::allocate(std::size_t n,std::size_t a){
+ if(!n)return nullptr;
+ auto reservation=governor_.try_reserve(category_,n);if(!reservation)return nullptr;
+ void* p=upstream_.allocate(n,a);if(!p)return nullptr;
+ try{std::lock_guard l(mutex_);auto [it,ok]=live_.emplace(p,Record{n,a,std::move(reservation)});if(!ok){upstream_.deallocate(p,n,a);return nullptr;}}
+ catch(...){upstream_.deallocate(p,n,a);return nullptr;}
+ return p;
+}
+void GovernedAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{
+ if(!p)return;Record r;{std::lock_guard l(mutex_);auto i=live_.find(p);if(i==live_.end())return;r=std::move(i->second);live_.erase(i);}
+ upstream_.deallocate(p,r.bytes,r.alignment);r.reservation.reset();
+}
+std::size_t GovernedAllocator::live_allocations()const noexcept{std::lock_guard l(mutex_);return live_.size();}
+
+
 namespace { constexpr std::byte kLeftGuard{0xA7},kRightGuard{0xD3},kFreedPattern{0xDD}; bool power2(std::size_t n)noexcept{return n&&(n&(n-1))==0;} }
 GuardedAllocator::GuardedAllocator(IAllocator& a,std::size_t n)noexcept:upstream_(a),quarantine_limit_(n){}
 GuardedAllocator::~GuardedAllocator(){drain_quarantine();std::lock_guard l(mutex_);for(const auto& [_,b]:live_)upstream_.deallocate(b.raw,b.total,b.alignment);live_.clear();freed_.clear();live_bytes_=0;}
