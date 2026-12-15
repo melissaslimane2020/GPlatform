@@ -86,6 +86,13 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformSubsystemDependencyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SubsystemDependencies COMMAND GPlatformSubsystemDependencyTests)
 
+    add_executable(GPlatformCommandDependencyGraphTests
+        tests/Core/CommandDependencyGraphTests.cpp
+    )
+    target_include_directories(GPlatformCommandDependencyGraphTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformCommandDependencyGraphTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.CommandDependencyGraph COMMAND GPlatformCommandDependencyGraphTests)
+
     add_executable(GPlatformStateMachineTests tests/Core/StateMachineTests.cpp)
     target_include_directories(GPlatformStateMachineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformStateMachineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
