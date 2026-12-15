@@ -3,6 +3,7 @@
 #include "GPlatform/Editor/EditorPanels.hpp"
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
+#include "GPlatform/Editor/WorldEditorWindow.hpp"
 #include "GPlatform/Editor/LogViewerWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeRepository.hpp"
@@ -103,7 +104,8 @@ namespace
         CommandWidgetInspector = 1202,
         CommandThemeDesigner = 1203,
         CommandThemeProfiles = 1204,
-        CommandLogViewer = 1042
+        CommandLogViewer = 1042,
+        CommandWorldEditor = 1043
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -2508,6 +2510,7 @@ namespace
         AppendMenuW(window, MF_STRING, CommandAudioEditor, L"Audio Editor");
         AppendMenuW(window, MF_STRING, CommandCreatorStudio, L"Creator Studio");
         AppendMenuW(window, MF_STRING, CommandLogViewer, L"Log Viewer");
+        AppendMenuW(window, MF_STRING, CommandWorldEditor, L"World Editor");
         AppendMenuW(window, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(window, MF_STRING, CommandResetLayout, L"Reset Workspace Layout");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"Window");
@@ -2786,6 +2789,9 @@ namespace
                 ApplyMenuTheme(window);
                 return 0;
             }
+            case CommandWorldEditor:
+                (void)GPlatform::Editor::ShowWorldEditorWindow(window, reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE)));
+                return 0;
             case CommandNewProject:
                 if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
                 NewProject(window); return 0;
