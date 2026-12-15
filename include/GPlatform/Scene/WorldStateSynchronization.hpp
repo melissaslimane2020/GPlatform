@@ -245,6 +245,7 @@ namespace GPlatform::Scene
         void AssertOwnerThread()
         {
             const auto current = std::this_thread::get_id();
+            std::scoped_lock lock(m_mutex);
             if (!m_ownerThread) m_ownerThread = current;
             else if (*m_ownerThread != current)
                 throw std::logic_error("World synchronization must be drained by its owning thread.");
