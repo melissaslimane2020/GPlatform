@@ -516,6 +516,7 @@ namespace
         Require(!error, "Could not create the high-volume logger test directory.");
         Require(_wputenv_s(L"LOCALAPPDATA", appData.c_str()) == 0,
             "Could not isolate the high-volume logger test.");
+        Logger::ResetRuntimeConfig();
         Require(Logger::Initialize(), "Logger failed to initialize for high-volume stress.");
         auto sink = std::make_shared<CapturingSink>();
         const auto sinkId = Logger::AddSink(sink);
@@ -578,6 +579,7 @@ namespace
         Require(!error, "Could not create the shutdown-race logger directory.");
         Require(_wputenv_s(L"LOCALAPPDATA", appData.c_str()) == 0,
             "Could not isolate the shutdown-race logger test.");
+        Logger::ResetRuntimeConfig();
         Require(Logger::Initialize(), "Logger failed to initialize for shutdown-race test.");
 
         constexpr std::size_t producerCount = 6;
