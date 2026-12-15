@@ -45,7 +45,8 @@ namespace GPlatform::Editor
         // automatically when the active scene changes, preventing stale Scene references.
         [[nodiscard]] Scene::ScheduledCommandId ScheduleSceneCommandAt(
             Scene::SceneCommandScheduler::TimePoint dueTime, std::wstring instructions,
-            Scene::Scene* scene)
+            Scene::Scene* scene,
+            Scene::SceneCommandScheduler::Duration repeatInterval = Scene::SceneCommandScheduler::Duration::zero())
         {
             if (!scene) throw std::invalid_argument("A scheduled scene command requires an active scene.");
             if (m_scheduledCommandScene != scene ||
@@ -58,12 +59,13 @@ namespace GPlatform::Editor
                 m_scheduledCommandWorldId = scene->world.GetWorldId();
             }
             return m_commandScheduler.ScheduleSceneCommandAt(
-                dueTime, std::move(instructions), *scene, m_selectedEntity);
+                dueTime, std::move(instructions), *scene, m_selectedEntity, repeatInterval);
         }
         template<class Rep, class Period>
         [[nodiscard]] Scene::ScheduledCommandId ScheduleSceneCommandAfter(
             std::chrono::duration<Rep, Period> delay, std::wstring instructions,
-            Scene::Scene* scene)
+            Scene::Scene* scene,
+            Scene::SceneCommandScheduler::Duration repeatInterval = Scene::SceneCommandScheduler::Duration::zero())
         {
             if (!scene) throw std::invalid_argument("A scheduled scene command requires an active scene.");
             if (m_scheduledCommandScene != scene ||
@@ -76,8 +78,22 @@ namespace GPlatform::Editor
                 m_scheduledCommandWorldId = scene->world.GetWorldId();
             }
             return m_commandScheduler.ScheduleSceneCommandAfter(
-                delay, std::move(instructions), *scene, m_selectedEntity);
+                delay, std::move(instructions), *scene, m_selectedEntity, repeatInterval);
         }
+        [[nodiscard]] bool CancelScheduledCommand(Scene::ScheduledCommandId id)
+        { return m_commandScheduler.Cancel(id); }
+        [[nodiscard]] bool PauseScheduledCommand(Scene::ScheduledCommandId id)
+        { return m_commandScheduler.Pause(id); }
+        [[nodiscard]] bool ResumeScheduledCommand(Scene::ScheduledCommandId id)
+        { return m_commandScheduler.Resume(id); }
+        [[nodiscard]] bool RescheduleScheduledCommand(
+            Scene::ScheduledCommandId id, Scene::SceneCommandScheduler::TimePoint dueTime)
+        { return m_commandScheduler.Reschedule(id, dueTime); }
+        [[nodiscard]] bool GetScheduledCommand(
+            Scene::ScheduledCommandId id, Scene::ScheduledCommandSnapshot& snapshot) const
+        { return m_commandScheduler.Get(id, snapshot); }
+        [[nodiscard]] std::vector<Scene::ScheduledCommandSnapshot> GetScheduledCommands() const
+        { return m_commandScheduler.Snapshot(); }
         [[nodiscard]] std::size_t PumpScheduledCommands(Scene::Scene* activeScene)
         {
             if (m_scheduledCommandScene != activeScene ||
