@@ -34,6 +34,49 @@ namespace
         return result;
     }
 
+    bool ValidateSceneInputEnvelope(const std::filesystem::path& path)
+    {
+        // Reject oversized and adversarially structured archives before checksum
+        // verification or any parser allocation is attempted.
+        constexpr std::uintmax_t maxBytes = GPlatform::Scene::SceneIntegrity::MaximumSceneFileBytes;
+        constexpr std::size_t maxLineBytes = 1024u * 1024u;
+        constexpr std::size_t maxRecords = 1'000'000u;
+        constexpr std::size_t maxEntities = 500'000u;
+        std::error_code ec;
+        const auto bytes = std::filesystem::file_size(path, ec);
+        if (ec || bytes == 0 || bytes > maxBytes) return false;
+
+        std::ifstream input(path, std::ios::binary);
+        if (!input) return false;
+        std::size_t lineBytes = 0, records = 0, entities = 0;
+        std::string prefix;
+        char value = 0;
+        while (input.get(value))
+        {
+            const auto byte = static_cast<unsigned char>(value);
+            if (byte == 0 || (byte < 0x20 && value != '\\n' && value != '\\r' && value != '\\t'))
+                return false;
+            if (value == '\\n')
+            {
+                if (!prefix.empty())
+                {
+                    ++records;
+                    if (prefix == "ENTITY" && ++entities > maxEntities) return false;
+                }
+                lineBytes = 0;
+                prefix.clear();
+                continue;
+            }
+            if (++lineBytes > maxLineBytes) return false;
+            if (value != '\\r' && value != ' ' && value != '\\t' && prefix.size() < 32)
+                prefix.push_back(value);
+            if (value == ' ' || value == '\\t') prefix.resize(prefix.find_first_of(" \\t"));
+        }
+        if (!input.eof() || records > maxRecords) return false;
+        if (lineBytes != 0 && ++records > maxRecords) return false;
+        return true;
+    }
+
     bool IsValidAudioSource(const GPlatform::Scene::AudioSourceSettings& source)
     {
         if (source.sourceId.empty() || source.assetGuid.empty() || source.bus.empty()) return false;
@@ -137,6 +180,7 @@ namespace GPlatform::Scene
     {
         try
         {
+            if (!ValidateSceneInputEnvelope(path)) return false;
             bool hasChecksum = false;
             if (!SceneIntegrity::Verify(path, &hasChecksum)) return false;
             std::ifstream file(path, std::ios::binary);
@@ -173,7 +217,9 @@ namespace GPlatform::Scene
                     EntityId id = 0;
                     int enabled = 1;
                     std::string name;
-                    if (!(row >> id >> enabled >> std::quoted(name)) || id == 0) return false;
+                    if (!(row >> id >> enabled >> std::quoted(name)) || id == 0 ||
+                        (enabled != 0 && enabled != 1) || candidate.world.FindEntity(id))
+                        return false;
                     const EntityId created = candidate.world.CreateEntity(name, id);
                     auto* entity = candidate.world.FindEntity(created);
                     entity->enabled = enabled != 0;
@@ -214,7 +260,9 @@ namespace GPlatform::Scene
                     AudioSourceSettings source;
                     int looping = 0, stream = 0, spatialized = 0;
                     if (!(row >> id >> std::quoted(source.sourceId) >> std::quoted(source.assetGuid) >>
-                        std::quoted(source.bus) >> source.volume >> source.pitch >> looping >> stream >> spatialized))
+                        std::quoted(source.bus) >> source.volume >> source.pitch >> looping >> stream >> spatialized) ||
+                        (looping != 0 && looping != 1) || (stream != 0 && stream != 1) ||
+                        (spatialized != 0 && spatialized != 1))
                         return false;
                     for (float& value : source.localPosition) if (!(row >> value)) return false;
                     if (!(row >> source.minDistance >> source.maxDistance) || !candidate.world.FindEntity(id))
@@ -247,6 +295,11 @@ namespace GPlatform::Scene
                     for (float& value : transform.rotation) if (!(row >> value)) return false;
                     for (float& value : transform.scale) if (!(row >> value)) return false;
                     if (!candidate.world.FindEntity(id)) return false;
+                    for (const float value : transform.position) if (!std::isfinite(value)) return false;
+                    for (const float value : transform.rotation) if (!std::isfinite(value)) return false;
+                    for (const float value : transform.scale)
+                        if (!std::isfinite(value) || std::abs(value) > 1.0e6f) return false;
+                    if (candidate.world.GetComponent<TransformComponent>(id)) return false;
                     candidate.world.AddComponent<TransformComponent>(id, transform);
                 }
                 else if (command == "PARENT")
