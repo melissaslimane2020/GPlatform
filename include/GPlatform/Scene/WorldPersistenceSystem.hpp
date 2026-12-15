@@ -6,7 +6,6 @@
 #include <filesystem>
 #include <string>
 #include <typeindex>
-#include <unordered_set>
 #include <utility>
 
 namespace GPlatform::Scene
@@ -23,13 +22,6 @@ namespace GPlatform::Scene
         std::string worldId;
         std::filesystem::path path;
         std::size_t entities = 0;
-    };
-
-    struct WorldPersistenceFailedEvent
-    {
-        std::string worldId;
-        std::filesystem::path path;
-        std::string reason;
     };
 
     struct WorldPersistenceResult
@@ -176,9 +168,7 @@ namespace GPlatform::Scene
             const std::filesystem::path& path, std::string reason) const
         {
             m_lastError = reason;
-            WorldPersistenceFailedEvent event{worldId, path, reason};
             // A failed save/load must never mutate the destination world.
-            (void)event;
             return {false, std::move(reason), 0, path};
         }
     };
