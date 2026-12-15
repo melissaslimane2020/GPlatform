@@ -306,7 +306,7 @@ namespace GPlatform::Scene
                         return true;
                 return false;
             }
-            [[nodiscard]] bool MatchesSignature(const ArchetypeSignature& signature) const
+            [[nodiscard]] bool MatchesSignature(const std::vector<std::type_index>& signature) const
             {
                 for (const auto type : m_required)
                     if (!std::binary_search(signature.begin(), signature.end(), type)) return false;
