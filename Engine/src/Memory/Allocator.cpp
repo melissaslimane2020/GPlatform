@@ -28,7 +28,8 @@ void* BudgetAllocator::allocate(std::size_t n,std::size_t a){
      n>limit_-live_bytes_-reserved_bytes_)return nullptr;
   reserved_bytes_+=n;
  }
- void* p=upstream_.allocate(n,a);
+ void* p=nullptr;
+ try{p=upstream_.allocate(n,a);}catch(...){std::lock_guard l(mutex_);reserved_bytes_-=n;return nullptr;}
  if(!p){std::lock_guard l(mutex_);reserved_bytes_-=n;return nullptr;}
  bool inserted=false;
  try{
