@@ -2,11 +2,27 @@
 #include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Scene/Scene.hpp"
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <string>
 
 namespace GPlatform::Scene
 {
+    enum class SceneLifecycleState : std::uint8_t
+    {
+        Empty, Creating, Loading, Active, Saving, Closing, Failed
+    };
+
+    struct SceneLifecycleChangedEvent
+    {
+        SceneLifecycleState previous = SceneLifecycleState::Empty;
+        SceneLifecycleState current = SceneLifecycleState::Empty;
+        std::uint64_t generation = 0;
+        std::string sceneId;
+        std::string reason;
+    };
+
     struct SceneActivatedEvent
     {
         std::string id;
@@ -25,9 +41,14 @@ namespace GPlatform::Scene
         [[nodiscard]] bool OpenScene(const std::filesystem::path& path);
         [[nodiscard]] bool SaveCurrentScene();
         [[nodiscard]] bool SaveCurrentSceneAs(const std::filesystem::path& path);
+        [[nodiscard]] bool ReloadCurrentScene();
         [[nodiscard]] bool RestoreCurrentSceneFrom(const std::filesystem::path& snapshotPath);
         [[nodiscard]] bool ReplaceCurrentScene(Scene&& candidate);
         [[nodiscard]] const std::filesystem::path& GetCurrentPath() const noexcept { return m_currentPath; }
+        [[nodiscard]] SceneLifecycleState GetLifecycleState() const noexcept { return m_state; }
+        [[nodiscard]] std::uint64_t GetGeneration() const noexcept { return m_generation; }
+        [[nodiscard]] const std::string& LastError() const noexcept { return m_lastError; }
+        [[nodiscard]] bool HasUnsavedChanges() const noexcept { return m_current && m_current->dirty; }
         void Close() noexcept;
         [[nodiscard]] Scene* GetCurrentScene() noexcept { return m_current.get(); }
         [[nodiscard]] const Scene* GetCurrentScene() const noexcept { return m_current.get(); }
@@ -45,10 +66,15 @@ namespace GPlatform::Scene
         using ScenePtr = std::unique_ptr<Scene, SceneDeleter>;
 
         void BindCurrentScene() noexcept;
-        void PublishActivated();
+        void PublishActivated() noexcept;
+        void Transition(SceneLifecycleState next, const char* reason) noexcept;
+        void RecordFailure(const char* reason, SceneLifecycleState restoreState) noexcept;
         Core::PoolAllocator m_scenePool{sizeof(Scene), 2};
         ScenePtr m_current{nullptr, SceneDeleter{&m_scenePool}};
         std::filesystem::path m_currentPath;
         Core::EventBus* m_events = nullptr;
+        SceneLifecycleState m_state = SceneLifecycleState::Empty;
+        std::uint64_t m_generation = 0;
+        std::string m_lastError;
     };
 }
