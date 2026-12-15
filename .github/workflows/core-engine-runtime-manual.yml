@@ -158,6 +158,24 @@ jobs:
           if not stages:
               lines.append("| Verification runner | No machine-readable stage results were produced |")
 
+          lines += ["", "## Failure reasons", ""]
+          reasons = data.get("failure_reasons", [])
+          if reasons:
+              lines.extend(f"- {reason}" for reason in reasons)
+          else:
+              lines.append("- No failure reasons recorded by the verification runner.")
+
+          build_stage = stages.get("build", {})
+          if isinstance(build_stage, dict) and build_stage.get("exit_code") not in (None, 0):
+              stderr = build_stage.get("stderr", "").strip()
+              stdout = build_stage.get("stdout", "").strip()
+              lines += ["", "## Compiler diagnostics", "",
+                        f"Build exit code: {build_stage.get('exit_code')}", ""]
+              if stderr:
+                  lines += ["### Standard error", "", "```text", stderr[-12000:], "```", ""]
+              if stdout:
+                  lines += ["### Standard output (last 12,000 characters)", "", "```text", stdout[-12000:], "```", ""]
+
           lines += ["", "## Engine source inventory", "",
                     "This inventory is limited to files under `Engine/src` and `Engine/include/Engine`. A missing folder here does not prove that the concept is absent everywhere in the repository.",
                     "", "| Subsystem directory | Source implementation files | Public header files | Assessment |",
