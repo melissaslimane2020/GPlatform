@@ -24,6 +24,10 @@ See [docs/ASYNC_LOGGING.md](docs/ASYNC_LOGGING.md) for the writer-thread archite
 
 See [docs/RUNTIME_PLUGINS.md](docs/RUNTIME_PLUGINS.md) for the native DLL ABI, host capabilities, lifecycle, safe-point rules, reload behavior, and integration test.
 
+## Event middleware pipeline
+
+See [docs/EVENT_MIDDLEWARE_PIPELINE.md](docs/EVENT_MIDDLEWARE_PIPELINE.md) for typed composable middleware stages, ordering, mutation, cancellation, failure policy, diagnostics, and focused tests.
+
 ## Scope
 
 This is an actively developing editor foundation, not yet a complete game engine. Rendering, viewport, physics, audio, scripting, asset importers, and game packaging remain future work. No Windows build or runtime test is claimed until verified with MSVC on Windows.
