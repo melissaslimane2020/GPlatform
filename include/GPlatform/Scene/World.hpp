@@ -490,15 +490,22 @@ namespace GPlatform::Scene
                 }
             }
         }
-        void NotifyEntityChanged(EntityId id)
+        void NotifyEntityChanged(EntityId id) const
         {
             if (!FindEntity(id)) return;
             RecordChange(id, WorldChangeKind::EntityUpdated);
             if (m_events) m_events->Publish(EntityUpdatedEvent{id});
         }
-        template<class T> void NotifyComponentChanged(EntityId id)
+        template<class T> void NotifyComponentChanged(EntityId id) const
         {
-            if (GetComponent<T>(id)) MarkComponentChanged<T>(id);
+            if (!GetComponent<T>(id)) return;
+            RecordChange(id, WorldChangeKind::ComponentUpdated, std::type_index(typeid(T)));
+            if (m_events)
+            {
+                m_events->Publish(ComponentLifecycleEvent{id, GetHandle(id),
+                    std::type_index(typeid(T)), ComponentLifecycleAction::Updated});
+                m_events->Publish(ComponentChangedEvent{id, std::type_index(typeid(T)), true});
+            }
         }
 
         template<class T, class... Args>
@@ -647,11 +654,11 @@ namespace GPlatform::Scene
         std::map<ArchetypeSignature, std::vector<EntityId>> m_archetypes;
         std::unordered_map<EntityId, ArchetypeSignature> m_entityArchetypes;
         Core::EventBus* m_events = nullptr;
-        std::vector<WorldChangeRecord> m_changeJournal;
-        std::uint64_t m_nextChangeSequence = 1;
+        mutable std::vector<WorldChangeRecord> m_changeJournal;
+        mutable std::uint64_t m_nextChangeSequence = 1;
 
         void RecordChange(EntityId id, WorldChangeKind kind,
-            std::type_index component = std::type_index(typeid(void)), EntityHandle handle = {})
+            std::type_index component = std::type_index(typeid(void)), EntityHandle handle = {}) const
         {
             if (m_nextChangeSequence == std::numeric_limits<std::uint64_t>::max())
                 throw std::overflow_error("World change sequence space exhausted");
