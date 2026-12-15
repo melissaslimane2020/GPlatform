@@ -48,6 +48,10 @@
 | `Engine/Memory/include/Engine/Memory/Memory.hpp` | الرأس الجامع للواجهات |
 | `Engine/Memory/include/Engine/Memory/Arena/StackArena.hpp` | مخصص Stack Arena مع marker/rewind |
 | `Engine/Memory/include/Engine/Memory/Arena/ArenaScope.hpp` | استرجاع تلقائي لموضع Arena عند نهاية النطاق |
+| `Engine/Memory/include/Engine/Memory/Arena/FrameArena.hpp` | Arena ذات دورة حياة مرتبطة بإطار المحرك |
+| `Engine/Memory/include/Engine/Memory/Arena/DoubleBufferedArena.hpp` | التناوب بين منطقتي ذاكرة للإطارات |
+| `Engine/Memory/include/Engine/Memory/Arena/ThreadLocalArena.hpp` | Arena مقيدة بخيط الإنشاء ومناسبة لنسخة لكل worker |
+| `Engine/Memory/include/Engine/Memory/Ownership/ResourceRef.hpp` | مراجع قوية وضعيفة وleases لإدارة عمر الموارد |
 | `Engine/Memory/include/Engine/Memory/Ownership/ResourceHandle.hpp` | معرّف مورد typed مع generation |
 | `Engine/Memory/include/Engine/Memory/Resources/ResourceManager.hpp` | سجل موارد typed وإدارة عمرها |
 | `Engine/include/Engine/Memory/Allocator.hpp` | واجهة المخصصات وتطبيقاتها |
@@ -358,6 +362,28 @@ Engine::StackArena scratch(4096);
 
 يمكن استدعاء `release()` لمنع الاسترجاع التلقائي. هذا لا يحرر كتلة التخزين نفسها؛ بل يوقف فقط سلوك rewind الذي ينفذه destructor.
 
+### 7.3 FrameArena
+
+`FrameArena` تغلف LinearArena وتربط إعادة استخدام الذاكرة بحد إطار جديد:
+- `allocate()` و`create()` يخصصان من الإطار الحالي.
+- `begin_frame()` يصفر المؤشر ويزيد رقم الإطار.
+- `frame_index()` يعرض رقم الإطار الحالي.
+- `used()` و`capacity()` يعرضان الاستهلاك والسعة.
+
+لا تستدعِ `begin_frame()` قبل انتهاء جميع عمليات CPU التي تستخدم المؤشرات القديمة. كما أن الكائنات المنشأة عبر `create<T>` لا تُدمّر تلقائياً عند بدء الإطار الجديد.
+
+### 7.4 DoubleBufferedArena
+
+تحتفظ بمنطقتين مستقلتين وتبدل المنطقة النشطة عند `begin_frame()`، ثم تعيد ضبط المنطقة التي ستعاد استخدامها. هذا مفيد عندما يحتاج الإطار الحالي إلى مساحة مختلفة عن الإطار السابق.
+
+هذه الطبقة لا تنشئ GPU fence ولا تتحقق من انتهاء عمل GPU. على المستدعي التأكد من أن المنطقة التي ستعاد تهيئتها لم تعد مستخدمة من GPU أو من أي خيط آخر. يوفر `frame_index()` رقم دورة التبديل، وتعرض `used()` الاستهلاك الحالي و`capacity_per_buffer()` سعة كل منطقة.
+
+### 7.5 ThreadLocalArena
+
+هي LinearArena مرتبطة بالخيط الذي أنشأها. يمكن إنشاء نسخة مستقلة لكل worker، مثلاً عبر متغير `thread_local`. ترفض `allocate()` و`create()` و`reset()` إذا استدعيت من خيط مختلف؛ وهذا يمنع الاستخدام المتزامن الخاطئ بدلاً من محاولة مشاركة الذاكرة.
+
+`is_owner_thread()` للتحقق من ملكية الخيط. قراءة `used()` و`capacity()` متاحة للاستعلام، لكن تخصيص الذاكرة وإعادة ضبطها يجب أن يحدثا على خيط المالك فقط.
+
 ---
 
 ## 8. ملكية الموارد: ResourceHandle
@@ -372,6 +398,15 @@ Engine::StackArena scratch(4096);
 القيمة صفر محجوزة للجيل غير الصالح. والـ handle الذي لا يملك index أو generation صالحين يتحول إلى false في سياق منطقي.
 
 هذا handle typed؛ فـ `ResourceHandle<Texture>` يختلف عن `ResourceHandle<Mesh>` على مستوى النوع.
+
+### 8.1 ResourceRef وWeakResourceRef وResourceLease
+
+أضيفت طبقة ملكية أعلى من handle:
+- `ResourceRef<T>` يحتفظ بـ `shared_ptr<T>` ويعمل كمرجع قوي typed مع handle الأصلي.
+- `WeakResourceRef<T>` يحتفظ بـ `weak_ptr<T>` ولا يمدد عمر الكائن. `lock()` يحاول إنشاء `ResourceRef<T>` إذا كان الكائن ما زال حياً.
+- `ResourceLease<T>` يمثل حجز عمر RAII صريحاً. يبقى المورد حياً ما دامت الـ lease تحتفظ بمرجع قوي.
+
+تعتمد هذه الطبقة على control block القياسي الذي توفره `std::shared_ptr` بدلاً من إنشاء عداد مراجع موازٍ قد يسبب اختلافاً بين الملكية الفعلية والعداد.
 
 ---
 
@@ -411,6 +446,15 @@ auto resource = resources.get(handle);
 - تدمير الكائن فعلياً.
 
 هذه خاصية مفيدة لتجنب إبطال كائن ما زال قيد الاستخدام.
+
+### 9.3.1 واجهات الملكية الجديدة
+
+يوفر المدير الآن:
+- `acquire(handle)`: يعيد `ResourceRef<T>` قوية.
+- `weak(handle)`: ينشئ `WeakResourceRef<T>` لا يمدد عمر المورد.
+- `lease(handle)`: يعيد `ResourceLease<T>` لإظهار فترة الاستخدام بوضوح.
+
+عند استدعاء `destroy(handle)` يزال المورد من السجل ويصبح handle غير صالح للاستعلام الجديد. لكن أي `ResourceRef` أو `ResourceLease` موجودة مسبقاً تبقي الكائن حياً. وقد تنجح `WeakResourceRef::lock()` خلال تلك الفترة ما دام مرجع قوي آخر يحتفظ بالكائن؛ بعد تحرير آخر مرجع قوي تصبح weak reference منتهية.
 
 ### 9.4 حذف مورد
 
@@ -639,7 +683,11 @@ scratch.rewind(outer);
 | LinearArena | موجود |
 | StackArena وmarker/rewind | موجود |
 | ArenaScope | موجود |
+| FrameArena | موجود — إعادة ضبط عند بداية إطار جديد |
+| DoubleBufferedArena | موجود — تناوب منطقتين؛ مزامنة GPU مسؤولية المستدعي |
+| ThreadLocalArena | موجود — يرفض التخصيص وإعادة الضبط من غير خيط المالك |
 | Typed generation handles | موجود |
+| ResourceRef وWeakResourceRef وResourceLease | موجود — مبني على shared_ptr/weak_ptr القياسيين |
 | Resource registry مع shared lifetime pin | موجود |
 | MemoryManager للفئات والمسابح | موجود |
 | PMR adapter | توجد واجهة قديمة مضمنة في الرأس الجامع |
@@ -680,11 +728,11 @@ scratch.rewind(outer);
 - اختبارات فشل التخصيص وdouble-free وinvalid-free.
 
 ### المرحلة الثانية: استكمال Arena
-- FrameArena.
-- DoubleBufferedArena.
-- ThreadLocalArena.
-- دعم destructors للكائنات عند الحاجة أو توثيق قيودها بدقة.
-- اختبارات حدود السعة والتزامن وعمر المؤشرات.
+- [x] FrameArena مع دورة حياة واضحة للإطار.
+- [x] DoubleBufferedArena مع توثيق مسؤولية مزامنة GPU على المستدعي.
+- [x] ThreadLocalArena مقيدة بخيط الإنشاء.
+- [ ] دعم destructors المنظم للكائنات المنشأة داخل Arena عند الحاجة.
+- [ ] توسيع اختبارات حدود السعة والتزامن وعمر المؤشرات وتشغيلها على المنصات المستهدفة.
 
 ### المرحلة الثالثة: ملكية الموارد
 - ResourceControlBlock.
@@ -746,7 +794,11 @@ Engine Memory هو أساس لإدارة ذاكرة المحرك: يقدم تخ�
 - `Engine/Memory/include/Engine/Memory/Memory.hpp`
 - `Engine/Memory/include/Engine/Memory/Arena/StackArena.hpp`
 - `Engine/Memory/include/Engine/Memory/Arena/ArenaScope.hpp`
+- `Engine/Memory/include/Engine/Memory/Arena/FrameArena.hpp`
+- `Engine/Memory/include/Engine/Memory/Arena/DoubleBufferedArena.hpp`
+- `Engine/Memory/include/Engine/Memory/Arena/ThreadLocalArena.hpp`
 - `Engine/Memory/include/Engine/Memory/Ownership/ResourceHandle.hpp`
+- `Engine/Memory/include/Engine/Memory/Ownership/ResourceRef.hpp`
 - `Engine/Memory/include/Engine/Memory/Resources/ResourceManager.hpp`
 - `Engine/include/Engine/Memory/Allocator.hpp`
 - `Engine/src/Memory/Allocator.cpp`
