@@ -31,7 +31,7 @@ The header include/GPlatform/Scene/SceneTransitionFramework.hpp coordinates real
     // In the owner-thread frame loop:
     (void)transitions.Tick(deltaSeconds);
     const auto& frame = transitions.GetSnapshot();
-    renderer.SetSceneTransitionOverlay(frame.overlayAlpha);
+    renderer draws its full-screen transition overlay using frame.overlayAlpha;
 
 The renderer adapter must implement SetSceneTransitionOverlay (or equivalent) by drawing a real full-screen alpha overlay after scene rendering. The framework publishes the exact alpha and does not claim a visual effect until the renderer consumes it.
 
