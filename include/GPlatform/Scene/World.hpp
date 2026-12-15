@@ -113,7 +113,7 @@ namespace GPlatform::Scene
         struct PoolBase
         {
             virtual ~PoolBase() = default;
-            virtual void Erase(EntityId id) noexcept = 0;
+            virtual void Erase(EntityId id) = 0;
             [[nodiscard]] virtual bool Contains(EntityId id) const noexcept = 0;
             [[nodiscard]] virtual bool CanCopy(EntityId id) const noexcept = 0;
             [[nodiscard]] virtual std::type_index Type() const noexcept = 0;
@@ -172,7 +172,7 @@ namespace GPlatform::Scene
                 sparse[sparseIndex] = denseIndex;
                 return denseValues.back();
             }
-            void Erase(EntityId id) noexcept override
+            void Erase(EntityId id) override
             {
                 if (!Contains(id)) return;
                 const auto index = sparse[static_cast<std::size_t>(id)];
