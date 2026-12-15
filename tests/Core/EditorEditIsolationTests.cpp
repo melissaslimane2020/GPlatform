@@ -108,9 +108,16 @@ int main()
     assert(!scenes.HasEditorSandbox());
     assert(scenes.GetCurrentScene()->world.EntityCount() == 1);
 
+    // A concurrent mutation of the source invalidates the sandbox commit.
+    assert(scenes.BeginEditorSandbox(&sandboxError));
+    liveScene.world.CreateEntity("Concurrent Source Mutation");
+    assert(scenes.GetEditorSandbox() == nullptr);
+    assert(!scenes.CommitEditorSandbox(&sandboxError));
+    assert(scenes.DiscardEditorSandbox());
+
     assert(scenes.BeginEditorSandbox(&sandboxError));
     sandbox = scenes.GetEditorSandbox();
-    assert(sandbox);
+    assert(sandbox && sandbox->world.EntityCount() == 2);
     sandboxEntity = sandbox->world.GetEntities().front().id;
     sandboxTransform = sandbox->world.GetComponent<TransformComponent>(sandboxEntity);
     assert(sandboxTransform);
@@ -121,6 +128,6 @@ int main()
     const EntityId committedEntity = scenes.GetCurrentScene()->world.GetEntities().front().id;
     assert(scenes.GetCurrentScene()->world.GetComponent<TransformComponent>(
         committedEntity)->position[0] == 9.0f);
-    assert(scenes.GetCurrentScene()->world.EntityCount() == 1);
+    assert(scenes.GetCurrentScene()->world.EntityCount() == 2);
     return 0;
 }
