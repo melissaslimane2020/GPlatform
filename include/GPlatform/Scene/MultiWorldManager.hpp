@@ -275,8 +275,16 @@ namespace GPlatform::Scene
                 }
             }
             if (!success) return Fail(error, failures);
+            for (const auto& [id, entry] : m_worlds)
+            {
+                (void)entry;
+                PublishManagerEvent(ManagedWorldDestroyedEvent{id, 0});
+            }
+            const std::string previous = m_activeWorld;
             m_worlds.clear();
             m_activeWorld.clear();
+            if (!previous.empty())
+                PublishManagerEvent(ManagedWorldActivatedEvent{previous, {}});
             ClearError();
             return true;
         }
