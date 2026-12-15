@@ -60,9 +60,9 @@ else()
  endif()
 endif()
 find_package(Threads REQUIRED)
+add_subdirectory(Memory)
 add_library(Engine STATIC
  src/Core/Error.cpp
- src/Memory/LinearArena.cpp src/Memory/Allocator.cpp src/Memory/MemoryManager.cpp
  src/Threading/ThreadPool.cpp
  src/Events/EventBus.cpp src/Events/AsyncEventQueue.cpp src/Events/AdvancedEventBus.cpp src/Events/DistributedEventNode.cpp
  src/Tasks/TaskGraph.cpp src/Tasks/RealTimeTaskScheduler.cpp
@@ -77,7 +77,7 @@ target_sources(Engine PRIVATE src/Diagnostics/ContinuousPerformanceIntelligence.
 add_library(Engine::Engine ALIAS Engine)
 target_compile_features(Engine PUBLIC cxx_std_20)
 target_include_directories(Engine PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(Engine PUBLIC Threads::Threads PRIVATE ${CMAKE_DL_LIBS})
+target_link_libraries(Engine PUBLIC EngineMemory::EngineMemory Threads::Threads PRIVATE ${CMAKE_DL_LIBS})
 if(WIN32)
  target_link_libraries(Engine PUBLIC ws2_32)
 endif()
@@ -454,7 +454,7 @@ if(ENGINE_BUILD_FUZZERS)
  endif()
 endif()
 
-install(TARGETS Engine EXPORT EngineTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(TARGETS Engine EngineMemory EXPORT EngineTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(EXPORT EngineTargets FILE EngineTargets.cmake NAMESPACE Engine:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Engine)
 configure_package_config_file(cmake/EngineConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/EngineConfig.cmake INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Engine)
