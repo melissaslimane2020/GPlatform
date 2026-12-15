@@ -189,6 +189,16 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.RuntimeIntegration COMMAND GPlatformRuntimeIntegrationTests)
     set_tests_properties(GPlatform.RuntimeIntegration PROPERTIES TIMEOUT 60)
 
+    add_executable(GPlatformAsyncLoggerTests
+        tests/Core/AsyncLoggerTests.cpp
+        src/Core/Logger.cpp
+    )
+    target_include_directories(GPlatformAsyncLoggerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformAsyncLoggerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAsyncLoggerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.AsyncLogger COMMAND GPlatformAsyncLoggerTests)
+    set_tests_properties(GPlatform.AsyncLogger PROPERTIES TIMEOUT 60)
+
     add_executable(GPlatformFrameExecutionPipelineTests
         tests/Core/FrameExecutionPipelineTests.cpp
     )
