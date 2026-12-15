@@ -21,7 +21,7 @@ FileSink::FileSink(std::filesystem::path p):path_(std::move(p)){std::error_code 
 DiagnosticResult<void>FileSink::Flush(){std::lock_guard l(mutex_);stream_.flush();return stream_?DiagnosticResult<void>{}:DiagnosticResult<void>{DiagnosticError::IoFailure,"file flush failed"};}
 RotatingFileSink::RotatingFileSink(std::filesystem::path p,LogRotationPolicy policy):FileSink(std::move(p)),policy_(policy){policy_.maxFiles=std::max<std::size_t>(1,policy_.maxFiles);policy_.maxBytes=std::max<std::uintmax_t>(1,policy_.maxBytes);}
 DiagnosticResult<void>RotatingFileSink::Write(const LogRecord&r){
- std::lock_guard l(mutex_);const auto line=Format(r)+"\\n";std::error_code ec;
+ std::lock_guard l(mutex_);const auto line=Format(r)+"\n";std::error_code ec;
  auto size=std::filesystem::exists(path_,ec)?std::filesystem::file_size(path_,ec):0;
  if(size+line.size()>policy_.maxBytes){
   stream_.flush();stream_.close();
