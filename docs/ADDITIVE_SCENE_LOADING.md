@@ -8,6 +8,7 @@
 - Source entity IDs are remapped to fresh destination IDs, preventing collisions with the base scene and other additive layers.
 - All registered component pools are copied through `World::CopyEntityComponentsTo`. Non-copyable component data rejects the merge.
 - Entity enabled state and parent/child relationships are reconstructed after entity creation.
+- Merged entities live in the active base scene's actual `World`, so existing world queries, simulation systems, and render consumers that read that world see the composed entities without a second render-only scene list.
 - A failed merge rolls back the entities created for that layer.
 - `RemoveScene(id)` removes only the selected layer's entities; the base scene and other layers remain.
 - Replacing or closing the base scene invalidates the additive layer index so stale entity IDs are never used against a different world.
