@@ -35,6 +35,8 @@ struct Options {
     std::size_t tasks{100000};
     std::size_t events{100000};
     std::size_t resources{100000};
+    std::size_t repeat{5};
+    std::size_t warmup{1};
     std::vector<std::size_t> threads;
     std::string output;
 };
@@ -61,6 +63,7 @@ struct Sample {
     std::uint64_t events{};
     std::uint64_t resources{};
     std::uint64_t callbacks{};
+    std::uint64_t callback_checksum{};
     std::uint64_t allocated_bytes{};
 };
 
@@ -116,16 +119,18 @@ Options parse_args(int argc, char** argv) {
         if (arg == "--tasks") options.tasks = std::stoull(value());
         else if (arg == "--events") options.events = std::stoull(value());
         else if (arg == "--resources") options.resources = std::stoull(value());
+        else if (arg == "--repeat") options.repeat = std::stoull(value());
+        else if (arg == "--warmup") options.warmup = std::stoull(value());
         else if (arg == "--threads") options.threads = parse_threads(value());
         else if (arg == "--output") options.output = value();
         else if (arg == "--help") {
             std::cout << "engine_performance_benchmarks [--tasks N] [--events N] [--resources N] "
-                         "[--threads 1,2,4] [--output report.json]\n";
+                         "[--threads 1,2,4] [--repeat N] [--warmup N] [--output report.json]\n";
             std::exit(0);
         } else throw std::invalid_argument("unknown argument: " + arg);
     }
-    if (options.tasks == 0 || options.events == 0 || options.resources == 0)
-        throw std::invalid_argument("workload sizes must be greater than zero");
+    if (options.tasks == 0 || options.events == 0 || options.resources == 0 || options.repeat == 0)
+        throw std::invalid_argument("workload sizes and repeat count must be greater than zero");
     if (options.threads.empty()) {
         const auto hardware = std::max(1u, std::thread::hardware_concurrency());
         options.threads = {1, 2, 4, static_cast<std::size_t>(hardware)};
@@ -142,6 +147,7 @@ Sample run_sample(const Options& options, std::size_t workers) {
     sample.events = options.events;
     sample.resources = options.resources;
     std::atomic<std::uint64_t> checksum{0};
+    std::atomic<std::uint64_t> callback_count{0};
     std::vector<std::uint64_t> task_latency(options.tasks);
     std::vector<std::uint64_t> event_latency(options.events);
 
@@ -171,6 +177,7 @@ Sample run_sample(const Options& options, std::size_t workers) {
     const auto event_start = Clock::now();
     std::atomic<std::uint64_t> callbacks{0};
     bus.subscribe<std::uint64_t>([&](const std::uint64_t& value) {
+        callback_count.fetch_add(1, std::memory_order_relaxed);
         callbacks.fetch_add(value ^ 0x5a5a5a5aull, std::memory_order_relaxed);
     });
     for (std::size_t i = 0; i < options.events; ++i) {
@@ -216,7 +223,9 @@ Sample run_sample(const Options& options, std::size_t workers) {
     sample.event_p50_ns = percentile(event_latency, 0.50);
     sample.event_p95_ns = percentile(event_latency, 0.95);
     sample.event_p99_ns = percentile(event_latency, 0.99);
-    sample.callbacks = callbacks.load(std::memory_order_relaxed);
+    sample.callbacks = callback_count.load(std::memory_order_relaxed);
+    sample.callback_checksum = callbacks.load(std::memory_order_relaxed);
+    if (sample.callbacks != options.events) throw std::runtime_error("EventBus callback count mismatch");
     return sample;
 }
 
@@ -232,7 +241,8 @@ void write_sample(std::ostream& out, const Sample& s) {
         << ",\"events\":" << s.events
         << ",\"event_throughput_per_second\":" << s.event_throughput
         << ",\"event_latency_ns\":{\"p50\":" << s.event_p50_ns << ",\"p95\":" << s.event_p95_ns << ",\"p99\":" << s.event_p99_ns << "}"
-        << ",\"callbacks_checksum\":" << s.callbacks
+        << ",\"callback_count\":" << s.callbacks
+        << ",\"callbacks_checksum\":" << s.callback_checksum
         << ",\"resources\":" << s.resources
         << ",\"allocated_bytes_peak_live\":" << s.allocated_bytes
         << ",\"allocation_operations_per_second\":" << s.allocation_throughput << "}";
@@ -265,10 +275,16 @@ int main(int argc, char** argv) {
 #endif
              << "\"},\n  \"workload\":{\"tasks\":" << options.tasks
              << ",\"events\":" << options.events << ",\"resources\":" << options.resources
-             << ",\"resource_allocation_bytes\":64},\n  \"samples\":[\n";
-        for (std::size_t i = 0; i < options.threads.size(); ++i) {
-            if (i) *out << ",\n";
-            write_sample(*out, run_sample(options, options.threads[i]));
+             << ",\"resource_allocation_bytes\":64},\n  \"repeat_count\":" << options.repeat
+             << ",\n  \"warmup_count\":" << options.warmup << ",\n  \"samples\":[\n";
+        bool first = true;
+        for (const auto workers : options.threads) {
+            for (std::size_t w = 0; w < options.warmup; ++w) (void)run_sample(options, workers);
+            for (std::size_t repeat = 0; repeat < options.repeat; ++repeat) {
+                if (!first) *out << ",\n";
+                first = false;
+                write_sample(*out, run_sample(options, workers));
+            }
         }
         *out << "\n  ]\n}\n";
         return 0;
