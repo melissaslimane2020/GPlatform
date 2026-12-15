@@ -88,8 +88,7 @@ namespace GPlatform::Scene
                 {
                     const auto focus = focusProvider(world);
                     std::string error;
-                    if (!Update(world, focus.data(), &error))
-                        throw std::runtime_error(error);
+                    (void)Update(world, focus.data(), &error);
                 });
         }
 
