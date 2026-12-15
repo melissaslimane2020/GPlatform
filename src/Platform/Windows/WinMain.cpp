@@ -2989,6 +2989,12 @@ namespace
             case CommandImportFolder: ImportAssetFolder(window); return 0;
             case CommandPlayGame:
             {
+                if (g_activeSceneLoadRequest != 0)
+                {
+                    MessageBoxW(window, L"Wait for the pending scene load to finish before starting Play mode.",
+                        WindowTitle, MB_OK | MB_ICONINFORMATION);
+                    return 0;
+                }
                 if (g_timelinePlayback)
                 {
                     g_timelinePlayback->Pause();
