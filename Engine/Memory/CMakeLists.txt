@@ -35,12 +35,14 @@ configure_file(
     @ONLY
 )
 
-install(TARGETS EngineMemory EXPORT EngineTargets
+install(TARGETS EngineMemory EXPORT EngineMemoryTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(EXPORT EngineTargets
+install(DIRECTORY ../include/Engine/Memory/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Engine/Memory)
+install(FILES ../include/Engine/Core/Error.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Engine/Core)
+install(EXPORT EngineMemoryTargets
     FILE EngineMemoryTargets.cmake
     NAMESPACE EngineMemory::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/EngineMemory
