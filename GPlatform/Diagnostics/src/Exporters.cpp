@@ -1,3 +1,5 @@
+
+#include <sstream>
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 #include <iomanip>
 namespace GPlatform::Diagnostics {
