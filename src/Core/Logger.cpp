@@ -5,6 +5,8 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <ctime>
+#include <cwchar>
+#include <iterator>
 #include <deque>
 #include <fstream>
 #include <iomanip>
@@ -28,6 +30,7 @@ namespace GPlatform::Core
             std::condition_variable drained;
             std::deque<std::pair<LogLevel, std::wstring>> queue;
             std::ofstream file;
+            std::mutex fileMutex;
             std::thread writer;
             std::filesystem::path path;
             std::uint64_t accepted = 0;
@@ -206,7 +209,10 @@ namespace GPlatform::Core
             try
             {
                 const auto line = FormatLine(record.first, record.second);
-                persisted = WriteUtf8(state.file, line);
+                {
+                    std::lock_guard fileLock(state.fileMutex);
+                    persisted = WriteUtf8(state.file, line);
+                }
                 OutputDebugStringW(line.c_str());
             }
             catch (...)
@@ -223,7 +229,11 @@ namespace GPlatform::Core
             }
         }
 
-        try { state.file.flush(); }
+        try
+        {
+            std::lock_guard fileLock(state.fileMutex);
+            state.file.flush();
+        }
         catch (...) {}
         {
             std::lock_guard lock(state.mutex);
@@ -247,6 +257,7 @@ namespace GPlatform::Core
                 return state.queue.empty() && !state.writing;
             });
             lock.unlock();
+            std::lock_guard fileLock(state.fileMutex);
             state.file.flush();
             return state.file.good();
         }
