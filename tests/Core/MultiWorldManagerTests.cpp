@@ -61,20 +61,18 @@ namespace
         Require(overworldEntityEvents == 1 && dungeonEntityEvents == 1,
             "Entity lifecycle events leaked between independent world event buses.");
 
-        auto* overworldResources = manager.GetResourceOwnership("overworld");
-        auto* dungeonResources = manager.GetResourceOwnership("dungeon");
-        Require(overworldResources && dungeonResources && overworldResources != dungeonResources,
-            "Worlds do not have distinct runtime resource partitions.");
-        Require(overworldResources->RegisterOwner(*manager.GetWorld("overworld"),
-            "shared-name", std::make_shared<IsolationProbe>(IsolationProbe{11})),
+        Require(manager.RegisterWorldResource("overworld", "shared-name",
+            std::make_shared<IsolationProbe>(IsolationProbe{11})),
             "Overworld could not register a world-local resource.");
-        Require(dungeonResources->RegisterOwner(*manager.GetWorld("dungeon"),
-            "shared-name", std::make_shared<IsolationProbe>(IsolationProbe{99})),
+        Require(manager.RegisterWorldResource("dungeon", "shared-name",
+            std::make_shared<IsolationProbe>(IsolationProbe{99})),
             "Dungeon could not register the same resource key in its isolated partition.");
-        auto overworldLease = overworldResources->Acquire<IsolationProbe>(
-            *manager.GetWorld("overworld"), "shared-name");
-        auto dungeonLease = dungeonResources->Acquire<IsolationProbe>(
-            *manager.GetWorld("dungeon"), "shared-name");
+        auto overworldLease = manager.AcquireWorldResource<IsolationProbe>("overworld", "shared-name");
+        auto dungeonLease = manager.AcquireWorldResource<IsolationProbe>("dungeon", "shared-name");
+        Require(!manager.RuntimeIsolation().RegisterResource(
+            manager.GetWorld("overworld")->GetWorldId(), *manager.GetWorld("dungeon"),
+            "cross-world-forbidden", std::make_shared<IsolationProbe>()),
+            "A world registered a resource through another world's partition.");
         Require(overworldLease && dungeonLease && overworldLease->value == 11 &&
             dungeonLease->value == 99,
             "Identical resource keys resolved across world isolation boundaries.");
