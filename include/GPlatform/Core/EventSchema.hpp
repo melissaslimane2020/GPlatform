@@ -18,6 +18,9 @@ namespace GPlatform::Core
     struct EventSchema
     {
         static constexpr bool Defined = false;
+        static constexpr std::string_view Name{};
+        static constexpr std::uint32_t Version = 1;
+        static constexpr std::uint32_t MinimumCompatibleVersion = 1;
     };
 
     struct SchemaValidationResult
