@@ -2,6 +2,7 @@
 #include "GPlatform/Core/JobSystem.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <stdexcept>
 #include <thread>
@@ -314,6 +315,249 @@ int main()
     Require(fullSnapshot.peakPendingEvents == 2);
     Require(fullSnapshot.atCapacity);
     Require(!boundedEvents.ConfigureQueue(1)); // Cannot shrink below in-flight work.
+
+    releaseBoundedWorker.set_value();
+    boundedBlocker.get();
+    boundedFirst.get();
+    boundedSecond.get();
+    const auto drainedSnapshot = boundedEvents.QueueSnapshot();
+    Require(drainedSnapshot.pendingEvents == 0);
+    Require(!drainedSnapshot.atCapacity);
+    Require(boundedCalls.load() == 2);
+    Require(boundedJobs.Shutdown().completed);
+
+    // BlockProducer applies backpressure to external producers, but never blocks
+    // a JobSystem worker (which could deadlock the pool).
+    JobSystem blockingJobs;
+    Require(blockingJobs.Start(1));
+    std::promise<void> blockingWorkerStarted;
+    std::promise<void> releaseBlockingWorker;
+    auto blockingRelease = releaseBlockingWorker.get_future().share();
+    auto blockingTask = blockingJobs.Submit([&]
+    {
+        blockingWorkerStarted.set_value();
+        blockingRelease.wait();
+    });
+    blockingWorkerStarted.get_future().wait();
+
+    EventBus blockingEvents;
+    Require(blockingEvents.ConfigureQueue(1, EventQueueOverflowPolicy::BlockProducer));
+    (void)blockingEvents.Subscribe<ProbeEvent>([](const ProbeEvent&) {});
+    auto blockingFirst = blockingEvents.PublishAsync(blockingJobs, ProbeEvent{1});
+    auto blockedProducer = std::async(std::launch::async, [&]
+    {
+        return blockingEvents.PublishAsync(blockingJobs, ProbeEvent{2});
+    });
+    bool producerWasBlocked = false;
+    for (int attempt = 0; attempt < 100000; ++attempt)
+    {
+        if (blockingEvents.QueueSnapshot().blockedProducers == 1)
+        {
+            producerWasBlocked = true;
+            break;
+        }
+        std::this_thread::yield();
+    }
+    releaseBlockingWorker.set_value();
+    Require(producerWasBlocked);
+    blockingTask.get();
+    blockingFirst.get();
+    auto blockingSecond = blockedProducer.get();
+    blockingSecond.get();
+    const auto blockingSnapshot = blockingEvents.QueueSnapshot();
+    Require(blockingSnapshot.pendingEvents == 0);
+    Require(blockingSnapshot.acceptedEvents == 2);
+    Require(blockingSnapshot.blockedProducers == 0);
+    Require(blockingJobs.Shutdown().completed);
+
+    // Thread-safe dispatch: concurrent publishers may not race the stored
+    // callable object. Each listener is invoked serially even when many
+    // publisher threads publish the same event type.
+    EventBus concurrent;
+    std::atomic<int> concurrentCalls{0};
+    std::atomic<int> activeCallbacks{0};
+    std::atomic<int> maximumConcurrentCallbacks{0};
+    (void)concurrent.Subscribe<ProbeEvent>([&](const ProbeEvent&)
+    {
+        const int active = activeCallbacks.fetch_add(1, std::memory_order_acq_rel) + 1;
+        int observed = maximumConcurrentCallbacks.load(std::memory_order_relaxed);
+        while (observed < active && !maximumConcurrentCallbacks.compare_exchange_weak(
+            observed, active, std::memory_order_relaxed)) {}
+        concurrentCalls.fetch_add(1, std::memory_order_relaxed);
+        activeCallbacks.fetch_sub(1, std::memory_order_acq_rel);
+    });
+    std::vector<std::thread> publishers;
+    for (int threadIndex = 0; threadIndex < 8; ++threadIndex)
+    {
+        publishers.emplace_back([&, threadIndex]
+        {
+            for (int eventIndex = 0; eventIndex < 250; ++eventIndex)
+                concurrent.Publish(ProbeEvent{threadIndex * 250 + eventIndex});
+        });
+    }
+    for (auto& publisher : publishers) publisher.join();
+    Require(concurrentCalls.load() == 2000);
+    Require(maximumConcurrentCallbacks.load() == 1);
+
+    // Unsubscribe is a synchronization boundary: it waits for an invocation
+    // already in progress and guarantees no callback can begin after it returns.
+    EventBus cancellation;
+    std::promise<void> callbackEntered;
+    std::promise<void> releaseCallback;
+    auto callbackRelease = releaseCallback.get_future().share();
+    std::atomic<int> cancellationCalls{0};
+    const auto cancellable = cancellation.Subscribe<ProbeEvent>([&](const ProbeEvent&)
+    {
+        cancellationCalls.fetch_add(1, std::memory_order_relaxed);
+        callbackEntered.set_value();
+        callbackRelease.wait();
+    });
+    std::thread inFlightPublisher([&] { cancellation.Publish(ProbeEvent{1}); });
+    callbackEntered.get_future().wait();
+    std::promise<void> unsubscribeStarted;
+    std::promise<void> unsubscribeFinished;
+    std::thread unsubscriber([&]
+    {
+        unsubscribeStarted.set_value();
+        Require(cancellation.Unsubscribe<ProbeEvent>(cancellable));
+        unsubscribeFinished.set_value();
+    });
+    unsubscribeStarted.get_future().wait();
+    Require(unsubscribeFinished.get_future().wait_for(std::chrono::milliseconds(20)) ==
+        std::future_status::timeout);
+    releaseCallback.set_value();
+    inFlightPublisher.join();
+    unsubscriber.join();
+    cancellation.Publish(ProbeEvent{2});
+    Require(cancellationCalls.load() == 1);
+
+    // Registration, scoped cancellation, pruning and publication are safe
+    // while performed concurrently from independent application threads.
+    EventBus churn;
+    std::atomic<int> churnCallbacks{0};
+    std::vector<std::thread> churnThreads;
+    for (int threadIndex = 0; threadIndex < 6; ++threadIndex)
+    {
+        churnThreads.emplace_back([&]
+        {
+            for (int iteration = 0; iteration < 300; ++iteration)
+            {
+                auto subscription = churn.SubscribeScoped<ProbeEvent>(
+                    [&](const ProbeEvent&) { churnCallbacks.fetch_add(1, std::memory_order_relaxed); });
+                churn.Publish(ProbeEvent{iteration});
+                subscription.Reset();
+                if ((iteration % 7) == 0) (void)churn.PruneExpiredSubscriptions();
+            }
+        });
+    }
+    for (auto& worker : churnThreads) worker.join();
+    Require(churn.ActiveSubscriptionCount() == 0);
+    Require(churn.PruneExpiredSubscriptions() == 0);
+
+    // Self-unsubscription is re-entrant and does not deadlock the dispatch thread.
+    EventBus selfRemoving;
+    std::uint64_t selfRemovingId = 0;
+    std::atomic<int> selfRemovingCalls{0};
+    selfRemovingId = selfRemoving.Subscribe<ProbeEvent>([&](const ProbeEvent&)
+    {
+        selfRemovingCalls.fetch_add(1, std::memory_order_relaxed);
+        Require(selfRemoving.Unsubscribe<ProbeEvent>(selfRemovingId));
+    });
+    selfRemoving.Publish(ProbeEvent{1});
+    selfRemoving.Publish(ProbeEvent{2});
+    Require(selfRemovingCalls.load() == 1);
+
+    const auto shutdown = jobs.Shutdown();
+    Require(shutdown.completed);
+
+    // Hold the only worker while events of every priority are queued. This makes
+    // the observed execution order deterministic and verifies real queue scheduling.
+    JobSystem priorityJobs;
+    Require(priorityJobs.Start(1));
+    EventBus priorityEvents;
+    std::vector<int> executionOrder;
+    (void)priorityEvents.Subscribe<ProbeEvent>([&](const ProbeEvent& event)
+    {
+        executionOrder.push_back(event.value);
+    });
+
+    std::promise<void> workerStarted;
+    std::promise<void> releaseWorker;
+    auto releaseSignal = releaseWorker.get_future().share();
+    auto blocker = priorityJobs.Submit([&]
+    {
+        workerStarted.set_value();
+        releaseSignal.wait();
+    });
+    workerStarted.get_future().wait();
+
+    std::vector<std::future<void>> queued;
+    queued.push_back(priorityEvents.PublishAsync(priorityJobs, ProbeEvent{10}, EventPriority::Low));
+    queued.push_back(priorityEvents.PublishAsync(priorityJobs, ProbeEvent{20}, EventPriority::Critical));
+    queued.push_back(priorityEvents.PublishAsync(priorityJobs, ProbeEvent{30}, EventPriority::Normal));
+    queued.push_back(priorityEvents.PublishAsync(priorityJobs, ProbeEvent{40}, EventPriority::Background));
+    queued.push_back(priorityEvents.PublishAsync(priorityJobs, ProbeEvent{50}, EventPriority::High));
+
+    releaseWorker.set_value();
+    blocker.get();
+    for (auto& completion : queued) completion.get();
+
+    const std::vector<int> expectedOrder{20, 50, 30, 10, 40};
+    Require(executionOrder == expectedOrder);
+
+    bool invalidPriorityRejected = false;
+    try
+    {
+        (void)priorityEvents.PublishAsync(priorityJobs, ProbeEvent{60},
+            static_cast<EventPriority>(255));
+    }
+    catch (const std::invalid_argument&)
+    {
+        invalidPriorityRejected = true;
+    }
+    Require(invalidPriorityRejected);
+
+    const auto priorityShutdown = priorityJobs.Shutdown();
+    Require(priorityShutdown.completed);
+
+    // EventBus admission is bounded independently of the worker-pool capacity.
+    // Hold the worker so both accepted dispatches remain queued deterministically.
+    JobSystem boundedJobs;
+    Require(boundedJobs.Start(1));
+    std::promise<void> boundedWorkerStarted;
+    std::promise<void> releaseBoundedWorker;
+    auto boundedRelease = releaseBoundedWorker.get_future().share();
+    auto boundedBlocker = boundedJobs.Submit([&]
+    {
+        boundedWorkerStarted.set_value();
+        boundedRelease.wait();
+    });
+    boundedWorkerStarted.get_future().wait();
+
+    EventBus boundedEvents;
+    Require(boundedEvents.ConfigureQueue(2, EventQueueOverflowPolicy::RejectNewest));
+    std::atomic<int> boundedCalls{0};
+    (void)boundedEvents.Subscribe<ProbeEvent>([&](const ProbeEvent&) { ++boundedCalls; });
+    auto boundedFirst = boundedEvents.PublishAsync(boundedJobs, ProbeEvent{1});
+    auto boundedSecond = boundedEvents.PublishAsync(boundedJobs, ProbeEvent{2});
+    bool overflowRejected = false;
+    try
+    {
+        (void)boundedEvents.PublishAsync(boundedJobs, ProbeEvent{3});
+    }
+    catch (const std::overflow_error&)
+    {
+        overflowRejected = true;
+    }
+    Require(overflowRejected);
+    auto fullSnapshot = boundedEvents.QueueSnapshot();
+    Require(fullSnapshot.pendingEvents == 2);
+    Require(fullSnapshot.capacity == 2);
+    Require(fullSnapshot.acceptedEvents == 2);
+    Require(fullSnapshot.rejectedEvents == 1);
+    Require(fullSnapshot.peakPendingEvents == 2);
+    Require(fullSnapshot.atCapacity);
+    Require(!boundedEvents.ConfigureQueue(1));
 
     releaseBoundedWorker.set_value();
     boundedBlocker.get();
