@@ -1,6 +1,7 @@
 #pragma once
 #include "GPlatform/Core/EventBus.hpp"
 #include <array>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -196,14 +197,11 @@ namespace GPlatform::Scene
         void ForEach(Function&& function)
         {
             const std::type_index firstType(typeid(First));
-            const std::array<std::type_index, sizeof...(Rest)> requiredTypes{std::type_index(typeid(Rest))...};
             for (const auto& [signature, entityIds] : m_archetypes)
             {
                 if (!std::binary_search(signature.begin(), signature.end(), firstType)) continue;
-                if (!(std::binary_search(signature.begin(), signature.end(), requiredTypes[0]) && ...))
-                {
-                    if constexpr (sizeof...(Rest) > 0) continue;
-                }
+                if (!(std::binary_search(signature.begin(), signature.end(),
+                    std::type_index(typeid(Rest))) && ...)) continue;
                 for (const EntityId id : entityIds)
                 {
                     if (!FindEntity(id)) continue;
