@@ -134,7 +134,7 @@ namespace GPlatform::Scene
             return found == m_instances.end() ? nullptr : &found->second.templateId;
         }
 
-        [[nodiscard]] bool DestroyInstance(const std::string& instanceId) noexcept
+        [[nodiscard]] bool DestroyInstance(const std::string& instanceId)
         {
             const auto found = m_instances.find(instanceId);
             if (found == m_instances.end()) return false;
@@ -147,7 +147,7 @@ namespace GPlatform::Scene
         [[nodiscard]] std::size_t InstanceCount() const noexcept { return m_instances.size(); }
         [[nodiscard]] std::size_t TemplateCount() const noexcept { return m_templates.size(); }
 
-        void ClearInstances() noexcept
+        void ClearInstances()
         {
             while (!m_instances.empty())
                 (void)DestroyInstance(m_instances.begin()->first);
