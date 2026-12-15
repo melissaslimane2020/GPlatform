@@ -963,3 +963,18 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.CommandHistoryStore PROPERTIES
         LABELS "scene;commands;history;persistence" TIMEOUT 30)
 endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformCommandPermissionSystemTests
+        tests/Core/CommandPermissionSystemTests.cpp
+        src/Scene/SceneCommandProcessor.cpp
+    )
+    target_include_directories(GPlatformCommandPermissionSystemTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformCommandPermissionSystemTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformCommandPermissionSystemTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformCommandPermissionSystemTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.CommandPermissionSystem COMMAND GPlatformCommandPermissionSystemTests)
+    set_tests_properties(GPlatform.CommandPermissionSystem PROPERTIES
+        LABELS "scene;commands;security;authorization" TIMEOUT 60)
+endif()
