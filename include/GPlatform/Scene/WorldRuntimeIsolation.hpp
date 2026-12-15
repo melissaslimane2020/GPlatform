@@ -2,10 +2,12 @@
 
 #include "GPlatform/Scene/WorldResourceOwnership.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 #include <utility>
 
