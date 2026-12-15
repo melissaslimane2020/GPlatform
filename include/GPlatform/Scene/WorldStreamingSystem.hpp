@@ -1,0 +1,349 @@
+#pragma once
+
+#include "GPlatform/Scene/World.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <future>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace GPlatform::Scene
+{
+    struct WorldRegionKey
+    {
+        std::int32_t x = 0;
+        std::int32_t z = 0;
+        friend bool operator==(const WorldRegionKey&, const WorldRegionKey&) = default;
+        friend bool operator<(const WorldRegionKey& a, const WorldRegionKey& b) noexcept
+        {
+            return a.x < b.x || (a.x == b.x && a.z < b.z);
+        }
+    };
+
+    struct WorldStreamingConfig
+    {
+        float regionSize = 128.0f;
+        std::int32_t loadRadius = 2;
+        std::int32_t unloadRadius = 3;
+        std::size_t maxConcurrentLoads = 2;
+        std::size_t maxLoadsPerUpdate = 2;
+    };
+
+    struct WorldStreamingStats
+    {
+        std::size_t residentRegions = 0;
+        std::size_t loadingRegions = 0;
+        std::size_t savingRegions = 0;
+        std::size_t loadedEntities = 0;
+        std::size_t loadFailures = 0;
+        std::size_t saveFailures = 0;
+    };
+
+    struct WorldRegionLoadedEvent { WorldRegionKey region; std::size_t entities = 0; };
+    struct WorldRegionUnloadedEvent { WorldRegionKey region; std::size_t entities = 0; };
+    struct WorldRegionStreamingFailedEvent { WorldRegionKey region; bool loading = true; std::string reason; };
+
+    // Streams region payloads on worker threads and commits ECS mutations only
+    // from Update(), so the live World is never concurrently modified by I/O jobs.
+    // The provider owns the actual region format (scene serialization, asset bundles,
+    // or remote data); failed saves never remove entities from the live world.
+    class WorldStreamingSystem final
+    {
+    public:
+        using LoadRegion = std::function<bool(WorldRegionKey, World&, std::string&)>;
+        using SaveRegion = std::function<bool(WorldRegionKey, const World&, std::string&)>;
+
+        WorldStreamingSystem(LoadRegion loader, SaveRegion saver,
+            WorldStreamingConfig config = {})
+            : m_loader(std::move(loader)), m_saver(std::move(saver)), m_config(config)
+        {
+            ValidateConfig();
+        }
+
+        WorldStreamingSystem(const WorldStreamingSystem&) = delete;
+        WorldStreamingSystem& operator=(const WorldStreamingSystem&) = delete;
+
+        // Call once per frame with the world-space focus position (usually the
+        // player/camera). Region coordinates use floor(), including negatives.
+        [[nodiscard]] bool Update(World& world, const float focus[3], std::string* error = nullptr)
+        {
+            if (!focus || !std::isfinite(focus[0]) || !std::isfinite(focus[2]))
+                return Fail(error, "Streaming focus must contain finite X/Z coordinates.");
+
+            PollLoads(world);
+            PollSaves(world);
+
+            const WorldRegionKey center = ToRegion(focus[0], focus[2]);
+            std::size_t started = 0;
+            std::size_t inFlight = CountLoading();
+            for (std::int32_t z = -m_config.loadRadius; z <= m_config.loadRadius; ++z)
+            {
+                for (std::int32_t x = -m_config.loadRadius; x <= m_config.loadRadius; ++x)
+                {
+                    if (started >= m_config.maxLoadsPerUpdate ||
+                        inFlight >= m_config.maxConcurrentLoads) break;
+                    const WorldRegionKey key{center.x + x, center.z + z};
+                    auto& region = m_regions[key];
+                    if (region.resident || region.loading || region.saving) continue;
+                    StartLoad(key, region);
+                    ++started;
+                    ++inFlight;
+                }
+            }
+
+            for (auto& [key, region] : m_regions)
+            {
+                if (!region.resident || region.loading || region.saving) continue;
+                const auto dx = std::abs(key.x - center.x);
+                const auto dz = std::abs(key.z - center.z);
+                if (std::max(dx, dz) > m_config.unloadRadius)
+                    StartSave(key, region, world);
+            }
+
+            PollLoads(world);
+            PollSaves(world);
+            ClearError();
+            if (error) error->clear();
+            return true;
+        }
+
+        [[nodiscard]] WorldStreamingStats Stats() const noexcept
+        {
+            WorldStreamingStats result;
+            result.loadFailures = m_loadFailures;
+            result.saveFailures = m_saveFailures;
+            for (const auto& [key, region] : m_regions)
+            {
+                (void)key;
+                result.residentRegions += region.resident ? 1u : 0u;
+                result.loadingRegions += region.loading ? 1u : 0u;
+                result.savingRegions += region.saving ? 1u : 0u;
+                if (region.resident) result.loadedEntities += region.entities.size();
+            }
+            return result;
+        }
+
+        [[nodiscard]] const std::string& LastError() const noexcept { return m_lastError; }
+        [[nodiscard]] bool IsResident(WorldRegionKey key) const noexcept
+        {
+            const auto found = m_regions.find(key);
+            return found != m_regions.end() && found->second.resident;
+        }
+
+        // Waits for outstanding provider operations. It does not mutate the World;
+        // call Update() afterwards to commit completed jobs on the owning thread.
+        void WaitForIo()
+        {
+            for (auto& [key, region] : m_regions)
+            {
+                (void)key;
+                if (region.loading) region.load.wait();
+                if (region.saving) region.save.wait();
+            }
+        }
+
+    private:
+        struct LoadResult
+        {
+            World payload;
+            bool success = false;
+            std::string error;
+        };
+        struct RegionState
+        {
+            bool resident = false;
+            bool loading = false;
+            bool saving = false;
+            std::vector<EntityId> entities;
+            std::future<LoadResult> load;
+            std::future<bool> save;
+            std::shared_ptr<World> saveSnapshot;
+            std::string error;
+        };
+
+        LoadRegion m_loader;
+        SaveRegion m_saver;
+        WorldStreamingConfig m_config;
+        std::map<WorldRegionKey, RegionState> m_regions;
+        std::size_t m_loadFailures = 0;
+        std::size_t m_saveFailures = 0;
+        std::string m_lastError;
+
+        void ValidateConfig()
+        {
+            if (!m_loader || !m_saver)
+                throw std::invalid_argument("World streaming requires both load and save providers.");
+            if (!std::isfinite(m_config.regionSize) || m_config.regionSize <= 0.0f ||
+                m_config.loadRadius < 0 || m_config.unloadRadius < m_config.loadRadius ||
+                m_config.maxConcurrentLoads == 0 || m_config.maxLoadsPerUpdate == 0)
+                throw std::invalid_argument("Invalid world streaming configuration.");
+        }
+
+        [[nodiscard]] WorldRegionKey ToRegion(float x, float z) const noexcept
+        {
+            return {static_cast<std::int32_t>(std::floor(x / m_config.regionSize)),
+                    static_cast<std::int32_t>(std::floor(z / m_config.regionSize))};
+        }
+
+        void StartLoad(WorldRegionKey key, RegionState& region)
+        {
+            const auto loader = m_loader;
+            region.loading = true;
+            region.error.clear();
+            region.load = std::async(std::launch::async, [loader, key]()
+            {
+                LoadResult result;
+                try { result.success = loader(key, result.payload, result.error); }
+                catch (const std::exception& e) { result.error = e.what(); }
+                catch (...) { result.error = "Unknown exception in region loader."; }
+                if (!result.success && result.error.empty())
+                    result.error = "Region loader rejected the request.";
+                return result;
+            });
+        }
+
+        void StartSave(WorldRegionKey key, RegionState& region, World& world)
+        {
+            auto snapshot = std::make_shared<World>();
+            std::vector<EntityId> ids;
+            for (const auto& entity : world.GetEntities())
+            {
+                const auto* transform = world.GetComponent<TransformComponent>(entity.id);
+                if (!transform) continue;
+                if (ToRegion(transform->position[0], transform->position[2]) != key) continue;
+                const EntityId copyId = snapshot->CreateEntity(entity.name, entity.id);
+                if (auto* copy = snapshot->FindEntity(copyId)) copy->enabled = entity.enabled;
+                if (!world.CopyEntityComponentsTo(entity.id, *snapshot, copyId))
+                {
+                    ++m_saveFailures;
+                    region.error = "A region entity contains a component that cannot be copied.";
+                    return;
+                }
+                ids.push_back(entity.id);
+            }
+            for (const EntityId id : ids)
+            {
+                const EntityId parent = world.GetParent(id);
+                if (parent != 0 && snapshot->FindEntity(parent))
+                    (void)snapshot->SetParent(id, parent);
+            }
+
+            region.saving = true;
+            region.saveSnapshot = snapshot;
+            region.save = std::async(std::launch::async, [saver = m_saver, key, snapshot]()
+            {
+                std::string reason;
+                try { return saver(key, *snapshot, reason); }
+                catch (...) { return false; }
+            });
+            region.entities = std::move(ids);
+        }
+
+        void PollLoads(World& world)
+        {
+            for (auto& [key, region] : m_regions)
+            {
+                if (!region.loading ||
+                    region.load.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
+                LoadResult result = region.load.get();
+                region.loading = false;
+                if (!result.success)
+                {
+                    ++m_loadFailures;
+                    region.error = result.error;
+                    m_lastError = result.error;
+                    world.PublishEvent(WorldRegionStreamingFailedEvent{key, true, result.error});
+                    continue;
+                }
+
+                std::vector<EntityId> restored;
+                bool valid = true;
+                for (const auto& entity : result.payload.GetEntities())
+                {
+                    if (world.FindEntity(entity.id))
+                    {
+                        region.error = "Region load would duplicate a live entity ID.";
+                        valid = false;
+                        break;
+                    }
+                    const EntityId id = world.CreateEntity(entity.name, entity.id);
+                    if (auto* target = world.FindEntity(id)) target->enabled = entity.enabled;
+                    if (!result.payload.CopyEntityComponentsTo(entity.id, world, id))
+                    {
+                        region.error = "Region contains a component that cannot be copied.";
+                        valid = false;
+                        break;
+                    }
+                    restored.push_back(id);
+                }
+                if (!valid)
+                {
+                    for (const EntityId id : restored) (void)world.DestroyEntity(id);
+                    ++m_loadFailures;
+                    m_lastError = region.error;
+                    world.PublishEvent(WorldRegionStreamingFailedEvent{key, true, region.error});
+                    continue;
+                }
+                for (const EntityId id : restored)
+                {
+                    const EntityId parent = result.payload.GetParent(id);
+                    if (parent != 0 && world.FindEntity(parent))
+                        (void)world.SetParent(id, parent);
+                }
+                region.entities = std::move(restored);
+                region.resident = true;
+                world.PublishEvent(WorldRegionLoadedEvent{key, region.entities.size()});
+            }
+        }
+
+        void PollSaves(World& world)
+        {
+            for (auto& [key, region] : m_regions)
+            {
+                if (!region.saving ||
+                    region.save.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
+                const bool saved = region.save.get();
+                region.saving = false;
+                region.saveSnapshot.reset();
+                if (!saved)
+                {
+                    ++m_saveFailures;
+                    region.error = "Region persistence provider failed; live entities were retained.";
+                    m_lastError = region.error;
+                    world.PublishEvent(WorldRegionStreamingFailedEvent{key, false, region.error});
+                    continue;
+                }
+                for (const EntityId id : region.entities) (void)world.DestroyEntity(id);
+                const auto count = region.entities.size();
+                region.entities.clear();
+                region.resident = false;
+                world.PublishEvent(WorldRegionUnloadedEvent{key, count});
+            }
+        }
+
+        std::size_t CountLoading() const noexcept
+        {
+            std::size_t count = 0;
+            for (const auto& [key, region] : m_regions)
+            {
+                (void)key;
+                count += region.loading ? 1u : 0u;
+            }
+            return count;
+        }
+
+        bool Fail(std::string* output, std::string message)
+        {
+            m_lastError = std::move(message);
+            if (output) *output = m_lastError;
+            return false;
+        }
+        void ClearError() noexcept { m_lastError.clear(); }
+    };
+}
