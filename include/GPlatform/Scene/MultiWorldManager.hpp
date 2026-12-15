@@ -99,7 +99,16 @@ namespace GPlatform::Scene
         {
             Entry* entry = Find(id);
             if (!entry) return Fail(error, "World ID was not found.");
-            if (!entry->lifecycle->Initialize(error)) return false;
+            try
+            {
+                auto runtimeScope = m_runtimeIsolation.Enter(entry->lifecycle->GetWorld()->GetWorldId());
+                (void)runtimeScope;
+                if (!entry->lifecycle->Initialize(error)) return false;
+            }
+            catch (const std::exception& exception)
+            {
+                return Fail(error, exception.what());
+            }
             ClearError();
             return true;
         }
@@ -173,6 +182,7 @@ namespace GPlatform::Scene
             try
             {
                 auto runtimeScope = m_runtimeIsolation.Enter(entry->lifecycle->GetWorld()->GetWorldId());
+                (void)runtimeScope;
                 success = entry->lifecycle->Tick(scaledDelta);
             }
             catch (const std::exception& exception)
@@ -218,6 +228,7 @@ namespace GPlatform::Scene
                     try
                     {
                         auto runtimeScope = m_runtimeIsolation.Enter(entry.lifecycle->GetWorld()->GetWorldId());
+                        (void)runtimeScope;
                         tickSucceeded = entry.lifecycle->Tick(scaledDelta);
                     }
                     catch (const std::exception& exception)
