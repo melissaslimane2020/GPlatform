@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Scene/ConditionalCommandProcessor.hpp"
 #include "GPlatform/Scene/CommandHistoryStore.hpp"
 #include "GPlatform/Scene/CommandDependencyGraph.hpp"
 #include "GPlatform/Scene/CommandParameterExtractor.hpp"
@@ -428,7 +429,16 @@ namespace GPlatform::Scene
 
         SceneCommandReport report{};
         report.selectedEntity = selectedEntity;
-        const auto parsed = SceneCommandParser::Parse(instructions);
+        const auto conditional = ConditionalCommandProcessor::Resolve(instructions, scene, selectedEntity);
+        if (!conditional.succeeded)
+        {
+            report.rejectedCommands = conditional.diagnostics.size();
+            report.diagnostics = conditional.diagnostics;
+            report.summary = L"Command batch rejected: conditional structure or expression is invalid; no scene changes were applied.";
+            PersistCommandHistory(instructions, report);
+            return report;
+        }
+        const auto parsed = SceneCommandParser::Parse(conditional.instructions);
         report.parsedCommands = parsed.commands.size();
         report.diagnostics = parsed.diagnostics;
         report.rejectedCommands = parsed.diagnostics.size();
