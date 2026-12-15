@@ -78,8 +78,11 @@ namespace GPlatform::Scene
                 const std::string createdName = entry.name;
                 const std::uint64_t runtimeWorldId = entry.lifecycle->GetWorld()->GetWorldId();
                 m_worlds.emplace(id, std::move(entry));
+                const std::string previousActive = m_activeWorld;
                 if (m_activeWorld.empty()) m_activeWorld = id;
                 PublishManagerEvent(ManagedWorldCreatedEvent{createdId, createdName, runtimeWorldId});
+                if (previousActive != m_activeWorld)
+                    PublishManagerEvent(ManagedWorldActivatedEvent{previousActive, m_activeWorld});
                 ClearError();
                 return true;
             }
