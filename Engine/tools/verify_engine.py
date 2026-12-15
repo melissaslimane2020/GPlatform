@@ -121,6 +121,8 @@ def main() -> int:
 
     revision, clean = git_metadata(source)
     build.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(install_prefix, ignore_errors=True)
+    shutil.rmtree(consumer_build, ignore_errors=True)
     cmake_version = run_command(["cmake", "--version"])
     ctest_version = run_command(["ctest", "--version"])
     configure_args = [
