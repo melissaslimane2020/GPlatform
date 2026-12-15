@@ -96,16 +96,14 @@ public:
  }
  template<class F,class... A>
  auto submit(TaskPriority priority,F&& f,A&&... a)->std::future<std::invoke_result_t<F,A...>> {
-  using R=std::invoke_result_t<F,A...>;
-  auto task=std::make_shared<std::packaged_task<R()>>(std::bind(std::forward<F>(f),std::forward<A>(a)...));
-  auto result=task->get_future();
-  enqueue([task]{(*task)();},priority);
-  return result;
+  TaskOptions options;options.priority=priority;
+  return submit_with_options(options,std::bind(std::forward<F>(f),std::forward<A>(a)...));
  }
 
  template<class F>
  auto submit_with_options(TaskOptions options,F&& function)->std::future<std::invoke_result_t<std::decay_t<F>&>> {
   using Fn=std::decay_t<F>;using R=std::invoke_result_t<Fn&>;
+  if(options.skip_if_deadline_missed&&!options.deadline)throw std::invalid_argument("skip_if_deadline_missed requires a deadline");
   struct State { std::promise<R> promise; Fn fn; TaskOptions options; std::uint32_t attempts{0}; std::shared_ptr<std::function<void()>> job; };
   auto state=std::make_shared<State>(State{{},std::forward<F>(function),options,0,{}});
   auto future=state->promise.get_future();
