@@ -148,7 +148,7 @@ namespace GPlatform::Core
             {
                 lock.unlock();
                 std::wstring fallback = L"[GPlatform] ";
-                fallback.append(message);
+                fallback.append(message.data(), message.size());
                 fallback.push_back(L'\n');
                 OutputDebugStringW(fallback.c_str());
                 return;
@@ -177,7 +177,7 @@ namespace GPlatform::Core
                 }
             }
 
-            state.queue.emplace_back(level, std::wstring(message));
+            state.queue.emplace_back(level, std::wstring(message.data(), message.size()));
             ++state.accepted;
             lock.unlock();
             state.hasWork.notify_one();
