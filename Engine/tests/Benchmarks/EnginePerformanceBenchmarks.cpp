@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <sstream>
 #include <string>
@@ -162,6 +163,8 @@ Options parse_args(int argc, char** argv) {
     }
     if (options.tasks == 0 || options.events == 0 || options.resources == 0 || options.repeat == 0)
         throw std::invalid_argument("workload sizes and repeat count must be greater than zero");
+    if (options.resources > std::numeric_limits<std::size_t>::max() / 128u)
+        throw std::invalid_argument("resource count is too large for safe memory quota sizing");
     if (options.threads.empty()) {
         const auto hardware = std::max(1u, std::thread::hardware_concurrency());
         options.threads = {1, 2, 4, static_cast<std::size_t>(hardware)};
