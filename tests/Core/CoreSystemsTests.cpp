@@ -480,6 +480,59 @@ int main()
         Require(sparseWorld.GetComponent<SparseSetProbe>(c)->value == 33);
     }
 
+    // Multi-condition entity queries combine required/excluded components and value predicates.
+    {
+        struct QueryHealth { int value = 0; };
+        struct QueryTeam { int value = 0; };
+        struct QueryDisabled {};
+        GPlatform::Scene::World queryWorld;
+        const auto alpha = queryWorld.CreateEntity("Alpha");
+        const auto bravo = queryWorld.CreateEntity("Bravo");
+        const auto charlie = queryWorld.CreateEntity("Charlie");
+        const auto delta = queryWorld.CreateEntity("Delta");
+        queryWorld.AddComponent<QueryHealth>(alpha, QueryHealth{90});
+        queryWorld.AddComponent<QueryTeam>(alpha, QueryTeam{1});
+        queryWorld.AddComponent<QueryHealth>(bravo, QueryHealth{35});
+        queryWorld.AddComponent<QueryTeam>(bravo, QueryTeam{1});
+        queryWorld.AddComponent<QueryHealth>(charlie, QueryHealth{80});
+        queryWorld.AddComponent<QueryTeam>(charlie, QueryTeam{2});
+        queryWorld.AddComponent<QueryDisabled>(charlie);
+        queryWorld.AddComponent<QueryHealth>(delta, QueryHealth{100});
+        queryWorld.AddComponent<QueryTeam>(delta, QueryTeam{1});
+        queryWorld.FindEntity(bravo)->enabled = false;
+
+        auto healthyTeamOne = queryWorld.Query()
+            .With<QueryHealth>()
+            .With<QueryTeam>()
+            .Without<QueryDisabled>()
+            .Where<QueryHealth>([](const QueryHealth& health) { return health.value >= 50; })
+            .Where<QueryTeam>([](const QueryTeam& team) { return team.value == 1; })
+            .WhereEntity([](const GPlatform::Scene::Entity& entity) { return entity.enabled; });
+
+        Require(healthyTeamOne.Count() == 2);
+        const auto matches = healthyTeamOne.ToVector();
+        Require(matches.size() == 2);
+        Require(std::find(matches.begin(), matches.end(), alpha) != matches.end());
+        Require(std::find(matches.begin(), matches.end(), delta) != matches.end());
+        std::size_t visited = 0;
+        Require(healthyTeamOne.Each([&](const auto id)
+        {
+            Require(id == alpha || id == delta);
+            ++visited;
+        }) == 2);
+        Require(visited == 2);
+        Require(queryWorld.Query().Count() == 4);
+
+        // Queries are evaluated against current component composition, not a stale snapshot.
+        Require(queryWorld.RemoveComponent<QueryDisabled>(charlie));
+        Require(queryWorld.AddComponent<QueryTeam>(charlie, QueryTeam{1}).value == 1);
+        Require(healthyTeamOne.Count() == 3);
+        Require(!queryWorld.Query().With<QueryDisabled>().Without<QueryDisabled>().Empty());
+        Require(queryWorld.Query().With<QueryDisabled>().Without<QueryDisabled>().Count() == 0);
+        Require(queryWorld.Query().With<QueryHealth>().Where<QueryHealth>(
+            [](const QueryHealth& health) { return health.value > 200; }).Empty());
+    }
+
     // Dense ECS regression: indexed lookup, sparse component membership, query iteration,
     // and swap-removal must remain correct with thousands of live entities.
     struct PositionTag { int value = 0; };
