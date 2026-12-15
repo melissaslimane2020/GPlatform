@@ -68,7 +68,9 @@ namespace GPlatform::Scene
           m_pools(std::move(other.m_pools)),
           m_archetypes(std::move(other.m_archetypes)),
           m_entityArchetypes(std::move(other.m_entityArchetypes)),
-          m_events(other.m_events)
+          m_events(other.m_events),
+          m_changeJournal(std::move(other.m_changeJournal)),
+          m_nextChangeSequence(other.m_nextChangeSequence)
     {
         other.m_worldId = AllocateWorldId();
         other.m_nextId = 1;
@@ -81,6 +83,8 @@ namespace GPlatform::Scene
         other.m_pools.clear();
         other.m_archetypes.clear();
         other.m_entityArchetypes.clear();
+        other.m_changeJournal.clear();
+        other.m_nextChangeSequence = 1;
     }
 
     World& World::operator=(World&& other)
@@ -98,6 +102,8 @@ namespace GPlatform::Scene
         m_archetypes = std::move(other.m_archetypes);
         m_entityArchetypes = std::move(other.m_entityArchetypes);
         m_events = other.m_events;
+        m_changeJournal = std::move(other.m_changeJournal);
+        m_nextChangeSequence = other.m_nextChangeSequence;
         other.m_worldId = replacementWorldId;
         other.m_nextId = 1;
         other.m_events = nullptr;
@@ -107,6 +113,8 @@ namespace GPlatform::Scene
         other.m_pools.clear();
         other.m_archetypes.clear();
         other.m_entityArchetypes.clear();
+        other.m_changeJournal.clear();
+        other.m_nextChangeSequence = 1;
         return *this;
     }
 
@@ -183,6 +191,7 @@ namespace GPlatform::Scene
             m_entities.pop_back();
             throw;
         }
+        RecordChange(id, WorldChangeKind::EntityCreated);
         if (m_events) m_events->Publish(EntityCreatedEvent{id, m_entities.back().name});
         return id;
     }
@@ -249,10 +258,14 @@ namespace GPlatform::Scene
                 pool->Erase(current);
             }
             // Publish only after the entity and all its components are fully removed.
-            if (m_events)
-                for (const auto type : destroyedComponents)
+            for (const auto type : destroyedComponents)
+            {
+                RecordChange(current, WorldChangeKind::ComponentDestroyed, type, destroyedHandle);
+                if (m_events)
                     m_events->Publish(ComponentLifecycleEvent{current, destroyedHandle,
                         type, ComponentLifecycleAction::Destroyed});
+            }
+            RecordChange(current, WorldChangeKind::EntityDestroyed, std::type_index(typeid(void)), destroyedHandle);
             if (m_events && wasActor) m_events->Publish(ActorDestroyedEvent{current, actorKind});
             if (m_events) m_events->Publish(EntityDestroyedEvent{current});
         }
@@ -321,6 +334,7 @@ namespace GPlatform::Scene
                 if (values.empty()) m_children.erase(oldChildren);
             }
         }
+        RecordChange(childId, WorldChangeKind::EntityUpdated);
         if (m_events) m_events->Publish(EntityUpdatedEvent{childId});
         return true;
     }
