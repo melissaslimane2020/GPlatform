@@ -64,6 +64,8 @@ namespace GPlatform::Scene
                 return Fail("Transition durations must be finite and non-negative.");
             if (!IsTerminal(m_snapshot.phase))
                 return Fail("A scene transition is already in progress.");
+            if (m_snapshot.requestId != 0)
+                (void)m_loader.Forget(m_snapshot.requestId);
 
             const Scene* outgoing = scenes.GetCurrentScene();
             if (outgoing && outgoing->dirty)
