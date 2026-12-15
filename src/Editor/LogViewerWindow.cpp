@@ -9,6 +9,8 @@
 #include <cwctype>
 #include <deque>
 #include <fstream>
+#include <filesystem>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -35,7 +37,6 @@ namespace
     HWND g_pause = nullptr;
     HWND g_status = nullptr;
     HWND g_list = nullptr;
-    HINSTANCE g_instance = nullptr;
     Core::LogSinkId g_sinkId = 0;
 
     class ViewerSink final : public Core::ILogSink
@@ -338,6 +339,8 @@ namespace
             return 0;
         case WM_DESTROY:
             KillTimer(window, RefreshTimerId);
+            if (g_sinkId != 0) { (void)Core::Logger::RemoveSink(g_sinkId); g_sinkId = 0; }
+            g_sink.reset();
             g_window = nullptr;
             g_search = g_level = g_pause = g_status = g_list = nullptr;
             return 0;
@@ -368,7 +371,6 @@ bool ShowLogViewerWindow(HWND owner, HINSTANCE instance)
     g_sink = std::make_shared<ViewerSink>();
     g_sinkId = Core::Logger::AddSink(g_sink);
     if (g_sinkId == 0) { g_sink.reset(); return false; }
-    g_instance = instance;
     g_window = CreateWindowExW(WS_EX_TOOLWINDOW, WindowClassName, L"GPlatform — Log Viewer",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1180, 620,
         owner, nullptr, instance, nullptr);
@@ -379,6 +381,7 @@ bool ShowLogViewerWindow(HWND owner, HINSTANCE instance)
         g_sink.reset();
         return false;
     }
+    LayoutControls();
     ShowWindow(g_window, SW_SHOWNORMAL);
     UpdateWindow(g_window);
     return true;
