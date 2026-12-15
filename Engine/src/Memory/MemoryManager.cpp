@@ -1,8 +1,27 @@
 #include "Engine/Memory/MemoryManager.hpp"
 #include <exception>
+#include <limits>
 namespace Engine {
-Result<void> MemoryManager::create_pool(std::string name,std::size_t block,std::size_t count){if(name.empty())return Result<void>::failure(ErrorCode::InvalidArgument,"Pool name is required");std::unique_ptr<PoolAllocator> p;try{p=std::make_unique<PoolAllocator>(block,count);}catch(const std::exception& e){return Result<void>::failure(ErrorCode::Internal,e.what(),name);}std::lock_guard l(mutex_);if(pools_.contains(name))return Result<void>::failure(ErrorCode::AlreadyExists,"Pool already exists",name);pools_.emplace(std::move(name),std::move(p));return Result<void>::success();}
-PoolAllocator* MemoryManager::pool(std::string_view name)noexcept{std::lock_guard l(mutex_);auto i=pools_.find(name);return i==pools_.end()?nullptr:i->second.get();}
+MemoryManager::MemoryManager(std::size_t limit)
+ :governor_(limit),governed_(heap_,governor_,"general"),tracked_(governed_){
+ if(!governor_.set_category_limit("general",limit))throw std::logic_error("Failed to initialize general memory quota");
+}
+Result<void> MemoryManager::create_pool(std::string name,std::size_t block,std::size_t count){
+ if(name.empty()||!block||!count)return Result<void>::failure(ErrorCode::InvalidArgument,"Pool name, block size and capacity must be non-zero");
+ if(block>std::numeric_limits<std::size_t>::max()/count)return Result<void>::failure(ErrorCode::InvalidArgument,"Pool capacity overflows size_t",name);
+ const std::size_t bytes=block*count;
+ const std::string category="pool:"+name;
+ if(!governor_.set_category_limit(category,bytes))return Result<void>::failure(ErrorCode::InvalidArgument,"Pool quota cannot be reduced below active usage",name);
+ auto reservation=governor_.try_reserve(category,bytes);
+ if(!reservation)return Result<void>::failure(ErrorCode::Internal,"Resource quota rejected pool backing storage",name);
+ std::unique_ptr<PoolAllocator> p;
+ try{p=std::make_unique<PoolAllocator>(block,count);}catch(const std::exception& e){return Result<void>::failure(ErrorCode::Internal,e.what(),name);}
+ std::lock_guard l(mutex_);
+ if(pools_.contains(name))return Result<void>::failure(ErrorCode::AlreadyExists,"Pool already exists",name);
+ pools_.emplace(std::move(name),PoolEntry{std::move(p),std::move(reservation)});
+ return Result<void>::success();
+}
+PoolAllocator* MemoryManager::pool(std::string_view name)noexcept{std::lock_guard l(mutex_);auto i=pools_.find(name);return i==pools_.end()?nullptr:i->second.allocator.get();}
 void* MemoryManager::allocate_from_pool(std::string_view name,std::size_t n,std::size_t a)noexcept{auto* p=pool(name);return p?p->allocate(n,a):nullptr;}
 void MemoryManager::deallocate_to_pool(std::string_view name,void* p)noexcept{if(auto* a=pool(name))a->deallocate(p);}
 }
