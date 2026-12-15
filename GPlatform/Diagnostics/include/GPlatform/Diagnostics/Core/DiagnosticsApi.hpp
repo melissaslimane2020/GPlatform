@@ -65,11 +65,13 @@ class Profiler{public:void Record(std::string,double);ProfileSnapshot Snapshot()
 class ProfileScope{public:ProfileScope(Profiler&p,std::string n):p_(p),n_(std::move(n)){}~ProfileScope(){p_.Record(n_,timer_.ElapsedMilliseconds());}private:Profiler&p_;std::string n_;Timer timer_;};
 struct CrashReport{std::string application,reason,platform;std::vector<std::string>breadcrumbs;};
 class MinidumpWriter{public:static DiagnosticResult<void>Write(const std::filesystem::path&);};
-class CrashReporter{public:explicit CrashReporter(std::filesystem::path p):directory_(std::move(p)){}DiagnosticResult<std::filesystem::path>Write(const CrashReport&);DiagnosticResult<void>InstallTerminateHandler();private:std::filesystem::path directory_;static std::atomic<CrashReporter*>active_;};
+class CrashReporter{public:explicit CrashReporter(std::filesystem::path p):directory_(std::move(p)){}~CrashReporter();DiagnosticResult<std::filesystem::path>Write(const CrashReport&);DiagnosticResult<void>InstallTerminateHandler();private:std::filesystem::path directory_;static std::atomic<CrashReporter*>active_;};
+class CrashHandler{public:static DiagnosticResult<void>Install(CrashReporter& reporter){return reporter.InstallTerminateHandler();}};
 struct HealthCheck{std::string name;std::function<DiagnosticResult<void>()>check;};
 struct DiagnosticAlert{std::string check,message;DiagnosticSeverity severity{DiagnosticSeverity::Warning};};
 struct HealthSnapshot{std::vector<DiagnosticAlert>alerts;std::size_t checksRun{},checksPassed{};};
-class HealthMonitor{public:void Register(HealthCheck);HealthSnapshot Evaluate()const;private:mutable std::mutex mutex_;std::vector<HealthCheck>checks_;};
+struct AlertPolicy{DiagnosticSeverity failureSeverity{DiagnosticSeverity::Error};bool includeExceptionText{true};};
+class HealthMonitor{public:void Register(HealthCheck);HealthSnapshot Evaluate(const AlertPolicy& policy={})const;private:mutable std::mutex mutex_;std::vector<HealthCheck>checks_;};
 class DiagnosticsService{public:static DiagnosticsService&Instance();DiagnosticResult<void>Initialize(DiagnosticsConfig={});DiagnosticResult<void>Shutdown();bool IsInitialized()const;Logger&Logs();MetricRegistry&Metrics(){return metrics_;}Tracer&Tracing(){return tracer_;}Profiler&Profiling(){return profiler_;}HealthMonitor&Health(){return health_;}private:DiagnosticsService()=default;mutable std::mutex mutex_;bool initialized_{};std::unique_ptr<Logger>logger_;MetricRegistry metrics_;Tracer tracer_;Profiler profiler_;HealthMonitor health_;};
 class DiagnosticsRuntime{public:DiagnosticResult<void>Start(DiagnosticsConfig c={}){return DiagnosticsService::Instance().Initialize(c);}DiagnosticResult<void>Stop(){return DiagnosticsService::Instance().Shutdown();}};
 class DiagnosticStorage{public:explicit DiagnosticStorage(std::filesystem::path p):root_(std::move(p)){}DiagnosticResult<void>Ensure();const std::filesystem::path&Root()const{return root_;}private:std::filesystem::path root_;};
@@ -79,6 +81,7 @@ class MetricExporter{public:static std::string ToPrometheus(const MetricSnapshot
 class JsonExporter{public:static std::string LogRecords(const std::vector<LogRecord>&);static std::string Metrics(const MetricSnapshot&);};
 class CsvExporter{public:static std::string LogRecords(const std::vector<LogRecord>&);};
 class TraceExporter{public:static std::string ToChromeTrace(const std::vector<Span>&);};
+class ChromeTraceExporter{public:static std::string Export(const std::vector<Span>& spans){return TraceExporter::ToChromeTrace(spans);}};
 class PlatformDiagnostics{public:static std::string Name();static std::uint64_t ProcessId();static std::size_t HardwareConcurrency();};
 class PlatformCrashHandler{public:static bool SupportsNativeMinidump();};
 }
