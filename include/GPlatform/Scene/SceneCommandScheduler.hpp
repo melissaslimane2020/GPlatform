@@ -205,6 +205,24 @@ namespace GPlatform::Scene
             return executed;
         }
 
+        // Cancels all pending, paused, or executing jobs. Executing callbacks are
+        // allowed to finish, but their completion is marked Cancelled.
+        std::size_t CancelAll()
+        {
+            std::lock_guard lock(m_mutex);
+            std::size_t cancelled = 0;
+            for (const auto& job : m_jobs)
+            {
+                if (IsTerminal(job->snapshot.state)) continue;
+                if (job->snapshot.state == ScheduledCommandState::Executing)
+                    job->cancelRequested = true;
+                else
+                    job->snapshot.state = ScheduledCommandState::Cancelled;
+                ++cancelled;
+            }
+            return cancelled;
+        }
+
         [[nodiscard]] bool Get(ScheduledCommandId id, ScheduledCommandSnapshot& result) const
         {
             std::lock_guard lock(m_mutex);
