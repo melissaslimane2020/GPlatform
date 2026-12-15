@@ -593,4 +593,18 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
     endif()
     add_test(NAME GPlatform.EventBusStressIntegration COMMAND GPlatformEventBusStressIntegrationTests)
     set_tests_properties(GPlatform.EventBusStressIntegration PROPERTIES LABELS "stress;event-bus" TIMEOUT 90)
+
+    add_executable(GPlatformECSStressIntegrationTests
+        tests/Core/ECSStressIntegrationTests.cpp
+    )
+    target_include_directories(GPlatformECSStressIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformECSStressIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformECSStressIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformECSStressIntegrationTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformECSStressIntegrationTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformECSStressIntegrationTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.ECSStressIntegration COMMAND GPlatformECSStressIntegrationTests)
+    set_tests_properties(GPlatform.ECSStressIntegration PROPERTIES LABELS "stress;ecs;integration" TIMEOUT 120)
 endif()
