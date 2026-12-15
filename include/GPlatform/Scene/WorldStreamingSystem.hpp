@@ -316,13 +316,16 @@ namespace GPlatform::Scene
                     }
                     const EntityId id = world.CreateEntity(entity.name, entity.id);
                     if (auto* target = world.FindEntity(id)) target->enabled = entity.enabled;
+                    // Track the newly-created entity before copying components.
+                    // CopyEntityComponentsTo can reject a non-copyable component;
+                    // rollback must also destroy the entity whose copy just failed.
+                    restored.push_back(id);
                     if (!result.payload.CopyEntityComponentsTo(entity.id, world, id))
                     {
                         region.error = "Region contains a component that cannot be copied.";
                         valid = false;
                         break;
                     }
-                    restored.push_back(id);
                 }
                 if (!valid)
                 {
