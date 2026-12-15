@@ -32,6 +32,8 @@ The host supplies \`RuntimePluginHostApiV1\` to \`onLoad\`:
 
 The host rejects unknown capability bits and any capability not granted by the runtime. Event payloads are copied by the host and limited to 16 MiB. A plugin must check every host API return value.
 
+Named plugin events use the runtime EventBus routing layer: a subscription registers the event name as its route and the owning plugin ID as its target system. Publishing an event name dispatches only to listeners registered for that route; unrelated plugin routes are not invoked. Route subscriptions are removed during plugin cleanup, after callback admission is closed and in-flight callbacks have drained. The same EventBus filtering policy applies before routed listeners execute.
+
 This is capability gating for the exposed host API, **not an OS sandbox**. A native DLL executes with the process privileges and can call operating-system APIs or access process memory. Only load trusted plugin binaries.
 
 ## Lifecycle and safe points
