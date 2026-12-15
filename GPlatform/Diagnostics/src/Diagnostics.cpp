@@ -1,5 +1,7 @@
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 #include <cstdlib>
+#include <stdexcept>
+#include <sstream>
 #include <exception>
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -27,6 +29,41 @@ return"Apple";
 return"Linux";
 #else
 return"Unknown";
+#endif
+}
+std::uint64_t PlatformDiagnostics::ProcessId(){
+#if defined(_WIN32)
+return GetCurrentProcessId();
+#else
+return static_cast<std::uint64_t>(getpid());
+#endif
+}
+std::size_t PlatformDiagnostics::HardwareConcurrency(){return std::max(1u,std::thread::hardware_concurrency());}
+bool PlatformCrashHandler::SupportsNativeMinidump(){return false;}
+}
+
+#include <stdexcept>
+#include <exception>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+namespace GPlatform::Diagnostics {
+void HealthMonitor::Register(HealthCheck c){if(c.name.empty()||!c.check)return;std::lock_guard l(mutex_);checks_.push_back(std::move(c));}
+HealthSnapshot HealthMonitor::Evaluate()const{std::vector<HealthCheck>copy;{std::lock_guard l(mutex_);copy=checks_;}HealthSnapshot out;for(auto&c:copy){++out.checksRun;try{auto r=c.check();if(r)++out.checksPassed;else out.alerts.push_back({c.name,r.Message(),DiagnosticSeverity::Error});}catch(const std::exception&e){out.alerts.push_back({c.name,e.what(),DiagnosticSeverity::Error});}catch(...){out.alerts.push_back({c.name,"unknown exception",DiagnosticSeverity::Error});}}return out;}
+std::string PlatformDiagnostics::Name(){
+#if defined(_WIN32)
+return "Windows";
+#elif defined(__ANDROID__)
+return "Android";
+#elif defined(__APPLE__)
+return "Apple";
+#elif defined(__linux__)
+return "Linux";
+#else
+return "Unknown";
 #endif
 }
 std::uint64_t PlatformDiagnostics::ProcessId(){
