@@ -57,7 +57,7 @@ class MetricRegistry{public:std::shared_ptr<Counter>GetCounter(const std::string
 struct TraceId{std::string value;static TraceId Generate();bool Empty()const{return value.empty();}};
 struct TraceContext{TraceId traceId;std::string spanId,parentSpanId;};
 struct Span{TraceContext context;std::string name;std::chrono::steady_clock::time_point start,end;bool ended{};};
-class Tracer{public:std::shared_ptr<Span>StartSpan(std::string,const TraceContext*parent=nullptr);void EndSpan(const std::shared_ptr<Span>&);std::vector<Span>Snapshot()const;private:mutable std::mutex mutex_;std::vector<Span>spans_;};
+class Tracer{public:explicit Tracer(std::size_t capacity=100000):capacity_(std::max<std::size_t>(1,capacity)){}std::shared_ptr<Span>StartSpan(std::string,const TraceContext*parent=nullptr);void EndSpan(const std::shared_ptr<Span>&);std::vector<Span>Snapshot()const;void Clear();private:std::size_t capacity_;mutable std::mutex mutex_;std::vector<Span>spans_;};
 class SpanScope{public:SpanScope(Tracer&t,std::string n,const TraceContext*p=nullptr):t_(t),s_(t.StartSpan(std::move(n),p)){}~SpanScope(){t_.EndSpan(s_);}std::shared_ptr<Span>Get()const{return s_;}private:Tracer&t_;std::shared_ptr<Span>s_;};
 struct ProfileEntry{std::uint64_t calls{};double totalMs{},minMs{},maxMs{};};
 struct ProfileSnapshot{std::map<std::string,ProfileEntry>entries;};
