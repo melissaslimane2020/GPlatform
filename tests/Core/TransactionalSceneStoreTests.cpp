@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/TransactionalSceneStore.hpp"
+#include "GPlatform/Scene/SceneIntegrity.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -51,6 +52,49 @@ namespace
 
         std::filesystem::remove(path, ignored);
         std::filesystem::remove(TransactionalSceneStore::BackupPath(path), ignored);
+    }
+
+    void TestMalformedAndOversizedArchivesAreRejectedBeforeCommit()
+    {
+        const auto path = std::filesystem::temp_directory_path() / "GPlatform.TransactionalScene.security.gscene";
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+
+        Scene trusted;
+        trusted.id = "trusted-scene";
+        trusted.world.CreateEntity("Trusted entity");
+        Require(SceneSerializer::Save(trusted, path), "Could not create trusted security-test scene.");
+
+        Scene destination;
+        destination.id = "must-remain-unchanged";
+        destination.world.CreateEntity("Existing live entity");
+
+        // A single hostile record must be rejected before getline/parser allocations grow.
+        {
+            std::ofstream hostile(path, std::ios::binary | std::ios::trunc);
+            Require(static_cast<bool>(hostile), "Could not create oversized-record fixture.");
+            hostile << "GPLATFORM_SCENE 8\\nSCENE \\"hostile\\" \\"Hostile\\"\\n";
+            hostile << "UNKNOWN ";
+            for (std::size_t i = 0; i < 1024u * 1024u + 1u; ++i) hostile.put('A');
+            hostile << '\\n';
+        }
+        Require(!SceneSerializer::Load(destination, path), "Oversized record was accepted.");
+        Require(destination.id == "must-remain-unchanged",
+            "Rejected archive modified the live destination scene.");
+
+        // Sparse files are rejected by file-size metadata before checksum allocation.
+        {
+            std::ofstream oversized(path, std::ios::binary | std::ios::trunc);
+            Require(static_cast<bool>(oversized), "Could not create oversized archive fixture.");
+            oversized.seekp(static_cast<std::streamoff>(SceneIntegrity::MaximumSceneFileBytes));
+            oversized.put('X');
+        }
+        Require(!SceneIntegrity::Verify(path), "Archive larger than the configured cap was accepted.");
+        Require(!SceneSerializer::Load(destination, path), "Oversized archive reached deserialization.");
+        Require(destination.id == "must-remain-unchanged",
+            "Oversized archive modified the live destination scene.");
+
+        std::filesystem::remove(path, ignored);
     }
 
     void TestInvalidNewSceneDoesNotReplaceCommittedGeneration()
