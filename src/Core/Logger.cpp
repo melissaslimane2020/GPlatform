@@ -32,6 +32,9 @@ namespace GPlatform::Core
             std::wstring message;
             std::wstring source;
             std::wstring category;
+            std::chrono::system_clock::time_point timestamp{};
+            std::uint64_t threadId = 0;
+            std::wstring subsystem;
         };
         struct SinkRegistration final
         {
@@ -63,9 +66,13 @@ namespace GPlatform::Core
 
         std::wstring FormatLine(const LogRecord& record)
         {
-            const auto now = std::time(nullptr);
-            std::tm localTime{};
-            localtime_s(&localTime, &now);
+            const auto timestamp = record.timestamp.time_since_epoch().count() == 0
+                ? std::chrono::system_clock::now() : record.timestamp;
+            const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
+                timestamp.time_since_epoch());
+            const auto seconds = std::chrono::system_clock::to_time_t(timestamp);
+            std::tm utcTime{};
+            gmtime_s(&utcTime, &seconds);
             const wchar_t* label = L"INFO";
             switch (record.level)
             {
@@ -76,22 +83,17 @@ namespace GPlatform::Core
             case LogLevel::Fatal: label = L"FATAL"; break;
             default: break;
             }
-            wchar_t timestamp[32]{};
-            std::wstring line;
-            line.reserve(record.message.size() + record.source.size() + record.category.size() + 80);
-            line += L"[";
-            if (std::wcsftime(timestamp, std::size(timestamp), L"%Y-%m-%d %H:%M:%S", &localTime) > 0)
-                line += timestamp;
-            line += L"] [";
-            line += label;
-            line += L"] [";
-            line += record.source;
-            line += L"] [";
-            line += record.category;
-            line += L"] ";
-            line += record.message;
-            line += L"\r\n";
-            return line;
+            std::wostringstream line;
+            line << L"["
+                << std::put_time(&utcTime, L"%Y-%m-%dT%H:%M:%S")
+                << L"." << std::setw(3) << std::setfill(L'0')
+                << (milliseconds.count() % 1000)
+                << L"Z] [" << label << L"] [thread=" << record.threadId
+                << L"] [subsystem=" << record.subsystem
+                << L"] [source=" << record.source
+                << L"] [category=" << record.category << L"] "
+                << record.message << L"\\r\\n";
+            return line.str();
         }
         bool ContainsInsensitive(const std::vector<std::wstring>& values, std::wstring_view value)
         {
@@ -274,6 +276,10 @@ namespace GPlatform::Core
 
     void Logger::Write(LogLevel level, std::wstring_view message,
         std::wstring_view source, std::wstring_view category) noexcept
+    { Write(level, message, source, category, source); }
+
+    void Logger::Write(LogLevel level, std::wstring_view message,
+        std::wstring_view source, std::wstring_view category, std::wstring_view subsystem) noexcept
     {
         try
         {
@@ -302,6 +308,9 @@ namespace GPlatform::Core
             record.message.assign(message);
             record.source.assign(source);
             record.category.assign(category);
+            record.timestamp = std::chrono::system_clock::now();
+            record.threadId = static_cast<std::uint64_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
+            record.subsystem.assign(subsystem);
             state.queue.emplace_back(std::move(record));
             ++state.accepted;
             lock.unlock(); state.hasWork.notify_one();
@@ -330,6 +339,9 @@ namespace GPlatform::Core
                 record.message = std::move(queued.message);
                 record.source = std::move(queued.source);
                 record.category = std::move(queued.category);
+                record.timestamp = queued.timestamp;
+                record.threadId = queued.threadId;
+                record.subsystem = std::move(queued.subsystem);
                 record.formattedMessage = FormatLine(record);
                 {
                     std::lock_guard fileLock(state.fileMutex);
