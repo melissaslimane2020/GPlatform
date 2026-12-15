@@ -191,6 +191,10 @@ namespace GPlatform::Scene
             if (!(file >> signature >> version) || signature != "GPLATFORM_SCENE" ||
                 (version == 0 || version > SceneSchemaMigrationRegistry::CurrentVersion))
                 return false;
+            // Current-format files must carry a verified integrity trailer.
+            // Only pre-checksum legacy versions are eligible for migration reads.
+            if (!hasChecksum && version >= SceneSchemaMigrationRegistry::CurrentVersion)
+                return false;
 
             Scene candidate;
             std::string command, wideName;
