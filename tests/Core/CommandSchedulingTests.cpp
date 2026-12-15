@@ -53,6 +53,40 @@ int main()
         assert(calls == 1);
     }
 
+    // Rescheduling replaces a pending deadline instead of creating a duplicate job.
+    {
+        SceneCommandScheduler scheduler;
+        int calls = 0;
+        const auto id = scheduler.ScheduleAt(origin + std::chrono::seconds(2), [&]() {
+            ++calls;
+            SceneCommandReport report;
+            report.appliedCommands = 1;
+            return report;
+        });
+        assert(scheduler.Reschedule(id, origin + std::chrono::seconds(8)));
+        assert(scheduler.Pump(origin + std::chrono::seconds(7)) == 0);
+        assert(scheduler.Pump(origin + std::chrono::seconds(8)) == 1);
+        assert(calls == 1);
+    }
+
+    // Absolute wall-clock dates are converted to monotonic deadlines.
+    {
+        SceneCommandScheduler scheduler;
+        int calls = 0;
+        const auto id = scheduler.ScheduleAtWallClock(
+            std::chrono::system_clock::now() - std::chrono::seconds(1), [&]() {
+                ++calls;
+                SceneCommandReport report;
+                report.appliedCommands = 1;
+                return report;
+            });
+        assert(scheduler.Pump() == 1);
+        assert(calls == 1);
+        ScheduledCommandSnapshot snapshot;
+        assert(scheduler.Get(id, snapshot));
+        assert(snapshot.state == ScheduledCommandState::Completed);
+    }
+
     // Repeating work runs once per pump, skips missed intervals, and can be cancelled.
     {
         SceneCommandScheduler scheduler;
