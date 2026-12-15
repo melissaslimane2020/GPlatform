@@ -30,6 +30,17 @@ namespace GPlatform::Core
         std::vector<std::wstring> excludedCategories;
     };
 
+    struct LogRotationPolicy final
+    {
+        // Rotate before a write would make the active file exceed this size.
+        // A value of zero disables size-based rotation.
+        std::uintmax_t maximumFileBytes = 10u * 1024u * 1024u;
+        // Number of archived files retained. Zero removes the previous active file.
+        std::size_t maximumArchives = 5;
+        // Rotate when the local calendar date changes.
+        bool rotateDaily = true;
+    };
+
     struct LoggerStatistics final
     {
         std::uint64_t accepted = 0;
@@ -58,6 +69,9 @@ namespace GPlatform::Core
         // Replaces the immutable filter snapshot atomically; safe during concurrent writes.
         static bool SetFilter(LogFilter filter) noexcept;
         static void ResetFilter() noexcept;
+        // Changes the writer-thread rotation policy. Safe while logging is active.
+        static bool SetRotationPolicy(LogRotationPolicy policy) noexcept;
+        static LogRotationPolicy GetRotationPolicy() noexcept;
         static LogFilter GetFilter();
         // Waits until all records accepted before the call have reached the file.
         static bool Flush() noexcept;
