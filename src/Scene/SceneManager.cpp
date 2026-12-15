@@ -29,6 +29,15 @@ namespace GPlatform::Scene
         }
         std::string instanceId;
         if (!m_instancing.Instantiate(*m_current, instanceId, error)) return false;
+        Scene* isolatedScene = m_instancing.GetInstance(instanceId);
+        if (!isolatedScene)
+        {
+            (void)m_instancing.DestroyInstance(instanceId);
+            if (error) *error = "The isolated scene instance could not be resolved.";
+            return false;
+        }
+        isolatedScene->name = m_current->name;
+        isolatedScene->dirty = false;
         m_editorSandboxId = std::move(instanceId);
         m_editorSandboxBaseSceneId = m_current->id;
         m_editorSandboxBaseGeneration = m_generation;
