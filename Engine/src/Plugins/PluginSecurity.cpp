@@ -1,6 +1,7 @@
 #include "Engine/Plugins/PluginSecurity.hpp"
 #include <array>
 #include <cstdint>
+#include <exception>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
