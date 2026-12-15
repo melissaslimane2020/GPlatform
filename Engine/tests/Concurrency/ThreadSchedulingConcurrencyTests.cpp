@@ -67,4 +67,15 @@ int main(){
  assert(racing_executed==static_cast<int>(racing_stats.submitted));
  assert(racing_stats.completed==racing_stats.submitted&&racing_stats.queued==0&&racing_stats.active==0);
 
+ // Every worker may wait for nested work at once. Helping waits must keep
+ // the pool making progress rather than occupying all workers indefinitely.
+ Engine::ThreadPool nested_pool(4);
+ std::vector<std::future<int>> nested_parents;
+ for(int parent=0;parent<4;++parent)nested_parents.push_back(nested_pool.submit([&,parent]{
+  auto child=nested_pool.submit([parent]{return parent*10;});
+  return nested_pool.wait_and_help(child)+1;
+ }));
+ for(int parent=0;parent<4;++parent)assert(nested_parents[parent].get()==parent*10+1);
+ nested_pool.shutdown();
+
 }
