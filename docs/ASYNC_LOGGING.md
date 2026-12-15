@@ -29,3 +29,16 @@ ctest --test-dir build -C Release --output-on-failure -R GPlatform.AsyncLogger
 ```
 
 The asynchronous logger test exercises concurrent producers, informational/warning/error records, Unicode text, flush/drain behavior, size-triggered rotation, archive retention, persisted record counts, idempotent shutdown, and logger restart. Daily rotation is driven by the local calendar date and is evaluated by the writer before each persisted record.
+
+
+## Log retention management
+
+`LogRetentionPolicy` is part of the atomically published `RuntimeLogConfig` snapshot. Its defaults retain rotated `editor.*.log` archives for 30 days; `maximumTotalBytes = 0` disables the aggregate archive-size limit. The active `editor.log` file and unrelated files are never candidates for retention deletion.
+
+- `Logger::SetRetentionPolicy` validates and publishes a new policy while logging continues. `Logger::GetRetentionPolicy` returns the current policy.
+- `protectedFileNames` contains exact archive filenames that are exempt from both age/size cleanup and rotation archive pruning. Path separators and traversal names are rejected.
+- `Logger::RunRetentionCleanupNow` performs a synchronous sweep and reports filesystem failures. The logger also sweeps at initialization, at least once per minute while running (including under continuous log traffic), and while idle.
+- When `maximumTotalBytes` is set, the oldest unprotected archives are removed until the retained archive set is within the configured budget. Expired archives are removed regardless of the size budget.
+- `Logger::Statistics()` exposes cumulative deleted file/byte counts, protected-file encounters, cleanup errors, and the Unix timestamp of the last successful sweep.
+
+The asynchronous logger test creates aged, recent, protected, and unrelated files and verifies actual deletion, preservation, and reclaimed-byte statistics.
