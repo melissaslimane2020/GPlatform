@@ -29,7 +29,7 @@ namespace
         StopWorldId = 15016, DestroyWorldId = 15017, ResetWorldId = 15018, CreateEntityId = 15020,
         DeleteEntityId = 15021, RenameEntityId = 15022, AddTransformId = 15023,
         RemoveTransformId = 15024, SaveWorldId = 15030, LoadWorldId = 15031, ValidateWorldId = 15032,
-        ApplyWorldId = 15033, ParentIdEdit = 15034, ReparentEntityId = 15035,
+        ApplyWorldId = 15033, ImportActiveSceneId = 15042, ParentIdEdit = 15034, ReparentEntityId = 15035,
         EnableSubtreeId = 15036, DisableSubtreeId = 15037, TransformXId = 15038,
         TransformYId = 15039, TransformZId = 15040, ApplyTransformId = 15041;
 
@@ -161,6 +161,71 @@ namespace
         const auto selected = SelectedWorldId();
         RefreshWorlds(selected);
         RefreshEntities();
+    }
+
+    bool ImportActiveScene(const bool reportStatus)
+    {
+        if (!g_scenes)
+        {
+            if (reportStatus) Status(L"Scene integration is unavailable: SceneManager was not supplied.");
+            return false;
+        }
+        const Scene::Scene* source = g_scenes->GetCurrentScene();
+        if (!source)
+        {
+            if (reportStatus) Status(L"There is no active editor scene to import.");
+            return false;
+        }
+
+        const std::string importedId = "editor-scene-" + std::to_string(g_nextWorld++);
+        std::string error;
+        const std::string importedName = source->name.empty()
+            ? "Active Editor Scene" : Utf8(source->name);
+        if (!g_manager.CreateWorld(importedId, importedName, &error) ||
+            !g_manager.InitializeWorld(importedId, &error))
+        {
+            if (g_manager.ContainsWorld(importedId))
+                (void)g_manager.DestroyWorld(importedId);
+            if (reportStatus) Status(std::wstring(error.begin(), error.end()));
+            return false;
+        }
+
+        Scene::World* destination = g_manager.GetWorld(importedId);
+        bool copied = destination != nullptr;
+        for (const auto& entity : source->world.GetEntities())
+        {
+            if (!copied) break;
+            const auto newId = destination->CreateEntity(entity.name, entity.id);
+            if (auto* created = destination->FindEntity(newId))
+                created->enabled = entity.enabled;
+            copied = source->world.CopyEntityComponentsTo(entity.id, *destination, newId);
+        }
+        if (copied)
+        {
+            for (const auto& entity : source->world.GetEntities())
+            {
+                const auto parent = source->world.GetParent(entity.id);
+                if (parent != 0 && !destination->SetParent(entity.id, parent))
+                {
+                    copied = false;
+                    break;
+                }
+            }
+        }
+        if (!copied)
+        {
+            (void)g_manager.DestroyWorld(importedId);
+            if (reportStatus)
+                Status(L"Active scene import failed while copying entities, components, or hierarchy.");
+            return false;
+        }
+
+        (void)g_manager.SetActiveWorld(importedId, &error);
+        RefreshWorlds(importedId);
+        RefreshEntities();
+        if (reportStatus)
+            Status(L"Active editor scene imported into an isolated managed world. Apply to Editor Scene commits edits back.");
+        return true;
     }
 
     std::filesystem::path ChooseSnapshot(bool save)
@@ -350,6 +415,9 @@ namespace
                 return;
             }
             break;
+        case ImportActiveSceneId:
+            (void)ImportActiveScene(true);
+            return;
         case ApplyWorldId:
             if (world && g_scenes)
             {
@@ -431,10 +499,16 @@ namespace
             Control(window,L"BUTTON",L"Disable Subtree",BS_PUSHBUTTON,729,408,112,24,DisableSubtreeId);
             const struct { int id; const wchar_t* text; int x; int w; } snapshotButtons[] = {
                 {SaveWorldId,L"Save Snapshot",12,120},{LoadWorldId,L"Load Snapshot",140,120},
-                {ValidateWorldId,L"Validate Hierarchy",268,150},{ApplyWorldId,L"Apply to Editor Scene",428,170}};
+                {ValidateWorldId,L"Validate Hierarchy",268,150},{ApplyWorldId,L"Apply to Editor Scene",428,170},
+                {ImportActiveSceneId,L"Import Active Scene",610,180}};
             for (const auto& b : snapshotButtons)
                 Control(window,L"BUTTON",b.text,BS_PUSHBUTTON,b.x,446,b.w,26,b.id);
-            g_status = Control(window, L"STATIC", L"Ready. Create a world to begin editing.", SS_LEFT, 12, 478, 820, 28, StatusId);
+            g_status = Control(window, L"STATIC", L"Connecting to the active editor scene...", SS_LEFT, 12, 478, 820, 28, StatusId);
+            if (g_manager.WorldCount() == 0)
+            {
+                if (!ImportActiveScene(false))
+                    Status(L"No managed worlds yet. Open a scene, then use Import Active Scene or Create World.");
+            }
             RefreshWorlds(); RefreshEntities();
             SetTimer(window, WorldTickTimerId, 16, nullptr);
             return 0;
