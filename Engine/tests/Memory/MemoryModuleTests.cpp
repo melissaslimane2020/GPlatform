@@ -7,6 +7,10 @@
 #include <vector>
 
 struct TestResource { explicit TestResource(int n):value(n){} int value; };
+struct ReentrantResource {
+    Engine::ResourceManager* owner{};
+    ~ReentrantResource() { if(owner) (void)owner->live_count(); }
+};
 
 int main(){
  Engine::HeapAllocator heap;
@@ -96,5 +100,13 @@ int main(){
  }
  for(auto& worker:resource_workers) worker.join();
  assert(concurrent_ok && resources.live_count()==0);
+
+ Engine::ResourceManager reentrant_manager;
+ auto reentrant_handle=reentrant_manager.create<ReentrantResource>();
+ auto reentrant_pin=reentrant_manager.get(reentrant_handle);
+ reentrant_pin->owner=&reentrant_manager;
+ reentrant_pin.reset();
+ assert(reentrant_manager.destroy(reentrant_handle));
+ assert(reentrant_manager.live_count()==0);
  return 0;
 }
