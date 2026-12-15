@@ -281,6 +281,7 @@ namespace GPlatform::Core
                 std::lock_guard lock(state.mutex);
                 if (!state.writer.joinable())
                 {
+                    std::lock_guard fileLock(state.fileMutex);
                     if (state.file.is_open()) state.file.close();
                     state.running = false;
                     return;
@@ -291,7 +292,10 @@ namespace GPlatform::Core
             state.hasSpace.notify_all();
             state.writer.join();
             std::lock_guard lock(state.mutex);
-            if (state.file.is_open()) state.file.close();
+            {
+                std::lock_guard fileLock(state.fileMutex);
+                if (state.file.is_open()) state.file.close();
+            }
             state.stopping = false;
         }
         catch (...)
