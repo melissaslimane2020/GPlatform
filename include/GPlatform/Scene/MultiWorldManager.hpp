@@ -123,9 +123,20 @@ namespace GPlatform::Scene
             return true;
         }
 
+        [[nodiscard]] bool ResetWorld(const std::string& id, std::string* error = nullptr)
+        {
+            if (m_isTicking) return Fail(error, "Worlds cannot be reset during a multi-world tick.");
+            Entry* entry = Find(id);
+            if (!entry) return Fail(error, "World ID was not found.");
+            if (!entry->lifecycle->Reset(error)) return false;
+            ClearError();
+            return true;
+        }
+
         [[nodiscard]] bool TickWorld(const std::string& id, float deltaSeconds,
             std::string* error = nullptr)
         {
+            if (m_isTicking) return Fail(error, "Nested world ticking is not allowed.");
             Entry* entry = Find(id);
             if (!entry) return Fail(error, "World ID was not found.");
             if (!std::isfinite(deltaSeconds) || deltaSeconds < 0.0f)
