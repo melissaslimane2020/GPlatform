@@ -13,6 +13,30 @@
 - Created, destroyed, and failed operations publish typed events through the configured EventBus.
 - `ReplaceTemplate` atomically replaces the stored template snapshot for future instances; existing instances remain unchanged.
 
+## SceneManager integration
+
+`SceneManager` exposes the instancing service directly through `RegisterSceneTemplate`, `ReplaceSceneTemplate`, `InstantiateSceneTemplate`, `InstantiateSceneCopy`, `GetSceneInstance`, and `DestroySceneInstance`. This keeps the active editing scene separate while allowing multiple scene instances to coexist. Its configured EventBus is also forwarded to the instance system.
+
+Example:
+
+```cpp
+SceneManager scenes;
+Scene& source = scenes.NewScene(L"Reusable Level");
+const auto root = source.world.CreateEntity("Level Root");
+
+std::string error;
+if (!scenes.RegisterSceneTemplate("level-template", source, &error))
+    throw std::runtime_error(error);
+
+std::string instanceId;
+if (!scenes.InstantiateSceneTemplate("level-template", instanceId, &error))
+    throw std::runtime_error(error);
+
+Scene* instance = scenes.GetSceneInstance(instanceId);
+// Modify instance->world independently of source.world.
+(void)root;
+```
+
 ## Ownership and integration
 
 The system owns all registered template snapshots and all instantiated Scene/World objects. It does not replace the active scene in `SceneManager`: callers can keep multiple instances alive concurrently and decide which one(s) to attach to runtime/editor systems. Call `SetEventBus` to route instance World and instancing events through the engine EventBus.
