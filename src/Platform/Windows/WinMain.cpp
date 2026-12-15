@@ -2679,6 +2679,11 @@ namespace
                 const auto frameTime = std::chrono::steady_clock::now();
                 const double frameDelta = std::chrono::duration<double>(frameTime - g_lastFrameTime).count();
                 g_lastFrameTime = frameTime;
+                auto* scheduledScene = g_gameRuntime.IsPlaying()
+                    ? g_gameRuntime.GetRuntimeScene() : g_scenes.GetCurrentScene();
+                const auto scheduledCount = g_panels.PumpScheduledCommands(scheduledScene);
+                if (scheduledCount > 0 && !g_gameRuntime.IsPlaying())
+                    g_panels.RefreshHierarchy(scheduledScene);
                 RECT client{};
                 GetClientRect(window, &client);
                 g_panels.AdvanceSponsorTicker(client.right - client.left);
