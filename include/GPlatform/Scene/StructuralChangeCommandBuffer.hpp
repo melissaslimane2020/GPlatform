@@ -23,9 +23,10 @@ namespace GPlatform::Scene
         {
             std::size_t index = InvalidIndex;
             const StructuralChangeCommandBuffer* owner = nullptr;
+            std::uint64_t epoch = 0;
             [[nodiscard]] explicit operator bool() const noexcept
             {
-                return owner != nullptr && index != InvalidIndex;
+                return owner != nullptr && index != InvalidIndex && epoch != 0;
             }
             static constexpr std::size_t InvalidIndex = static_cast<std::size_t>(-1);
         };
@@ -56,7 +57,7 @@ namespace GPlatform::Scene
                 tickets[ticketIndex] = handle;
                 return true;
             });
-            return EntityTicket{ticketIndex, this};
+            return EntityTicket{ticketIndex, this, m_ticketEpoch};
         }
 
         [[nodiscard]] bool DestroyEntity(EntityHandle handle)
@@ -193,6 +194,8 @@ namespace GPlatform::Scene
             }
             m_flushing = false;
             m_lastReport = report;
+            ++m_ticketEpoch;
+            if (m_ticketEpoch == 0) ++m_ticketEpoch;
             return report;
         }
 
@@ -204,6 +207,8 @@ namespace GPlatform::Scene
             if (m_flushing) return;
             m_commands.clear();
             m_ticketCount = 0;
+            ++m_ticketEpoch;
+            if (m_ticketEpoch == 0) ++m_ticketEpoch;
         }
 
     private:
@@ -211,6 +216,7 @@ namespace GPlatform::Scene
         World* m_world = nullptr;
         std::vector<Command> m_commands;
         std::size_t m_ticketCount = 0;
+        std::uint64_t m_ticketEpoch = 1;
         bool m_flushing = false;
         FlushReport m_lastReport;
 
@@ -225,7 +231,7 @@ namespace GPlatform::Scene
         [[nodiscard]] EntityHandle Resolve(EntityTicket ticket,
             const std::vector<EntityHandle>& tickets) const noexcept
         {
-            if (ticket.owner != this || ticket.index >= tickets.size()) return {};
+            if (ticket.owner != this || ticket.epoch != m_ticketEpoch || ticket.index >= tickets.size()) return {};
             return tickets[ticket.index];
         }
     };
