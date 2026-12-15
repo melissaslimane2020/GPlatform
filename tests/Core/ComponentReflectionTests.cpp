@@ -88,6 +88,13 @@ int main()
     Require(reflection.FindByCategory("Equipment").size() == 1);
     Require(reflection.FindByProperty("damage").size() == 1);
     Require(reflection.ComponentCount() == 2);
+    const auto discovered = reflection.DiscoverComponents(world);
+    Require(discovered.size() == 3); // Transform plus the two explicitly registered components.
+    bool foundHealthPool = false;
+    for (const auto& type : discovered)
+        if (type.metadata && type.metadata->id == "game.health")
+            foundHealthPool = type.instanceCount == 1;
+    Require(foundHealthPool);
 
     const auto initial = reflection.GetProperty(world, soldier, "game.health", "health");
     Require(initial && std::get<std::int64_t>(*initial) == 100);
