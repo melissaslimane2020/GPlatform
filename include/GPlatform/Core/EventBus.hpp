@@ -62,8 +62,8 @@ namespace GPlatform::Core
     };
 
     // Typed event delivery with optional explicit route and system destinations.
-    // Unsubscribe is safe during dispatch: snapshots retain slots, while the active
-    // flag prevents a removed listener from being invoked later in that snapshot.
+    // Snapshots retain slots safely while deactivation prevents later invocation.
+    // Scoped handles deactivate automatically; inactive registrations are compacted lazily.
     class EventBus final
     {
         struct Slot
@@ -372,7 +372,7 @@ namespace GPlatform::Core
             if (found == map.end()) return false;
             for (const auto& slot : found->second)
             {
-                if (slot->id == id && slot->active.exchange(false, std::memory_order_acq_rel))
+                if (slot->id == id && slot->active->exchange(false, std::memory_order_acq_rel))
                     return true;
             }
             return false;
