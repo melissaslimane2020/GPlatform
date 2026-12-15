@@ -145,6 +145,8 @@ namespace
         Require(movedTransform != nullptr, "Expected transform component was not found.");
         movedTransform->position[0] = 101.0f;
         movedTransform->position[2] = 101.0f;
+        Require(!partitioning.Validate(world, &error),
+            "Partition validator did not detect an entity moved before index synchronization.");
         Require(partitioning.Synchronize(world, &error), "Partition migration synchronization failed.");
         Require(partitioning.FindRegion(west, key) && key == WorldRegionKey{1, 1},
             "Entity movement did not migrate its spatial partition membership.");
@@ -168,6 +170,19 @@ namespace
         WorldRegionKey invalid;
         Require(!partitioning.ToRegion(std::numeric_limits<double>::quiet_NaN(), 0.0, invalid),
             "Non-finite coordinates must be rejected.");
+        World scheduledWorld;
+        const EntityId scheduledEntity = scheduledWorld.CreateEntity("scheduled-partition-entity");
+        TransformComponent scheduledTransform;
+        scheduledTransform.position[0] = -125.0f;
+        scheduledWorld.AddComponent<TransformComponent>(scheduledEntity, scheduledTransform);
+        SystemScheduler scheduler;
+        WorldPartitioningSystem scheduledPartitioning(config);
+        const auto registration = scheduledPartitioning.RegisterWith(scheduler);
+        (void)registration;
+        scheduler.Update(scheduledWorld, 1.0f / 60.0f);
+        Require(scheduledPartitioning.FindRegion(scheduledEntity, key) && key == WorldRegionKey{-2, 0},
+            "Scheduler registration did not synchronize live ECS entities into partitions.");
+
         World otherWorld;
         Require(!partitioning.Synchronize(otherWorld, &error),
             "A partition index must reject a different World instance.");
