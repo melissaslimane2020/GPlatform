@@ -882,3 +882,17 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.AssetReferenceResolution PROPERTIES
         LABELS "assets;references;recovery;integration" TIMEOUT 60)
 endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformTransactionalSceneStoreTests
+        tests/Core/TransactionalSceneStoreTests.cpp
+    )
+    target_include_directories(GPlatformTransactionalSceneStoreTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTransactionalSceneStoreTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTransactionalSceneStoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTransactionalSceneStoreTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.TransactionalSceneStore COMMAND GPlatformTransactionalSceneStoreTests)
+    set_tests_properties(GPlatform.TransactionalSceneStore PROPERTIES
+        LABELS "scene;serialization;transaction;rollback;integration" TIMEOUT 60)
+endif()
