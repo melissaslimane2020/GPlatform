@@ -121,6 +121,47 @@ namespace
         Logger::Shutdown();
     }
 
+    void TestSizeBasedRotation(const std::filesystem::path& root)
+    {
+        using namespace GPlatform::Core;
+        Require(Logger::Initialize(), "Logger failed to initialize for rotation test.");
+        LogRotationPolicy policy;
+        policy.maximumFileBytes = 220;
+        policy.maximumArchives = 2;
+        policy.rotateDaily = false;
+        Require(Logger::SetRotationPolicy(policy), "Logger rejected the size rotation policy.");
+        const auto activePath = Logger::LogPath();
+
+        for (int index = 0; index < 12; ++index)
+            Logger::Write(LogLevel::Warning,
+                L"rotation-record-" + std::to_wstring(index) + L"-" + std::wstring(72, L'x'));
+
+        Require(Logger::Flush(), "Logger did not flush after size-based rotation.");
+        Logger::Shutdown();
+
+        std::size_t archiveCount = 0;
+        std::size_t matchingRecords = 0;
+        std::error_code error;
+        for (std::filesystem::directory_iterator it(activePath.parent_path(), error), end;
+            !error && it != end; it.increment(error))
+        {
+            if (!it->is_regular_file(error) || error) { error.clear(); continue; }
+            const auto name = it->path().filename().wstring();
+            if (name.rfind(L"editor.", 0) == 0 && it->path().extension() == L".log")
+                ++archiveCount;
+            std::ifstream input(it->path(), std::ios::binary);
+            std::string line;
+            while (std::getline(input, line))
+                if (line.find("rotation-record-") != std::string::npos) ++matchingRecords;
+        }
+        Require(!error, "Could not enumerate rotated log files.");
+        Require(archiveCount > 0, "Size-based rotation did not create an archive.");
+        Require(archiveCount <= policy.maximumArchives, "Log rotation did not enforce archive retention.");
+        Require(matchingRecords == 12, "Rotation lost or duplicated accepted log records.");
+
+        Require(Logger::SetRotationPolicy(LogRotationPolicy{}), "Logger could not restore default rotation policy.");
+    }
+
     void TestRestart()
     {
         using namespace GPlatform::Core;
@@ -145,6 +186,7 @@ int main()
     {
         TestConcurrentEnqueueAndDrain(root);
         TestRuntimeFiltering();
+        TestSizeBasedRotation(root);
         TestRestart();
         std::filesystem::remove_all(root, error);
         return 0;
