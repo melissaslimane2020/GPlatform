@@ -1,5 +1,5 @@
 #pragma once
-#include "Engine/Core/Error.hpp"
+#include "Engine/Core/Error.hpp"\n#include "Engine/Core/ApiVersion.hpp"
 #include "Engine/Configuration/ConfigStore.hpp"
 #include "Engine/Configuration/LayeredConfig.hpp"
 #include "Engine/Configuration/ConfigWatcher.hpp"

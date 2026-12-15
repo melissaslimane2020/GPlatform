@@ -11,3 +11,6 @@
 - LayeredConfig searches most recently pushed layer first. save_user persists the last layer only. ConfigWatcher callback runs on its watcher thread.
 - BinaryReader bounds-checks reads. SchemaRegistry requires every migration step between the stored and current schema version.
 - EngineRuntime lifecycle and tick are owner-thread operations and are not internally synchronized.
+
+
+- Engine source/API compatibility uses `EngineApiVersionRange` as a half-open interval: minimum inclusive, maximum exclusive. The provider version must share the range's major version and fall inside the interval. This check is not a binary ABI guarantee; dynamically loaded plugins must continue to pass the separate `PluginAbiDescriptor` validation.
