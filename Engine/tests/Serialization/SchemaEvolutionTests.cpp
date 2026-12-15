@@ -51,6 +51,8 @@ void security(){
     SchemaRegistry r;assert(r.register_schema("secure",4));
     assert(r.register_migration("secure",1,2,[](auto in){return Result<Bytes>::success(Bytes(in.begin(),in.end()));}));
     assert(r.register_migration("secure",2,4,[](auto in){return Result<Bytes>::success(Bytes(in.begin(),in.end()));}));
+    assert(r.register_migration("secure",1,3,[](auto in){return Result<Bytes>::success(Bytes(in.begin(),in.end()));}));
+    assert(r.register_migration("secure",3,4,[](auto in){return Result<Bytes>::success(Bytes(in.begin(),in.end()));}));
     assert(!r.register_migration("secure",1,3,[](auto in){return Result<Bytes>::success(Bytes(in.begin(),in.end()));}));
     auto ambiguous=r.migrate("secure",1,4,bytes("x"));assert(!ambiguous&&ambiguous.error().code==ErrorCode::InvalidState);
     SchemaRegistry oversized;assert(oversized.register_schema("large",2));

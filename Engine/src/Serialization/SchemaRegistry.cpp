@@ -25,6 +25,9 @@ Result<void> SchemaRegistry::register_migration(std::string_view id,std::uint32_
     if(schema==schemas_.end())return Result<void>::failure(ErrorCode::NotFound,"Schema not registered",std::string(id));
     if(to>schema->second.latest||from>=schema->second.latest)
         return Result<void>::failure(ErrorCode::InvalidArgument,"Migration versions exceed the registered schema range",std::string(id));
+    std::size_t edge_count=0;
+    for(const auto& [source,targets]:schema->second.migrations){(void)source;edge_count+=targets.size();}
+    if(edge_count>=4096)return Result<void>::failure(ErrorCode::InvalidState,"Schema migration graph exceeds 4096 edges",std::string(id));
     auto& edges=schema->second.migrations[from];
     if(edges.contains(to))return Result<void>::failure(ErrorCode::AlreadyExists,"Migration edge already registered",std::string(id));
     edges.emplace(to,std::move(migration));
@@ -55,27 +58,33 @@ Result<std::vector<std::byte>> SchemaRegistry::migrate(std::string_view id,std::
         if(from==to)return Result<std::vector<std::byte>>::success(std::vector<std::byte>(data.begin(),data.end()));
         if(from>to)return Result<std::vector<std::byte>>::failure(ErrorCode::InvalidArgument,"Downgrade path is not registered; migrations are upgrade-only",std::string(id));
 
-        // Edges are strictly increasing, so the graph is a DAG. Count paths (capped at two)
-        // to reject ambiguous evolution instead of silently selecting a route.
+        // Edges are strictly increasing, so descending version order is a topological traversal.
+        // Count routes (capped at two) iteratively to avoid recursion on attacker-sized registries.
         const auto& graph=schema->second.migrations;
+        std::vector<std::uint32_t> nodes{from,to};
+        for(const auto& [source_version,edges]:graph){
+            if(source_version>=from&&source_version<=to)nodes.push_back(source_version);
+            for(const auto& [target,fn]:edges){(void)fn;if(target>=from&&target<=to)nodes.push_back(target);}
+        }
+        std::sort(nodes.begin(),nodes.end(),std::greater<>());
+        nodes.erase(std::unique(nodes.begin(),nodes.end()),nodes.end());
         std::map<std::uint32_t,unsigned> counts;
         std::map<std::uint32_t,std::uint32_t> next;
-        std::function<unsigned(std::uint32_t)> count_paths=[&](std::uint32_t v)->unsigned{
-            if(v==to)return 1;
-            if(v>to)return 0;
-            if(auto cached=counts.find(v);cached!=counts.end())return cached->second;
+        for(const auto version:nodes){
+            if(version==to){counts[version]=1;continue;}
             unsigned total=0;
-            auto edges=graph.find(v);
+            auto edges=graph.find(version);
             if(edges!=graph.end())for(const auto& [target,fn]:edges->second){
                 (void)fn;if(target>to)continue;
-                const auto c=count_paths(target);
-                if(c&&total==0)next[v]=target;
-                total=std::min(2u,total+c);
+                const auto child=counts.find(target);
+                if(child==counts.end()||child->second==0)continue;
+                if(total==0)next[version]=target;
+                total=std::min(2u,total+child->second);
                 if(total==2)break;
             }
-            counts[v]=total;return total;
-        };
-        const unsigned routes=count_paths(from);
+            counts[version]=total;
+        }
+        const unsigned routes=counts[from];
         if(routes==0)return Result<std::vector<std::byte>>::failure(ErrorCode::NotFound,"No migration path reaches the requested schema version",std::string(id));
         if(routes>1)return Result<std::vector<std::byte>>::failure(ErrorCode::InvalidState,"Ambiguous schema migration paths; register a single canonical route",std::string(id));
         auto current=from;
