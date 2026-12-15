@@ -1,5 +1,6 @@
 #include "GPlatform/Scene/SceneRuntimeSynchronization.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
@@ -40,10 +41,18 @@ int main()
         return 2;
 
     const EntityId entity = firstScene.world.CreateEntity("runtime-change");
-    firstScene.world.AddComponent<TransformComponent>(entity);
+    auto& transform = firstScene.world.AddComponent<TransformComponent>(entity);
+    transform.position[0] = 3.0f;
+    firstScene.world.MarkComponentChanged<TransformComponent>(entity);
     scheduler.Update(firstScene.world, 1.0f / 60.0f);
     if (received.size() != 2 || received.back().fullResynchronization ||
-        received.back().changes.changes.empty())
+        received.back().changes.changes.empty() ||
+        std::none_of(received.back().changes.changes.begin(), received.back().changes.changes.end(),
+            [](const WorldChangeRecord& change)
+            {
+                return change.kind == WorldChangeKind::ComponentUpdated &&
+                    change.component == std::type_index(typeid(TransformComponent));
+            }))
         return 3;
     if (retryAttempts != 1 || retryDeliveries != 1) return 4;
 
