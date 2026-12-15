@@ -27,10 +27,14 @@ namespace
         StartWorldId = 15013, PauseWorldId = 15014, ResumeWorldId = 15015,
         StopWorldId = 15016, DestroyWorldId = 15017, CreateEntityId = 15020,
         DeleteEntityId = 15021, RenameEntityId = 15022, AddTransformId = 15023,
-        RemoveTransformId = 15024, SaveWorldId = 15030, LoadWorldId = 15031, ValidateWorldId = 15032;
+        RemoveTransformId = 15024, SaveWorldId = 15030, LoadWorldId = 15031, ValidateWorldId = 15032,
+        ApplyWorldId = 15033, ParentIdEdit = 15034, ReparentEntityId = 15035,
+        EnableSubtreeId = 15036, DisableSubtreeId = 15037, TransformXId = 15038,
+        TransformYId = 15039, TransformZId = 15040, ApplyTransformId = 15041;
 
     HWND g_window = nullptr, g_worlds = nullptr, g_entities = nullptr,
-        g_worldName = nullptr, g_entityName = nullptr, g_status = nullptr;
+        g_worldName = nullptr, g_entityName = nullptr, g_status = nullptr, g_parentId = nullptr;
+    HWND g_transformFields[3]{};
     HINSTANCE g_instance = nullptr;
     Scene::SceneManager* g_scenes = nullptr;
     std::function<void()> g_onSceneApplied;
