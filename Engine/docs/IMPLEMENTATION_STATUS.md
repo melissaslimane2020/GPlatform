@@ -8,7 +8,7 @@ This document distinguishes implemented behavior from known limits. A feature is
 - **Configuration:** deterministic key/value serialization, typed retrieval, layered precedence, user-layer persistence through IFileSystem, and polling file-change watcher.
 - **Serialization:** bounded binary primitives/strings, schema registration, sequential version migrations, and versioned archive envelope with signature and payload-size validation.
 - **Diagnostics:** scoped CPU timing aggregates, thread-safe counters/gauges, Chrome Trace Event JSON export, replaceable logger sink, and std::terminate report file.
-- **Platform:** native filesystem adapter, OS identification, hardware concurrency, environment lookup, executable path on Windows/Linux; dynamic library abstraction on Windows/POSIX.
+- **Platform:** native filesystem adapter, OS identification, hardware concurrency, environment lookup, executable path on Windows/Linux/macOS; dynamic library abstraction on Windows/POSIX.
 - **Build/distribution:** standalone C++20 static library, Engine::Engine target, CMake install/export package config, minimal example.
 - **Tests authored:** unit, runtime integration, dynamic plugin load, concurrency, stress, and failure-recovery executables.
 ## Explicit limitations
@@ -19,7 +19,6 @@ This document distinguishes implemented behavior from known limits. A feature is
 - Configuration watcher polls file timestamps; it does not guarantee detection of every filesystem event. Layer precedence is insertion order and persistence saves the last layer.
 - Schema migrations are caller-supplied byte transformations; field reflection, declarative schemas, and automatic object serialization are not provided.
 - CrashReporter handles std::terminate; it is not a signal/SEH handler, minidump generator, or guaranteed async-signal-safe crash dump.
-- Platform executable-path support is implemented for Windows and Linux. Other POSIX variants may require a dedicated adapter.
 - No ABI stability promise, allocator diagnostics UI, memory quarantine, scheduler fairness guarantees, event replay, or cross-process IPC.
 ## Validation status
 Source-level tests are present in the repository. This session did not execute CMake configure/build, CTest, sanitizers, or Windows/macOS builds. Do not interpret the presence of test targets as a passing test report.

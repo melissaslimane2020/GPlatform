@@ -1,7 +1,7 @@
 #include "Engine/Configuration/ConfigWatcher.hpp"
 #include <system_error>
 namespace Engine {
-ConfigWatcher::ConfigWatcher(std::filesystem::path p,std::function<void()> cb,std::chrono::milliseconds i):path_(std::move(p)),callback_(std::move(cb)),interval_(i){}
+ConfigWatcher::ConfigWatcher(std::filesystem::path p,std::function<void()> cb,std::chrono::milliseconds i):path_(std::move(p)),callback_(std::move(cb)),interval_(i.count()>0?i:std::chrono::milliseconds(1)){}
 ConfigWatcher::~ConfigWatcher(){stop();}
 bool ConfigWatcher::start(){if(thread_.joinable()||!callback_)return false;stop_=false;thread_=std::thread([this]{run();});return true;}
 void ConfigWatcher::stop(){stop_=true;if(thread_.joinable())thread_.join();}

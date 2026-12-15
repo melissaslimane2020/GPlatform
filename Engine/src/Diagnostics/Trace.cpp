@@ -1,4 +1,5 @@
 #include "Engine/Diagnostics/Trace.hpp"
+#include <functional>
 #include <sstream>
 namespace Engine {
 void TraceRecorder::add(std::string n,std::uint64_t b,std::uint64_t e,std::thread::id t){std::lock_guard l(mutex_);spans_.push_back({std::move(n),b,e,t});}

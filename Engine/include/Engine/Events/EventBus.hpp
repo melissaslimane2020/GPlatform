@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
+#include <utility>
 namespace Engine {
 class EventBus {
  struct Entry{std::size_t id;std::function<void(const void*)> callback;};mutable std::mutex mutex_;std::unordered_map<std::type_index,std::vector<Entry>> entries_;std::size_t next_{1};

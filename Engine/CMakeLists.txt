@@ -7,7 +7,7 @@ option(ENGINE_BUILD_EXAMPLES "Build engine examples" ON)
 find_package(Threads REQUIRED)
 add_library(Engine STATIC
  src/Core/Error.cpp
- src/Memory/LinearArena.cpp src/Memory/Allocator.cpp
+ src/Memory/LinearArena.cpp src/Memory/Allocator.cpp src/Memory/MemoryManager.cpp
  src/Threading/ThreadPool.cpp
  src/Events/EventBus.cpp src/Events/AsyncEventQueue.cpp
  src/Tasks/TaskGraph.cpp
@@ -46,6 +46,7 @@ if(ENGINE_BUILD_TESTS)
  target_link_libraries(engine_recovery_tests PRIVATE Engine::Engine)
  add_test(NAME engine_failure_recovery COMMAND engine_recovery_tests)
  add_library(engine_test_plugin MODULE tests/Plugins/TestPlugin.cpp)
+ target_compile_features(engine_test_plugin PRIVATE cxx_std_20)
  target_include_directories(engine_test_plugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
  add_executable(engine_plugin_tests tests/Plugins/PluginManagerTests.cpp)
  target_link_libraries(engine_plugin_tests PRIVATE Engine::Engine)

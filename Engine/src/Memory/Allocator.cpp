@@ -3,14 +3,14 @@
 #include <limits>
 #include <new>
 namespace Engine {
-void* HeapAllocator::allocate(std::size_t n,std::size_t a){if(!n||!a||(a&(a-1)))return nullptr;try{return ::operator new(n,std::align_val_t(a));}catch(...){return nullptr;}}
-void HeapAllocator::deallocate(void* p,std::size_t,std::size_t a)noexcept{if(p)::operator delete(p,std::align_val_t(a));}
-TrackingAllocator::~TrackingAllocator(){std::vector<std::pair<void*,AllocationRecord>> remaining;{std::lock_guard l(mutex_);for(auto& p:live_)remaining.push_back(p);live_.clear();}for(auto& [p,r]:remaining)upstream_.deallocate(p,r.bytes,r.alignment);}
-void* TrackingAllocator::allocate(std::size_t n,std::size_t a){void* p=upstream_.allocate(n,a);if(!p)return nullptr;try{std::lock_guard l(mutex_);live_.emplace(p,AllocationRecord{n,a});std::size_t current=0;for(auto& [_,r]:live_)current+=r.bytes;peak_bytes_=std::max(peak_bytes_,current);}catch(...){upstream_.deallocate(p,n,a);return nullptr;}return p;}
-void TrackingAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{if(!p)return;AllocationRecord r;{std::lock_guard l(mutex_);auto i=live_.find(p);if(i==live_.end())return;r=i->second;live_.erase(i);}upstream_.deallocate(p,r.bytes,r.alignment);}
+void* HeapAllocator::allocate(std::size_t n,std::size_t a){if(!n||!a||(a&(a-1)))return nullptr;a=std::max(a,alignof(std::max_align_t));try{return ::operator new(n,std::align_val_t(a));}catch(...){return nullptr;}}
+void HeapAllocator::deallocate(void* p,std::size_t,std::size_t a)noexcept{if(p){a=std::max(a,alignof(std::max_align_t));::operator delete(p,std::align_val_t(a));}}
+TrackingAllocator::~TrackingAllocator(){std::lock_guard l(mutex_);for(auto& [p,r]:live_)upstream_.deallocate(p,r.bytes,r.alignment);live_.clear();live_bytes_=0;}
+void* TrackingAllocator::allocate(std::size_t n,std::size_t a){void* p=upstream_.allocate(n,a);if(!p)return nullptr;try{std::lock_guard l(mutex_);auto [it,inserted]=live_.emplace(p,AllocationRecord{n,a});if(!inserted){upstream_.deallocate(p,n,a);return nullptr;}live_bytes_+=n;peak_bytes_=std::max(peak_bytes_,live_bytes_);}catch(...){upstream_.deallocate(p,n,a);return nullptr;}return p;}
+void TrackingAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{if(!p)return;AllocationRecord r;{std::lock_guard l(mutex_);auto i=live_.find(p);if(i==live_.end())return;r=i->second;live_bytes_-=r.bytes;live_.erase(i);}upstream_.deallocate(p,r.bytes,r.alignment);}
 std::vector<std::pair<void*,AllocationRecord>> TrackingAllocator::leaks()const{std::lock_guard l(mutex_);return {live_.begin(),live_.end()};}
 std::size_t TrackingAllocator::live_allocations()const{std::lock_guard l(mutex_);return live_.size();}
-std::size_t TrackingAllocator::live_bytes()const{std::lock_guard l(mutex_);std::size_t n=0;for(auto& [_,r]:live_)n+=r.bytes;return n;}
+std::size_t TrackingAllocator::live_bytes()const{std::lock_guard l(mutex_);return live_bytes_;}
 std::size_t TrackingAllocator::peak_bytes()const{std::lock_guard l(mutex_);return peak_bytes_;}
 PoolAllocator::PoolAllocator(std::size_t n,std::size_t count){block_size_=std::max(n,sizeof(Node));block_size_=(block_size_+alignof(std::max_align_t)-1)&~(alignof(std::max_align_t)-1);if(count&&block_size_>std::numeric_limits<std::size_t>::max()/count)throw std::bad_alloc();capacity_=count;available_=count;in_use_.assign(count,0);if(!count)return;storage_=static_cast<std::byte*>(::operator new(block_size_*count,std::align_val_t(alignof(std::max_align_t))));for(std::size_t i=0;i<count;++i){auto node=reinterpret_cast<Node*>(storage_+i*block_size_);node->next=free_;free_=node;}}
 PoolAllocator::~PoolAllocator(){if(storage_)::operator delete(storage_,std::align_val_t(alignof(std::max_align_t)));}
