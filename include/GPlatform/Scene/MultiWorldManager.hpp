@@ -101,9 +101,7 @@ namespace GPlatform::Scene
             if (!entry) return Fail(error, "World ID was not found.");
             try
             {
-                auto runtimeScope = m_runtimeIsolation.Enter(entry->lifecycle->GetWorld()->GetWorldId());
-                (void)runtimeScope;
-                if (!entry->lifecycle->Initialize(error)) return false;
+                if (!m_runtimeIsolation.Initialize(*entry->lifecycle, error)) return false;
             }
             catch (const std::exception& exception)
             {
@@ -144,7 +142,8 @@ namespace GPlatform::Scene
         {
             Entry* entry = Find(id);
             if (!entry) return Fail(error, "World ID was not found.");
-            if (!entry->lifecycle->Stop()) return Fail(error, entry->lifecycle->LastError());
+            if (!m_runtimeIsolation.Stop(*entry->lifecycle))
+                return Fail(error, entry->lifecycle->LastError());
             ClearError();
             return true;
         }
@@ -156,7 +155,7 @@ namespace GPlatform::Scene
             if (!entry) return Fail(error, "World ID was not found.");
             const auto previousWorldId = entry->lifecycle->GetWorld()
                 ? entry->lifecycle->GetWorld()->GetWorldId() : 0;
-            if (!entry->lifecycle->Shutdown())
+            if (!m_runtimeIsolation.Shutdown(*entry->lifecycle))
                 return Fail(error, entry->lifecycle->LastError());
             m_runtimeIsolation.UnregisterWorld(previousWorldId);
             if (!entry->lifecycle->Create(error)) return false;
@@ -164,9 +163,7 @@ namespace GPlatform::Scene
                 return Fail(error, "A new runtime isolation partition could not be registered after reset.");
             try
             {
-                auto runtimeScope = m_runtimeIsolation.Enter(entry->lifecycle->GetWorld()->GetWorldId());
-                (void)runtimeScope;
-                if (!entry->lifecycle->Initialize(error)) return false;
+                if (!m_runtimeIsolation.Initialize(*entry->lifecycle, error)) return false;
             }
             catch (const std::exception& exception)
             {
@@ -193,9 +190,7 @@ namespace GPlatform::Scene
             bool success = false;
             try
             {
-                auto runtimeScope = m_runtimeIsolation.Enter(entry->lifecycle->GetWorld()->GetWorldId());
-                (void)runtimeScope;
-                success = entry->lifecycle->Tick(scaledDelta);
+                success = m_runtimeIsolation.Tick(*entry->lifecycle, scaledDelta);
             }
             catch (const std::exception& exception)
             {
@@ -239,9 +234,7 @@ namespace GPlatform::Scene
                 {
                     try
                     {
-                        auto runtimeScope = m_runtimeIsolation.Enter(entry.lifecycle->GetWorld()->GetWorldId());
-                        (void)runtimeScope;
-                        tickSucceeded = entry.lifecycle->Tick(scaledDelta);
+                        tickSucceeded = m_runtimeIsolation.Tick(*entry.lifecycle, scaledDelta);
                     }
                     catch (const std::exception& exception)
                     {
@@ -304,7 +297,7 @@ namespace GPlatform::Scene
             if (found == m_worlds.end()) return Fail(error, "World ID was not found.");
             const auto runtimeWorldId = found->second.lifecycle->GetWorld()
                 ? found->second.lifecycle->GetWorld()->GetWorldId() : 0;
-            if (!found->second.lifecycle->Shutdown())
+            if (!m_runtimeIsolation.Shutdown(*found->second.lifecycle))
                 return Fail(error, found->second.lifecycle->LastError());
             m_worlds.erase(found);
             m_runtimeIsolation.UnregisterWorld(runtimeWorldId);
@@ -330,7 +323,7 @@ namespace GPlatform::Scene
             {
                 const auto runtimeWorldId = entry.lifecycle->GetWorld()
                     ? entry.lifecycle->GetWorld()->GetWorldId() : 0;
-                if (!entry.lifecycle->Shutdown())
+                if (!m_runtimeIsolation.Shutdown(*entry.lifecycle))
                 {
                     success = false;
                     if (!failures.empty()) failures += "; ";
@@ -396,8 +389,15 @@ namespace GPlatform::Scene
             std::shared_ptr<Resource> resource)
         {
             World* world = GetWorld(id);
-            return world && m_runtimeIsolation.RegisterResource(
-                world->GetWorldId(), *world, std::move(key), std::move(resource));
+            if (!world) return false;
+            try
+            {
+                auto scope = m_runtimeIsolation.Enter(world->GetWorldId());
+                (void)scope;
+                return m_runtimeIsolation.RegisterResource(
+                    world->GetWorldId(), *world, std::move(key), std::move(resource));
+            }
+            catch (...) { return false; }
         }
 
         template<class Resource>
@@ -405,8 +405,15 @@ namespace GPlatform::Scene
             const std::string& id, const std::string& key)
         {
             World* world = GetWorld(id);
-            return world ? m_runtimeIsolation.AcquireResource<Resource>(
-                world->GetWorldId(), *world, key) : WorldResourceOwnership::Lease<Resource>{};
+            if (!world) return {};
+            try
+            {
+                auto scope = m_runtimeIsolation.Enter(world->GetWorldId());
+                (void)scope;
+                return m_runtimeIsolation.AcquireResource<Resource>(
+                    world->GetWorldId(), *world, key);
+            }
+            catch (...) { return {}; }
         }
         [[nodiscard]] WorldRuntimeIsolation& RuntimeIsolation() noexcept
         { return m_runtimeIsolation; }
