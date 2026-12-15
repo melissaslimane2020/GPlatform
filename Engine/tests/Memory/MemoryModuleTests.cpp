@@ -25,6 +25,24 @@ int main(){
  Engine::StackArena arena(256); auto first=arena.allocate(24,16); assert(first);
  auto mark=arena.mark(); assert(arena.allocate(32)); assert(arena.rewind(mark)); assert(arena.used()==mark.offset);
  { Engine::ArenaScope scope(arena); assert(arena.allocate(16)); } assert(arena.used()==mark.offset);
+
+ Engine::FrameArena frame(256);
+ assert(frame.frame_index()==0);
+ assert(frame.allocate(48,16));
+ assert(frame.used()>=48);
+ frame.begin_frame();
+ assert(frame.frame_index()==1 && frame.used()==0);
+ assert(frame.allocate(64,32));
+
+ Engine::DoubleBufferedArena double_buffer(256);
+ assert(double_buffer.allocate(64,16));
+ assert(double_buffer.used()>=64);
+ double_buffer.begin_frame();
+ assert(double_buffer.frame_index()==1 && double_buffer.used()==0);
+ assert(double_buffer.allocate(32,16));
+ double_buffer.begin_frame();
+ assert(double_buffer.frame_index()==2 && double_buffer.used()==0);
+
  Engine::ResourceManager resources; auto h=resources.create<TestResource>(42); auto pin=resources.get(h);
  assert(pin&&pin->value==42); assert(resources.destroy(h)); assert(!resources.get(h)); assert(resources.live_count()==0);
  assert(pin->value==42);
