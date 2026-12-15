@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -19,6 +20,9 @@ namespace GPlatform::Core
         std::wstring source;
         std::wstring category;
         std::wstring formattedMessage;
+        std::chrono::system_clock::time_point timestamp{};
+        std::uint64_t threadId = 0;
+        std::wstring subsystem;
     };
 
     // Write runs on the logger writer thread. Flush runs from Logger::Flush or shutdown;
@@ -79,6 +83,9 @@ namespace GPlatform::Core
         static void Write(LogLevel level, std::wstring_view message) noexcept;
         static void Write(LogLevel level, std::wstring_view message,
             std::wstring_view source, std::wstring_view category) noexcept;
+        static void Write(LogLevel level, std::wstring_view message,
+            std::wstring_view source, std::wstring_view category,
+            std::wstring_view subsystem) noexcept;
         static bool SetFilter(LogFilter filter) noexcept;
         static void ResetFilter() noexcept;
         static bool SetRotationPolicy(LogRotationPolicy policy) noexcept;
