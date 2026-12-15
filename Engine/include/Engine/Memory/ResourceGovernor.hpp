@@ -96,6 +96,7 @@ public:
         global_peak_ = global_peak_ < global_used_ ? global_used_ : global_peak_;
         state.peak = state.peak < state.used ? state.used : state.peak;
         ++state.reservations;
+        ++global_reservations_;
         return Reservation(this, category, bytes);
     }
 
