@@ -21,7 +21,7 @@ public:
  bool Migrate(Records& records,std::uint32_t from,std::uint32_t target=CurrentVersion,std::string* error=nullptr) const {
   if(from==0||target==0||from>target||target>CurrentVersion){SetError(error,"Unsupported scene schema version range.");return false;}
   // Transfer ownership of the record buffer instead of copying every string.
-  // On failure, swap the original buffer back so callers retain transactional semantics.
+  // Failed migration callbacks must leave their input unchanged; built-in steps stage output before swapping.
   Records candidate;
   candidate.swap(records);
   for(auto v=from;v<target;++v){
