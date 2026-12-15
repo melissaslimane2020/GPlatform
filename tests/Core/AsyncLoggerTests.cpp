@@ -47,15 +47,19 @@ namespace
             });
         }
         for (auto& producer : producers) producer.join();
+        Logger::Write(LogLevel::Warning, L"async-test-warning-سلام");
+        Logger::Write(LogLevel::Error, L"async-test-error-ошибка");
 
         Require(Logger::Flush(), "Logger Flush did not drain and persist the accepted records.");
         const auto stats = Logger::Statistics();
         Require(stats.running, "Logger stopped before explicit shutdown.");
         Require(stats.queued == 0, "Logger retained queued records after Flush.");
-        Require(stats.accepted == threadCount * recordsPerThread,
+        Require(stats.accepted == threadCount * recordsPerThread + 2,
             "Logger did not accept every record in the non-overloaded concurrency test.");
         Require(stats.written == stats.accepted,
             "Logger Flush returned before every accepted record was persisted.");
+        Require(stats.dropped == 0,
+            "Logger unexpectedly dropped records below the configured queue capacity.");
         Require(stats.capacity >= 1024, "Logger queue capacity is unexpectedly small.");
 
         const auto path = Logger::LogPath();
@@ -73,11 +77,11 @@ namespace
             if (line.find("async-test-") != std::string::npos)
                 ++lineCount;
         }
-        Require(lineCount == threadCount * recordsPerThread,
+        Require(lineCount == threadCount * recordsPerThread + 2,
             "Persisted log file is missing or duplicating concurrent records.");
     }
 
-    void TestRestart(const std::filesystem::path& root)
+    void TestRestart()
     {
         using namespace GPlatform::Core;
         Require(Logger::Initialize(), "Logger could not restart after a clean shutdown.");
@@ -100,7 +104,7 @@ int main()
     try
     {
         TestConcurrentEnqueueAndDrain(root);
-        TestRestart(root);
+        TestRestart();
         std::filesystem::remove_all(root, error);
         return 0;
     }
