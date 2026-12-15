@@ -80,11 +80,16 @@ namespace
         int overworldTicks = 0;
         int dungeonTicks = 0;
         Require(overworldLifecycle->RegisterSystem("overworld-counter", 0,
-            [&overworldTicks](World& world, float delta)
+            [&overworldTicks, &manager](World& world, float delta)
             {
                 ++overworldTicks;
                 Require(WorldRuntimeIsolation::IsWorldExecutionActive(world.GetWorldId()),
                     "Overworld system did not execute inside its runtime isolation scope.");
+                Require(!manager.AcquireWorldResource<IsolationProbe>("dungeon", "shared-name"),
+                    "Overworld system accessed a resource owned by dungeon.");
+                Require(!manager.RegisterWorldResource("dungeon", "intrusion",
+                    std::make_shared<IsolationProbe>()),
+                    "Overworld system registered a resource in dungeon.");
                 world.ForEach<WorldCounter>([delta](EntityId, WorldCounter& counter)
                 {
                     counter.value += static_cast<int>(delta * 10.0f);
