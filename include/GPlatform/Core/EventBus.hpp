@@ -327,37 +327,38 @@ namespace GPlatform::Core
         template<class Event>
         bool UnsubscribeRoute(const std::uint64_t id) noexcept
         {
-            std::scoped_lock lock(m_mutex);
-            const auto found = m_routes.find(typeid(Event));
-            if (found == m_routes.end()) return false;
-            for (auto& registration : found->second)
+            std::shared_ptr<Slot> target;
             {
-                if (registration.slot->id == id)
-                {
-                    std::scoped_lock invocationLock(*registration.slot->callbackMutex);
-                    if (registration.slot->active->exchange(false, std::memory_order_acq_rel)) return true;
-                }
+                std::scoped_lock lock(m_mutex);
+                const auto found = m_routes.find(typeid(Event));
+                if (found == m_routes.end()) return false;
+                for (const auto& registration : found->second)
+                    if (registration.slot->id == id) { target = registration.slot; break; }
             }
-            return false;
+            if (!target) return false;
+            std::scoped_lock invocationLock(*target->callbackMutex);
+            return target->active->exchange(false, std::memory_order_acq_rel);
         }
 
         void Clear() noexcept
         {
-            std::scoped_lock lock(m_mutex);
-            for (auto& entry : m_slots)
-                for (auto& slot : entry.second)
-                {
-                    std::scoped_lock invocationLock(*slot->callbackMutex);
-                    slot->active->store(false, std::memory_order_release);
-                }
-            for (auto& entry : m_routes)
-                for (auto& registration : entry.second)
-                {
-                    std::scoped_lock invocationLock(*registration.slot->callbackMutex);
-                    registration.slot->active->store(false, std::memory_order_release);
-                }
-            m_slots.clear();
-            m_routes.clear();
+            std::vector<std::shared_ptr<Slot>> slots;
+            {
+                std::scoped_lock lock(m_mutex);
+                for (auto& entry : m_slots)
+                    slots.insert(slots.end(), entry.second.begin(), entry.second.end());
+                for (auto& entry : m_routes)
+                    for (auto& registration : entry.second) slots.push_back(registration.slot);
+                m_slots.clear();
+                m_routes.clear();
+            }
+            // Never wait for a running callback while holding the registry mutex:
+            // callbacks are allowed to subscribe/unsubscribe re-entrantly.
+            for (const auto& slot : slots)
+            {
+                std::scoped_lock invocationLock(*slot->callbackMutex);
+                slot->active->store(false, std::memory_order_release);
+            }
         }
 
     private:
@@ -492,18 +493,17 @@ namespace GPlatform::Core
         template<class Map>
         bool UnsubscribeFrom(Map& map, const std::type_index& type, std::uint64_t id) noexcept
         {
-            std::scoped_lock lock(m_mutex);
-            const auto found = map.find(type);
-            if (found == map.end()) return false;
-            for (const auto& slot : found->second)
+            std::shared_ptr<Slot> target;
             {
-                if (slot->id == id)
-                {
-                    std::scoped_lock invocationLock(*slot->callbackMutex);
-                    if (slot->active->exchange(false, std::memory_order_acq_rel)) return true;
-                }
+                std::scoped_lock lock(m_mutex);
+                const auto found = map.find(type);
+                if (found == map.end()) return false;
+                for (const auto& slot : found->second)
+                    if (slot->id == id) { target = slot; break; }
             }
-            return false;
+            if (!target) return false;
+            std::scoped_lock invocationLock(*target->callbackMutex);
+            return target->active->exchange(false, std::memory_order_acq_rel);
         }
 
         mutable std::mutex m_mutex;
