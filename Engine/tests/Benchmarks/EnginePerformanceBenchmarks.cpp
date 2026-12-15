@@ -7,6 +7,8 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <stdexcept>
 #include <cstdint>
 #include <ctime>
 #include <fstream>
@@ -40,6 +42,9 @@ struct Options {
 struct Sample {
     std::size_t workers{};
     double wall_ms{};
+    double task_wall_ms{};
+    double event_wall_ms{};
+    double allocation_wall_ms{};
     double cpu_ms{};
     double cpu_percent{};
     std::uint64_t peak_rss_bytes{};
@@ -142,6 +147,7 @@ Sample run_sample(const Options& options, std::size_t workers) {
 
     const auto cpu_start = std::clock();
     const auto wall_start = Clock::now();
+    const auto task_start = Clock::now();
 
     {
         Engine::ThreadPool pool(workers);
@@ -159,8 +165,10 @@ Sample run_sample(const Options& options, std::size_t workers) {
         const auto stats = pool.stats();
         if (stats.completed < options.tasks) throw std::runtime_error("ThreadPool completed fewer tasks than submitted");
     }
+    const auto task_end = Clock::now();
 
     Engine::EventBus bus;
+    const auto event_start = Clock::now();
     std::atomic<std::uint64_t> callbacks{0};
     bus.subscribe<std::uint64_t>([&](const std::uint64_t& value) {
         callbacks.fetch_add(value ^ 0x5a5a5a5aull, std::memory_order_relaxed);
@@ -171,7 +179,9 @@ Sample run_sample(const Options& options, std::size_t workers) {
         event_latency[i] = static_cast<std::uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count());
     }
+    const auto event_end = Clock::now();
 
+    const auto allocation_start = Clock::now();
     Engine::MemoryManager memory(std::max<std::size_t>(256u * 1024u * 1024u, options.resources * 128u));
     std::vector<void*> allocations;
     allocations.reserve(options.resources);
@@ -184,18 +194,22 @@ Sample run_sample(const Options& options, std::size_t workers) {
     for (auto* block : allocations) memory.deallocate(block);
     if (memory.live_allocations() != 0 || memory.live_bytes() != 0)
         throw std::runtime_error("MemoryManager did not release all benchmark allocations");
+    const auto allocation_end = Clock::now();
 
     const auto wall_end = Clock::now();
     const auto cpu_end = std::clock();
     const double wall_seconds = std::chrono::duration<double>(wall_end - wall_start).count();
     const double cpu_seconds = static_cast<double>(cpu_end - cpu_start) / CLOCKS_PER_SEC;
     sample.wall_ms = wall_seconds * 1000.0;
+    sample.task_wall_ms = std::chrono::duration<double, std::milli>(task_end - task_start).count();
+    sample.event_wall_ms = std::chrono::duration<double, std::milli>(event_end - event_start).count();
+    sample.allocation_wall_ms = std::chrono::duration<double, std::milli>(allocation_end - allocation_start).count();
     sample.cpu_ms = cpu_seconds * 1000.0;
     sample.cpu_percent = wall_seconds > 0.0 ? (cpu_seconds / wall_seconds) * 100.0 : 0.0;
     sample.peak_rss_bytes = peak_rss_bytes();
-    sample.task_throughput = static_cast<std::uint64_t>(static_cast<double>(options.tasks) / wall_seconds);
-    sample.event_throughput = static_cast<std::uint64_t>(static_cast<double>(options.events) / wall_seconds);
-    sample.allocation_throughput = static_cast<std::uint64_t>(static_cast<double>(options.resources) / wall_seconds);
+    sample.task_throughput = static_cast<std::uint64_t>(static_cast<double>(options.tasks) / std::chrono::duration<double>(task_end - task_start).count());
+    sample.event_throughput = static_cast<std::uint64_t>(static_cast<double>(options.events) / std::chrono::duration<double>(event_end - event_start).count());
+    sample.allocation_throughput = static_cast<std::uint64_t>(static_cast<double>(options.resources) / std::chrono::duration<double>(allocation_end - allocation_start).count());
     sample.task_p50_ns = percentile(task_latency, 0.50);
     sample.task_p95_ns = percentile(task_latency, 0.95);
     sample.task_p99_ns = percentile(task_latency, 0.99);
