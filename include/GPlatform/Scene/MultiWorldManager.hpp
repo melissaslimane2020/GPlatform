@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Scene/WorldLifecycleManager.hpp"
+#include "GPlatform/Scene/WorldRuntimeIsolation.hpp"
 
 #include <cmath>
 #include <cstddef>
@@ -70,6 +71,8 @@ namespace GPlatform::Scene
                 auto worldEvents = std::make_unique<Core::EventBus>();
                 auto lifecycle = std::make_unique<WorldLifecycleManager>(worldEvents.get());
                 if (!lifecycle->Create(error)) return false;
+                if (!m_runtimeIsolation.RegisterWorld(*lifecycle))
+                    return Fail(error, "Could not create the world runtime isolation partition.");
                 Entry entry;
                 entry.name = name.empty() ? id : std::move(name);
                 entry.eventBus = std::move(worldEvents);
@@ -142,7 +145,12 @@ namespace GPlatform::Scene
             if (m_isTicking) return Fail(error, "Worlds cannot be reset during a multi-world tick.");
             Entry* entry = Find(id);
             if (!entry) return Fail(error, "World ID was not found.");
+            const auto previousWorldId = entry->lifecycle->GetWorld()
+                ? entry->lifecycle->GetWorld()->GetWorldId() : 0;
             if (!entry->lifecycle->Reset(error)) return false;
+            m_runtimeIsolation.UnregisterWorld(previousWorldId);
+            if (!m_runtimeIsolation.RegisterWorld(*entry->lifecycle))
+                return Fail(error, "World reset succeeded but its new isolation partition could not be registered.");
             ClearError();
             return true;
         }
@@ -161,7 +169,17 @@ namespace GPlatform::Scene
             if (!std::isfinite(scaledDelta))
                 return Fail(error, "Scaled world delta time is outside the supported range.");
             m_isTicking = true;
-            const bool success = entry->lifecycle->Tick(scaledDelta);
+            bool success = false;
+            try
+            {
+                auto runtimeScope = m_runtimeIsolation.Enter(entry->lifecycle->GetWorld()->GetWorldId());
+                success = entry->lifecycle->Tick(scaledDelta);
+            }
+            catch (const std::exception& exception)
+            {
+                m_isTicking = false;
+                return Fail(error, exception.what());
+            }
             m_isTicking = false;
             if (!success) return Fail(error, entry->lifecycle->LastError());
             ClearError();
@@ -193,7 +211,20 @@ namespace GPlatform::Scene
                 if (!entry.tickingEnabled ||
                     entry.lifecycle->State() != WorldLifecycleState::Running) continue;
                 const float scaledDelta = deltaSeconds * entry.timeScale;
-                if (!std::isfinite(scaledDelta) || !entry.lifecycle->Tick(scaledDelta))
+                bool tickSucceeded = false;
+                if (std::isfinite(scaledDelta))
+                {
+                    try
+                    {
+                        auto runtimeScope = m_runtimeIsolation.Enter(entry.lifecycle->GetWorld()->GetWorldId());
+                        tickSucceeded = entry.lifecycle->Tick(scaledDelta);
+                    }
+                    catch (const std::exception& exception)
+                    {
+                        entry.lifecycle->MarkRuntimeFailure(exception.what());
+                    }
+                }
+                if (!tickSucceeded)
                 {
                     allSucceeded = false;
                     if (!failures.empty()) failures += "; ";
@@ -252,6 +283,7 @@ namespace GPlatform::Scene
             if (!found->second.lifecycle->Shutdown())
                 return Fail(error, found->second.lifecycle->LastError());
             m_worlds.erase(found);
+            m_runtimeIsolation.UnregisterWorld(runtimeWorldId);
             PublishManagerEvent(ManagedWorldDestroyedEvent{id, runtimeWorldId});
             if (m_activeWorld == id)
             {
@@ -284,7 +316,10 @@ namespace GPlatform::Scene
             }
             if (!success) return Fail(error, failures);
             for (const auto& event : removedEvents)
+            {
+                m_runtimeIsolation.UnregisterWorld(event.runtimeWorldId);
                 PublishManagerEvent(event);
+            }
             const std::string previous = m_activeWorld;
             m_worlds.clear();
             m_activeWorld.clear();
@@ -332,6 +367,19 @@ namespace GPlatform::Scene
             const Entry* entry = Find(id);
             return entry ? entry->lifecycle.get() : nullptr;
         }
+        [[nodiscard]] WorldResourceOwnership* GetResourceOwnership(const std::string& id) noexcept
+        {
+            const World* world = GetWorld(id);
+            return world ? m_runtimeIsolation.GetResources(world->GetWorldId()) : nullptr;
+        }
+        [[nodiscard]] const WorldResourceOwnership* GetResourceOwnership(const std::string& id) const noexcept
+        {
+            const World* world = GetWorld(id);
+            return world ? m_runtimeIsolation.GetResources(world->GetWorldId()) : nullptr;
+        }
+        [[nodiscard]] const WorldRuntimeIsolation& RuntimeIsolation() const noexcept
+        { return m_runtimeIsolation; }
+
         [[nodiscard]] const std::string& ActiveWorldId() const noexcept { return m_activeWorld; }
         [[nodiscard]] std::size_t WorldCount() const noexcept { return m_worlds.size(); }
         [[nodiscard]] bool ContainsWorld(const std::string& id) const noexcept
@@ -388,6 +436,7 @@ namespace GPlatform::Scene
         };
 
         Core::EventBus* m_events = nullptr;
+        WorldRuntimeIsolation m_runtimeIsolation;
         std::size_t m_maximumWorlds = 64;
         std::map<std::string, Entry> m_worlds;
         std::string m_activeWorld;
