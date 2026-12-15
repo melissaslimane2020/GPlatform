@@ -38,7 +38,7 @@ add_library(Engine STATIC
  src/Memory/LinearArena.cpp src/Memory/Allocator.cpp src/Memory/MemoryManager.cpp
  src/Threading/ThreadPool.cpp
  src/Events/EventBus.cpp src/Events/AsyncEventQueue.cpp
- src/Tasks/TaskGraph.cpp
+ src/Tasks/TaskGraph.cpp src/Tasks/RealTimeTaskScheduler.cpp
  src/Runtime/Engine.cpp
  src/Platform/NativeFileSystem.cpp src/Platform/PlatformInfo.cpp
  src/Time/Clock.cpp
@@ -94,6 +94,25 @@ if(ENGINE_BUILD_TESTS)
  add_executable(engine_thread_scheduling_recovery_tests tests/FailureRecovery/ThreadSchedulingRecoveryTests.cpp)
  target_link_libraries(engine_thread_scheduling_recovery_tests PRIVATE Engine::Engine)
  add_test(NAME engine_thread_scheduling_failure_recovery COMMAND engine_thread_scheduling_recovery_tests)
+
+ add_executable(engine_realtime_unit_tests tests/Unit/RealTimeTaskSchedulerTests.cpp)
+ target_link_libraries(engine_realtime_unit_tests PRIVATE Engine::Engine)
+ add_test(NAME engine_realtime_unit COMMAND engine_realtime_unit_tests)
+ add_executable(engine_realtime_integration_tests tests/Integration/RealTimeTaskSchedulerIntegrationTests.cpp)
+ target_link_libraries(engine_realtime_integration_tests PRIVATE Engine::Engine)
+ add_test(NAME engine_realtime_integration COMMAND engine_realtime_integration_tests)
+ add_executable(engine_realtime_concurrency_tests tests/Concurrency/RealTimeTaskSchedulerConcurrencyTests.cpp)
+ target_link_libraries(engine_realtime_concurrency_tests PRIVATE Engine::Engine)
+ add_test(NAME engine_realtime_concurrency COMMAND engine_realtime_concurrency_tests)
+ add_executable(engine_realtime_stress_tests tests/Stress/RealTimeTaskSchedulerStressTests.cpp)
+ target_link_libraries(engine_realtime_stress_tests PRIVATE Engine::Engine)
+ add_test(NAME engine_realtime_stress COMMAND engine_realtime_stress_tests 100000)
+ add_executable(engine_realtime_recovery_tests tests/FailureRecovery/RealTimeTaskSchedulerRecoveryTests.cpp)
+ target_link_libraries(engine_realtime_recovery_tests PRIVATE Engine::Engine)
+ add_test(NAME engine_realtime_failure_recovery COMMAND engine_realtime_recovery_tests)
+ add_executable(engine_realtime_security_tests tests/Security/RealTimeTaskSchedulerSecurityTests.cpp)
+ target_link_libraries(engine_realtime_security_tests PRIVATE Engine::Engine)
+ add_test(NAME engine_realtime_security COMMAND engine_realtime_security_tests)
  add_executable(engine_concurrency_tests tests/Concurrency/ConcurrencyTests.cpp)
  target_link_libraries(engine_concurrency_tests PRIVATE Engine::Engine)
  add_test(NAME engine_concurrency COMMAND engine_concurrency_tests)
@@ -120,7 +139,7 @@ if(ENGINE_BUILD_TESTS)
  add_executable(engine_plugin_tests tests/Plugins/PluginManagerTests.cpp)
  target_link_libraries(engine_plugin_tests PRIVATE Engine::Engine)
  add_test(NAME engine_dynamic_plugin COMMAND engine_plugin_tests $<TARGET_FILE:engine_test_plugin>)
- foreach(test_target engine_memory_safety_tests engine_tests engine_integration_tests engine_lockfree_integration_tests engine_lockfree_unit_tests engine_lockfree_concurrency_tests engine_lockfree_stress_tests engine_lockfree_recovery_tests engine_thread_scheduling_unit_tests engine_thread_scheduling_integration_tests engine_thread_scheduling_concurrency_tests engine_thread_scheduling_stress_tests engine_thread_scheduling_recovery_tests engine_memory_integration_tests engine_memory_security_tests engine_concurrency_tests engine_stress_tests engine_recovery_tests engine_plugin_tests)
+ foreach(test_target engine_realtime_unit_tests engine_realtime_integration_tests engine_realtime_concurrency_tests engine_realtime_stress_tests engine_realtime_recovery_tests engine_realtime_security_tests engine_memory_safety_tests engine_tests engine_integration_tests engine_lockfree_integration_tests engine_lockfree_unit_tests engine_lockfree_concurrency_tests engine_lockfree_stress_tests engine_lockfree_recovery_tests engine_thread_scheduling_unit_tests engine_thread_scheduling_integration_tests engine_thread_scheduling_concurrency_tests engine_thread_scheduling_stress_tests engine_thread_scheduling_recovery_tests engine_memory_integration_tests engine_memory_security_tests engine_concurrency_tests engine_stress_tests engine_recovery_tests engine_plugin_tests)
   if(MSVC)
    target_compile_options(${test_target} PRIVATE /UNDEBUG)
   else()

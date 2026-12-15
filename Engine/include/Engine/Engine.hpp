@@ -23,6 +23,7 @@
 #include "Engine/Serialization/BinaryArchive.hpp"
 #include "Engine/Serialization/SchemaRegistry.hpp"
 #include "Engine/Tasks/TaskScheduler.hpp"
+#include "Engine/Tasks/RealTimeTaskScheduler.hpp"
 #include "Engine/Tasks/TaskGraph.hpp"
 #include "Engine/Threading/ThreadPool.hpp"
 #include "Engine/Time/Clock.hpp"
