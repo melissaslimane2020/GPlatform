@@ -33,6 +33,9 @@ static void integration(){
  runtime.shutdown();
  assert(runtime.memory().resource_snapshot().global_used==0);
  Engine::MemoryManager memory(1024);
+ assert(memory.set_global_limit(2048));
+ void* expanded=memory.allocate(1500,64);assert(expanded);memory.deallocate(expanded);
+ assert(memory.set_global_limit(1024));
  assert(memory.set_category_limit("general",768));
  void* p=memory.allocate(700,64);assert(p&&memory.live_bytes()==700);auto leaks=memory.leaks();assert(leaks.size()==1&&leaks.front().second.bytes==700);
  assert(memory.resource_snapshot().global_used==700);
