@@ -89,12 +89,22 @@ namespace GPlatform::Scene
             return Scope(worldId);
         }
 
+        // The only supported isolated runtime tick: system callbacks execute
+        // inside the selected world's thread-local boundary.
+        [[nodiscard]] bool Tick(WorldLifecycleManager& lifecycle, float deltaSeconds) const
+        {
+            World* world = lifecycle.GetWorld();
+            if (!world || !IsRegistered(world->GetWorldId())) return false;
+            auto scope = Enter(world->GetWorldId());
+            return lifecycle.Tick(deltaSeconds);
+        }
+
         template<class Resource>
         [[nodiscard]] bool RegisterResource(std::uint64_t worldId, World& world,
             std::string key, std::shared_ptr<Resource> resource)
         {
             if (!worldId || world.GetWorldId() != worldId ||
-                (s_currentWorld != 0 && s_currentWorld != worldId)) return false;
+                s_currentWorld != worldId) return false;
             std::scoped_lock lock(m_mutex);
             const auto found = m_partitions.find(worldId);
             return found != m_partitions.end() &&
