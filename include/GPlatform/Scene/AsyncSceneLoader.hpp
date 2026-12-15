@@ -183,14 +183,26 @@ namespace GPlatform::Scene
                 }
                 catch (const std::exception& exception)
                 {
-                    SetError(*request, exception.what());
-                    request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
+                    std::scoped_lock commitLock(request->commitMutex);
+                    if (request->cancelRequested.load(std::memory_order_acquire))
+                        request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
+                    else
+                    {
+                        SetError(*request, exception.what());
+                        request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
+                    }
                     continue;
                 }
                 catch (...)
                 {
-                    SetError(*request, "Unknown worker failure while loading scene.");
-                    request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
+                    std::scoped_lock commitLock(request->commitMutex);
+                    if (request->cancelRequested.load(std::memory_order_acquire))
+                        request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
+                    else
+                    {
+                        SetError(*request, "Unknown worker failure while loading scene.");
+                        request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
+                    }
                     continue;
                 }
 
