@@ -516,6 +516,12 @@ namespace GPlatform::Core
                 state.writing = false;
                 if (state.queue.empty()) state.drained.notify_all();
             }
+            const auto nowSeconds = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::seconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count());
+            const auto lastSweep = state.lastRetentionSweepUnixSeconds.load(std::memory_order_acquire);
+            if (nowSeconds >= lastSweep && nowSeconds - lastSweep >= 60)
+                (void)Logger::RunRetentionCleanupNow();
         }
         try
         {
