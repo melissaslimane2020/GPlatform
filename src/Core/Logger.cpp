@@ -91,11 +91,13 @@ namespace GPlatform::Core
             constexpr std::wstring_view marker = L"[REDACTED]";
             const std::wstring_view keys[] = {
                 L"authorization", L"proxy-authorization", L"set-cookie", L"cookie",
-                L"client_secret", L"client-secret", L"refresh_token", L"refresh-token",
-                L"access_token", L"access-token", L"api_key", L"api-key", L"apikey",
-                L"secret_key", L"secret-key", L"access_key", L"access-key",
-                L"private_key", L"private-key", L"password", L"passwd", L"pwd",
-                L"token", L"secret", L"credential", L"sessionid", L"session_id"
+                L"client_secret", L"client-secret", L"clientSecret", L"refresh_token", L"refresh-token", L"refreshToken",
+                L"access_token", L"access-token", L"accessToken", L"id_token", L"id-token",
+                L"api_key", L"api-key", L"apiKey", L"apikey", L"x-api-key",
+                L"secret_key", L"secret-key", L"secret_access_key", L"aws_secret_access_key",
+                L"aws_access_key_id", L"access_key", L"access-key",
+                L"private_key", L"private-key", L"privateKey", L"password", L"passwd", L"pwd",
+                L"token", L"secret", L"credential", L"sessionid", L"session_id", L"sessionId"
             };
             auto replaceValue = [&](std::size_t begin, std::size_t end)
             {
