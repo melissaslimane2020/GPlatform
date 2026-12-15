@@ -401,7 +401,9 @@ namespace GPlatform::Scene
                 continue;
             }
 
-            auto* entity = scene.world.FindEntity(report.selectedEntity);
+            const auto resolvedTarget = EntityTargetResolver::ResolveId(scene.world, report.selectedEntity);
+            auto* entity = resolvedTarget.Succeeded()
+                ? scene.world.FindEntity(resolvedTarget.entity) : nullptr;
             if (!entity)
             {
                 ++report.rejectedCommands;
@@ -458,4 +460,42 @@ namespace GPlatform::Scene
             std::to_wstring(report.diagnostics.size()) + L" diagnostic(s).";
         return report;
     }
+
+    SceneCommandReport SceneCommandProcessor::Apply(
+        const std::wstring& instructions, Scene& scene,
+        const EntityTargetQuery& target, Core::LinearArena* scratchMemory)
+    {
+        const EntityTargetResult resolved = EntityTargetResolver::Resolve(scene.world, target);
+        if (!resolved.Succeeded())
+        {
+            SceneCommandReport report{};
+            report.rejectedCommands = 1;
+            std::wstring reason = L"Target resolution failed.";
+            switch (resolved.status)
+            {
+            case EntityTargetStatus::NotSpecified:
+                reason = L"No target was specified and no valid selection was supplied.";
+                break;
+            case EntityTargetStatus::NotFound:
+                reason = L"No live entity matches the requested target.";
+                break;
+            case EntityTargetStatus::Ambiguous:
+                reason = L"Target name is ambiguous; use a unique name or entity ID.";
+                break;
+            case EntityTargetStatus::StaleHandle:
+                reason = L"The target handle is stale or belongs to another World.";
+                break;
+            case EntityTargetStatus::InvalidRequest:
+                reason = L"Specify exactly one target selector.";
+                break;
+            case EntityTargetStatus::Resolved:
+                break;
+            }
+            report.diagnostics.push_back({1, 1, reason});
+            report.summary = reason;
+            return report;
+        }
+        return Apply(instructions, scene, resolved.entity, scratchMemory);
+    }
+
 }
