@@ -32,6 +32,35 @@ namespace GPlatform::Core
         Background = 4
     };
 
+    class EventSubscription final
+    {
+    public:
+        EventSubscription() = default;
+        explicit EventSubscription(const std::shared_ptr<std::atomic_bool>& active) noexcept : m_active(active) {}
+        EventSubscription(const EventSubscription&) = delete;
+        EventSubscription& operator=(const EventSubscription&) = delete;
+        EventSubscription(EventSubscription&& other) noexcept : m_active(std::move(other.m_active)) {}
+        EventSubscription& operator=(EventSubscription&& other) noexcept
+        {
+            if (this != &other) { Reset(); m_active = std::move(other.m_active); }
+            return *this;
+        }
+        ~EventSubscription() { Reset(); }
+        void Reset() noexcept
+        {
+            if (auto active = m_active.lock()) active->store(false, std::memory_order_release);
+            m_active.reset();
+        }
+        [[nodiscard]] bool IsActive() const noexcept
+        {
+            if (auto active = m_active.lock()) return active->load(std::memory_order_acquire);
+            return false;
+        }
+        explicit operator bool() const noexcept { return IsActive(); }
+    private:
+        std::weak_ptr<std::atomic_bool> m_active;
+    };
+
     // Typed event delivery with optional explicit route and system destinations.
     // Unsubscribe is safe during dispatch: snapshots retain slots, while the active
     // flag prevents a removed listener from being invoked later in that snapshot.
@@ -40,7 +69,7 @@ namespace GPlatform::Core
         struct Slot
         {
             std::uint64_t id = 0;
-            std::atomic_bool active{true};
+            std::shared_ptr<std::atomic_bool> active = std::make_shared<std::atomic_bool>(true);
             std::function<void(const void*)> callback;
         };
 
@@ -70,8 +99,21 @@ namespace GPlatform::Core
             std::scoped_lock lock(m_mutex);
             auto slot = MakeSlot<Event>(std::forward<Function>(function));
             const auto id = slot->id;
+            PruneLocked();
             m_slots[typeid(Event)].push_back(std::move(slot));
             return id;
+        }
+
+        template<class Event, class Function>
+        [[nodiscard]] EventSubscription SubscribeScoped(Function&& function)
+        {
+            static_assert(std::is_invocable_v<Function&, const Event&>, "Listener must accept const Event&");
+            std::scoped_lock lock(m_mutex);
+            PruneLocked();
+            auto slot = MakeSlot<Event>(std::forward<Function>(function));
+            auto active = slot->active;
+            m_slots[typeid(Event)].push_back(std::move(slot));
+            return EventSubscription(active);
         }
 
         // Register a listener for a named route and a concrete target system.
@@ -89,6 +131,38 @@ namespace GPlatform::Core
             m_routes[typeid(Event)].push_back(
                 RouteRegistration{std::move(route), std::move(targetSystem), std::move(slot)});
             return id;
+        }
+
+        template<class Event, class Function>
+        [[nodiscard]] EventSubscription SubscribeRouteScoped(std::string route, std::string targetSystem, Function&& function)
+        {
+            if (route.empty() || targetSystem.empty()) throw std::invalid_argument("Event route and target system must not be empty.");
+            static_assert(std::is_invocable_v<Function&, const Event&>, "Listener must accept const Event&");
+            std::scoped_lock lock(m_mutex);
+            PruneLocked();
+            auto slot = MakeSlot<Event>(std::forward<Function>(function));
+            auto active = slot->active;
+            m_routes[typeid(Event)].push_back(RouteRegistration{std::move(route), std::move(targetSystem), std::move(slot)});
+            return EventSubscription(active);
+        }
+
+        std::size_t PruneExpiredSubscriptions() noexcept
+        {
+            std::scoped_lock lock(m_mutex);
+            return PruneLocked();
+        }
+
+        [[nodiscard]] std::size_t ActiveSubscriptionCount() const noexcept
+        {
+            std::scoped_lock lock(m_mutex);
+            std::size_t count = 0;
+            for (const auto& entry : m_slots)
+                for (const auto& slot : entry.second)
+                    if (slot->active->load(std::memory_order_acquire)) ++count;
+            for (const auto& entry : m_routes)
+                for (const auto& registration : entry.second)
+                    if (registration.slot->active->load(std::memory_order_acquire)) ++count;
+            return count;
         }
 
         template<class Event>
@@ -188,7 +262,7 @@ namespace GPlatform::Core
             for (auto& registration : found->second)
             {
                 if (registration.slot->id == id &&
-                    registration.slot->active.exchange(false, std::memory_order_acq_rel))
+                    registration.slot->active->exchange(false, std::memory_order_acq_rel))
                     return true;
             }
             return false;
@@ -198,10 +272,10 @@ namespace GPlatform::Core
         {
             std::scoped_lock lock(m_mutex);
             for (auto& entry : m_slots)
-                for (auto& slot : entry.second) slot->active.store(false, std::memory_order_release);
+                for (auto& slot : entry.second) slot->active->store(false, std::memory_order_release);
             for (auto& entry : m_routes)
                 for (auto& registration : entry.second)
-                    registration.slot->active.store(false, std::memory_order_release);
+                    registration.slot->active->store(false, std::memory_order_release);
             m_slots.clear();
             m_routes.clear();
         }
@@ -230,6 +304,7 @@ namespace GPlatform::Core
         std::vector<std::shared_ptr<Slot>> SnapshotTyped() const
         {
             std::scoped_lock lock(m_mutex);
+            const_cast<EventBus*>(this)->PruneLocked();
             const auto found = m_slots.find(typeid(Event));
             return found == m_slots.end() ? std::vector<std::shared_ptr<Slot>>{} : found->second;
         }
@@ -240,6 +315,7 @@ namespace GPlatform::Core
         {
             std::vector<std::shared_ptr<Slot>> snapshot;
             std::scoped_lock lock(m_mutex);
+            const_cast<EventBus*>(this)->PruneLocked();
             const auto found = m_routes.find(typeid(Event));
             if (found == m_routes.end()) return snapshot;
             for (const auto& registration : found->second)
@@ -259,7 +335,7 @@ namespace GPlatform::Core
             std::size_t delivered = 0;
             for (const auto& slot : snapshot)
             {
-                if (!slot->active.load(std::memory_order_acquire)) continue;
+                if (!slot->active->load(std::memory_order_acquire)) continue;
                 try
                 {
                     slot->callback(&event);
