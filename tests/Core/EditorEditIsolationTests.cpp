@@ -96,6 +96,7 @@ int main()
     assert(scenes.BeginEditorSandbox(&sandboxError));
     Scene* sandbox = scenes.GetEditorSandbox();
     assert(sandbox && sandbox->world.GetWorldId() != liveWorldId);
+    assert(sandbox->name == liveScene.name);
     assert(sandbox->world.EntityCount() == 1);
     EntityId sandboxEntity = sandbox->world.GetEntities().front().id;
     auto* sandboxTransform = sandbox->world.GetComponent<TransformComponent>(sandboxEntity);
@@ -126,6 +127,7 @@ int main()
     assert(scenes.CommitEditorSandbox(&sandboxError));
     assert(!scenes.HasEditorSandbox());
     assert(scenes.GetCurrentScene()->id == stableSceneId);
+    assert(scenes.GetCurrentScene()->name == L"Sandbox Source");
     const EntityId committedEntity = scenes.GetCurrentScene()->world.GetEntities().front().id;
     assert(scenes.GetCurrentScene()->world.GetComponent<TransformComponent>(
         committedEntity)->position[0] == 9.0f);
