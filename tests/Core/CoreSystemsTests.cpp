@@ -2,6 +2,7 @@
 #include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
+#include "GPlatform/Core/SystemScheduler.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
@@ -14,6 +15,8 @@
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 
 #include <cstdlib>
+#include <algorithm>
+#include <limits>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -99,6 +102,72 @@ int main()
     selfToken = events.Subscribe<Ping>([&](const Ping&) { Require(events.Unsubscribe<Ping>(selfToken)); });
     events.Publish(Ping{1});
     events.Publish(Ping{1});
+
+    // ECS system scheduling: stable dependency order, disabled/failed dependency
+    // propagation, cycle/missing dependency validation, and runtime registration rules.
+    {
+        using GPlatform::Core::SystemScheduler;
+        SystemScheduler scheduler;
+        std::vector<std::string> calls;
+        Require(scheduler.Register("render", {"physics", "animation"},
+            [&](double dt) { Require(dt == 0.016); calls.push_back("render"); return true; }));
+        Require(scheduler.Register("physics",
+            [&](double dt) { Require(dt == 0.016); calls.push_back("physics"); return true; }));
+        Require(scheduler.Register("animation", {"physics"},
+            [&](double) { calls.push_back("animation"); return true; }));
+        Require(scheduler.Register("audio", [&](double) { calls.push_back("audio"); return true; }));
+        Require(scheduler.BuildSchedule());
+        const auto order = scheduler.Schedule();
+        Require(order.size() == 4);
+        const auto physicsAt = std::find(order.begin(), order.end(), "physics");
+        const auto animationAt = std::find(order.begin(), order.end(), "animation");
+        const auto renderAt = std::find(order.begin(), order.end(), "render");
+        Require(physicsAt < animationAt && animationAt < renderAt);
+        Require(scheduler.Tick(0.016));
+        Require((calls == std::vector<std::string>{"physics", "animation", "render", "audio"}));
+        Require(scheduler.LastReport().executed.size() == 4);
+        Require(scheduler.LastReport().failed.empty());
+
+        calls.clear();
+        Require(scheduler.SetEnabled("physics", false));
+        Require(scheduler.Tick(0.016));
+        Require(calls == std::vector<std::string>{"audio"});
+        Require(scheduler.LastReport().skipped.size() == 3);
+        Require(scheduler.SetEnabled("physics", true));
+
+        // A failed prerequisite blocks its dependents but does not stop independent work.
+        SystemScheduler failureScheduler;
+        int independentRuns = 0;
+        Require(failureScheduler.Register("base", [](double) { return false; }));
+        Require(failureScheduler.Register("dependent", {"base"}, [](double) { return true; }));
+        Require(failureScheduler.Register("independent", [&](double) { ++independentRuns; return true; }));
+        Require(!failureScheduler.Tick(0.01));
+        Require(failureScheduler.LastReport().failed.size() == 1);
+        Require(failureScheduler.LastReport().skipped.size() == 1);
+        Require(independentRuns == 1);
+
+        SystemScheduler invalidScheduler;
+        Require(invalidScheduler.Register("orphan", {"missing"}, [](double) { return true; }));
+        Require(!invalidScheduler.Tick(0.01));
+        Require(invalidScheduler.Error().find("Unknown dependency") != std::string::npos);
+
+        SystemScheduler cycleScheduler;
+        Require(cycleScheduler.Register("a", {"b"}, [](double) { return true; }));
+        Require(cycleScheduler.Register("b", {"a"}, [](double) { return true; }));
+        Require(!cycleScheduler.Tick(0.01));
+        Require(cycleScheduler.Error().find("cycle") != std::string::npos);
+
+        SystemScheduler mutationScheduler;
+        Require(mutationScheduler.Register("root", [](double) { return true; }));
+        Require(mutationScheduler.Register("child", {"root"}, [](double) { return true; }));
+        Require(!mutationScheduler.Remove("root"));
+        Require(mutationScheduler.SetEnabled("child", false));
+        Require(!mutationScheduler.Tick(-0.1));
+        Require(!mutationScheduler.Tick(std::numeric_limits<double>::infinity()));
+        Require(mutationScheduler.Remove("child"));
+        Require(mutationScheduler.Remove("root"));
+        Require(mutationScheduler.Size() == 0);
+    }
 
     GPlatform::Core::LinearArena arena(256);
     auto* value = arena.Create<int>(42);
