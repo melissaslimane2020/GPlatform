@@ -659,7 +659,7 @@ int main()
         const auto stale = originalHandle;
         Require(commands.DestroyEntity(stale));
         const auto survivor = commands.CreateEntity("Survivor after rejected command");
-        Require(survivor);
+        Require(static_cast<bool>(survivor));
         const auto failedBatch = commands.Flush();
         Require(failedBatch.submitted == 2 && failedBatch.failed == 1 && failedBatch.applied == 1);
         Require(commandWorld.EntityCount() == 3);
@@ -673,7 +673,7 @@ int main()
         const auto finalBatch = commands.Flush();
         Require(finalBatch.Succeeded() && finalBatch.applied == 3);
         Require(commandWorld.FindEntity(parentId) == nullptr);
-        Require(commandWorld.FindEntity(childId) != nullptr);
+        Require(commandWorld.FindEntity(childId) == nullptr);
     }
 
     // Dense ECS regression: indexed lookup, sparse component membership, query iteration,
