@@ -117,6 +117,27 @@ namespace GPlatform::Scene
         ComponentLifecycleAction action = ComponentLifecycleAction::Created;
     };
 
+    enum class WorldChangeKind : std::uint8_t
+    {
+        EntityCreated, EntityUpdated, EntityDestroyed,
+        ComponentCreated, ComponentUpdated, ComponentDestroyed
+    };
+
+    struct WorldChangeRecord
+    {
+        std::uint64_t sequence = 0;
+        EntityHandle entity{};
+        WorldChangeKind kind = WorldChangeKind::EntityUpdated;
+        std::type_index component{typeid(void)};
+    };
+
+    struct WorldChangeBatch
+    {
+        std::vector<WorldChangeRecord> changes;
+        std::uint64_t nextCursor = 0;
+        bool complete = true;
+    };
+
     class World final
     {
         struct PoolBase
@@ -355,6 +376,48 @@ namespace GPlatform::Scene
         [[nodiscard]] const std::vector<Entity>& GetEntities() const noexcept { return m_entities; }
         [[nodiscard]] std::size_t EntityCount() const noexcept { return m_entities.size(); }
         [[nodiscard]] std::uint64_t GetWorldId() const noexcept { return m_worldId; }
+
+        // Incremental journal: readers retain independent cursors. Acknowledgement
+        // releases history only after all consumers have processed it.
+        [[nodiscard]] std::uint64_t GetChangeCursor() const noexcept { return m_nextChangeSequence - 1; }
+        [[nodiscard]] WorldChangeBatch ReadChangesSince(std::uint64_t cursor,
+            std::size_t maxRecords = std::numeric_limits<std::size_t>::max()) const
+        {
+            WorldChangeBatch batch;
+            batch.nextCursor = cursor;
+            const std::uint64_t oldest = m_changeJournal.empty() ? m_nextChangeSequence
+                : m_changeJournal.front().sequence;
+            if (cursor >= m_nextChangeSequence ||
+                (cursor < std::numeric_limits<std::uint64_t>::max() && cursor + 1 < oldest))
+            {
+                batch.complete = false;
+                return batch;
+            }
+            for (const auto& change : m_changeJournal)
+            {
+                if (change.sequence <= cursor) continue;
+                if (batch.changes.size() >= maxRecords) break;
+                batch.changes.push_back(change);
+                batch.nextCursor = change.sequence;
+            }
+            return batch;
+        }
+        [[nodiscard]] bool AcknowledgeChangesThrough(std::uint64_t cursor)
+        {
+            if (cursor >= m_nextChangeSequence) return false;
+            m_changeJournal.erase(std::remove_if(m_changeJournal.begin(), m_changeJournal.end(),
+                [cursor](const WorldChangeRecord& record) { return record.sequence <= cursor; }),
+                m_changeJournal.end());
+            return true;
+        }
+        template<class T> void MarkComponentChanged(EntityId id)
+        {
+            if (!HasComponent<T>(id)) return;
+            RecordChange(id, WorldChangeKind::ComponentUpdated, std::type_index(typeid(T)));
+            if (m_events) m_events->Publish(ComponentLifecycleEvent{id, GetHandle(id),
+                std::type_index(typeid(T)), ComponentLifecycleAction::Updated});
+        }
+
         // Copies every registered component for one entity. Returns false if a
         // component type is not copy-constructible or either entity is invalid.
         [[nodiscard]] bool CopyEntityComponentsTo(EntityId sourceId, World& destination, EntityId destinationId) const;
@@ -421,14 +484,15 @@ namespace GPlatform::Scene
                 }
             }
         }
-        void NotifyEntityChanged(EntityId id) const
+        void NotifyEntityChanged(EntityId id)
         {
-            if (m_events && FindEntity(id)) m_events->Publish(EntityUpdatedEvent{id});
+            if (!FindEntity(id)) return;
+            RecordChange(id, WorldChangeKind::EntityUpdated);
+            if (m_events) m_events->Publish(EntityUpdatedEvent{id});
         }
-        template<class T> void NotifyComponentChanged(EntityId id) const
+        template<class T> void NotifyComponentChanged(EntityId id)
         {
-            if (m_events && GetComponent<T>(id))
-                m_events->Publish(ComponentChangedEvent{id, std::type_index(typeid(T)), true});
+            if (GetComponent<T>(id)) MarkComponentChanged<T>(id);
         }
 
         template<class T, class... Args>
@@ -446,6 +510,8 @@ namespace GPlatform::Scene
             const bool existed = pool.Contains(id);
             auto& component = pool.InsertOrAssign(id, std::forward<Args>(args)...);
             RefreshArchetype(id);
+            RecordChange(id, existed ? WorldChangeKind::ComponentUpdated : WorldChangeKind::ComponentCreated,
+                std::type_index(typeid(T)));
             if (m_events)
                 m_events->Publish(ComponentLifecycleEvent{id, GetHandle(id),
                     std::type_index(typeid(T)), existed ? ComponentLifecycleAction::Updated : ComponentLifecycleAction::Created});
@@ -497,6 +563,7 @@ namespace GPlatform::Scene
             T* component = GetComponent<T>(id);
             if (!component || !FindEntity(id)) return false;
             std::invoke(std::forward<Function>(update), *component);
+            RecordChange(id, WorldChangeKind::ComponentUpdated, std::type_index(typeid(T)));
             if (m_events)
                 m_events->Publish(ComponentLifecycleEvent{id, GetHandle(id),
                     std::type_index(typeid(T)), ComponentLifecycleAction::Updated});
@@ -544,6 +611,7 @@ namespace GPlatform::Scene
             const EntityHandle removedHandle = GetHandle(id);
             pool->Erase(id);
             RefreshArchetype(id);
+            RecordChange(id, WorldChangeKind::ComponentDestroyed, std::type_index(typeid(T)), removedHandle);
             if (m_events)
             {
                 m_events->Publish(ComponentLifecycleEvent{id, removedHandle,
@@ -573,6 +641,17 @@ namespace GPlatform::Scene
         std::map<ArchetypeSignature, std::vector<EntityId>> m_archetypes;
         std::unordered_map<EntityId, ArchetypeSignature> m_entityArchetypes;
         Core::EventBus* m_events = nullptr;
+        std::vector<WorldChangeRecord> m_changeJournal;
+        std::uint64_t m_nextChangeSequence = 1;
+
+        void RecordChange(EntityId id, WorldChangeKind kind,
+            std::type_index component = std::type_index(typeid(void)), EntityHandle handle = {})
+        {
+            if (m_nextChangeSequence == std::numeric_limits<std::uint64_t>::max())
+                throw std::overflow_error("World change sequence space exhausted");
+            if (!handle) handle = GetHandle(id);
+            m_changeJournal.push_back(WorldChangeRecord{m_nextChangeSequence++, handle, kind, component});
+        }
 
         void RefreshArchetype(EntityId id)
         {
