@@ -1,7 +1,7 @@
 # Implementation status
 This document distinguishes implemented behavior from known limits. A feature is not considered production-validated merely because its source and tests exist.
 ## Implemented source behavior
-- **Memory:** aligned heap allocator, fixed-size pool allocator with double-free/foreign-pointer checks, linear arena, and thread-safe tracking allocator with live allocation/byte/peak/leak snapshots.
+- **Memory:** aligned heap allocator, fixed-size pool allocator with double-free/foreign-pointer checks, linear arena, thread-safe tracking allocator, hard-budget allocator with concurrent byte reservations and peak/live accounting, and a PMR adapter for standard containers. Allocator wrappers reclaim outstanding allocations during destruction; upstream allocators must outlive wrappers and clients must destroy objects before bulk reclamation.
 - **Tasks:** DAG validation (unknown dependencies and cycles), dependency gating, priority ordering among each ready frontier, retries, per-task elapsed deadline detection, and structured outcomes.
 - **Async events:** bounded single-consumer queue with reject, blocking-with-timeout, and drop-oldest backpressure policies; stop drains accepted work.
 - **Plugins:** in-process registry and OS dynamic-library loader (Windows LoadLibrary, POSIX dlopen); factory/destroy ABI; dependency presence checks and unload protection for required plugins.
@@ -19,6 +19,6 @@ This document distinguishes implemented behavior from known limits. A feature is
 - Configuration watcher polls file timestamps; it does not guarantee detection of every filesystem event. Layer precedence is insertion order and persistence saves the last layer.
 - Schema migrations are caller-supplied byte transformations; field reflection, declarative schemas, and automatic object serialization are not provided.
 - CrashReporter handles std::terminate; it is not a signal/SEH handler, minidump generator, or guaranteed async-signal-safe crash dump.
-- No ABI stability promise, allocator diagnostics UI, memory quarantine, scheduler fairness guarantees, event replay, or cross-process IPC.
+- No ABI stability promise, allocator diagnostics UI, memory quarantine, scheduler fairness guarantees, event replay, or cross-process IPC. PoolAllocator supports alignments up to max_align_t only; use HeapAllocator for over-aligned allocations. BudgetAllocator limits requested payload bytes, not allocator metadata or process resident memory. LinearArena reset invalidates all outstanding pointers and does not run object destructors.
 ## Validation status
 Source-level tests are present in the repository. This session did not execute CMake configure/build, CTest, sanitizers, or Windows/macOS builds. Do not interpret the presence of test targets as a passing test report.

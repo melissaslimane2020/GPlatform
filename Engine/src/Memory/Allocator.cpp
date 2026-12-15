@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <limits>
 #include <new>
+#include <stdexcept>
 namespace Engine {
 void* HeapAllocator::allocate(std::size_t n,std::size_t a){if(!n||!a||(a&(a-1)))return nullptr;a=std::max(a,alignof(std::max_align_t));try{return ::operator new(n,std::align_val_t(a));}catch(...){return nullptr;}}
 void HeapAllocator::deallocate(void* p,std::size_t,std::size_t a)noexcept{if(p){a=std::max(a,alignof(std::max_align_t));::operator delete(p,std::align_val_t(a));}}

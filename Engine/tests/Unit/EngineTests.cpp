@@ -1,4 +1,7 @@
 #include "Engine/Engine.hpp"
+#include "Engine/Memory/PmrMemoryResource.hpp"
+#include <memory_resource>
+#include <vector>
 #include <cassert>
 #include <atomic>
 #include <filesystem>
@@ -11,7 +14,7 @@ int main(){
  Engine::LinearArena arena(128);auto* p=arena.create<int>(123);assert(p&&*p==123);assert(arena.allocate(4096)==nullptr);
  Engine::MemoryManager memory;assert(memory.create_pool("objects",64,8));auto* pooled=memory.allocate_from_pool("objects",48);assert(pooled&&memory.pool("objects")->available()==7);memory.deallocate_to_pool("objects",pooled);assert(memory.pool("objects")->available()==8);auto* managed=memory.allocate(64);assert(managed&&memory.live_allocations()==1);memory.deallocate(managed);assert(memory.live_allocations()==0);
  Engine::HeapAllocator heap;Engine::TrackingAllocator tracked(heap);auto* mem=tracked.allocate(64,alignof(std::max_align_t));assert(mem&&tracked.live_allocations()==1&&tracked.live_bytes()==64);tracked.deallocate(mem);auto* observed=tracked.allocate(16);assert(observed&&tracked.leaks().size()==1&&tracked.peak_bytes()>=64);tracked.deallocate(observed);assert(tracked.leaks().empty());
- Engine::PoolAllocator pool(32,4);auto* block=pool.allocate(16,alignof(std::max_align_t));assert(block&&pool.available()==3);pool.deallocate(block);pool.deallocate(block);assert(pool.available()==4);
+ Engine::BudgetAllocator budget(heap,128);auto* budget_a=budget.allocate(80);assert(budget_a&&budget.live_bytes()==80&&budget.peak_bytes()==80);assert(!budget.allocate(64));assert(!budget.set_limit(64));budget.deallocate(budget_a);assert(budget.live_bytes()==0&&budget.set_limit(64));Engine::PmrMemoryResource resource(budget);{std::pmr::vector<int> values(&resource);for(int i=0;i<8;++i)values.push_back(i);assert(values.size()==8);}assert(budget.live_allocations()==0);\n Engine::PoolAllocator pool(32,4);auto* block=pool.allocate(16,alignof(std::max_align_t));assert(block&&pool.available()==3);pool.deallocate(block);pool.deallocate(block);assert(pool.available()==4);
  Engine::EventBus bus;int seen=0;auto id=bus.subscribe<Notice>([&](const Notice& n){seen=n.value;});bus.publish(Notice{42});assert(seen==42);assert(bus.unsubscribe<Notice>(id));
  Engine::ThreadPool workers(3);std::atomic_int count{};std::vector<std::future<void>> jobs;for(int i=0;i<90;++i)jobs.push_back(workers.submit([&]{++count;}));for(auto& f:jobs)f.get();assert(count==90);
  Engine::TaskGraph graph;std::atomic_int attempts{};assert(graph.add("prepare",{},[&](){if(++attempts==1)return Engine::Result<void>::failure(Engine::ErrorCode::Internal,"retry");return Engine::Result<void>::success();},{5,1,{0}}));assert(graph.add("finish",{"prepare"},[]{return Engine::Result<void>::success();}));auto outcomes=graph.execute(workers);assert(outcomes&&outcomes.value().at("prepare").attempts==2&&outcomes.value().at("finish").status==Engine::TaskStatus::Succeeded);

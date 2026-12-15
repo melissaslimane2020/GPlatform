@@ -25,3 +25,6 @@ ASan and TSan cannot be enabled together. UBSan and TSan support depends on GCC/
 cmake --install build --prefix install
 ```
 Consumers use find_package(Engine CONFIG REQUIRED) and link Engine::Engine. A test or build is only considered passed after it has actually been run on the intended target platform.
+
+## Memory benchmark
+Build `engine_memory_benchmark` and run `./engine_memory_benchmark 1000000`. It emits CSV with completed operations, elapsed wall time, operations/second, and peak requested bytes. Compare runs on the same machine, compiler, build type, and iteration count; the harness is a measurement tool, not a portable performance guarantee.
