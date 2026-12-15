@@ -32,7 +32,7 @@ class TrackingAllocator final:public IAllocator{IAllocator& upstream_;mutable st
 public:explicit TrackingAllocator(IAllocator& a):upstream_(a){}~TrackingAllocator()override;void* allocate(std::size_t,std::size_t=alignof(std::max_align_t))override;void deallocate(void*,std::size_t=0,std::size_t=alignof(std::max_align_t))noexcept override;std::vector<std::pair<void*,AllocationRecord>> leaks()const;std::size_t live_allocations()const;std::size_t live_bytes()const;std::size_t peak_bytes()const;};
 // Enforces a hard byte budget across concurrent callers. Unknown and duplicate frees are ignored.
 class BudgetAllocator final:public IAllocator{
- IAllocator& upstream_;mutable std::mutex mutex_;std::unordered_map<void*,AllocationRecord> live_;std::size_t limit_,live_bytes_{},peak_bytes_{};
+ IAllocator& upstream_;mutable std::mutex mutex_;std::unordered_map<void*,AllocationRecord> live_;std::size_t limit_,live_bytes_{},reserved_bytes_{},peak_bytes_{};
 public:
  explicit BudgetAllocator(IAllocator& upstream,std::size_t byte_limit):upstream_(upstream),limit_(byte_limit){}
  ~BudgetAllocator()override;
