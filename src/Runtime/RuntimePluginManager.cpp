@@ -187,11 +187,11 @@ namespace GPlatform::Runtime
                 const std::string subscribedName(eventName);
                 const auto gate = state->callbackGate;
                 const auto fault = state->faultState;
-                const auto token = state->events->Subscribe<RuntimePluginEventEnvelope>(
+                const auto token = state->events->SubscribeRoute<RuntimePluginEventEnvelope>(
+                    subscribedName, state->pluginId,
                     [gate, fault, subscribedName, callback, userData](const RuntimePluginEventEnvelope& event)
                     {
-                        if (event.name != subscribedName ||
-                            fault->faulted.load(std::memory_order_acquire) || !gate->Enter()) return;
+                        if (fault->faulted.load(std::memory_order_acquire) || !gate->Enter()) return;
                         CallbackGuard guard{gate};
                         try
                         {
@@ -206,12 +206,12 @@ namespace GPlatform::Runtime
                 {
                     state->cleanup.emplace_back([events = state->events, token]
                     {
-                        (void)events->Unsubscribe<RuntimePluginEventEnvelope>(token);
+                        (void)events->UnsubscribeRoute<RuntimePluginEventEnvelope>(token);
                     });
                 }
                 catch (...)
                 {
-                    (void)state->events->Unsubscribe<RuntimePluginEventEnvelope>(token);
+                    (void)state->events->UnsubscribeRoute<RuntimePluginEventEnvelope>(token);
                     return false;
                 }
                 return true;
@@ -237,7 +237,7 @@ namespace GPlatform::Runtime
                     const auto* bytes = static_cast<const std::uint8_t*>(payload);
                     event.payload.assign(bytes, bytes + payloadSize);
                 }
-                state->events->Publish(event);
+                (void)state->events->PublishRouted(event.name, event);
                 return true;
             }
             catch (...) { return false; }
