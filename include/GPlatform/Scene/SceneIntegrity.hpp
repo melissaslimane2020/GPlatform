@@ -29,7 +29,8 @@ namespace GPlatform::Scene
             try
             {
                 const auto size = std::filesystem::file_size(path);
-                if (size > MaximumSceneFileBytes)
+                constexpr std::uintmax_t trailerBytes = sizeof(TrailerPrefix) - 1u + 64u + 1u;
+                if (size > MaximumSceneFileBytes - trailerBytes)
                     throw std::runtime_error("Scene exceeds the maximum supported file size.");
                 std::ifstream input(path, std::ios::binary);
                 if (!input) throw std::runtime_error("Cannot open scene for checksum generation.");
