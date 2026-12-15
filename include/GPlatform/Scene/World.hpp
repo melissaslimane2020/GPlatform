@@ -371,6 +371,12 @@ namespace GPlatform::Scene
         [[nodiscard]] bool SetParent(EntityHandle child, EntityHandle parent = {});
         [[nodiscard]] EntityId GetParent(EntityId childId) const noexcept;
         [[nodiscard]] const std::vector<EntityId>& GetChildren(EntityId parentId) const noexcept;
+        // Returns the child's zero-based position among its parent's children.
+        // Root entities have no ordered parent list and return npos.
+        [[nodiscard]] std::size_t GetSiblingIndex(EntityId childId) const noexcept;
+        // Reorders an existing child without changing its parent or local transform.
+        // index is interpreted in the final sibling list; roots cannot be reordered here.
+        [[nodiscard]] bool SetSiblingIndex(EntityId childId, std::size_t index);
         [[nodiscard]] bool GetWorldTransform(EntityId id, WorldTransform& result) const;
         [[nodiscard]] const Entity* FindEntity(EntityId id) const noexcept;
         [[nodiscard]] const std::vector<Entity>& GetEntities() const noexcept { return m_entities; }
