@@ -165,6 +165,14 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformEntityRelationshipTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.EntityRelationships COMMAND GPlatformEntityRelationshipTests)
 
+    add_executable(GPlatformComponentReflectionTests
+        tests/Core/ComponentReflectionTests.cpp
+    )
+    target_include_directories(GPlatformComponentReflectionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformComponentReflectionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformComponentReflectionTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.ComponentReflection COMMAND GPlatformComponentReflectionTests)
+
     add_executable(GPlatformCoreSystemsTests
         tests/Core/CoreSystemsTests.cpp
         src/Modeling/Geometry/MeshOperations.cpp
