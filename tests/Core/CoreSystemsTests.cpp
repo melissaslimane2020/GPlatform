@@ -754,6 +754,44 @@ int main()
         Require(commandWorld.FindEntity(childId) == nullptr);
     }
 
+    // ECS change journal: readers consume only new mutations through independent cursors.
+    {
+        using namespace GPlatform::Scene;
+        struct TrackedValue { int value = 0; };
+        World tracked;
+        const auto entity = tracked.CreateEntity("Tracked entity");
+        const auto initialCursor = tracked.GetChangeCursor();
+        tracked.AddComponent<TrackedValue>(entity, TrackedValue{1});
+        tracked.UpdateComponent<TrackedValue>(entity, [](TrackedValue& value) { value.value = 2; });
+        tracked.MarkComponentChanged<TrackedValue>(entity);
+        tracked.NotifyEntityChanged(entity);
+
+        const auto firstBatch = tracked.ReadChangesSince(initialCursor);
+        Require(firstBatch.complete && firstBatch.changes.size() == 4);
+        Require(firstBatch.changes[0].kind == WorldChangeKind::ComponentCreated);
+        Require(firstBatch.changes[1].kind == WorldChangeKind::ComponentUpdated);
+        Require(firstBatch.changes[2].kind == WorldChangeKind::ComponentUpdated);
+        Require(firstBatch.changes[3].kind == WorldChangeKind::EntityUpdated);
+        Require(firstBatch.nextCursor == tracked.GetChangeCursor());
+
+        const auto secondReader = tracked.ReadChangesSince(initialCursor, 2);
+        Require(secondReader.changes.size() == 2);
+        Require(secondReader.nextCursor == firstBatch.changes[1].sequence);
+        Require(tracked.AcknowledgeChangesThrough(firstBatch.nextCursor));
+        Require(tracked.ReadChangesSince(firstBatch.nextCursor).changes.empty());
+        Require(!tracked.AcknowledgeChangesThrough(tracked.GetChangeCursor() + 1));
+
+        const auto beforeDestroy = tracked.GetChangeCursor();
+        Require(tracked.DestroyEntity(entity));
+        const auto destroyedBatch = tracked.ReadChangesSince(beforeDestroy);
+        Require(destroyedBatch.complete && destroyedBatch.changes.size() == 2);
+        Require(destroyedBatch.changes[0].kind == WorldChangeKind::ComponentDestroyed);
+        Require(destroyedBatch.changes[1].kind == WorldChangeKind::EntityDestroyed);
+        Require(tracked.AcknowledgeChangesThrough(destroyedBatch.nextCursor));
+        const auto expired = tracked.ReadChangesSince(0);
+        Require(!expired.complete && expired.changes.empty());
+    }
+
     // Dense ECS regression: indexed lookup, sparse component membership, query iteration,
     // and swap-removal must remain correct with thousands of live entities.
     struct PositionTag { int value = 0; };
