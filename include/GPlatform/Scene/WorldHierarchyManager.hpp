@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -33,6 +34,46 @@ namespace GPlatform::Scene
         {
             if (!m_world || !m_world->FindEntity(parent)) return {};
             return m_world->GetChildren(parent);
+        }
+
+        [[nodiscard]] std::size_t SiblingIndex(EntityId entity) const noexcept
+        {
+            return m_world ? m_world->GetSiblingIndex(entity) : std::numeric_limits<std::size_t>::max();
+        }
+
+        [[nodiscard]] bool SetSiblingIndex(EntityId entity, std::size_t index)
+        {
+            return m_world && m_world->SetSiblingIndex(entity, index);
+        }
+
+        [[nodiscard]] bool MoveSiblingUp(EntityId entity)
+        {
+            const std::size_t index = SiblingIndex(entity);
+            return index != std::numeric_limits<std::size_t>::max() &&
+                index > 0 && SetSiblingIndex(entity, index - 1);
+        }
+
+        [[nodiscard]] bool MoveSiblingDown(EntityId entity)
+        {
+            if (!m_world) return false;
+            const EntityId parent = Parent(entity);
+            const auto siblings = Children(parent);
+            const std::size_t index = SiblingIndex(entity);
+            return parent != 0 && index != std::numeric_limits<std::size_t>::max() &&
+                index + 1 < siblings.size() && SetSiblingIndex(entity, index + 1);
+        }
+
+        [[nodiscard]] bool MoveToFirstSibling(EntityId entity)
+        {
+            return SetSiblingIndex(entity, 0);
+        }
+
+        [[nodiscard]] bool MoveToLastSibling(EntityId entity)
+        {
+            if (!m_world) return false;
+            const EntityId parent = Parent(entity);
+            const auto siblings = Children(parent);
+            return parent != 0 && !siblings.empty() && SetSiblingIndex(entity, siblings.size() - 1);
         }
 
         [[nodiscard]] std::vector<EntityId> Roots() const
