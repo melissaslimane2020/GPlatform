@@ -20,11 +20,16 @@ namespace GPlatform::Scene
     {
     public:
         static constexpr const char* TrailerPrefix = "\nGPLATFORM_SHA256 ";
+        // Hard cap is checked before allocating or hashing untrusted file contents.
+        static constexpr std::uintmax_t MaximumSceneFileBytes = 256ull * 1024ull * 1024ull;
 
         static bool AppendChecksum(const std::filesystem::path& path, std::string* error = nullptr)
         {
             try
             {
+                const auto size = std::filesystem::file_size(path);
+                if (size > MaximumSceneFileBytes)
+                    throw std::runtime_error("Scene exceeds the maximum supported file size.");
                 std::ifstream input(path, std::ios::binary);
                 if (!input) throw std::runtime_error("Cannot open scene for checksum generation.");
                 std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(input)), {});
@@ -46,6 +51,9 @@ namespace GPlatform::Scene
         {
             try
             {
+                const auto size = std::filesystem::file_size(path);
+                if (size > MaximumSceneFileBytes)
+                    throw std::runtime_error("Scene exceeds the maximum supported file size.");
                 std::ifstream input(path, std::ios::binary);
                 if (!input) throw std::runtime_error("Cannot open scene for integrity verification.");
                 std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(input)), {});
