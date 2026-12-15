@@ -173,13 +173,21 @@ namespace GPlatform::Scene
             return true;
         }
 
-        [[nodiscard]] bool Contains(const std::string& sceneId) const noexcept
-        { return m_layers.find(sceneId) != m_layers.end(); }
-
-        [[nodiscard]] std::size_t LayerCount() const noexcept { return m_layers.size(); }
-
-        [[nodiscard]] std::vector<AdditiveSceneInfo> ListScenes() const
+        [[nodiscard]] bool Contains(const std::string& sceneId)
         {
+            (void)SynchronizeBase(nullptr);
+            return m_layers.find(sceneId) != m_layers.end();
+        }
+
+        [[nodiscard]] std::size_t LayerCount()
+        {
+            (void)SynchronizeBase(nullptr);
+            return m_layers.size();
+        }
+
+        [[nodiscard]] std::vector<AdditiveSceneInfo> ListScenes()
+        {
+            (void)SynchronizeBase(nullptr);
             std::vector<AdditiveSceneInfo> result;
             result.reserve(m_layers.size());
             for (const auto& [id, layer] : m_layers)
@@ -190,8 +198,9 @@ namespace GPlatform::Scene
             return result;
         }
 
-        [[nodiscard]] std::size_t EntityCount() const noexcept
+        [[nodiscard]] std::size_t EntityCount()
         {
+            (void)SynchronizeBase(nullptr);
             std::size_t count = 0;
             for (const auto& [id, layer] : m_layers)
             {
