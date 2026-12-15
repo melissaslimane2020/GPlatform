@@ -1,5 +1,20 @@
 cmake_minimum_required(VERSION 3.20)
 project(Engine VERSION 0.2.0 LANGUAGES CXX)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/Engine/Core/ApiVersion.hpp"
+     _engine_api_version_line REGEX "kEngineApiVersion")
+string(REGEX MATCH "kEngineApiVersion\\{([0-9]+),[ \t]*([0-9]+),[ \t]*([0-9]+)\\}"
+     _engine_api_version_match "${_engine_api_version_line}")
+if(NOT _engine_api_version_match)
+ message(FATAL_ERROR "Unable to read kEngineApiVersion from the public API header")
+endif()
+set(_engine_api_major "${CMAKE_MATCH_1}")
+set(_engine_api_minor "${CMAKE_MATCH_2}")
+set(_engine_api_patch "${CMAKE_MATCH_3}")
+if(NOT "${_engine_api_major}" STREQUAL "${PROJECT_VERSION_MAJOR}" OR
+   NOT "${_engine_api_minor}" STREQUAL "${PROJECT_VERSION_MINOR}" OR
+   NOT "${_engine_api_patch}" STREQUAL "${PROJECT_VERSION_PATCH}")
+ message(FATAL_ERROR "CMake package version and public EngineApiVersion must match")
+endif()
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 option(ENGINE_BUILD_TESTS "Build engine tests" ON)
