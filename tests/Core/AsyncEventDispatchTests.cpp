@@ -170,6 +170,58 @@ int main()
     }
     Require(emptyRouteRejected);
 
+
+    // RAII subscription lifecycle: scope exit deactivates listeners immediately,
+    // then normal bus maintenance physically removes the inactive registration.
+    EventBus lifecycle;
+    std::atomic<int> lifecycleCalls{0};
+    {
+        auto scoped = lifecycle.SubscribeScoped<ProbeEvent>(
+            [&](const ProbeEvent&) { ++lifecycleCalls; });
+        Require(scoped.IsActive());
+        Require(lifecycle.ActiveSubscriptionCount() == 1);
+        lifecycle.Publish(ProbeEvent{1});
+        Require(lifecycleCalls.load() == 1);
+
+        auto moved = std::move(scoped);
+        Require(!scoped.IsActive());
+        Require(moved.IsActive());
+        lifecycle.Publish(ProbeEvent{2});
+        Require(lifecycleCalls.load() == 2);
+    }
+    Require(lifecycle.ActiveSubscriptionCount() == 0);
+    lifecycle.Publish(ProbeEvent{3});
+    Require(lifecycleCalls.load() == 2);
+    Require(lifecycle.PruneExpiredSubscriptions() == 1);
+    Require(lifecycle.PruneExpiredSubscriptions() == 0);
+
+    // Scoped route registrations follow the same lifetime rules and are not
+    // delivered after their owner releases the subscription handle.
+    {
+        auto routeLease = lifecycle.SubscribeRouteScoped<ProbeEvent>(
+            "lifecycle.route", "LifecycleSystem",
+            [&](const ProbeEvent&) { ++lifecycleCalls; });
+        Require(routeLease.IsActive());
+        Require(lifecycle.PublishToTarget("lifecycle.route", "LifecycleSystem", ProbeEvent{4}) == 1);
+    }
+    Require(lifecycle.PublishToTarget("lifecycle.route", "LifecycleSystem", ProbeEvent{5}) == 0);
+    Require(lifecycle.PruneExpiredSubscriptions() == 1);
+    Require(lifecycle.ActiveSubscriptionCount() == 0);
+
+    // Explicit Reset is idempotent and prevents callbacks without waiting for
+    // a later prune pass; a token also becomes inactive after the bus is cleared.
+    auto resetLease = lifecycle.SubscribeScoped<ProbeEvent>(
+        [&](const ProbeEvent&) { ++lifecycleCalls; });
+    resetLease.Reset();
+    resetLease.Reset();
+    Require(!resetLease.IsActive());
+    lifecycle.Publish(ProbeEvent{6});
+    Require(lifecycle.PruneExpiredSubscriptions() == 1);
+    auto clearLease = lifecycle.SubscribeScoped<ProbeEvent>(
+        [&](const ProbeEvent&) { ++lifecycleCalls; });
+    lifecycle.Clear();
+    Require(!clearLease.IsActive());
+
     const auto shutdown = jobs.Shutdown();
     Require(shutdown.completed);
 
