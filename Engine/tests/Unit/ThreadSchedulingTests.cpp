@@ -80,4 +80,37 @@ int main(){
  assert(background_position.load(std::memory_order_acquire)==1);
  fairness.shutdown();
 
+
+ // Deadline ordering, missed-deadline rejection, retry exhaustion and timing metrics.
+ Engine::ThreadPool policies(1);
+ std::promise<void> policy_entered,policy_release;auto policy_gate=policy_release.get_future().share();
+ auto policy_blocker=policies.submit([&]{policy_entered.set_value();policy_gate.wait();});
+ policy_entered.get_future().wait();
+ Engine::TaskOptions relaxed;relaxed.deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+ Engine::TaskOptions urgent=relaxed;urgent.deadline=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+ std::vector<int> deadline_order;
+ auto relaxed_task=policies.submit_with_options(relaxed,[&]{deadline_order.push_back(2);});
+ auto urgent_task=policies.submit_with_options(urgent,[&]{deadline_order.push_back(1);});
+ Engine::TaskOptions expired;expired.deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(20);expired.skip_if_deadline_missed=true;
+ auto expired_task=policies.submit_with_options(expired,[]{return 9;});
+ std::this_thread::sleep_for(std::chrono::milliseconds(30));
+ policy_release.set_value();policy_blocker.get();
+ relaxed_task.get();urgent_task.get();
+ assert((deadline_order==std::vector<int>{1,2}));
+ bool deadline_rejected=false;try{(void)expired_task.get();}catch(const Engine::TaskDeadlineExceeded&){deadline_rejected=true;}
+ assert(deadline_rejected);
+ std::atomic<int> attempts{0};
+ Engine::TaskOptions retry;retry.max_retries=2;
+ auto retried=policies.submit_with_options(retry,[&]{if(attempts.fetch_add(1)<2)throw std::runtime_error("transient");return 55;});
+ assert(retried.get()==55&&attempts==3);
+ Engine::TaskOptions fail;fail.max_retries=1;
+ auto failed=policies.submit_with_options(fail,[]{throw std::runtime_error("permanent");return 0;});
+ bool final_failure=false;try{(void)failed.get();}catch(const std::runtime_error&){final_failure=true;}
+ assert(final_failure);
+ const auto policy_stats=policies.stats();
+ assert(policy_stats.retries==3&&policy_stats.failed==1&&policy_stats.deadline_misses>=1);
+ assert(policy_stats.total_queue_wait_ns>0&&policy_stats.max_queue_wait_ns>0);
+ assert(policy_stats.total_execution_ns>0&&policy_stats.max_execution_ns>0);
+ policies.shutdown();
+
 }
