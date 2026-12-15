@@ -175,7 +175,8 @@ def main() -> int:
                                                if category in classify_test(name))
                               for category in REQUIRED},
         "commands": {"configure": configure, "build": build_result,
-                     "test_inventory": inventory_result, "ctest": test_result,\n                     "ctest_output_log": str(test_output_log) if configure["exit_code"] == 0 else None},
+                     "test_inventory": inventory_result, "ctest": test_result,
+                     "ctest_output_log": str(test_output_log) if configure["exit_code"] == 0 else None},
         "security_scope": {
             "security_category_present": bool(classify_test_names(inventory, "security")),
             "full_ctest_suite_passed": test_result["exit_code"] == 0,
