@@ -21,6 +21,7 @@ namespace GPlatform::Scene
             : m_scene(scene), m_initialDirty(scene.dirty),
               m_initialTarget(initialTarget)
         {
+            m_createdEntities.reserve(256);
             if (const Entity* entity = scene.world.FindEntity(initialTarget))
             {
                 m_hadInitialEntity = true;
