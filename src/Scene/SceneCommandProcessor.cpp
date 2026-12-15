@@ -2,6 +2,7 @@
 #include "GPlatform/Scene/CommandDependencyGraph.hpp"
 #include "GPlatform/Scene/CommandParameterExtractor.hpp"
 #include "GPlatform/Scene/SceneCommandValidation.hpp"
+#include "GPlatform/Scene/SceneCommandExecutionTransaction.hpp"
 
 #include <Windows.h>
 #include <algorithm>
@@ -426,6 +427,9 @@ namespace GPlatform::Scene
         }
 
         bool changed = false;
+        SceneCommandExecutionTransaction transaction(scene, report.selectedEntity);
+        try
+        {
         for (const auto& command : parsed.commands)
         {
             if (command.kind == SceneCommandKind::CreateEntity)
@@ -433,6 +437,7 @@ namespace GPlatform::Scene
                 const auto name = EncodeUtf8(command.text, scratch);
                 if (name.empty()) { ++report.rejectedCommands; continue; }
                 report.selectedEntity = scene.world.CreateEntity(name);
+                transaction.TrackCreated(report.selectedEntity);
                 ++report.appliedCommands;
                 changed = true;
                 continue;
@@ -492,6 +497,28 @@ namespace GPlatform::Scene
         }
 
         if (changed) scene.dirty = true;
+        transaction.Commit();
+        }
+        catch (const std::exception& exception)
+        {
+            transaction.Rollback();
+            report.appliedCommands = 0;
+            report.rejectedCommands = (std::max)(std::size_t{1}, report.parsedCommands);
+            report.diagnostics.push_back({1, 1,
+                L"Command transaction rolled back after an execution failure: " +
+                std::wstring(exception.what(), exception.what() + std::char_traits<char>::length(exception.what()))});
+            report.summary = L"Command batch rolled back; no command changes were retained.";
+            return report;
+        }
+        catch (...)
+        {
+            transaction.Rollback();
+            report.appliedCommands = 0;
+            report.rejectedCommands = (std::max)(std::size_t{1}, report.parsedCommands);
+            report.diagnostics.push_back({1, 1, L"Command transaction rolled back after an unknown execution failure."});
+            report.summary = L"Command batch rolled back; no command changes were retained.";
+            return report;
+        }
         report.summary = std::to_wstring(report.appliedCommands) + L" applied, " +
             std::to_wstring(report.rejectedCommands) + L" rejected, " +
             std::to_wstring(report.diagnostics.size()) + L" diagnostic(s).";
