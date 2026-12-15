@@ -89,7 +89,7 @@ jobs:
           args=(
             --source Engine
             --config "$BUILD_TYPE"
-            --jobs 4
+            --jobs 2
             --repeat "$REPEAT"
             --sanitizer "$SANITIZER"
             --report "$RUNNER_TEMP/engine-verification-report.json"
