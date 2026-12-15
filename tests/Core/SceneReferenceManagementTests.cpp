@@ -49,5 +49,15 @@ int main()
     Require(references.Remove(references.All().front().id));
     Require(!references.Remove("not-a-reference"));
     Require(references.Size() == 0);
+
+    const auto protectedTarget = streamedWorld.CreateEntity("Protected Target");
+    Require(references.Add("main", weapon, "streamed", protectedTarget,
+        SceneReferenceStrength::Strong, "required-target", &error));
+    Require(!references.DestroyEntity("streamed", protectedTarget, &error));
+    Require(streamedWorld.FindEntity(protectedTarget) != nullptr);
+    const auto protectedReferenceId = references.All().front().id;
+    Require(references.Remove(protectedReferenceId));
+    Require(references.DestroyEntity("streamed", protectedTarget, &error));
+    Require(streamedWorld.FindEntity(protectedTarget) == nullptr);
     return 0;
 }
