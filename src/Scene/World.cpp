@@ -350,6 +350,16 @@ namespace GPlatform::Scene
         return generation != m_generations.end() && generation->second == handle.generation && FindEntity(handle.id);
     }
 
+    bool World::DestroyEntity(const EntityHandle handle)
+    {
+        return IsAlive(handle) && DestroyEntity(handle.id);
+    }
+
+    Entity* World::FindEntity(const EntityHandle handle) noexcept
+    {
+        return IsAlive(handle) ? FindEntity(handle.id) : nullptr;
+    }
+
     Entity* World::FindEntity(const EntityId id) noexcept
     {
         const auto found = m_entityIndices.find(id);
