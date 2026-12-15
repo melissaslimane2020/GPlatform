@@ -7,6 +7,7 @@
 #include <commctrl.h>
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -302,9 +303,9 @@ namespace
             Control(window, L"STATIC", L"ENTITIES / COMPONENTS", SS_LEFT, 400, 48, 400, 20, 0);
             g_entities = Control(window, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY, 400, 70, 430, 230, EntityListId);
             g_entityName = Control(window, L"EDIT", L"Entity", WS_BORDER | ES_AUTOHSCROLL, 400, 310, 180, 26, EntityNameId);
-            const struct { int id; const wchar_t* text; int x; int w; } entityButtons[] = {
-                {CreateEntityId,L"Create",590,70},{DeleteEntityId,L"Delete",664,70},
-                {RenameEntityId,L"Rename",738,78},{AddTransformId,L"+ Transform",400,340,100},
+            const struct { int id; const wchar_t* text; int x; int y; int w; } entityButtons[] = {
+                {CreateEntityId,L"Create",590,310,70},{DeleteEntityId,L"Delete",664,310,70},
+                {RenameEntityId,L"Rename",738,310,78},{AddTransformId,L"+ Transform",400,340,100},
                 {RemoveTransformId,L"- Transform",504,340,100},{AddModelId,L"+ Model",608,340,88},
                 {RemoveModelId,L"- Model",700,340,88},{SaveWorldId,L"Save Snapshot",12,382,120},
                 {LoadWorldId,L"Load Snapshot",140,382,120},{ValidateWorldId,L"Validate Hierarchy",268,382,150}};
