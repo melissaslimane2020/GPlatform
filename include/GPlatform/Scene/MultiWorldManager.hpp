@@ -212,6 +212,7 @@ namespace GPlatform::Scene
                     entry.lifecycle->State() != WorldLifecycleState::Running) continue;
                 const float scaledDelta = deltaSeconds * entry.timeScale;
                 bool tickSucceeded = false;
+                std::string isolationFailure;
                 if (std::isfinite(scaledDelta))
                 {
                     try
@@ -221,15 +222,15 @@ namespace GPlatform::Scene
                     }
                     catch (const std::exception& exception)
                     {
-                        entry.lifecycle->MarkRuntimeFailure(exception.what());
+                        isolationFailure = exception.what();
                     }
                 }
                 if (!tickSucceeded)
                 {
                     allSucceeded = false;
                     if (!failures.empty()) failures += "; ";
-                    const std::string reason = std::isfinite(scaledDelta)
-                        ? entry.lifecycle->LastError() : "scaled delta time overflow";
+                    const std::string reason = !isolationFailure.empty() ? isolationFailure
+                        : (std::isfinite(scaledDelta) ? entry.lifecycle->LastError() : "scaled delta time overflow");
                     failures += id + ": " + reason;
                     PublishManagerEvent(ManagedWorldTickFailedEvent{id, reason});
                 }
