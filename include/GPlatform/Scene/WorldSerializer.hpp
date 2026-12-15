@@ -32,7 +32,7 @@ namespace GPlatform::Scene
             codec.version = schemaVersion;
             codec.encode = [fn = std::move(encode)](const World& world, EntityId id)
             {
-                std::ostringstream stream(std::ios::binary);
+                std::ostringstream stream(std::ios::out | std::ios::binary);
                 const auto* value = world.GetComponent<T>(id);
                 if (!value) throw std::runtime_error("Component disappeared during serialization");
                 fn(stream, *value);
@@ -41,7 +41,7 @@ namespace GPlatform::Scene
             };
             codec.decode = [fn = std::move(decode)](World& world, EntityId id, const Bytes& bytes, std::uint32_t version)
             {
-                std::istringstream stream(bytes, std::ios::binary);
+                std::istringstream stream(bytes, std::ios::in | std::ios::binary);
                 T value = fn(stream, version);
                 if (!stream || stream.peek() != std::char_traits<char>::eof())
                     throw std::runtime_error("Component payload is malformed or has trailing bytes");
