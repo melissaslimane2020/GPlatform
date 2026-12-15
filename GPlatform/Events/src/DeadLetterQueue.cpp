@@ -1,0 +1,3 @@
+#include "GPlatform/Events/DeadLetterQueue.hpp"
+#include <algorithm>
+namespace GPlatform::Events {bool DeadLetterQueue::Push(DeadLetter x){std::scoped_lock l(m_);if(!capacity_||items_.size()>=capacity_)return false;items_.push_back(std::move(x));return true;}std::vector<DeadLetter>DeadLetterQueue::Snapshot()const{std::scoped_lock l(m_);return items_;}bool DeadLetterQueue::Erase(EventId id){std::scoped_lock l(m_);auto i=std::find_if(items_.begin(),items_.end(),[&](const auto&x){return x.id==id;});if(i==items_.end())return false;items_.erase(i);return true;}std::size_t DeadLetterQueue::Size()const noexcept{std::scoped_lock l(m_);return items_.size();}}

@@ -1,5 +1,5 @@
 #pragma once
-#include "GPlatform/Core/EventBus.hpp"
+#include "GPlatform/Events/EventBus.hpp"
 #include <array>
 #include <algorithm>
 #include <atomic>
@@ -353,7 +353,7 @@ namespace GPlatform::Scene
         World(World&& other);
         World& operator=(World&& other);
 
-        void SetEventBus(Core::EventBus* events) noexcept { m_events = events; }
+        void SetEventBus(Events::EventBus* events) noexcept { m_events = events; }
         [[nodiscard]] Core::EventBus* GetEventBus() const noexcept { return m_events; }
         template<class Event> void PublishEvent(const Event& event) const { if (m_events) m_events->Publish(event); }
         [[nodiscard]] EntityId CreateEntity(std::string name = "Entity", EntityId requestedId = 0);
