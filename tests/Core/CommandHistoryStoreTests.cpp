@@ -24,7 +24,7 @@ int main()
     assert(store.Append(first));
 
     CommandHistoryRecord second;
-    second.command = u8"أنشئ كائن name=جندي";
+    second.command = "أنشئ كائن name=جندي";
     second.targetId = "0";
     second.summary = "parse rejected";
     second.outcome = CommandHistoryOutcome::Rejected;
