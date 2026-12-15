@@ -138,10 +138,10 @@ The report is not a signed certificate, SBOM, SLSA provenance, external accredit
 The concurrency test covers worker-initiated shutdown, four simultaneous external shutdown callers while 2,000 accepted tasks drain, and submissions racing against shutdown (accepted futures must all complete). The stress test submits work concurrently from eight producer threads. A separate CTest soak target runs four producers against four workers for 10 seconds with bounded batches of outstanding futures, then verifies the final submitted/completed/queued/active counters. These tests are authored and registered but have not been executed in this session.
 
 Known limits requiring further work before a no-deadlock or no-starvation claim:
-- A task that blocks on futures for child tasks submitted to the same pool can exhaust all workers (especially a one-worker pool); no helping-wait/work-stealing join primitive is currently provided.
-- Local queues use LIFO for equal effective priority, so the scheduler does not yet provide a formal starvation-freedom guarantee for old local tasks under sustained nested submissions.
+- A task that calls std::future::get()/wait() directly on child work from the same pool can still exhaust all workers. Use ThreadPool::wait_and_help(future) for nested waits.
+- FIFO tie-breaking plus priority aging reduces starvation, but there is no formal hard real-time or bounded-latency guarantee.
 - Queues are unbounded; overload/backpressure limits are not yet exposed.
-- Task cancellation is not implemented. Destroying the pool drains accepted work rather than cancelling it.
+- submit_cancellable supports pending cancellation and cooperative cancellation of running work. Pool shutdown still drains accepted work; there is no global cancel-pending shutdown mode.
 - The MPMC queue requires all producer/consumer threads to stop before its destructor runs. Its is_lock_free() query reports the target's atomic lock-free capability; it is not a portable guarantee that every supported CPU provides lock-free atomics.
 
 For the MPMC queue stress target, the workload uses four concurrent producers and four concurrent consumers, checks every item exactly once, and reports elapsed time and throughput. CTest's configured item count is a finite stress sample, not a multi-hour soak test. Run the stress target repeatedly under TSan and ASan/UBSan on native target machines before making production claims.
