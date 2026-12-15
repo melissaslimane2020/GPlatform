@@ -63,10 +63,15 @@ namespace
 
         const auto firstLayer = additive.ListScenes();
         Require(firstLayer.size() == 2, "Additive scene listing is incomplete.");
-        const EntityId mergedChild = firstLayer[0].id == "additive-first"
-            ? base.world.GetChildren(baseEntity).empty() ? 0 : base.world.GetChildren(baseEntity).front()
-            : 0;
-        (void)mergedChild;
+        EntityId mergedRoot = 0, mergedChild = 0;
+        Require(additive.ResolveEntityId("additive-first", firstRoot, mergedRoot) &&
+                additive.ResolveEntityId("additive-first", firstChild, mergedChild),
+            "Source entity IDs could not be resolved after composition.");
+        Require(base.world.GetParent(mergedChild) == mergedRoot,
+            "The additive scene's parent/child hierarchy was not reconstructed.");
+        const auto* copiedComponent = base.world.GetComponent<AdditiveTestComponent>(mergedChild);
+        Require(copiedComponent && copiedComponent->value == 11,
+            "Additive component data was not copied into the composed world.");
         Require(additive.RemoveScene("additive-first", &error), error.c_str());
         Require(!additive.Contains("additive-first") && additive.Contains("additive-second"),
             "Selective unload removed the wrong layer.");
