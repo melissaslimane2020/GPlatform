@@ -77,6 +77,9 @@ install(TARGETS GPlatformAudio GPlatformRuntime GPlatformEvents GPlatformDiagnos
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/GPlatform/Diagnostics/include/GPlatform/Diagnostics"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
+)
 install(EXPORT GPlatformRuntimeTargets
     FILE GPlatformRuntimeTargets.cmake
     NAMESPACE GPlatform::
