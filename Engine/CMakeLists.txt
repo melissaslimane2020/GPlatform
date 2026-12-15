@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(Engine VERSION 0.2.0 LANGUAGES CXX)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/Engine/Core/ApiVersion.hpp"
      _engine_api_version_line REGEX "kEngineApiVersion")
-string(REGEX MATCH "kEngineApiVersion\\{([0-9]+),[ \t]*([0-9]+),[ \t]*([0-9]+)\\}"
+string(REGEX MATCH "kEngineApiVersion[ \t]*[{][ \t]*([0-9]+),[ \t]*([0-9]+),[ \t]*([0-9]+)[ \t]*[}]"
      _engine_api_version_match "${_engine_api_version_line}")
 if(NOT _engine_api_version_match)
  message(FATAL_ERROR "Unable to read kEngineApiVersion from the public API header")
