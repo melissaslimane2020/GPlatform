@@ -400,6 +400,15 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.SceneIntegrationStress COMMAND GPlatformSceneIntegrationStressTests)
     set_tests_properties(GPlatform.SceneIntegrationStress PROPERTIES LABELS "scene;integration;stress" TIMEOUT 120)
 
+    # End-to-end performance and large-scene round-trip stress coverage.
+    add_executable(GPlatformSerializationBenchmarkStressTests tests/Core/SerializationBenchmarkStressTests.cpp)
+    target_include_directories(GPlatformSerializationBenchmarkStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformSerializationBenchmarkStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSerializationBenchmarkStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSerializationBenchmarkStressTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.SerializationBenchmarkStress COMMAND GPlatformSerializationBenchmarkStressTests)
+    set_tests_properties(GPlatform.SerializationBenchmarkStress PROPERTIES LABELS "scene;serialization;benchmark;stress" TIMEOUT 180)
+
     add_executable(GPlatformSceneProfilerTests tests/Core/SceneProfilerTests.cpp)
     target_include_directories(GPlatformSceneProfilerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformSceneProfilerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
