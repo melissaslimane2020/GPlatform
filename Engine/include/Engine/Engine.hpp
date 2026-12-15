@@ -10,6 +10,7 @@
 #include "Engine/Diagnostics/CrashReporter.hpp"
 #include "Engine/Concurrency/LockFreeMpmcQueue.hpp"
 #include "Engine/Events/EventBus.hpp"
+#include "Engine/Events/AdvancedEventBus.hpp"
 #include "Engine/Events/AsyncEventQueue.hpp"
 #include "Engine/Memory/LinearArena.hpp"
 #include "Engine/Memory/Allocator.hpp"
