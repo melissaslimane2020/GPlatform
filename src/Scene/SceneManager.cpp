@@ -32,6 +32,7 @@ namespace GPlatform::Scene
         m_editorSandboxId = std::move(instanceId);
         m_editorSandboxBaseSceneId = m_current->id;
         m_editorSandboxBaseGeneration = m_generation;
+        m_editorSandboxBaseChangeCursor = m_current->world.GetChangeCursor();
         if (error) error->clear();
         return true;
     }
@@ -40,7 +41,8 @@ namespace GPlatform::Scene
     {
         if (!HasEditorSandbox() || !m_current ||
             m_current->id != m_editorSandboxBaseSceneId ||
-            m_generation != m_editorSandboxBaseGeneration) return nullptr;
+            m_generation != m_editorSandboxBaseGeneration ||
+            m_current->world.GetChangeCursor() != m_editorSandboxBaseChangeCursor) return nullptr;
         return m_instancing.GetInstance(m_editorSandboxId);
     }
 
@@ -67,6 +69,7 @@ namespace GPlatform::Scene
         m_editorSandboxId.clear();
         m_editorSandboxBaseSceneId.clear();
         m_editorSandboxBaseGeneration = 0;
+        m_editorSandboxBaseChangeCursor = 0;
         (void)m_instancing.DestroyInstance(instanceId);
         if (!ReplaceCurrentScene(std::move(candidate)))
         {
@@ -91,6 +94,7 @@ namespace GPlatform::Scene
         m_editorSandboxId.clear();
         m_editorSandboxBaseSceneId.clear();
         m_editorSandboxBaseGeneration = 0;
+        m_editorSandboxBaseChangeCursor = 0;
     }
 
     void SceneManager::SetEventBus(Core::EventBus* events) noexcept
