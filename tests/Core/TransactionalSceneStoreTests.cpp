@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <utility>
@@ -73,7 +74,7 @@ namespace
         {
             std::ofstream hostile(path, std::ios::binary | std::ios::trunc);
             Require(static_cast<bool>(hostile), "Could not create oversized-record fixture.");
-            hostile << "GPLATFORM_SCENE 8\\nSCENE \\"hostile\\" \\"Hostile\\"\\n";
+            hostile << "GPLATFORM_SCENE 8\nSCENE \"hostile\" \"Hostile\"\n";
             hostile << "UNKNOWN ";
             for (std::size_t i = 0; i < 1024u * 1024u + 1u; ++i) hostile.put('A');
             hostile << '\\n';
