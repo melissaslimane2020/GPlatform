@@ -73,6 +73,7 @@ add_library(Engine STATIC
  src/Configuration/ConfigStore.cpp src/Configuration/LayeredConfig.cpp src/Configuration/ConfigWatcher.cpp src/Configuration/ConfigIntelligence.cpp src/Configuration/ConfigTransactions.cpp
  src/Serialization/BinaryArchive.cpp src/Serialization/SchemaRegistry.cpp src/Serialization/UniversalSerializer.cpp src/Recovery/CrashRecoveryStore.cpp
  src/Plugins/PluginRegistry.cpp src/Plugins/DynamicLibrary.cpp src/Plugins/PluginSecurity.cpp src/Plugins/PluginManager.cpp)
+target_sources(Engine PRIVATE src/Diagnostics/ContinuousPerformanceIntelligence.cpp)
 add_library(Engine::Engine ALIAS Engine)
 target_compile_features(Engine PUBLIC cxx_std_20)
 target_include_directories(Engine PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
