@@ -193,10 +193,10 @@ namespace GPlatform::Core
         }
 
         [[nodiscard]] const TickReport& LastReport() const noexcept { return m_lastReport; }
-        [[nodiscard]] const std::vector<std::string>& LastError() const noexcept = delete;
         [[nodiscard]] const std::string& Error() const noexcept { return m_lastError; }
-        [[nodiscard]] std::vector<std::string> Schedule() const
+        [[nodiscard]] std::vector<std::string> Schedule()
         {
+            if (!BuildSchedule()) return {};
             std::vector<std::string> result;
             result.reserve(m_order.size());
             for (const auto index : m_order) result.push_back(m_systems[index].name);
