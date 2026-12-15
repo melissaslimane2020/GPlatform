@@ -2093,6 +2093,34 @@ namespace GPlatform::Editor
             const auto report = Scene::SceneCommandProcessor::Apply(instructions, *scene, m_selectedEntity, scratchMemory);
             m_selectedEntity = report.selectedEntity;
             SetWindowTextW(m_promptStatus, report.summary.c_str());
+
+            // Surface actionable diagnostics instead of reducing every failure to
+            // the one-line status label. Keep the full report in the command history;
+            // the editor dialog shows source locations and a bounded readable excerpt.
+            if (!report.diagnostics.empty())
+            {
+                std::wstring feedback = report.summary + L"\n\nDiagnostics:";
+                constexpr std::size_t MaximumVisibleDiagnostics = 12;
+                const std::size_t visibleCount = (std::min)(
+                    report.diagnostics.size(), MaximumVisibleDiagnostics);
+                for (std::size_t index = 0; index < visibleCount; ++index)
+                {
+                    const auto& diagnostic = report.diagnostics[index];
+                    feedback += L"\n[" + std::to_wstring(diagnostic.line) + L":" +
+                        std::to_wstring(diagnostic.column) + L"] " + diagnostic.message;
+                }
+                if (report.diagnostics.size() > visibleCount)
+                {
+                    feedback += L"\n... " +
+                        std::to_wstring(report.diagnostics.size() - visibleCount) +
+                        L" additional diagnostic(s) are available in command history.";
+                }
+
+                const UINT icon = report.appliedCommands == 0 && report.rejectedCommands > 0
+                    ? MB_ICONERROR : MB_ICONWARNING;
+                MessageBoxW(m_parent, feedback.c_str(), L"GPlatform Command Feedback",
+                    MB_OK | icon);
+            }
             RefreshHierarchy(scene);
             return true;
         }
