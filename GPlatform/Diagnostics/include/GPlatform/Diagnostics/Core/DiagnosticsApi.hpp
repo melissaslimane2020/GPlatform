@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <exception>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -65,7 +66,7 @@ class Profiler{public:void Record(std::string,double);ProfileSnapshot Snapshot()
 class ProfileScope{public:ProfileScope(Profiler&p,std::string n):p_(p),n_(std::move(n)){}~ProfileScope(){p_.Record(n_,timer_.ElapsedMilliseconds());}private:Profiler&p_;std::string n_;Timer timer_;};
 struct CrashReport{std::string application,reason,platform;std::vector<std::string>breadcrumbs;};
 class MinidumpWriter{public:static DiagnosticResult<void>Write(const std::filesystem::path&);};
-class CrashReporter{public:explicit CrashReporter(std::filesystem::path p):directory_(std::move(p)){}~CrashReporter();DiagnosticResult<std::filesystem::path>Write(const CrashReport&);DiagnosticResult<void>InstallTerminateHandler();private:std::filesystem::path directory_;static std::atomic<CrashReporter*>active_;};
+class CrashReporter{public:explicit CrashReporter(std::filesystem::path p):directory_(std::move(p)){}~CrashReporter();DiagnosticResult<std::filesystem::path>Write(const CrashReport&);DiagnosticResult<void>InstallTerminateHandler();private:static void TerminateHandler()noexcept;std::filesystem::path directory_;static std::atomic<CrashReporter*>active_;static std::terminate_handler previousHandler_;};
 class CrashHandler{public:static DiagnosticResult<void>Install(CrashReporter& reporter){return reporter.InstallTerminateHandler();}};
 struct HealthCheck{std::string name;std::function<DiagnosticResult<void>()>check;};
 struct DiagnosticAlert{std::string check,message;DiagnosticSeverity severity{DiagnosticSeverity::Warning};};
