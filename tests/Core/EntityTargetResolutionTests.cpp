@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/EntityTargetResolver.hpp"
+#include "GPlatform/Scene/SceneCommandProcessor.hpp"
 
 #include <cassert>
 
@@ -59,6 +60,29 @@ int main()
         query.exactName = "Missing";
         const auto result = EntityTargetResolver::Resolve(world, query);
         assert(result.status == EntityTargetStatus::NotFound);
+    }
+    {
+        Scene scene;
+        const EntityId named = scene.world.CreateEntity("Target Soldier");
+        scene.world.AddComponent<TransformComponent>(named);
+        EntityTargetQuery query;
+        query.exactName = "target soldier";
+        const auto report = SceneCommandProcessor::Apply(L"move x=4", scene, query);
+        assert(report.appliedCommands == 1);
+        assert(report.selectedEntity == named);
+        const auto* transform = scene.world.GetComponent<TransformComponent>(named);
+        assert(transform && transform->position[0] == 4.0f);
+    }
+    {
+        Scene scene;
+        scene.world.CreateEntity("Duplicate");
+        scene.world.CreateEntity("Duplicate");
+        EntityTargetQuery query;
+        query.exactName = "Duplicate";
+        const auto report = SceneCommandProcessor::Apply(L"move x=99", scene, query);
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands == 1);
+        assert(!scene.dirty);
     }
     return 0;
 }
