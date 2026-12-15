@@ -9,6 +9,8 @@
 #include <commctrl.h>
 #include <algorithm>
 #include <cstdint>
+#include <cwchar>
+#include <cmath>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -235,6 +237,46 @@ namespace
                     if (!name.empty()) { entity->name = name; RefreshEntities(); Status(L"Entity renamed."); return; }
                 }
             break;
+        case ApplyTransformId:
+            if (world && SelectedEntity())
+            {
+                float values[3]{};
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    const auto text = ReadText(g_transformFields[axis]);
+                    wchar_t* end = nullptr;
+                    values[axis] = std::wcstof(text.c_str(), &end);
+                    if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(values[axis]))
+                    { Status(L"Transform coordinates must be finite numbers."); return; }
+                }
+                auto* transform = world->GetComponent<Scene::TransformComponent>(SelectedEntity());
+                if (!transform) transform = &world->AddComponent<Scene::TransformComponent>(SelectedEntity());
+                for (int axis = 0; axis < 3; ++axis) transform->position[axis] = values[axis];
+                RefreshEntities(); Status(L"Selected entity transform updated in the live World."); return;
+            }
+            break;
+        case ReparentEntityId:
+            if (world && SelectedEntity())
+            {
+                const auto text = ReadText(g_parentId);
+                wchar_t* end = nullptr;
+                const auto parent = std::wcstoull(text.c_str(), &end, 10);
+                if (text.empty() || end != text.c_str() + text.size())
+                { Status(L"Parent ID must be a valid entity ID (use 0 to detach)."); return; }
+                if (world->SetParent(SelectedEntity(), static_cast<Scene::EntityId>(parent)))
+                { RefreshEntities(); Status(L"Entity hierarchy updated."); return; }
+                Status(L"Reparenting rejected: check the parent ID and avoid hierarchy cycles."); return;
+            }
+            break;
+        case EnableSubtreeId:
+        case DisableSubtreeId:
+            if (world && SelectedEntity())
+            {
+                Scene::WorldHierarchyManager hierarchy(*world);
+                if (hierarchy.SetEnabledRecursively(SelectedEntity(), id == EnableSubtreeId))
+                { RefreshEntities(); Status(L"Selected entity subtree enabled state updated."); return; }
+            }
+            break;
         case AddTransformId:
             if (world && SelectedEntity() && !world->HasComponent<Scene::TransformComponent>(SelectedEntity()))
             { world->AddComponent<Scene::TransformComponent>(SelectedEntity()); RefreshEntities(); Status(L"Transform component added."); return; }
@@ -375,16 +417,24 @@ namespace
             Control(window, L"STATIC", L"ENTITIES / COMPONENTS", SS_LEFT, 400, 48, 400, 20, 0);
             g_entities = Control(window, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY, 400, 70, 430, 230, EntityListId);
             g_entityName = Control(window, L"EDIT", L"Entity", WS_BORDER | ES_AUTOHSCROLL, 400, 310, 180, 26, EntityNameId);
-            const struct { int id; const wchar_t* text; int x; int y; int w; } entityButtons[] = {
-                {CreateEntityId,L"Create",590,310,70},{DeleteEntityId,L"Delete",664,310,70},
-                {RenameEntityId,L"Rename",738,310,78},{AddTransformId,L"+ Transform",400,340,100},
-                {RemoveTransformId,L"- Transform",504,340,100},{AddModelId,L"+ Model",608,340,88},
-                {RemoveModelId,L"- Model",700,340,88},{SaveWorldId,L"Save Snapshot",12,382,120},
-                {LoadWorldId,L"Load Snapshot",140,382,120},{ValidateWorldId,L"Validate Hierarchy",268,382,150},
-                {ApplyWorldId,L"Apply to Editor Scene",428,382,170}};
-            for (const auto& b : entityButtons)
-                Control(window,L"BUTTON",b.text,BS_PUSHBUTTON,b.x,b.y,b.w,26,b.id);
-            g_status = Control(window, L"STATIC", L"Ready. Create a world to begin editing.", SS_LEFT, 12, 420, 800, 42, StatusId);
+            Control(window,L"STATIC",L"Position X",SS_LEFT,400,340,65,18,0);
+            Control(window,L"STATIC",L"Y",SS_LEFT,485,340,20,18,0);
+            Control(window,L"STATIC",L"Z",SS_LEFT,570,340,20,18,0);
+            g_transformFields[0] = Control(window,L"EDIT",L"0",WS_BORDER | ES_AUTOHSCROLL,400,358,78,24,TransformXId);
+            g_transformFields[1] = Control(window,L"EDIT",L"0",WS_BORDER | ES_AUTOHSCROLL,485,358,78,24,TransformYId);
+            g_transformFields[2] = Control(window,L"EDIT",L"0",WS_BORDER | ES_AUTOHSCROLL,570,358,78,24,TransformZId);
+            Control(window,L"BUTTON",L"Apply Transform",BS_PUSHBUTTON,654,358,130,24,ApplyTransformId);
+            Control(window,L"STATIC",L"Parent ID (0 detaches)",SS_LEFT,400,390,135,18,0);
+            g_parentId = Control(window,L"EDIT",L"0",WS_BORDER | ES_AUTOHSCROLL,400,408,120,24,ParentIdEdit);
+            Control(window,L"BUTTON",L"Set Parent",BS_PUSHBUTTON,526,408,90,24,ReparentEntityId);
+            Control(window,L"BUTTON",L"Enable Subtree",BS_PUSHBUTTON,620,408,105,24,EnableSubtreeId);
+            Control(window,L"BUTTON",L"Disable Subtree",BS_PUSHBUTTON,729,408,112,24,DisableSubtreeId);
+            const struct { int id; const wchar_t* text; int x; int w; } snapshotButtons[] = {
+                {SaveWorldId,L"Save Snapshot",12,120},{LoadWorldId,L"Load Snapshot",140,120},
+                {ValidateWorldId,L"Validate Hierarchy",268,150},{ApplyWorldId,L"Apply to Editor Scene",428,170}};
+            for (const auto& b : snapshotButtons)
+                Control(window,L"BUTTON",b.text,BS_PUSHBUTTON,b.x,446,b.w,26,b.id);
+            g_status = Control(window, L"STATIC", L"Ready. Create a world to begin editing.", SS_LEFT, 12, 478, 820, 28, StatusId);
             RefreshWorlds(); RefreshEntities();
             return 0;
         }
@@ -398,6 +448,15 @@ namespace
                     {
                         const std::wstring name(entity->name.begin(), entity->name.end());
                         SetWindowTextW(g_entityName, name.c_str());
+                        if (const auto* transform = world->GetComponent<Scene::TransformComponent>(entity->id))
+                        {
+                            for (int axis = 0; axis < 3; ++axis)
+                            {
+                                const auto value = std::to_wstring(transform->position[axis]);
+                                SetWindowTextW(g_transformFields[axis], value.c_str());
+                            }
+                        }
+                        SetWindowTextW(g_parentId, std::to_wstring(world->GetParent(entity->id)).c_str());
                     }
                 return 0;
             }
