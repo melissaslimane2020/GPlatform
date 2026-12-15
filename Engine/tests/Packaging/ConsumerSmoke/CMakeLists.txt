@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(EngineInstalledConsumerSmoke LANGUAGES CXX)
+find_package(Engine 0.2 CONFIG REQUIRED)
+enable_testing()
+add_executable(engine_installed_consumer_smoke main.cpp)
+target_link_libraries(engine_installed_consumer_smoke PRIVATE Engine::Engine)
+add_test(NAME engine_installed_consumer_smoke COMMAND engine_installed_consumer_smoke)
