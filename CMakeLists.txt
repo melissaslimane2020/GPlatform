@@ -157,6 +157,15 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformConfigurationTestingFrameworkTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ConfigurationTestingFramework COMMAND GPlatformConfigurationTestingFrameworkTests)
 
+    add_executable(GPlatformEntityRelationshipTests
+        tests/Core/EntityRelationshipManagerTests.cpp
+        src/Scene/World.cpp
+    )
+    target_include_directories(GPlatformEntityRelationshipTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformEntityRelationshipTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformEntityRelationshipTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.EntityRelationships COMMAND GPlatformEntityRelationshipTests)
+
     add_executable(GPlatformCoreSystemsTests
         tests/Core/CoreSystemsTests.cpp
         src/Modeling/Geometry/MeshOperations.cpp
