@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Scene/World.hpp"
+#include "GPlatform/Scene/WorldRegionKey.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -364,7 +365,7 @@ namespace GPlatform::Scene
         std::uint64_t m_assignmentCount = 0;
         std::uint64_t m_migrationCount = 0;
         std::uint64_t m_removalCount = 0;
-        std::string m_lastError;
+        mutable std::string m_lastError;
 
         void ValidateConfig()
         {
