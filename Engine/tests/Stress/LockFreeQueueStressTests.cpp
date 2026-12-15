@@ -25,7 +25,7 @@ int main(int argc,char** argv) {
   std::uint64_t value{};
   while(consumed.load(std::memory_order_acquire)<n) {
    if(!queue.try_dequeue(value)){std::this_thread::yield();continue;}
-   if(value>=n){invalid.fetch_add(1,std::memory_order_relaxed);continue;}
+   if(value>=n){invalid.fetch_add(1,std::memory_order_relaxed);consumed.fetch_add(1,std::memory_order_release);continue;}
    if(seen[value].fetch_add(1,std::memory_order_relaxed)!=0)
     duplicates.fetch_add(1,std::memory_order_relaxed);
    consumed.fetch_add(1,std::memory_order_release);
