@@ -439,6 +439,47 @@ int main()
         Require(archetypeWorld.ArchetypeEntityCount(second) == 1);
     }
 
+    // Sparse-set component storage must keep dense rows and sparse lookup indices coherent.
+    {
+        struct SparseSetProbe { int value = 0; };
+        GPlatform::Scene::World sparseWorld;
+        sparseWorld.ReserveEntities(8);
+        sparseWorld.ReserveComponents<SparseSetProbe>(8);
+        const auto a = sparseWorld.CreateEntity("Sparse A");
+        const auto b = sparseWorld.CreateEntity("Sparse B");
+        const auto c = sparseWorld.CreateEntity("Sparse C");
+        sparseWorld.AddComponent<SparseSetProbe>(a, SparseSetProbe{11});
+        sparseWorld.AddComponent<SparseSetProbe>(b, SparseSetProbe{22});
+        sparseWorld.AddComponent<SparseSetProbe>(c, SparseSetProbe{33});
+        Require(sparseWorld.ComponentCount<SparseSetProbe>() == 3);
+        Require(sparseWorld.GetComponent<SparseSetProbe>(a)->value == 11);
+        Require(sparseWorld.GetComponent<SparseSetProbe>(b)->value == 22);
+        Require(sparseWorld.GetComponent<SparseSetProbe>(c)->value == 33);
+
+        // Replacing an existing component must update its row, not create a duplicate.
+        sparseWorld.AddComponent<SparseSetProbe>(b, SparseSetProbe{222});
+        Require(sparseWorld.ComponentCount<SparseSetProbe>() == 3);
+        Require(sparseWorld.GetComponent<SparseSetProbe>(b)->value == 222);
+
+        // Removing a non-tail row uses swap-remove; the moved entity's sparse index
+        // must be repaired so lookups and archetype queries still resolve correctly.
+        Require(sparseWorld.RemoveComponent<SparseSetProbe>(b));
+        Require(sparseWorld.ComponentCount<SparseSetProbe>() == 2);
+        Require(sparseWorld.GetComponent<SparseSetProbe>(b) == nullptr);
+        Require(sparseWorld.GetComponent<SparseSetProbe>(a)->value == 11);
+        Require(sparseWorld.GetComponent<SparseSetProbe>(c)->value == 33);
+        std::size_t remaining = 0;
+        sparseWorld.ForEach<SparseSetProbe>([&](const auto id, SparseSetProbe& value)
+        {
+            Require((id == a && value.value == 11) || (id == c && value.value == 33));
+            ++remaining;
+        });
+        Require(remaining == 2);
+        Require(sparseWorld.DestroyEntity(a));
+        Require(sparseWorld.ComponentCount<SparseSetProbe>() == 1);
+        Require(sparseWorld.GetComponent<SparseSetProbe>(c)->value == 33);
+    }
+
     // Dense ECS regression: indexed lookup, sparse component membership, query iteration,
     // and swap-removal must remain correct with thousands of live entities.
     struct PositionTag { int value = 0; };
