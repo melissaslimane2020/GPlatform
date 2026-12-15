@@ -13,9 +13,9 @@
 
 namespace GPlatform::Core
 {
-    // Deterministic, dependency-aware frame scheduler. Systems are executed
-    // sequentially in topological order; a failed system blocks its dependents
-    // for the current tick while independent systems continue.
+    // Dependency-aware frame scheduler. Independent systems with explicit,
+    // conflict-free resource declarations may execute concurrently. A failed
+    // system blocks its dependents while independent systems continue.
     class SystemScheduler final
     {
     public:
@@ -57,6 +57,8 @@ namespace GPlatform::Core
 
         // Parallel execution is opt-in: every system must declare its resource
         // reads and writes. Undeclared systems remain serial and are never raced.
+        // Resource keys describe caller-owned synchronization domains; callbacks
+        // must honor these declarations and must not mutate the scheduler itself.
         [[nodiscard]] bool RegisterParallel(std::string name,
             std::vector<std::string> dependencies,
             std::vector<std::string> reads,
@@ -258,13 +260,22 @@ namespace GPlatform::Core
                 else
                 {
                     std::vector<std::future<bool>> jobs;
-                    jobs.reserve(batch.size());
-                    for (const auto index : batch)
-                        jobs.emplace_back(std::async(std::launch::async, [this, index, deltaSeconds]
-                        {
-                            try { return m_systems[index].update(deltaSeconds); }
-                            catch (...) { return false; }
-                        }));
+                    try
+                    {
+                        jobs.reserve(batch.size());
+                        for (const auto index : batch)
+                            jobs.emplace_back(std::async(std::launch::async, [this, index, deltaSeconds]
+                            {
+                                try { return m_systems[index].update(deltaSeconds); }
+                                catch (...) { return false; }
+                            }));
+                    }
+                    catch (...)
+                    {
+                        jobs.clear();
+                        m_executing = false;
+                        return SetError("Unable to launch the parallel system batch.");
+                    }
                     for (std::size_t i = 0; i < jobs.size(); ++i)
                         try { succeeded[i] = jobs[i].get(); } catch (...) { succeeded[i] = false; }
                 }
