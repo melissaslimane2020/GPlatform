@@ -11,6 +11,7 @@ namespace GPlatform::Scene
     void SceneManager::SetEventBus(Core::EventBus* events) noexcept
     {
         m_events = events;
+        m_instancing.SetEventBus(events);
         BindCurrentScene();
     }
 
