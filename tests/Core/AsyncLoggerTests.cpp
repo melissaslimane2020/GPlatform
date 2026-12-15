@@ -398,6 +398,65 @@ namespace
             "Logger could not restore the default retention policy.");
     }
 
+
+    void TestSensitiveDataRedaction()
+    {
+        using namespace GPlatform::Core;
+        Require(Logger::Initialize(), "Logger failed to initialize for sensitive-data redaction test.");
+        auto sink = std::make_shared<CapturingSink>();
+        const auto sinkId = Logger::AddSink(sink);
+        Require(sinkId != 0, "Could not register the sensitive-data capture sink.");
+
+        const std::wstring secretPassword = L"correct-horse-battery";
+        const std::wstring secretApiKey = L"gpl-api-key-should-never-appear";
+        const std::wstring secretBearer = L"bearer-token-should-never-appear";
+        const std::wstring secretAccess = L"access-token-should-never-appear";
+        const auto payload = L"login password=" + secretPassword +
+            L"; api_key=" + secretApiKey +
+            L"; Authorization: Bearer " + secretBearer +
+            L"\nrequest access_token=" + secretAccess;
+        Logger::Write(LogLevel::Error, payload, L"SecurityTests", L"CredentialLeak", L"Networking");
+        Require(Logger::Flush(), "Sensitive-data redaction logger did not flush.");
+
+        {
+            std::lock_guard lock(sink->mutex);
+            Require(sink->messages.size() == 1, "Sensitive-data test record did not reach its sink.");
+            const auto& safe = sink->messages.front();
+            Require(safe.find(secretPassword) == std::wstring::npos &&
+                safe.find(secretApiKey) == std::wstring::npos &&
+                safe.find(secretBearer) == std::wstring::npos &&
+                safe.find(secretAccess) == std::wstring::npos,
+                "A credential reached a custom output sink without redaction.");
+            Require(safe.find(L"[REDACTED]") != std::wstring::npos,
+                "Redaction marker was not inserted into the sink payload.");
+            Require(sink->lastRecord.formattedMessage.find(secretPassword) == std::wstring::npos &&
+                sink->lastRecord.formattedMessage.find(secretApiKey) == std::wstring::npos &&
+                sink->lastRecord.formattedMessage.find(secretBearer) == std::wstring::npos &&
+                sink->lastRecord.formattedMessage.find(secretAccess) == std::wstring::npos,
+                "Formatted output exposed sensitive values.");
+        }
+        const auto stats = Logger::Statistics();
+        Require(stats.redactedValues >= 4, "Logger did not count redacted sensitive values.");
+
+        std::ifstream persisted(Logger::LogPath(), std::ios::binary);
+        Require(persisted.is_open(), "Could not reopen the persisted security test log.");
+        std::string line;
+        bool found = false;
+        while (std::getline(persisted, line))
+        {
+            if (line.find("CredentialLeak") == std::string::npos) continue;
+            found = true;
+            Require(line.find("correct-horse-battery") == std::string::npos &&
+                line.find("gpl-api-key-should-never-appear") == std::string::npos &&
+                line.find("bearer-token-should-never-appear") == std::string::npos &&
+                line.find("access-token-should-never-appear") == std::string::npos,
+                "A credential was persisted to the log file.");
+        }
+        Require(found, "Sanitized security test record was not persisted.");
+        Require(Logger::RemoveSink(sinkId), "Could not remove the security capture sink.");
+        Logger::Shutdown();
+    }
+
     void TestRestart()
     {
         using namespace GPlatform::Core;
@@ -427,6 +486,7 @@ int main()
         TestLogRetentionManagement(root);
         TestRestart();
         TestMultipleOutputSinks();
+        TestSensitiveDataRedaction();
         std::filesystem::remove_all(root, error);
         return 0;
     }
