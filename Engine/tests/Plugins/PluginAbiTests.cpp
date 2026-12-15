@@ -13,7 +13,7 @@ Engine::PluginSecurityPolicy make_policy(const std::filesystem::path& good,const
     p.trusted_roots.insert(good.parent_path()); p.trusted_roots.insert(bad.parent_path());
     auto gh=Engine::sha256_file(good),bh=Engine::sha256_file(bad); assert(gh&&bh);
     p.trusted_sha256.insert(gh.value()); p.trusted_sha256.insert(bh.value());
-    p.granted_capabilities={"logging"}; return p;
+    p.granted_capabilities={"logging"}; p.allow_in_process_execution=true; return p;
 }
 void unit(){
     auto compatible=Engine::kCurrentPluginAbi;

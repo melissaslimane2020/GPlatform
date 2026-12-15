@@ -5,6 +5,7 @@
 namespace Engine {
 PluginManager::~PluginManager(){unload_all();}
 Result<std::shared_ptr<PluginManager::Loaded>> PluginManager::prepare(const std::filesystem::path&p){
+ if(!policy_.allow_in_process_execution)return Result<std::shared_ptr<Loaded>>::failure(ErrorCode::InvalidState,"Native in-process plugins are disabled: no OS process sandbox is configured; use only an explicitly trusted plugin after enabling the unsafe in-process mode",p.string());
  auto report=validate_plugin_file(p,policy_);if(!report)return Result<std::shared_ptr<Loaded>>::failure(report.error());
  auto item=std::make_shared<Loaded>();auto opened=item->library.open(report.value().canonical_path);if(!opened)return Result<std::shared_ptr<Loaded>>::failure(opened.error());
  auto abi_fn=reinterpret_cast<EngineGetPluginAbiDescriptorFn>(item->library.symbol("EngineGetPluginAbiDescriptor"));
