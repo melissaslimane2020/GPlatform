@@ -88,33 +88,38 @@ public:
 
     template<class T>
     bool destroy(ResourceHandle<T> handle) {
-        std::lock_guard lock(mutex_);
-        if (!handle || handle.index >= slots_.size()) {
-            return false;
-        }
+        // Keep the final strong reference outside the critical section so a
+        // user-defined destructor can safely call back into ResourceManager.
+        std::shared_ptr<void> retired;
+        {
+            std::lock_guard lock(mutex_);
+            if (!handle || handle.index >= slots_.size()) {
+                return false;
+            }
 
-        auto& slot = slots_[handle.index];
-        if (!slot.object ||
-            slot.generation != handle.generation ||
-            slot.type != std::type_index(typeid(T))) {
-            return false;
-        }
+            auto& slot = slots_[handle.index];
+            if (!slot.object ||
+                slot.generation != handle.generation ||
+                slot.type != std::type_index(typeid(T))) {
+                return false;
+            }
 
-        slot.object.reset();
-        slot.type = std::type_index(typeid(void));
-        // Never wrap a generation back to an earlier value: a slot reaching
-        // UINT32_MAX is retired permanently to prevent stale-handle ABA reuse.
-        if (slot.generation == std::numeric_limits<ResourceGeneration>::max()) {
-            slot.generation = InvalidResourceGeneration;
-            return true;
-        }
-        ++slot.generation;
+            retired = std::move(slot.object);
+            slot.type = std::type_index(typeid(void));
+            // Never wrap a generation back to an earlier value: a slot reaching
+            // UINT32_MAX is retired permanently to prevent stale-handle ABA reuse.
+            if (slot.generation == std::numeric_limits<ResourceGeneration>::max()) {
+                slot.generation = InvalidResourceGeneration;
+            } else {
+                ++slot.generation;
 
-        // If vector growth fails, the slot remains safely invalidated but is
-        // not recycled. Do not let allocation failure corrupt the registry.
-        try {
-            free_.push_back(handle.index);
-        } catch (...) {
+                // If vector growth fails, the slot remains safely invalidated but
+                // is not recycled. Do not let allocation failure corrupt the registry.
+                try {
+                    free_.push_back(handle.index);
+                } catch (...) {
+                }
+            }
         }
         return true;
     }
