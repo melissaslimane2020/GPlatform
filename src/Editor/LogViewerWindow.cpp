@@ -277,7 +277,7 @@ namespace
             g_search = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
                 WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 100, 28, window,
                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(SearchEditId)), instance, nullptr);
-            g_level = CreateWindowExW(0, WC_COMBOBOXW, L"",
+            g_level = CreateWindowExW(0, L"COMBOBOX", L"",
                 WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 0, 0, 120, 220,
                 window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(LevelComboId)), instance, nullptr);
             g_pause = CreateWindowExW(0, L"BUTTON", L"Pause",
