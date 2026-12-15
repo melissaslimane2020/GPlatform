@@ -1,8 +1,10 @@
 #include "Engine/Memory/Memory.hpp"
 #include <cassert>
+#include <atomic>
 #include <cstdint>
 #include <limits>
 #include <thread>
+#include <vector>
 
 struct TestResource { explicit TestResource(int n):value(n){} int value; };
 
@@ -73,5 +75,25 @@ int main(){
  lease.reset();
  assert(weak.expired());
  assert(!weak.lock());
+
+ std::atomic<bool> concurrent_ok{true};
+ std::vector<std::thread> resource_workers;
+ for(int worker=0;worker<6;++worker){
+     resource_workers.emplace_back([&,worker]{
+         for(int i=0;i<500;++i){
+             auto handle=resources.create<TestResource>(worker*500+i);
+             auto acquired=resources.acquire(handle);
+             if(!acquired || acquired->value!=worker*500+i) concurrent_ok=false;
+             auto weak_ref=resources.weak(handle);
+             auto lease_ref=resources.lease(handle);
+             if(!lease_ref || weak_ref.expired()) concurrent_ok=false;
+             if(!resources.destroy(handle)) concurrent_ok=false;
+             lease_ref.reset();
+             if(!weak_ref.expired()) concurrent_ok=false;
+         }
+     });
+ }
+ for(auto& worker:resource_workers) worker.join();
+ assert(concurrent_ok && resources.live_count()==0);
  return 0;
 }
