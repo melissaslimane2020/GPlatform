@@ -12,6 +12,7 @@
 #include "Engine/Diagnostics/DistributedDiagnostics.hpp"
 #include "Engine/Diagnostics/ContinuousPerformanceIntelligence.hpp"
 #include "Engine/Diagnostics/CrashReporter.hpp"
+#include "Engine/Recovery/CrashRecoveryStore.hpp"
 #include "Engine/Concurrency/LockFreeMpmcQueue.hpp"
 #include "Engine/Events/EventBus.hpp"
 #include "Engine/Events/AdvancedEventBus.hpp"
