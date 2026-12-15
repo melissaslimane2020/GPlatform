@@ -103,7 +103,7 @@ void AdvancedEventBus::worker() {
                 delivered_.fetch_add(1, std::memory_order_relaxed);
             } else {
                 failed_attempts_.fetch_add(1, std::memory_order_relaxed);
-                if (job.attempt < job.max_retries && !stopping_) {
+                if (job.attempt < job.max_retries) {
                     ++job.attempt;
                     queues_[priority_index(job.priority)].push_back(std::move(job));
                     ++queued_;
