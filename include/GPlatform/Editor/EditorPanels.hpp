@@ -48,10 +48,14 @@ namespace GPlatform::Editor
             Scene::Scene* scene)
         {
             if (!scene) throw std::invalid_argument("A scheduled scene command requires an active scene.");
-            if (m_scheduledCommandScene != scene)
+            if (m_scheduledCommandScene != scene ||
+                m_scheduledCommandSceneId != scene->id ||
+                m_scheduledCommandWorldId != scene->world.GetWorldId())
             {
                 (void)m_commandScheduler.CancelAll();
                 m_scheduledCommandScene = scene;
+                m_scheduledCommandSceneId = scene->id;
+                m_scheduledCommandWorldId = scene->world.GetWorldId();
             }
             return m_commandScheduler.ScheduleSceneCommandAt(
                 dueTime, std::move(instructions), *scene, m_selectedEntity);
@@ -62,20 +66,28 @@ namespace GPlatform::Editor
             Scene::Scene* scene)
         {
             if (!scene) throw std::invalid_argument("A scheduled scene command requires an active scene.");
-            if (m_scheduledCommandScene != scene)
+            if (m_scheduledCommandScene != scene ||
+                m_scheduledCommandSceneId != scene->id ||
+                m_scheduledCommandWorldId != scene->world.GetWorldId())
             {
                 (void)m_commandScheduler.CancelAll();
                 m_scheduledCommandScene = scene;
+                m_scheduledCommandSceneId = scene->id;
+                m_scheduledCommandWorldId = scene->world.GetWorldId();
             }
             return m_commandScheduler.ScheduleSceneCommandAfter(
                 delay, std::move(instructions), *scene, m_selectedEntity);
         }
         [[nodiscard]] std::size_t PumpScheduledCommands(Scene::Scene* activeScene)
         {
-            if (m_scheduledCommandScene != activeScene)
+            if (m_scheduledCommandScene != activeScene ||
+                (activeScene && (m_scheduledCommandSceneId != activeScene->id ||
+                    m_scheduledCommandWorldId != activeScene->world.GetWorldId())))
             {
                 (void)m_commandScheduler.CancelAll();
                 m_scheduledCommandScene = activeScene;
+                m_scheduledCommandSceneId = activeScene ? activeScene->id : std::string{};
+                m_scheduledCommandWorldId = activeScene ? activeScene->world.GetWorldId() : 0;
             }
             return activeScene ? m_commandScheduler.Pump() : 0;
         }
@@ -208,6 +220,8 @@ namespace GPlatform::Editor
         Renderer::D3D11Viewport m_videoPreviewViewport;
         Scene::SceneCommandScheduler m_commandScheduler;
         Scene::Scene* m_scheduledCommandScene = nullptr;
+        std::string m_scheduledCommandSceneId;
+        std::uint64_t m_scheduledCommandWorldId = 0;
         Scene::EntityId m_selectedEntity = 0;
         std::uint64_t m_selectedWorldId = 0;
         Runtime::GameRuntime* m_runtime = nullptr;
