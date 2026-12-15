@@ -173,6 +173,7 @@ namespace GPlatform::Scene
             }
 
             const double accepted = (std::min)(frameDeltaSeconds, clock->config.maxFrameDeltaSeconds);
+            frame.acceptedDeltaSeconds = accepted;
             frame.droppedSeconds = frameDeltaSeconds - accepted;
             const double scaledAccepted = accepted * clock->state.timeScale;
             if (!std::isfinite(scaledAccepted) ||
@@ -295,8 +296,7 @@ namespace GPlatform::Scene
         void PublishFrame(const std::string& id, const WorldTimeAdvanceResult& result) noexcept
         {
             if (auto* events = m_worlds.GetEventBus(id))
-                try { events->Publish(WorldTimeFrameEvent{id,
-                    result.fixedSteps * (Find(id) ? Find(id)->config.fixedDeltaSeconds : 0.0),
+                try { events->Publish(WorldTimeFrameEvent{id, result.acceptedDeltaSeconds,
                     result.droppedSeconds, result.fixedSteps, result.interpolationAlpha}); } catch (...) {}
         }
         bool Fail(std::string* output, std::string message)
