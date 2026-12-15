@@ -105,6 +105,8 @@ namespace GPlatform::Scene
         other.m_entityIndices.clear();
         other.m_generations.clear();
         other.m_pools.clear();
+        other.m_archetypes.clear();
+        other.m_entityArchetypes.clear();
         return *this;
     }
 
@@ -143,6 +145,7 @@ namespace GPlatform::Scene
             if (m_events)
                 m_events->Publish(ComponentChangedEvent{destinationId, type, false});
         }
+        RefreshArchetype(destinationId);
         return source.CopyEntityComponentsTo(sourceId, *this, destinationId);
     }
 
