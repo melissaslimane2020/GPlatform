@@ -1,0 +1,3 @@
+add_executable(GPlatformDiagnosticsTests DiagnosticsTests.cpp)
+target_link_libraries(GPlatformDiagnosticsTests PRIVATE GPlatform::Diagnostics)
+add_test(NAME GPlatform.Diagnostics.Unit COMMAND GPlatformDiagnosticsTests)
