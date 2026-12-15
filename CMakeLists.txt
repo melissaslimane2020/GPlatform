@@ -208,6 +208,15 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.AsyncEventDispatch COMMAND GPlatformAsyncEventDispatchTests)
     set_tests_properties(GPlatform.AsyncEventDispatch PROPERTIES TIMEOUT 60)
 
+    add_executable(GPlatformTypedEventSchemaTests
+        tests/Core/TypedEventSchemaTests.cpp
+        src/Core/JobSystem.cpp
+    )
+    target_include_directories(GPlatformTypedEventSchemaTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformTypedEventSchemaTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.TypedEventSchema COMMAND GPlatformTypedEventSchemaTests)
+    set_tests_properties(GPlatform.TypedEventSchema PROPERTIES TIMEOUT 60)
+
     add_executable(GPlatformTracingTests
         tests/Core/TracingTests.cpp
         src/Core/Logger.cpp
