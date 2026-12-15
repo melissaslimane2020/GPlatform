@@ -1,18 +1,25 @@
 # Implementation status
-## Implemented behavior
-- C++20 standalone static library and independent CMake project.
-- Core Error and Result<T>/Result<void>.
-- Linear arena allocation, alignment, bounds checks, reset and usage metrics.
-- Fixed worker pool, future-based submission and draining shutdown.
-- Task scheduler facade with cooperative cancellation tokens.
-- Typed synchronous event subscriptions, removal and safe dispatch outside lock.
-- Monotonic clock and fixed-step accumulator with catch-up cap.
-- Logger with replaceable thread-safe sink.
-- Key/value configuration parser with typed integer/boolean retrieval.
-- Bounded binary primitive/string writer and reader.
-- Native filesystem read/write/existence adapter behind IFileSystem.
-- In-process plugin lifecycle registry.
-- Runtime subsystem lifecycle, duplicate validation, initialization rollback, ticking and reverse shutdown.
-- Unit test executable and minimal runtime example.
-## Not yet implemented
-Dynamic shared-library loading, plugin dependency graphs/sandboxing, task DAG dependencies/priorities/retries/deadlines, asynchronous event queues/backpressure, memory leak tracking and allocator family, hierarchical config layers/persistence/hot reload, schema/reflection/migrations, OS process/environment/system information adapters, crash reporting, sampling profiler/tracing/metrics, integration/stress/concurrency/fault-injection suites, ABI policy, install/export packaging, Android platform adapter and production validation on Windows/Linux.
+This document distinguishes implemented behavior from known limits. A feature is not considered production-validated merely because its source and tests exist.
+## Implemented source behavior
+- **Memory:** aligned heap allocator, fixed-size pool allocator with double-free/foreign-pointer checks, linear arena, and thread-safe tracking allocator with live allocation/byte/peak/leak snapshots.
+- **Tasks:** DAG validation (unknown dependencies and cycles), dependency gating, priority ordering among each ready frontier, retries, per-task elapsed deadline detection, and structured outcomes.
+- **Async events:** bounded single-consumer queue with reject, blocking-with-timeout, and drop-oldest backpressure policies; stop drains accepted work.
+- **Plugins:** in-process registry and OS dynamic-library loader (Windows LoadLibrary, POSIX dlopen); factory/destroy ABI; dependency presence checks and unload protection for required plugins.
+- **Configuration:** deterministic key/value serialization, typed retrieval, layered precedence, user-layer persistence through IFileSystem, and polling file-change watcher.
+- **Serialization:** bounded binary primitives/strings, schema registration, sequential version migrations, and versioned archive envelope with signature and payload-size validation.
+- **Diagnostics:** scoped CPU timing aggregates, thread-safe counters/gauges, Chrome Trace Event JSON export, replaceable logger sink, and std::terminate report file.
+- **Platform:** native filesystem adapter, OS identification, hardware concurrency, environment lookup, executable path on Windows/Linux; dynamic library abstraction on Windows/POSIX.
+- **Build/distribution:** standalone C++20 static library, Engine::Engine target, CMake install/export package config, minimal example.
+- **Tests authored:** unit, runtime integration, dynamic plugin load, concurrency, stress, and failure-recovery executables.
+## Explicit limitations
+- Task deadlines are detected after a task returns; running C++ callables are not forcibly interrupted. Callables needing cancellation must use TaskScheduler cooperative tokens.
+- Task priorities are applied when scheduling a ready DAG frontier; this is not a global preemptive scheduler. Retry policy is immediate and has no backoff/jitter.
+- Async event queue has one consumer thread; callbacks that block delay the queue. It is not a multi-topic pub/sub broker and does not persist events.
+- Dynamic plugins are trusted native code in the host process. There is no sandbox, signature verification, ABI negotiation, automatic dependency discovery, or hot reload. Dependencies must already be loaded.
+- Configuration watcher polls file timestamps; it does not guarantee detection of every filesystem event. Layer precedence is insertion order and persistence saves the last layer.
+- Schema migrations are caller-supplied byte transformations; field reflection, declarative schemas, and automatic object serialization are not provided.
+- CrashReporter handles std::terminate; it is not a signal/SEH handler, minidump generator, or guaranteed async-signal-safe crash dump.
+- Platform executable-path support is implemented for Windows and Linux. Other POSIX variants may require a dedicated adapter.
+- No ABI stability promise, allocator diagnostics UI, memory quarantine, scheduler fairness guarantees, event replay, or cross-process IPC.
+## Validation status
+Source-level tests are present in the repository. This session did not execute CMake configure/build, CTest, sanitizers, or Windows/macOS builds. Do not interpret the presence of test targets as a passing test report.

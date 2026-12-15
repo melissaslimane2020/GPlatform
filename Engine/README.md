@@ -1,9 +1,15 @@
 # Engine
-Standalone C++20 runtime library. It is intentionally independent of GPlatform-specific systems and third-party libraries.
+Standalone C++20 runtime library, independent from GPlatform application subsystems.
 ## Build
 ```sh
 cmake -S . -B build -DENGINE_BUILD_TESTS=ON -DENGINE_BUILD_EXAMPLES=ON
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
+cmake --install build --prefix install
 ```
-CMake target: `Engine::Engine`. The exact implementation boundary and pending work are documented in `docs/IMPLEMENTATION_STATUS.md`.
+Consumer project:
+```cmake
+find_package(Engine CONFIG REQUIRED)
+target_link_libraries(MyApp PRIVATE Engine::Engine)
+```
+See docs/IMPLEMENTATION_STATUS.md for the exact implemented scope and limitations. Tests have been authored but must be run on the target toolchains before claiming validation.

@@ -1,0 +1,20 @@
+#include "Engine/Memory/Allocator.hpp"
+#include <algorithm>
+#include <limits>
+#include <new>
+namespace Engine {
+void* HeapAllocator::allocate(std::size_t n,std::size_t a){if(!n||!a||(a&(a-1)))return nullptr;try{return ::operator new(n,std::align_val_t(a));}catch(...){return nullptr;}}
+void HeapAllocator::deallocate(void* p,std::size_t,std::size_t a)noexcept{if(p)::operator delete(p,std::align_val_t(a));}
+TrackingAllocator::~TrackingAllocator(){std::vector<std::pair<void*,AllocationRecord>> remaining;{std::lock_guard l(mutex_);for(auto& p:live_)remaining.push_back(p);live_.clear();}for(auto& [p,r]:remaining)upstream_.deallocate(p,r.bytes,r.alignment);}
+void* TrackingAllocator::allocate(std::size_t n,std::size_t a){void* p=upstream_.allocate(n,a);if(!p)return nullptr;try{std::lock_guard l(mutex_);live_.emplace(p,AllocationRecord{n,a});std::size_t current=0;for(auto& [_,r]:live_)current+=r.bytes;peak_bytes_=std::max(peak_bytes_,current);}catch(...){upstream_.deallocate(p,n,a);return nullptr;}return p;}
+void TrackingAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{if(!p)return;AllocationRecord r;{std::lock_guard l(mutex_);auto i=live_.find(p);if(i==live_.end())return;r=i->second;live_.erase(i);}upstream_.deallocate(p,r.bytes,r.alignment);}
+std::vector<std::pair<void*,AllocationRecord>> TrackingAllocator::leaks()const{std::lock_guard l(mutex_);return {live_.begin(),live_.end()};}
+std::size_t TrackingAllocator::live_allocations()const{std::lock_guard l(mutex_);return live_.size();}
+std::size_t TrackingAllocator::live_bytes()const{std::lock_guard l(mutex_);std::size_t n=0;for(auto& [_,r]:live_)n+=r.bytes;return n;}
+std::size_t TrackingAllocator::peak_bytes()const{std::lock_guard l(mutex_);return peak_bytes_;}
+PoolAllocator::PoolAllocator(std::size_t n,std::size_t count){block_size_=std::max(n,sizeof(Node));block_size_=(block_size_+alignof(std::max_align_t)-1)&~(alignof(std::max_align_t)-1);if(count&&block_size_>std::numeric_limits<std::size_t>::max()/count)throw std::bad_alloc();capacity_=count;available_=count;in_use_.assign(count,0);if(!count)return;storage_=static_cast<std::byte*>(::operator new(block_size_*count,std::align_val_t(alignof(std::max_align_t))));for(std::size_t i=0;i<count;++i){auto node=reinterpret_cast<Node*>(storage_+i*block_size_);node->next=free_;free_=node;}}
+PoolAllocator::~PoolAllocator(){if(storage_)::operator delete(storage_,std::align_val_t(alignof(std::max_align_t)));}
+void* PoolAllocator::allocate(std::size_t n,std::size_t a){if(!n||!a||n>block_size_||a>alignof(std::max_align_t)||(a&(a-1)))return nullptr;std::lock_guard l(mutex_);if(!free_)return nullptr;auto p=free_;free_=p->next;auto index=(reinterpret_cast<std::byte*>(p)-storage_)/block_size_;in_use_[index]=1;--available_;return p;}
+void PoolAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{if(!p||!storage_)return;auto b=reinterpret_cast<std::uintptr_t>(storage_),v=reinterpret_cast<std::uintptr_t>(p);if(v<b||v>=b+block_size_*capacity_||(v-b)%block_size_)return;std::lock_guard l(mutex_);auto index=(v-b)/block_size_;if(!in_use_[index])return;in_use_[index]=0;auto node=static_cast<Node*>(p);node->next=free_;free_=node;++available_;}
+std::size_t PoolAllocator::available()const noexcept{std::lock_guard l(mutex_);return available_;}
+}
