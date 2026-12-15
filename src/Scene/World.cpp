@@ -234,6 +234,12 @@ namespace GPlatform::Scene
         return true;
     }
 
+    bool World::SetParent(const EntityHandle child, const EntityHandle parent)
+    {
+        if (!IsAlive(child) || (parent && !IsAlive(parent))) return false;
+        return SetParent(child.id, parent ? parent.id : 0);
+    }
+
     bool World::SetParent(const EntityId childId, const EntityId parentId)
     {
         if (!FindEntity(childId) || (parentId != 0 && !FindEntity(parentId)) || childId == parentId)
@@ -356,6 +362,11 @@ namespace GPlatform::Scene
     }
 
     Entity* World::FindEntity(const EntityHandle handle) noexcept
+    {
+        return IsAlive(handle) ? FindEntity(handle.id) : nullptr;
+    }
+
+    const Entity* World::FindEntity(const EntityHandle handle) const noexcept
     {
         return IsAlive(handle) ? FindEntity(handle.id) : nullptr;
     }
