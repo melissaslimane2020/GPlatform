@@ -1,12 +1,27 @@
 #include "Engine/Memory/Memory.hpp"
 #include <cassert>
 #include <cstdint>
+#include <limits>
+
 struct TestResource { explicit TestResource(int n):value(n){} int value; };
+
 int main(){
  Engine::HeapAllocator heap;
  Engine::BudgetAllocator budget(heap,128);
  void* p=budget.allocate(64,64); assert(p); assert(reinterpret_cast<std::uintptr_t>(p)%64==0);
  assert(!budget.allocate(65)); budget.deallocate(p); assert(budget.live_bytes()==0);
+
+ Engine::LinearArena linear(256);
+ void* linear_aligned=linear.allocate(32,64);
+ assert(linear_aligned && reinterpret_cast<std::uintptr_t>(linear_aligned)%64==0);
+ const auto linear_used=linear.used();
+ assert(!linear.allocate(std::numeric_limits<std::size_t>::max(),8));
+ assert(linear.used()==linear_used);
+ assert(!linear.allocate(1,3));
+ assert(!linear.allocate(1024,8));
+ assert(linear.used()==linear_used);
+ linear.reset(); assert(linear.used()==0 && linear.remaining()==linear.capacity());
+
  Engine::StackArena arena(256); auto first=arena.allocate(24,16); assert(first);
  auto mark=arena.mark(); assert(arena.allocate(32)); assert(arena.rewind(mark)); assert(arena.used()==mark.offset);
  { Engine::ArenaScope scope(arena); assert(arena.allocate(16)); } assert(arena.used()==mark.offset);
