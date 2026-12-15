@@ -59,3 +59,7 @@ See [docs/SCENE_RECOVERY_SYSTEM.md](docs/SCENE_RECOVERY_SYSTEM.md) for validated
 ## Scene runtime synchronization
 
 See [docs/SCENE_RUNTIME_SYNCHRONIZATION.md](docs/SCENE_RUNTIME_SYNCHRONIZATION.md) for the scheduler-integrated final scene synchronization stage, per-consumer world-change cursors, scene-generation invalidation, full resynchronization, retry behavior, and runtime integration boundaries.
+
+## Differential scene snapshots
+
+See [docs/DIFFERENTIAL_SCENE_SNAPSHOTS.md](docs/DIFFERENTIAL_SCENE_SNAPSHOTS.md) for baseline-plus-delta snapshot chains, integrity checks, staged reconstruction, tombstone deletion, and snapshot retention rules.
