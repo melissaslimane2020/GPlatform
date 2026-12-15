@@ -4,25 +4,26 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <string>
 #include <thread>
 #include <vector>
 
 using namespace Engine;
 namespace {
-constexpr EngineApiVersionRange range{{0, 2, 0}, {1, 0, 0}};
+constexpr EngineApiVersionRange range{{0, 2, 0}, {0, 10, 0}};
 void unit() {
     static_assert(kEngineApiVersion.major == 0 && kEngineApiVersion.minor == 2);
     assert(evaluate_engine_api_compatibility({0,2,0}, range) == EngineApiCompatibility::Compatible);
     assert(evaluate_engine_api_compatibility({0,9,7}, range) == EngineApiCompatibility::Compatible);
     assert(evaluate_engine_api_compatibility({0,1,9}, range) == EngineApiCompatibility::ProviderTooOld);
-    assert(evaluate_engine_api_compatibility({1,0,0}, range) == EngineApiCompatibility::ProviderOutsideRange);
-    assert(evaluate_engine_api_compatibility({2,0,0}, range) == EngineApiCompatibility::MajorMismatch);
+    assert(evaluate_engine_api_compatibility({0,10,0}, range) == EngineApiCompatibility::ProviderOutsideRange);
+    assert(evaluate_engine_api_compatibility({1,0,0}, range) == EngineApiCompatibility::MajorMismatch);
 }
 void integration() {
     // Compile through the public umbrella header and verify the published API version.
     const EngineApiVersion provider = kEngineApiVersion;
     const EngineApiVersionRange consumer{{provider.major, provider.minor, 0},
-                                         {provider.major + 1, 0, 0}};
+                                         {provider.major, provider.minor + 1, 0}};
     assert(evaluate_engine_api_compatibility(provider, consumer) == EngineApiCompatibility::Compatible);
 }
 void concurrency() {
