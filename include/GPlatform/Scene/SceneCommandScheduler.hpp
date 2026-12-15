@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -52,7 +53,7 @@ namespace GPlatform::Scene
                 throw std::invalid_argument("A repeat interval cannot be negative.");
 
             std::lock_guard lock(m_mutex);
-            if (m_nextId == 0 || m_nextId == UINT64_MAX)
+            if (m_nextId == 0 || m_nextId == (std::numeric_limits<ScheduledCommandId>::max)())
                 throw std::overflow_error("Scheduled command ID space exhausted.");
             auto job = std::make_shared<Job>();
             job->snapshot.id = m_nextId++;
@@ -193,7 +194,11 @@ namespace GPlatform::Scene
                     else if (job->snapshot.interval > Duration::zero())
                     {
                         TimePoint next = job->snapshot.dueTime + job->snapshot.interval;
-                        while (next <= now) next += job->snapshot.interval;
+                        if (next <= now)
+                        {
+                            const auto missedIntervals = (now - next) / job->snapshot.interval + 1;
+                            next += job->snapshot.interval * missedIntervals;
+                        }
                         job->snapshot.dueTime = next;
                         job->snapshot.state = ScheduledCommandState::Pending;
                     }
