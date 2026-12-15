@@ -113,6 +113,8 @@ def verify_release(path: Path) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("schema") != "gplatform.engine.release.v1":
         raise ValueError("unsupported or invalid release manifest schema")
+    if manifest.get("release_id") != path.name:
+        raise ValueError("release manifest ID does not match its immutable directory name")
     expected = manifest.get("files")
     if not isinstance(expected, dict) or not expected:
         raise ValueError("release manifest has no file inventory")
@@ -125,6 +127,8 @@ def verify_release(path: Path) -> dict[str, Any]:
         extra = sorted(actual - set(expected))
         raise ValueError(f"release file inventory mismatch; missing={missing}, extra={extra}")
     for relative, metadata in expected.items():
+        if not isinstance(metadata, dict):
+            raise ValueError(f"invalid manifest entry: {relative}")
         file_path = path / relative
         if file_path.stat().st_size != metadata.get("size"):
             raise ValueError(f"size mismatch: {relative}")
