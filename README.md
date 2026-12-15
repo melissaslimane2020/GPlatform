@@ -76,3 +76,8 @@ See [docs/TRANSACTIONAL_SCENE_SAVE.md](docs/TRANSACTIONAL_SCENE_SAVE.md) for ver
 ## Transactional command execution
 
 See [docs/TRANSACTIONAL_COMMAND_EXECUTION.md](docs/TRANSACTIONAL_COMMAND_EXECUTION.md) for all-or-nothing command preflight, dependency-ordered execution, RAII rollback of target/entity mutations, and focused rollback tests.
+
+
+## Conditional command execution
+
+See [docs/CONDITIONAL_COMMAND_EXECUTION.md](docs/CONDITIONAL_COMMAND_EXECUTION.md) for IF / ELSEIF / ELSE / ENDIF blocks, typed boolean expressions, scene-state variables, and transactional branch execution.
