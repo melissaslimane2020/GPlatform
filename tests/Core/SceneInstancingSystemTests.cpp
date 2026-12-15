@@ -127,6 +127,26 @@ namespace
         Require(instancing.GetInstance(secondId), "existing instance depended on template lifetime");
     }
 
+    void TestSceneManagerIntegration()
+    {
+        SceneManager manager;
+        Scene& active = manager.NewScene(L"Active Editor Scene");
+        const EntityId entity = active.world.CreateEntity("Template Entity");
+        active.world.AddComponent<TransformComponent>(entity).position[0] = 7.0f;
+
+        std::string error;
+        Require(manager.RegisterSceneTemplate("editor-template", active, &error), error.c_str());
+        std::string instanceId;
+        Require(manager.InstantiateSceneTemplate("editor-template", instanceId, &error), error.c_str());
+        const Scene* instance = manager.GetSceneInstance(instanceId);
+        Require(instance && instance->world.EntityCount() == 1,
+            "SceneManager did not expose the instantiated scene");
+        Require(instance->world.GetWorldId() != active.world.GetWorldId(),
+            "SceneManager instance shares the active scene World");
+        Require(manager.DestroySceneInstance(instanceId),
+            "SceneManager did not destroy its managed instance");
+    }
+
     void TestInvalidTemplateAndDirectSceneClone()
     {
         SceneInstancingSystem instancing;
