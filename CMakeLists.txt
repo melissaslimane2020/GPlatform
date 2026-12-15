@@ -217,6 +217,15 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.TypedEventSchema COMMAND GPlatformTypedEventSchemaTests)
     set_tests_properties(GPlatform.TypedEventSchema PROPERTIES TIMEOUT 60)
 
+    add_executable(GPlatformEventMiddlewarePipelineTests
+        tests/Core/EventMiddlewarePipelineTests.cpp
+        src/Core/JobSystem.cpp
+    )
+    target_include_directories(GPlatformEventMiddlewarePipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformEventMiddlewarePipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.EventMiddlewarePipeline COMMAND GPlatformEventMiddlewarePipelineTests)
+    set_tests_properties(GPlatform.EventMiddlewarePipeline PROPERTIES TIMEOUT 60)
+
     add_executable(GPlatformTracingTests
         tests/Core/TracingTests.cpp
         src/Core/Logger.cpp
