@@ -559,6 +559,7 @@ namespace GPlatform::Scene
             report.rejectedCommands = (std::max)(std::size_t{1}, report.parsedCommands);
             report.diagnostics.push_back({1, 1, L"Command transaction rolled back after an unknown execution failure."});
             report.summary = L"Command batch rolled back; no command changes were retained.";
+            PersistCommandHistory(instructions, report);
             return report;
         }
         report.summary = std::to_wstring(report.appliedCommands) + L" applied, " +
