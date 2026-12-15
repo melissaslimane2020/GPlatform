@@ -443,6 +443,13 @@ namespace GPlatform::Scene
         report.diagnostics = parsed.diagnostics;
         report.rejectedCommands = parsed.diagnostics.size();
 
+        if (parsed.Succeeded() && parsed.commands.empty() && conditional.skippedLines > 0)
+        {
+            report.summary = L"Conditional command batch completed: all command branches were skipped.";
+            PersistCommandHistory(instructions, report);
+            return report;
+        }
+
         // Parsing and semantic validation are a mandatory all-or-nothing
         // preflight. Never partially mutate a scene when any statement is bad.
         if (!parsed.Succeeded())
