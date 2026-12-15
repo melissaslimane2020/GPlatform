@@ -49,6 +49,7 @@ namespace
             {
                 std::lock_guard lock(mutex);
                 messages.push_back(record.message);
+                lastRecord = record;
                 ++writes;
                 return true;
             }
@@ -61,6 +62,7 @@ namespace
         }
         std::mutex mutex;
         std::vector<std::wstring> messages;
+        GPlatform::Core::LogRecord lastRecord;
         std::atomic<std::size_t> writes{ 0 };
         std::atomic<std::size_t> flushes{ 0 };
     };
@@ -76,7 +78,8 @@ namespace
         const auto failingSinkId = Logger::AddSink(std::make_shared<FailingSink>());
         Require(failingSinkId != 0, "Logger rejected the failure-isolation test sink.");
 
-        Logger::Write(LogLevel::Warning, L"custom-sink-record-سلام", L"Tests", L"OutputSinks");
+        const auto callerThreadId = static_cast<std::uint64_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
+        Logger::Write(LogLevel::Warning, L"custom-sink-record-سلام", L"Tests", L"OutputSinks", L"Rendering");
         Require(!Logger::Flush(), "Logger did not report a failing custom sink Flush.");
         Require(sink->writes.load() == 1, "A failing sink prevented delivery to another output sink.");
         Require(sink->writes.load() == 1, "Custom sink did not receive exactly one asynchronous record.");
@@ -85,6 +88,15 @@ namespace
             std::lock_guard lock(sink->mutex);
             Require(sink->messages.size() == 1 && sink->messages.front() == L"custom-sink-record-سلام",
                 "Custom sink received a corrupted or unexpected log record.");
+            Require(sink->lastRecord.timestamp.time_since_epoch().count() > 0,
+                "Logger did not capture an event timestamp at the call site.");
+            Require(sink->lastRecord.threadId == callerThreadId,
+                "Logger recorded the writer thread instead of the producer thread ID.");
+            Require(sink->lastRecord.subsystem == L"Rendering",
+                "Logger did not preserve the explicit subsystem context.");
+            Require(sink->lastRecord.formattedMessage.find(L"[thread=") != std::wstring::npos &&
+                sink->lastRecord.formattedMessage.find(L"[subsystem=Rendering]") != std::wstring::npos,
+                "Formatted log output omitted contextual metadata.");
         }
 
         Require(Logger::RemoveSink(failingSinkId), "Logger failed to remove the failing output sink.");
