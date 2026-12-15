@@ -17,7 +17,8 @@ Consumers can subscribe to `RuntimeSceneSynchronizedEvent` to update scene-side 
 ## Guarantees
 
 - The scheduler callback verifies that the updated `World` is the exact world owned by the active runtime `Scene`. The SceneManager overload applies the equivalent active-scene check for editor-owned loops.
-- Each consumer owns an independent world-change journal cursor. A consumer cannot acknowledge changes for another consumer.
+- Each consumer owns an independent world-change journal cursor. After dispatch, the coordinator acknowledges only the prefix reached by every registered consumer, so a slow or failed consumer retains its retry window without allowing the journal to grow indefinitely.
+- All runtime consumers of this journal must register through the coordinator; it owns the acknowledgement boundary for that World.
 - First registration and every scene-generation change trigger a full-resynchronization callback. Consumers must rebuild caches and invalidate old entity handles on this path.
 - Normal frames deliver only records returned by `World::ReadChangesSince`. Runtime movement marks changed `TransformComponent` values, the transform cache marks changed derived matrices, and the camera system marks changed camera matrices/validity so those updates enter the same journal.
 - Systems that directly edit an existing component's fields must call `World::MarkComponentChanged<T>(entityId)` (or `NotifyComponentChanged<T>`) after the edit. Mutating a component through a raw pointer/reference is not automatically observable by the ECS journal.
