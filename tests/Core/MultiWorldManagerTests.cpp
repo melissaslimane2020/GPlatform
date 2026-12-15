@@ -157,10 +157,18 @@ namespace
 
         int healthyTicks = 0;
         Require(manager.GetLifecycle("a-faulty")->RegisterSystem("throwing-system", 0,
-            [](World&, float) { throw std::runtime_error("intentional isolated failure"); }) != 0,
+            [](World& world, float) {
+                Require(WorldRuntimeIsolation::IsWorldExecutionActive(world.GetWorldId()),
+                    "Faulty world did not execute inside its own isolation scope.");
+                throw std::runtime_error("intentional isolated failure");
+            }) != 0,
             "Throwing system registration failed.");
         Require(manager.GetLifecycle("z-healthy")->RegisterSystem("healthy-system", 0,
-            [&healthyTicks](World&, float) { ++healthyTicks; }) != 0,
+            [&healthyTicks](World& world, float) {
+                Require(WorldRuntimeIsolation::IsWorldExecutionActive(world.GetWorldId()),
+                    "Healthy world did not execute inside its own isolation scope.");
+                ++healthyTicks;
+            }) != 0,
             "Healthy system registration failed.");
         Require(manager.StartWorld("a-faulty") && manager.StartWorld("z-healthy"),
             "Failure-isolation worlds could not start.");
@@ -168,6 +176,8 @@ namespace
         std::string error;
         Require(!manager.TickAll(1.0f / 60.0f, &error) && !error.empty(),
             "TickAll did not report a failed world's execution.");
+        Require(WorldRuntimeIsolation::CurrentWorldId() == 0,
+            "A failed world leaked its runtime execution scope.");
         Require(manager.GetLifecycle("a-faulty")->State() == WorldLifecycleState::Failed,
             "Faulty world did not enter Failed state.");
         Require(manager.GetLifecycle("z-healthy")->State() == WorldLifecycleState::Running &&
@@ -205,6 +215,9 @@ namespace
         Require(manager.ResetWorld("primary"), "Stopped world reset failed.");
         Require(manager.GetLifecycle("primary")->State() == WorldLifecycleState::Ready,
             "Reset world did not return to Ready state.");
+        Require(!manager.RuntimeIsolation().IsRegistered(previousWorldIdentity) &&
+            manager.RuntimeIsolation().IsRegistered(manager.GetWorld("primary")->GetWorldId()),
+            "Reset did not replace the old runtime isolation partition.");
         Require(manager.GetWorld("primary")->GetWorldId() != previousWorldIdentity,
             "Reset world reused the previous runtime identity.");
         Require(manager.StartWorld("primary"), "Reset world could not be restarted.");
