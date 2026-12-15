@@ -2,19 +2,32 @@
 
 #include <algorithm>
 #include <atomic>
-#include <future>
 #include <cstdint>
+#include <future>
 #include <functional>
 #include <mutex>
 #include <memory>
+#include <stdexcept>
 #include <typeindex>
 #include <unordered_map>
-#include <vector>
-#include "GPlatform/Core/JobSystem.hpp"
 #include <utility>
+#include <vector>
+
+#include "GPlatform/Core/JobSystem.hpp"
 
 namespace GPlatform::Core
 {
+    // Priority is applied to the queued dispatch job, not merely stored as metadata.
+    // Lower numeric values are scheduled first by JobSystem.
+    enum class EventPriority : std::uint8_t
+    {
+        Critical = 0,
+        High = 1,
+        Normal = 2,
+        Low = 3,
+        Background = 4
+    };
+
     // Synchronous, typed event delivery. Unsubscribe is safe during dispatch.
     class EventBus final
     {
@@ -57,11 +70,7 @@ namespace GPlatform::Core
             }
             for (const auto& slot : snapshot)
             {
-                bool active = false;
-                {
-                    std::scoped_lock lock(m_mutex);
-                    active = slot->active.load(std::memory_order_acquire);
-                }
+                const bool active = slot->active.load(std::memory_order_acquire);
                 if (active)
                 {
                     // Observer failures are isolated so remaining listeners still run.
@@ -71,26 +80,40 @@ namespace GPlatform::Core
             }
         }
 
-        // Dispatch one event asynchronously on the engine's existing worker pool.
-        // The queued job owns both the event value and its listener snapshot.
+        // Backwards-compatible overload: asynchronous events default to Normal priority.
         template<class Event>
         [[nodiscard]] std::future<void> PublishAsync(JobSystem& jobs, Event event) const
         {
+            return PublishAsync(jobs, std::move(event), EventPriority::Normal);
+        }
+
+        // Enqueue the event delivery at the corresponding JobSystem priority.
+        // The queued job owns both the event value and its listener snapshot.
+        template<class Event>
+        [[nodiscard]] std::future<void> PublishAsync(
+            JobSystem& jobs, Event event, const EventPriority priority) const
+        {
+            const auto priorityIndex = static_cast<std::uint8_t>(priority);
+            if (priorityIndex > static_cast<std::uint8_t>(EventPriority::Background))
+                throw std::invalid_argument("Invalid event priority");
+
             std::vector<std::shared_ptr<Slot>> snapshot;
             {
                 std::scoped_lock lock(m_mutex);
                 const auto found = m_slots.find(typeid(Event));
                 if (found != m_slots.end()) snapshot = found->second;
             }
-            return jobs.Submit([snapshot = std::move(snapshot), event = std::move(event)]() mutable
-            {
-                for (const auto& slot : snapshot)
+
+            return jobs.Submit(static_cast<JobPriority>(priority),
+                [snapshot = std::move(snapshot), event = std::move(event)]() mutable
                 {
-                    if (!slot->active.load(std::memory_order_acquire)) continue;
-                    try { slot->callback(&event); }
-                    catch (...) { /* Isolate observer failures and continue dispatch. */ }
-                }
-            });
+                    for (const auto& slot : snapshot)
+                    {
+                        if (!slot->active.load(std::memory_order_acquire)) continue;
+                        try { slot->callback(&event); }
+                        catch (...) { /* Isolate observer failures and continue dispatch. */ }
+                    }
+                });
         }
 
         template<class Event>
