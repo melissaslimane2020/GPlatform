@@ -62,7 +62,7 @@ namespace GPlatform::Scene
             {
                 std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
                 if (!file) return false;
-                file << "GPLATFORM_SCENE 8\n";
+                file << "GPLATFORM_SCENE " << SceneSchemaMigrationRegistry::CurrentVersion << "\n";
                 file << "SCENE " << std::quoted(scene.id) << ' ' << std::quoted(ToUtf8(scene.name)) << '\n';
                 file << std::setprecision(std::numeric_limits<float>::max_digits10);
                 for (const auto& entity : scene.world.GetEntities())
@@ -151,7 +151,6 @@ namespace GPlatform::Scene
             auto migrations = SceneSchemaMigrationRegistry::CreateDefault();
             std::string migrationError;
             if (!migrations.Migrate(records, version, SceneSchemaMigrationRegistry::CurrentVersion, &migrationError)) return false;
-            version = SceneSchemaMigrationRegistry::CurrentVersion;
             for (const auto& migratedLine : records)
             {
                 const std::string& line = migratedLine;
