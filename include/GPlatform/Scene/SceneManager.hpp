@@ -126,18 +126,20 @@ namespace GPlatform::Scene
         // Runtime entry points: the game loop reports measured frame and phase
         // durations against the exact active or instantiated scene identity.
         void RecordSceneFrame(const Scene& scene, double frameMilliseconds)
-        { m_profiler.RecordFrame(scene, frameMilliseconds); }
+        { m_profiler->RecordFrame(scene, frameMilliseconds); }
         void RecordScenePhase(const std::string& sceneId, const std::string& phase,
             double milliseconds)
-        { m_profiler.RecordPhase(sceneId, phase, milliseconds); }
+        { m_profiler->RecordPhase(sceneId, phase, milliseconds); }
         void AttachSceneScheduler(const std::string& sceneId, SystemScheduler& scheduler)
         {
-            scheduler.SetExecutionObserver([this, sceneId](const std::string& system,
+            const std::weak_ptr<SceneProfiler> profiler = m_profiler;
+            scheduler.SetExecutionObserver([profiler, sceneId](const std::string& system,
                 double milliseconds, bool, const std::string&) {
-                RecordScenePhase(sceneId, system, milliseconds);
+                if (const auto active = profiler.lock())
+                    active->RecordPhase(sceneId, system, milliseconds);
             });
         }
-        [[nodiscard]] SceneProfiler& GetSceneProfiler() noexcept { return m_profiler; }
+        [[nodiscard]] SceneProfiler& GetSceneProfiler() noexcept { return *m_profiler; }
         [[nodiscard]] const SceneProfiler& GetSceneProfiler() const noexcept { return m_profiler; }
 
         void Close() noexcept;
@@ -166,7 +168,7 @@ namespace GPlatform::Scene
         SceneDependencyGraph m_dependencyGraph;
         SceneInstancingSystem m_instancing;
         SceneReferenceManager m_references;
-        SceneProfiler m_profiler;
+        std::shared_ptr<SceneProfiler> m_profiler = std::make_shared<SceneProfiler>();
         std::string m_editorSandboxId;
         std::string m_editorSandboxBaseSceneId;
         std::uint64_t m_editorSandboxBaseGeneration = 0;
