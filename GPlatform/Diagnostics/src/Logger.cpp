@@ -1,3 +1,6 @@
+
+#include <sstream>
+#include <ctime>
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 #include <iostream>
 #include <iomanip>
