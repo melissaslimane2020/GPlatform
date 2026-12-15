@@ -20,7 +20,7 @@ int main(){
  SceneSchemaMigrationRegistry::Records large;
  large.reserve(100000);
  for(std::size_t i=0;i<100000;++i)
-  large.push_back("ENTITY "+std::to_string(i+1)+" 1 \\"Large scene entity\\"");
+  large.push_back("ENTITY "+std::to_string(i+1)+" 1 \"Large scene entity\"");
  const auto largeSize=large.size();
  const auto firstRecord=large.front();
  const auto lastRecord=large.back();
