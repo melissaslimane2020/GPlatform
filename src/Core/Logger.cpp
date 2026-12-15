@@ -12,6 +12,7 @@
 #include <ctime>
 #include <deque>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <iterator>
 #include <memory>
@@ -287,13 +288,28 @@ namespace GPlatform::Core
             const auto filter = std::atomic_load_explicit(&state.filter, std::memory_order_acquire);
             if (filter && !Matches(*filter, level, source, category))
             { std::lock_guard lock(state.mutex); ++state.filtered; return; }
+            QueuedRecord record;
+            record.level = level;
+            record.message.assign(message);
+            record.source.assign(source);
+            record.category.assign(category);
+            record.timestamp = std::chrono::system_clock::now();
+            record.threadId = static_cast<std::uint64_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
+            record.subsystem.assign(subsystem);
             std::unique_lock lock(state.mutex);
             if (!state.running || state.stopping)
             {
                 lock.unlock();
-                std::wstring fallback = L"[GPlatform] ";
-                fallback.append(message); fallback.push_back(L'\n');
-                OutputDebugStringW(fallback.c_str());
+                LogRecord fallback;
+                fallback.level = record.level;
+                fallback.message = std::move(record.message);
+                fallback.source = std::move(record.source);
+                fallback.category = std::move(record.category);
+                fallback.timestamp = record.timestamp;
+                fallback.threadId = record.threadId;
+                fallback.subsystem = std::move(record.subsystem);
+                const auto line = FormatLine(fallback);
+                OutputDebugStringW(line.c_str());
                 return;
             }
             if (level == LogLevel::Info)
@@ -303,14 +319,6 @@ namespace GPlatform::Core
                 state.hasSpace.wait(lock, [&state] { return state.queue.size() < QueueCapacity || state.stopping || !state.running; });
                 if (state.stopping || !state.running) { ++state.dropped; return; }
             }
-            QueuedRecord record;
-            record.level = level;
-            record.message.assign(message);
-            record.source.assign(source);
-            record.category.assign(category);
-            record.timestamp = std::chrono::system_clock::now();
-            record.threadId = static_cast<std::uint64_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
-            record.subsystem.assign(subsystem);
             state.queue.emplace_back(std::move(record));
             ++state.accepted;
             lock.unlock(); state.hasWork.notify_one();
