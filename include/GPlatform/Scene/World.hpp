@@ -363,6 +363,21 @@ namespace GPlatform::Scene
         void ReserveEntities(std::size_t count) { m_entities.reserve(count); m_entityIndices.reserve(count); }
         // Archetypes group entities by their exact registered component signature.
         [[nodiscard]] std::size_t ArchetypeCount() const noexcept { return m_archetypes.size(); }
+        // Introspection used by versioned world serializers to reject unregistered
+        // component types instead of silently dropping persistent data.
+        [[nodiscard]] std::vector<std::type_index> RegisteredComponentTypes() const
+        {
+            std::vector<std::type_index> result;
+            result.reserve(m_pools.size());
+            for (const auto& [type, pool] : m_pools)
+                if (pool) result.push_back(type);
+            return result;
+        }
+        [[nodiscard]] bool HasComponentType(EntityId id, std::type_index type) const noexcept
+        {
+            const auto found = m_pools.find(type);
+            return FindEntity(id) && found != m_pools.end() && found->second && found->second->Contains(id);
+        }
         // Sparse-set diagnostics and reservation are exposed per component type.
         template<class T> [[nodiscard]] std::size_t ComponentCount() const noexcept
         {
