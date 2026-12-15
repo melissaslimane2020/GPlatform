@@ -497,6 +497,7 @@ namespace GPlatform::Scene
         catch (const std::exception& exception)
         {
             transaction.Rollback();
+            report.selectedEntity = selectedEntity;
             report.appliedCommands = 0;
             report.rejectedCommands = (std::max)(std::size_t{1}, report.parsedCommands);
             report.diagnostics.push_back({1, 1,
@@ -508,6 +509,7 @@ namespace GPlatform::Scene
         catch (...)
         {
             transaction.Rollback();
+            report.selectedEntity = selectedEntity;
             report.appliedCommands = 0;
             report.rejectedCommands = (std::max)(std::size_t{1}, report.parsedCommands);
             report.diagnostics.push_back({1, 1, L"Command transaction rolled back after an unknown execution failure."});
