@@ -398,6 +398,9 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
  add_test(NAME engine_verification_policy_unit
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_engine.py --self-test)
+ add_test(NAME engine_release_management_unit
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/Packaging/test_engine_release.py)
+ set_tests_properties(engine_release_management_unit PROPERTIES LABELS "unit;packaging")
  add_custom_target(engine_verify
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_engine.py
    --source ${CMAKE_CURRENT_SOURCE_DIR}
