@@ -15,8 +15,8 @@ void populate(ConfigIntelligence& c){
     assert(c.register_setting({"network.timeout_ms",std::int64_t(5000),100.0,60000.0,{},false}));
     assert(c.register_setting({"auth.token",std::string(""),{},{},{},true}));
     assert(c.add_layer({"engine",ConfigScope::Engine,{},{{"render.scale",1.25},{"network.timeout_ms",std::int64_t(8000)}}}));
-    ConfigSelector linux;linux.platform="linux";
-    assert(c.add_layer({"linux-platform",ConfigScope::Platform,linux,{{"render.backend",std::string("vulkan")}}}));
+    ConfigSelector linuxSelector;linuxSelector.platform="linux";
+    assert(c.add_layer({"linux-platform",ConfigScope::Platform,linuxSelector,{{"render.backend",std::string("vulkan")}}}));
     ConfigSelector prod;prod.environment="production";
     assert(c.add_layer({"production",ConfigScope::Environment,prod,{{"network.enabled",false},{"network.timeout_ms",std::int64_t(12000)}}}));
     ConfigSelector profile;profile.profile="cinematic";
@@ -31,8 +31,8 @@ void unit(){
     assert(!c.add_layer({"unknown",ConfigScope::Runtime,{},{{"made.up",true}}}));
 }
 void integration(){
-    ConfigIntelligence c;populate(c);ConfigSelector linux;linux.platform="linux";
-    assert(c.add_layer({"linux-project",ConfigScope::Project,linux,{{"render.scale",1.5}}}));
+    ConfigIntelligence c;populate(c);ConfigSelector linuxSelector;linuxSelector.platform="linux";
+    assert(c.add_layer({"linux-project",ConfigScope::Project,linuxSelector,{{"render.scale",1.5}}}));
     ConfigSelector user;user.profile="cinematic";
     assert(c.add_layer({"user-cinematic",ConfigScope::User,user,{{"render.scale",1.9}}}));
     auto a=c.resolve({"linux","Release","production","demo","cinematic"});assert(a);
@@ -55,7 +55,7 @@ void stress(){
 }
 void recovery(){
     ConfigIntelligence c;populate(c);assert(c.add_validator([](const ConfigSnapshot& s){
-        if(!std::get<bool>(s.values.at("network.enabled"))&&std::get<std::int64_t>(s.values.at("network.timeout_ms"))<10000)
+        if(!std::get<bool>(s.values.at("network.enabled"))&&std::get<std::int64_t>(s.values.at("network.timeout_ms"))<15000)
             return Result<void>::failure(ErrorCode::InvalidArgument,"Production timeout too small");
         return Result<void>::success();
     }));
