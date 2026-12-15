@@ -180,13 +180,15 @@ namespace GPlatform::Scene
             }
 
             const double accepted = (std::min)(frameDeltaSeconds, clock->config.maxFrameDeltaSeconds);
-            frame.acceptedDeltaSeconds = accepted;
-            frame.droppedSeconds = frameDeltaSeconds - accepted;
             const double scaledAccepted = accepted * clock->state.timeScale;
+            frame.acceptedDeltaSeconds = scaledAccepted;
+            frame.droppedSeconds = (frameDeltaSeconds - accepted) * clock->state.timeScale;
             if (!std::isfinite(scaledAccepted) ||
                 !std::isfinite(clock->state.accumulatorSeconds + scaledAccepted))
                 return Fail(error, "Scaled frame delta exceeds the supported world-time range.");
 
+            if (!std::isfinite(frame.droppedSeconds))
+                return Fail(error, "Dropped world time exceeds the supported range.");
             clock->state.droppedSeconds += frame.droppedSeconds;
             clock->state.accumulatorSeconds += scaledAccepted;
             m_advancing = true;
