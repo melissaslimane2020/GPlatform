@@ -1,3 +1,4 @@
+#include <exception>
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 #include <sstream>
 #if defined(_WIN32)
