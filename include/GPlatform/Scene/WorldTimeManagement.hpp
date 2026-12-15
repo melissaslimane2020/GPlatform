@@ -166,6 +166,8 @@ namespace GPlatform::Scene
             if (m_advancing) return Fail(error, "Recursive world time advancement is not allowed.");
             if (!m_worlds.ContainsWorld(worldId))
                 return Fail(error, "The world was destroyed while its clock remained attached.");
+            if (!m_worlds.SetTimeScale(worldId, 1.0f, error))
+                return Fail(error, error ? *error : "Could not normalize the legacy world time scale.");
 
             WorldTimeAdvanceResult frame{};
             clock->state.lastFrameDeltaSeconds = frameDeltaSeconds;
@@ -197,6 +199,8 @@ namespace GPlatform::Scene
             while (clock->state.accumulatorSeconds + Epsilon >= clock->config.fixedDeltaSeconds &&
                 frame.fixedSteps < clock->config.maxCatchUpSteps)
             {
+                if (clock->state.simulationTicks == (std::numeric_limits<std::uint64_t>::max)())
+                    return Fail(error, "World simulation tick counter is exhausted.");
                 const double nextElapsed = clock->state.elapsedSeconds + clock->config.fixedDeltaSeconds;
                 if (!std::isfinite(nextElapsed) ||
                     !m_worlds.TickWorld(worldId, static_cast<float>(clock->config.fixedDeltaSeconds), error))
