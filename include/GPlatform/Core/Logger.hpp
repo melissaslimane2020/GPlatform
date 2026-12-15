@@ -65,12 +65,21 @@ namespace GPlatform::Core
         bool rotateDaily = true;
     };
 
+    struct LogRetentionPolicy final
+    {
+        bool enabled = true;
+        std::chrono::hours maximumAge{ 24 * 30 };
+        std::uintmax_t maximumTotalBytes = 0;
+        std::vector<std::wstring> protectedFileNames;
+    };
+
     // Immutable snapshots are atomically published to producer and writer threads.
     // A successful update affects new records without stopping or restarting the logger.
     struct RuntimeLogConfig final
     {
         LogFilter filter{};
         LogRotationPolicy rotationPolicy{};
+        LogRetentionPolicy retentionPolicy{};
         bool enabled = true;
         std::uint64_t generation = 0;
     };
@@ -84,6 +93,11 @@ namespace GPlatform::Core
         std::size_t queued = 0;
         std::size_t capacity = 0;
         bool running = false;
+        std::uint64_t retentionDeletedFiles = 0;
+        std::uint64_t retentionDeletedBytes = 0;
+        std::uint64_t retentionProtectedFiles = 0;
+        std::uint64_t retentionErrors = 0;
+        std::uint64_t lastRetentionSweepUnixSeconds = 0;
     };
 
     class Logger final
@@ -103,6 +117,9 @@ namespace GPlatform::Core
         static void ResetFilter() noexcept;
         static bool SetRotationPolicy(LogRotationPolicy policy) noexcept;
         static LogRotationPolicy GetRotationPolicy() noexcept;
+        static bool SetRetentionPolicy(LogRetentionPolicy policy) noexcept;
+        static LogRetentionPolicy GetRetentionPolicy() noexcept;
+        static bool RunRetentionCleanupNow() noexcept;
         static LogFilter GetFilter();
         // Atomically replaces the complete live configuration. Invalid updates leave
         // the previous snapshot untouched; generation increases on every successful update.
