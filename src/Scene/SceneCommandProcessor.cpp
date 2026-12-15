@@ -1,5 +1,6 @@
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
 #include "GPlatform/Scene/CommandParameterExtractor.hpp"
+#include "GPlatform/Scene/SceneCommandValidation.hpp"
 
 #include <Windows.h>
 #include <algorithm>
@@ -387,6 +388,25 @@ namespace GPlatform::Scene
         report.parsedCommands = parsed.commands.size();
         report.diagnostics = parsed.diagnostics;
         report.rejectedCommands = parsed.diagnostics.size();
+
+        // Parsing and semantic validation are a mandatory all-or-nothing
+        // preflight. Never partially mutate a scene when any statement is bad.
+        if (!parsed.Succeeded())
+        {
+            report.rejectedCommands += parsed.commands.size();
+            report.summary = L"Command batch rejected: parsing failed; no scene changes were applied.";
+            return report;
+        }
+
+        const auto validation = SceneCommandValidator::Validate(
+            parsed.commands, scene, selectedEntity);
+        if (!validation.Succeeded())
+        {
+            report.diagnostics = validation.diagnostics;
+            report.rejectedCommands = parsed.commands.size();
+            report.summary = L"Command batch rejected: validation failed; no scene changes were applied.";
+            return report;
+        }
 
         bool changed = false;
         for (const auto& command : parsed.commands)
