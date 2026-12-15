@@ -564,4 +564,17 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
     endif()
     add_test(NAME GPlatform.StressSanitizer COMMAND GPlatformStressTests --profile smoke)
     set_tests_properties(GPlatform.StressSanitizer PROPERTIES LABELS "stress;sanitizer-ready" TIMEOUT 180)
+
+    add_executable(GPlatformEventBusStressIntegrationTests
+        tests/Core/EventBusStressIntegrationTests.cpp
+        src/Core/JobSystem.cpp
+    )
+    target_include_directories(GPlatformEventBusStressIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformEventBusStressIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformEventBusStressIntegrationTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformEventBusStressIntegrationTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.EventBusStressIntegration COMMAND GPlatformEventBusStressIntegrationTests)
+    set_tests_properties(GPlatform.EventBusStressIntegration PROPERTIES LABELS "stress;event-bus" TIMEOUT 90)
 endif()
