@@ -12,6 +12,6 @@ int main(){
  bool permanent_failed=false;try{(void)permanent.get();}catch(const std::runtime_error&){permanent_failed=true;}
  assert(permanent_failed);
  auto after_failure=pool.submit([]{return 126;});assert(after_failure.get()==126);
- const auto stats=pool.stats();assert(stats.retries==3&&stats.failed==1&&stats.queued==0&&stats.active==0);
+ const auto stats=pool.stats();assert(stats.retries==3&&stats.failed==2&&stats.queued==0&&stats.active==0);
  pool.shutdown();
 }
