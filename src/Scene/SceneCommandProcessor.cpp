@@ -430,7 +430,7 @@ namespace GPlatform::Scene
         SceneCommandExecutionTransaction transaction(scene, report.selectedEntity);
         try
         {
-        for (const auto& command : parsed.commands)
+        for (const auto& command : orderedCommands)
         {
             if (command.kind == SceneCommandKind::CreateEntity)
             {
