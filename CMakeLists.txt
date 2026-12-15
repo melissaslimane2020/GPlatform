@@ -199,6 +199,15 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.AsyncLogger COMMAND GPlatformAsyncLoggerTests)
     set_tests_properties(GPlatform.AsyncLogger PROPERTIES TIMEOUT 60)
 
+    add_executable(GPlatformAsyncEventDispatchTests
+        tests/Core/AsyncEventDispatchTests.cpp
+        src/Core/JobSystem.cpp
+    )
+    target_include_directories(GPlatformAsyncEventDispatchTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformAsyncEventDispatchTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.AsyncEventDispatch COMMAND GPlatformAsyncEventDispatchTests)
+    set_tests_properties(GPlatform.AsyncEventDispatch PROPERTIES TIMEOUT 60)
+
     add_executable(GPlatformTracingTests
         tests/Core/TracingTests.cpp
         src/Core/Logger.cpp
