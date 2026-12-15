@@ -74,6 +74,7 @@ public:
     Result<void> add_layer(ConfigLayer layer);
     Result<void> add_validator(CrossValidator validator);
     Result<ConfigSnapshot> resolve(const ConfigContext& context) const;
+    Result<void> validate_candidate(const ConfigSnapshot& candidate) const;
     Result<ConfigExplanation> explain(const ConfigSnapshot&, std::string_view key) const;
     std::size_t setting_count() const;
     std::size_t layer_count() const;

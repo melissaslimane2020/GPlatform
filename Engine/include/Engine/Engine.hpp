@@ -4,6 +4,7 @@
 #include "Engine/Configuration/LayeredConfig.hpp"
 #include "Engine/Configuration/ConfigWatcher.hpp"
 #include "Engine/Configuration/ConfigIntelligence.hpp"
+#include "Engine/Configuration/ConfigTransactions.hpp"
 #include "Engine/Diagnostics/Logger.hpp"
 #include "Engine/Diagnostics/Profiler.hpp"
 #include "Engine/Diagnostics/Metrics.hpp"

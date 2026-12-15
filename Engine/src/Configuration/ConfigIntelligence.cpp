@@ -101,6 +101,43 @@ Result<ConfigSnapshot> ConfigIntelligence::resolve(const ConfigContext& context)
     }
     return Result<ConfigSnapshot>::success(std::move(snapshot));
 }
+Result<void> ConfigIntelligence::validate_candidate(const ConfigSnapshot& candidate) const {
+    std::vector<CrossValidator> validators;
+    {
+        std::shared_lock lock(mutex_);
+        if (candidate.values.size() != settings_.size())
+            return Result<void>::failure(ErrorCode::InvalidArgument, "Candidate does not contain the complete registered schema");
+        for (const auto& [key, setting] : settings_) {
+            auto value = candidate.values.find(key);
+            if (value == candidate.values.end())
+                return Result<void>::failure(ErrorCode::NotFound, "Candidate is missing a registered setting", key);
+            auto valid = validate_value(setting, value->second);
+            if (!valid) return valid;
+            auto origin = candidate.origins.find(key);
+            if (origin == candidate.origins.end())
+                return Result<void>::failure(ErrorCode::InvalidArgument, "Candidate is missing setting provenance", key);
+            if (origin->second.sensitive != setting.sensitive)
+                return Result<void>::failure(ErrorCode::InvalidArgument, "Candidate provenance sensitivity does not match the schema", key);
+        }
+        if (candidate.origins.size() != settings_.size())
+            return Result<void>::failure(ErrorCode::InvalidArgument, "Candidate provenance does not match the registered schema");
+        for (const auto& [key, origin] : candidate.origins) {
+            (void)origin;
+            if (!settings_.contains(key))
+                return Result<void>::failure(ErrorCode::InvalidArgument, "Candidate contains an unknown origin key", key);
+        }
+        validators = validators_;
+    }
+    for (const auto& validator : validators) {
+        try {
+            auto result = validator(candidate);
+            if (!result) return result;
+        } catch (...) {
+            return Result<void>::failure(ErrorCode::InvalidState, "Configuration cross-validator threw");
+        }
+    }
+    return Result<void>::success();
+}
 Result<ConfigExplanation> ConfigIntelligence::explain(const ConfigSnapshot& snapshot,std::string_view key) const {
     auto value=snapshot.values.find(key);auto origin=snapshot.origins.find(key);
     if(value==snapshot.values.end()||origin==snapshot.origins.end())
