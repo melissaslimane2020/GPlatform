@@ -159,7 +159,6 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformEntityRelationshipTests
         tests/Core/EntityRelationshipManagerTests.cpp
-        src/Scene/World.cpp
     )
     target_include_directories(GPlatformEntityRelationshipTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformEntityRelationshipTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
