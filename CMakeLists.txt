@@ -690,3 +690,20 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.WorldPersistence COMMAND GPlatformWorldPersistenceTests)
     set_tests_properties(GPlatform.WorldPersistence PROPERTIES LABELS "world;persistence;integration" TIMEOUT 60)
 endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldStateSynchronizationTests
+        tests/Core/WorldStateSynchronizationTests.cpp
+    )
+    target_include_directories(GPlatformWorldStateSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldStateSynchronizationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldStateSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldStateSynchronizationTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldStateSynchronizationTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldStateSynchronizationTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldStateSynchronization COMMAND GPlatformWorldStateSynchronizationTests)
+    set_tests_properties(GPlatform.WorldStateSynchronization PROPERTIES LABELS "world;synchronization;concurrency" TIMEOUT 60)
+endif()
