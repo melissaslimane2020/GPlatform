@@ -1,10 +1,12 @@
 #include "GPlatform/Core/SubsystemDependencyGraph.hpp"
+#include "GPlatform/Scene/SceneDependencyGraph.hpp"
 
 #include <cassert>
 #include <string>
 #include <vector>
 
 using GPlatform::Core::SubsystemDependencyGraph;
+using GPlatform::Scene::SceneDependencyGraph;
 
 int main()
 {
@@ -69,5 +71,53 @@ int main()
         assert(graph.Initialize());
         graph.Shutdown();
     }
+
+    // Scene graph: transitive dependency ordering and safe reverse teardown.
+    {
+        SceneDependencyGraph graph;
+        std::string error;
+        assert(graph.RegisterScene("base", &error));
+        assert(graph.RegisterScene("lighting", &error));
+        assert(graph.RegisterScene("level", &error));
+        assert(graph.RegisterScene("cinematic", &error));
+        assert(graph.AddDependency("lighting", "base", &error));
+        assert(graph.AddDependency("level", "lighting", &error));
+        assert(graph.AddDependency("cinematic", "level", &error));
+
+        std::vector<std::string> order;
+        assert(graph.BuildLoadOrder("cinematic", order, &error));
+        assert((order == std::vector<std::string>{"base", "lighting", "level", "cinematic"}));
+
+        std::vector<std::string> unloadOrder;
+        assert(graph.BuildUnloadOrder("lighting", unloadOrder, &error));
+        assert((unloadOrder == std::vector<std::string>{"cinematic", "level", "lighting"}));
+
+        assert((graph.DependenciesOf("level") == std::vector<std::string>{"lighting"}));
+        assert((graph.DependentsOf("level") == std::vector<std::string>{"cinematic"}));
+        assert(!graph.UnregisterScene("lighting", &error));
+        assert(error.find("still requires it") != std::string::npos);
+    }
+
+    // Reject unknown nodes, duplicate edges, self-edges and cycles atomically.
+    {
+        SceneDependencyGraph graph;
+        std::string error;
+        assert(graph.RegisterScene("A", &error));
+        assert(graph.RegisterScene("B", &error));
+        assert(graph.RegisterScene("C", &error));
+        assert(!graph.AddDependency("A", "missing", &error));
+        assert(!graph.AddDependency("A", "A", &error));
+        assert(graph.AddDependency("A", "B", &error));
+        assert(!graph.AddDependency("A", "B", &error));
+        assert(graph.AddDependency("B", "C", &error));
+        assert(!graph.AddDependency("C", "A", &error));
+        std::vector<std::string> order;
+        assert(graph.BuildLoadOrder("A", order, &error));
+        assert((order == std::vector<std::string>{"C", "B", "A"}));
+        assert(graph.RemoveDependency("A", "B", &error));
+        assert(graph.UnregisterScene("B", &error));
+        assert(!graph.Contains("B"));
+    }
+
     return 0;
 }
