@@ -9,6 +9,9 @@
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Scene/World.hpp"
 #include "GPlatform/Scene/WorldSerializer.hpp"
+#include <sstream>
+#include <cmath>
+#include <stdexcept>
 #include "GPlatform/Scene/StructuralChangeCommandBuffer.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
