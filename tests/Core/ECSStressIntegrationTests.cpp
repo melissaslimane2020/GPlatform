@@ -187,19 +187,23 @@ namespace
         {
             workers.emplace_back([&, worker]
             {
-                World world;
-                world.ReserveEntities(perWorld);
-                for (std::size_t i = 0; i < perWorld; ++i)
+                try
                 {
-                    const auto id = world.CreateEntity("parallel");
-                    world.AddComponent<HealthComponent>(id,
-                        HealthComponent{static_cast<std::uint64_t>(worker * perWorld + i)});
+                    World world;
+                    world.ReserveEntities(perWorld);
+                    for (std::size_t i = 0; i < perWorld; ++i)
+                    {
+                        const auto id = world.CreateEntity("parallel");
+                        world.AddComponent<HealthComponent>(id,
+                            HealthComponent{static_cast<std::uint64_t>(worker * perWorld + i)});
+                    }
+                    const auto query = world.Query().With<HealthComponent>();
+                    if (query.Count() != perWorld) return;
+                    const auto entities = query.ToVector();
+                    if (entities.size() != perWorld) return;
+                    completed.fetch_add(1, std::memory_order_relaxed);
                 }
-                const auto query = world.Query().With<HealthComponent>();
-                if (query.Count() != perWorld) throw std::runtime_error("Parallel world query count mismatch.");
-                const auto entities = query.ToVector();
-                if (entities.size() != perWorld) throw std::runtime_error("Parallel world materialization mismatch.");
-                completed.fetch_add(1, std::memory_order_relaxed);
+                catch (...) {}
             });
         }
         for (auto& worker : workers) worker.join();
