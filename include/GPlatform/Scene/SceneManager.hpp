@@ -3,6 +3,7 @@
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneDependencyGraph.hpp"
+#include "GPlatform/Scene/SceneInstancingSystem.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -77,6 +78,33 @@ namespace GPlatform::Scene
         [[nodiscard]] const SceneDependencyGraph& GetDependencyGraph() const noexcept
         { return m_dependencyGraph; }
 
+        // Scene templates and instances are managed independently from the single
+        // active editing scene, so multiple instances can coexist without scene swaps.
+        [[nodiscard]] bool RegisterSceneTemplate(const std::string& templateId,
+            const Scene& source, std::string* error = nullptr)
+        { return m_instancing.RegisterTemplate(templateId, source, error); }
+        [[nodiscard]] bool ReplaceSceneTemplate(const std::string& templateId,
+            const Scene& source, std::string* error = nullptr)
+        { return m_instancing.ReplaceTemplate(templateId, source, error); }
+        [[nodiscard]] bool UnregisterSceneTemplate(const std::string& templateId) noexcept
+        { return m_instancing.UnregisterTemplate(templateId); }
+        [[nodiscard]] bool InstantiateSceneTemplate(const std::string& templateId,
+            std::string& instanceId, std::string* error = nullptr)
+        { return m_instancing.InstantiateTemplate(templateId, instanceId, error); }
+        [[nodiscard]] bool InstantiateSceneCopy(const Scene& source,
+            std::string& instanceId, std::string* error = nullptr)
+        { return m_instancing.Instantiate(source, instanceId, error); }
+        [[nodiscard]] Scene* GetSceneInstance(const std::string& instanceId) noexcept
+        { return m_instancing.GetInstance(instanceId); }
+        [[nodiscard]] const Scene* GetSceneInstance(const std::string& instanceId) const noexcept
+        { return m_instancing.GetInstance(instanceId); }
+        [[nodiscard]] bool DestroySceneInstance(const std::string& instanceId)
+        { return m_instancing.DestroyInstance(instanceId); }
+        [[nodiscard]] SceneInstancingSystem& GetSceneInstancingSystem() noexcept
+        { return m_instancing; }
+        [[nodiscard]] const SceneInstancingSystem& GetSceneInstancingSystem() const noexcept
+        { return m_instancing; }
+
         void Close() noexcept;
         [[nodiscard]] Scene* GetCurrentScene() noexcept { return m_current.get(); }
         [[nodiscard]] const Scene* GetCurrentScene() const noexcept { return m_current.get(); }
@@ -101,6 +129,7 @@ namespace GPlatform::Scene
         Core::PoolAllocator m_scenePool{sizeof(Scene), 2};
         ScenePtr m_current{nullptr, SceneDeleter{&m_scenePool}};
         SceneDependencyGraph m_dependencyGraph;
+        SceneInstancingSystem m_instancing;
         std::filesystem::path m_currentPath;
         Core::EventBus* m_events = nullptr;
         SceneLifecycleState m_state = SceneLifecycleState::Empty;
