@@ -89,6 +89,36 @@ namespace GPlatform::Scene
             return Scope(worldId);
         }
 
+        // Lifecycle hooks may create or release world-owned resources, so they
+        // must run under the same isolation boundary as normal system updates.
+        [[nodiscard]] bool Initialize(WorldLifecycleManager& lifecycle,
+            std::string* error = nullptr) const
+        {
+            World* world = lifecycle.GetWorld();
+            if (!world || !IsRegistered(world->GetWorldId())) return false;
+            auto scope = Enter(world->GetWorldId());
+            (void)scope;
+            return lifecycle.Initialize(error);
+        }
+
+        [[nodiscard]] bool Stop(WorldLifecycleManager& lifecycle) const
+        {
+            World* world = lifecycle.GetWorld();
+            if (!world || !IsRegistered(world->GetWorldId())) return false;
+            auto scope = Enter(world->GetWorldId());
+            (void)scope;
+            return lifecycle.Stop();
+        }
+
+        [[nodiscard]] bool Shutdown(WorldLifecycleManager& lifecycle) const
+        {
+            World* world = lifecycle.GetWorld();
+            if (!world || !IsRegistered(world->GetWorldId())) return false;
+            auto scope = Enter(world->GetWorldId());
+            (void)scope;
+            return lifecycle.Shutdown();
+        }
+
         // The only supported isolated runtime tick: system callbacks execute
         // inside the selected world's thread-local boundary.
         [[nodiscard]] bool Tick(WorldLifecycleManager& lifecycle, float deltaSeconds) const
@@ -96,6 +126,7 @@ namespace GPlatform::Scene
             World* world = lifecycle.GetWorld();
             if (!world || !IsRegistered(world->GetWorldId())) return false;
             auto scope = Enter(world->GetWorldId());
+            (void)scope;
             return lifecycle.Tick(deltaSeconds);
         }
 
