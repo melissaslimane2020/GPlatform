@@ -7,6 +7,7 @@
 #include "GPlatform/Runtime/RuntimePluginManager.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Scene/SceneRuntimeSynchronization.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -30,6 +31,12 @@ namespace GPlatform::Runtime
                 [this] { return !m_pipeline.IsExecuting(); })
         {
             RegisterCoreGameplaySystems(m_scheduler);
+            (void)m_sceneSynchronization.RegisterConsumer("runtime-event-bridge",
+                [this](const Scene::World&, const Scene::SceneRuntimeSyncContext& context)
+                {
+                    if (m_events)
+                        m_events->Publish(RuntimeSceneSynchronizedEvent{context});
+                });
             m_scheduler.SetExecutionObserver([this](const std::string& name, double milliseconds,
                 bool healthy, const std::string& error)
             {
@@ -62,6 +69,18 @@ namespace GPlatform::Runtime
             candidate->dirty = false;
             candidate->world.SetEventBus(events);
             m_runtimeScene = std::move(candidate);
+            m_events = events;
+            ++m_sceneGeneration;
+            try
+            {
+                (void)m_sceneSynchronization.RegisterWith(m_scheduler, *m_runtimeScene, m_sceneGeneration);
+            }
+            catch (...)
+            {
+                m_runtimeScene.reset();
+                m_events = nullptr;
+                return false;
+            }
             m_pipeline.Reset();
             m_lastInterpolationAlpha = 0.0;
             input.SetActiveContext(Input::InputContext::Game);
@@ -74,7 +93,9 @@ namespace GPlatform::Runtime
             std::string ignored;
             (void)m_plugins.UnloadAll(&ignored);
             (void)m_plugins.SetEventBus(nullptr);
+            (void)m_sceneSynchronization.UnregisterFrom(m_scheduler);
             m_runtimeScene.reset();
+            m_events = nullptr;
             m_pipeline.Reset();
             m_lastInterpolationAlpha = 0.0;
             input.SetActiveContext(Input::InputContext::Editor);
@@ -137,6 +158,9 @@ namespace GPlatform::Runtime
         FrameExecutionPipeline m_pipeline;
         Scene::SystemScheduler m_scheduler;
         RuntimePluginManager m_plugins;
+        Scene::SceneRuntimeSynchronization m_sceneSynchronization;
+        Core::EventBus* m_events = nullptr;
+        std::uint64_t m_sceneGeneration = 0;
         std::unique_ptr<Scene::Scene> m_runtimeScene;
         double m_lastInterpolationAlpha = 0.0;
     };
