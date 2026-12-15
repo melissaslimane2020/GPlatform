@@ -467,6 +467,158 @@ namespace
         Logger::Shutdown();
     }
 
+
+    void TestStorageFailureAndRecovery(const std::filesystem::path& root)
+    {
+        using namespace GPlatform::Core;
+        const auto blockedPath = root / L"logger-storage-blocker";
+        {
+            std::ofstream blocker(blockedPath, std::ios::binary);
+            Require(blocker.good(), "Could not create the storage-failure fixture.");
+            blocker << "not a directory";
+        }
+        Require(_wputenv_s(L"LOCALAPPDATA", blockedPath.c_str()) == 0,
+            "Could not configure the intentionally invalid storage location.");
+        Require(!Logger::Initialize(),
+            "Logger initialized despite LOCALAPPDATA resolving to a regular file.");
+        Require(!Logger::Statistics().running,
+            "Logger reported running after storage initialization failed.");
+
+        const auto recoveryRoot = root / L"storage-recovery";
+        std::error_code error;
+        std::filesystem::create_directories(recoveryRoot, error);
+        Require(!error, "Could not create the logger storage recovery directory.");
+        Require(_wputenv_s(L"LOCALAPPDATA", recoveryRoot.c_str()) == 0,
+            "Could not restore a valid LOCALAPPDATA location.");
+        Require(Logger::Initialize(),
+            "Logger did not recover after the storage location became writable.");
+        Logger::Write(LogLevel::Warning, L"storage-recovery-record");
+        Require(Logger::Flush(),
+            "Logger did not persist a record after storage recovery.");
+        const auto path = Logger::LogPath();
+        Require(std::filesystem::exists(path),
+            "Logger recovery did not create the active log file.");
+        Logger::Shutdown();
+        std::ifstream input(path, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(input)),
+            std::istreambuf_iterator<char>());
+        Require(bytes.find("storage-recovery-record") != std::string::npos,
+            "Logger did not persist data after recovering from a storage failure.");
+    }
+
+    void TestHighVolumeConcurrentLogging(const std::filesystem::path& root)
+    {
+        using namespace GPlatform::Core;
+        const auto appData = root / L"high-volume";
+        std::error_code error;
+        std::filesystem::create_directories(appData, error);
+        Require(!error, "Could not create the high-volume logger test directory.");
+        Require(_wputenv_s(L"LOCALAPPDATA", appData.c_str()) == 0,
+            "Could not isolate the high-volume logger test.");
+        Require(Logger::Initialize(), "Logger failed to initialize for high-volume stress.");
+        auto sink = std::make_shared<CapturingSink>();
+        const auto sinkId = Logger::AddSink(sink);
+        Require(sinkId != 0, "Could not register the high-volume capture sink.");
+
+        constexpr std::size_t producerCount = 12;
+        constexpr std::size_t recordsPerProducer = 1600;
+        std::atomic<bool> start{ false };
+        std::vector<std::thread> producers;
+        producers.reserve(producerCount);
+        for (std::size_t producer = 0; producer < producerCount; ++producer)
+        {
+            producers.emplace_back([producer, &start]
+            {
+                while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                for (std::size_t index = 0; index < recordsPerProducer; ++index)
+                    Logger::Write(LogLevel::Warning,
+                        L"stress-" + std::to_wstring(producer) + L"-" + std::to_wstring(index),
+                        L"IntegrationTest", L"Stress", L"Logger");
+            });
+        }
+
+        std::thread reconfigurer([&start]
+        {
+            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+            for (std::size_t index = 0; index < 80; ++index)
+            {
+                auto config = Logger::GetRuntimeConfig();
+                config.filter.minimumLevel = LogLevel::Warning;
+                config.filter.maximumLevel = LogLevel::Fatal;
+                config.rotationPolicy.maximumFileBytes = (index % 2 == 0) ? 0 : 8u * 1024u * 1024u;
+                Require(Logger::SetRuntimeConfig(std::move(config)),
+                    "Concurrent runtime reconfiguration failed during logging stress.");
+            }
+        });
+
+        start.store(true, std::memory_order_release);
+        for (auto& producer : producers) producer.join();
+        reconfigurer.join();
+        Require(Logger::Flush(), "High-volume logger stress did not flush successfully.");
+        const auto stats = Logger::Statistics();
+        constexpr std::size_t expected = producerCount * recordsPerProducer;
+        Require(stats.accepted == expected && stats.written == expected,
+            "High-volume stress lost or failed to persist accepted log records.");
+        Require(stats.dropped == 0 && stats.queued == 0,
+            "High-volume blocking-severity logging unexpectedly dropped or retained records.");
+        Require(sink->writes.load() == expected,
+            "The concurrent output sink missed or duplicated high-volume records.");
+        Require(Logger::RemoveSink(sinkId),
+            "Could not remove the high-volume capture sink.");
+        Logger::Shutdown();
+    }
+
+    void TestShutdownDuringConcurrentWrites(const std::filesystem::path& root)
+    {
+        using namespace GPlatform::Core;
+        const auto appData = root / L"shutdown-race";
+        std::error_code error;
+        std::filesystem::create_directories(appData, error);
+        Require(!error, "Could not create the shutdown-race logger directory.");
+        Require(_wputenv_s(L"LOCALAPPDATA", appData.c_str()) == 0,
+            "Could not isolate the shutdown-race logger test.");
+        Require(Logger::Initialize(), "Logger failed to initialize for shutdown-race test.");
+
+        constexpr std::size_t producerCount = 6;
+        constexpr std::size_t recordsPerProducer = 2500;
+        std::atomic<bool> start{ false };
+        std::atomic<std::size_t> ready{ 0 };
+        std::vector<std::thread> producers;
+        producers.reserve(producerCount);
+        for (std::size_t producer = 0; producer < producerCount; ++producer)
+        {
+            producers.emplace_back([producer, &start, &ready]
+            {
+                ready.fetch_add(1, std::memory_order_release);
+                while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+                for (std::size_t index = 0; index < recordsPerProducer; ++index)
+                    Logger::Write(LogLevel::Warning,
+                        L"shutdown-race-" + std::to_wstring(producer) + L"-" + std::to_wstring(index));
+            });
+        }
+        while (ready.load(std::memory_order_acquire) != producerCount) std::this_thread::yield();
+        start.store(true, std::memory_order_release);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        Logger::Shutdown();
+        for (auto& producer : producers) producer.join();
+
+        const auto stopped = Logger::Statistics();
+        Require(!stopped.running && stopped.queued == 0,
+            "Logger did not reach a fully stopped and drained lifecycle state.");
+        Require(stopped.written == stopped.accepted,
+            "Shutdown returned before all accepted records were persisted.");
+
+        Require(Logger::Initialize(),
+            "Logger could not initialize after shutdown raced with producer threads.");
+        Logger::Write(LogLevel::Error, L"post-shutdown-reinitialization");
+        Require(Logger::Flush(),
+            "Logger failed to flush after concurrent shutdown and reinitialization.");
+        Require(Logger::Statistics().written == 1,
+            "Reinitialized logger did not start with a clean session counter.");
+        Logger::Shutdown();
+    }
+
+
     void TestRestart()
     {
         using namespace GPlatform::Core;
@@ -497,6 +649,9 @@ int main()
         TestRestart();
         TestMultipleOutputSinks();
         TestSensitiveDataRedaction();
+        TestStorageFailureAndRecovery(root);
+        TestHighVolumeConcurrentLogging(root);
+        TestShutdownDuringConcurrentWrites(root);
         std::filesystem::remove_all(root, error);
         return 0;
     }
