@@ -300,16 +300,24 @@ namespace GPlatform::Scene
                 request->work = m_jobs.Submit(Core::JobPriority::High,
                     [request, path]() -> LoadResult
                     {
-                        request->state.store(AdditiveLoadState::Loading, std::memory_order_release);
+                        {
+                            std::scoped_lock commitLock(request->commitMutex);
+                            if (request->cancelled.load(std::memory_order_acquire))
+                                return {nullptr, "Cancelled"};
+                            request->state.store(AdditiveLoadState::Loading, std::memory_order_release);
+                        }
                         request->progress.store(0.1f, std::memory_order_release);
                         auto candidate = std::make_unique<Scene>();
                         if (!SceneSerializer::Load(*candidate, path))
                             return {nullptr, "Scene file could not be loaded or failed validation."};
                         candidate->dirty = false;
                         request->progress.store(0.95f, std::memory_order_release);
-                        if (request->cancelled.load(std::memory_order_acquire))
-                            return {nullptr, "Cancelled"};
-                        request->state.store(AdditiveLoadState::ReadyToCommit, std::memory_order_release);
+                        {
+                            std::scoped_lock commitLock(request->commitMutex);
+                            if (request->cancelled.load(std::memory_order_acquire))
+                                return {nullptr, "Cancelled"};
+                            request->state.store(AdditiveLoadState::ReadyToCommit, std::memory_order_release);
+                        }
                         return {std::move(candidate), {}};
                     });
             }
