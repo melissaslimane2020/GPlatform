@@ -23,6 +23,7 @@
 #include "Engine/Memory/MemoryManager.hpp"
 #include "Engine/Platform/IFileSystem.hpp"
 #include "Engine/Platform/PlatformInfo.hpp"
+#include "Engine/Platform/PlatformCapabilities.hpp"
 #include "Engine/Plugins/PluginABI.hpp"
 #include "Engine/Plugins/PluginSecurity.hpp"
 #include "Engine/Plugins/PluginRegistry.hpp"
