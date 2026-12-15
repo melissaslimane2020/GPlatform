@@ -1,32 +1,130 @@
 #pragma once
+
 #include "Engine/Memory/MemoryErrors.hpp"
 #include "Engine/Memory/Ownership/ResourceHandle.hpp"
+#include "Engine/Memory/Ownership/ResourceRef.hpp"
+
 #include <memory>
 #include <mutex>
 #include <typeindex>
 #include <vector>
 #include <utility>
+
 namespace Engine {
+
 class ResourceManager final {
- struct Slot { std::shared_ptr<void> object; std::type_index type{typeid(void)}; ResourceGeneration generation{1}; };
- mutable std::mutex mutex_; std::vector<Slot> slots_; std::vector<std::uint32_t> free_;
+    struct Slot {
+        std::shared_ptr<void> object;
+        std::type_index type{typeid(void)};
+        ResourceGeneration generation{1};
+    };
+
+    mutable std::mutex mutex_;
+    std::vector<Slot> slots_;
+    std::vector<std::uint32_t> free_;
+
 public:
- ResourceManager()=default; ResourceManager(const ResourceManager&)=delete; ResourceManager& operator=(const ResourceManager&)=delete;
- template<class T,class... A> ResourceHandle<T> create(A&&... a) {
-  auto p=std::make_shared<T>(std::forward<A>(a)...); std::lock_guard l(mutex_); std::uint32_t i;
-  if(free_.empty()){if(slots_.size()>=UINT32_MAX)throw AllocationError("resource index space exhausted");i=static_cast<std::uint32_t>(slots_.size());slots_.emplace_back();}
-  else{i=free_.back();free_.pop_back();}
-  auto& s=slots_[i];s.object=std::move(p);s.type=std::type_index(typeid(T));if(!s.generation)s.generation=1;return{i,s.generation};
- }
- template<class T> std::shared_ptr<T> get(ResourceHandle<T> h)const {
-  std::lock_guard l(mutex_);if(!h||h.index>=slots_.size())return{};const auto& s=slots_[h.index];
-  if(!s.object||s.generation!=h.generation||s.type!=std::type_index(typeid(T)))return{};
-  return std::static_pointer_cast<T>(s.object);
- }
- template<class T> bool destroy(ResourceHandle<T> h) {
-  std::lock_guard l(mutex_);if(!h||h.index>=slots_.size())return false;auto& s=slots_[h.index];
-  if(!s.object||s.generation!=h.generation||s.type!=std::type_index(typeid(T)))return false;
-  s.object.reset();s.type=std::type_index(typeid(void));++s.generation;if(!s.generation)++s.generation;free_.push_back(h.index);return true;
- }
- std::size_t live_count()const noexcept{std::lock_guard l(mutex_);std::size_t n=0;for(const auto& s:slots_)if(s.object)++n;return n;}
-}; }
+    ResourceManager() = default;
+    ResourceManager(const ResourceManager&) = delete;
+    ResourceManager& operator=(const ResourceManager&) = delete;
+
+    template<class T, class... Args>
+    ResourceHandle<T> create(Args&&... args) {
+        auto object = std::make_shared<T>(std::forward<Args>(args)...);
+        std::lock_guard lock(mutex_);
+
+        std::uint32_t index;
+        if (free_.empty()) {
+            if (slots_.size() >= UINT32_MAX) {
+                throw AllocationError("resource index space exhausted");
+            }
+            index = static_cast<std::uint32_t>(slots_.size());
+            slots_.emplace_back();
+        } else {
+            index = free_.back();
+            free_.pop_back();
+        }
+
+        auto& slot = slots_[index];
+        slot.object = std::move(object);
+        slot.type = std::type_index(typeid(T));
+        if (slot.generation == InvalidResourceGeneration) {
+            slot.generation = 1;
+        }
+        return {index, slot.generation};
+    }
+
+    template<class T>
+    std::shared_ptr<T> get(ResourceHandle<T> handle) const {
+        std::lock_guard lock(mutex_);
+        if (!handle || handle.index >= slots_.size()) {
+            return {};
+        }
+
+        const auto& slot = slots_[handle.index];
+        if (!slot.object ||
+            slot.generation != handle.generation ||
+            slot.type != std::type_index(typeid(T))) {
+            return {};
+        }
+        return std::static_pointer_cast<T>(slot.object);
+    }
+
+    template<class T>
+    ResourceRef<T> acquire(ResourceHandle<T> handle) const {
+        return ResourceRef<T>(handle, get(handle));
+    }
+
+    template<class T>
+    WeakResourceRef<T> weak(ResourceHandle<T> handle) const {
+        return WeakResourceRef<T>(handle, get(handle));
+    }
+
+    template<class T>
+    ResourceLease<T> lease(ResourceHandle<T> handle) const {
+        return ResourceLease<T>(acquire(handle));
+    }
+
+    template<class T>
+    bool destroy(ResourceHandle<T> handle) {
+        std::lock_guard lock(mutex_);
+        if (!handle || handle.index >= slots_.size()) {
+            return false;
+        }
+
+        auto& slot = slots_[handle.index];
+        if (!slot.object ||
+            slot.generation != handle.generation ||
+            slot.type != std::type_index(typeid(T))) {
+            return false;
+        }
+
+        slot.object.reset();
+        slot.type = std::type_index(typeid(void));
+        ++slot.generation;
+        if (slot.generation == InvalidResourceGeneration) {
+            ++slot.generation;
+        }
+
+        // If vector growth fails, the slot remains safely invalidated but is
+        // not recycled. Do not let allocation failure corrupt the registry.
+        try {
+            free_.push_back(handle.index);
+        } catch (...) {
+        }
+        return true;
+    }
+
+    std::size_t live_count() const noexcept {
+        std::lock_guard lock(mutex_);
+        std::size_t count = 0;
+        for (const auto& slot : slots_) {
+            if (slot.object) {
+                ++count;
+            }
+        }
+        return count;
+    }
+};
+
+} // namespace Engine
