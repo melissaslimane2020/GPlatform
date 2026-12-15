@@ -308,12 +308,11 @@ namespace GPlatform::Scene
             bool includeDiagonals = true) const
         {
             std::vector<WorldRegionKey> result;
-            const int first = includeDiagonals ? -1 : 0;
-            const int last = includeDiagonals ? 1 : 0;
-            for (int z = first; z <= last; ++z)
-                for (int x = first; x <= last; ++x)
+            for (int z = -1; z <= 1; ++z)
+                for (int x = -1; x <= 1; ++x)
                 {
                     if (x == 0 && z == 0) continue;
+                    if (!includeDiagonals && x != 0 && z != 0) continue;
                     const auto nx = static_cast<std::int64_t>(key.x) + x;
                     const auto nz = static_cast<std::int64_t>(key.z) + z;
                     if (nx < std::numeric_limits<std::int32_t>::min() ||
