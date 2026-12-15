@@ -181,6 +181,15 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformWorldHierarchyTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.WorldHierarchy COMMAND GPlatformWorldHierarchyTests)
 
+    add_executable(GPlatformWorldResourceOwnershipTests
+        tests/Core/WorldResourceOwnershipTests.cpp
+    )
+    target_include_directories(GPlatformWorldResourceOwnershipTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformWorldResourceOwnershipTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldResourceOwnershipTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.WorldResourceOwnership COMMAND GPlatformWorldResourceOwnershipTests)
+    set_tests_properties(GPlatform.WorldResourceOwnership PROPERTIES LABELS "world;resources;lifecycle" TIMEOUT 60)
+
     add_executable(GPlatformComponentReflectionTests
         tests/Core/ComponentReflectionTests.cpp
     )
