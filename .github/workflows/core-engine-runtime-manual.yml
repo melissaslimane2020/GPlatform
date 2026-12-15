@@ -137,7 +137,7 @@ jobs:
               "# Core & Engine Runtime — isolated verification report",
               "",
               f"- Commit: `{data.get('source', {}).get('revision', 'not established')}`",
-              f"- Gate status: **{data.get('status', 'NOT RUN / REPORT UNAVAILABLE')}**",
+              f"- Gate status: **{data.get('verification_status', 'NOT RUN / REPORT UNAVAILABLE')}**",
               f"- Registered CTest tests: **{len(inventory)}**",
               f"- Build configuration: {data.get('environment', {}).get('configuration', 'not recorded')}",
               "",
@@ -147,7 +147,9 @@ jobs:
               "|---|---|",
           ]
           for name, stage in stages.items():
-              if isinstance(stage, dict):
+              if isinstance(stage, bool):
+                  state = "PASS" if stage else "FAIL"
+              elif isinstance(stage, dict):
                   code = stage.get("exit_code")
                   state = "PASS" if code == 0 else ("NOT RUN" if code is None else f"FAIL (exit {code})")
               else:
