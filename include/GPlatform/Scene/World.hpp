@@ -333,6 +333,7 @@ namespace GPlatform::Scene
         World& operator=(World&& other);
 
         void SetEventBus(Core::EventBus* events) noexcept { m_events = events; }
+        [[nodiscard]] Core::EventBus* GetEventBus() const noexcept { return m_events; }
         template<class Event> void PublishEvent(const Event& event) const { if (m_events) m_events->Publish(event); }
         [[nodiscard]] EntityId CreateEntity(std::string name = "Entity", EntityId requestedId = 0);
         [[nodiscard]] bool DestroyEntity(EntityId id);
