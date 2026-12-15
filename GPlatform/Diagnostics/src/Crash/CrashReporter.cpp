@@ -8,6 +8,7 @@
 #endif
 namespace GPlatform::Diagnostics {
 std::atomic<CrashReporter*>CrashReporter::active_{nullptr};
+CrashReporter::~CrashReporter(){CrashReporter* expected=this;active_.compare_exchange_strong(expected,nullptr);}
 DiagnosticResult<void>MinidumpWriter::Write(const std::filesystem::path& path){
 #if defined(_WIN32)
  std::error_code ec;if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path(),ec);
