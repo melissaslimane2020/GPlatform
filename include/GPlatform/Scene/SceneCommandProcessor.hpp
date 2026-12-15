@@ -75,6 +75,7 @@ namespace GPlatform::Scene
             const CommandPermissionContext& permission,
             Core::LinearArena* scratchMemory = nullptr);
 
+        // Privileged internal path. User-originated commands must use ApplyAuthorized.
         [[nodiscard]] static SceneCommandReport Apply(
             const std::wstring& instructions,
             Scene& scene,
