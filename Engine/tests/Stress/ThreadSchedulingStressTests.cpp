@@ -28,6 +28,7 @@ int main(int argc,char** argv){
  const auto stats=pool.stats();
  assert(done==n&&stats.submitted==static_cast<std::uint64_t>(n));
  assert(stats.completed==static_cast<std::uint64_t>(n)&&stats.queued==0&&stats.active==0);
+ assert(stats.total_queue_wait_ns>0&&stats.max_queue_wait_ns>0&&stats.total_execution_ns>0&&stats.max_execution_ns>0);
  std::cout<<"tasks,producers,elapsed_ns,tasks_per_second,stolen,steal_attempts,failed_steals,total_queue_wait_ns,max_queue_wait_ns,total_execution_ns,max_execution_ns\n"
           <<n<<','<<producers<<','<<ns<<','<<(ns?static_cast<double>(n)*1e9/ns:0)
           <<','<<stats.stolen<<','<<stats.steal_attempts<<','<<stats.failed_steals<<','<<stats.total_queue_wait_ns<<','<<stats.max_queue_wait_ns<<','<<stats.total_execution_ns<<','<<stats.max_execution_ns<<'\n';
