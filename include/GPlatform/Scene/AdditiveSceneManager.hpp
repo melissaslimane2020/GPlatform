@@ -173,6 +173,18 @@ namespace GPlatform::Scene
             return true;
         }
 
+        [[nodiscard]] bool ResolveEntityId(const std::string& sceneId,
+            EntityId sourceEntityId, EntityId& mergedEntityId)
+        {
+            if (!SynchronizeBase(nullptr)) return false;
+            const auto layer = m_layers.find(sceneId);
+            if (layer == m_layers.end()) return false;
+            const auto entity = layer->second.sourceToTarget.find(sourceEntityId);
+            if (entity == layer->second.sourceToTarget.end()) return false;
+            mergedEntityId = entity->second;
+            return true;
+        }
+
         [[nodiscard]] bool Contains(const std::string& sceneId)
         {
             (void)SynchronizeBase(nullptr);
