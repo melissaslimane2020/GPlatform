@@ -2,6 +2,7 @@
 #include <exception>
 #include <algorithm>
 #include <limits>
+#include <stdexcept>
 namespace Engine {
 MemoryManager::MemoryManager(std::size_t limit)
  :governor_(limit),governed_(heap_,governor_,"general"),tracked_(governed_){
