@@ -69,7 +69,7 @@ else()
 endif()
 
 # Export both independent audio and runtime targets as one relocatable package.
-install(TARGETS GPlatformAudio GPlatformRuntime GPlatformEvents
+install(TARGETS GPlatformAudio GPlatformRuntime GPlatformEvents GPlatformDiagnostics
     EXPORT GPlatformRuntimeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
