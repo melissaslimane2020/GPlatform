@@ -155,7 +155,7 @@ namespace GPlatform::Scene
                 }
                 if (m_position >= m_tokens.size()) return false;
                 const auto token = m_tokens[m_position++];
-                if (token.size() > 1 && token[0] == L'@')
+                if (!token.empty() && token[0] == L'@')
                 { out.kind=Value::Kind::String; out.string=token.substr(1); return true; }
                 if (token == L"true") { out={}; out.boolean=true; return true; }
                 if (token == L"false") { out={}; out.boolean=false; return true; }
