@@ -166,37 +166,43 @@ namespace GPlatform::Core
             state.file.close();
 
             std::error_code error;
-            if (policy.maximumArchives == 0)
+            const auto now = std::time(nullptr);
+            const auto stamp = ArchiveTimestamp(now);
+            auto archive = state.path.parent_path() / (L"editor." + stamp + L".log");
+            for (unsigned int suffix = 1; std::filesystem::exists(archive, error) && !error; ++suffix)
+                archive = state.path.parent_path() / (L"editor." + stamp + L"-" + std::to_wstring(suffix) + L".log");
+            error.clear();
+
+            std::filesystem::rename(state.path, archive, error);
+            if (error)
             {
-                std::filesystem::remove(state.path, error);
-                if (error)
-                {
-                    state.file.clear();
-                    state.file.open(state.path, std::ios::out | std::ios::app | std::ios::binary);
-                    return false;
-                }
-            }
-            else
-            {
-                const auto now = std::time(nullptr);
-                const auto stamp = ArchiveTimestamp(now);
-                auto archive = state.path.parent_path() / (L"editor." + stamp + L".log");
-                for (unsigned int suffix = 1; std::filesystem::exists(archive, error) && !error; ++suffix)
-                    archive = state.path.parent_path() / (L"editor." + stamp + L"-" + std::to_wstring(suffix) + L".log");
-                error.clear();
-                std::filesystem::rename(state.path, archive, error);
-                if (error)
-                {
-                    state.file.clear();
-                    state.file.open(state.path, std::ios::out | std::ios::app | std::ios::binary);
-                    return false;
-                }
-                PruneArchives(state.path, policy.maximumArchives);
+                state.file.clear();
+                state.file.open(state.path, std::ios::out | std::ios::app | std::ios::binary);
+                return false;
             }
 
             state.file.clear();
             state.file.open(state.path, std::ios::out | std::ios::app | std::ios::binary);
-            if (!state.file.is_open()) return false;
+            if (!state.file.is_open())
+            {
+                state.file.clear();
+                std::filesystem::remove(state.path, error);
+                error.clear();
+                std::filesystem::rename(archive, state.path, error);
+                state.file.clear();
+                state.file.open(state.path, std::ios::out | std::ios::app | std::ios::binary);
+                return false;
+            }
+
+            if (policy.maximumArchives == 0)
+            {
+                std::filesystem::remove(archive, error);
+                error.clear();
+            }
+            else
+            {
+                PruneArchives(state.path, policy.maximumArchives);
+            }
             state.activeBytes = 0;
             state.activeDate = currentDate;
             return true;
