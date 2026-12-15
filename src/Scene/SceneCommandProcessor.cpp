@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Scene/CommandHistoryStore.hpp"
 #include "GPlatform/Scene/CommandDependencyGraph.hpp"
 #include "GPlatform/Scene/CommandParameterExtractor.hpp"
 #include "GPlatform/Scene/SceneCommandValidation.hpp"
@@ -337,6 +338,46 @@ namespace GPlatform::Scene
             }
             result.commands.push_back(std::move(command));
         }
+        std::string HistoryUtf8(const std::wstring& value)
+        {
+            if (value.empty()) return {};
+            const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+            if (size <= 0) return {};
+            std::string result(static_cast<std::size_t>(size), '\0');
+            if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+                static_cast<int>(value.size()), result.data(), size, nullptr, nullptr) != size)
+                return {};
+            return result;
+        }
+
+        void PersistCommandHistory(const std::wstring& instructions, SceneCommandReport& report)
+        {
+            CommandHistoryRecord record;
+            record.command = HistoryUtf8(instructions);
+            record.targetId = std::to_string(report.selectedEntity);
+            record.summary = HistoryUtf8(report.summary);
+            record.parsedCommands = report.parsedCommands;
+            record.appliedCommands = report.appliedCommands;
+            record.rejectedCommands = report.rejectedCommands;
+            record.outcome = report.appliedCommands > 0 ? CommandHistoryOutcome::Succeeded :
+                (report.summary.find(L"rolled back") != std::wstring::npos
+                    ? CommandHistoryOutcome::RolledBack : CommandHistoryOutcome::Rejected);
+            for (const auto& diagnostic : report.diagnostics)
+                record.diagnostics.push_back(HistoryUtf8(
+                    std::to_wstring(diagnostic.line) + L":" +
+                    std::to_wstring(diagnostic.column) + L" " + diagnostic.message));
+
+            CommandHistoryStore store(CommandHistoryStore::DefaultPath());
+            std::string error;
+            if (!store.Append(std::move(record), &error))
+            {
+                report.diagnostics.push_back({1, 1,
+                    L"Command history persistence failed: " +
+                    std::wstring(error.begin(), error.end())});
+                report.summary += L" History could not be saved.";
+            }
+        }
     }
 
     SceneCommandParseResult SceneCommandParser::Parse(const std::wstring& instructions)
@@ -398,6 +439,7 @@ namespace GPlatform::Scene
         {
             report.rejectedCommands += parsed.commands.size();
             report.summary = L"Command batch rejected: parsing failed; no scene changes were applied.";
+            PersistCommandHistory(instructions, report);
             return report;
         }
 
@@ -409,6 +451,7 @@ namespace GPlatform::Scene
             report.rejectedCommands = parsed.commands.size();
             report.diagnostics.push_back({1, 1, L"Command dependency graph is invalid; execution was blocked."});
             report.summary = L"Command batch rejected: dependency cycle; no scene changes were applied.";
+            PersistCommandHistory(instructions, report);
             return report;
         }
 
@@ -424,6 +467,7 @@ namespace GPlatform::Scene
             report.diagnostics = validation.diagnostics;
             report.rejectedCommands = (std::max)(std::size_t{1}, parsed.commands.size());
             report.summary = L"Command batch rejected: validation failed; no scene changes were applied.";
+            PersistCommandHistory(instructions, report);
             return report;
         }
 
@@ -504,6 +548,7 @@ namespace GPlatform::Scene
                 L"Command transaction rolled back after an execution failure: " +
                 std::wstring(exception.what(), exception.what() + std::char_traits<char>::length(exception.what()))});
             report.summary = L"Command batch rolled back; no command changes were retained.";
+            PersistCommandHistory(instructions, report);
             return report;
         }
         catch (...)
@@ -519,6 +564,7 @@ namespace GPlatform::Scene
         report.summary = std::to_wstring(report.appliedCommands) + L" applied, " +
             std::to_wstring(report.rejectedCommands) + L" rejected, " +
             std::to_wstring(report.diagnostics.size()) + L" diagnostic(s).";
+        PersistCommandHistory(instructions, report);
         return report;
     }
 
@@ -554,6 +600,7 @@ namespace GPlatform::Scene
             }
             report.diagnostics.push_back({1, 1, reason});
             report.summary = reason;
+            PersistCommandHistory(instructions, report);
             return report;
         }
         return Apply(instructions, scene, resolved.entity, scratchMemory);
