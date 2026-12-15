@@ -89,6 +89,7 @@ int main(){
              if(!lease_ref || weak_ref.expired()) concurrent_ok=false;
              if(!resources.destroy(handle)) concurrent_ok=false;
              lease_ref.reset();
+             acquired.reset();
              if(!weak_ref.expired()) concurrent_ok=false;
          }
      });
