@@ -128,7 +128,7 @@ public:
     try{state->promise.set_exception(error);}catch(...){} state->job.reset();
    }
   };
-  enqueue(*job,state->options);
+  enqueue(*state->job,state->options);
   return future;
  }
 
