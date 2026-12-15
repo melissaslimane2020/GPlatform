@@ -16,7 +16,7 @@ namespace GPlatform::Scene
         RenameEntity = 1u << 0,
         TransformEntity = 1u << 1,
         CreateEntity = 1u << 2,
-        All = RenameEntity | TransformEntity | CreateEntity
+        All = (1u << 0) | (1u << 1) | (1u << 2)
     };
 
     constexpr CommandPermission operator|(CommandPermission left, CommandPermission right) noexcept
