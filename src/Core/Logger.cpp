@@ -92,7 +92,7 @@ namespace GPlatform::Core
                 << L"] [subsystem=" << record.subsystem
                 << L"] [source=" << record.source
                 << L"] [category=" << record.category << L"] "
-                << record.message << L"\\r\\n";
+                << record.message << L"\r\n";
             return line.str();
         }
         bool ContainsInsensitive(const std::vector<std::wstring>& values, std::wstring_view value)
