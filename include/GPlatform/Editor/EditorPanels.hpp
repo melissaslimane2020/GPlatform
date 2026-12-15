@@ -61,6 +61,24 @@ namespace GPlatform::Editor
             return m_commandScheduler.ScheduleSceneCommandAt(
                 dueTime, std::move(instructions), *scene, m_selectedEntity, repeatInterval);
         }
+        [[nodiscard]] Scene::ScheduledCommandId ScheduleSceneCommandAtWallClock(
+            std::chrono::system_clock::time_point dueTime, std::wstring instructions,
+            Scene::Scene* scene,
+            Scene::SceneCommandScheduler::Duration repeatInterval = Scene::SceneCommandScheduler::Duration::zero())
+        {
+            if (!scene) throw std::invalid_argument("A scheduled scene command requires an active scene.");
+            if (m_scheduledCommandScene != scene ||
+                m_scheduledCommandSceneId != scene->id ||
+                m_scheduledCommandWorldId != scene->world.GetWorldId())
+            {
+                (void)m_commandScheduler.CancelAll();
+                m_scheduledCommandScene = scene;
+                m_scheduledCommandSceneId = scene->id;
+                m_scheduledCommandWorldId = scene->world.GetWorldId();
+            }
+            return m_commandScheduler.ScheduleSceneCommandAtWallClock(
+                dueTime, std::move(instructions), *scene, m_selectedEntity, repeatInterval);
+        }
         template<class Rep, class Period>
         [[nodiscard]] Scene::ScheduledCommandId ScheduleSceneCommandAfter(
             std::chrono::duration<Rep, Period> delay, std::wstring instructions,
