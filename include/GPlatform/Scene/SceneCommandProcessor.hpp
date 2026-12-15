@@ -10,6 +10,7 @@
 
 namespace GPlatform::Scene
 {
+    struct CommandPermissionContext;
     enum class SceneCommandKind
     {
         CreateEntity,
@@ -66,6 +67,14 @@ namespace GPlatform::Scene
     class SceneCommandProcessor final
     {
     public:
+        // Security-enforced entry point. The context must come from trusted authentication.
+        [[nodiscard]] static SceneCommandReport ApplyAuthorized(
+            const std::wstring& instructions,
+            Scene& scene,
+            EntityId selectedEntity,
+            const CommandPermissionContext& permission,
+            Core::LinearArena* scratchMemory = nullptr);
+
         [[nodiscard]] static SceneCommandReport Apply(
             const std::wstring& instructions,
             Scene& scene,
