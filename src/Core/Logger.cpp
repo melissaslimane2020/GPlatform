@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cwchar>
 #include <memory>
+#include <iomanip>
+#include <sstream>
+#include <vector>
 
 #include <Windows.h>
 
@@ -37,6 +40,9 @@ namespace GPlatform::Core
             std::mutex fileMutex;
             std::thread writer;
             std::filesystem::path path;
+            LogRotationPolicy rotationPolicy{};
+            std::uintmax_t activeBytes = 0;
+            std::wstring activeDate;
             std::uint64_t accepted = 0;
             std::uint64_t written = 0;
             std::uint64_t dropped = 0;
@@ -108,6 +114,94 @@ namespace GPlatform::Core
             return true;
         }
 
+        std::wstring LocalDateKey(const std::time_t value)
+        {
+            std::tm localTime{};
+            localtime_s(&localTime, &value);
+            wchar_t buffer[16]{};
+            if (std::wcsftime(buffer, std::size(buffer), L"%Y%m%d", &localTime) == 0)
+                return {};
+            return buffer;
+        }
+
+        std::wstring ArchiveTimestamp(const std::time_t value)
+        {
+            std::tm localTime{};
+            localtime_s(&localTime, &value);
+            std::wostringstream stream;
+            stream << std::put_time(&localTime, L"%Y%m%d-%H%M%S");
+            return stream.str();
+        }
+
+        void PruneArchives(const std::filesystem::path& activePath, const std::size_t maximumArchives)
+        {
+            std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> archives;
+            std::error_code error;
+            const auto directory = activePath.parent_path();
+            for (std::filesystem::directory_iterator it(directory, error), end; !error && it != end; it.increment(error))
+            {
+                if (!it->is_regular_file(error) || error) { error.clear(); continue; }
+                const auto name = it->path().filename().wstring();
+                if (name == L"editor.log" || name.rfind(L"editor.", 0) != 0 || it->path().extension() != L".log")
+                    continue;
+                const auto modified = it->last_write_time(error);
+                if (!error) archives.emplace_back(modified, it->path());
+                error.clear();
+            }
+            std::sort(archives.begin(), archives.end(), [](const auto& left, const auto& right)
+            {
+                return left.first > right.first;
+            });
+            for (std::size_t index = maximumArchives; index < archives.size(); ++index)
+            {
+                std::filesystem::remove(archives[index].second, error);
+                error.clear();
+            }
+        }
+
+        bool RotateActiveFile(LoggerState& state, const LogRotationPolicy& policy, const std::wstring& currentDate)
+        {
+            state.file.flush();
+            if (!state.file.good()) return false;
+            state.file.close();
+
+            std::error_code error;
+            if (policy.maximumArchives == 0)
+            {
+                std::filesystem::remove(state.path, error);
+                if (error)
+                {
+                    state.file.clear();
+                    state.file.open(state.path, std::ios::out | std::ios::app | std::ios::binary);
+                    return false;
+                }
+            }
+            else
+            {
+                const auto now = std::time(nullptr);
+                const auto stamp = ArchiveTimestamp(now);
+                auto archive = state.path.parent_path() / (L"editor." + stamp + L".log");
+                for (unsigned int suffix = 1; std::filesystem::exists(archive, error) && !error; ++suffix)
+                    archive = state.path.parent_path() / (L"editor." + stamp + L"-" + std::to_wstring(suffix) + L".log");
+                error.clear();
+                std::filesystem::rename(state.path, archive, error);
+                if (error)
+                {
+                    state.file.clear();
+                    state.file.open(state.path, std::ios::out | std::ios::app | std::ios::binary);
+                    return false;
+                }
+                PruneArchives(state.path, policy.maximumArchives);
+            }
+
+            state.file.clear();
+            state.file.open(state.path, std::ios::out | std::ios::app | std::ios::binary);
+            if (!state.file.is_open()) return false;
+            state.activeBytes = 0;
+            state.activeDate = currentDate;
+            return true;
+        }
+
         bool WriteUtf8(std::ofstream& file, const std::wstring& line)
         {
             if (line.empty()) return true;
@@ -151,6 +245,9 @@ namespace GPlatform::Core
         state.path = directory / L"editor.log";
         state.file.open(state.path, std::ios::out | std::ios::app | std::ios::binary);
         if (!state.file.is_open()) return false;
+        state.activeBytes = std::filesystem::file_size(state.path, error);
+        if (error) { state.activeBytes = 0; error.clear(); }
+        state.activeDate = LocalDateKey(std::time(nullptr));
 
         state.queue.clear();
         state.accepted = 0;
@@ -267,7 +364,24 @@ namespace GPlatform::Core
                 const auto line = FormatLine(record.first, record.second);
                 {
                     std::lock_guard fileLock(state.fileMutex);
+                    const auto now = std::time(nullptr);
+                    const auto date = LocalDateKey(now);
+                    const int requiredBytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                        line.data(), static_cast<int>(line.size()), nullptr, 0, nullptr, nullptr);
+                    LogRotationPolicy policy;
+                    {
+                        std::lock_guard lock(state.mutex);
+                        policy = state.rotationPolicy;
+                    }
+                    const bool dateChanged = policy.rotateDaily && !state.activeDate.empty() &&
+                        !date.empty() && date != state.activeDate;
+                    const bool sizeExceeded = policy.maximumFileBytes > 0 && state.activeBytes > 0 &&
+                        requiredBytes > 0 && state.activeBytes + static_cast<std::uintmax_t>(requiredBytes) >
+                            policy.maximumFileBytes;
+                    if ((dateChanged || sizeExceeded) && !RotateActiveFile(state, policy, date))
+                        OutputDebugStringW(L"[GPlatform] Log rotation failed; continuing with the active log where possible.\\n");
                     persisted = WriteUtf8(state.file, line);
+                    if (persisted && requiredBytes > 0) state.activeBytes += static_cast<std::uintmax_t>(requiredBytes);
                 }
                 OutputDebugStringW(line.c_str());
             }
@@ -385,6 +499,27 @@ namespace GPlatform::Core
         {
             return false;
         }
+    }
+
+    bool Logger::SetRotationPolicy(LogRotationPolicy policy) noexcept
+    {
+        try
+        {
+            std::lock_guard lock(State().mutex);
+            State().rotationPolicy = policy;
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    LogRotationPolicy Logger::GetRotationPolicy() noexcept
+    {
+        try
+        {
+            std::lock_guard lock(State().mutex);
+            return State().rotationPolicy;
+        }
+        catch (...) { return {}; }
     }
 
     void Logger::ResetFilter() noexcept
