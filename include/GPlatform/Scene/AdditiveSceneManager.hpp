@@ -233,8 +233,13 @@ namespace GPlatform::Scene
             std::vector<EntityId> rootEntities;
         };
 
-        [[nodiscard]] bool SynchronizeBase(std::string* error) noexcept
+        [[nodiscard]] bool SynchronizeBase(std::string* error)
         {
+            const auto currentThread = std::this_thread::get_id();
+            if (m_ownerThread == std::thread::id{}) m_ownerThread = currentThread;
+            else if (m_ownerThread != currentThread)
+                return Fail(error, "AdditiveSceneManager mutations and queries must run on its owning thread.");
+
             Scene* current = m_scenes.GetCurrentScene();
             const std::string currentId = current ? current->id : std::string{};
             const auto generation = m_scenes.GetGeneration();
@@ -290,6 +295,7 @@ namespace GPlatform::Scene
         SceneManager& m_scenes;
         std::size_t m_maximumLayers;
         std::uint64_t m_baseGeneration = 0;
+        std::thread::id m_ownerThread{};
         std::string m_baseSceneId;
         std::map<std::string, Layer> m_layers;
         std::string m_lastError;
