@@ -178,6 +178,8 @@ namespace GPlatform::Core
                     if (policy == EventMiddlewareFailurePolicy::Abort)
                     {
                         result.aborted = true;
+                        context.cancelled = true;
+                        context.cancellationReason = "middleware stage failed under Abort policy";
                         return;
                     }
                     if (!nextCalled && !context.cancelled) run(index + 1);
