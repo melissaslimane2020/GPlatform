@@ -1,8 +1,9 @@
 #pragma once
 
-#include "GPlatform/Scene/World.hpp"
+#include "GPlatform/Scene/SystemScheduler.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -63,6 +64,7 @@ namespace GPlatform::Scene
     public:
         using LoadRegion = std::function<bool(WorldRegionKey, World&, std::string&)>;
         using SaveRegion = std::function<bool(WorldRegionKey, const World&, std::string&)>;
+        using FocusProvider = std::function<std::array<float, 3>(const World&)>;
 
         WorldStreamingSystem(LoadRegion loader, SaveRegion saver,
             WorldStreamingConfig config = {})
@@ -76,8 +78,24 @@ namespace GPlatform::Scene
 
         // Call once per frame with the world-space focus position (usually the
         // player/camera). Region coordinates use floor(), including negatives.
+        [[nodiscard]] SystemToken RegisterWith(SystemScheduler& scheduler,
+            FocusProvider focusProvider, int priority = -1000)
+        {
+            if (!focusProvider)
+                throw std::invalid_argument("World streaming requires a focus provider.");
+            return scheduler.RegisterSystem("WorldStreamingSystem", priority,
+                [this, focusProvider = std::move(focusProvider)](World& world, float)
+                {
+                    const auto focus = focusProvider(world);
+                    std::string error;
+                    if (!Update(world, focus.data(), &error))
+                        throw std::runtime_error(error);
+                });
+        }
+
         [[nodiscard]] bool Update(World& world, const float focus[3], std::string* error = nullptr)
         {
+            m_lastError.clear();
             if (!focus || !std::isfinite(focus[0]) || !std::isfinite(focus[2]))
                 return Fail(error, "Streaming focus must contain finite X/Z coordinates.");
 
@@ -126,9 +144,8 @@ namespace GPlatform::Scene
 
             PollLoads(world);
             PollSaves(world);
-            ClearError();
-            if (error) error->clear();
-            return true;
+            if (error) *error = m_lastError;
+            return m_lastError.empty();
         }
 
         [[nodiscard]] WorldStreamingStats Stats() const noexcept
@@ -242,6 +259,7 @@ namespace GPlatform::Scene
                 {
                     ++m_saveFailures;
                     region.error = "A region entity contains a component that cannot be copied.";
+                    m_lastError = region.error;
                     return;
                 }
                 ids.push_back(entity.id);
@@ -374,6 +392,5 @@ namespace GPlatform::Scene
             if (output) *output = m_lastError;
             return false;
         }
-        void ClearError() noexcept { m_lastError.clear(); }
     };
 }
