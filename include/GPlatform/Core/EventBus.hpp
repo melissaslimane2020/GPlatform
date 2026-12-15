@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "GPlatform/Core/EventMiddlewarePipeline.hpp"
 #include "GPlatform/Core/EventFilter.hpp"
 #include "GPlatform/Core/EventSchema.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
@@ -127,7 +128,8 @@ namespace GPlatform::Core
 
     public:
         EventBus() : m_filter(std::make_shared<EventFilter>()),
-            m_queue(std::make_shared<QueueState>()) {}
+            m_queue(std::make_shared<QueueState>()),
+            m_middleware(std::make_shared<EventMiddlewarePipeline>()) {}
         EventBus(const EventBus&) = delete;
         EventBus& operator=(const EventBus&) = delete;
 
@@ -143,6 +145,10 @@ namespace GPlatform::Core
         {
             return m_schemaRegistry.Validate(event, incomingVersion);
         }
+
+        // Composable stages run after schema validation and before filtering/routing.
+        [[nodiscard]] EventMiddlewarePipeline& Middleware() noexcept { return *m_middleware; }
+        [[nodiscard]] const EventMiddlewarePipeline& Middleware() const noexcept { return *m_middleware; }
 
         // Configure type-level and predicate-based filtering used by all dispatch paths.
         [[nodiscard]] EventFilter& Filters() noexcept { return *m_filter; }
@@ -254,9 +260,12 @@ namespace GPlatform::Core
         {
             const auto validation = ValidateSchema(event);
             if (!validation) throw std::invalid_argument(validation.message);
-            if (!m_filter->Allows(event)) return;
+            Event processed = event;
+            EventMiddlewareContext context;
+            (void)m_middleware->Process(processed, context);
+            if (context.cancelled || !ValidateSchema(processed) || !m_filter->Allows(processed)) return;
             const auto snapshot = SnapshotTyped<Event>();
-            Dispatch(snapshot, event);
+            Dispatch(snapshot, processed);
         }
 
         template<class Event>
@@ -264,9 +273,13 @@ namespace GPlatform::Core
         {
             const auto validation = ValidateSchema(event, incomingVersion);
             if (!validation) throw std::invalid_argument(validation.message);
-            if (!m_filter->Allows(event)) return;
+            Event processed = event;
+            EventMiddlewareContext context;
+            context.schemaVersion = incomingVersion;
+            (void)m_middleware->Process(processed, context);
+            if (context.cancelled || !ValidateSchema(processed, incomingVersion) || !m_filter->Allows(processed)) return;
             const auto snapshot = SnapshotTyped<Event>();
-            Dispatch(snapshot, event);
+            Dispatch(snapshot, processed);
         }
 
         template<class Event>
@@ -280,11 +293,15 @@ namespace GPlatform::Core
             auto queueReservation = ReserveQueueSlot(jobs);
             const auto snapshot = SnapshotTyped<Event>();
             const auto filter = m_filter;
+            const auto middleware = m_middleware;
             return jobs.Submit(static_cast<JobPriority>(priority),
-                [snapshot, event = std::move(event), filter,
+                [snapshot, event = std::move(event), filter, middleware, incomingVersion,
                     queueReservation = std::move(queueReservation)]() mutable
                 {
-                    if (!filter->Allows(event)) return;
+                    EventMiddlewareContext context;
+                    context.schemaVersion = incomingVersion;
+                    (void)middleware->Process(event, context);
+                    if (context.cancelled || !filter->Allows(event)) return;
                     Dispatch(snapshot, event);
                 });
         }
@@ -296,9 +313,12 @@ namespace GPlatform::Core
             if (route.empty()) return 0;
             const auto validation = ValidateSchema(event);
             if (!validation) throw std::invalid_argument(validation.message);
-            if (!m_filter->Allows(event)) return 0;
+            Event processed = event;
+            EventMiddlewareContext context; context.route = route;
+            (void)m_middleware->Process(processed, context);
+            if (context.cancelled || !ValidateSchema(processed) || !m_filter->Allows(processed)) return 0;
             const auto snapshot = SnapshotRoute<Event>(route, {});
-            return Dispatch(snapshot, event);
+            return Dispatch(snapshot, processed);
         }
 
         // Deliver to one system regardless of which named route registered it.
@@ -309,9 +329,12 @@ namespace GPlatform::Core
             if (targetSystem.empty()) return 0;
             const auto validation = ValidateSchema(event);
             if (!validation) throw std::invalid_argument(validation.message);
-            if (!m_filter->Allows(event)) return 0;
+            Event processed = event;
+            EventMiddlewareContext context; context.targetSystem = targetSystem;
+            (void)m_middleware->Process(processed, context);
+            if (context.cancelled || !ValidateSchema(processed) || !m_filter->Allows(processed)) return 0;
             const auto snapshot = SnapshotRoute<Event>({}, targetSystem);
-            return Dispatch(snapshot, event);
+            return Dispatch(snapshot, processed);
         }
 
         // Strict route + system targeting. No other route or system receives the event.
@@ -322,9 +345,12 @@ namespace GPlatform::Core
             if (route.empty() || targetSystem.empty()) return 0;
             const auto validation = ValidateSchema(event);
             if (!validation) throw std::invalid_argument(validation.message);
-            if (!m_filter->Allows(event)) return 0;
+            Event processed = event;
+            EventMiddlewareContext context; context.route = route; context.targetSystem = targetSystem;
+            (void)m_middleware->Process(processed, context);
+            if (context.cancelled || !ValidateSchema(processed) || !m_filter->Allows(processed)) return 0;
             const auto snapshot = SnapshotRoute<Event>(route, targetSystem);
-            return Dispatch(snapshot, event);
+            return Dispatch(snapshot, processed);
         }
 
         // Asynchronous routed delivery uses the same JobSystem priority queue and
@@ -367,10 +393,13 @@ namespace GPlatform::Core
             auto queueReservation = ReserveQueueSlot(jobs);
             const auto snapshot = SnapshotTyped<Event>();
             const auto filter = m_filter;
+            const auto middleware = m_middleware;
             return jobs.Submit(static_cast<JobPriority>(priority),
-                [snapshot, event = std::move(event), filter, queueReservation = std::move(queueReservation)]() mutable
+                [snapshot, event = std::move(event), filter, middleware, queueReservation = std::move(queueReservation)]() mutable
                 {
-                    if (!filter->Allows(event)) return;
+                    EventMiddlewareContext context;
+                    (void)middleware->Process(event, context);
+                    if (context.cancelled || !filter->Allows(event)) return;
                     Dispatch(snapshot, event);
                 });
         }
@@ -541,10 +570,14 @@ namespace GPlatform::Core
             auto queueReservation = ReserveQueueSlot(jobs);
             const auto snapshot = SnapshotRoute<Event>(route, targetSystem);
             const auto filter = m_filter;
+            const auto middleware = m_middleware;
             return jobs.Submit(static_cast<JobPriority>(priority),
-                [snapshot, event = std::move(event), filter, queueReservation = std::move(queueReservation)]() mutable -> std::size_t
+                [snapshot, event = std::move(event), filter, middleware, route, targetSystem,
+                    queueReservation = std::move(queueReservation)]() mutable -> std::size_t
                 {
-                    if (!filter->Allows(event)) return 0;
+                    EventMiddlewareContext context; context.route = route; context.targetSystem = targetSystem;
+                    (void)middleware->Process(event, context);
+                    if (context.cancelled || !filter->Allows(event)) return 0;
                     return Dispatch(snapshot, event);
                 });
         }
@@ -570,6 +603,7 @@ namespace GPlatform::Core
         std::unordered_map<std::type_index, std::vector<RouteRegistration>> m_routes;
         std::shared_ptr<EventFilter> m_filter;
         std::shared_ptr<QueueState> m_queue;
+        std::shared_ptr<EventMiddlewarePipeline> m_middleware;
         mutable EventSchemaRegistry m_schemaRegistry;
         std::uint64_t m_nextId = 0;
     };
