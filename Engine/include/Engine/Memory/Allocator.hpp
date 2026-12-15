@@ -6,10 +6,28 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include "Engine/Memory/EngineResourceGovernor.hpp"
 namespace Engine {
 class IAllocator{public:virtual ~IAllocator()=default;virtual void* allocate(std::size_t bytes,std::size_t alignment=alignof(std::max_align_t))=0;virtual void deallocate(void*,std::size_t bytes=0,std::size_t alignment=alignof(std::max_align_t))noexcept=0;};
 class HeapAllocator final:public IAllocator{public:void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t,std::size_t)noexcept override;};
 struct AllocationRecord{std::size_t bytes{},alignment{};};
+
+ // Applies governor quotas to each real upstream allocation. Governor lifetime must
+ // exceed this allocator and all outstanding reservations.
+ class GovernedAllocator final:public IAllocator {
+  struct Record { std::size_t bytes{},alignment{}; EngineResourceGovernor::Reservation reservation; };
+  IAllocator& upstream_; EngineResourceGovernor& governor_; std::string category_;
+  mutable std::mutex mutex_; std::unordered_map<void*,Record> live_;
+ public:
+  GovernedAllocator(IAllocator& upstream,EngineResourceGovernor& governor,std::string category)
+   :upstream_(upstream),governor_(governor),category_(std::move(category)){}
+  ~GovernedAllocator()override;
+  GovernedAllocator(const GovernedAllocator&)=delete; GovernedAllocator& operator=(const GovernedAllocator&)=delete;
+  void* allocate(std::size_t,std::size_t)override;
+  void deallocate(void*,std::size_t,std::size_t)noexcept override;
+  std::size_t live_allocations()const noexcept;
+ };
+
 class TrackingAllocator final:public IAllocator{IAllocator& upstream_;mutable std::mutex mutex_;std::unordered_map<void*,AllocationRecord> live_;std::size_t live_bytes_{},peak_bytes_{};
 public:explicit TrackingAllocator(IAllocator& a):upstream_(a){}~TrackingAllocator()override;void* allocate(std::size_t,std::size_t)override;void deallocate(void*,std::size_t,std::size_t)noexcept override;std::vector<std::pair<void*,AllocationRecord>> leaks()const;std::size_t live_allocations()const;std::size_t live_bytes()const;std::size_t peak_bytes()const;};
 // Enforces a hard byte budget across concurrent callers. Unknown and duplicate frees are ignored.
