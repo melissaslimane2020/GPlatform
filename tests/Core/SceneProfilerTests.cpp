@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneProfiler.hpp"
+#include "GPlatform/Scene/SceneManager.hpp"
 #include <cstdlib>
 
 namespace { void Require(bool value) { if (!value) std::abort(); } }
@@ -35,5 +36,19 @@ int main()
     Require(snapshot.phaseAverageMilliseconds.at("Update") == 3.0);
     profiler.ForgetScene(scene.id);
     Require(profiler.TrackedScenes().empty());
+
+    SceneManager manager;
+    Scene& managed = manager.NewScene(L"Managed scene");
+    const auto entity = managed.world.CreateEntity("Runtime entity");
+    SystemScheduler scheduler;
+    (void)scheduler.RegisterSystem("Movement", 0, [](World&, float) {});
+    manager.AttachSceneScheduler(managed.id, scheduler);
+    GPlatform::Input::InputSystem input;
+    scheduler.Update(managed.world, 1.0f / 60.0f, input);
+    manager.RecordSceneFrame(managed, 8.0);
+    const auto integrated = manager.GetSceneProfiler().Snapshot(managed.id);
+    Require(integrated.latest.entityCount == 1);
+    Require(integrated.phaseLastMilliseconds.count("Movement") == 1);
+    (void)entity;
     return EXIT_SUCCESS;
 }
