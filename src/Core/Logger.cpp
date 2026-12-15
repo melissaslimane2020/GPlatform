@@ -9,7 +9,6 @@
 #include <iterator>
 #include <deque>
 #include <fstream>
-#include <iomanip>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -146,7 +145,10 @@ namespace GPlatform::Core
             if (!state.running || state.stopping)
             {
                 lock.unlock();
-                OutputDebugStringW(L"[GPlatform] Logger is not running; record was not persisted.\n");
+                std::wstring fallback = L"[GPlatform] ";
+                fallback.append(message);
+                fallback.push_back(L'\\n');
+                OutputDebugStringW(fallback.c_str());
                 return;
             }
 
