@@ -65,7 +65,7 @@ Result<void> ConfigIntelligence::add_layer(ConfigLayer layer) {
     }
     layers_.push_back(std::move(layer));++generation_;return Result<void>::success();
 }
-Result<void> ConfigIntelligence::add_validator(CrossValidator validator) {
+Result<void> ConfigIntelligence::add_validator(ConfigIntelligence::CrossValidator validator) {
     if(!validator)return Result<void>::failure(ErrorCode::InvalidArgument,"Cross-validator is empty");
     std::unique_lock lock(mutex_);validators_.push_back(std::move(validator));++generation_;
     return Result<void>::success();
@@ -102,7 +102,7 @@ Result<ConfigSnapshot> ConfigIntelligence::resolve(const ConfigContext& context)
     return Result<ConfigSnapshot>::success(std::move(snapshot));
 }
 Result<void> ConfigIntelligence::validate_candidate(const ConfigSnapshot& candidate) const {
-    std::vector<CrossValidator> validators;
+    std::vector<ConfigIntelligence::CrossValidator> validators;
     {
         std::shared_lock lock(mutex_);
         if (candidate.values.size() != settings_.size())
