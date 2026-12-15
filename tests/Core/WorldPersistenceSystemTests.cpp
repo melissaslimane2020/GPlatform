@@ -96,6 +96,37 @@ namespace
         std::filesystem::remove(path, ignored);
     }
 
+    void TestChecksumDetectsModifiedSceneAndPreservesDestination()
+    {
+        World source;
+        const EntityId id = source.CreateEntity("Checksum protected scene", 811);
+        source.AddComponent<TransformComponent>(id, TransformComponent{});
+        const auto path = std::filesystem::temp_directory_path() /
+            "GPlatform.WorldPersistence.checksum.gscene";
+        WorldPersistenceSystem persistence;
+        const auto saved = persistence.Save(source, "checksum-world", L"Checksum World", path);
+        Require(saved.success, "Could not save checksum-protected scene.");
+
+        std::ifstream input(path, std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(input)), {});
+        const auto target = bytes.find("Checksum protected scene");
+        Require(target != std::string::npos, "Could not locate scene payload for corruption test.");
+        bytes[target] = bytes[target] == 'C' ? 'X' : 'C';
+        {
+            std::ofstream output(path, std::ios::binary | std::ios::trunc);
+            output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        }
+
+        World destination;
+        const EntityId keep = destination.CreateEntity("Keep destination");
+        const auto loaded = persistence.Load(destination, path);
+        Require(!loaded.success, "Modified scene payload passed SHA-256 verification.");
+        Require(destination.EntityCount() == 1 && destination.FindEntity(keep),
+            "Checksum failure mutated the live destination world.");
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+
     void TestIncrementalDeltaWritesOnlyChangedEntitiesAndAppliesDeletes()
     {
         World source;
@@ -171,6 +202,8 @@ int main()
         std::cout << "PASS unsupported component rejection\n";
         TestCorruptLoadLeavesDestinationUnchanged();
         std::cout << "PASS failed load preserves live world\n";
+        TestChecksumDetectsModifiedSceneAndPreservesDestination();
+        std::cout << "PASS SHA-256 detects scene corruption\n";
         TestIncrementalDeltaWritesOnlyChangedEntitiesAndAppliesDeletes();
         std::cout << "PASS incremental entity delta and deletion\n";
         return EXIT_SUCCESS;
