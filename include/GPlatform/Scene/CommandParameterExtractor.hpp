@@ -6,6 +6,7 @@
 #include <cwctype>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <unordered_set>
 #include <vector>
 
@@ -161,7 +162,7 @@ namespace GPlatform::Scene
                     wchar_t* end = nullptr;
                     errno = 0;
                     const double parsed = std::wcstod(numericText.c_str(), &end);
-                    if (end != numericText.c_str() && *end == L'\\0' && errno != ERANGE && std::isfinite(parsed))
+                    if (end != numericText.c_str() && *end == L'\0' && errno != ERANGE && std::isfinite(parsed))
                     {
                         parameter.type = type;
                         parameter.unit = unit;
