@@ -28,6 +28,7 @@
 #include "Engine/Math/DeterministicFixed16.hpp"
 #include "Engine/Plugins/PluginABI.hpp"
 #include "Engine/Plugins/PluginSecurity.hpp"
+#include "Engine/Security/RuntimeSecurity.hpp"
 #include "Engine/Plugins/PluginRegistry.hpp"
 #include "Engine/Plugins/PluginManager.hpp"
 #include "Engine/Runtime/Engine.hpp"
