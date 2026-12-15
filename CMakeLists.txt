@@ -377,6 +377,11 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.SceneRuntimeSynchronization COMMAND GPlatformSceneRuntimeSynchronizationTests)
     set_tests_properties(GPlatform.SceneRuntimeSynchronization PROPERTIES LABELS "scene;runtime;synchronization;integration" TIMEOUT 60)
 
+    add_executable(GPlatformSceneSchemaMigrationTests tests/Core/SceneSchemaMigrationTests.cpp)
+    target_include_directories(GPlatformSceneSchemaMigrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformSceneSchemaMigrationTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SceneSchemaMigration COMMAND GPlatformSceneSchemaMigrationTests)
+
     add_executable(GPlatformSceneIntegrationStressTests tests/Core/SceneIntegrationStressTests.cpp)
     target_include_directories(GPlatformSceneIntegrationStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformSceneIntegrationStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)

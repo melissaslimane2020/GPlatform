@@ -1,5 +1,6 @@
 #include "GPlatform/Scene/SceneSerializer.hpp"
 #include "GPlatform/Scene/SceneIntegrity.hpp"
+#include "GPlatform/Scene/SceneSchemaMigration.hpp"
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -130,7 +131,7 @@ namespace GPlatform::Scene
             std::string signature;
             unsigned version = 0;
             if (!(file >> signature >> version) || signature != "GPLATFORM_SCENE" ||
-                (version != 1 && version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8))
+                (version == 0 || version > SceneSchemaMigrationRegistry::CurrentVersion))
                 return false;
 
             Scene candidate;
@@ -144,9 +145,16 @@ namespace GPlatform::Scene
             std::unordered_set<std::string> audioSourceKeys;
             std::string line;
             std::getline(file, line);
+            SceneSchemaMigrationRegistry::Records records;
             while (std::getline(file, line))
+                if (!line.empty()) records.push_back(line);
+            auto migrations = SceneSchemaMigrationRegistry::CreateDefault();
+            std::string migrationError;
+            if (!migrations.Migrate(records, version, SceneSchemaMigrationRegistry::CurrentVersion, &migrationError)) return false;
+            version = SceneSchemaMigrationRegistry::CurrentVersion;
+            for (const auto& migratedLine : records)
             {
-                if (line.empty()) continue;
+                const std::string& line = migratedLine;
                 std::istringstream row(line);
                 row >> command;
                 if (command == "ENTITY")
@@ -159,7 +167,7 @@ namespace GPlatform::Scene
                     auto* entity = candidate.world.FindEntity(created);
                     entity->enabled = enabled != 0;
                 }
-                else if (command == "ACTOR_KIND" && version >= 8)
+                else if (command == "ACTOR_KIND")
                 {
                     EntityId id = 0;
                     unsigned kind = 0;
@@ -177,19 +185,19 @@ namespace GPlatform::Scene
                     if (!(row >> id >> std::quoted(assetGuid)) || assetGuid.empty() || !candidate.world.FindEntity(id)) return false;
                     candidate.world.AddComponent<ModelComponent>(id, ModelComponent{std::move(assetGuid)});
                 }
-                else if (command == "MATERIAL" && version >= 4)
+                else if (command == "MATERIAL")
                 {
                     EntityId id = 0; std::string guid;
                     if (!(row >> id >> std::quoted(guid)) || guid.empty() || !candidate.world.FindEntity(id)) return false;
                     candidate.world.AddComponent<MaterialComponent>(id, MaterialComponent{std::move(guid)});
                 }
-                else if (command == "TEXTURE" && version >= 4)
+                else if (command == "TEXTURE")
                 {
                     EntityId id = 0; std::string guid;
                     if (!(row >> id >> std::quoted(guid)) || guid.empty() || !candidate.world.FindEntity(id)) return false;
                     candidate.world.AddComponent<TextureComponent>(id, TextureComponent{std::move(guid)});
                 }
-                else if (command == "AUDIO_SOURCE" && version >= 5)
+                else if (command == "AUDIO_SOURCE")
                 {
                     EntityId id = 0;
                     AudioSourceSettings source;
@@ -200,18 +208,14 @@ namespace GPlatform::Scene
                     for (float& value : source.localPosition) if (!(row >> value)) return false;
                     if (!(row >> source.minDistance >> source.maxDistance) || !candidate.world.FindEntity(id))
                         return false;
-                    if (version >= 6) {
+                    {
                         int playOnAwake = 1;
                         if (!(row >> std::quoted(source.displayName) >> source.dopplerFactor >>
                             source.priority >> playOnAwake)) return false;
                         source.playOnAwake = playOnAwake != 0;
-                        if (version >= 7) {
+                        {
                             if (!(row >> source.spatialBlend)) return false;
-                        } else {
-                            source.spatialBlend = spatialized != 0 ? 1.0f : 0.0f;
                         }
-                    } else {
-                        source.spatialBlend = spatialized != 0 ? 1.0f : 0.0f;
                     }
                     source.looping = looping != 0;
                     source.stream = stream != 0;
@@ -234,7 +238,7 @@ namespace GPlatform::Scene
                     if (!candidate.world.FindEntity(id)) return false;
                     candidate.world.AddComponent<TransformComponent>(id, transform);
                 }
-                else if (command == "PARENT" && version >= 3)
+                else if (command == "PARENT")
                 {
                     EntityId child = 0, parent = 0;
                     if (!(row >> child >> parent) || child == 0 || parent == 0 ||
