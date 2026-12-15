@@ -64,6 +64,17 @@ namespace GPlatform::Scene
             return job->snapshot.id;
         }
 
+        [[nodiscard]] ScheduledCommandId ScheduleAtWallClock(
+            std::chrono::system_clock::time_point dueTime, Callback callback,
+            Duration repeatInterval = Duration::zero())
+        {
+            const auto wallNow = std::chrono::system_clock::now();
+            const auto remaining = dueTime > wallNow
+                ? dueTime - wallNow : std::chrono::system_clock::duration::zero();
+            return ScheduleAt(Clock::now() + std::chrono::duration_cast<Duration>(remaining),
+                std::move(callback), repeatInterval);
+        }
+
         template<class Rep, class Period>
         [[nodiscard]] ScheduledCommandId ScheduleAfter(
             std::chrono::duration<Rep, Period> delay, Callback callback,
@@ -80,6 +91,17 @@ namespace GPlatform::Scene
             EntityId selectedEntity, Duration repeatInterval = Duration::zero())
         {
             return ScheduleAt(dueTime,
+                [&scene, instructions = std::move(instructions), selectedEntity]() {
+                    return SceneCommandProcessor::Apply(instructions, scene, selectedEntity);
+                }, repeatInterval);
+        }
+
+        [[nodiscard]] ScheduledCommandId ScheduleSceneCommandAtWallClock(
+            std::chrono::system_clock::time_point dueTime, std::wstring instructions,
+            Scene& scene, EntityId selectedEntity,
+            Duration repeatInterval = Duration::zero())
+        {
+            return ScheduleAtWallClock(dueTime,
                 [&scene, instructions = std::move(instructions), selectedEntity]() {
                     return SceneCommandProcessor::Apply(instructions, scene, selectedEntity);
                 }, repeatInterval);
