@@ -275,5 +275,54 @@ int main()
 
     const auto priorityShutdown = priorityJobs.Shutdown();
     Require(priorityShutdown.completed);
+
+    // EventBus admission is bounded independently of the worker-pool capacity.
+    // Hold the worker so both accepted dispatches remain queued deterministically.
+    JobSystem boundedJobs;
+    Require(boundedJobs.Start(1));
+    std::promise<void> boundedWorkerStarted;
+    std::promise<void> releaseBoundedWorker;
+    auto boundedRelease = releaseBoundedWorker.get_future().share();
+    auto boundedBlocker = boundedJobs.Submit([&]
+    {
+        boundedWorkerStarted.set_value();
+        boundedRelease.wait();
+    });
+    boundedWorkerStarted.get_future().wait();
+
+    EventBus boundedEvents;
+    Require(boundedEvents.ConfigureQueue(2, EventQueueOverflowPolicy::RejectNewest));
+    std::atomic<int> boundedCalls{0};
+    (void)boundedEvents.Subscribe<ProbeEvent>([&](const ProbeEvent&) { ++boundedCalls; });
+    auto boundedFirst = boundedEvents.PublishAsync(boundedJobs, ProbeEvent{1});
+    auto boundedSecond = boundedEvents.PublishAsync(boundedJobs, ProbeEvent{2});
+    bool overflowRejected = false;
+    try
+    {
+        (void)boundedEvents.PublishAsync(boundedJobs, ProbeEvent{3});
+    }
+    catch (const std::overflow_error&)
+    {
+        overflowRejected = true;
+    }
+    Require(overflowRejected);
+    auto fullSnapshot = boundedEvents.QueueSnapshot();
+    Require(fullSnapshot.pendingEvents == 2);
+    Require(fullSnapshot.capacity == 2);
+    Require(fullSnapshot.acceptedEvents == 2);
+    Require(fullSnapshot.rejectedEvents == 1);
+    Require(fullSnapshot.peakPendingEvents == 2);
+    Require(fullSnapshot.atCapacity);
+    Require(!boundedEvents.ConfigureQueue(1)); // Cannot shrink below in-flight work.
+
+    releaseBoundedWorker.set_value();
+    boundedBlocker.get();
+    boundedFirst.get();
+    boundedSecond.get();
+    const auto drainedSnapshot = boundedEvents.QueueSnapshot();
+    Require(drainedSnapshot.pendingEvents == 0);
+    Require(!drainedSnapshot.atCapacity);
+    Require(boundedCalls.load() == 2);
+    Require(boundedJobs.Shutdown().completed);
     return 0;
 }
