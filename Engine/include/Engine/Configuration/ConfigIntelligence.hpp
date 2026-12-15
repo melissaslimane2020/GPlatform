@@ -69,7 +69,8 @@ struct ConfigExplanation {
 
 class ConfigIntelligence {
 public:
-    // Validators must be pure, bounded, and must not call back into this manager.\n    using CrossValidator = std::function<Result<void>(const ConfigSnapshot&)>;
+    // Validators must be pure, bounded, and must not call back into this manager.
+    using CrossValidator = std::function<Result<void>(const ConfigSnapshot&)>;
     Result<void> register_setting(ConfigSetting setting);
     Result<void> add_layer(ConfigLayer layer);
     Result<void> add_validator(CrossValidator validator);
