@@ -5,7 +5,6 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
-#include <functional>
 #include <fstream>
 #include <mutex>
 #include <stdexcept>
@@ -79,7 +78,7 @@ namespace
         const auto failingSinkId = Logger::AddSink(std::make_shared<FailingSink>());
         Require(failingSinkId != 0, "Logger rejected the failure-isolation test sink.");
 
-        const auto callerThreadId = static_cast<std::uint64_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
+        const auto callerThreadId = static_cast<std::uint64_t>(GetCurrentThreadId());
         Logger::Write(LogLevel::Warning, L"custom-sink-record-سلام", L"Tests", L"OutputSinks", L"Rendering");
         Require(!Logger::Flush(), "Logger did not report a failing custom sink Flush.");
         Require(sink->writes.load() == 1, "A failing sink prevented delivery to another output sink.");
