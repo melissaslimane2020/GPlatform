@@ -123,7 +123,7 @@ namespace
         {
             secondObserved = WorldRuntimeIsolation::CurrentWorldId();
         }), "Second world observer system could not be registered.");
-        Require(first.Initialize() && second.Initialize(),
+        Require(isolation.Initialize(first) && isolation.Initialize(second),
             "Runtime isolation worlds could not be initialized.");
         Require(first.Start() && second.Start(), "Runtime isolation worlds could not start.");
 
@@ -144,7 +144,7 @@ namespace
         }
         Require(rejectedCrossWorldNesting,
             "Nested execution was allowed to cross world boundaries.");
-        Require(first.Shutdown() && second.Shutdown(),
+        Require(isolation.Shutdown(first) && isolation.Shutdown(second),
             "Runtime isolation lifecycle cleanup failed.");
         Require(isolation.PartitionCount() == 2,
             "World shutdown unexpectedly destroyed the isolation manager's partition records.");
