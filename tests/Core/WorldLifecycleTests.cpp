@@ -177,7 +177,7 @@ namespace
         Require(manager.GetLifecycleState() == SceneLifecycleState::Empty &&
             manager.GetCurrentScene() == nullptr,
             "Close did not release the active scene.");
-        Require(closed == 1 && activated == 2,
+        Require(closed == 2 && activated == 2,
             "Scene activation/close events were not delivered.");
         Require(!transitions.empty(), "Lifecycle transition events were not emitted.");
         std::filesystem::remove(path, ignored);
