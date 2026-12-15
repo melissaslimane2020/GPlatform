@@ -165,17 +165,12 @@ namespace GPlatform::Scene
 
         void CancelQueued() noexcept
         {
-            std::vector<std::shared_ptr<RequestRecord>> requests;
+            // No temporary allocation is needed during destruction. The worker
+            // never acquires m_requestsMutex, so registry -> request gate is safe.
+            std::scoped_lock registryLock(m_requestsMutex);
+            for (const auto& [id, request] : m_requests)
             {
-                std::scoped_lock lock(m_requestsMutex);
-                for (const auto& [id, request] : m_requests)
-                {
-                    (void)id;
-                    requests.push_back(request);
-                }
-            }
-            for (const auto& request : requests)
-            {
+                (void)id;
                 std::scoped_lock gate(request->gate);
                 if (request->state.load(std::memory_order_acquire) == AsyncSceneSaveState::Queued)
                 {
