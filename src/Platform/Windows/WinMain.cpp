@@ -1978,6 +1978,7 @@ namespace
         constexpr wchar_t filter[] = L"GPlatform Project (*.gproj)\\0*.gproj\\0All Files (*.*)\\0*.*\\0\\0";
         const auto path = ChooseFile(window, false, filter, L"gproj");
         if (path.empty()) return;
+        CancelPendingSceneLoad();
 
         if (g_project.IsOpen())
         {
