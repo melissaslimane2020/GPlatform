@@ -92,7 +92,7 @@ void ThreadPool::shutdown() {
  // A worker may request shutdown, but it cannot join itself. Publish the stop
  // request and let a later non-worker caller perform the joins.
  if(current_pool_==this) {
-  stopping_.store(true,std::memory_order_release);
+  {std::lock_guard lifecycle(lifecycle_mutex_);stopping_.store(true,std::memory_order_release);}
   cv_.notify_all();
   return;
  }
@@ -100,7 +100,7 @@ void ThreadPool::shutdown() {
  // Do not return merely because stopping_ is already set: an earlier worker
  // may have requested shutdown without joining any workers.
  std::lock_guard shutdown_guard(shutdown_mutex_);
- stopping_.store(true,std::memory_order_release);
+ {std::lock_guard lifecycle(lifecycle_mutex_);stopping_.store(true,std::memory_order_release);}
  cv_.notify_all();
  for(auto& t:workers_)if(t.joinable())t.join();
 }
