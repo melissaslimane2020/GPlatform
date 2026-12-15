@@ -1,0 +1,210 @@
+#pragma once
+
+#include "GPlatform/Scene/WorldLifecycleManager.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <typeindex>
+#include <unordered_map>
+#include <utility>
+
+namespace GPlatform::Scene
+{
+    struct WorldResourceOwnershipStats
+    {
+        std::size_t ownedResources = 0;
+        std::size_t activeLeases = 0;
+        std::size_t pendingReleaseResources = 0;
+    };
+
+    // A world is the exclusive owner of an adopted resource. Other worlds may
+    // explicitly acquire leases; those leases keep the resource alive after the
+    // owner begins disposal. The final lease release completes reclamation.
+    class WorldResourceOwnership final
+    {
+        struct Entry
+        {
+            std::uint64_t ownerWorld = 0;
+            std::type_index type{typeid(void)};
+            std::shared_ptr<void> resource;
+            std::size_t leases = 0;
+            bool ownerActive = true;
+        };
+
+        struct State
+        {
+            mutable std::mutex mutex;
+            std::unordered_map<std::string, Entry> entries;
+        };
+
+    public:
+        template<class Resource>
+        class Lease final
+        {
+        public:
+            Lease() = default;
+            Lease(const Lease&) = delete;
+            Lease& operator=(const Lease&) = delete;
+
+            Lease(Lease&& other) noexcept
+                : m_state(std::move(other.m_state)), m_key(std::move(other.m_key)),
+                  m_resource(std::move(other.m_resource)) {}
+
+            Lease& operator=(Lease&& other) noexcept
+            {
+                if (this != &other)
+                {
+                    Reset();
+                    m_state = std::move(other.m_state);
+                    m_key = std::move(other.m_key);
+                    m_resource = std::move(other.m_resource);
+                }
+                return *this;
+            }
+
+            ~Lease() { Reset(); }
+
+            [[nodiscard]] Resource* Get() const noexcept { return m_resource.get(); }
+            [[nodiscard]] Resource& operator*() const { return *m_resource; }
+            [[nodiscard]] Resource* operator->() const noexcept { return m_resource.get(); }
+            [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(m_resource); }
+            [[nodiscard]] const std::shared_ptr<Resource>& Shared() const noexcept { return m_resource; }
+
+            void Reset() noexcept
+            {
+                if (!m_resource) return;
+                if (auto state = m_state.lock())
+                {
+                    std::scoped_lock lock(state->mutex);
+                    const auto found = state->entries.find(m_key);
+                    if (found != state->entries.end())
+                    {
+                        auto& entry = found->second;
+                        if (entry.leases > 0) --entry.leases;
+                        if (!entry.ownerActive && entry.leases == 0)
+                            state->entries.erase(found);
+                    }
+                }
+                m_resource.reset();
+                m_key.clear();
+                m_state.reset();
+            }
+
+        private:
+            friend class WorldResourceOwnership;
+            Lease(const std::shared_ptr<State>& state, std::string key,
+                std::shared_ptr<Resource> resource)
+                : m_state(state), m_key(std::move(key)), m_resource(std::move(resource)) {}
+
+            std::weak_ptr<State> m_state;
+            std::string m_key;
+            std::shared_ptr<Resource> m_resource;
+        };
+
+        WorldResourceOwnership() : m_state(std::make_shared<State>()) {}
+        WorldResourceOwnership(const WorldResourceOwnership&) = delete;
+        WorldResourceOwnership& operator=(const WorldResourceOwnership&) = delete;
+
+        // Register this cleanup before initialization. WorldLifecycleManager
+        // invokes it on stop, failed initialization, reset, and shutdown.
+        [[nodiscard]] bool BindToLifecycle(WorldLifecycleManager& lifecycle)
+        {
+            const std::weak_ptr<State> weak = m_state;
+            return lifecycle.AddCleanup([weak](World& world)
+            {
+                if (auto state = weak.lock())
+                    ReleaseWorldState(*state, world.GetWorldId());
+            });
+        }
+
+        template<class Resource>
+        [[nodiscard]] bool RegisterOwner(World& world, std::string key,
+            std::shared_ptr<Resource> resource)
+        {
+            if (!world.GetWorldId() || key.empty() || !resource) return false;
+            std::scoped_lock lock(m_state->mutex);
+            const auto found = m_state->entries.find(key);
+            if (found != m_state->entries.end()) return false;
+            m_state->entries.emplace(std::move(key), Entry{
+                world.GetWorldId(), std::type_index(typeid(Resource)),
+                std::move(resource), 0, true});
+            return true;
+        }
+
+        // Cross-world use is explicit: acquiring a lease never transfers ownership.
+        template<class Resource>
+        [[nodiscard]] Lease<Resource> Acquire(World& borrower, const std::string& key)
+        {
+            if (!borrower.GetWorldId() || key.empty()) return {};
+            std::scoped_lock lock(m_state->mutex);
+            const auto found = m_state->entries.find(key);
+            if (found == m_state->entries.end()) return {};
+            auto& entry = found->second;
+            if (!entry.ownerActive || entry.type != std::type_index(typeid(Resource)))
+                return {};
+            ++entry.leases;
+            return Lease<Resource>(m_state, key,
+                std::static_pointer_cast<Resource>(entry.resource));
+        }
+
+        // Manual release is idempotent and follows the same deferred-reclamation
+        // rule as lifecycle cleanup.
+        void ReleaseWorld(std::uint64_t worldId) noexcept
+        {
+            if (!worldId) return;
+            ReleaseWorldState(*m_state, worldId);
+        }
+
+        [[nodiscard]] bool IsOwnedBy(const std::string& key, std::uint64_t worldId) const noexcept
+        {
+            std::scoped_lock lock(m_state->mutex);
+            const auto found = m_state->entries.find(key);
+            return found != m_state->entries.end() && found->second.ownerActive
+                && found->second.ownerWorld == worldId;
+        }
+
+        [[nodiscard]] std::size_t ResourceCount() const noexcept
+        {
+            std::scoped_lock lock(m_state->mutex);
+            return m_state->entries.size();
+        }
+
+        [[nodiscard]] WorldResourceOwnershipStats Stats() const noexcept
+        {
+            WorldResourceOwnershipStats result;
+            std::scoped_lock lock(m_state->mutex);
+            for (const auto& [key, entry] : m_state->entries)
+            {
+                (void)key;
+                result.activeLeases += entry.leases;
+                if (entry.ownerActive) ++result.ownedResources;
+                else ++result.pendingReleaseResources;
+            }
+            return result;
+        }
+
+    private:
+        std::shared_ptr<State> m_state;
+
+        static void ReleaseWorldState(State& state, std::uint64_t worldId) noexcept
+        {
+            std::scoped_lock lock(state.mutex);
+            for (auto it = state.entries.begin(); it != state.entries.end();)
+            {
+                auto& entry = it->second;
+                if (entry.ownerWorld != worldId || !entry.ownerActive)
+                {
+                    ++it;
+                    continue;
+                }
+                entry.ownerActive = false;
+                if (entry.leases == 0) it = state.entries.erase(it);
+                else ++it;
+            }
+        }
+    };
+}
