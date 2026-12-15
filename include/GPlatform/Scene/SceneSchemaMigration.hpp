@@ -20,10 +20,26 @@ public:
  }
  bool Migrate(Records& records,std::uint32_t from,std::uint32_t target=CurrentVersion,std::string* error=nullptr) const {
   if(from==0||target==0||from>target||target>CurrentVersion){SetError(error,"Unsupported scene schema version range.");return false;}
-  Records candidate=records;
-  for(auto v=from;v<target;++v){auto it=steps.find(v);if(it==steps.end()){SetError(error,"Missing migration step from version "+std::to_string(v));return false;}
-   std::string detail;if(!it->second(candidate,&detail)){SetError(error,detail.empty()?"Scene migration failed at version "+std::to_string(v):detail);return false;}}
-  records.swap(candidate);return true;
+  // Transfer ownership of the record buffer instead of copying every string.
+  // On failure, swap the original buffer back so callers retain transactional semantics.
+  Records candidate;
+  candidate.swap(records);
+  for(auto v=from;v<target;++v){
+   auto it=steps.find(v);
+   if(it==steps.end()){
+    records.swap(candidate);
+    SetError(error,"Missing migration step from version "+std::to_string(v));
+    return false;
+   }
+   std::string detail;
+   if(!it->second(candidate,&detail)){
+    records.swap(candidate);
+    SetError(error,detail.empty()?"Scene migration failed at version "+std::to_string(v):detail);
+    return false;
+   }
+  }
+  records.swap(candidate);
+  return true;
  }
  static SceneSchemaMigrationRegistry CreateDefault(){
   SceneSchemaMigrationRegistry r;
