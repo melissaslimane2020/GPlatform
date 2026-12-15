@@ -368,15 +368,22 @@ namespace GPlatform::Scene
             const Entry* entry = Find(id);
             return entry ? entry->lifecycle.get() : nullptr;
         }
-        [[nodiscard]] WorldResourceOwnership* GetResourceOwnership(const std::string& id) noexcept
+        template<class Resource>
+        [[nodiscard]] bool RegisterWorldResource(const std::string& id, std::string key,
+            std::shared_ptr<Resource> resource)
         {
-            const World* world = GetWorld(id);
-            return world ? m_runtimeIsolation.GetResources(world->GetWorldId()) : nullptr;
+            World* world = GetWorld(id);
+            return world && m_runtimeIsolation.RegisterResource(
+                world->GetWorldId(), *world, std::move(key), std::move(resource));
         }
-        [[nodiscard]] const WorldResourceOwnership* GetResourceOwnership(const std::string& id) const noexcept
+
+        template<class Resource>
+        [[nodiscard]] WorldResourceOwnership::Lease<Resource> AcquireWorldResource(
+            const std::string& id, const std::string& key)
         {
-            const World* world = GetWorld(id);
-            return world ? m_runtimeIsolation.GetResources(world->GetWorldId()) : nullptr;
+            World* world = GetWorld(id);
+            return world ? m_runtimeIsolation.AcquireResource<Resource>(
+                world->GetWorldId(), *world, key) : WorldResourceOwnership::Lease<Resource>{};
         }
         [[nodiscard]] const WorldRuntimeIsolation& RuntimeIsolation() const noexcept
         { return m_runtimeIsolation; }
