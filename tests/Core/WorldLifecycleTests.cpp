@@ -260,6 +260,21 @@ namespace
             Require(loader.PendingCount() == 0, "Completed async request remains pending.");
             Require(loader.Forget(requestId), "Completed async request could not be released.");
 
+            SceneManager initiallyEmpty;
+            const auto initialRequest = loader.Request(path);
+            const auto initialDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            std::size_t initialCommit = 0;
+            while (initialCommit == 0 && std::chrono::steady_clock::now() < initialDeadline)
+            {
+                initialCommit += loader.Pump(initiallyEmpty);
+                std::this_thread::yield();
+            }
+            Require(initialCommit == 1 && initiallyEmpty.GetCurrentScene() &&
+                initiallyEmpty.GetCurrentScene()->id == sourceId &&
+                initiallyEmpty.GetLifecycleState() == SceneLifecycleState::Active,
+                "Async loading could not activate a scene in an initially empty manager.");
+            Require(loader.Forget(initialRequest), "Initial async request could not be released.");
+
             const auto missingRequest = loader.Request(path.string() + ".missing");
             const auto failureDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             while (std::chrono::steady_clock::now() < failureDeadline)
