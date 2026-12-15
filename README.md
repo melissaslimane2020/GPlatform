@@ -35,3 +35,7 @@ This is an actively developing editor foundation, not yet a complete game engine
 ## World streaming
 
 See [docs/WORLD_STREAMING.md](docs/WORLD_STREAMING.md) for asynchronous region loading, ECS-safe commits, persistence-before-unload, scheduler integration, diagnostics, and provider requirements.
+
+## World persistence
+
+See [docs/WORLD_PERSISTENCE.md](docs/WORLD_PERSISTENCE.md) for staged world snapshots, atomic scene-file commits, hierarchy validation, strict component-codec coverage, and failure-safe restore behavior.
