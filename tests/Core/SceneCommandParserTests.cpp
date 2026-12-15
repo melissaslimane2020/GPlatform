@@ -1,5 +1,6 @@
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
 #include "GPlatform/Scene/CommandParameterExtractor.hpp"
+#include "GPlatform/Scene/SceneCommandValidation.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -117,6 +118,65 @@ int main()
     {
         const auto parsed = CommandParameterExtractor::Extract(L"name=\"unterminated");
         assert(!parsed.Succeeded());
+    }
+    {
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("ValidatorTarget");
+        const auto valid = SceneCommandParser::Parse(
+            L"move x=10 y=-2; rotate z=90deg; scale x=1.5");
+        assert(valid.Succeeded());
+        const auto accepted = SceneCommandValidator::Validate(valid.commands, scene, entity);
+        assert(accepted.Succeeded());
+
+        const auto invalidScale = SceneCommandParser::Parse(L"scale x=0");
+        assert(invalidScale.Succeeded());
+        const auto rejected = SceneCommandValidator::Validate(invalidScale.commands, scene, entity);
+        assert(!rejected.Succeeded());
+        assert(!rejected.diagnostics.empty());
+    }
+
+    {
+        Scene scene;
+        const std::size_t initialEntityCount = scene.world.EntityCount();
+        // The first statement is valid, but the second is semantically invalid.
+        // The preflight must reject the complete batch before CreateEntity runs.
+        const auto report = SceneCommandProcessor::Apply(
+            L"create entity name=Temporary\nscale x=0", scene, EntityId{0});
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands == 2);
+        assert(!report.diagnostics.empty());
+        assert(scene.world.EntityCount() == initialEntityCount);
+        assert(!scene.dirty);
+    }
+
+    {
+        Scene scene;
+        const std::size_t initialEntityCount = scene.world.EntityCount();
+        // A parse error after a valid statement must also prevent partial execution.
+        const auto report = SceneCommandProcessor::Apply(
+            L"create entity name=MustNotExist\nunknown-command", scene, EntityId{0});
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands >= 2);
+        assert(scene.world.EntityCount() == initialEntityCount);
+        assert(!scene.dirty);
+    }
+
+    {
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("OverflowTarget");
+        auto* transform = scene.world.GetComponent<TransformComponent>(entity);
+        assert(transform != nullptr);
+        transform->position[0] = 999999.0f;
+        const auto parsed = SceneCommandParser::Parse(L"translate x=2");
+        const auto validation = SceneCommandValidator::Validate(parsed.commands, scene, entity);
+        assert(!validation.Succeeded());
+    }
+
+    {
+        Scene scene;
+        const auto parsed = SceneCommandParser::Parse(L"move x=1");
+        const auto validation = SceneCommandValidator::Validate(parsed.commands, scene, EntityId{0});
+        assert(!validation.Succeeded());
     }
     return 0;
 }
