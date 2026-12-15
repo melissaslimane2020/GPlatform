@@ -200,6 +200,7 @@ namespace GPlatform::Scene
         for (auto it = removalOrder.rbegin(); it != removalOrder.rend(); ++it)
         {
             const EntityId current = *it;
+            const EntityHandle destroyedHandle = GetHandle(current);
             const auto parent = m_parents.find(current);
             if (parent != m_parents.end())
             {
@@ -232,7 +233,6 @@ namespace GPlatform::Scene
             const auto* actor = GetComponent<ActorKindComponent>(current);
             const bool wasActor = actor != nullptr;
             const ActorKind actorKind = wasActor ? actor->kind : ActorKind::Character;
-            const EntityHandle destroyedHandle = GetHandle(current);
             for (auto& [type, pool] : m_pools)
             {
                 if (!pool || !pool->Contains(current)) continue;
