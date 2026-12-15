@@ -43,7 +43,7 @@ double EngineRuntime::random_unit()noexcept{return static_cast<double>(random_u6
 Result<void> EngineRuntime::initialize(std::size_t n){
  std::lock_guard lifecycle_lock(snapshot_mutex_);
  if(state_!=EngineState::Created)return Result<void>::failure(ErrorCode::InvalidState,"Invalid initialize transition");
- auto planned=build_execution_order();if(!planned)return Result<void>::failure(planned.error());execution_order_=std::move(planned.value());state_=EngineState::Initializing;observability_.set_engine_state("initializing");
+ auto planned=build_execution_order();if(!planned)return Result<void>::failure(planned.error());execution_order_=std::move(planned.value());for(auto& system:systems_)system->bind_memory_manager(memory_);state_=EngineState::Initializing;observability_.set_engine_state("initializing");
  try{workers_=std::make_unique<ThreadPool>(n);}catch(const std::exception& e){state_=EngineState::Failed;observability_.set_engine_state("failed");observability_.record_event("error",{},"worker pool creation failed");return Result<void>::failure(ErrorCode::Internal,e.what(),"worker pool creation");}catch(...){state_=EngineState::Failed;observability_.set_engine_state("failed");observability_.record_event("error",{},"worker pool creation failed");return Result<void>::failure(ErrorCode::Internal,"Worker pool creation failed");}
  if(!advanced_events_.start()){workers_->shutdown();workers_.reset();state_=EngineState::Failed;observability_.set_engine_state("failed");observability_.record_event("error",{},"advanced event dispatcher startup failed");return Result<void>::failure(ErrorCode::Internal,"Advanced event dispatcher startup failed");}
  for(const auto i:execution_order_){
