@@ -7,6 +7,7 @@
 #include <atomic>
 #include <climits>
 #include <cwchar>
+#include <cwctype>
 #include <limits>
 #include <condition_variable>
 #include <cstdlib>
@@ -37,6 +38,7 @@ namespace GPlatform::Core
             std::uint64_t threadId = 0;
             std::wstring subsystem;
             TraceContextSnapshot trace;
+            std::uint64_t redactedValues = 0;
         };
         struct SinkRegistration final
         {
@@ -63,11 +65,147 @@ namespace GPlatform::Core
             std::atomic<std::uint64_t> retentionDeletedFiles{ 0 }, retentionDeletedBytes{ 0 };
             std::atomic<std::uint64_t> retentionProtectedFiles{ 0 }, retentionErrors{ 0 };
             std::atomic<std::uint64_t> lastRetentionSweepUnixSeconds{ 0 };
+            std::uint64_t redactedValues = 0;
             std::vector<SinkRegistration> sinks;
             LogSinkId nextSinkId = 1;
             bool running = false, stopping = false, writing = false;
         };
         LoggerState& State() { static LoggerState state; return state; }
+
+        wchar_t Lower(wchar_t value) noexcept { return static_cast<wchar_t>(std::towlower(value)); }
+        bool EqualInsensitive(std::wstring_view text, std::size_t offset, std::wstring_view token) noexcept
+        {
+            if (offset + token.size() > text.size()) return false;
+            for (std::size_t i = 0; i < token.size(); ++i)
+                if (Lower(text[offset + i]) != Lower(token[i])) return false;
+            return true;
+        }
+        bool IsSecretBoundary(wchar_t value) noexcept
+        { return !std::iswalnum(value) && value != L'_'; }
+
+        std::wstring RedactSensitiveText(std::wstring_view input, std::uint64_t& redactedValues)
+        {
+            constexpr std::size_t MaximumLogFieldLength = 65536;
+            std::wstring output(input.substr(0, MaximumLogFieldLength));
+            if (input.size() > MaximumLogFieldLength) output += L" [TRUNCATED]";
+            constexpr std::wstring_view marker = L"[REDACTED]";
+            const std::wstring_view keys[] = {
+                L"authorization", L"proxy-authorization", L"set-cookie", L"cookie",
+                L"client_secret", L"client-secret", L"refresh_token", L"refresh-token",
+                L"access_token", L"access-token", L"api_key", L"api-key", L"apikey",
+                L"secret_key", L"secret-key", L"access_key", L"access-key",
+                L"private_key", L"private-key", L"password", L"passwd", L"pwd",
+                L"token", L"secret", L"credential", L"sessionid", L"session_id"
+            };
+            auto replaceValue = [&](std::size_t begin, std::size_t end)
+            {
+                if (begin >= end || end > output.size()) return;
+                output.replace(begin, end - begin, marker);
+                ++redactedValues;
+            };
+
+            for (std::size_t i = 0; i < output.size();)
+            {
+                bool replaced = false;
+                if (EqualInsensitive(output, i, L"-----BEGIN ") &&
+                    output.find(L"PRIVATE KEY-----", i) != std::wstring::npos)
+                {
+                    const auto endHeader = output.find(L"-----", i + 11);
+                    const auto endMarker = output.find(L"-----END ", endHeader == std::wstring::npos ? i : endHeader);
+                    const auto endBlock = endMarker == std::wstring::npos ? std::wstring::npos : output.find(L"-----", endMarker + 9);
+                    if (endBlock != std::wstring::npos)
+                    {
+                        replaceValue(i, endBlock + 5);
+                        i += marker.size();
+                        continue;
+                    }
+                }
+                if (EqualInsensitive(output, i, L"bearer ") || EqualInsensitive(output, i, L"basic "))
+                {
+                    const auto begin = i + (EqualInsensitive(output, i, L"bearer ") ? 7 : 6);
+                    auto end = begin;
+                    while (end < output.size() && output[end] != L' ' && output[end] != L'\t' &&
+                        output[end] != L'\r' && output[end] != L'\n' && output[end] != L',' &&
+                        output[end] != L';' && output[end] != L'"' && output[end] != L'\'')
+                        ++end;
+                    if (end > begin)
+                    {
+                        replaceValue(begin, end);
+                        i = begin + marker.size();
+                        continue;
+                    }
+                }
+                for (const auto key : keys)
+                {
+                    if (!EqualInsensitive(output, i, key)) continue;
+                    if (i > 0 && !IsSecretBoundary(output[i - 1])) continue;
+                    std::size_t separator = i + key.size();
+                    while (separator < output.size() &&
+                        (output[separator] == L' ' || output[separator] == L'\t' ||
+                         output[separator] == L'"' || output[separator] == L'\''))
+                        ++separator;
+                    if (separator >= output.size() ||
+                        (output[separator] != L':' && output[separator] != L'=')) continue;
+                    std::size_t begin = separator + 1;
+                    while (begin < output.size() &&
+                        (output[begin] == L' ' || output[begin] == L'\t' ||
+                         output[begin] == L'"' || output[begin] == L'\''))
+                        ++begin;
+                    if (begin >= output.size()) continue;
+                    const bool header = EqualInsensitive(output, i, L"authorization") ||
+                        EqualInsensitive(output, i, L"proxy-authorization") ||
+                        EqualInsensitive(output, i, L"cookie") || EqualInsensitive(output, i, L"set-cookie");
+                    const wchar_t quote = (separator + 1 < output.size() &&
+                        (output[separator + 1] == L'"' || output[separator + 1] == L'\''))
+                        ? output[separator + 1] : L'\0';
+                    std::size_t end = begin;
+                    if (quote != L'\0')
+                    {
+                        end = output.find(quote, begin);
+                        if (end == std::wstring::npos) end = output.size();
+                    }
+                    else
+                    {
+                        while (end < output.size() && output[end] != L'\r' && output[end] != L'\n' &&
+                            (header || (output[end] != L' ' && output[end] != L'\t' &&
+                             output[end] != L',' && output[end] != L';' && output[end] != L'&' &&
+                             output[end] != L'"' && output[end] != L'\'')))
+                            ++end;
+                    }
+                    if (end > begin)
+                    {
+                        replaceValue(begin, end);
+                        i = begin + marker.size();
+                        replaced = true;
+                        break;
+                    }
+                }
+                if (replaced) continue;
+                if (std::iswalnum(output[i]) || output[i] == L'_' || output[i] == L'-')
+                {
+                    std::size_t end = i, segmentLength = 0;
+                    unsigned int dots = 0;
+                    bool longSegments = true;
+                    while (end < output.size())
+                    {
+                        const wchar_t ch = output[end];
+                        if (std::iswalnum(ch) || ch == L'_' || ch == L'-')
+                        { ++segmentLength; ++end; continue; }
+                        if (ch == L'.' && dots < 2)
+                        { if (segmentLength < 8) longSegments = false; segmentLength = 0; ++dots; ++end; continue; }
+                        break;
+                    }
+                    if (dots == 2 && segmentLength >= 8 && longSegments)
+                    {
+                        replaceValue(i, end);
+                        i += marker.size();
+                        continue;
+                    }
+                }
+                ++i;
+            }
+            return output;
+        }
 
         std::wstring FormatLine(const LogRecord& record)
         {
@@ -397,6 +535,7 @@ namespace GPlatform::Core
                 config ? config->retentionPolicy : LogRetentionPolicy{});
         }
         state.queue.clear(); state.accepted = state.written = state.dropped = state.filtered = 0;
+        state.redactedValues = 0;
         state.stopping = false; state.writing = false;
         try { state.writer = std::thread(&Logger::WriterLoop); state.running = true; return true; }
         catch (...) { state.file.close(); return false; }
@@ -421,12 +560,12 @@ namespace GPlatform::Core
             { std::lock_guard lock(state.mutex); ++state.filtered; return; }
             QueuedRecord record;
             record.level = level;
-            record.message.assign(message);
-            record.source.assign(source);
-            record.category.assign(category);
+            record.message = RedactSensitiveText(message, record.redactedValues);
+            record.source = RedactSensitiveText(source, record.redactedValues);
+            record.category = RedactSensitiveText(category, record.redactedValues);
             record.timestamp = std::chrono::system_clock::now();
             record.threadId = static_cast<std::uint64_t>(GetCurrentThreadId());
-            record.subsystem.assign(subsystem.empty() ? (source.empty() ? L"General" : source) : subsystem);
+            record.subsystem = RedactSensitiveText(subsystem.empty() ? (source.empty() ? L"General" : source) : subsystem, record.redactedValues);
             record.trace = TraceContext::Current();
             std::unique_lock lock(state.mutex);
             if (!state.running || state.stopping)
@@ -455,6 +594,7 @@ namespace GPlatform::Core
                 state.hasSpace.wait(lock, [&state] { return state.queue.size() < QueueCapacity || state.stopping || !state.running; });
                 if (state.stopping || !state.running) { ++state.dropped; return; }
             }
+            state.redactedValues += record.redactedValues;
             state.queue.emplace_back(std::move(record));
             ++state.accepted;
             lock.unlock(); state.hasWork.notify_one();
@@ -607,7 +747,7 @@ namespace GPlatform::Core
         return { state.accepted, state.written, state.dropped, state.filtered, state.queue.size(), QueueCapacity,
             state.running, state.retentionDeletedFiles.load(), state.retentionDeletedBytes.load(),
             state.retentionProtectedFiles.load(), state.retentionErrors.load(),
-            state.lastRetentionSweepUnixSeconds.load() };
+            state.lastRetentionSweepUnixSeconds.load(), state.redactedValues };
     }
     bool Logger::SetRuntimeConfig(RuntimeLogConfig config) noexcept
     {
