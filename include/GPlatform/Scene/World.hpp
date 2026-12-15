@@ -393,12 +393,14 @@ namespace GPlatform::Scene
                 batch.complete = false;
                 return batch;
             }
-            for (const auto& change : m_changeJournal)
+            const auto first = std::upper_bound(m_changeJournal.begin(), m_changeJournal.end(), cursor,
+                [](std::uint64_t sequence, const WorldChangeRecord& record) {
+                    return sequence < record.sequence;
+                });
+            for (auto it = first; it != m_changeJournal.end() && batch.changes.size() < maxRecords; ++it)
             {
-                if (change.sequence <= cursor) continue;
-                if (batch.changes.size() >= maxRecords) break;
-                batch.changes.push_back(change);
-                batch.nextCursor = change.sequence;
+                batch.changes.push_back(*it);
+                batch.nextCursor = it->sequence;
             }
             return batch;
         }
@@ -414,8 +416,12 @@ namespace GPlatform::Scene
         {
             if (!HasComponent<T>(id)) return;
             RecordChange(id, WorldChangeKind::ComponentUpdated, std::type_index(typeid(T)));
-            if (m_events) m_events->Publish(ComponentLifecycleEvent{id, GetHandle(id),
-                std::type_index(typeid(T)), ComponentLifecycleAction::Updated});
+            if (m_events)
+            {
+                m_events->Publish(ComponentLifecycleEvent{id, GetHandle(id),
+                    std::type_index(typeid(T)), ComponentLifecycleAction::Updated});
+                m_events->Publish(ComponentChangedEvent{id, std::type_index(typeid(T)), true});
+            }
         }
 
         // Copies every registered component for one entity. Returns false if a
