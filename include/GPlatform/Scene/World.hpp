@@ -153,7 +153,10 @@ namespace GPlatform::Scene
         template<class Event> void PublishEvent(const Event& event) const { if (m_events) m_events->Publish(event); }
         [[nodiscard]] EntityId CreateEntity(std::string name = "Entity", EntityId requestedId = 0);
         [[nodiscard]] bool DestroyEntity(EntityId id);
+        // Handle overloads reject stale generations and handles from other worlds.
+        [[nodiscard]] bool DestroyEntity(EntityHandle handle);
         [[nodiscard]] Entity* FindEntity(EntityId id) noexcept;
+        [[nodiscard]] Entity* FindEntity(EntityHandle handle) noexcept;
         [[nodiscard]] EntityHandle GetHandle(EntityId id) const noexcept;
         [[nodiscard]] bool IsAlive(EntityHandle handle) const noexcept;
         // parentId == 0 detaches the child and makes it a root entity.
@@ -201,6 +204,13 @@ namespace GPlatform::Scene
         }
 
         template<class T, class... Args>
+        T& AddComponent(EntityHandle handle, Args&&... args)
+        {
+            if (!IsAlive(handle)) throw std::invalid_argument("Entity handle is stale or belongs to another world");
+            return AddComponent<T>(handle.id, std::forward<Args>(args)...);
+        }
+
+        template<class T, class... Args>
         T& AddComponent(EntityId id, Args&&... args)
         {
             if (!FindEntity(id)) throw std::invalid_argument("Entity does not exist");
@@ -230,12 +240,27 @@ namespace GPlatform::Scene
             return it == pool->values.end() ? nullptr : &it->second;
         }
 
+        template<class T> T* GetComponent(EntityHandle handle) noexcept
+        {
+            return IsAlive(handle) ? GetComponent<T>(handle.id) : nullptr;
+        }
+
+        template<class T> const T* GetComponent(EntityHandle handle) const noexcept
+        {
+            return IsAlive(handle) ? GetComponent<T>(handle.id) : nullptr;
+        }
+
         template<class T> const T* GetComponent(EntityId id) const noexcept
         {
             const auto* pool = FindPool<T>();
             if (!pool) return nullptr;
             const auto it = pool->values.find(id);
             return it == pool->values.end() ? nullptr : &it->second;
+        }
+
+        template<class T> bool RemoveComponent(EntityHandle handle)
+        {
+            return IsAlive(handle) && RemoveComponent<T>(handle.id);
         }
 
         template<class T> bool RemoveComponent(EntityId id)
