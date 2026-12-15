@@ -52,6 +52,10 @@ See [docs/ASYNC_SCENE_LOADING.md](docs/ASYNC_SCENE_LOADING.md) for worker-thread
 See [docs/SCENE_INSTANCING.md](docs/SCENE_INSTANCING.md) for deep scene-template snapshots, independent scene/world instances, entity/component cloning, hierarchy preservation, ownership boundaries, and integration tests.
 
 
+## Scene recovery
+
+See [docs/SCENE_RECOVERY_SYSTEM.md](docs/SCENE_RECOVERY_SYSTEM.md) for validated disk checkpoints, automatic pre-overwrite backups, bounded retention, and fallback recovery.
+
 ## Scene runtime synchronization
 
 See [docs/SCENE_RUNTIME_SYNCHRONIZATION.md](docs/SCENE_RUNTIME_SYNCHRONIZATION.md) for the scheduler-integrated final scene synchronization stage, per-consumer world-change cursors, scene-generation invalidation, full resynchronization, retry behavior, and runtime integration boundaries.
