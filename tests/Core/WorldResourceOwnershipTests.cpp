@@ -111,13 +111,25 @@ namespace
         WorldRuntimeIsolation isolation;
         std::uint64_t firstObserved = 0;
         std::uint64_t secondObserved = 0;
+        std::uint64_t firstInitializerWorld = 0;
+        bool firstResourceAcquiredInTick = false;
+        int isolatedResourceDestroyed = 0;
 
         Require(first.Create() && second.Create(), "Runtime isolation worlds could not be created.");
         Require(isolation.RegisterWorld(first) && isolation.RegisterWorld(second),
             "Runtime isolation partitions could not be registered.");
-        Require(first.RegisterSystem("observe-first", 0, [&](World&, float)
+        Require(first.AddInitializer([&](World& world, std::string&)
+        {
+            firstInitializerWorld = WorldRuntimeIsolation::CurrentWorldId();
+            return isolation.RegisterResource(world.GetWorldId(), world, "private/mesh",
+                std::make_shared<TextureResource>(&isolatedResourceDestroyed));
+        }), "First world resource initializer could not be registered.");
+        Require(first.RegisterSystem("observe-first", 0, [&](World& world, float)
         {
             firstObserved = WorldRuntimeIsolation::CurrentWorldId();
+            auto lease = isolation.AcquireResource<TextureResource>(
+                world.GetWorldId(), world, "private/mesh");
+            firstResourceAcquiredInTick = static_cast<bool>(lease);
         }), "First world observer system could not be registered.");
         Require(second.RegisterSystem("observe-second", 0, [&](World&, float)
         {
@@ -125,11 +137,18 @@ namespace
         }), "Second world observer system could not be registered.");
         Require(isolation.Initialize(first) && isolation.Initialize(second),
             "Runtime isolation worlds could not be initialized.");
-        Require(first.Start() && second.Start(), "Runtime isolation worlds could not start.");
-
         const auto firstId = first.GetWorld()->GetWorldId();
         const auto secondId = second.GetWorld()->GetWorldId();
+        Require(firstInitializerWorld == firstId,
+            "World initialization callbacks did not run inside their sandbox.");
+        Require(!isolation.AcquireResource<TextureResource>(
+            firstId, *first.GetWorld(), "private/mesh"),
+            "Resource borrowing was allowed outside the owning world scope.");
+        Require(first.Start() && second.Start(), "Runtime isolation worlds could not start.");
+
         Require(isolation.Tick(first, 1.0f), "First isolated world tick failed.");
+        Require(firstResourceAcquiredInTick,
+            "A world could not acquire its own resource inside its runtime scope.");
         Require(firstObserved == firstId && WorldRuntimeIsolation::CurrentWorldId() == 0,
             "First world execution escaped its isolation scope.");
         Require(isolation.Tick(second, 1.0f), "Second isolated world tick failed.");
@@ -146,6 +165,8 @@ namespace
             "Nested execution was allowed to cross world boundaries.");
         Require(isolation.Shutdown(first) && isolation.Shutdown(second),
             "Runtime isolation lifecycle cleanup failed.");
+        Require(isolatedResourceDestroyed == 1,
+            "World shutdown did not release the resource owned by its sandbox.");
         Require(isolation.PartitionCount() == 2,
             "World shutdown unexpectedly destroyed the isolation manager's partition records.");
         isolation.UnregisterWorld(firstId);
