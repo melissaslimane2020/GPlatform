@@ -369,7 +369,12 @@ namespace GPlatform::Core
         {
             { std::lock_guard fileLock(state.fileMutex); state.file.flush(); }
             const auto sinks = SnapshotSinks(state);
-            for (const auto& sink : sinks) if (sink) (void)sink->Flush();
+            for (const auto& sink : sinks)
+            {
+                if (!sink) continue;
+                try { (void)sink->Flush(); }
+                catch (...) { OutputDebugStringW(L"[GPlatform] A custom log sink failed during shutdown flush.\n"); }
+            }
         }
         catch (...) {}
         {
@@ -391,7 +396,12 @@ namespace GPlatform::Core
             { std::lock_guard fileLock(state.fileMutex); state.file.flush(); if (!state.file.good()) return false; }
             const auto sinks = SnapshotSinks(state);
             bool success = true;
-            for (const auto& sink : sinks) if (sink && !sink->Flush()) success = false;
+            for (const auto& sink : sinks)
+            {
+                if (!sink) continue;
+                try { if (!sink->Flush()) success = false; }
+                catch (...) { success = false; }
+            }
             return success;
         }
         catch (...) { return false; }
