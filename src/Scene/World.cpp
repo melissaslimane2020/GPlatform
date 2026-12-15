@@ -153,6 +153,7 @@ namespace GPlatform::Scene
             if (!pool || !pool->Contains(destinationId)) continue;
             replacedComponents.push_back(type);
             pool->Erase(destinationId);
+            RecordChange(destinationId, WorldChangeKind::ComponentDestroyed, type, destinationHandle);
         }
         RefreshArchetype(destinationId);
         if (m_events)
