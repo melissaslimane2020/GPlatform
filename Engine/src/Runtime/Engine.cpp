@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <chrono>
+#include <algorithm>
 namespace Engine {
 EngineRuntime::~EngineRuntime(){shutdown();}
 Result<void> EngineRuntime::add_subsystem(std::unique_ptr<ISubsystem> s){return add_subsystem(std::move(s),{});}
@@ -88,6 +89,7 @@ Result<void> EngineRuntime::tick(){
  if(tick_count_==std::numeric_limits<std::uint64_t>::max())return Result<void>::failure(ErrorCode::InvalidState,"Simulation tick counter exhausted");
  const auto tick_begin=std::chrono::steady_clock::now();
  const auto dt=deterministic_mode_?fixed_delta_:clock_.tick();++tick_count_;
+ auto deactivate=[this](std::size_t index){const auto it=std::find(started_order_.begin(),started_order_.end(),index);if(it!=started_order_.end()){systems_[index]->stop();started_order_.erase(it);}};
  for(const auto i:execution_order_){
   if(health_[i]!=SubsystemHealth::Initialized)continue;
   std::string unavailable_dependency;
@@ -96,7 +98,7 @@ Result<void> EngineRuntime::tick(){
    if(!unavailable_dependency.empty())break;
   }
   if(!unavailable_dependency.empty()){
-   const auto quarantine_stop=std::chrono::steady_clock::now();systems_[i]->shutdown();observability_.record_shutdown(systems_[i]->name(),static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-quarantine_stop).count()));health_[i]=SubsystemHealth::Quarantined;
+   deactivate(i);const auto quarantine_stop=std::chrono::steady_clock::now();systems_[i]->shutdown();observability_.record_shutdown(systems_[i]->name(),static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-quarantine_stop).count()));health_[i]=SubsystemHealth::Quarantined;
    observability_.record_event("quarantine",systems_[i]->name(),"dependency is not healthy");
    Error fault{ErrorCode::InvalidState,"Subsystem dependency is not healthy",unavailable_dependency};
    if(faults_.size()<256)faults_.push_back({std::string(systems_[i]->name()),std::move(fault),tick_count_});
@@ -112,13 +114,13 @@ Result<void> EngineRuntime::tick(){
    observability_.record_update(systems_[i]->name(),ns,false);observability_.record_event("error",systems_[i]->name(),e.what());
    Error fault{ErrorCode::Internal,e.what(),std::string(systems_[i]->name())};if(faults_.size()<256)faults_.push_back({std::string(systems_[i]->name()),fault,tick_count_});
    if(fault_policy_==FaultIsolationPolicy::FailFast){state_=EngineState::Failed;observability_.set_engine_state("failed");const auto total=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-tick_begin).count());observability_.record_tick(total,tick_count_);return Result<void>::failure(std::move(fault));}
-   const auto quarantine_stop=std::chrono::steady_clock::now();systems_[i]->shutdown();observability_.record_shutdown(systems_[i]->name(),static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-quarantine_stop).count()));health_[i]=SubsystemHealth::Quarantined;
+   deactivate(i);const auto quarantine_stop=std::chrono::steady_clock::now();systems_[i]->shutdown();observability_.record_shutdown(systems_[i]->name(),static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-quarantine_stop).count()));health_[i]=SubsystemHealth::Quarantined;
   }catch(...){
    const auto ns=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-update_begin).count());
    observability_.record_update(systems_[i]->name(),ns,false);observability_.record_event("error",systems_[i]->name(),"unknown subsystem update exception");
    Error fault{ErrorCode::Internal,"Unknown subsystem update exception",std::string(systems_[i]->name())};if(faults_.size()<256)faults_.push_back({std::string(systems_[i]->name()),fault,tick_count_});
    if(fault_policy_==FaultIsolationPolicy::FailFast){state_=EngineState::Failed;observability_.set_engine_state("failed");const auto total=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-tick_begin).count());observability_.record_tick(total,tick_count_);return Result<void>::failure(std::move(fault));}
-   const auto quarantine_stop=std::chrono::steady_clock::now();systems_[i]->shutdown();observability_.record_shutdown(systems_[i]->name(),static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-quarantine_stop).count()));health_[i]=SubsystemHealth::Quarantined;
+   deactivate(i);const auto quarantine_stop=std::chrono::steady_clock::now();systems_[i]->shutdown();observability_.record_shutdown(systems_[i]->name(),static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-quarantine_stop).count()));health_[i]=SubsystemHealth::Quarantined;
   }
  }
  const auto total=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-tick_begin).count());
