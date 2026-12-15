@@ -50,7 +50,8 @@ namespace GPlatform::Scene
     {
         if (!HasEditorSandbox() || !m_current ||
             m_current->id != m_editorSandboxBaseSceneId ||
-            m_generation != m_editorSandboxBaseGeneration) return nullptr;
+            m_generation != m_editorSandboxBaseGeneration ||
+            m_current->world.GetChangeCursor() != m_editorSandboxBaseChangeCursor) return nullptr;
         return m_instancing.GetInstance(m_editorSandboxId);
     }
 
