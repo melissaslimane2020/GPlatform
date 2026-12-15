@@ -157,10 +157,13 @@ namespace GPlatform::Scene
         [[nodiscard]] bool DestroyEntity(EntityHandle handle);
         [[nodiscard]] Entity* FindEntity(EntityId id) noexcept;
         [[nodiscard]] Entity* FindEntity(EntityHandle handle) noexcept;
+        [[nodiscard]] const Entity* FindEntity(EntityHandle handle) const noexcept;
         [[nodiscard]] EntityHandle GetHandle(EntityId id) const noexcept;
         [[nodiscard]] bool IsAlive(EntityHandle handle) const noexcept;
         // parentId == 0 detaches the child and makes it a root entity.
         [[nodiscard]] bool SetParent(EntityId childId, EntityId parentId);
+        // An empty parent handle detaches the child; non-empty handles are validated.
+        [[nodiscard]] bool SetParent(EntityHandle child, EntityHandle parent = {});
         [[nodiscard]] EntityId GetParent(EntityId childId) const noexcept;
         [[nodiscard]] const std::vector<EntityId>& GetChildren(EntityId parentId) const noexcept;
         [[nodiscard]] bool GetWorldTransform(EntityId id, WorldTransform& result) const;
