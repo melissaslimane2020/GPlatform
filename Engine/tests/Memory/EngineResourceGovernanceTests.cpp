@@ -15,12 +15,12 @@ static void unit(){EngineResourceGovernor g(1000);setup(g);auto a=g.try_reserve(
 static void integration(){
  Engine::MemoryManager memory(1024);
  assert(memory.set_category_limit("general",768));
- void* p=memory.allocate(700,64);assert(p&&memory.live_bytes()==700);
+ void* p=memory.allocate(700,64);assert(p&&memory.live_bytes()==700);auto leaks=memory.leaks();assert(leaks.size()==1&&leaks.front().second.bytes==700);
  assert(memory.resource_snapshot().global_used==700);
  assert(memory.allocate(100)==nullptr);
  memory.deallocate(p);assert(memory.live_bytes()==0&&memory.resource_snapshot().global_used==0);
  p=memory.allocate(768);assert(p);memory.deallocate(p);
- auto poolResult=memory.create_pool("frame",64,4);assert(poolResult);
+ auto poolResult=memory.create_pool("frame",64,4);assert(poolResult);auto duplicatePool=memory.create_pool("frame",64,4);assert(!duplicatePool);
  assert(memory.resource_snapshot().categories.at("pool:frame").used==256);
  void* pooled=memory.allocate_from_pool("frame",32);assert(pooled);
  memory.deallocate_to_pool("frame",pooled);
