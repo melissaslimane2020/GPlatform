@@ -49,6 +49,7 @@ static void integration(){
  void* texture=memory.allocate("textures",128,64);assert(texture&&memory.live_bytes()==128);
  assert(memory.allocate("textures",1)==nullptr);
  assert(memory.resource_snapshot().categories.at("textures").used==128);
+ assert(memory.live_allocations()==1&&memory.leaks().size()==1);
  memory.deallocate(texture);memory.deallocate(texture);
  assert(memory.resource_snapshot().categories.at("textures").used==0&&memory.live_bytes()==0);
 }
