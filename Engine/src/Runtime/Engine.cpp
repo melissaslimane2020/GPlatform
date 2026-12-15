@@ -11,6 +11,7 @@ namespace Engine {
 EngineRuntime::~EngineRuntime(){shutdown();}
 Result<void> EngineRuntime::add_subsystem(std::unique_ptr<ISubsystem> s){return add_subsystem(std::move(s),{});}
 Result<void> EngineRuntime::add_subsystem(std::unique_ptr<ISubsystem> s,std::vector<std::string> deps){
+ std::lock_guard lifecycle_lock(snapshot_mutex_);
  if(state_!=EngineState::Created)return Result<void>::failure(ErrorCode::InvalidState,"Subsystem registration is closed");
  if(!s)return Result<void>::failure(ErrorCode::InvalidArgument,"Null subsystem");
  const auto name=s->name();if(name.empty()||name.size()>128)return Result<void>::failure(ErrorCode::InvalidArgument,"Subsystem name must contain 1..128 bytes");
@@ -34,11 +35,12 @@ Result<std::vector<std::size_t>> EngineRuntime::build_execution_order()const{
  if(order.size()!=count)return Result<std::vector<std::size_t>>::failure(ErrorCode::InvalidArgument,"Subsystem dependency graph contains a cycle");
  return Result<std::vector<std::size_t>>::success(std::move(order));
 }
-Result<void> EngineRuntime::set_fault_isolation_policy(FaultIsolationPolicy p){if(state_!=EngineState::Created)return Result<void>::failure(ErrorCode::InvalidState,"Fault isolation policy is immutable after initialization starts");if(static_cast<unsigned>(p)>static_cast<unsigned>(FaultIsolationPolicy::QuarantineSubsystem))return Result<void>::failure(ErrorCode::InvalidArgument,"Unknown fault isolation policy");fault_policy_=p;return Result<void>::success();}
-Result<void> EngineRuntime::set_deterministic_execution(std::uint32_t n,std::uint32_t d,std::uint64_t seed){if(state_!=EngineState::Created)return Result<void>::failure(ErrorCode::InvalidState,"Deterministic execution must be configured before initialization");if(n==0||d==0)return Result<void>::failure(ErrorCode::InvalidArgument,"Tick rate numerator and denominator must be positive");const double step=static_cast<double>(d)/static_cast<double>(n);if(!(step>0.0)||!std::isfinite(step))return Result<void>::failure(ErrorCode::InvalidArgument,"Tick rate produces an invalid fixed step");deterministic_mode_=true;tick_rate_numerator_=n;tick_rate_denominator_=d;fixed_delta_=step;rng_state_=seed;return Result<void>::success();}
+Result<void> EngineRuntime::set_fault_isolation_policy(FaultIsolationPolicy p){std::lock_guard lifecycle_lock(snapshot_mutex_);if(state_!=EngineState::Created)return Result<void>::failure(ErrorCode::InvalidState,"Fault isolation policy is immutable after initialization starts");if(static_cast<unsigned>(p)>static_cast<unsigned>(FaultIsolationPolicy::QuarantineSubsystem))return Result<void>::failure(ErrorCode::InvalidArgument,"Unknown fault isolation policy");fault_policy_=p;return Result<void>::success();}
+Result<void> EngineRuntime::set_deterministic_execution(std::uint32_t n,std::uint32_t d,std::uint64_t seed){std::lock_guard lifecycle_lock(snapshot_mutex_);if(state_!=EngineState::Created)return Result<void>::failure(ErrorCode::InvalidState,"Deterministic execution must be configured before initialization");if(n==0||d==0)return Result<void>::failure(ErrorCode::InvalidArgument,"Tick rate numerator and denominator must be positive");const double step=static_cast<double>(d)/static_cast<double>(n);if(!(step>0.0)||!std::isfinite(step))return Result<void>::failure(ErrorCode::InvalidArgument,"Tick rate produces an invalid fixed step");deterministic_mode_=true;tick_rate_numerator_=n;tick_rate_denominator_=d;fixed_delta_=step;rng_state_=seed;return Result<void>::success();}
 std::uint64_t EngineRuntime::random_u64()noexcept{rng_state_+=0x9E3779B97F4A7C15ull;std::uint64_t z=rng_state_;z=(z^(z>>30))*0xBF58476D1CE4E5B9ull;z=(z^(z>>27))*0x94D049BB133111EBull;return z^(z>>31);}
 double EngineRuntime::random_unit()noexcept{return static_cast<double>(random_u64()>>11)*(1.0/9007199254740992.0);}
 Result<void> EngineRuntime::initialize(std::size_t n){
+ std::lock_guard lifecycle_lock(snapshot_mutex_);
  if(state_!=EngineState::Created)return Result<void>::failure(ErrorCode::InvalidState,"Invalid initialize transition");
  auto planned=build_execution_order();if(!planned)return Result<void>::failure(planned.error());execution_order_=std::move(planned.value());state_=EngineState::Initializing;observability_.set_engine_state("initializing");
  try{workers_=std::make_unique<ThreadPool>(n);}catch(const std::exception& e){state_=EngineState::Failed;observability_.set_engine_state("failed");observability_.record_event("error",{},"worker pool creation failed");return Result<void>::failure(ErrorCode::Internal,e.what(),"worker pool creation");}catch(...){state_=EngineState::Failed;observability_.set_engine_state("failed");observability_.record_event("error",{},"worker pool creation failed");return Result<void>::failure(ErrorCode::Internal,"Worker pool creation failed");}
@@ -52,7 +54,34 @@ Result<void> EngineRuntime::initialize(std::size_t n){
  }
  state_=EngineState::Initialized;observability_.set_engine_state("initialized");return Result<void>::success();
 }
-Result<void> EngineRuntime::start(){if(state_!=EngineState::Initialized)return Result<void>::failure(ErrorCode::InvalidState,"Engine is not initialized");clock_.reset();state_=EngineState::Running;observability_.set_engine_state("running");return Result<void>::success();}
+Result<void> EngineRuntime::start(){
+ std::lock_guard lifecycle_lock(snapshot_mutex_);
+ if(state_!=EngineState::Initialized&&state_!=EngineState::Paused)return Result<void>::failure(ErrorCode::InvalidState,"Engine is not initialized or paused");
+ const auto previous_state=state_;
+ for(const auto i:execution_order_){
+  if(health_[i]!=SubsystemHealth::Initialized)continue;
+  Result<void> result=Result<void>::success();
+  try{result=systems_[i]->start();}
+  catch(const std::exception& e){result=Result<void>::failure(ErrorCode::Internal,e.what(),std::string(systems_[i]->name()));}
+  catch(...){result=Result<void>::failure(ErrorCode::Internal,"Unknown subsystem start exception",std::string(systems_[i]->name()));}
+  if(!result){
+   systems_[i]->stop();
+   while(!started_order_.empty()){const auto previous=started_order_.back();started_order_.pop_back();systems_[previous]->stop();}
+   state_=previous_state;
+   observability_.record_event("error",systems_[i]->name(),"subsystem start failed; started subsystems rolled back");
+   return Result<void>::failure(result.error());
+  }
+  started_order_.push_back(i);
+ }
+ clock_.reset();state_=EngineState::Running;observability_.set_engine_state("running");return Result<void>::success();
+}
+Result<void> EngineRuntime::stop(){
+ std::lock_guard lifecycle_lock(snapshot_mutex_);
+ if(state_==EngineState::Paused)return Result<void>::success();
+ if(state_!=EngineState::Running)return Result<void>::failure(ErrorCode::InvalidState,"Engine is not running");
+ while(!started_order_.empty()){const auto i=started_order_.back();started_order_.pop_back();systems_[i]->stop();}
+ state_=EngineState::Paused;observability_.set_engine_state("paused");return Result<void>::success();
+}
 Result<void> EngineRuntime::tick(){
  std::lock_guard snapshot_lock(snapshot_mutex_);
  if(state_!=EngineState::Running)return Result<void>::failure(ErrorCode::InvalidState,"Engine is not running");
@@ -97,7 +126,7 @@ Result<void> EngineRuntime::tick(){
  return Result<void>::success();
 }
 Result<EngineRuntimeSnapshot> EngineRuntime::capture_snapshot()const{
- std::lock_guard lock(snapshot_mutex_);if(state_!=EngineState::Initialized&&state_!=EngineState::Running)return Result<EngineRuntimeSnapshot>::failure(ErrorCode::InvalidState,"Snapshots require an initialized or running runtime");
+ std::lock_guard lock(snapshot_mutex_);if(state_!=EngineState::Initialized&&state_!=EngineState::Paused&&state_!=EngineState::Running)return Result<EngineRuntimeSnapshot>::failure(ErrorCode::InvalidState,"Snapshots require an initialized or running runtime");
  EngineRuntimeSnapshot s;s.tick_count=tick_count_;s.deterministic=deterministic_mode_;s.tick_rate_numerator=tick_rate_numerator_;s.tick_rate_denominator=tick_rate_denominator_;s.rng_state=rng_state_;s.fault_policy=fault_policy_;s.faults=faults_;s.subsystems.reserve(systems_.size());
  for(std::size_t i=0;i<systems_.size();++i){Result<Serialization::Value> v=Result<Serialization::Value>::failure(ErrorCode::Internal,"Subsystem snapshot failed");try{v=systems_[i]->capture_state();}catch(const std::exception& e){return Result<EngineRuntimeSnapshot>::failure(ErrorCode::Internal,e.what(),std::string(systems_[i]->name()));}catch(...){return Result<EngineRuntimeSnapshot>::failure(ErrorCode::Internal,"Unknown subsystem snapshot exception",std::string(systems_[i]->name()));}if(!v)return Result<EngineRuntimeSnapshot>::failure(v.error());s.subsystems.push_back({std::string(systems_[i]->name()),health_[i],std::move(v.value())});}
  return Result<EngineRuntimeSnapshot>::success(std::move(s));
@@ -115,7 +144,11 @@ Result<void> EngineRuntime::restore_snapshot(const EngineRuntimeSnapshot& snapsh
  tick_count_=snapshot.tick_count;deterministic_mode_=snapshot.deterministic;tick_rate_numerator_=snapshot.tick_rate_numerator;tick_rate_denominator_=snapshot.tick_rate_denominator;fixed_delta_=delta;rng_state_=snapshot.rng_state;fault_policy_=snapshot.fault_policy;faults_=snapshot.faults;observability_.set_tick_count(tick_count_);return Result<void>::success();
 }
 void EngineRuntime::shutdown()noexcept{
- std::lock_guard lock(snapshot_mutex_);if(state_==EngineState::Created||state_==EngineState::Stopped)return;state_=EngineState::Stopping;observability_.set_engine_state("stopping");
+ std::lock_guard lock(snapshot_mutex_);
+ if(state_==EngineState::Stopped)return;
+ if(state_==EngineState::Created){state_=EngineState::Stopped;observability_.set_engine_state("stopped");return;}
+ state_=EngineState::Stopping;observability_.set_engine_state("stopping");
+ while(!started_order_.empty()){const auto i=started_order_.back();started_order_.pop_back();systems_[i]->stop();}
  while(!initialized_order_.empty()){const auto i=initialized_order_.back();initialized_order_.pop_back();if(health_[i]==SubsystemHealth::Initialized){const auto begin=std::chrono::steady_clock::now();systems_[i]->shutdown();const auto ns=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count());observability_.record_shutdown(systems_[i]->name(),ns);}if(health_[i]!=SubsystemHealth::Quarantined)health_[i]=SubsystemHealth::Stopped;}
  advanced_events_.stop();if(workers_){workers_->shutdown();workers_.reset();}state_=EngineState::Stopped;observability_.set_engine_state("stopped");
 }
