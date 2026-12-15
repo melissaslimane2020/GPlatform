@@ -156,10 +156,22 @@ namespace GPlatform::Scene
             if (!entry) return Fail(error, "World ID was not found.");
             const auto previousWorldId = entry->lifecycle->GetWorld()
                 ? entry->lifecycle->GetWorld()->GetWorldId() : 0;
-            if (!entry->lifecycle->Reset(error)) return false;
+            if (!entry->lifecycle->Shutdown())
+                return Fail(error, entry->lifecycle->LastError());
             m_runtimeIsolation.UnregisterWorld(previousWorldId);
+            if (!entry->lifecycle->Create(error)) return false;
             if (!m_runtimeIsolation.RegisterWorld(*entry->lifecycle))
-                return Fail(error, "World reset succeeded but its new isolation partition could not be registered.");
+                return Fail(error, "A new runtime isolation partition could not be registered after reset.");
+            try
+            {
+                auto runtimeScope = m_runtimeIsolation.Enter(entry->lifecycle->GetWorld()->GetWorldId());
+                (void)runtimeScope;
+                if (!entry->lifecycle->Initialize(error)) return false;
+            }
+            catch (const std::exception& exception)
+            {
+                return Fail(error, exception.what());
+            }
             ClearError();
             return true;
         }
