@@ -22,6 +22,7 @@ namespace GPlatform::Scene
         Queued,
         Loading,
         ReadyToCommit,
+        Committing,
         Active,
         Failed,
         Cancelled
@@ -117,7 +118,8 @@ namespace GPlatform::Scene
             if (!request) return false;
             std::scoped_lock commitLock(request->commitMutex);
             const auto state = request->state.load(std::memory_order_acquire);
-            if (state == AsyncSceneLoadState::Active ||
+            if (state == AsyncSceneLoadState::Committing ||
+                state == AsyncSceneLoadState::Active ||
                 state == AsyncSceneLoadState::Failed ||
                 state == AsyncSceneLoadState::Cancelled)
                 return false;
@@ -128,18 +130,13 @@ namespace GPlatform::Scene
 
         void CancelAll() noexcept
         {
+            // Shutdown cancellation is cooperative and must not acquire a request's
+            // commit lock while holding the registry lock (callbacks may query status).
             std::scoped_lock lock(m_requestsMutex);
             for (const auto& [id, request] : m_requests)
             {
                 (void)id;
-                std::scoped_lock commitLock(request->commitMutex);
-                const auto state = request->state.load(std::memory_order_acquire);
-                if (state != AsyncSceneLoadState::Active &&
-                    state != AsyncSceneLoadState::Failed)
-                {
-                    request->cancelRequested.store(true, std::memory_order_release);
-                    request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
-                }
+                request->cancelRequested.store(true, std::memory_order_release);
             }
         }
 
@@ -206,30 +203,40 @@ namespace GPlatform::Scene
                     continue;
                 }
 
-                std::scoped_lock commitLock(request->commitMutex);
-                if (result.cancelled || request->cancelRequested.load(std::memory_order_acquire))
                 {
-                    request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
-                    continue;
-                }
-                if (!result.candidate)
-                {
-                    SetError(*request, result.error.empty()
-                        ? "Scene loading produced no candidate." : result.error);
-                    request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
-                    continue;
-                }
-
-                if (!manager.ActivateLoadedScene(std::move(*result.candidate), request->path))
-                {
-                    SetError(*request, manager.LastError().empty()
-                        ? "SceneManager rejected the loaded scene." : manager.LastError());
-                    request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
-                    continue;
+                    std::scoped_lock commitLock(request->commitMutex);
+                    if (result.cancelled || request->cancelRequested.load(std::memory_order_acquire))
+                    {
+                        request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
+                        continue;
+                    }
+                    if (!result.candidate)
+                    {
+                        SetError(*request, result.error.empty()
+                            ? "Scene loading produced no candidate." : result.error);
+                        request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
+                        continue;
+                    }
+                    // Reserve the commit before releasing the lock. Cancel() now
+                    // rejects this request, while EventBus callbacks remain free
+                    // to query loader state during SceneManager activation.
+                    request->state.store(AsyncSceneLoadState::Committing, std::memory_order_release);
                 }
 
-                request->progress.store(1.0f, std::memory_order_release);
-                request->state.store(AsyncSceneLoadState::Active, std::memory_order_release);
+                const bool activated = manager.ActivateLoadedScene(
+                    std::move(*result.candidate), request->path);
+                {
+                    std::scoped_lock commitLock(request->commitMutex);
+                    if (!activated)
+                    {
+                        SetError(*request, manager.LastError().empty()
+                            ? "SceneManager rejected the loaded scene." : manager.LastError());
+                        request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
+                        continue;
+                    }
+                    request->progress.store(1.0f, std::memory_order_release);
+                    request->state.store(AsyncSceneLoadState::Active, std::memory_order_release);
+                }
                 ++committed;
             }
             return committed;
