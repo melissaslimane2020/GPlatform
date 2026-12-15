@@ -19,52 +19,178 @@ namespace GPlatform::Scene
         if (m_current) m_current->world.SetEventBus(m_events);
     }
 
-    void SceneManager::PublishActivated()
+    void SceneManager::Transition(SceneLifecycleState next, const char* reason) noexcept
+    {
+        const auto previous = m_state;
+        m_state = next;
+        if (!m_events) return;
+        try
+        {
+            m_events->Publish(SceneLifecycleChangedEvent{
+                previous, next, m_generation,
+                m_current ? m_current->id : std::string{},
+                reason ? reason : std::string{}});
+        }
+        catch (...) {}
+    }
+
+    void SceneManager::RecordFailure(const char* reason, SceneLifecycleState restoreState) noexcept
+    {
+        m_lastError = reason ? reason : "Unknown scene lifecycle failure.";
+        Transition(SceneLifecycleState::Failed, m_lastError.c_str());
+        Transition(restoreState, "previous scene state restored after failure");
+    }
+
+    void SceneManager::PublishActivated() noexcept
     {
         if (m_events && m_current)
-            m_events->Publish(SceneActivatedEvent{m_current->id, m_current->name, m_currentPath});
+        {
+            try { m_events->Publish(SceneActivatedEvent{m_current->id, m_current->name, m_currentPath}); }
+            catch (...) {}
+        }
     }
 
     Scene& SceneManager::NewScene(std::wstring name)
     {
+        Transition(SceneLifecycleState::Creating, "scene creation started");
         ScenePtr next(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
         next->id = Core::NewGuid();
         next->name = std::move(name);
         m_current = std::move(next);
         m_currentPath.clear();
+        ++m_generation;
+        m_lastError.clear();
         BindCurrentScene();
+        Transition(SceneLifecycleState::Active, "new scene activated");
         PublishActivated();
         return *m_current;
     }
 
     bool SceneManager::OpenScene(const std::filesystem::path& path)
     {
-        ScenePtr candidate(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
-        if (!SceneSerializer::Load(*candidate, path)) return false;
-        m_current = std::move(candidate);
-        m_currentPath = path;
-        BindCurrentScene();
-        PublishActivated();
-        return true;
+        const auto restoreState = m_current ? SceneLifecycleState::Active : SceneLifecycleState::Empty;
+        if (path.empty())
+        {
+            RecordFailure("Scene path is empty.", restoreState);
+            return false;
+        }
+
+        Transition(SceneLifecycleState::Loading, "scene loading started");
+        try
+        {
+            ScenePtr candidate(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
+            if (!SceneSerializer::Load(*candidate, path))
+            {
+                RecordFailure("Scene file could not be loaded or failed validation.", restoreState);
+                return false;
+            }
+            candidate->dirty = false;
+            m_current = std::move(candidate);
+            m_currentPath = path;
+            ++m_generation;
+            m_lastError.clear();
+            BindCurrentScene();
+            Transition(SceneLifecycleState::Active, "loaded scene activated");
+            PublishActivated();
+            return true;
+        }
+        catch (const std::exception& exception)
+        {
+            RecordFailure(exception.what(), restoreState);
+            return false;
+        }
+        catch (...)
+        {
+            RecordFailure("Unknown error while loading scene.", restoreState);
+            return false;
+        }
     }
 
     void SceneManager::Close() noexcept
     {
-        if (m_current && m_events)
+        if (!m_current)
+        {
+            m_currentPath.clear();
+            if (m_state != SceneLifecycleState::Empty)
+                Transition(SceneLifecycleState::Empty, "scene manager is empty");
+            return;
+        }
+
+        Transition(SceneLifecycleState::Closing, "scene close started");
+        if (m_events)
         {
             try { m_events->Publish(SceneClosedEvent{m_current->id, m_current->name}); }
             catch (...) {}
         }
         m_current.reset();
         m_currentPath.clear();
+        ++m_generation;
+        m_lastError.clear();
+        Transition(SceneLifecycleState::Empty, "scene closed and resources released");
     }
 
     bool SceneManager::SaveCurrentScene()
     {
-        if (!m_current || m_currentPath.empty() || !SceneSerializer::Save(*m_current, m_currentPath)) return false;
+        if (!m_current || m_currentPath.empty())
+        {
+            m_lastError = "Saving requires an active scene with a file path.";
+            return false;
+        }
+
+        Transition(SceneLifecycleState::Saving, "scene save started");
+        if (!SceneSerializer::Save(*m_current, m_currentPath))
+        {
+            RecordFailure("Scene serialization or atomic file commit failed.", SceneLifecycleState::Active);
+            return false;
+        }
         m_current->dirty = false;
-        if (m_events) m_events->Publish(SceneSavedEvent{m_current->id, m_currentPath});
+        m_lastError.clear();
+        Transition(SceneLifecycleState::Active, "scene save committed");
+        if (m_events)
+        {
+            try { m_events->Publish(SceneSavedEvent{m_current->id, m_currentPath}); }
+            catch (...) {}
+        }
         return true;
+    }
+
+    bool SceneManager::ReloadCurrentScene()
+    {
+        if (!m_current || m_currentPath.empty())
+        {
+            m_lastError = "Reload requires an active scene with a saved file path.";
+            return false;
+        }
+
+        Transition(SceneLifecycleState::Loading, "scene reload started");
+        try
+        {
+            ScenePtr candidate(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
+            if (!SceneSerializer::Load(*candidate, m_currentPath))
+            {
+                RecordFailure("Saved scene could not be reloaded; current scene was preserved.",
+                    SceneLifecycleState::Active);
+                return false;
+            }
+            candidate->dirty = false;
+            m_current = std::move(candidate);
+            ++m_generation;
+            m_lastError.clear();
+            BindCurrentScene();
+            Transition(SceneLifecycleState::Active, "saved scene reloaded");
+            PublishActivated();
+            return true;
+        }
+        catch (const std::exception& exception)
+        {
+            RecordFailure(exception.what(), SceneLifecycleState::Active);
+            return false;
+        }
+        catch (...)
+        {
+            RecordFailure("Unknown error while reloading scene.", SceneLifecycleState::Active);
+            return false;
+        }
     }
 
     bool SceneManager::RestoreCurrentSceneFrom(const std::filesystem::path& snapshotPath)
@@ -80,18 +206,38 @@ namespace GPlatform::Scene
         if (!m_current || candidate.id.empty()) return false;
         candidate.dirty = true;
         *m_current = std::move(candidate);
+        ++m_generation;
+        m_lastError.clear();
         BindCurrentScene();
-        try { PublishActivated(); }
-        catch (...) {}
+        Transition(SceneLifecycleState::Active, "active scene replaced");
+        PublishActivated();
         return true;
     }
 
     bool SceneManager::SaveCurrentSceneAs(const std::filesystem::path& path)
     {
-        if (!m_current || path.empty() || !SceneSerializer::Save(*m_current, path)) return false;
+        if (!m_current || path.empty())
+        {
+            m_lastError = "Save As requires an active scene and a destination path.";
+            return false;
+        }
+
+        Transition(SceneLifecycleState::Saving, "scene Save As started");
+        if (!SceneSerializer::Save(*m_current, path))
+        {
+            RecordFailure("Scene Save As serialization or atomic file commit failed.",
+                SceneLifecycleState::Active);
+            return false;
+        }
         m_currentPath = path;
         m_current->dirty = false;
-        if (m_events) m_events->Publish(SceneSavedEvent{m_current->id, m_currentPath});
+        m_lastError.clear();
+        Transition(SceneLifecycleState::Active, "scene Save As committed");
+        if (m_events)
+        {
+            try { m_events->Publish(SceneSavedEvent{m_current->id, m_currentPath}); }
+            catch (...) {}
+        }
         return true;
     }
 }
