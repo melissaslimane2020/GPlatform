@@ -121,6 +121,25 @@ namespace GPlatform::Scene
             return allowed;
         }
 
+        // Enforced deletion path: strong incoming links reject the operation;
+        // successful deletion removes every edge touching the destroyed entity.
+        [[nodiscard]] bool DestroyEntity(const std::string& sceneId, EntityId entityId,
+            std::string* error = nullptr)
+        {
+            World* world = ResolveWorld(sceneId);
+            if (!world || !world->FindEntity(entityId))
+                return Fail("Cannot destroy an entity that is not present in the requested scene.", error);
+            std::vector<std::string> blockers;
+            if (!CanDeleteTarget(sceneId, entityId, &blockers))
+                return Fail("Entity deletion is blocked by one or more live strong scene references.", error);
+            if (!world->DestroyEntity(entityId))
+                return Fail("The owning World rejected entity destruction.", error);
+            (void)RemoveAllFrom(sceneId, entityId);
+            (void)RemoveAllTo(sceneId, entityId);
+            ClearError(error);
+            return true;
+        }
+
         [[nodiscard]] bool Resolve(const SceneEntityReference& reference) const noexcept
         {
             World* source = ResolveWorld(reference.sourceSceneId);
