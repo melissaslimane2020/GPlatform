@@ -152,60 +152,82 @@ namespace GPlatform::Runtime
     public:
         void Update(Scene::World& world, float)
         {
-            // TransformSystem runs before this system and publishes composed world matrices.
-            world.ForEach<CameraComponent, Scene::TransformComponent>(
-                [&](Scene::EntityId id, CameraComponent& camera, Scene::TransformComponent&)
+            // Camera matrices are derived runtime state. Use a stable ID snapshot
+            // and journal only actual matrix/validity changes for downstream consumers.
+            const auto entities = world.Query().With<CameraComponent>()
+                .With<Scene::TransformComponent>().ToVector();
+            for (const Scene::EntityId id : entities)
             {
-                camera.matricesValid = false;
-                if (!camera.active || !(camera.aspectRatio > 0.0f) ||
-                    !(camera.nearPlane > 0.0f) || !(camera.farPlane > camera.nearPlane) ||
-                    !(camera.verticalFovRadians > 0.0f) ||
-                    !(camera.verticalFovRadians < 3.1415926535f)) return;
+                auto* camera = world.GetComponent<CameraComponent>(id);
+                if (!camera) continue;
+                const auto previousView = camera->view;
+                const auto previousProjection = camera->projection;
+                const bool previouslyValid = camera->matricesValid;
+                bool valid = camera->active && camera->aspectRatio > 0.0f &&
+                    camera->nearPlane > 0.0f && camera->farPlane > camera->nearPlane &&
+                    camera->verticalFovRadians > 0.0f &&
+                    camera->verticalFovRadians < 3.1415926535f;
 
                 Scene::WorldTransform composed;
-                if (!world.GetWorldTransform(id, composed)) return;
-                const auto& m = composed.matrix;
-                const std::array<float, 3> position{m[3], m[7], m[11]};
-                // The world matrix transforms local basis vectors. Normalize its +Z
-                // and +X columns to remove scale before constructing an orthonormal view.
-                std::array<float, 3> forward{m[2], m[6], m[10]};
-                const auto normalize = [](std::array<float, 3>& v)
+                if (valid && !world.GetWorldTransform(id, composed)) valid = false;
+                if (valid)
                 {
-                    const float length = std::sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
-                    if (!(length > 1.0e-6f) || !std::isfinite(length)) return false;
-                    for (float& value : v) value /= length;
-                    return true;
-                };
-                if (!normalize(forward)) return;
-                std::array<float, 3> right{m[0], m[4], m[8]};
-                const float projection = right[0]*forward[0] + right[1]*forward[1] + right[2]*forward[2];
-                for (std::size_t i = 0; i < 3; ++i) right[i] -= projection * forward[i];
-                if (!normalize(right)) return;
-                std::array<float, 3> up{
-                    forward[1]*right[2] - forward[2]*right[1],
-                    forward[2]*right[0] - forward[0]*right[2],
-                    forward[0]*right[1] - forward[1]*right[0]};
-                if (!normalize(up)) return;
-                const auto dotPosition = [&](const std::array<float, 3>& axis)
-                {
-                    return -(axis[0]*position[0] + axis[1]*position[1] + axis[2]*position[2]);
-                };
+                    const auto& m = composed.matrix;
+                    const std::array<float, 3> position{m[3], m[7], m[11]};
+                    std::array<float, 3> forward{m[2], m[6], m[10]};
+                    const auto normalize = [](std::array<float, 3>& v)
+                    {
+                        const float length = std::sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+                        if (!(length > 1.0e-6f) || !std::isfinite(length)) return false;
+                        for (float& value : v) value /= length;
+                        return true;
+                    };
+                    valid = normalize(forward);
+                    std::array<float, 3> right{m[0], m[4], m[8]};
+                    if (valid)
+                    {
+                        const float projection = right[0]*forward[0] +
+                            right[1]*forward[1] + right[2]*forward[2];
+                        for (std::size_t axis = 0; axis < 3; ++axis)
+                            right[axis] -= projection * forward[axis];
+                        valid = normalize(right);
+                    }
+                    std::array<float, 3> up{};
+                    if (valid)
+                    {
+                        up = {
+                            forward[1]*right[2] - forward[2]*right[1],
+                            forward[2]*right[0] - forward[0]*right[2],
+                            forward[0]*right[1] - forward[1]*right[0]};
+                        valid = normalize(up);
+                    }
+                    if (valid)
+                    {
+                        const auto dotPosition = [&](const std::array<float, 3>& axis)
+                        {
+                            return -(axis[0]*position[0] + axis[1]*position[1] + axis[2]*position[2]);
+                        };
+                        camera->view = {
+                            right[0], right[1], right[2], dotPosition(right),
+                            up[0], up[1], up[2], dotPosition(up),
+                            forward[0], forward[1], forward[2], dotPosition(forward),
+                            0.0f, 0.0f, 0.0f, 1.0f};
+                        const float yScale = 1.0f / std::tan(camera->verticalFovRadians * 0.5f);
+                        const float xScale = yScale / camera->aspectRatio;
+                        const float depth = camera->farPlane / (camera->farPlane - camera->nearPlane);
+                        camera->projection = {
+                            xScale, 0.0f, 0.0f, 0.0f,
+                            0.0f, yScale, 0.0f, 0.0f,
+                            0.0f, 0.0f, depth, -camera->nearPlane * depth,
+                            0.0f, 0.0f, 1.0f, 0.0f};
+                    }
+                }
 
-                camera.view = {
-                    right[0], right[1], right[2], dotPosition(right),
-                    up[0], up[1], up[2], dotPosition(up),
-                    forward[0], forward[1], forward[2], dotPosition(forward),
-                    0.0f, 0.0f, 0.0f, 1.0f};
-                const float yScale = 1.0f / std::tan(camera.verticalFovRadians * 0.5f);
-                const float xScale = yScale / camera.aspectRatio;
-                const float depth = camera.farPlane / (camera.farPlane - camera.nearPlane);
-                camera.projection = {
-                    xScale, 0.0f, 0.0f, 0.0f,
-                    0.0f, yScale, 0.0f, 0.0f,
-                    0.0f, 0.0f, depth, -camera.nearPlane * depth,
-                    0.0f, 0.0f, 1.0f, 0.0f};
-                camera.matricesValid = true;
-            });
+                camera->matricesValid = valid;
+                if (previouslyValid != camera->matricesValid ||
+                    previousView != camera->view || previousProjection != camera->projection)
+                    world.MarkComponentChanged<CameraComponent>(id);
+            }
         }
     };
 
