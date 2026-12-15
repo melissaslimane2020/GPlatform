@@ -50,6 +50,7 @@ namespace
         if (!input) return false;
         std::size_t lineBytes = 0, records = 0, entities = 0;
         std::string prefix;
+        bool commandEnded = false;
         char value = 0;
         while (input.get(value))
         {
@@ -65,12 +66,13 @@ namespace
                 }
                 lineBytes = 0;
                 prefix.clear();
+                commandEnded = false;
                 continue;
             }
             if (++lineBytes > maxLineBytes) return false;
-            if (value != '\\r' && value != ' ' && value != '\\t' && prefix.size() < 32)
+            if (value == ' ' || value == '\\t') commandEnded = true;
+            else if (value != '\\r' && !commandEnded && prefix.size() < 32)
                 prefix.push_back(value);
-            if (value == ' ' || value == '\\t') prefix.resize(prefix.find_first_of(" \\t"));
         }
         if (!input.eof() || records > maxRecords) return false;
         if (lineBytes != 0 && ++records > maxRecords) return false;
