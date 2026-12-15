@@ -119,6 +119,37 @@ namespace
             "DestroyAll retained worlds or active selection.");
     }
 
+    void TestFailureIsolationAcrossWorlds()
+    {
+        MultiWorldManager manager;
+        Require(manager.CreateWorld("a-faulty", "Faulty"), "Faulty world creation failed.");
+        Require(manager.CreateWorld("z-healthy", "Healthy"), "Healthy world creation failed.");
+        Require(manager.InitializeWorld("a-faulty") && manager.InitializeWorld("z-healthy"),
+            "Failure-isolation world initialization failed.");
+
+        int healthyTicks = 0;
+        Require(manager.GetLifecycle("a-faulty")->RegisterSystem("throwing-system", 0,
+            [](World&, float) { throw std::runtime_error("intentional isolated failure"); }) != 0,
+            "Throwing system registration failed.");
+        Require(manager.GetLifecycle("z-healthy")->RegisterSystem("healthy-system", 0,
+            [&healthyTicks](World&, float) { ++healthyTicks; }) != 0,
+            "Healthy system registration failed.");
+        Require(manager.StartWorld("a-faulty") && manager.StartWorld("z-healthy"),
+            "Failure-isolation worlds could not start.");
+
+        std::string error;
+        Require(!manager.TickAll(1.0f / 60.0f, &error) && !error.empty(),
+            "TickAll did not report a failed world's execution.");
+        Require(manager.GetLifecycle("a-faulty")->State() == WorldLifecycleState::Failed,
+            "Faulty world did not enter Failed state.");
+        Require(manager.GetLifecycle("z-healthy")->State() == WorldLifecycleState::Running &&
+            healthyTicks == 1,
+            "A failed world prevented an independent healthy world from ticking.");
+        Require(manager.Stats().failedWorlds == 1 && manager.Stats().runningWorlds == 1,
+            "Failure diagnostics do not distinguish failed and running worlds.");
+        Require(manager.DestroyAll(), "Failure-isolation cleanup failed.");
+    }
+
     void TestLimitsValidationAndTickControls()
     {
         MultiWorldManager manager(nullptr, 1);
