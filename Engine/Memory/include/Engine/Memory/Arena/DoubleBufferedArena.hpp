@@ -24,6 +24,10 @@ class DoubleBufferedArena final {
         return active_ == 0 ? first_ : second_;
     }
 
+    const LinearArena& active_buffer() const noexcept {
+        return active_ == 0 ? first_ : second_;
+    }
+
 public:
     explicit DoubleBufferedArena(std::size_t capacity_per_buffer)
         : first_(capacity_per_buffer), second_(capacity_per_buffer) {}
