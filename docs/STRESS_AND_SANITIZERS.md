@@ -8,7 +8,7 @@ From an x64 Visual Studio Developer PowerShell:
 
 ```powershell
 cmake -S . -B build-stress -A x64 -DGPLATFORM_BUILD_STRESS_TESTS=ON
-cmake --build build-stress --config RelWithDebInfo --target GPlatformStressTests
+cmake --build build-stress --config RelWithDebInfo --target GPlatformStressTests GPlatformECSStressIntegrationTests
 ctest --test-dir build-stress -C RelWithDebInfo --output-on-failure
 ```
 
@@ -28,7 +28,8 @@ Profiles control worker/producers, task volume, lifecycle cycles, event dispatch
 - EngineRuntime: repeated real initialize/shutdown, lifecycle event delivery, job draining, and idempotent shutdown.\n- JobSystem: repeated start/shutdown/restart, duplicate-start rejection, concurrent submit racing shutdown, admission closure, and drain of every accepted task.
 - EventBus: concurrent publication with subscription/unsubscription churn.
 - ResourceManager: concurrent cache access, shared instance identity, load event count, unload while shared ownership remains, and failed-loader cleanup.
-- World/ECS: bulk entity/component creation, query integrity, repeated destruction and duplicate-destroy rejection.
+- World/ECS smoke coverage: bulk entity/component creation, query integrity, repeated destruction and duplicate-destroy rejection.
+- Dedicated ECS integration target (`GPlatformECSStressIntegrationTests`): 12,000-entity/component stress, filtered archetype queries, scheduler execution/observer and enable/disable lifecycle, generation-safe handles, change-journal batching/acknowledgement, ownership/dependency validation, world serialization with transactional corrupt-input rejection, and parallel stress across independent worlds.
 - SceneManager: repeated New/Save/Open/Close lifecycle using real scene serialization.
 - Memory: LinearArena allocation/reset and PoolAllocator exhaustion/release.
 - Soak: repeated real JobSystem batches for a configurable duration.
@@ -42,7 +43,7 @@ Configure with:
 
 ```powershell
 cmake -S . -B build-asan -A x64 -DGPLATFORM_BUILD_STRESS_TESTS=ON -DGPLATFORM_SANITIZER=ADDRESS
-cmake --build build-asan --config RelWithDebInfo --target GPlatformStressTests
+cmake --build build-asan --config RelWithDebInfo --target GPlatformStressTests GPlatformECSStressIntegrationTests
 ctest --test-dir build-asan -C RelWithDebInfo --output-on-failure
 ```
 
