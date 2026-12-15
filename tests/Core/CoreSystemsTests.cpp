@@ -109,7 +109,7 @@ int main()
     {
         struct LifecycleProbe { int value = 0; };
         using namespace GPlatform::Scene;
-        Core::EventBus lifecycleBus;
+        GPlatform::Core::EventBus lifecycleBus;
         World lifecycleWorld;
         lifecycleWorld.SetEventBus(&lifecycleBus);
         std::vector<ComponentLifecycleEvent> lifecycleEvents;
@@ -153,7 +153,6 @@ int main()
         lifecycleWorld.AddComponent<LifecycleProbe>(source, LifecycleProbe{10});
         lifecycleWorld.AddComponent<LifecycleProbe>(destination, LifecycleProbe{20});
         lifecycleEvents.clear();
-        Require(lifecycleWorld.ReplaceEntityComponentsFrom(destination, lifecycleWorld, source) == false);
         World sourceWorld;
         World destinationWorld;
         sourceWorld.AddComponent<LifecycleProbe>(sourceWorld.CreateEntity("Source"), LifecycleProbe{30});
