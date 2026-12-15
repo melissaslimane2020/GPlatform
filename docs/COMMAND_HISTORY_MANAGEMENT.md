@@ -4,7 +4,7 @@
 
 ## Storage and format
 
-- Default location: `Saved/CommandHistory.gph`, relative to the editor's working directory. The `Saved` directory is created on first write.
+- Default location: `%LOCALAPPDATA%/GPlatform/CommandHistory.gph` on Windows, independent of the editor's launch directory. If `LOCALAPPDATA` is unavailable, it falls back to `Saved/CommandHistory.gph` under the current working directory. Parent directories are created on first write.
 - The file is append-only and uses a versioned `GPH1` header plus length-prefixed records. This preserves UTF-8 text, Arabic instructions, embedded newlines, and diagnostics without delimiter ambiguity.
 - Each record stores a monotonically assigned ID, Unix timestamp in milliseconds, original command text, selected entity ID, outcome, parsed/applied/rejected counts, summary, and diagnostic messages.
 - A partially written final frame is ignored when reading; malformed complete frames and unsupported headers are reported as errors rather than silently interpreted.
