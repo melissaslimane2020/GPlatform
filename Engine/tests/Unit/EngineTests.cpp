@@ -4,6 +4,7 @@
 #include <memory_resource>
 #include <vector>
 #include <cassert>
+#include <chrono>
 #include <atomic>
 #include <filesystem>
 #include <iostream>
