@@ -14,6 +14,58 @@ std::size_t TrackingAllocator::live_allocations()const{std::lock_guard l(mutex_)
 std::size_t TrackingAllocator::live_bytes()const{std::lock_guard l(mutex_);return live_bytes_;}
 std::size_t TrackingAllocator::peak_bytes()const{std::lock_guard l(mutex_);return peak_bytes_;}
 
+BudgetAllocator::~BudgetAllocator(){
+ std::lock_guard l(mutex_);
+ for(const auto& [p,r]:live_)upstream_.deallocate(p,r.bytes,r.alignment);
+ live_.clear();live_bytes_=0;reserved_bytes_=0;
+}
+void* BudgetAllocator::allocate(std::size_t n,std::size_t a){
+ if(!n||!a||(a&(a-1)))return nullptr;
+ a=std::max(a,alignof(std::max_align_t));
+ {
+  std::lock_guard l(mutex_);
+  if(live_bytes_>limit_||reserved_bytes_>limit_-live_bytes_||
+     n>limit_-live_bytes_-reserved_bytes_)return nullptr;
+  reserved_bytes_+=n;
+ }
+ void* p=upstream_.allocate(n,a);
+ if(!p){std::lock_guard l(mutex_);reserved_bytes_-=n;return nullptr;}
+ bool inserted=false;
+ try{
+  std::lock_guard l(mutex_);
+  auto result=live_.emplace(p,AllocationRecord{n,a});
+  inserted=result.second;
+  reserved_bytes_-=n;
+  if(inserted){live_bytes_+=n;peak_bytes_=std::max(peak_bytes_,live_bytes_);}
+ }catch(...){
+  {std::lock_guard l(mutex_);reserved_bytes_-=n;}
+  upstream_.deallocate(p,n,a);
+  return nullptr;
+ }
+ if(!inserted){upstream_.deallocate(p,n,a);return nullptr;}
+ return p;
+}
+void BudgetAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{
+ if(!p)return;
+ AllocationRecord record;
+ {
+  std::lock_guard l(mutex_);
+  auto it=live_.find(p);
+  if(it==live_.end())return;
+  record=it->second;live_.erase(it);live_bytes_-=record.bytes;
+ }
+ upstream_.deallocate(p,record.bytes,record.alignment);
+}
+bool BudgetAllocator::set_limit(std::size_t n)noexcept{
+ std::lock_guard l(mutex_);
+ if(live_bytes_>n||reserved_bytes_>n-live_bytes_)return false;
+ limit_=n;return true;
+}
+std::size_t BudgetAllocator::limit()const noexcept{std::lock_guard l(mutex_);return limit_;}
+std::size_t BudgetAllocator::live_bytes()const noexcept{std::lock_guard l(mutex_);return live_bytes_;}
+std::size_t BudgetAllocator::peak_bytes()const noexcept{std::lock_guard l(mutex_);return peak_bytes_;}
+std::size_t BudgetAllocator::live_allocations()const noexcept{std::lock_guard l(mutex_);return live_.size();}
+
 GovernedAllocator::~GovernedAllocator(){std::lock_guard l(mutex_);for(auto& [p,r]:live_)upstream_.deallocate(p,r.bytes,r.alignment);live_.clear();}
 void* GovernedAllocator::allocate(std::size_t n,std::size_t a){
  if(!n)return nullptr;
