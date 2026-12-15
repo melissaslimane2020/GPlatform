@@ -83,5 +83,44 @@ int main()
     const EntityId otherEntity = otherWorld.CreateEntity("Duplicate Name", second);
     (void)otherEntity;
     assert(!otherWorld.IsAlive(secondHandle));
+
+    SceneManager scenes;
+    Scene& liveScene = scenes.NewScene(L"Sandbox Source");
+    const std::string stableSceneId = liveScene.id;
+    const EntityId liveEntity = liveScene.world.CreateEntity("Protected Entity");
+    liveScene.world.AddComponent<TransformComponent>(liveEntity, TransformComponent{});
+    const auto liveWorldId = liveScene.world.GetWorldId();
+
+    std::string sandboxError;
+    assert(scenes.BeginEditorSandbox(&sandboxError));
+    Scene* sandbox = scenes.GetEditorSandbox();
+    assert(sandbox && sandbox->world.GetWorldId() != liveWorldId);
+    assert(sandbox->world.EntityCount() == 1);
+    EntityId sandboxEntity = sandbox->world.GetEntities().front().id;
+    auto* sandboxTransform = sandbox->world.GetComponent<TransformComponent>(sandboxEntity);
+    assert(sandboxTransform);
+    sandboxTransform->position[0] = 17.0f;
+    sandbox->world.CreateEntity("Sandbox Only");
+    assert(liveScene.world.EntityCount() == 1);
+    assert(liveScene.world.GetComponent<TransformComponent>(liveEntity)->position[0] == 0.0f);
+
+    assert(scenes.DiscardEditorSandbox());
+    assert(!scenes.HasEditorSandbox());
+    assert(scenes.GetCurrentScene()->world.EntityCount() == 1);
+
+    assert(scenes.BeginEditorSandbox(&sandboxError));
+    sandbox = scenes.GetEditorSandbox();
+    assert(sandbox);
+    sandboxEntity = sandbox->world.GetEntities().front().id;
+    sandboxTransform = sandbox->world.GetComponent<TransformComponent>(sandboxEntity);
+    assert(sandboxTransform);
+    sandboxTransform->position[0] = 9.0f;
+    assert(scenes.CommitEditorSandbox(&sandboxError));
+    assert(!scenes.HasEditorSandbox());
+    assert(scenes.GetCurrentScene()->id == stableSceneId);
+    const EntityId committedEntity = scenes.GetCurrentScene()->world.GetEntities().front().id;
+    assert(scenes.GetCurrentScene()->world.GetComponent<TransformComponent>(
+        committedEntity)->position[0] == 9.0f);
+    assert(scenes.GetCurrentScene()->world.EntityCount() == 1);
     return 0;
 }
