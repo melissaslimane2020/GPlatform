@@ -37,6 +37,7 @@ namespace GPlatform::Scene
         std::int32_t unloadRadius = 3;
         std::size_t maxConcurrentLoads = 2;
         std::size_t maxLoadsPerUpdate = 2;
+        std::size_t maxResidentRegions = 32;
     };
 
     struct WorldStreamingStats
@@ -84,21 +85,34 @@ namespace GPlatform::Scene
             PollSaves(world);
 
             const WorldRegionKey center = ToRegion(focus[0], focus[2]);
+            std::vector<WorldRegionKey> desired;
+            desired.reserve(static_cast<std::size_t>(m_config.loadRadius * 2 + 1) *
+                static_cast<std::size_t>(m_config.loadRadius * 2 + 1));
+            for (std::int32_t z = -m_config.loadRadius; z <= m_config.loadRadius; ++z)
+                for (std::int32_t x = -m_config.loadRadius; x <= m_config.loadRadius; ++x)
+                    desired.push_back({center.x + x, center.z + z});
+            std::sort(desired.begin(), desired.end(), [center](WorldRegionKey a, WorldRegionKey b)
+            {
+                const auto distanceA = (a.x - center.x) * (a.x - center.x) +
+                    (a.z - center.z) * (a.z - center.z);
+                const auto distanceB = (b.x - center.x) * (b.x - center.x) +
+                    (b.z - center.z) * (b.z - center.z);
+                return distanceA == distanceB ? a < b : distanceA < distanceB;
+            });
+
             std::size_t started = 0;
             std::size_t inFlight = CountLoading();
-            for (std::int32_t z = -m_config.loadRadius; z <= m_config.loadRadius; ++z)
+            std::size_t resident = CountResident();
+            for (const WorldRegionKey key : desired)
             {
-                for (std::int32_t x = -m_config.loadRadius; x <= m_config.loadRadius; ++x)
-                {
-                    if (started >= m_config.maxLoadsPerUpdate ||
-                        inFlight >= m_config.maxConcurrentLoads) break;
-                    const WorldRegionKey key{center.x + x, center.z + z};
-                    auto& region = m_regions[key];
-                    if (region.resident || region.loading || region.saving) continue;
-                    StartLoad(key, region);
-                    ++started;
-                    ++inFlight;
-                }
+                if (started >= m_config.maxLoadsPerUpdate ||
+                    inFlight >= m_config.maxConcurrentLoads ||
+                    resident + inFlight >= m_config.maxResidentRegions) break;
+                auto& region = m_regions[key];
+                if (region.resident || region.loading || region.saving) continue;
+                StartLoad(key, region);
+                ++started;
+                ++inFlight;
             }
 
             for (auto& [key, region] : m_regions)
@@ -185,7 +199,8 @@ namespace GPlatform::Scene
                 throw std::invalid_argument("World streaming requires both load and save providers.");
             if (!std::isfinite(m_config.regionSize) || m_config.regionSize <= 0.0f ||
                 m_config.loadRadius < 0 || m_config.unloadRadius < m_config.loadRadius ||
-                m_config.maxConcurrentLoads == 0 || m_config.maxLoadsPerUpdate == 0)
+                m_config.maxConcurrentLoads == 0 || m_config.maxLoadsPerUpdate == 0 ||
+                m_config.maxResidentRegions == 0)
                 throw std::invalid_argument("Invalid world streaming configuration.");
         }
 
@@ -338,6 +353,17 @@ namespace GPlatform::Scene
             {
                 (void)key;
                 count += region.loading ? 1u : 0u;
+            }
+            return count;
+        }
+
+        std::size_t CountResident() const noexcept
+        {
+            std::size_t count = 0;
+            for (const auto& [key, region] : m_regions)
+            {
+                (void)key;
+                count += region.resident ? 1u : 0u;
             }
             return count;
         }
