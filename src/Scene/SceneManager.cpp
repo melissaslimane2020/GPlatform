@@ -1,6 +1,7 @@
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Core/Guid.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Scene/SceneRecoverySystem.hpp"
 #include <new>
 #include <utility>
 
@@ -256,6 +257,22 @@ namespace GPlatform::Scene
         }
 
         Transition(SceneLifecycleState::Saving, "scene save started");
+        std::error_code recoveryError;
+        if (std::filesystem::exists(m_currentPath, recoveryError) && !recoveryError)
+        {
+            const SceneRecoverySystem recovery;
+            const auto checkpoint = recovery.CheckpointFile(m_currentPath);
+            if (!checkpoint)
+            {
+                RecordFailure(checkpoint.error.c_str(), SceneLifecycleState::Active);
+                return false;
+            }
+        }
+        if (recoveryError)
+        {
+            RecordFailure("Could not inspect the existing scene file before saving.", SceneLifecycleState::Active);
+            return false;
+        }
         if (!SceneSerializer::Save(*m_current, m_currentPath))
         {
             RecordFailure("Scene serialization or atomic file commit failed.", SceneLifecycleState::Active);
@@ -407,6 +424,22 @@ namespace GPlatform::Scene
         }
 
         Transition(SceneLifecycleState::Saving, "scene Save As started");
+        std::error_code recoveryError;
+        if (std::filesystem::exists(path, recoveryError) && !recoveryError)
+        {
+            const SceneRecoverySystem recovery;
+            const auto checkpoint = recovery.CheckpointFile(path);
+            if (!checkpoint)
+            {
+                RecordFailure(checkpoint.error.c_str(), SceneLifecycleState::Active);
+                return false;
+            }
+        }
+        if (recoveryError)
+        {
+            RecordFailure("Could not inspect the Save As destination before saving.", SceneLifecycleState::Active);
+            return false;
+        }
         if (!SceneSerializer::Save(*m_current, path))
         {
             RecordFailure("Scene Save As serialization or atomic file commit failed.",
