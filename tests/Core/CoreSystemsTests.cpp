@@ -21,6 +21,9 @@
 
 #include <cstdlib>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <limits>
 #include <cstddef>
 #include <filesystem>
@@ -237,6 +240,56 @@ int main()
         Require(mutationScheduler.Remove("child"));
         Require(mutationScheduler.Remove("root"));
         Require(mutationScheduler.Size() == 0);
+    }
+
+    // Parallel ECS execution: declared disjoint access runs concurrently;
+    // conflicting write declarations serialize, and dependents wait for completion.
+    {
+        using GPlatform::Core::SystemScheduler;
+        SystemScheduler parallel;
+        std::atomic<int> active{0};
+        std::atomic<int> maximumActive{0};
+        std::atomic<int> completed{0};
+        auto work = [&](double)
+        {
+            const int now = active.fetch_add(1) + 1;
+            int observed = maximumActive.load();
+            while (observed < now && !maximumActive.compare_exchange_weak(observed, now)) {}
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            ++completed;
+            --active;
+            return true;
+        };
+        Require(parallel.RegisterParallel("position", {}, {}, {"position"}, work));
+        Require(parallel.RegisterParallel("velocity", {}, {}, {"velocity"}, work));
+        Require(parallel.Register("integrate", {"position", "velocity"},
+            [&](double) { Require(active.load() == 0); return true; }));
+        Require(parallel.Tick(0.016));
+        Require(completed.load() == 2);
+        Require(maximumActive.load() == 2);
+        Require(parallel.LastReport().parallelExecuted.size() == 2);
+        Require(parallel.LastReport().executed.size() == 3);
+
+        SystemScheduler conflicting;
+        active = 0;
+        maximumActive = 0;
+        completed = 0;
+        Require(conflicting.RegisterParallel("writer-a", {}, {}, {"shared"}, work));
+        Require(conflicting.RegisterParallel("writer-b", {}, {}, {"shared"}, work));
+        Require(conflicting.Tick(0.016));
+        Require(completed.load() == 2);
+        Require(maximumActive.load() == 1);
+        Require(conflicting.LastReport().parallelExecuted.empty());
+
+        // Unannotated systems remain serial with parallel-safe systems.
+        SystemScheduler conservative;
+        active = 0;
+        maximumActive = 0;
+        completed = 0;
+        Require(conservative.Register("legacy", work));
+        Require(conservative.RegisterParallel("declared", {}, {}, {"other"}, work));
+        Require(conservative.Tick(0.016));
+        Require(maximumActive.load() == 1);
     }
 
     GPlatform::Core::LinearArena arena(256);
