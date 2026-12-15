@@ -232,10 +232,14 @@ namespace GPlatform::Scene
             const auto* actor = GetComponent<ActorKindComponent>(current);
             const bool wasActor = actor != nullptr;
             const ActorKind actorKind = wasActor ? actor->kind : ActorKind::Character;
+            const EntityHandle destroyedHandle = GetHandle(current);
             for (auto& [type, pool] : m_pools)
             {
-                (void)type;
+                if (!pool || !pool->Contains(current)) continue;
                 pool->Erase(current);
+                if (m_events)
+                    m_events->Publish(ComponentLifecycleEvent{current, destroyedHandle,
+                        type, ComponentLifecycleAction::Destroyed});
             }
             // Publish only after the entity and all its components are fully removed.
             if (m_events && wasActor) m_events->Publish(ActorDestroyedEvent{current, actorKind});
