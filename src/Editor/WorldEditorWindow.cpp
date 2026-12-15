@@ -3,6 +3,7 @@
 #include "GPlatform/Scene/WorldHierarchyManager.hpp"
 #include "GPlatform/Scene/WorldPersistenceSystem.hpp"
 #include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/SceneManager.hpp"
 
 #include <commdlg.h>
 #include <commctrl.h>
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GPlatform::Editor
