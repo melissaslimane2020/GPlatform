@@ -151,6 +151,22 @@ namespace GPlatform::Scene
                 if (tokens.size() > 1 && IsOneOf(Lower(tokens[1].value), {L"entity", L"object", L"الكائن"}))
                     args = 2;
             }
+            else if (verb == L"set" && tokens.size() > 1)
+            {
+                const auto property = Lower(tokens[1].value);
+                args = 2;
+                if (IsOneOf(property, {L"position", L"موضع", L"موقع"}))
+                    command.kind = SceneCommandKind::SetPosition;
+                else if (IsOneOf(property, {L"rotation", L"دوران"}))
+                    command.kind = SceneCommandKind::SetRotation;
+                else if (IsOneOf(property, {L"scale", L"حجم"}))
+                    command.kind = SceneCommandKind::SetScale;
+                else
+                {
+                    AddDiagnostic(result, tokens[1], line, L"set expects position, rotation, or scale.");
+                    return;
+                }
+            }
             else if (IsOneOf(verb, {L"move", L"position", L"set-position", L"حرك", L"حرّك", L"تحريك", L"موضع"}))
                 command.kind = SceneCommandKind::SetPosition;
             else if (IsOneOf(verb, {L"translate", L"تحريك-نسبي", L"ازح", L"أزح"}))
@@ -306,6 +322,8 @@ namespace GPlatform::Scene
                     statementStart = i + 1;
                 }
             }
+            if (quoted)
+                ParseStatement(lineText.substr(statementStart), lineNumber, statementStart + 1, result);
             if (newline == std::wstring::npos) break;
             start = newline + 1;
             ++lineNumber;
