@@ -732,3 +732,21 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.WorldRecovery COMMAND GPlatformWorldRecoveryTests)
     set_tests_properties(GPlatform.WorldRecovery PROPERTIES LABELS "world;recovery;validation;integration" TIMEOUT 60)
 endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldIntegrationStressTests
+        tests/Core/WorldIntegrationStressTests.cpp
+    )
+    target_include_directories(GPlatformWorldIntegrationStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldIntegrationStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldIntegrationStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldIntegrationStressTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldIntegrationStressTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldIntegrationStressTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldIntegrationStress COMMAND GPlatformWorldIntegrationStressTests)
+    set_tests_properties(GPlatform.WorldIntegrationStress PROPERTIES
+        LABELS "world;integration;stress;concurrency" TIMEOUT 180)
+endif()
