@@ -55,9 +55,9 @@ namespace
         while (input.get(value))
         {
             const auto byte = static_cast<unsigned char>(value);
-            if (byte == 0 || (byte < 0x20 && value != '\\n' && value != '\\r' && value != '\\t'))
+            if (byte == 0 || (byte < 0x20 && value != '\n' && value != '\r' && value != '\t'))
                 return false;
-            if (value == '\\n')
+            if (value == '\n')
             {
                 if (!prefix.empty())
                 {
@@ -70,8 +70,8 @@ namespace
                 continue;
             }
             if (++lineBytes > maxLineBytes) return false;
-            if (value == ' ' || value == '\\t') commandEnded = true;
-            else if (value != '\\r' && !commandEnded && prefix.size() < 32)
+            if (value == ' ' || value == '\t') commandEnded = true;
+            else if (value != '\r' && !commandEnded && prefix.size() < 32)
                 prefix.push_back(value);
         }
         if (!input.eof() || records > maxRecords) return false;
