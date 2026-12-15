@@ -81,6 +81,45 @@ namespace
             "Persisted log file is missing or duplicating concurrent records.");
     }
 
+    void TestRuntimeFiltering()
+    {
+        using namespace GPlatform::Core;
+        Require(Logger::Initialize(), "Logger failed to initialize for filtering test.");
+
+        LogFilter filter;
+        filter.minimumLevel = LogLevel::Warning;
+        filter.maximumLevel = LogLevel::Fatal;
+        filter.includedSources = { L"Rendering", L"Physics" };
+        filter.excludedSources = { L"Physics" };
+        filter.includedCategories = { L"Performance", L"Lifecycle" };
+        Require(Logger::SetFilter(std::move(filter)), "Logger rejected a valid filtering configuration.");
+
+        Logger::Write(LogLevel::Info, L"must-filter-level", L"Rendering", L"Performance");
+        Logger::Write(LogLevel::Warning, L"must-keep-render-performance", L"Rendering", L"Performance");
+        Logger::Write(LogLevel::Error, L"must-filter-source", L"Audio", L"Performance");
+        Logger::Write(LogLevel::Fatal, L"must-keep-render-lifecycle", L"Rendering", L"Lifecycle");
+        Logger::Write(LogLevel::Warning, L"must-filter-excluded-source", L"Physics", L"Performance");
+        Logger::Write(LogLevel::Warning, L"must-filter-category", L"Rendering", L"Networking");
+
+        Require(Logger::Flush(), "Filtered logger did not flush accepted records.");
+        const auto stats = Logger::Statistics();
+        Require(stats.accepted == 2 && stats.written == 2,
+            "Filtering did not preserve exactly the two records matching every dimension.");
+        Require(stats.filtered == 4,
+            "Filtering statistics did not count all rejected records.");
+        const auto active = Logger::GetFilter();
+        Require(active.minimumLevel == LogLevel::Warning &&
+            active.includedSources.size() == 2 && active.includedCategories.size() == 2,
+            "Runtime filter snapshot did not preserve the applied rules.");
+
+        Logger::ResetFilter();
+        Logger::Write(LogLevel::Info, L"filter-reset-allows-record", L"Audio", L"Networking");
+        Require(Logger::Flush(), "Logger failed to flush after filter reset.");
+        Require(Logger::Statistics().written == 3,
+            "ResetFilter did not restore the pass-through behavior.");
+        Logger::Shutdown();
+    }
+
     void TestRestart()
     {
         using namespace GPlatform::Core;
@@ -104,6 +143,7 @@ int main()
     try
     {
         TestConcurrentEnqueueAndDrain(root);
+        TestRuntimeFiltering();
         TestRestart();
         std::filesystem::remove_all(root, error);
         return 0;
