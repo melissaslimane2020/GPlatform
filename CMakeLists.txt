@@ -199,6 +199,16 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.AsyncLogger COMMAND GPlatformAsyncLoggerTests)
     set_tests_properties(GPlatform.AsyncLogger PROPERTIES TIMEOUT 60)
 
+    add_executable(GPlatformTracingTests
+        tests/Core/TracingTests.cpp
+        src/Core/Logger.cpp
+    )
+    target_include_directories(GPlatformTracingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTracingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTracingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.Tracing COMMAND GPlatformTracingTests)
+    set_tests_properties(GPlatform.Tracing PROPERTIES TIMEOUT 60)
+
     add_executable(GPlatformFrameExecutionPipelineTests
         tests/Core/FrameExecutionPipelineTests.cpp
     )

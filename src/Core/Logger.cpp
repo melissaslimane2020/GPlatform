@@ -1,4 +1,5 @@
 #include "GPlatform/Core/Logger.hpp"
+#include "GPlatform/Core/TraceContext.hpp"
 
 #include <Windows.h>
 
@@ -35,6 +36,7 @@ namespace GPlatform::Core
             std::chrono::system_clock::time_point timestamp{};
             std::uint64_t threadId = 0;
             std::wstring subsystem;
+            TraceContextSnapshot trace;
         };
         struct SinkRegistration final
         {
@@ -93,6 +95,10 @@ namespace GPlatform::Core
                 << (milliseconds.count() % 1000)
                 << L"Z] [" << label << L"] [thread=" << record.threadId
                 << L"] [subsystem=" << record.subsystem
+                << L"] [trace=" << std::wstring(record.traceId.begin(), record.traceId.end())
+                << L"] [span=" << std::wstring(record.spanId.begin(), record.spanId.end())
+                << L"] [parent_span=" << std::wstring(record.parentSpanId.begin(), record.parentSpanId.end())
+                << L"] [correlation=" << std::wstring(record.correlationId.begin(), record.correlationId.end())
                 << L"] [source=" << record.source
                 << L"] [category=" << record.category << L"] "
                 << record.message << L"\r\n";
@@ -421,6 +427,7 @@ namespace GPlatform::Core
             record.timestamp = std::chrono::system_clock::now();
             record.threadId = static_cast<std::uint64_t>(GetCurrentThreadId());
             record.subsystem.assign(subsystem.empty() ? (source.empty() ? L"General" : source) : subsystem);
+            record.trace = TraceContext::Current();
             std::unique_lock lock(state.mutex);
             if (!state.running || state.stopping)
             {
@@ -433,6 +440,10 @@ namespace GPlatform::Core
                 fallback.timestamp = record.timestamp;
                 fallback.threadId = record.threadId;
                 fallback.subsystem = std::move(record.subsystem);
+                fallback.traceId = record.trace.traceId;
+                fallback.spanId = record.trace.spanId;
+                fallback.parentSpanId = record.trace.parentSpanId;
+                fallback.correlationId = record.trace.correlationId;
                 const auto line = FormatLine(fallback);
                 OutputDebugStringW(line.c_str());
                 return;
@@ -482,6 +493,10 @@ namespace GPlatform::Core
                 record.timestamp = queued.timestamp;
                 record.threadId = queued.threadId;
                 record.subsystem = std::move(queued.subsystem);
+                record.traceId = queued.trace.traceId;
+                record.spanId = queued.trace.spanId;
+                record.parentSpanId = queued.trace.parentSpanId;
+                record.correlationId = queued.trace.correlationId;
                 record.formattedMessage = FormatLine(record);
                 {
                     std::lock_guard fileLock(state.fileMutex);

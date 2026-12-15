@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <GPlatform/Core/TraceContext.hpp>
 #include <vector>
 
 namespace GPlatform::Core
@@ -23,6 +24,10 @@ namespace GPlatform::Core
         std::chrono::system_clock::time_point timestamp{};
         std::uint64_t threadId = 0;
         std::wstring subsystem;
+        std::string traceId;
+        std::string spanId;
+        std::string parentSpanId;
+        std::string correlationId;
     };
 
     // Write runs on the logger writer thread. Flush runs from Logger::Flush or shutdown;
