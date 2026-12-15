@@ -35,6 +35,15 @@ int main()
 
     {
         const auto parsed = SceneCommandParser::Parse(
+            L"أنشئ كائن name=\"حارس\"; حرك x=1");
+        assert(parsed.Succeeded());
+        assert(parsed.commands.size() == 2);
+        assert(parsed.commands[0].text == L"حارس");
+        assert(parsed.commands[1].kind == SceneCommandKind::SetPosition);
+    }
+
+    {
+        const auto parsed = SceneCommandParser::Parse(
             L"move x=nan\nmove x=1 x=2\nteleport x=4\ncreate entity\nrename name=\"unfinished");
         assert(!parsed.Succeeded());
         assert(parsed.commands.empty());
