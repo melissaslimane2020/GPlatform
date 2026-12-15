@@ -59,7 +59,8 @@ namespace GPlatform::Core
         EventSubscription(const std::shared_ptr<std::atomic_bool>& active, const std::shared_ptr<std::recursive_mutex>& callbackMutex) noexcept : m_active(active), m_callbackMutex(callbackMutex) {}
         EventSubscription(const EventSubscription&) = delete;
         EventSubscription& operator=(const EventSubscription&) = delete;
-        EventSubscription(EventSubscription&& other) noexcept : m_active(std::move(other.m_active)) {}
+        EventSubscription(EventSubscription&& other) noexcept
+            : m_active(std::move(other.m_active)), m_callbackMutex(std::move(other.m_callbackMutex)) {}
         EventSubscription& operator=(EventSubscription&& other) noexcept
         {
             if (this != &other) { Reset(); m_active = std::move(other.m_active); m_callbackMutex = std::move(other.m_callbackMutex); }
