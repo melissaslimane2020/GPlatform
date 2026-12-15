@@ -3,6 +3,7 @@
 #include "GPlatform/Scene/Scene.hpp"
 
 #include <exception>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
