@@ -263,6 +263,7 @@ namespace GPlatform::Core
             if (!validation) throw std::invalid_argument(validation.message);
             Event processed = event;
             EventMiddlewareContext context;
+            context.schemaVersion = EventSchema<Event>::Version;
             (void)m_middleware->Process(processed, context);
             if (context.cancelled || !ValidateSchema(processed) || !m_filter->Allows(processed)) return;
             const auto snapshot = SnapshotTyped<Event>();
@@ -316,7 +317,7 @@ namespace GPlatform::Core
             const auto validation = ValidateSchema(event);
             if (!validation) throw std::invalid_argument(validation.message);
             Event processed = event;
-            EventMiddlewareContext context; context.route = route;
+            EventMiddlewareContext context; context.route = route; context.schemaVersion = EventSchema<Event>::Version;
             (void)m_middleware->Process(processed, context);
             if (context.cancelled || !ValidateSchema(processed) || !m_filter->Allows(processed)) return 0;
             const auto snapshot = SnapshotRoute<Event>(route, {});
@@ -332,7 +333,7 @@ namespace GPlatform::Core
             const auto validation = ValidateSchema(event);
             if (!validation) throw std::invalid_argument(validation.message);
             Event processed = event;
-            EventMiddlewareContext context; context.targetSystem = targetSystem;
+            EventMiddlewareContext context; context.targetSystem = targetSystem; context.schemaVersion = EventSchema<Event>::Version;
             (void)m_middleware->Process(processed, context);
             if (context.cancelled || !ValidateSchema(processed) || !m_filter->Allows(processed)) return 0;
             const auto snapshot = SnapshotRoute<Event>({}, targetSystem);
@@ -348,7 +349,7 @@ namespace GPlatform::Core
             const auto validation = ValidateSchema(event);
             if (!validation) throw std::invalid_argument(validation.message);
             Event processed = event;
-            EventMiddlewareContext context; context.route = route; context.targetSystem = targetSystem;
+            EventMiddlewareContext context; context.route = route; context.targetSystem = targetSystem; context.schemaVersion = EventSchema<Event>::Version;
             (void)m_middleware->Process(processed, context);
             if (context.cancelled || !ValidateSchema(processed) || !m_filter->Allows(processed)) return 0;
             const auto snapshot = SnapshotRoute<Event>(route, targetSystem);
@@ -401,6 +402,7 @@ namespace GPlatform::Core
                 [snapshot, event = std::move(event), filter, middleware, schemaRegistry, queueReservation = std::move(queueReservation)]() mutable
                 {
                     EventMiddlewareContext context;
+                    context.schemaVersion = EventSchema<Event>::Version;
                     (void)middleware->Process(event, context);
                     if (context.cancelled || !schemaRegistry->Validate(event, EventSchema<Event>::Version) || !filter->Allows(event)) return;
                     Dispatch(snapshot, event);
@@ -580,6 +582,7 @@ namespace GPlatform::Core
                     queueReservation = std::move(queueReservation)]() mutable -> std::size_t
                 {
                     EventMiddlewareContext context; context.route = route; context.targetSystem = targetSystem;
+                    context.schemaVersion = EventSchema<Event>::Version;
                     (void)middleware->Process(event, context);
                     if (context.cancelled || !schemaRegistry->Validate(event, EventSchema<Event>::Version) || !filter->Allows(event)) return 0;
                     return Dispatch(snapshot, event);
