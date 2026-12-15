@@ -8,6 +8,7 @@
 #include <mutex>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <typeindex>
 #include <unordered_map>
 #include <utility>
@@ -29,7 +30,9 @@ namespace GPlatform::Core
         Background = 4
     };
 
-    // Synchronous, typed event delivery. Unsubscribe is safe during dispatch.
+    // Typed event delivery with optional explicit route and system destinations.
+    // Unsubscribe is safe during dispatch: snapshots retain slots, while the active
+    // flag prevents a removed listener from being invoked later in that snapshot.
     class EventBus final
     {
         struct Slot
@@ -39,27 +42,50 @@ namespace GPlatform::Core
             std::function<void(const void*)> callback;
         };
 
+        struct RouteRegistration
+        {
+            std::string route;
+            std::string targetSystem;
+            std::shared_ptr<Slot> slot;
+        };
+
     public:
         EventBus() : m_filter(std::make_shared<EventFilter>()) {}
         EventBus(const EventBus&) = delete;
         EventBus& operator=(const EventBus&) = delete;
 
-        // Configure type-level and predicate-based filtering used by both dispatch paths.
+        // Configure type-level and predicate-based filtering used by all dispatch paths.
         [[nodiscard]] EventFilter& Filters() noexcept { return *m_filter; }
         [[nodiscard]] const EventFilter& Filters() const noexcept { return *m_filter; }
 
         template<class Event, class Function>
         std::uint64_t Subscribe(Function&& function)
         {
+            if constexpr (!std::is_invocable_v<Function&, const Event&>)
+                static_assert(std::is_invocable_v<Function&, const Event&>,
+                    "Event listener must accept const Event&");
+
             std::scoped_lock lock(m_mutex);
-            const auto id = ++m_nextId;
-            auto slot = std::make_shared<Slot>();
-            slot->id = id;
-            slot->callback = [fn = std::forward<Function>(function)](const void* event) mutable
-            {
-                fn(*static_cast<const Event*>(event));
-            };
+            auto slot = MakeSlot<Event>(std::forward<Function>(function));
+            const auto id = slot->id;
             m_slots[typeid(Event)].push_back(std::move(slot));
+            return id;
+        }
+
+        // Register a listener for a named route and a concrete target system.
+        // Route and system names are exact, case-sensitive identifiers.
+        template<class Event, class Function>
+        std::uint64_t SubscribeRoute(std::string route, std::string targetSystem,
+            Function&& function)
+        {
+            if (route.empty() || targetSystem.empty())
+                throw std::invalid_argument("Event route and target system must not be empty.");
+
+            std::scoped_lock lock(m_mutex);
+            auto slot = MakeSlot<Event>(std::forward<Function>(function));
+            const auto id = slot->id;
+            m_routes[typeid(Event)].push_back(
+                RouteRegistration{std::move(route), std::move(targetSystem), std::move(slot)});
             return id;
         }
 
@@ -67,23 +93,58 @@ namespace GPlatform::Core
         void Publish(const Event& event) const
         {
             if (!m_filter->Allows(event)) return;
-            std::vector<std::shared_ptr<Slot>> snapshot;
-            {
-                std::scoped_lock lock(m_mutex);
-                const auto found = m_slots.find(typeid(Event));
-                if (found == m_slots.end()) return;
-                snapshot = found->second;
-            }
-            for (const auto& slot : snapshot)
-            {
-                const bool active = slot->active.load(std::memory_order_acquire);
-                if (active)
-                {
-                    // Observer failures are isolated so remaining listeners still run.
-                    try { slot->callback(&event); }
-                    catch (...) {}
-                }
-            }
+            const auto snapshot = SnapshotTyped<Event>();
+            Dispatch(snapshot, event);
+        }
+
+        // Deliver only to listeners registered on the named route.
+        template<class Event>
+        [[nodiscard]] std::size_t PublishRouted(const std::string& route, const Event& event) const
+        {
+            if (route.empty() || !m_filter->Allows(event)) return 0;
+            const auto snapshot = SnapshotRoute<Event>(route, {});
+            return Dispatch(snapshot, event);
+        }
+
+        // Deliver to one system regardless of which named route registered it.
+        template<class Event>
+        [[nodiscard]] std::size_t PublishToSystem(const std::string& targetSystem,
+            const Event& event) const
+        {
+            if (targetSystem.empty() || !m_filter->Allows(event)) return 0;
+            const auto snapshot = SnapshotRoute<Event>({}, targetSystem);
+            return Dispatch(snapshot, event);
+        }
+
+        // Strict route + system targeting. No other route or system receives the event.
+        template<class Event>
+        [[nodiscard]] std::size_t PublishToTarget(const std::string& route,
+            const std::string& targetSystem, const Event& event) const
+        {
+            if (route.empty() || targetSystem.empty() || !m_filter->Allows(event)) return 0;
+            const auto snapshot = SnapshotRoute<Event>(route, targetSystem);
+            return Dispatch(snapshot, event);
+        }
+
+        // Asynchronous routed delivery uses the same JobSystem priority queue and
+        // evaluates the current filter policy on the worker immediately before dispatch.
+        template<class Event>
+        [[nodiscard]] std::future<std::size_t> PublishRoutedAsync(JobSystem& jobs,
+            std::string route, Event event, EventPriority priority = EventPriority::Normal) const
+        {
+            if (route.empty()) throw std::invalid_argument("Event route must not be empty.");
+            return PublishRouteAsync(jobs, std::move(route), {}, std::move(event), priority);
+        }
+
+        template<class Event>
+        [[nodiscard]] std::future<std::size_t> PublishToTargetAsync(JobSystem& jobs,
+            std::string route, std::string targetSystem, Event event,
+            EventPriority priority = EventPriority::Normal) const
+        {
+            if (route.empty() || targetSystem.empty())
+                throw std::invalid_argument("Event route and target system must not be empty.");
+            return PublishRouteAsync(jobs, std::move(route), std::move(targetSystem),
+                std::move(event), priority);
         }
 
         // Backwards-compatible overload: asynchronous events default to Normal priority.
@@ -99,44 +160,34 @@ namespace GPlatform::Core
         [[nodiscard]] std::future<void> PublishAsync(
             JobSystem& jobs, Event event, const EventPriority priority) const
         {
-            const auto priorityIndex = static_cast<std::uint8_t>(priority);
-            if (priorityIndex > static_cast<std::uint8_t>(EventPriority::Background))
-                throw std::invalid_argument("Invalid event priority");
-
-            std::vector<std::shared_ptr<Slot>> snapshot;
-            {
-                std::scoped_lock lock(m_mutex);
-                const auto found = m_slots.find(typeid(Event));
-                if (found != m_slots.end()) snapshot = found->second;
-            }
-
-            // Keep the filter alive until the queued job evaluates the current policy.
+            ValidatePriority(priority);
+            const auto snapshot = SnapshotTyped<Event>();
             const auto filter = m_filter;
             return jobs.Submit(static_cast<JobPriority>(priority),
-                [snapshot = std::move(snapshot), event = std::move(event), filter]() mutable
+                [snapshot, event = std::move(event), filter]() mutable
                 {
                     if (!filter->Allows(event)) return;
-                    for (const auto& slot : snapshot)
-                    {
-                        if (!slot->active.load(std::memory_order_acquire)) continue;
-                        try { slot->callback(&event); }
-                        catch (...) { /* Isolate observer failures and continue dispatch. */ }
-                    }
+                    Dispatch(snapshot, event);
                 });
         }
 
         template<class Event>
         bool Unsubscribe(const std::uint64_t id) noexcept
         {
+            return UnsubscribeFrom(m_slots, typeid(Event), id);
+        }
+
+        template<class Event>
+        bool UnsubscribeRoute(const std::uint64_t id) noexcept
+        {
             std::scoped_lock lock(m_mutex);
-            const auto found = m_slots.find(typeid(Event));
-            if (found == m_slots.end()) return false;
-            for (const auto& slot : found->second)
+            const auto found = m_routes.find(typeid(Event));
+            if (found == m_routes.end()) return false;
+            for (auto& registration : found->second)
             {
-                if (slot->id == id && slot->active.exchange(false, std::memory_order_acq_rel))
-                {
+                if (registration.slot->id == id &&
+                    registration.slot->active.exchange(false, std::memory_order_acq_rel))
                     return true;
-                }
             }
             return false;
         }
@@ -146,12 +197,112 @@ namespace GPlatform::Core
             std::scoped_lock lock(m_mutex);
             for (auto& entry : m_slots)
                 for (auto& slot : entry.second) slot->active.store(false, std::memory_order_release);
+            for (auto& entry : m_routes)
+                for (auto& registration : entry.second)
+                    registration.slot->active.store(false, std::memory_order_release);
             m_slots.clear();
+            m_routes.clear();
         }
 
     private:
+        template<class Event, class Function>
+        std::shared_ptr<Slot> MakeSlot(Function&& function)
+        {
+            auto slot = std::make_shared<Slot>();
+            slot->id = ++m_nextId;
+            slot->callback = [fn = std::forward<Function>(function)](const void* event) mutable
+            {
+                fn(*static_cast<const Event*>(event));
+            };
+            return slot;
+        }
+
+        static void ValidatePriority(EventPriority priority)
+        {
+            if (static_cast<std::uint8_t>(priority) >
+                static_cast<std::uint8_t>(EventPriority::Background))
+                throw std::invalid_argument("Invalid event priority");
+        }
+
+        template<class Event>
+        std::vector<std::shared_ptr<Slot>> SnapshotTyped() const
+        {
+            std::scoped_lock lock(m_mutex);
+            const auto found = m_slots.find(typeid(Event));
+            return found == m_slots.end() ? std::vector<std::shared_ptr<Slot>>{} : found->second;
+        }
+
+        template<class Event>
+        std::vector<std::shared_ptr<Slot>> SnapshotRoute(
+            const std::string& route, const std::string& targetSystem) const
+        {
+            std::vector<std::shared_ptr<Slot>> snapshot;
+            std::scoped_lock lock(m_mutex);
+            const auto found = m_routes.find(typeid(Event));
+            if (found == m_routes.end()) return snapshot;
+            for (const auto& registration : found->second)
+            {
+                if ((!route.empty() && registration.route != route) ||
+                    (!targetSystem.empty() && registration.targetSystem != targetSystem))
+                    continue;
+                snapshot.push_back(registration.slot);
+            }
+            return snapshot;
+        }
+
+        template<class Event>
+        static std::size_t Dispatch(const std::vector<std::shared_ptr<Slot>>& snapshot,
+            const Event& event)
+        {
+            std::size_t delivered = 0;
+            for (const auto& slot : snapshot)
+            {
+                if (!slot->active.load(std::memory_order_acquire)) continue;
+                try
+                {
+                    slot->callback(&event);
+                    ++delivered;
+                }
+                catch (...)
+                {
+                    // A failing destination is isolated; remaining destinations still run.
+                }
+            }
+            return delivered;
+        }
+
+        template<class Event>
+        std::future<std::size_t> PublishRouteAsync(JobSystem& jobs, std::string route,
+            std::string targetSystem, Event event, EventPriority priority) const
+        {
+            ValidatePriority(priority);
+            const auto snapshot = SnapshotRoute<Event>(route, targetSystem);
+            const auto filter = m_filter;
+            return jobs.Submit(static_cast<JobPriority>(priority),
+                [snapshot, event = std::move(event), filter]() mutable -> std::size_t
+                {
+                    if (!filter->Allows(event)) return 0;
+                    return Dispatch(snapshot, event);
+                });
+        }
+
+        template<class Map>
+        bool UnsubscribeFrom(Map& map, const std::type_index& type, std::uint64_t id) noexcept
+        {
+            std::scoped_lock lock(m_mutex);
+            const auto found = map.find(type);
+            if (found == map.end()) return false;
+            for (const auto& slot : found->second)
+            {
+                if (slot->id == id && slot->active.exchange(false, std::memory_order_acq_rel))
+                    return true;
+            }
+            return false;
+        }
+
         mutable std::mutex m_mutex;
         mutable std::unordered_map<std::type_index, std::vector<std::shared_ptr<Slot>>> m_slots;
+        std::unordered_map<std::type_index, std::vector<RouteRegistration>> m_routes;
         std::shared_ptr<EventFilter> m_filter;
         std::uint64_t m_nextId = 0;
     };
