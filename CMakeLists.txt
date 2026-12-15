@@ -624,3 +624,20 @@ if(GPLATFORM_BUILD_TESTS)
     endif()
     add_test(NAME GPlatform.WorldLifecycle COMMAND GPlatformWorldLifecycleTests)
 endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldStreamingTests
+        tests/Core/WorldStreamingSystemTests.cpp
+    )
+    target_include_directories(GPlatformWorldStreamingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldStreamingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldStreamingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldStreamingTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldStreamingTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldStreamingTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldStreaming COMMAND GPlatformWorldStreamingTests)
+    set_tests_properties(GPlatform.WorldStreaming PROPERTIES LABELS "world;streaming;integration" TIMEOUT 60)
+endif()
