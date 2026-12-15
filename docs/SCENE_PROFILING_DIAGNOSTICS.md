@@ -14,6 +14,7 @@ const double elapsed = std::chrono::duration<double, std::milli>(
 sceneManager.RecordSceneFrame(scene, elapsed);
 sceneManager.RecordScenePhase(scene.id, "Update", updateMilliseconds);
 sceneManager.RecordScenePhase(scene.id, "Render", renderMilliseconds);
+sceneManager.AttachSceneScheduler(scene.id, scheduler); // once after scheduler setup
 ```
 
 Use `GetSceneProfiler().Snapshot(scene.id)` to read the bounded history, average/P95 frame duration, instantaneous FPS, phase last/average timings, ECS counts, resource-reference counts, estimated CPU memory and frame-budget alerts. `TrackedScenes()` lists scenes with samples; `ForgetScene(id)` clears a scene's retained history.
