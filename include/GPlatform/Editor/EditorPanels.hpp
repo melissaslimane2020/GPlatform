@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/SceneCommandScheduler.hpp"
 #include "GPlatform/Editor/AudioPreviewController.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
@@ -40,6 +41,44 @@ namespace GPlatform::Editor
         }
         void RefreshHierarchy(const Scene::Scene* scene);
         void SetRuntime(Runtime::GameRuntime* runtime) noexcept { m_runtime = runtime; }
+        // Schedules against the current editor/runtime scene. Jobs are cancelled
+        // automatically when the active scene changes, preventing stale Scene references.
+        [[nodiscard]] Scene::ScheduledCommandId ScheduleSceneCommandAt(
+            Scene::SceneCommandScheduler::TimePoint dueTime, std::wstring instructions,
+            Scene::Scene* scene)
+        {
+            if (!scene) throw std::invalid_argument("A scheduled scene command requires an active scene.");
+            if (m_scheduledCommandScene != scene)
+            {
+                (void)m_commandScheduler.CancelAll();
+                m_scheduledCommandScene = scene;
+            }
+            return m_commandScheduler.ScheduleSceneCommandAt(
+                dueTime, std::move(instructions), *scene, m_selectedEntity);
+        }
+        template<class Rep, class Period>
+        [[nodiscard]] Scene::ScheduledCommandId ScheduleSceneCommandAfter(
+            std::chrono::duration<Rep, Period> delay, std::wstring instructions,
+            Scene::Scene* scene)
+        {
+            if (!scene) throw std::invalid_argument("A scheduled scene command requires an active scene.");
+            if (m_scheduledCommandScene != scene)
+            {
+                (void)m_commandScheduler.CancelAll();
+                m_scheduledCommandScene = scene;
+            }
+            return m_commandScheduler.ScheduleSceneCommandAfter(
+                delay, std::move(instructions), *scene, m_selectedEntity);
+        }
+        [[nodiscard]] std::size_t PumpScheduledCommands(Scene::Scene* activeScene)
+        {
+            if (m_scheduledCommandScene != activeScene)
+            {
+                (void)m_commandScheduler.CancelAll();
+                m_scheduledCommandScene = activeScene;
+            }
+            return activeScene ? m_commandScheduler.Pump() : 0;
+        }
         void StopAudioPreview() noexcept { (void)m_audioPreview.Stop(); }
         void SetAssetCatalog(const std::vector<Project::AssetRecord>& assets);
         void SetProjectAssetContext(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory, Project::AssetRegistry* registry) noexcept;
@@ -167,6 +206,8 @@ namespace GPlatform::Editor
         int m_sponsorOffset = 0;
         Renderer::D3D11Viewport m_d3dViewport;
         Renderer::D3D11Viewport m_videoPreviewViewport;
+        Scene::SceneCommandScheduler m_commandScheduler;
+        Scene::Scene* m_scheduledCommandScene = nullptr;
         Scene::EntityId m_selectedEntity = 0;
         std::uint64_t m_selectedWorldId = 0;
         Runtime::GameRuntime* m_runtime = nullptr;
