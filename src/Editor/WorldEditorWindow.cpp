@@ -26,7 +26,7 @@ namespace
         EntityNameId = 15004, StatusId = 15005;
     constexpr int CreateWorldId = 15010, ActivateWorldId = 15011, InitializeWorldId = 15012,
         StartWorldId = 15013, PauseWorldId = 15014, ResumeWorldId = 15015,
-        StopWorldId = 15016, DestroyWorldId = 15017, CreateEntityId = 15020,
+        StopWorldId = 15016, DestroyWorldId = 15017, ResetWorldId = 15018, CreateEntityId = 15020,
         DeleteEntityId = 15021, RenameEntityId = 15022, AddTransformId = 15023,
         RemoveTransformId = 15024, SaveWorldId = 15030, LoadWorldId = 15031, ValidateWorldId = 15032,
         ApplyWorldId = 15033, ParentIdEdit = 15034, ReparentEntityId = 15035,
@@ -215,6 +215,10 @@ namespace
             break;
         case StopWorldId:
             if (!worldId.empty() && g_manager.StopWorld(worldId, &error)) Status(L"World stopped.");
+            break;
+        case ResetWorldId:
+            if (!worldId.empty() && g_manager.ResetWorld(worldId, &error))
+            { Refresh(); Status(L"World reset and reinitialized with a new runtime identity."); return; }
             break;
         case DestroyWorldId:
             if (!worldId.empty() && g_manager.DestroyWorld(worldId, &error))
@@ -408,7 +412,7 @@ namespace
                 {ActivateWorldId,L"Set Active",12,310,86},{InitializeWorldId,L"Initialize",104,310,82},
                 {StartWorldId,L"Start",192,310,64},{PauseWorldId,L"Pause",262,310,64},
                 {ResumeWorldId,L"Resume",332,310,72},{StopWorldId,L"Stop",410,310,64},
-                {DestroyWorldId,L"Destroy",480,310,76}};
+                {DestroyWorldId,L"Destroy",480,310,76},{ResetWorldId,L"Reset",562,310,64}};
             for (const auto& b : worldButtons) Control(window,L"BUTTON",b.text,BS_PUSHBUTTON,b.x,b.y,b.w,26,b.id);
             Control(window, L"STATIC", L"ENTITIES / COMPONENTS", SS_LEFT, 400, 48, 400, 20, 0);
             g_entities = Control(window, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY, 400, 70, 430, 230, EntityListId);
