@@ -149,7 +149,8 @@ namespace GPlatform::Core
             std::wostringstream stream; stream << std::put_time(&localTime, L"%Y%m%d-%H%M%S");
             return stream.str();
         }
-        void PruneArchives(const std::filesystem::path& activePath, std::size_t maximumArchives)
+        void PruneArchives(const std::filesystem::path& activePath, std::size_t maximumArchives,
+            const LogRetentionPolicy& retentionPolicy)
         {
             std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> archives;
             std::error_code error;
@@ -160,14 +161,21 @@ namespace GPlatform::Core
                 const auto name = it->path().filename().wstring();
                 if (name == L"editor.log" || name.rfind(L"editor.", 0) != 0 || it->path().extension() != L".log") continue;
                 const auto modified = it->last_write_time(error);
-                if (!error) archives.emplace_back(modified, it->path());
+                if (!error)
+                {
+                    const auto filename = it->path().filename().wstring();
+                    const bool protectedFile = std::find(retentionPolicy.protectedFileNames.begin(),
+                        retentionPolicy.protectedFileNames.end(), filename) != retentionPolicy.protectedFileNames.end();
+                    if (!protectedFile) archives.emplace_back(modified, it->path());
+                }
                 error.clear();
             }
             std::sort(archives.begin(), archives.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
             for (std::size_t i = maximumArchives; i < archives.size(); ++i)
             { std::filesystem::remove(archives[i].second, error); error.clear(); }
         }
-        bool RotateActiveFile(LoggerState& state, const LogRotationPolicy& policy, const std::wstring& currentDate)
+        bool RotateActiveFile(LoggerState& state, const LogRotationPolicy& policy,
+            const LogRetentionPolicy& retentionPolicy, const std::wstring& currentDate)
         {
             state.file.flush();
             if (!state.file.good()) return false;
@@ -190,8 +198,13 @@ namespace GPlatform::Core
                 state.file.clear(); state.file.open(state.path, std::ios::out | std::ios::app | std::ios::binary);
                 return false;
             }
-            if (policy.maximumArchives == 0) { std::filesystem::remove(archive, error); error.clear(); }
-            else PruneArchives(state.path, policy.maximumArchives);
+            const auto archiveName = archive.filename().wstring();
+            const bool protectedArchive = std::find(retentionPolicy.protectedFileNames.begin(),
+                retentionPolicy.protectedFileNames.end(), archiveName) != retentionPolicy.protectedFileNames.end();
+            if (policy.maximumArchives == 0 && !protectedArchive)
+            { std::filesystem::remove(archive, error); error.clear(); }
+            else if (policy.maximumArchives > 0)
+                PruneArchives(state.path, policy.maximumArchives, retentionPolicy);
             state.activeBytes = 0; state.activeDate = currentDate;
             return true;
         }
@@ -371,6 +384,12 @@ namespace GPlatform::Core
         state.activeBytes = std::filesystem::file_size(state.path, error);
         if (error) { state.activeBytes = 0; error.clear(); }
         state.activeDate = LocalDateKey(std::time(nullptr));
+        {
+            const auto config = std::atomic_load_explicit(&state.runtimeConfig, std::memory_order_acquire);
+            std::lock_guard fileLock(state.fileMutex);
+            (void)RunRetentionSweep(state, state.path,
+                config ? config->retentionPolicy : LogRetentionPolicy{});
+        }
         state.queue.clear(); state.accepted = state.written = state.dropped = state.filtered = 0;
         state.stopping = false; state.writing = false;
         try { state.writer = std::thread(&Logger::WriterLoop); state.running = true; return true; }
@@ -476,7 +495,7 @@ namespace GPlatform::Core
                         !date.empty() && date != state.activeDate;
                     const bool sizeExceeded = policy.maximumFileBytes > 0 && state.activeBytes > 0 &&
                         requiredBytes > 0 && state.activeBytes + static_cast<std::uintmax_t>(requiredBytes) > policy.maximumFileBytes;
-                    if ((dateChanged || sizeExceeded) && !RotateActiveFile(state, policy, date))
+                    if ((dateChanged || sizeExceeded) && !RotateActiveFile(state, policy, config ? config->retentionPolicy : LogRetentionPolicy{}, date))
                         OutputDebugStringW(L"[GPlatform] Log rotation failed; continuing with the active log where possible.\n");
                     persisted = WriteUtf8(state.file, record.formattedMessage);
                     if (persisted && requiredBytes > 0) state.activeBytes += static_cast<std::uintmax_t>(requiredBytes);
