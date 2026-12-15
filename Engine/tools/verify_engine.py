@@ -94,7 +94,7 @@ def main() -> int:
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--build", type=Path)
     parser.add_argument("--config", default="Release")
-    parser.add_argument("--jobs", type=int, default=max(1, os.cpu_count() or 2))
+    parser.add_argument("--jobs", type=int, default=max(1, min(4, os.cpu_count() or 2)))
     parser.add_argument("--repeat", type=int, default=1, help="repeat the full CTest suite until first failure")
     parser.add_argument("--sanitizer", choices=("none", "address", "address-undefined", "thread"), default="none")
     parser.add_argument("--fuzz", action="store_true", help="enable and execute the Clang libFuzzer smoke target")
@@ -115,6 +115,10 @@ def main() -> int:
     source = args.source.resolve()
     build = (args.build or source.parent / (source.name + "-build-verification")).resolve()
     report_path = (args.report or build / "engine-verification-report.json").resolve()
+    if build == source or source in build.parents:
+        parser.error("--build must be outside the Engine source tree")
+    if report_path == source or source in report_path.parents:
+        parser.error("--report must be outside the Engine source tree")
     install_prefix = build / "package-install"
     consumer_source = source / "tests" / "Packaging" / "ConsumerSmoke"
     consumer_build = build / "installed-consumer-build"
