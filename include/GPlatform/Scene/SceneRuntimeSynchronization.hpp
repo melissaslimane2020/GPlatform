@@ -156,7 +156,7 @@ namespace GPlatform::Scene
         }
 
         void Synchronize(const std::string& sceneId, std::uint64_t sceneGeneration,
-            const World& world)
+            World& world)
         {
             const auto currentThread = std::this_thread::get_id();
             if (m_ownerThread == std::thread::id{}) m_ownerThread = currentThread;
@@ -222,6 +222,26 @@ namespace GPlatform::Scene
                     // batch again next frame; consumers should therefore be idempotent.
                     ++m_stats.consumerFailures;
                 }
+            }
+
+            // The coordinator is the journal's fan-out owner. Release only the
+            // prefix that every registered consumer has successfully received.
+            // A lagging/failed consumer therefore retains its own retry window.
+            if (!m_consumers.empty())
+            {
+                std::uint64_t minimumAcknowledged = (std::numeric_limits<std::uint64_t>::max)();
+                bool allConsumersOnGeneration = true;
+                for (const auto& consumer : m_consumers)
+                {
+                    if (!consumer.initialized || consumer.generation != sceneGeneration)
+                    {
+                        allConsumersOnGeneration = false;
+                        break;
+                    }
+                    minimumAcknowledged = (std::min)(minimumAcknowledged, consumer.cursor);
+                }
+                if (allConsumersOnGeneration)
+                    (void)world.AcknowledgeChangesThrough(minimumAcknowledged);
             }
         }
     };
