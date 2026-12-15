@@ -385,7 +385,7 @@ namespace GPlatform::Core
                         requiredBytes > 0 && state.activeBytes + static_cast<std::uintmax_t>(requiredBytes) >
                             policy.maximumFileBytes;
                     if ((dateChanged || sizeExceeded) && !RotateActiveFile(state, policy, date))
-                        OutputDebugStringW(L"[GPlatform] Log rotation failed; continuing with the active log where possible.\\n");
+                        OutputDebugStringW(L"[GPlatform] Log rotation failed; continuing with the active log where possible.\n");
                     persisted = WriteUtf8(state.file, line);
                     if (persisted && requiredBytes > 0) state.activeBytes += static_cast<std::uintmax_t>(requiredBytes);
                 }
