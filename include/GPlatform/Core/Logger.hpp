@@ -21,14 +21,14 @@ namespace GPlatform::Core
         std::wstring formattedMessage;
     };
 
-    // A sink is invoked only by the logger's writer thread. Implementations must
-    // not call Logger::Flush/Shutdown from Write or Flush.
+    // Write runs on the logger writer thread. Flush runs from Logger::Flush or shutdown;
+    // implementations must not call Logger::Flush/Shutdown recursively.
     class ILogSink
     {
     public:
         virtual ~ILogSink() = default;
-        virtual bool Write(const LogRecord& record) noexcept = 0;
-        virtual bool Flush() noexcept = 0;
+        virtual bool Write(const LogRecord& record) = 0;
+        virtual bool Flush() = 0;
     };
 
     using LogSinkId = std::uint64_t;
