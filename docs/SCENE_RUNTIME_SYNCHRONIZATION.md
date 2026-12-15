@@ -28,8 +28,8 @@ const auto syncToken = synchronization.RegisterWith(systemScheduler, sceneManage
 
 // Each frame, update the active scene's scheduler. The synchronization callback
 // runs after earlier-priority systems and dispatches their world changes.
-if (const auto* active = sceneManager.GetCurrentScene())
-    systemScheduler.Update(const_cast<Scene::World&>(active->world), deltaSeconds);
+if (auto* active = sceneManager.GetCurrentScene())
+    systemScheduler.Update(active->world, deltaSeconds);
 
 // Before destroying the coordinator, unregister its callback while the scheduler
 // is mutable and before either referenced object is destroyed.
