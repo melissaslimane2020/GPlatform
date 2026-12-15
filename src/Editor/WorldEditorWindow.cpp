@@ -29,6 +29,8 @@ namespace
     HWND g_window = nullptr, g_worlds = nullptr, g_entities = nullptr,
         g_worldName = nullptr, g_entityName = nullptr, g_status = nullptr;
     HINSTANCE g_instance = nullptr;
+    Scene::SceneManager* g_scenes = nullptr;
+    std::function<void()> g_onSceneApplied;
     Scene::MultiWorldManager g_manager;
     Scene::WorldPersistenceSystem g_persistence;
     std::uint64_t g_nextWorld = 1;
@@ -304,6 +306,36 @@ namespace
                 return;
             }
             break;
+        case ApplyWorldId:
+            if (world && g_scenes)
+            {
+                Scene::Scene candidate;
+                candidate.id = worldId;
+                candidate.name = L"World Editor World";
+                bool copied = true;
+                for (const auto& entity : world->GetEntities())
+                {
+                    const auto id = candidate.world.CreateEntity(entity.name, entity.id);
+                    if (auto* created = candidate.world.FindEntity(id)) created->enabled = entity.enabled;
+                    if (!world->CopyEntityComponentsTo(entity.id, candidate.world, id))
+                    { copied = false; break; }
+                }
+                if (copied)
+                {
+                    for (const auto& entity : world->GetEntities())
+                    {
+                        const auto parent = world->GetParent(entity.id);
+                        if (parent != 0 && !candidate.world.SetParent(entity.id, parent))
+                        { copied = false; break; }
+                    }
+                }
+                if (!copied || !g_scenes->ReplaceCurrentScene(std::move(candidate)))
+                { Status(L"Could not apply the selected world to the active editor scene."); return; }
+                if (g_onSceneApplied) g_onSceneApplied();
+                Status(L"Selected world is now the active editor scene. Save the scene to persist the change.");
+                return;
+            }
+            break;
         case ValidateWorldId:
             if (world)
             {
@@ -346,7 +378,8 @@ namespace
                 {RenameEntityId,L"Rename",738,310,78},{AddTransformId,L"+ Transform",400,340,100},
                 {RemoveTransformId,L"- Transform",504,340,100},{AddModelId,L"+ Model",608,340,88},
                 {RemoveModelId,L"- Model",700,340,88},{SaveWorldId,L"Save Snapshot",12,382,120},
-                {LoadWorldId,L"Load Snapshot",140,382,120},{ValidateWorldId,L"Validate Hierarchy",268,382,150}};
+                {LoadWorldId,L"Load Snapshot",140,382,120},{ValidateWorldId,L"Validate Hierarchy",268,382,150},
+                {ApplyWorldId,L"Apply to Editor Scene",428,382,170}};
             for (const auto& b : entityButtons)
                 Control(window,L"BUTTON",b.text,BS_PUSHBUTTON,b.x,b.y,b.w,26,b.id);
             g_status = Control(window, L"STATIC", L"Ready. Create a world to begin editing.", SS_LEFT, 12, 420, 800, 42, StatusId);
@@ -374,10 +407,12 @@ namespace
     }
 }
 
-bool ShowWorldEditorWindow(HWND owner, HINSTANCE instance)
+bool ShowWorldEditorWindow(HWND owner, HINSTANCE instance, Scene::SceneManager* scenes, std::function<void()> onSceneApplied)
 {
     if (g_window) { ShowWindow(g_window, SW_SHOW); SetForegroundWindow(g_window); return true; }
     g_instance = instance;
+    g_scenes = scenes;
+    g_onSceneApplied = std::move(onSceneApplied);
     WNDCLASSEXW wc{}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = Procedure;
     wc.hInstance = instance; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1); wc.lpszClassName = ClassName;
