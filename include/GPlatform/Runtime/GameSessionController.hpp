@@ -19,6 +19,13 @@
 
 namespace GPlatform::Runtime
 {
+    // Emitted after the runtime scheduler has completed the frame's ECS systems
+    // and the scene change journal has been delivered to synchronization consumers.
+    struct RuntimeSceneSynchronizedEvent
+    {
+        Scene::SceneRuntimeSyncContext context;
+    };
+
     // Owns a disposable runtime copy. The editor-authored Scene remains untouched
     // while Play is active and is never used as the simulation World.
     class GameSessionController final
@@ -79,6 +86,7 @@ namespace GPlatform::Runtime
             {
                 m_runtimeScene.reset();
                 m_events = nullptr;
+                (void)m_plugins.SetEventBus(nullptr);
                 return false;
             }
             m_pipeline.Reset();
