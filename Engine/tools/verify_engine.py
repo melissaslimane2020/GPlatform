@@ -124,6 +124,10 @@ def main() -> int:
         "cmake", "-S", str(source), "-B", str(build),
         "-DENGINE_BUILD_TESTS=ON", "-DENGINE_BUILD_EXAMPLES=ON",
         "-DCMAKE_BUILD_TYPE=" + args.config,
+        "-DENGINE_ENABLE_ASAN=" + ("ON" if args.sanitizer in ("address", "address-undefined") else "OFF"),
+        "-DENGINE_ENABLE_UBSAN=" + ("ON" if args.sanitizer == "address-undefined" else "OFF"),
+        "-DENGINE_ENABLE_TSAN=" + ("ON" if args.sanitizer == "thread" else "OFF"),
+        "-DENGINE_BUILD_FUZZERS=" + ("ON" if args.fuzz else "OFF"),
     ])
     build_result = {"exit_code": None, "command": [], "stdout": "", "stderr": "",
                     "duration_seconds": 0.0}
