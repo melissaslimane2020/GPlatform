@@ -30,6 +30,22 @@ int main()
 
     Require(hierarchy.Parent(weapon) == player);
     Require(hierarchy.Children(level).size() == 2);
+    Require(hierarchy.SiblingIndex(player) == 0);
+    Require(hierarchy.SiblingIndex(light) == 1);
+    Require(hierarchy.MoveToFirstSibling(light));
+    Require(hierarchy.Children(level).front() == light);
+    Require(hierarchy.SiblingIndex(light) == 0);
+    Require(hierarchy.MoveSiblingDown(light));
+    Require(hierarchy.Children(level).back() == light);
+    Require(hierarchy.MoveSiblingUp(light));
+    Require(hierarchy.Children(level).front() == light);
+    Require(!hierarchy.MoveSiblingUp(light));
+    Require(!hierarchy.SetSiblingIndex(light, 2));
+    Require(!hierarchy.SetSiblingIndex(worldRoot, 0));
+    Require(hierarchy.MoveToLastSibling(player));
+    Require(hierarchy.Children(level).back() == player);
+    Require(hierarchy.MoveToFirstSibling(player));
+    Require(hierarchy.Children(level).front() == player);
     Require(hierarchy.IsAncestor(worldRoot, optic));
     Require(hierarchy.IsAncestor(player, optic));
     Require(!hierarchy.IsAncestor(optic, player));
