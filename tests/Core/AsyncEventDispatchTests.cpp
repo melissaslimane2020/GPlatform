@@ -190,9 +190,9 @@ int main()
         Require(lifecycleCalls.load() == 2);
     }
     Require(lifecycle.ActiveSubscriptionCount() == 0);
+    Require(lifecycle.PruneExpiredSubscriptions() == 1);
     lifecycle.Publish(ProbeEvent{3});
     Require(lifecycleCalls.load() == 2);
-    Require(lifecycle.PruneExpiredSubscriptions() == 1);
     Require(lifecycle.PruneExpiredSubscriptions() == 0);
 
     // Scoped route registrations follow the same lifetime rules and are not
@@ -204,8 +204,9 @@ int main()
         Require(routeLease.IsActive());
         Require(lifecycle.PublishToTarget("lifecycle.route", "LifecycleSystem", ProbeEvent{4}) == 1);
     }
-    Require(lifecycle.PublishToTarget("lifecycle.route", "LifecycleSystem", ProbeEvent{5}) == 0);
     Require(lifecycle.PruneExpiredSubscriptions() == 1);
+    Require(lifecycle.PublishToTarget("lifecycle.route", "LifecycleSystem", ProbeEvent{5}) == 0);
+    Require(lifecycle.PruneExpiredSubscriptions() == 0);
     Require(lifecycle.ActiveSubscriptionCount() == 0);
 
     // Explicit Reset is idempotent and prevents callbacks without waiting for
