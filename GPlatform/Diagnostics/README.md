@@ -9,4 +9,4 @@ ctest --test-dir build/diagnostics --output-on-failure
 ```
 Requires a C++20 compiler and Threads. Include `GPlatform/Diagnostics/Diagnostics.hpp` and link `GPlatform::Diagnostics`.
 
-Call `DiagnosticsRuntime::Start()` before using the singleton logger, and `Stop()` before host shutdown. Native minidump capture is explicitly unsupported in this release; the API returns `DiagnosticError::Unsupported` rather than writing a fake dump.
+Call `DiagnosticsRuntime::Start()` before using the singleton logger, and `Stop()` before host shutdown. Windows uses DbgHelp to write a real process minidump. Other platforms return `DiagnosticError::Unsupported` and do not create a fake dump.
