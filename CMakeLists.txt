@@ -665,3 +665,20 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.MultiWorldManager COMMAND GPlatformMultiWorldManagerTests)
     set_tests_properties(GPlatform.MultiWorldManager PROPERTIES LABELS "world;multi-world;integration" TIMEOUT 60)
 endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldPersistenceTests
+        tests/Core/WorldPersistenceSystemTests.cpp
+    )
+    target_include_directories(GPlatformWorldPersistenceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldPersistenceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldPersistenceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldPersistenceTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldPersistenceTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldPersistenceTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldPersistence COMMAND GPlatformWorldPersistenceTests)
+    set_tests_properties(GPlatform.WorldPersistence PROPERTIES LABELS "world;persistence;integration" TIMEOUT 60)
+endif()
