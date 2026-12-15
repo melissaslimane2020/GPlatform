@@ -1,0 +1,9 @@
+#include "Engine/Runtime/Engine.hpp"
+namespace Engine {
+EngineRuntime::~EngineRuntime(){shutdown();}
+Result<void> EngineRuntime::add_subsystem(std::unique_ptr<ISubsystem> s){if(state_!=EngineState::Created)return Result<void>::failure(ErrorCode::InvalidState,"Subsystem registration is closed");if(!s)return Result<void>::failure(ErrorCode::InvalidArgument,"Null subsystem");for(auto& x:systems_)if(x->name()==s->name())return Result<void>::failure(ErrorCode::AlreadyExists,"Duplicate subsystem",std::string(s->name()));systems_.push_back(std::move(s));return Result<void>::success();}
+Result<void> EngineRuntime::initialize(std::size_t n){if(state_!=EngineState::Created)return Result<void>::failure(ErrorCode::InvalidState,"Invalid initialize transition");state_=EngineState::Initializing;workers_=std::make_unique<ThreadPool>(n);std::size_t done=0;for(auto& s:systems_){auto r=s->initialize();if(!r){while(done)systems_[--done]->shutdown();workers_->shutdown();workers_.reset();state_=EngineState::Failed;return Result<void>::failure(r.error());}++done;}state_=EngineState::Initialized;return Result<void>::success();}
+Result<void> EngineRuntime::start(){if(state_!=EngineState::Initialized)return Result<void>::failure(ErrorCode::InvalidState,"Engine is not initialized");clock_.reset();state_=EngineState::Running;return Result<void>::success();}
+Result<void> EngineRuntime::tick(){if(state_!=EngineState::Running)return Result<void>::failure(ErrorCode::InvalidState,"Engine is not running");auto dt=clock_.tick();for(auto& s:systems_)s->update(dt);return Result<void>::success();}
+void EngineRuntime::shutdown()noexcept{if(state_==EngineState::Created||state_==EngineState::Stopped)return;state_=EngineState::Stopping;for(auto i=systems_.rbegin();i!=systems_.rend();++i)(*i)->shutdown();if(workers_){workers_->shutdown();workers_.reset();}state_=EngineState::Stopped;}
+}

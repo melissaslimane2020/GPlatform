@@ -1,0 +1,7 @@
+#include "Engine/Platform/IFileSystem.hpp"
+#include <fstream>
+namespace Engine {
+Result<std::vector<std::byte>> NativeFileSystem::read_all(const std::filesystem::path& p){std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f)return Result<std::vector<std::byte>>::failure(ErrorCode::Io,"Cannot open file",p.string());auto end=f.tellg();if(end<0)return Result<std::vector<std::byte>>::failure(ErrorCode::Io,"Cannot size file",p.string());std::vector<std::byte> b(static_cast<std::size_t>(end));f.seekg(0);if(!b.empty()&&!f.read(reinterpret_cast<char*>(b.data()),static_cast<std::streamsize>(b.size())))return Result<std::vector<std::byte>>::failure(ErrorCode::Io,"Read failed",p.string());return Result<std::vector<std::byte>>::success(std::move(b));}
+Result<void> NativeFileSystem::write_all(const std::filesystem::path& p,std::span<const std::byte> b){std::error_code ec;if(!p.parent_path().empty())std::filesystem::create_directories(p.parent_path(),ec);if(ec)return Result<void>::failure(ErrorCode::Io,ec.message(),p.string());std::ofstream f(p,std::ios::binary|std::ios::trunc);if(!f)return Result<void>::failure(ErrorCode::Io,"Cannot create file",p.string());if(!b.empty())f.write(reinterpret_cast<const char*>(b.data()),static_cast<std::streamsize>(b.size()));if(!f)return Result<void>::failure(ErrorCode::Io,"Write failed",p.string());return Result<void>::success();}
+bool NativeFileSystem::exists(const std::filesystem::path& p)const{return std::filesystem::exists(p);}
+}

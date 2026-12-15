@@ -1,0 +1,13 @@
+#pragma once
+#include "Engine/Core/Error.hpp"
+#include "Engine/Configuration/ConfigStore.hpp"
+#include "Engine/Diagnostics/Logger.hpp"
+#include "Engine/Events/EventBus.hpp"
+#include "Engine/Memory/LinearArena.hpp"
+#include "Engine/Platform/IFileSystem.hpp"
+#include "Engine/Plugins/PluginRegistry.hpp"
+#include "Engine/Runtime/Engine.hpp"
+#include "Engine/Serialization/BinaryArchive.hpp"
+#include "Engine/Tasks/TaskScheduler.hpp"
+#include "Engine/Threading/ThreadPool.hpp"
+#include "Engine/Time/Clock.hpp"

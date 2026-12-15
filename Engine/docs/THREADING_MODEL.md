@@ -1,0 +1,2 @@
+# Threading
+ThreadPool uses a fixed worker set, a guarded FIFO queue, and a condition variable. Shutdown prevents new work and drains queued work before joining workers. TaskScheduler provides cooperative cancellation tokens. EventBus copies subscriber callables under its mutex and invokes them after unlocking. Logger snapshots its sink under lock. LinearArena serializes allocation and reset. EngineRuntime lifecycle and tick are owner-thread operations and are not internally synchronized.
