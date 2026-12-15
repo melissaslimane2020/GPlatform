@@ -23,6 +23,21 @@ namespace GPlatform::Scene
         std::function<bool()> undo;
     };
 
+    // Builds a reversible property edit. The supplied writer must update
+    // the real scene/component property and return false for stale/invalid targets.
+    template<class T>
+    [[nodiscard]] SceneChangeCommand MakeScenePropertyChange(
+        std::string type, std::string targetId, std::string property,
+        std::string description, T before, T after,
+        std::function<bool(const T&)> write)
+    {
+        return SceneChangeCommand{
+            std::move(type), std::move(targetId), std::move(property), std::move(description),
+            [write, after]() { return write && write(after); },
+            [write, before]() { return write && write(before); }
+        };
+    }
+
     struct SceneChangeRecord
     {
         std::uint64_t id = 0;
@@ -126,7 +141,6 @@ namespace GPlatform::Scene
         {
             if (m_cursor == 0) return SceneChangeStatus::Empty;
             auto& entry = m_entries[m_cursor - 1];
-            std::size_t undone = 0;
             for (std::size_t i = entry.commands.size(); i > 0; --i)
             {
                 if (!Invoke(entry.commands[i - 1].undo))
@@ -136,9 +150,7 @@ namespace GPlatform::Scene
                         (void)Invoke(entry.commands[j].redo);
                     return SceneChangeStatus::Failed;
                 }
-                ++undone;
             }
-            (void)undone;
             --m_cursor;
             return SceneChangeStatus::Undone;
         }
