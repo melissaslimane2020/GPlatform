@@ -147,7 +147,7 @@ namespace GPlatform::Scene
         AcquireResource(std::uint64_t worldId, World& borrower, const std::string& key)
         {
             if (!worldId || borrower.GetWorldId() != worldId ||
-                (s_currentWorld != 0 && s_currentWorld != worldId)) return {};
+                s_currentWorld != worldId) return {};
             std::scoped_lock lock(m_mutex);
             const auto found = m_partitions.find(worldId);
             return found == m_partitions.end()
