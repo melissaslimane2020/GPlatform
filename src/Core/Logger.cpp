@@ -254,7 +254,7 @@ namespace GPlatform::Core
                     { return a.modified < b.modified; });
                 std::uintmax_t retainedBytes = 0;
                 for (const auto& archive : archives)
-                    if (archive.protectedFile || archive.modified > cutoff) retainedBytes += archive.bytes;
+                    retainedBytes += archive.bytes;
                 bool success = true;
                 for (const auto& archive : archives)
                 {
