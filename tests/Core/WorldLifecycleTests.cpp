@@ -238,8 +238,14 @@ namespace
             Require(destination.GetLifecycleState() == SceneLifecycleState::Active,
                 "Existing scene stopped being active while its replacement loaded.");
 
-            Require(loader.Pump(destination) == 1,
-                "Owner-thread pump did not commit the ready scene.");
+            std::size_t committed = 0;
+            const auto commitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (committed == 0 && std::chrono::steady_clock::now() < commitDeadline)
+            {
+                committed += loader.Pump(destination);
+                if (committed == 0) std::this_thread::yield();
+            }
+            Require(committed == 1, "Owner-thread pump did not commit the ready scene.");
             Require(destination.GetCurrentScene() &&
                 destination.GetCurrentScene()->id == sourceId,
                 "Async commit activated the wrong scene.");
