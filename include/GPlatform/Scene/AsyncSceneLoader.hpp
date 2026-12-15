@@ -68,10 +68,16 @@ namespace GPlatform::Scene
                 request->work = m_jobs.Submit(Core::JobPriority::High,
                     [request, path]() -> LoadResult
                     {
-                        request->state.store(AsyncSceneLoadState::Loading, std::memory_order_release);
+                        {
+                            std::scoped_lock commitLock(request->commitMutex);
+                            if (request->cancelRequested.load(std::memory_order_acquire))
+                            {
+                                request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
+                                return LoadResult{nullptr, {}, true};
+                            }
+                            request->state.store(AsyncSceneLoadState::Loading, std::memory_order_release);
+                        }
                         request->progress.store(0.10f, std::memory_order_release);
-                        if (request->cancelRequested.load(std::memory_order_acquire))
-                            return LoadResult{nullptr, {}, true};
 
                         auto candidate = std::make_unique<Scene>();
                         const bool loaded = SceneSerializer::Load(*candidate, path);
@@ -80,12 +86,17 @@ namespace GPlatform::Scene
                                 "Scene file could not be loaded or failed validation.", false};
 
                         request->progress.store(0.90f, std::memory_order_release);
-                        if (request->cancelRequested.load(std::memory_order_acquire))
-                            return LoadResult{nullptr, {}, true};
-
                         candidate->dirty = false;
-                        request->state.store(AsyncSceneLoadState::ReadyToCommit,
-                            std::memory_order_release);
+                        {
+                            std::scoped_lock commitLock(request->commitMutex);
+                            if (request->cancelRequested.load(std::memory_order_acquire))
+                            {
+                                request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
+                                return LoadResult{nullptr, {}, true};
+                            }
+                            request->state.store(AsyncSceneLoadState::ReadyToCommit,
+                                std::memory_order_release);
+                        }
                         request->progress.store(0.95f, std::memory_order_release);
                         return LoadResult{std::move(candidate), {}, false};
                     });
@@ -104,6 +115,7 @@ namespace GPlatform::Scene
         {
             const auto request = Find(requestId);
             if (!request) return false;
+            std::scoped_lock commitLock(request->commitMutex);
             const auto state = request->state.load(std::memory_order_acquire);
             if (state == AsyncSceneLoadState::Active ||
                 state == AsyncSceneLoadState::Failed ||
@@ -120,6 +132,7 @@ namespace GPlatform::Scene
             for (const auto& [id, request] : m_requests)
             {
                 (void)id;
+                std::scoped_lock commitLock(request->commitMutex);
                 const auto state = request->state.load(std::memory_order_acquire);
                 if (state != AsyncSceneLoadState::Active &&
                     state != AsyncSceneLoadState::Failed)
@@ -181,6 +194,7 @@ namespace GPlatform::Scene
                     continue;
                 }
 
+                std::scoped_lock commitLock(request->commitMutex);
                 if (result.cancelled || request->cancelRequested.load(std::memory_order_acquire))
                 {
                     request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
@@ -271,6 +285,7 @@ namespace GPlatform::Scene
             std::atomic<float> progress{0.0f};
             std::atomic<bool> cancelRequested{false};
             mutable std::mutex errorMutex;
+            std::mutex commitMutex;
             std::string error;
             std::future<LoadResult> work;
         };
