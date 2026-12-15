@@ -12,7 +12,6 @@
 #include <ctime>
 #include <deque>
 #include <fstream>
-#include <functional>
 #include <iomanip>
 #include <iterator>
 #include <memory>
@@ -294,7 +293,7 @@ namespace GPlatform::Core
             record.source.assign(source);
             record.category.assign(category);
             record.timestamp = std::chrono::system_clock::now();
-            record.threadId = static_cast<std::uint64_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
+            record.threadId = static_cast<std::uint64_t>(GetCurrentThreadId());
             record.subsystem.assign(subsystem);
             std::unique_lock lock(state.mutex);
             if (!state.running || state.stopping)
