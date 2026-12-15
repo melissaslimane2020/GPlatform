@@ -69,6 +69,7 @@ namespace GPlatform::Scene
         [[nodiscard]] bool AttachWorld(const std::string& worldId,
             WorldTimeConfig config = {}, std::string* error = nullptr)
         {
+            if (m_advancing) return Fail(error, "World clocks cannot be attached during simulation advancement.");
             if (!m_worlds.ContainsWorld(worldId))
                 return Fail(error, "Cannot attach a clock to an unknown world.");
             if (!ValidConfig(config))
@@ -90,6 +91,7 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool DetachWorld(const std::string& worldId, std::string* error = nullptr)
         {
+            if (m_advancing) return Fail(error, "World clocks cannot be detached during simulation advancement.");
             const auto found = m_clocks.find(worldId);
             if (found == m_clocks.end()) return Fail(error, "No time controller is attached to this world.");
             m_clocks.erase(found);
@@ -100,6 +102,7 @@ namespace GPlatform::Scene
         [[nodiscard]] bool SetTimeScale(const std::string& worldId, double scale,
             std::string* error = nullptr)
         {
+            if (m_advancing) return Fail(error, "World time settings cannot change during simulation advancement.");
             Clock* clock = Find(worldId);
             if (!clock) return Fail(error, "No time controller is attached to this world.");
             if (!std::isfinite(scale) || scale < 0.0 ||
@@ -113,6 +116,7 @@ namespace GPlatform::Scene
         [[nodiscard]] bool SetPaused(const std::string& worldId, bool paused,
             std::string* error = nullptr)
         {
+            if (m_advancing) return Fail(error, "World pause state cannot change during simulation advancement.");
             Clock* clock = Find(worldId);
             if (!clock) return Fail(error, "No time controller is attached to this world.");
             const auto* lifecycle = m_worlds.GetLifecycle(worldId);
@@ -140,6 +144,7 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool ResetClock(const std::string& worldId, std::string* error = nullptr)
         {
+            if (m_advancing) return Fail(error, "World clocks cannot be reset during simulation advancement.");
             Clock* clock = Find(worldId);
             if (!clock) return Fail(error, "No time controller is attached to this world.");
             const double scale = clock->state.timeScale;
