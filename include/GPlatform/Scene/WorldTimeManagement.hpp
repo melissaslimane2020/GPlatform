@@ -115,7 +115,9 @@ namespace GPlatform::Scene
         {
             Clock* clock = Find(worldId);
             if (!clock) return Fail(error, "No time controller is attached to this world.");
-            const auto state = m_worlds.GetLifecycle(worldId)->State();
+            const auto* lifecycle = m_worlds.GetLifecycle(worldId);
+            if (!lifecycle) return Fail(error, "The world was destroyed while its clock remained attached.");
+            const auto state = lifecycle->State();
             if (paused)
             {
                 if (state == WorldLifecycleState::Running && !m_worlds.PauseWorld(worldId, error))
@@ -273,7 +275,9 @@ namespace GPlatform::Scene
 
         static bool ValidConfig(const WorldTimeConfig& config) noexcept
         {
+            const float fixedAsFloat = static_cast<float>(config.fixedDeltaSeconds);
             return std::isfinite(config.fixedDeltaSeconds) && config.fixedDeltaSeconds > 0.0 &&
+                std::isfinite(fixedAsFloat) && fixedAsFloat > 0.0f &&
                 std::isfinite(config.maxFrameDeltaSeconds) && config.maxFrameDeltaSeconds > 0.0 &&
                 config.maxCatchUpSteps > 0;
         }
