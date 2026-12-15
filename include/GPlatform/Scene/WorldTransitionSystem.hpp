@@ -69,8 +69,16 @@ public:
  // Optional snapshot is committed before opening the destination scene.
  [[nodiscard]] bool TransitionToScene(SceneManager& scenes,const std::filesystem::path& targetPath,std::string* error=nullptr,const std::filesystem::path& outgoingSnapshot={}) {
   if(targetPath.empty()) return Fail(error,"Target scene path cannot be empty.");
-  if(!outgoingSnapshot.empty()) {
-   const Scene* current=scenes.GetCurrentScene();
+  const Scene* current=scenes.GetCurrentScene();
+  if(current&&current->dirty) {
+   if(!outgoingSnapshot.empty()) {
+    if(!SceneSerializer::Save(*current,outgoingSnapshot)) return Fail(error,"Could not save the outgoing scene snapshot.");
+   } else if(scenes.GetCurrentPath().empty()) {
+    return Fail(error,"The current scene has unsaved changes and no destination path; provide an outgoing snapshot path.");
+   } else if(!scenes.SaveCurrentScene()) {
+    return Fail(error,"Could not save the outgoing scene; transition was cancelled.");
+   }
+  } else if(!outgoingSnapshot.empty()) {
    if(!current) return Fail(error,"There is no current scene to snapshot.");
    if(!SceneSerializer::Save(*current,outgoingSnapshot)) return Fail(error,"Could not save the outgoing scene snapshot.");
   }
