@@ -12,6 +12,7 @@ namespace
 {
     using namespace GPlatform::Scene;
     struct WorldCounter { int value = 0; };
+    struct IsolationProbe { int value = 0; };
 
     void Require(bool condition, const char* message)
     {
@@ -60,12 +61,32 @@ namespace
         Require(overworldEntityEvents == 1 && dungeonEntityEvents == 1,
             "Entity lifecycle events leaked between independent world event buses.");
 
+        auto* overworldResources = manager.GetResourceOwnership("overworld");
+        auto* dungeonResources = manager.GetResourceOwnership("dungeon");
+        Require(overworldResources && dungeonResources && overworldResources != dungeonResources,
+            "Worlds do not have distinct runtime resource partitions.");
+        Require(overworldResources->RegisterOwner(*manager.GetWorld("overworld"),
+            "shared-name", std::make_shared<IsolationProbe>(IsolationProbe{11})),
+            "Overworld could not register a world-local resource.");
+        Require(dungeonResources->RegisterOwner(*manager.GetWorld("dungeon"),
+            "shared-name", std::make_shared<IsolationProbe>(IsolationProbe{99})),
+            "Dungeon could not register the same resource key in its isolated partition.");
+        auto overworldLease = overworldResources->Acquire<IsolationProbe>(
+            *manager.GetWorld("overworld"), "shared-name");
+        auto dungeonLease = dungeonResources->Acquire<IsolationProbe>(
+            *manager.GetWorld("dungeon"), "shared-name");
+        Require(overworldLease && dungeonLease && overworldLease->value == 11 &&
+            dungeonLease->value == 99,
+            "Identical resource keys resolved across world isolation boundaries.");
+
         int overworldTicks = 0;
         int dungeonTicks = 0;
         Require(overworldLifecycle->RegisterSystem("overworld-counter", 0,
             [&overworldTicks](World& world, float delta)
             {
                 ++overworldTicks;
+                Require(WorldRuntimeIsolation::IsWorldExecutionActive(world.GetWorldId()),
+                    "Overworld system did not execute inside its runtime isolation scope.");
                 world.ForEach<WorldCounter>([delta](EntityId, WorldCounter& counter)
                 {
                     counter.value += static_cast<int>(delta * 10.0f);
@@ -75,6 +96,8 @@ namespace
             [&dungeonTicks](World& world, float delta)
             {
                 ++dungeonTicks;
+                Require(WorldRuntimeIsolation::IsWorldExecutionActive(world.GetWorldId()),
+                    "Dungeon system did not execute inside its runtime isolation scope.");
                 world.ForEach<WorldCounter>([delta](EntityId, WorldCounter& counter)
                 {
                     counter.value += static_cast<int>(delta * 20.0f);
@@ -86,6 +109,8 @@ namespace
         Require(manager.SetTimeScale("dungeon", 0.5f), "Could not set dungeon time scale.");
         Require(manager.TickAll(1.0f), "TickAll failed.");
         Require(overworldTicks == 1 && dungeonTicks == 1, "Not every running world was ticked exactly once.");
+        Require(WorldRuntimeIsolation::CurrentWorldId() == 0,
+            "World execution context leaked after TickAll returned.");
         Require(manager.GetWorld("overworld")->GetComponent<WorldCounter>(1)->value == 20,
             "Overworld did not receive its independent full delta time.");
         Require(manager.GetWorld("dungeon")->GetComponent<WorldCounter>(1)->value == 110,
@@ -107,7 +132,11 @@ namespace
         Require(list.size() == 2 && list[0].id == "dungeon" && list[1].id == "overworld",
             "World listing is not stable and deterministic.");
 
+        const auto survivingWorldId = manager.GetWorld("overworld")->GetWorldId();
         Require(manager.DestroyWorld("dungeon"), "Dungeon destruction failed.");
+        Require(manager.RuntimeIsolation().IsRegistered(survivingWorldId) &&
+            manager.RuntimeIsolation().PartitionCount() == 1,
+            "Destroying dungeon did not preserve only the surviving world's partition.");
         Require(!manager.ContainsWorld("dungeon") && manager.WorldCount() == 1,
             "Destroyed world remains registered.");
         Require(manager.ActiveWorldId() == "overworld" &&
