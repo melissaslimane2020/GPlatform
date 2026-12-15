@@ -329,6 +329,15 @@ int main()
         catch (const std::invalid_argument&) { rejectedStaleMutation = true; }
         Require(rejectedStaleMutation);
         Require(identityWorld.GetComponent<TestComponent>(currentHandle) == nullptr);
+
+        const auto parentId = identityWorld.CreateEntity("Handle parent", 7002);
+        const auto parentHandle = identityWorld.GetHandle(parentId);
+        Require(identityWorld.SetParent(currentHandle, parentHandle));
+        Require(identityWorld.GetParent(currentHandle.id) == parentId);
+        Require(!identityWorld.SetParent(currentHandle, foreignHandle));
+        Require(!identityWorld.SetParent(staleHandle, parentHandle));
+        Require(identityWorld.SetParent(currentHandle, {}));
+        Require(identityWorld.GetParent(currentHandle.id) == 0);
         Require(identityWorld.DestroyEntity(currentHandle));
     }
 
