@@ -12,6 +12,7 @@
 #include <functional>
 #include <future>
 #include <map>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -101,7 +102,13 @@ namespace GPlatform::Scene
             PollLoads(world);
             PollSaves(world);
 
-            const WorldRegionKey center = ToRegion(focus[0], focus[2]);
+            const double regionX = std::floor(static_cast<double>(focus[0]) / m_config.regionSize);
+            const double regionZ = std::floor(static_cast<double>(focus[2]) / m_config.regionSize);
+            const double minRegion = static_cast<double>(std::numeric_limits<std::int32_t>::min()) + m_config.loadRadius;
+            const double maxRegion = static_cast<double>(std::numeric_limits<std::int32_t>::max()) - m_config.loadRadius;
+            if (regionX < minRegion || regionX > maxRegion || regionZ < minRegion || regionZ > maxRegion)
+                return Fail(error, "Streaming focus is outside the supported region coordinate range.");
+            const WorldRegionKey center{static_cast<std::int32_t>(regionX), static_cast<std::int32_t>(regionZ)};
             std::vector<WorldRegionKey> desired;
             desired.reserve(static_cast<std::size_t>(m_config.loadRadius * 2 + 1) *
                 static_cast<std::size_t>(m_config.loadRadius * 2 + 1));
@@ -214,7 +221,8 @@ namespace GPlatform::Scene
             if (!m_loader || !m_saver)
                 throw std::invalid_argument("World streaming requires both load and save providers.");
             if (!std::isfinite(m_config.regionSize) || m_config.regionSize <= 0.0f ||
-                m_config.loadRadius < 0 || m_config.unloadRadius < m_config.loadRadius ||
+                m_config.loadRadius < 0 || m_config.loadRadius > 1024 ||
+                m_config.unloadRadius < m_config.loadRadius || m_config.unloadRadius > 2048 ||
                 m_config.maxConcurrentLoads == 0 || m_config.maxLoadsPerUpdate == 0 ||
                 m_config.maxResidentRegions == 0)
                 throw std::invalid_argument("Invalid world streaming configuration.");
