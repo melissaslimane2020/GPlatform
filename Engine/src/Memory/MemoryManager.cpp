@@ -1,5 +1,6 @@
 #include "Engine/Memory/MemoryManager.hpp"
 #include <exception>
+#include <algorithm>
 #include <limits>
 namespace Engine {
 MemoryManager::MemoryManager(std::size_t limit)
@@ -8,8 +9,13 @@ MemoryManager::MemoryManager(std::size_t limit)
 }
 Result<void> MemoryManager::create_pool(std::string name,std::size_t block,std::size_t count){
  if(name.empty()||!block||!count)return Result<void>::failure(ErrorCode::InvalidArgument,"Pool name, block size and capacity must be non-zero");
- if(block>std::numeric_limits<std::size_t>::max()/count)return Result<void>::failure(ErrorCode::InvalidArgument,"Pool capacity overflows size_t",name);
- const std::size_t bytes=block*count;
+ {std::lock_guard l(mutex_);if(pools_.contains(name))return Result<void>::failure(ErrorCode::AlreadyExists,"Pool already exists",name);}
+ const std::size_t alignment=alignof(std::max_align_t);
+ std::size_t normalized=std::max(block,sizeof(void*));
+ if(normalized>std::numeric_limits<std::size_t>::max()-(alignment-1))return Result<void>::failure(ErrorCode::InvalidArgument,"Pool block alignment overflows size_t",name);
+ normalized=(normalized+alignment-1)&~(alignment-1);
+ if(normalized>std::numeric_limits<std::size_t>::max()/count)return Result<void>::failure(ErrorCode::InvalidArgument,"Pool capacity overflows size_t",name);
+ const std::size_t bytes=normalized*count;
  const std::string category="pool:"+name;
  if(!governor_.set_category_limit(category,bytes))return Result<void>::failure(ErrorCode::InvalidArgument,"Pool quota cannot be reduced below active usage",name);
  auto reservation=governor_.try_reserve(category,bytes);
