@@ -243,6 +243,55 @@ namespace GPlatform::Scene
         return true;
     }
 
+    bool SceneManager::ActivateLoadedScene(Scene&& candidate,
+        const std::filesystem::path& path)
+    {
+        if (candidate.id.empty() || path.empty())
+        {
+            m_lastError = "Loaded scene activation requires a valid scene identity and path.";
+            return false;
+        }
+
+        try
+        {
+            auto nextPath = path;
+            ScenePtr next(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
+            *next = std::move(candidate);
+            next->dirty = false;
+
+            if (m_current)
+            {
+                Transition(SceneLifecycleState::Closing,
+                    "previous scene deactivation before asynchronous activation");
+                PublishClosed();
+            }
+            else
+            {
+                Transition(SceneLifecycleState::Loading,
+                    "validated asynchronous scene is ready for activation");
+            }
+
+            m_current = std::move(next);
+            m_currentPath = std::move(nextPath);
+            ++m_generation;
+            m_lastError.clear();
+            BindCurrentScene();
+            Transition(SceneLifecycleState::Active, "asynchronously loaded scene activated");
+            PublishActivated();
+            return true;
+        }
+        catch (const std::exception& exception)
+        {
+            m_lastError = exception.what();
+            return false;
+        }
+        catch (...)
+        {
+            m_lastError = "Unknown error while activating asynchronously loaded scene.";
+            return false;
+        }
+    }
+
     bool SceneManager::SaveCurrentSceneAs(const std::filesystem::path& path)
     {
         if (!m_current || path.empty())
