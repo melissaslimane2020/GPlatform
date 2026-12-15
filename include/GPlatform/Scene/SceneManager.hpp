@@ -46,14 +46,16 @@ namespace GPlatform::Scene
         [[nodiscard]] bool ReloadCurrentScene();
         [[nodiscard]] bool RestoreCurrentSceneFrom(const std::filesystem::path& snapshotPath);
         [[nodiscard]] bool ReplaceCurrentScene(Scene&& candidate);
+        // Atomically activates a fully parsed/validated candidate. Unlike
+        // ReplaceCurrentScene this also supports an initially empty manager.
+        [[nodiscard]] bool ActivateLoadedScene(Scene&& candidate,
+            const std::filesystem::path& path);
         [[nodiscard]] const std::filesystem::path& GetCurrentPath() const noexcept { return m_currentPath; }
         [[nodiscard]] SceneLifecycleState GetLifecycleState() const noexcept { return m_state; }
         [[nodiscard]] std::uint64_t GetGeneration() const noexcept { return m_generation; }
         [[nodiscard]] const std::string& LastError() const noexcept { return m_lastError; }
         [[nodiscard]] bool HasUnsavedChanges() const noexcept { return m_current && m_current->dirty; }
 
-        // Scene dependency registry and deterministic lifecycle plans. The graph
-        // is owned by SceneManager so editor/runtime callers share one source of truth.
         [[nodiscard]] bool RegisterDependencyScene(const std::string& sceneId,
             std::string* error = nullptr)
         { return m_dependencyGraph.RegisterScene(sceneId, error); }
