@@ -1,0 +1,3 @@
+add_executable(configuration_basic BasicConfiguration.cpp)
+target_link_libraries(configuration_basic PRIVATE GPlatform::Configuration)
+
