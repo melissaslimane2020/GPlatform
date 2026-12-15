@@ -4,9 +4,24 @@
 #include <cstddef>
 #include <cstdint>
 #include <thread>
+#include <new>
 #include <vector>
 
+class ThrowingAllocator final : public Engine::IAllocator {
+public:
+    void* allocate(std::size_t, std::size_t) override { throw std::bad_alloc(); }
+    void deallocate(void*, std::size_t, std::size_t) noexcept override {}
+};
+
 int main() {
+    {
+        ThrowingAllocator failing;
+        Engine::BudgetAllocator budget(failing, 128);
+        assert(budget.allocate(32) == nullptr);
+        assert(budget.live_bytes() == 0);
+        assert(budget.live_allocations() == 0);
+        assert(budget.limit() == 128);
+    }
     Engine::HeapAllocator heap;
     {
         Engine::BudgetAllocator budget(heap, 128);
