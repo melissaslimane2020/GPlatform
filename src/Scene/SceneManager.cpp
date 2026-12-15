@@ -29,7 +29,7 @@ namespace GPlatform::Scene
             m_events->Publish(SceneLifecycleChangedEvent{
                 previous, next, m_generation,
                 m_current ? m_current->id : std::string{},
-                reason ? reason : std::string{}});
+                std::string(reason ? reason : "")});
         }
         catch (...) {}
     }
@@ -50,8 +50,22 @@ namespace GPlatform::Scene
         }
     }
 
+    void SceneManager::PublishClosed() noexcept
+    {
+        if (m_events && m_current)
+        {
+            try { m_events->Publish(SceneClosedEvent{m_current->id, m_current->name}); }
+            catch (...) {}
+        }
+    }
+
     Scene& SceneManager::NewScene(std::wstring name)
     {
+        if (m_current)
+        {
+            Transition(SceneLifecycleState::Closing, "previous scene deactivation started");
+            PublishClosed();
+        }
         Transition(SceneLifecycleState::Creating, "scene creation started");
         ScenePtr next(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
         next->id = Core::NewGuid();
@@ -85,6 +99,11 @@ namespace GPlatform::Scene
                 return false;
             }
             candidate->dirty = false;
+            if (m_current)
+            {
+                Transition(SceneLifecycleState::Closing, "previous scene deactivation started");
+                PublishClosed();
+            }
             m_current = std::move(candidate);
             m_currentPath = path;
             ++m_generation;
@@ -117,11 +136,7 @@ namespace GPlatform::Scene
         }
 
         Transition(SceneLifecycleState::Closing, "scene close started");
-        if (m_events)
-        {
-            try { m_events->Publish(SceneClosedEvent{m_current->id, m_current->name}); }
-            catch (...) {}
-        }
+        PublishClosed();
         m_current.reset();
         m_currentPath.clear();
         ++m_generation;
@@ -173,6 +188,8 @@ namespace GPlatform::Scene
                 return false;
             }
             candidate->dirty = false;
+            Transition(SceneLifecycleState::Closing, "current scene deactivation before reload");
+            PublishClosed();
             m_current = std::move(candidate);
             ++m_generation;
             m_lastError.clear();
@@ -195,15 +212,27 @@ namespace GPlatform::Scene
 
     bool SceneManager::RestoreCurrentSceneFrom(const std::filesystem::path& snapshotPath)
     {
-        if (!m_current || snapshotPath.empty()) return false;
+        if (!m_current || snapshotPath.empty())
+        {
+            m_lastError = "Restore requires an active scene and a snapshot path.";
+            return false;
+        }
+        Transition(SceneLifecycleState::Loading, "scene snapshot restore started");
         Scene candidate;
-        if (!SceneSerializer::Load(candidate, snapshotPath)) return false;
+        if (!SceneSerializer::Load(candidate, snapshotPath))
+        {
+            RecordFailure("Scene snapshot could not be restored; current scene was preserved.",
+                SceneLifecycleState::Active);
+            return false;
+        }
         return ReplaceCurrentScene(std::move(candidate));
     }
 
     bool SceneManager::ReplaceCurrentScene(Scene&& candidate)
     {
         if (!m_current || candidate.id.empty()) return false;
+        Transition(SceneLifecycleState::Closing, "current scene deactivation before replacement");
+        PublishClosed();
         candidate.dirty = true;
         *m_current = std::move(candidate);
         ++m_generation;
