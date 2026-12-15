@@ -108,6 +108,14 @@ namespace GPlatform::Scene
     struct EntityDestroyedEvent { EntityId id; };
     struct EntityUpdatedEvent { EntityId id; };
     struct ComponentChangedEvent { EntityId entity; std::type_index component; bool added; };
+    enum class ComponentLifecycleAction : std::uint8_t { Created, Updated, Destroyed };
+    struct ComponentLifecycleEvent
+    {
+        EntityId entity = 0;
+        EntityHandle handle{};
+        std::type_index component{typeid(void)};
+        ComponentLifecycleAction action = ComponentLifecycleAction::Created;
+    };
 
     class World final
     {
@@ -419,8 +427,12 @@ namespace GPlatform::Scene
         {
             if (!FindEntity(id)) throw std::invalid_argument("Entity does not exist");
             auto& pool = GetPool<T>();
+            const bool existed = pool.Contains(id);
             auto& component = pool.InsertOrAssign(id, std::forward<Args>(args)...);
             RefreshArchetype(id);
+            if (m_events)
+                m_events->Publish(ComponentLifecycleEvent{id, GetHandle(id),
+                    std::type_index(typeid(T)), existed ? ComponentLifecycleAction::Updated : ComponentLifecycleAction::Created});
             if constexpr (std::is_same_v<T, ActorKindComponent>)
             {
                 const ActorKind assignedKind = component.kind;
@@ -482,10 +494,13 @@ namespace GPlatform::Scene
                 }
             }
             if (!pool->Contains(id)) return false;
+            const EntityHandle removedHandle = GetHandle(id);
             pool->Erase(id);
             RefreshArchetype(id);
             if (m_events)
             {
+                m_events->Publish(ComponentLifecycleEvent{id, removedHandle,
+                    std::type_index(typeid(T)), ComponentLifecycleAction::Destroyed});
                 m_events->Publish(ComponentChangedEvent{id, std::type_index(typeid(T)), false});
                 if constexpr (std::is_same_v<T, ActorKindComponent>)
                     if (removedActorClassification && FindEntity(id) && !GetComponent<ActorKindComponent>(id))
