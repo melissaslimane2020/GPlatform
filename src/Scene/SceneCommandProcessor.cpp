@@ -74,7 +74,7 @@ namespace GPlatform::Scene
                         const wchar_t c = text[i++];
                         if (c == quote) { closed = true; break; }
                         if (c == L'\\' && i < text.size() &&
-                            (text[i] == quote || text[i] == L'\\\\'))
+                            (text[i] == quote || text[i] == L'\\'))
                             token.value.push_back(text[i++]);
                         else token.value.push_back(c);
                     }
@@ -106,17 +106,6 @@ namespace GPlatform::Scene
             const std::size_t line, const std::wstring& message)
         {
             result.diagnostics.push_back({line, token.column, message});
-        }
-
-        std::wstring Join(const std::vector<Token>& tokens, const std::size_t start)
-        {
-            std::wstring value;
-            for (std::size_t i = start; i < tokens.size(); ++i)
-            {
-                if (!value.empty()) value.push_back(L' ');
-                value += tokens[i].value;
-            }
-            return value;
         }
 
         bool IsOneOf(const std::wstring& value, std::initializer_list<std::wstring_view> options)
