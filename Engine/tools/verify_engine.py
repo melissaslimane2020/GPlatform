@@ -141,12 +141,12 @@ def main() -> int:
         "-DENGINE_ENABLE_TSAN=" + ("ON" if args.sanitizer == "thread" else "OFF"),
     ]
     configure = run_command(configure_args)
-    build_result = run_command(["cmake", "--build", str(build), "--config", args.config,
-                                "--parallel", str(args.jobs)]) if succeeded(configure) else {
-        "exit_code": None, "command": [], "stdout": "", "stderr": "skipped: configure failed"}
+    # CTest registration is generated at configure time. Inventory it before
+    # compiling so a compiler failure does not erase visibility into tests that
+    # are already declared by the project.
     inventory_result = run_command(["ctest", "--test-dir", str(build), "-C", args.config,
-                                    "--show-only=json-v1"]) if succeeded(build_result) else {
-        "exit_code": None, "stdout": "", "stderr": "skipped: build failed"}
+                                    "--show-only=json-v1"]) if succeeded(configure) else {
+        "exit_code": None, "command": [], "stdout": "", "stderr": "skipped: configure failed"}
     inventory: list[str] = []
     if succeeded(inventory_result):
         try:
@@ -154,13 +154,16 @@ def main() -> int:
             inventory = [item.get("name", "") for item in data.get("tests", []) if item.get("name")]
         except (json.JSONDecodeError, AttributeError, TypeError):
             inventory = []
+    build_result = run_command(["cmake", "--build", str(build), "--config", args.config,
+                                "--parallel", str(args.jobs)]) if succeeded(configure) else {
+        "exit_code": None, "command": [], "stdout": "", "stderr": "skipped: configure failed"}
 
     ctest_args = ["ctest", "--test-dir", str(build), "-C", args.config,
                   "--output-on-failure", "--no-tests=error", "--parallel", "1"]
     if args.repeat > 1:
         ctest_args += ["--repeat", "until-fail:" + str(args.repeat)]
-    ctest_result = run_command(ctest_args) if succeeded(inventory_result) else {
-        "exit_code": None, "command": ctest_args, "stdout": "", "stderr": "skipped: test inventory unavailable"}
+    ctest_result = run_command(ctest_args) if succeeded(build_result) and succeeded(inventory_result) else {
+        "exit_code": None, "command": ctest_args, "stdout": "", "stderr": "skipped: build failed or test inventory unavailable"}
 
     install_result = run_command(["cmake", "--install", str(build), "--config", args.config,
                                   "--prefix", str(install_prefix)]) if succeeded(ctest_result) else {
