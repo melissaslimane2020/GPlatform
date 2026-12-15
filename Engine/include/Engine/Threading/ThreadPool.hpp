@@ -14,7 +14,26 @@
 #include <utility>
 #include <vector>
 #include <stdexcept>
+#include <string>
 namespace Engine {
+class TaskCancelled final : public std::runtime_error {
+public: TaskCancelled():std::runtime_error("Task was cancelled before execution"){}
+};
+class CancellationToken {
+ std::shared_ptr<std::atomic_bool> state_;
+ explicit CancellationToken(std::shared_ptr<std::atomic_bool> state):state_(std::move(state)){}
+ friend class ThreadPool;
+public:
+ CancellationToken()=default;
+ bool stop_requested()const noexcept{return state_&&state_->load(std::memory_order_acquire);}
+ void cancel()const noexcept{if(state_)state_->store(true,std::memory_order_release);}
+};
+template<class R> struct TaskSubmission {
+ std::future<R> future;
+ CancellationToken cancellation;
+ void cancel()const noexcept{cancellation.cancel();}
+ bool cancellation_requested()const noexcept{return cancellation.stop_requested();}
+};
 enum class TaskPriority : std::uint8_t { Background=0, Normal=1, High=2 };
 struct ThreadPoolStats {
  std::uint64_t submitted{0}, completed{0}, stolen{0}, queued{0}, active{0};
@@ -43,6 +62,7 @@ class ThreadPool {
  static thread_local ThreadPool* current_pool_;
  static thread_local std::size_t current_worker_;
  void worker(std::size_t index);
+ bool execute_one(std::size_t index);
  bool take_local(std::size_t index,WorkItem& out);
  bool take_global(WorkItem& out);
  bool steal(std::size_t thief,WorkItem& out);
@@ -64,6 +84,31 @@ public:
   auto result=task->get_future();
   enqueue([task]{(*task)();},priority);
   return result;
+ }
+ template<class F>
+ auto submit_cancellable(F&& function,TaskPriority priority=TaskPriority::Normal)
+  ->TaskSubmission<std::invoke_result_t<F,CancellationToken>> {
+  using R=std::invoke_result_t<F,CancellationToken>;
+  auto state=std::make_shared<std::atomic_bool>(false);
+  CancellationToken token(state);
+  auto task=std::make_shared<std::packaged_task<R()>>(
+   [fn=std::forward<F>(function),token]() mutable -> R {
+    if(token.stop_requested())throw TaskCancelled();
+    if constexpr(std::is_void_v<R>) { std::invoke(fn,token); return; }
+    else return std::invoke(fn,token);
+   });
+  auto future=task->get_future();
+  enqueue([task]{(*task)();},priority);
+  return {std::move(future),std::move(token)};
+ }
+ template<class T>
+ T wait_and_help(std::future<T>& future) {
+  while(future.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready) {
+   if(current_pool_==this && execute_one(current_worker_))continue;
+   future.wait_for(std::chrono::milliseconds(1));
+  }
+  if constexpr(std::is_void_v<T>) { future.get(); return; }
+  else return future.get();
  }
  void shutdown();
  std::size_t worker_count()const noexcept{return workers_.size();}
