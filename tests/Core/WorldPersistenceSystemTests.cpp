@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/WorldPersistenceSystem.hpp"
+#include "GPlatform/Scene/IncrementalWorldSerializer.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -11,6 +12,7 @@ namespace
 {
     using namespace GPlatform::Scene;
     struct UnsupportedComponent { int payload = 0; };
+    struct CounterComponent { std::uint32_t value = 0; };
 
     void Require(bool value, const char* message)
     {
@@ -93,6 +95,70 @@ namespace
         std::error_code ignored;
         std::filesystem::remove(path, ignored);
     }
+
+    void TestIncrementalDeltaWritesOnlyChangedEntitiesAndAppliesDeletes()
+    {
+        World source;
+        const EntityId removed = source.CreateEntity("Removed", 501);
+        const EntityId changed = source.CreateEntity("Changed", 502);
+        source.AddComponent<CounterComponent>(changed, CounterComponent{7});
+
+        WorldSerializer serializer;
+        serializer.RegisterCoreComponents();
+        serializer.Register<CounterComponent>("test.counter", 1,
+            [](std::ostream& out, const CounterComponent& value) {
+                out.write(reinterpret_cast<const char*>(&value.value), sizeof(value.value));
+            },
+            [](std::istream& in, std::uint32_t) {
+                CounterComponent value;
+                in.read(reinterpret_cast<char*>(&value.value), sizeof(value.value));
+                if (!in) throw std::runtime_error("Truncated counter component.");
+                return value;
+            });
+
+        World restored;
+        std::uint64_t sourceCursor = 0;
+        std::uint64_t restoredCursor = 0;
+        std::string error;
+        IncrementalSerializationStats initialStats;
+        std::ostringstream initial(std::ios::out | std::ios::binary);
+        Require(IncrementalWorldSerializer::SaveDelta(source, serializer, sourceCursor,
+            initial, &initialStats, &error), "Initial incremental snapshot failed.");
+        std::istringstream initialInput(initial.str(), std::ios::in | std::ios::binary);
+        Require(IncrementalWorldSerializer::ApplyDelta(restored, serializer,
+            restoredCursor, initialInput, &error), "Initial incremental snapshot could not be applied.");
+        sourceCursor = initialStats.toCursor;
+        Require(restoredCursor == sourceCursor && restored.EntityCount() == 2,
+            "Initial incremental synchronization did not establish a baseline.");
+
+        Require(source.UpdateComponent<CounterComponent>(changed,
+            [](CounterComponent& value) { value.value = 99; }),
+            "Could not mutate source component.");
+        Require(source.DestroyEntity(removed), "Could not delete source entity.");
+
+        IncrementalSerializationStats deltaStats;
+        std::ostringstream delta(std::ios::out | std::ios::binary);
+        Require(IncrementalWorldSerializer::SaveDelta(source, serializer, sourceCursor,
+            delta, &deltaStats, &error), "Incremental delta save failed.");
+        Require(deltaStats.changedEntities == 2 && deltaStats.deletedEntities == 1,
+            "Delta did not coalesce updates and represent deletion as a tombstone.");
+
+        std::istringstream deltaInput(delta.str(), std::ios::in | std::ios::binary);
+        Require(IncrementalWorldSerializer::ApplyDelta(restored, serializer,
+            restoredCursor, deltaInput, &error), "Incremental delta apply failed.");
+        Require(restoredCursor == deltaStats.toCursor, "Incremental consumer cursor was not advanced.");
+        Require(restored.FindEntity(removed) == nullptr, "Deleted entity remained in the restored world.");
+        const auto* counter = restored.GetComponent<CounterComponent>(changed);
+        Require(counter && counter->value == 99, "Changed component was not incrementally restored.");
+
+        std::ostringstream repeated(std::ios::out | std::ios::binary);
+        IncrementalSerializationStats repeatedStats;
+        Require(IncrementalWorldSerializer::SaveDelta(source, serializer, sourceCursor,
+            repeated, &repeatedStats, &error), "Repeated delta read failed.");
+        Require(repeatedStats.changedEntities == 2,
+            "An unacknowledged consumer cursor unexpectedly discarded journal history.");
+    }
+
 }
 
 int main()
@@ -105,6 +171,8 @@ int main()
         std::cout << "PASS unsupported component rejection\n";
         TestCorruptLoadLeavesDestinationUnchanged();
         std::cout << "PASS failed load preserves live world\n";
+        TestIncrementalDeltaWritesOnlyChangedEntitiesAndAppliesDeletes();
+        std::cout << "PASS incremental entity delta and deletion\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)
