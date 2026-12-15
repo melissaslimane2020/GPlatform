@@ -842,6 +842,24 @@ endif()
 
 
 if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformAsyncSceneSavePipelineTests
+        tests/Core/AsyncSceneSavePipelineTests.cpp
+    )
+    target_include_directories(GPlatformAsyncSceneSavePipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformAsyncSceneSavePipelineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAsyncSceneSavePipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAsyncSceneSavePipelineTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformAsyncSceneSavePipelineTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformAsyncSceneSavePipelineTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.AsyncSceneSavePipeline COMMAND GPlatformAsyncSceneSavePipelineTests)
+    set_tests_properties(GPlatform.AsyncSceneSavePipeline PROPERTIES
+        LABELS "scene;serialization;async;save;integration" TIMEOUT 90)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformSceneReferenceManagementTests
         tests/Core/SceneReferenceManagementTests.cpp
     )
