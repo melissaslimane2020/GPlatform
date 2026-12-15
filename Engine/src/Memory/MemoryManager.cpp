@@ -8,6 +8,11 @@ MemoryManager::MemoryManager(std::size_t limit)
  :governor_(limit),governed_(heap_,governor_,"general"),tracked_(governed_){
  if(!governor_.set_category_limit("general",limit))throw std::logic_error("Failed to initialize general memory quota");
 }
+MemoryManager::~MemoryManager(){
+ std::lock_guard l(categorized_mutex_);
+ for(const auto& [p,a]:categorized_live_)heap_.deallocate(p,a.record.bytes,a.record.alignment);
+ categorized_live_.clear();
+}
 Result<void> MemoryManager::create_pool(std::string name,std::size_t block,std::size_t count){
  if(name.empty()||!block||!count)return Result<void>::failure(ErrorCode::InvalidArgument,"Pool name, block size and capacity must be non-zero");
  {std::lock_guard l(mutex_);if(pools_.contains(name))return Result<void>::failure(ErrorCode::AlreadyExists,"Pool already exists",name);}
@@ -25,7 +30,7 @@ Result<void> MemoryManager::create_pool(std::string name,std::size_t block,std::
  try{p=std::make_unique<PoolAllocator>(block,count);}catch(const std::exception& e){return Result<void>::failure(ErrorCode::Internal,e.what(),name);}
  std::lock_guard l(mutex_);
  if(pools_.contains(name))return Result<void>::failure(ErrorCode::AlreadyExists,"Pool already exists",name);
- pools_.emplace(std::move(name),PoolEntry{std::move(p),std::move(reservation)});
+ pools_.emplace(std::move(name),PoolEntry{std::move(reservation),std::move(p)});
  return Result<void>::success();
 }
 void* MemoryManager::allocate(std::string_view category,std::size_t bytes,std::size_t alignment){
@@ -44,7 +49,7 @@ void MemoryManager::deallocate(void* p)noexcept{
  tracked_.deallocate(p);
 }
 std::size_t MemoryManager::live_allocations()const{
- std::lock_guard l(categorized_mutex_);return tracked_.live_allocations()+categorized_live_.size();
+ const auto tracked_count=tracked_.live_allocations();std::lock_guard l(categorized_mutex_);return tracked_count+categorized_live_.size();
 }
 std::size_t MemoryManager::live_bytes()const{
  std::size_t bytes=tracked_.live_bytes();std::lock_guard l(categorized_mutex_);for(const auto& [_,a]:categorized_live_)bytes+=a.record.bytes;return bytes;
