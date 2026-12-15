@@ -129,21 +129,22 @@ namespace GPlatform::Core
     public:
         EventBus() : m_filter(std::make_shared<EventFilter>()),
             m_queue(std::make_shared<QueueState>()),
-            m_middleware(std::make_shared<EventMiddlewarePipeline>()) {}
+            m_middleware(std::make_shared<EventMiddlewarePipeline>()),
+            m_schemaRegistry(std::make_shared<EventSchemaRegistry>()) {}
         EventBus(const EventBus&) = delete;
         EventBus& operator=(const EventBus&) = delete;
 
         template<class Event>
         [[nodiscard]] bool RegisterSchema(std::string* error = nullptr)
         {
-            return m_schemaRegistry.Register<Event>(error);
+            return m_schemaRegistry->Register<Event>(error);
         }
 
         template<class Event>
         [[nodiscard]] SchemaValidationResult ValidateSchema(
             const Event& event, std::uint32_t incomingVersion = EventSchema<Event>::Version) const
         {
-            return m_schemaRegistry.Validate(event, incomingVersion);
+            return m_schemaRegistry->Validate(event, incomingVersion);
         }
 
         // Composable stages run after schema validation and before filtering/routing.
@@ -294,14 +295,15 @@ namespace GPlatform::Core
             const auto snapshot = SnapshotTyped<Event>();
             const auto filter = m_filter;
             const auto middleware = m_middleware;
+            const auto schemaRegistry = m_schemaRegistry;
             return jobs.Submit(static_cast<JobPriority>(priority),
-                [snapshot, event = std::move(event), filter, middleware, incomingVersion,
+                [snapshot, event = std::move(event), filter, middleware, schemaRegistry, incomingVersion,
                     queueReservation = std::move(queueReservation)]() mutable
                 {
                     EventMiddlewareContext context;
                     context.schemaVersion = incomingVersion;
                     (void)middleware->Process(event, context);
-                    if (context.cancelled || !filter->Allows(event)) return;
+                    if (context.cancelled || !schemaRegistry->Validate(event, incomingVersion) || !filter->Allows(event)) return;
                     Dispatch(snapshot, event);
                 });
         }
@@ -394,12 +396,13 @@ namespace GPlatform::Core
             const auto snapshot = SnapshotTyped<Event>();
             const auto filter = m_filter;
             const auto middleware = m_middleware;
+            const auto schemaRegistry = m_schemaRegistry;
             return jobs.Submit(static_cast<JobPriority>(priority),
-                [snapshot, event = std::move(event), filter, middleware, queueReservation = std::move(queueReservation)]() mutable
+                [snapshot, event = std::move(event), filter, middleware, schemaRegistry, queueReservation = std::move(queueReservation)]() mutable
                 {
                     EventMiddlewareContext context;
                     (void)middleware->Process(event, context);
-                    if (context.cancelled || !filter->Allows(event)) return;
+                    if (context.cancelled || !schemaRegistry->Validate(event, EventSchema<Event>::Version) || !filter->Allows(event)) return;
                     Dispatch(snapshot, event);
                 });
         }
@@ -571,13 +574,14 @@ namespace GPlatform::Core
             const auto snapshot = SnapshotRoute<Event>(route, targetSystem);
             const auto filter = m_filter;
             const auto middleware = m_middleware;
+            const auto schemaRegistry = m_schemaRegistry;
             return jobs.Submit(static_cast<JobPriority>(priority),
-                [snapshot, event = std::move(event), filter, middleware, route, targetSystem,
+                [snapshot, event = std::move(event), filter, middleware, schemaRegistry, route, targetSystem,
                     queueReservation = std::move(queueReservation)]() mutable -> std::size_t
                 {
                     EventMiddlewareContext context; context.route = route; context.targetSystem = targetSystem;
                     (void)middleware->Process(event, context);
-                    if (context.cancelled || !filter->Allows(event)) return 0;
+                    if (context.cancelled || !schemaRegistry->Validate(event, EventSchema<Event>::Version) || !filter->Allows(event)) return 0;
                     return Dispatch(snapshot, event);
                 });
         }
@@ -604,7 +608,7 @@ namespace GPlatform::Core
         std::shared_ptr<EventFilter> m_filter;
         std::shared_ptr<QueueState> m_queue;
         std::shared_ptr<EventMiddlewarePipeline> m_middleware;
-        mutable EventSchemaRegistry m_schemaRegistry;
+        std::shared_ptr<EventSchemaRegistry> m_schemaRegistry;
         std::uint64_t m_nextId = 0;
     };
 }
