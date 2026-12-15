@@ -23,7 +23,7 @@ public:
   if(!s.object||s.generation!=h.generation||s.type!=std::type_index(typeid(T)))return{};
   return std::static_pointer_cast<T>(s.object);
  }
- template<class T> bool destroy(ResourceHandle<T> h)noexcept {
+ template<class T> bool destroy(ResourceHandle<T> h) {
   std::lock_guard l(mutex_);if(!h||h.index>=slots_.size())return false;auto& s=slots_[h.index];
   if(!s.object||s.generation!=h.generation||s.type!=std::type_index(typeid(T)))return false;
   s.object.reset();s.type=std::type_index(typeid(void));++s.generation;if(!s.generation)++s.generation;free_.push_back(h.index);return true;
