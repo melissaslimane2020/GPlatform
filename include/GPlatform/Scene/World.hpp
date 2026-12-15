@@ -190,9 +190,9 @@ namespace GPlatform::Scene
             return archetype == m_archetypes.end() ? 0 : archetype->second.size();
         }
 
-        // Iterates entities containing every requested component. The first component's
-        // pool drives iteration; callbacks must not add/remove that component or destroy
-        // the current entity while the query is running.
+        // Iterates only archetypes whose exact signatures contain every requested
+        // component. Callbacks must not mutate component composition or destroy entities
+        // while the query is running because those operations migrate archetype membership.
         template<class First, class... Rest, class Function>
         void ForEach(Function&& function)
         {
