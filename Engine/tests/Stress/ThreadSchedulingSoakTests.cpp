@@ -1,5 +1,7 @@
 #include "Engine/Threading/ThreadPool.hpp"
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cassert>
 #include <chrono>
 #include <cstdint>
