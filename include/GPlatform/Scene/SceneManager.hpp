@@ -110,7 +110,11 @@ namespace GPlatform::Scene
         [[nodiscard]] const Scene* GetSceneInstance(const std::string& instanceId) const noexcept
         { return m_instancing.GetInstance(instanceId); }
         [[nodiscard]] bool DestroySceneInstance(const std::string& instanceId)
-        { return m_instancing.DestroyInstance(instanceId); }
+        {
+            if (!m_instancing.DestroyInstance(instanceId)) return false;
+            m_profiler->ForgetScene(instanceId);
+            return true;
+        }
         [[nodiscard]] bool DestroySceneEntity(const std::string& sceneId, EntityId entityId,
             std::string* error = nullptr)
         { return m_references.DestroyEntity(sceneId, entityId, error); }
