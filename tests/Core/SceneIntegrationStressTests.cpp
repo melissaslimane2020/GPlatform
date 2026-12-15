@@ -92,6 +92,7 @@ int main()
     {
         Require(manager.DestroySceneInstance(instances[i]));
         Require(manager.GetSceneInstance(instances[i]) == nullptr);
+        Require(manager.GetSceneProfiler().Snapshot(instances[i]).history.empty());
     }
     for (std::size_t i = 1; i < instances.size(); i += 2)
         Require(manager.GetSceneInstance(instances[i]) != nullptr);
