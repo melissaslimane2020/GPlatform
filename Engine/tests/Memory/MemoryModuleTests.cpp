@@ -48,5 +48,16 @@ int main(){
  assert(pin->value==42);
  auto replacement=resources.create<TestResource>(7); assert(replacement.index==h.index); assert(replacement.generation!=h.generation);
  assert(!resources.get(h)); assert(resources.get(replacement)->value==7);
+
+ auto weak=resources.weak(replacement);
+ auto lease=resources.lease(replacement);
+ assert(weak.handle()==replacement && !weak.expired());
+ assert(lease && lease->value==7 && lease.handle()==replacement);
+ assert(resources.destroy(replacement));
+ assert(!resources.get(replacement));
+ assert(!weak.expired()); // The lease still owns the object after registry removal.
+ lease.reset();
+ assert(weak.expired());
+ assert(!weak.lock());
  return 0;
 }
