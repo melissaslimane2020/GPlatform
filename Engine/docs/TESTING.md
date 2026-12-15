@@ -31,3 +31,6 @@ Build `engine_memory_benchmark` and run `./engine_memory_benchmark 1000000`. It 
 
 ## Guarded allocator tests
 The dedicated memory-safety test exercises prefix/suffix red-zones, freed-payload mutation during quarantine, double/foreign frees, alignment, and quarantine eviction. Run under ASan/UBSan/TSan in separate instrumented builds. Sanitizers are defect detectors, not proof of absence of defects or production mitigations. Reference: https://clang.llvm.org/docs/AddressSanitizer.html
+
+## Lock-free queue validation
+CTest registers `engine_lockfree_unit`, `engine_lockfree_concurrency`, `engine_lockfree_stress`, and `engine_lockfree_failure_recovery`. The stress executable accepts an item count (default 1,000,000); CTest uses 250,000. Run these in separate ASan/UBSan and TSan builds. Record compiler, standard library, CPU, build type, and sanitizer configuration for reproducible measurements. No benchmark result is claimed by adding these tests.

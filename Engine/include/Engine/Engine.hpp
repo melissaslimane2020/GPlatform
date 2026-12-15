@@ -8,6 +8,7 @@
 #include "Engine/Diagnostics/Metrics.hpp"
 #include "Engine/Diagnostics/Trace.hpp"
 #include "Engine/Diagnostics/CrashReporter.hpp"
+#include "Engine/Concurrency/LockFreeMpmcQueue.hpp"
 #include "Engine/Events/EventBus.hpp"
 #include "Engine/Events/AsyncEventQueue.hpp"
 #include "Engine/Memory/LinearArena.hpp"
