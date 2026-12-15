@@ -50,3 +50,8 @@ See [docs/ASYNC_SCENE_LOADING.md](docs/ASYNC_SCENE_LOADING.md) for worker-thread
 ## Scene reference management\n\nSee [docs/SCENE_REFERENCE_MANAGEMENT.md](docs/SCENE_REFERENCE_MANAGEMENT.md) for validated cross-scene entity links, strong/weak reference semantics, deletion protection, stale-link detection, and reference cleanup.\n\n## Scene instancing
 
 See [docs/SCENE_INSTANCING.md](docs/SCENE_INSTANCING.md) for deep scene-template snapshots, independent scene/world instances, entity/component cloning, hierarchy preservation, ownership boundaries, and integration tests.
+
+
+## Scene runtime synchronization
+
+See [docs/SCENE_RUNTIME_SYNCHRONIZATION.md](docs/SCENE_RUNTIME_SYNCHRONIZATION.md) for the scheduler-integrated final scene synchronization stage, per-consumer world-change cursors, scene-generation invalidation, full resynchronization, retry behavior, and runtime integration boundaries.
