@@ -87,18 +87,27 @@ namespace GPlatform::Scene
             return Scope(worldId);
         }
 
-        [[nodiscard]] WorldResourceOwnership* GetResources(std::uint64_t worldId) noexcept
+        template<class Resource>
+        [[nodiscard]] bool RegisterResource(std::uint64_t worldId, World& world,
+            std::string key, std::shared_ptr<Resource> resource)
         {
+            if (!worldId || world.GetWorldId() != worldId) return false;
             std::scoped_lock lock(m_mutex);
             const auto found = m_partitions.find(worldId);
-            return found == m_partitions.end() ? nullptr : found->second.resources.get();
+            return found != m_partitions.end() &&
+                found->second.resources->RegisterOwner(world, std::move(key), std::move(resource));
         }
 
-        [[nodiscard]] const WorldResourceOwnership* GetResources(std::uint64_t worldId) const noexcept
+        template<class Resource>
+        [[nodiscard]] typename WorldResourceOwnership::template Lease<Resource>
+        AcquireResource(std::uint64_t worldId, World& borrower, const std::string& key)
         {
+            if (!worldId || borrower.GetWorldId() != worldId) return {};
             std::scoped_lock lock(m_mutex);
             const auto found = m_partitions.find(worldId);
-            return found == m_partitions.end() ? nullptr : found->second.resources.get();
+            return found == m_partitions.end()
+                ? typename WorldResourceOwnership::template Lease<Resource>{}
+                : found->second.resources->template Acquire<Resource>(borrower, key);
         }
 
         [[nodiscard]] bool IsRegistered(std::uint64_t worldId) const noexcept
