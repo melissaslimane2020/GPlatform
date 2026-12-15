@@ -456,6 +456,37 @@ namespace GPlatform::Scene
             return pool->Find(id);
         }
 
+        template<class T> [[nodiscard]] bool HasComponent(EntityId id) const noexcept
+        {
+            const auto* pool = FindPool<T>();
+            return pool && pool->Contains(id);
+        }
+
+        template<class T> [[nodiscard]] bool HasComponent(EntityHandle handle) const noexcept
+        {
+            return IsAlive(handle) && HasComponent<T>(handle.id);
+        }
+
+        // Mutate an existing component through a managed path and publish an
+        // Updated lifecycle event only after the callback completes successfully.
+        template<class T, class Function>
+        [[nodiscard]] bool UpdateComponent(EntityHandle handle, Function&& update)
+        {
+            return IsAlive(handle) && UpdateComponent<T>(handle.id, std::forward<Function>(update));
+        }
+
+        template<class T, class Function>
+        [[nodiscard]] bool UpdateComponent(EntityId id, Function&& update)
+        {
+            T* component = GetComponent<T>(id);
+            if (!component || !FindEntity(id)) return false;
+            std::invoke(std::forward<Function>(update), *component);
+            if (m_events)
+                m_events->Publish(ComponentLifecycleEvent{id, GetHandle(id),
+                    std::type_index(typeid(T)), ComponentLifecycleAction::Updated});
+            return true;
+        }
+
         template<class T> T* GetComponent(EntityHandle handle) noexcept
         {
             return IsAlive(handle) ? GetComponent<T>(handle.id) : nullptr;
