@@ -232,6 +232,9 @@ Sample run_sample(const Options& options, std::size_t workers) {
 void write_sample(std::ostream& out, const Sample& s) {
     out << "    {\"workers\":" << s.workers
         << ",\"wall_ms\":" << s.wall_ms
+        << ",\"task_wall_ms\":" << s.task_wall_ms
+        << ",\"event_wall_ms\":" << s.event_wall_ms
+        << ",\"allocation_wall_ms\":" << s.allocation_wall_ms
         << ",\"cpu_ms\":" << s.cpu_ms
         << ",\"cpu_percent_one_core_equivalent\":" << s.cpu_percent
         << ",\"peak_rss_bytes\":" << s.peak_rss_bytes
