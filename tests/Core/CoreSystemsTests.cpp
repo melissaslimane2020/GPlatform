@@ -784,9 +784,10 @@ int main()
         const auto beforeDestroy = tracked.GetChangeCursor();
         Require(tracked.DestroyEntity(entity));
         const auto destroyedBatch = tracked.ReadChangesSince(beforeDestroy);
-        Require(destroyedBatch.complete && destroyedBatch.changes.size() == 2);
+        Require(destroyedBatch.complete && destroyedBatch.changes.size() == 3);
         Require(destroyedBatch.changes[0].kind == WorldChangeKind::ComponentDestroyed);
-        Require(destroyedBatch.changes[1].kind == WorldChangeKind::EntityDestroyed);
+        Require(destroyedBatch.changes[1].kind == WorldChangeKind::ComponentDestroyed);
+        Require(destroyedBatch.changes[2].kind == WorldChangeKind::EntityDestroyed);
         Require(tracked.AcknowledgeChangesThrough(destroyedBatch.nextCursor));
         const auto expired = tracked.ReadChangesSince(0);
         Require(!expired.complete && expired.changes.empty());
