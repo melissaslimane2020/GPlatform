@@ -51,13 +51,13 @@ namespace GPlatform::Core
             std::deque<QueuedRecord> queue;
             std::ofstream file;
             std::mutex fileMutex;
+            std::mutex configMutex;
             std::thread writer;
             std::filesystem::path path;
-            LogRotationPolicy rotationPolicy{};
+            std::shared_ptr<const RuntimeLogConfig> runtimeConfig = std::make_shared<const RuntimeLogConfig>();
             std::uintmax_t activeBytes = 0;
             std::wstring activeDate;
             std::uint64_t accepted = 0, written = 0, dropped = 0, filtered = 0;
-            std::shared_ptr<const LogFilter> filter = std::make_shared<const LogFilter>();
             std::vector<SinkRegistration> sinks;
             LogSinkId nextSinkId = 1;
             bool running = false, stopping = false, writing = false;
@@ -101,14 +101,31 @@ namespace GPlatform::Core
             return std::any_of(values.begin(), values.end(), [&owned](const std::wstring& candidate)
                 { return _wcsicmp(candidate.c_str(), owned.c_str()) == 0; });
         }
-        bool Matches(const LogFilter& filter, LogLevel level, std::wstring_view source, std::wstring_view category)
+        bool Matches(const LogFilter& filter, LogLevel level, std::wstring_view source,
+            std::wstring_view category, std::wstring_view subsystem)
         {
             if (static_cast<int>(level) < static_cast<int>(filter.minimumLevel) ||
                 static_cast<int>(level) > static_cast<int>(filter.maximumLevel)) return false;
             if (ContainsInsensitive(filter.excludedSources, source) ||
-                ContainsInsensitive(filter.excludedCategories, category)) return false;
+                ContainsInsensitive(filter.excludedCategories, category) ||
+                ContainsInsensitive(filter.excludedSubsystems, subsystem)) return false;
             if (!filter.includedSources.empty() && !ContainsInsensitive(filter.includedSources, source)) return false;
             if (!filter.includedCategories.empty() && !ContainsInsensitive(filter.includedCategories, category)) return false;
+            if (!filter.includedSubsystems.empty() && !ContainsInsensitive(filter.includedSubsystems, subsystem)) return false;
+            return true;
+        }
+
+        bool ValidRuntimeConfig(const RuntimeLogConfig& config)
+        {
+            const auto minimum = static_cast<int>(config.filter.minimumLevel);
+            const auto maximum = static_cast<int>(config.filter.maximumLevel);
+            if (minimum < static_cast<int>(LogLevel::Trace) || maximum > static_cast<int>(LogLevel::Fatal) ||
+                minimum > maximum || config.rotationPolicy.maximumArchives > 10000) return false;
+            for (const auto* list : { &config.filter.includedSources, &config.filter.excludedSources,
+                &config.filter.includedCategories, &config.filter.excludedCategories,
+                &config.filter.includedSubsystems, &config.filter.excludedSubsystems })
+                if (std::any_of(list->begin(), list->end(),
+                    [](const std::wstring& value) { return value.empty(); })) return false;
             return true;
         }
         std::wstring LocalDateKey(std::time_t value)
@@ -265,7 +282,6 @@ namespace GPlatform::Core
         if (error) { state.activeBytes = 0; error.clear(); }
         state.activeDate = LocalDateKey(std::time(nullptr));
         state.queue.clear(); state.accepted = state.written = state.dropped = state.filtered = 0;
-        std::atomic_store_explicit(&state.filter, std::make_shared<const LogFilter>(), std::memory_order_release);
         state.stopping = false; state.writing = false;
         try { state.writer = std::thread(&Logger::WriterLoop); state.running = true; return true; }
         catch (...) { state.file.close(); return false; }
@@ -284,8 +300,9 @@ namespace GPlatform::Core
         try
         {
             auto& state = State();
-            const auto filter = std::atomic_load_explicit(&state.filter, std::memory_order_acquire);
-            if (filter && !Matches(*filter, level, source, category))
+            const auto config = std::atomic_load_explicit(&state.runtimeConfig, std::memory_order_acquire);
+            if (!config || !config->enabled ||
+                !Matches(config->filter, level, source, category, subsystem))
             { std::lock_guard lock(state.mutex); ++state.filtered; return; }
             QueuedRecord record;
             record.level = level;
@@ -356,8 +373,8 @@ namespace GPlatform::Core
                     const int requiredBytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
                         record.formattedMessage.data(), static_cast<int>(record.formattedMessage.size()),
                         nullptr, 0, nullptr, nullptr);
-                    LogRotationPolicy policy;
-                    { std::lock_guard lock(state.mutex); policy = state.rotationPolicy; }
+                    const auto config = std::atomic_load_explicit(&state.runtimeConfig, std::memory_order_acquire);
+                    const LogRotationPolicy policy = config ? config->rotationPolicy : LogRotationPolicy{};
                     const bool dateChanged = policy.rotateDaily && !state.activeDate.empty() &&
                         !date.empty() && date != state.activeDate;
                     const bool sizeExceeded = policy.maximumFileBytes > 0 && state.activeBytes > 0 &&
@@ -452,27 +469,84 @@ namespace GPlatform::Core
         auto& state = State(); std::lock_guard lock(state.mutex);
         return { state.accepted, state.written, state.dropped, state.filtered, state.queue.size(), QueueCapacity, state.running };
     }
-    bool Logger::SetFilter(LogFilter filter) noexcept
+    bool Logger::SetRuntimeConfig(RuntimeLogConfig config) noexcept
     {
         try
         {
-            if (static_cast<int>(filter.minimumLevel) > static_cast<int>(filter.maximumLevel)) return false;
-            for (const auto* list : { &filter.includedSources, &filter.excludedSources, &filter.includedCategories, &filter.excludedCategories })
-                if (std::any_of(list->begin(), list->end(), [](const std::wstring& value) { return value.empty(); })) return false;
-            auto snapshot = std::make_shared<const LogFilter>(std::move(filter));
-            std::atomic_store_explicit(&State().filter, std::move(snapshot), std::memory_order_release);
+            if (!ValidRuntimeConfig(config)) return false;
+            auto& state = State();
+            std::lock_guard lock(state.configMutex);
+            const auto current = std::atomic_load_explicit(&state.runtimeConfig, std::memory_order_acquire);
+            if (current && current->generation == (std::numeric_limits<std::uint64_t>::max)()) return false;
+            config.generation = current ? current->generation + 1 : 1;
+            auto snapshot = std::make_shared<const RuntimeLogConfig>(std::move(config));
+            std::atomic_store_explicit(&state.runtimeConfig, std::move(snapshot), std::memory_order_release);
             return true;
         }
         catch (...) { return false; }
     }
-    void Logger::ResetFilter() noexcept
-    { try { std::atomic_store_explicit(&State().filter, std::make_shared<const LogFilter>(), std::memory_order_release); } catch (...) {} }
+
+    RuntimeLogConfig Logger::GetRuntimeConfig() noexcept
+    {
+        try
+        {
+            const auto snapshot = std::atomic_load_explicit(&State().runtimeConfig, std::memory_order_acquire);
+            return snapshot ? *snapshot : RuntimeLogConfig{};
+        }
+        catch (...) { return {}; }
+    }
+
+    void Logger::ResetRuntimeConfig() noexcept
+    { (void)SetRuntimeConfig(RuntimeLogConfig{}); }
+
+    bool Logger::SetFilter(LogFilter filter) noexcept
+    {
+        try
+        {
+            auto& state = State();
+            std::lock_guard lock(state.configMutex);
+            const auto current = std::atomic_load_explicit(&state.runtimeConfig, std::memory_order_acquire);
+            RuntimeLogConfig updated = current ? *current : RuntimeLogConfig{};
+            updated.filter = std::move(filter);
+            if (!ValidRuntimeConfig(updated) ||
+                (current && current->generation == (std::numeric_limits<std::uint64_t>::max)())) return false;
+            updated.generation = current ? current->generation + 1 : 1;
+            std::atomic_store_explicit(&state.runtimeConfig,
+                std::make_shared<const RuntimeLogConfig>(std::move(updated)), std::memory_order_release);
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    void Logger::ResetFilter() noexcept { (void)SetFilter(LogFilter{}); }
+
     LogFilter Logger::GetFilter()
-    { const auto snapshot = std::atomic_load_explicit(&State().filter, std::memory_order_acquire); return snapshot ? *snapshot : LogFilter{}; }
+    {
+        const auto config = std::atomic_load_explicit(&State().runtimeConfig, std::memory_order_acquire);
+        return config ? config->filter : LogFilter{};
+    }
+
     bool Logger::SetRotationPolicy(LogRotationPolicy policy) noexcept
-    { try { std::lock_guard lock(State().mutex); State().rotationPolicy = policy; return true; } catch (...) { return false; } }
+    {
+        try
+        {
+            auto& state = State();
+            std::lock_guard lock(state.configMutex);
+            const auto current = std::atomic_load_explicit(&state.runtimeConfig, std::memory_order_acquire);
+            RuntimeLogConfig updated = current ? *current : RuntimeLogConfig{};
+            updated.rotationPolicy = policy;
+            if (!ValidRuntimeConfig(updated) ||
+                (current && current->generation == (std::numeric_limits<std::uint64_t>::max)())) return false;
+            updated.generation = current ? current->generation + 1 : 1;
+            std::atomic_store_explicit(&state.runtimeConfig,
+                std::make_shared<const RuntimeLogConfig>(std::move(updated)), std::memory_order_release);
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
     LogRotationPolicy Logger::GetRotationPolicy() noexcept
-    { try { std::lock_guard lock(State().mutex); return State().rotationPolicy; } catch (...) { return {}; } }
+    { return GetRuntimeConfig().rotationPolicy; }
     std::filesystem::path Logger::LogPath()
     { auto& state = State(); std::lock_guard lock(state.mutex); return state.path; }
 
