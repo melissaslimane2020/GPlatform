@@ -367,6 +367,16 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformSceneChangeHistoryTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SceneChangeHistory COMMAND GPlatformSceneChangeHistoryTests)
 
+    add_executable(GPlatformSceneRuntimeSynchronizationTests
+        tests/Core/SceneRuntimeSynchronizationTests.cpp
+    )
+    target_include_directories(GPlatformSceneRuntimeSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformSceneRuntimeSynchronizationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSceneRuntimeSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSceneRuntimeSynchronizationTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.SceneRuntimeSynchronization COMMAND GPlatformSceneRuntimeSynchronizationTests)
+    set_tests_properties(GPlatform.SceneRuntimeSynchronization PROPERTIES LABELS "scene;runtime;synchronization;integration" TIMEOUT 60)
+
     add_executable(GPlatformRuntimeApiTests tests/Core/RuntimeApiTests.cpp)
     target_include_directories(GPlatformRuntimeApiTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformRuntimeApiTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
