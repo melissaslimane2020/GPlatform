@@ -28,5 +28,11 @@ std::uint64_t PlatformDiagnostics::ProcessId(){
 #endif
 }
 std::size_t PlatformDiagnostics::HardwareConcurrency(){return std::max(1u,std::thread::hardware_concurrency());}
-bool PlatformCrashHandler::SupportsNativeMinidump(){return false;}
+bool PlatformCrashHandler::SupportsNativeMinidump(){
+#if defined(_WIN32)
+ return true;
+#else
+ return false;
+#endif
+}
 }
