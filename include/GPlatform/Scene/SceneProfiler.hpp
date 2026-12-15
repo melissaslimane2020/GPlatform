@@ -98,10 +98,9 @@ namespace GPlatform::Scene
             sample.modelReferenceCount = scene.world.ComponentCount<ModelComponent>();
             sample.materialReferenceCount = scene.world.ComponentCount<MaterialComponent>();
             sample.textureReferenceCount = scene.world.ComponentCount<TextureComponent>();
-            const auto audioEntities = scene.world.Query().With<AudioSourceComponent>().ToVector();
-            for (const EntityId id : audioEntities)
+            for (const Entity& entity : scene.world.GetEntities())
             {
-                const auto* audio = scene.world.GetComponent<AudioSourceComponent>(id);
+                const auto* audio = scene.world.GetComponent<AudioSourceComponent>(entity.id);
                 if (!audio) continue;
                 sample.audioSourceCount += audio->sources.size();
                 sample.estimatedCpuBytes += sizeof(AudioSourceComponent) +
@@ -188,9 +187,6 @@ namespace GPlatform::Scene
         mutable std::mutex m_mutex;
         double m_frameBudget;
         std::map<std::string, std::deque<SceneProfileSample>> m_history;
-        // phase -> {last, {count, total}}
-        std::map<std::string, std::map<std::string,
-            std::pair<double, std::pair<std::uint64_t, double>>>> m_unused;
         struct PhaseMetric
         {
             double first = 0.0;
