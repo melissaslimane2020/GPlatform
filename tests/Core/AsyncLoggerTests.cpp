@@ -352,6 +352,52 @@ namespace
         Require(Logger::SetRotationPolicy(LogRotationPolicy{}), "Logger could not restore default rotation policy.");
     }
 
+    void TestLogRetentionManagement(const std::filesystem::path& root)
+    {
+        using namespace GPlatform::Core;
+        const auto appData = root / L"retention";
+        Require(_wputenv_s(L"LOCALAPPDATA", appData.c_str()) == 0,
+            "Could not isolate the retention test log directory.");
+        const auto logDirectory = appData / L"GPlatform" / L"Logs";
+        std::error_code error;
+        std::filesystem::create_directories(logDirectory, error);
+        Require(!error, "Could not create the retention test archive directory.");
+        const auto expired = logDirectory / L"editor.20000101-000000.log";
+        const auto protectedArchive = logDirectory / L"editor.20000102-000000.log";
+        const auto recent = logDirectory / L"editor.20990101-000000.log";
+        const auto unrelated = logDirectory / L"unrelated.log";
+        for (const auto& path : { expired, protectedArchive, recent, unrelated })
+        {
+            std::ofstream output(path, std::ios::binary);
+            output << "retention-test-data";
+            Require(output.good(), "Could not create a retention fixture archive.");
+        }
+        const auto oldTime = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * 365);
+        std::filesystem::last_write_time(expired, oldTime, error);
+        Require(!error, "Could not age the expired archive fixture.");
+        std::filesystem::last_write_time(protectedArchive, oldTime, error);
+        Require(!error, "Could not age the protected archive fixture.");
+        Require(Logger::Initialize(), "Logger failed to initialize for retention tests.");
+        LogRetentionPolicy policy;
+        policy.enabled = true;
+        policy.maximumAge = std::chrono::hours(24 * 30);
+        policy.protectedFileNames = { protectedArchive.filename().wstring() };
+        Require(Logger::SetRetentionPolicy(policy), "Logger rejected a valid retention policy.");
+        Require(Logger::RunRetentionCleanupNow(), "Retention cleanup reported a filesystem failure.");
+        Require(!std::filesystem::exists(expired), "Expired archived log was not deleted.");
+        Require(std::filesystem::exists(protectedArchive), "Protected archived log was deleted.");
+        Require(std::filesystem::exists(recent), "Recent archived log was deleted.");
+        Require(std::filesystem::exists(unrelated), "Retention cleanup touched an unrelated file.");
+        const auto stats = Logger::Statistics();
+        Require(stats.retentionDeletedFiles >= 1 && stats.retentionDeletedBytes > 0,
+            "Retention cleanup did not report the actual deletion and reclaimed bytes.");
+        Require(stats.retentionProtectedFiles >= 1,
+            "Retention cleanup did not report the protected archive.");
+        Logger::Shutdown();
+        Require(Logger::SetRetentionPolicy(LogRetentionPolicy{}),
+            "Logger could not restore the default retention policy.");
+    }
+
     void TestRestart()
     {
         using namespace GPlatform::Core;
@@ -378,6 +424,7 @@ int main()
         TestRuntimeFiltering();
         TestRuntimeConfiguration();
         TestSizeBasedRotation();
+        TestLogRetentionManagement(root);
         TestRestart();
         TestMultipleOutputSinks();
         std::filesystem::remove_all(root, error);
