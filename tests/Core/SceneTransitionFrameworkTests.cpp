@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneTransitionFramework.hpp"
+#include "GPlatform/Core/Guid.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -56,6 +57,45 @@ namespace
         }
         (void)jobs.Shutdown();
     }
+    void TestSuccessfulSceneActivation()
+    {
+        Core::JobSystem jobs;
+        Require(jobs.Start(2), "worker pool did not start");
+        {
+            SceneManager scenes;
+            (void)scenes.NewScene(L"Before");
+            const auto targetPath = std::filesystem::temp_directory_path() /
+                "GPlatform.SceneTransition.target.gscene";
+            Scene target;
+            target.id = Core::NewGuid();
+            target.name = L"Target";
+            Require(SceneSerializer::Save(target, targetPath), "target scene fixture could not be saved");
+
+            SceneTransitionFramework transitions(jobs);
+            SceneTransitionOptions options;
+            options.fadeOutSeconds = 0.0f;
+            options.fadeInSeconds = 0.0f;
+            Require(transitions.Begin(scenes, targetPath, options), "valid transition was rejected");
+
+            bool activated = false;
+            for (int i = 0; i < 500; ++i)
+            {
+                activated = transitions.Tick(0.01f) || activated;
+                if (transitions.GetSnapshot().terminal) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+
+            Require(activated, "ready target scene was not activated");
+            Require(scenes.GetCurrentScene() && scenes.GetCurrentScene()->id == target.id,
+                "SceneManager did not switch to the target scene");
+            Require(transitions.GetSnapshot().phase == SceneTransitionPhase::Completed,
+                "successful transition did not reach Completed");
+            std::error_code ignored;
+            std::filesystem::remove(targetPath, ignored);
+        }
+        (void)jobs.Shutdown();
+    }
+
 }
 
 int main()
