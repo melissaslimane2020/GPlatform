@@ -9,10 +9,10 @@
 namespace GPlatform::Diagnostics {
 std::atomic<CrashReporter*>CrashReporter::active_{nullptr};
 std::terminate_handler CrashReporter::previousHandler_{nullptr};
-CrashReporter::~CrashReporter(){CrashReporter* expected=this;if(active_.compare_exchange_strong(expected,nullptr)){if(std::get_terminate()==&CrashReporter::TerminateHandler)std::set_terminate(previousHandler_);previousHandler_=nullptr;}}
+CrashReporter::~CrashReporter(){CrashReporter* expected=this;if(active_.compare_exchange_strong(expected,nullptr)){if(std::get_terminate()==&CrashReporter::TerminateHandler&&previousHandler_)std::set_terminate(previousHandler_);previousHandler_=nullptr;}}
 DiagnosticResult<void>MinidumpWriter::Write(const std::filesystem::path& path){
 #if defined(_WIN32)
- std::error_code ec;if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path(),ec);
+ std::error_code ec;if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path(),ec);if(ec)return{DiagnosticError::IoFailure,ec.message()};
  HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
  if(file==INVALID_HANDLE_VALUE)return{DiagnosticError::IoFailure,"CreateFileW failed while creating minidump"};
  const BOOL ok=MiniDumpWriteDump(GetCurrentProcess(),GetCurrentProcessId(),file,MiniDumpNormal,nullptr,nullptr,nullptr);
