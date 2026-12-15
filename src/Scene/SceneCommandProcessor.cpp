@@ -403,7 +403,7 @@ namespace GPlatform::Scene
         if (!validation.Succeeded())
         {
             report.diagnostics = validation.diagnostics;
-            report.rejectedCommands = parsed.commands.size();
+            report.rejectedCommands = (std::max)(std::size_t{1}, parsed.commands.size());
             report.summary = L"Command batch rejected: validation failed; no scene changes were applied.";
             return report;
         }
