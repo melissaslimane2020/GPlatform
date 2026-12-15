@@ -103,8 +103,8 @@ namespace GPlatform::Scene
         template<class T, class... Args>
         [[nodiscard]] bool AddComponent(EntityHandle entity, Args&&... args)
         {
-            static_assert(std::is_move_constructible_v<T>,
-                "Deferred components must be move-constructible");
+            static_assert(std::is_move_constructible_v<T> && std::is_move_assignable_v<T>,
+                "Sparse-set components must be move-constructible and move-assignable");
             T value(std::forward<Args>(args)...);
             return Enqueue([entity, value = std::move(value)](World& world, auto&) mutable
             {
