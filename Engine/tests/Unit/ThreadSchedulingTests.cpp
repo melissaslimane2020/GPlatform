@@ -17,7 +17,7 @@ int main(){
  auto s=pool.stats();assert(s.submitted==4&&s.completed==4&&s.queued==0);
  pool.shutdown();bool rejected=false;try{pool.submit([]{});}catch(const std::runtime_error&){rejected=true;}assert(rejected);
 
- // Nested work is pushed to the submitting worker's deque and consumed LIFO.
+ // Nested work is pushed to the submitting worker's deque and consumed FIFO.
  Engine::ThreadPool local(1);std::vector<int> order;std::vector<std::future<void>> children;
  auto parent=local.submit([&]{
   for(int i=1;i<=3;++i)children.push_back(local.submit([&,i]{order.push_back(i);}));
@@ -40,20 +40,24 @@ int main(){
  auto cancellation_gate=cancellation_release.get_future().share();
  auto cancellation_blocker=cancellation_pool.submit([&]{cancellation_entered.set_value();cancellation_gate.wait();});
  cancellation_entered.get_future().wait();
- auto cancelled=cancellation_pool.submit_cancellable([](Engine::CancellationToken){return 99;});
+ std::atomic<bool> cancelled_callable_ran{false};
+ auto cancelled=cancellation_pool.submit_cancellable([&](Engine::CancellationToken){cancelled_callable_ran.store(true);return 99;});
  cancelled.cancel();
  cancellation_release.set_value();
  cancellation_blocker.get();
  bool cancellation_observed=false;
  try{(void)cancelled.future.get();}catch(const Engine::TaskCancelled&){cancellation_observed=true;}
  assert(cancellation_observed&&cancelled.cancellation_requested());
+ assert(!cancelled_callable_ran.load());
 
  // Running tasks are cancelled cooperatively through their token.
- auto running=cancellation_pool.submit_cancellable([](Engine::CancellationToken token){
+ std::promise<void> running_entered;
+ auto running=cancellation_pool.submit_cancellable([&](Engine::CancellationToken token){
+  running_entered.set_value();
   while(!token.stop_requested())std::this_thread::yield();
   return 7;
  });
- std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ running_entered.get_future().wait();
  running.cancel();
  assert(cancellation_pool.wait_and_help(running.future)==7);
  cancellation_pool.shutdown();
