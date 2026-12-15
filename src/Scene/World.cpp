@@ -138,12 +138,17 @@ namespace GPlatform::Scene
             (void)type;
             if (pool && !pool->CanCopy(sourceId)) return false;
         }
+        const EntityHandle destinationHandle = GetHandle(destinationId);
         for (auto& [type, pool] : m_pools)
         {
             if (!pool || !pool->Contains(destinationId)) continue;
             pool->Erase(destinationId);
             if (m_events)
+            {
+                m_events->Publish(ComponentLifecycleEvent{destinationId, destinationHandle,
+                    type, ComponentLifecycleAction::Destroyed});
                 m_events->Publish(ComponentChangedEvent{destinationId, type, false});
+            }
         }
         RefreshArchetype(destinationId);
         return source.CopyEntityComponentsTo(sourceId, *this, destinationId);
