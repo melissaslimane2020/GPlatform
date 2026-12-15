@@ -211,25 +211,51 @@ Sample run_sample(const Options& options, std::size_t workers) {
         callback_count.fetch_add(1, std::memory_order_relaxed);
         callbacks.fetch_add(value ^ 0x5a5a5a5aull, std::memory_order_relaxed);
     });
-    for (std::size_t i = 0; i < options.events; ++i) {
-        const auto start = Clock::now();
-        bus.publish(static_cast<std::uint64_t>(i));
-        event_latency[i] = static_cast<std::uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count());
+    std::vector<std::thread> event_workers;
+    event_workers.reserve(workers);
+    for (std::size_t worker = 0; worker < workers; ++worker) {
+        const auto begin = options.events * worker / workers;
+        const auto end = options.events * (worker + 1) / workers;
+        event_workers.emplace_back([&, begin, end] {
+            for (std::size_t i = begin; i < end; ++i) {
+                const auto start = Clock::now();
+                bus.publish(static_cast<std::uint64_t>(i));
+                event_latency[i] = static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count());
+            }
+        });
     }
+    for (auto& worker : event_workers) worker.join();
     const auto event_end = Clock::now();
 
     const auto allocation_start = Clock::now();
     Engine::MemoryManager memory(std::max<std::size_t>(256u * 1024u * 1024u, options.resources * 128u));
-    std::vector<void*> allocations;
-    allocations.reserve(options.resources);
-    for (std::size_t i = 0; i < options.resources; ++i) {
-        auto* block = memory.allocate(64);
+    std::vector<void*> allocations(options.resources, nullptr);
+    std::vector<std::thread> allocation_workers;
+    allocation_workers.reserve(workers);
+    for (std::size_t worker = 0; worker < workers; ++worker) {
+        const auto begin = options.resources * worker / workers;
+        const auto end = options.resources * (worker + 1) / workers;
+        allocation_workers.emplace_back([&, begin, end] {
+            for (std::size_t i = begin; i < end; ++i) allocations[i] = memory.allocate(64);
+        });
+    }
+    for (auto& worker : allocation_workers) worker.join();
+    for (auto* block : allocations) {
         if (!block) throw std::runtime_error("MemoryManager allocation failed during benchmark");
-        allocations.push_back(block);
     }
     sample.allocated_bytes = static_cast<std::uint64_t>(memory.live_bytes());
-    for (auto* block : allocations) memory.deallocate(block);
+    if (sample.allocated_bytes != static_cast<std::uint64_t>(options.resources) * 64u)
+        throw std::runtime_error("MemoryManager live-byte accounting mismatch");
+    allocation_workers.clear();
+    for (std::size_t worker = 0; worker < workers; ++worker) {
+        const auto begin = options.resources * worker / workers;
+        const auto end = options.resources * (worker + 1) / workers;
+        allocation_workers.emplace_back([&, begin, end] {
+            for (std::size_t i = begin; i < end; ++i) memory.deallocate(allocations[i]);
+        });
+    }
+    for (auto& worker : allocation_workers) worker.join();
     if (memory.live_allocations() != 0 || memory.live_bytes() != 0)
         throw std::runtime_error("MemoryManager did not release all benchmark allocations");
     const auto allocation_end = Clock::now();
