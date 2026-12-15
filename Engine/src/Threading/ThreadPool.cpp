@@ -89,8 +89,20 @@ void ThreadPool::worker(std::size_t index) {
  current_pool_=nullptr;
 }
 void ThreadPool::shutdown() {
- {std::lock_guard lock(lifecycle_mutex_);if(stopping_.exchange(true,std::memory_order_acq_rel))return;}
- cv_.notify_all();for(auto& t:workers_)if(t.joinable())t.join();workers_.clear();
+ // A worker may request shutdown, but it cannot join itself. Publish the stop
+ // request and let a later non-worker caller perform the joins.
+ if(current_pool_==this) {
+  stopping_.store(true,std::memory_order_release);
+  cv_.notify_all();
+  return;
+ }
+ // Multiple external callers must not concurrently join the same std::thread.
+ // Do not return merely because stopping_ is already set: an earlier worker
+ // may have requested shutdown without joining any workers.
+ std::lock_guard shutdown_guard(shutdown_mutex_);
+ stopping_.store(true,std::memory_order_release);
+ cv_.notify_all();
+ for(auto& t:workers_)if(t.joinable())t.join();
 }
 ThreadPoolStats ThreadPool::stats()const noexcept {
  return {submitted_.load(std::memory_order_relaxed),completed_.load(std::memory_order_relaxed),stolen_.load(std::memory_order_relaxed),queued_.load(std::memory_order_relaxed),active_.load(std::memory_order_relaxed),steal_attempts_.load(std::memory_order_relaxed),failed_steals_.load(std::memory_order_relaxed)};
