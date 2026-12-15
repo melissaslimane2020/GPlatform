@@ -58,6 +58,9 @@ namespace GPlatform::Core
             std::uintmax_t activeBytes = 0;
             std::wstring activeDate;
             std::uint64_t accepted = 0, written = 0, dropped = 0, filtered = 0;
+            std::atomic<std::uint64_t> retentionDeletedFiles{ 0 }, retentionDeletedBytes{ 0 };
+            std::atomic<std::uint64_t> retentionProtectedFiles{ 0 }, retentionErrors{ 0 };
+            std::atomic<std::uint64_t> lastRetentionSweepUnixSeconds{ 0 };
             std::vector<SinkRegistration> sinks;
             LogSinkId nextSinkId = 1;
             bool running = false, stopping = false, writing = false;
@@ -120,7 +123,12 @@ namespace GPlatform::Core
             const auto minimum = static_cast<int>(config.filter.minimumLevel);
             const auto maximum = static_cast<int>(config.filter.maximumLevel);
             if (minimum < static_cast<int>(LogLevel::Trace) || maximum > static_cast<int>(LogLevel::Fatal) ||
-                minimum > maximum || config.rotationPolicy.maximumArchives > 10000) return false;
+                minimum > maximum || config.rotationPolicy.maximumArchives > 10000 ||
+                config.retentionPolicy.maximumAge.count() < 0 ||
+                config.retentionPolicy.protectedFileNames.size() > 10000) return false;
+            for (const auto& name : config.retentionPolicy.protectedFileNames)
+                if (name.empty() || name.find_first_of(L"/\\:") != std::wstring::npos ||
+                    name == L"." || name == L"..") return false;
             for (const auto* list : { &config.filter.includedSources, &config.filter.excludedSources,
                 &config.filter.includedCategories, &config.filter.excludedCategories,
                 &config.filter.includedSubsystems, &config.filter.excludedSubsystems })
@@ -186,6 +194,88 @@ namespace GPlatform::Core
             else PruneArchives(state.path, policy.maximumArchives);
             state.activeBytes = 0; state.activeDate = currentDate;
             return true;
+        }
+        bool IsManagedArchive(const std::filesystem::path& path)
+        {
+            const auto name = path.filename().wstring();
+            return name.rfind(L"editor.", 0) == 0 && path.extension() == L".log" &&
+                name != L"editor.log";
+        }
+        bool RunRetentionSweep(LoggerState& state, const std::filesystem::path& activePath,
+            const LogRetentionPolicy& policy) noexcept
+        {
+            if (!policy.enabled || activePath.empty()) return true;
+            try
+            {
+                struct Archive final
+                {
+                    std::filesystem::path path;
+                    std::filesystem::file_time_type modified;
+                    std::uintmax_t bytes = 0;
+                    bool protectedFile = false;
+                };
+                std::vector<Archive> archives;
+                std::error_code error;
+                const auto directory = activePath.parent_path();
+                const auto cutoff = std::filesystem::file_time_type::clock::now() -
+                    std::chrono::duration_cast<std::filesystem::file_time_type::duration>(policy.maximumAge);
+                for (std::filesystem::directory_iterator it(directory, error), end;
+                    !error && it != end; it.increment(error))
+                {
+                    if (!it->is_regular_file(error) || error) { error.clear(); continue; }
+                    const auto path = it->path();
+                    if (path == activePath || !IsManagedArchive(path)) continue;
+                    Archive archive;
+                    archive.path = path;
+                    archive.modified = it->last_write_time(error);
+                    if (error) { error.clear(); state.retentionErrors.fetch_add(1); continue; }
+                    archive.bytes = it->file_size(error);
+                    if (error) { error.clear(); state.retentionErrors.fetch_add(1); continue; }
+                    const auto filename = path.filename().wstring();
+                    archive.protectedFile = std::find(policy.protectedFileNames.begin(),
+                        policy.protectedFileNames.end(), filename) != policy.protectedFileNames.end();
+                    archives.emplace_back(std::move(archive));
+                }
+                if (error) { state.retentionErrors.fetch_add(1); return false; }
+                std::sort(archives.begin(), archives.end(), [](const Archive& a, const Archive& b)
+                    { return a.modified < b.modified; });
+                std::uintmax_t retainedBytes = 0;
+                for (const auto& archive : archives)
+                    if (archive.protectedFile || archive.modified > cutoff) retainedBytes += archive.bytes;
+                bool success = true;
+                for (const auto& archive : archives)
+                {
+                    if (archive.protectedFile)
+                    {
+                        state.retentionProtectedFiles.fetch_add(1);
+                        continue;
+                    }
+                    const bool expired = archive.modified <= cutoff;
+                    const bool overBudget = policy.maximumTotalBytes > 0 &&
+                        retainedBytes > policy.maximumTotalBytes;
+                    if (!expired && !overBudget) continue;
+                    const bool removed = std::filesystem::remove(archive.path, error);
+                    if (error)
+                    {
+                        state.retentionErrors.fetch_add(1);
+                        success = false;
+                        error.clear();
+                        continue;
+                    }
+                    if (removed)
+                    {
+                        state.retentionDeletedFiles.fetch_add(1);
+                        state.retentionDeletedBytes.fetch_add(archive.bytes);
+                        retainedBytes = archive.bytes > retainedBytes ? 0 : retainedBytes - archive.bytes;
+                    }
+                }
+                state.lastRetentionSweepUnixSeconds.store(
+                    static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count()),
+                    std::memory_order_release);
+                return success;
+            }
+            catch (...) { state.retentionErrors.fetch_add(1); return false; }
         }
         bool ToUtf8(std::wstring_view value, std::string& output)
         {
@@ -350,8 +440,15 @@ namespace GPlatform::Core
             QueuedRecord queued;
             {
                 std::unique_lock lock(state.mutex);
-                state.hasWork.wait(lock, [&state] { return state.stopping || !state.queue.empty(); });
+                const bool hasRecord = state.hasWork.wait_for(lock, std::chrono::minutes(1),
+                    [&state] { return state.stopping || !state.queue.empty(); });
                 if (state.queue.empty() && state.stopping) break;
+                if (!hasRecord && state.queue.empty())
+                {
+                    lock.unlock();
+                    (void)Logger::RunRetentionCleanupNow();
+                    continue;
+                }
                 queued = std::move(state.queue.front());
                 state.queue.pop_front(); state.writing = true; state.hasSpace.notify_all();
             }
@@ -467,7 +564,10 @@ namespace GPlatform::Core
     LoggerStatistics Logger::Statistics() noexcept
     {
         auto& state = State(); std::lock_guard lock(state.mutex);
-        return { state.accepted, state.written, state.dropped, state.filtered, state.queue.size(), QueueCapacity, state.running };
+        return { state.accepted, state.written, state.dropped, state.filtered, state.queue.size(), QueueCapacity,
+            state.running, state.retentionDeletedFiles.load(), state.retentionDeletedBytes.load(),
+            state.retentionProtectedFiles.load(), state.retentionErrors.load(),
+            state.lastRetentionSweepUnixSeconds.load() };
     }
     bool Logger::SetRuntimeConfig(RuntimeLogConfig config) noexcept
     {
@@ -547,6 +647,44 @@ namespace GPlatform::Core
 
     LogRotationPolicy Logger::GetRotationPolicy() noexcept
     { return GetRuntimeConfig().rotationPolicy; }
+
+    bool Logger::SetRetentionPolicy(LogRetentionPolicy policy) noexcept
+    {
+        try
+        {
+            auto& state = State();
+            std::lock_guard lock(state.configMutex);
+            const auto current = std::atomic_load_explicit(&state.runtimeConfig, std::memory_order_acquire);
+            RuntimeLogConfig updated = current ? *current : RuntimeLogConfig{};
+            updated.retentionPolicy = std::move(policy);
+            if (!ValidRuntimeConfig(updated) ||
+                (current && current->generation == (std::numeric_limits<std::uint64_t>::max)())) return false;
+            updated.generation = current ? current->generation + 1 : 1;
+            std::atomic_store_explicit(&state.runtimeConfig,
+                std::make_shared<const RuntimeLogConfig>(std::move(updated)), std::memory_order_release);
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    LogRetentionPolicy Logger::GetRetentionPolicy() noexcept
+    { return GetRuntimeConfig().retentionPolicy; }
+
+    bool Logger::RunRetentionCleanupNow() noexcept
+    {
+        try
+        {
+            auto& state = State();
+            const auto config = std::atomic_load_explicit(&state.runtimeConfig, std::memory_order_acquire);
+            const auto policy = config ? config->retentionPolicy : LogRetentionPolicy{};
+            std::filesystem::path activePath;
+            { std::lock_guard lock(state.mutex); activePath = state.path; }
+            if (activePath.empty()) return false;
+            std::lock_guard fileLock(state.fileMutex);
+            return RunRetentionSweep(state, activePath, policy);
+        }
+        catch (...) { return false; }
+    }
     std::filesystem::path Logger::LogPath()
     { auto& state = State(); std::lock_guard lock(state.mutex); return state.path; }
 
