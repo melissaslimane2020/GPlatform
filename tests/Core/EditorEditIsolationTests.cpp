@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/World.hpp"
+#include "GPlatform/Scene/SceneManager.hpp"
 
 #include <algorithm>
 #include <cassert>
