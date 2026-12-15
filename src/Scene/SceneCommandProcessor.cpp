@@ -2,83 +2,323 @@
 
 #include <Windows.h>
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cwchar>
 #include <cwctype>
-#include <optional>
 #include <memory>
-#include <sstream>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace GPlatform::Scene
 {
     namespace
     {
+        struct Token
+        {
+            std::wstring value;
+            std::size_t column = 1;
+            bool quoted = false;
+        };
+
+        std::wstring Lower(std::wstring value)
+        {
+            std::transform(value.begin(), value.end(), value.begin(),
+                [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+            return value;
+        }
+
         std::string EncodeUtf8(const std::wstring& value, Core::LinearArena& scratch)
         {
-            const int required = WideCharToMultiByte(CP_UTF8, 0, value.data(),
-                static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+            if (value.empty()) return {};
+            const int required = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
             if (required <= 0) return {};
-            auto* buffer = static_cast<char*>(scratch.Allocate(static_cast<std::size_t>(required) + 1, alignof(char)));
-            if (WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()),
-                buffer, required, nullptr, nullptr) != required) return {};
+            auto* buffer = static_cast<char*>(scratch.Allocate(
+                static_cast<std::size_t>(required) + 1, alignof(char)));
+            if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+                static_cast<int>(value.size()), buffer, required, nullptr, nullptr) != required)
+                return {};
             buffer[required] = '\0';
             return std::string(buffer, static_cast<std::size_t>(required));
         }
 
-        std::wstring Lowercase(std::wstring value)
+        bool Tokenize(const std::wstring& text, const std::size_t lineNumber,
+            const std::size_t baseColumn, std::vector<Token>& tokens,
+            std::vector<SceneCommandDiagnostic>& diagnostics)
         {
-            std::transform(value.begin(), value.end(), value.begin(),
-                [](const wchar_t character) { return static_cast<wchar_t>(std::towlower(character)); });
-            return value;
-        }
-
-        std::optional<float> ReadAxis(const std::wstring& line, const wchar_t axis)
-        {
-            const std::wstring key{axis, L'='};
-            const auto position = line.find(key);
-            if (position == std::wstring::npos) return std::nullopt;
-
-            const wchar_t* start = line.c_str() + position + key.size();
-            wchar_t* end = nullptr;
-            const float value = std::wcstof(start, &end);
-            if (end == start || !std::isfinite(value)) return std::nullopt;
-            return value;
-        }
-
-        std::wstring ReadName(const std::wstring& line, const std::wstring_view loweredLine)
-        {
-            const auto position = loweredLine.find(L"name=");
-            if (position == std::wstring_view::npos) return {};
-            std::wstring name = line.substr(position + 5);
-            const auto first = name.find_first_not_of(L" \t\r");
-            if (first == std::wstring::npos) return {};
-            const auto last = name.find_last_not_of(L" \t\r");
-            return name.substr(first, last - first + 1);
-        }
-
-        bool ContainsAny(const std::wstring& line, const std::wstring_view first,
-            const std::wstring_view second, const std::wstring_view third = {})
-        {
-            return line.find(first) != std::wstring::npos ||
-                line.find(second) != std::wstring::npos ||
-                (!third.empty() && line.find(third) != std::wstring::npos);
-        }
-
-        bool ApplyVector(const std::wstring& line, float (&target)[3])
-        {
-            bool changed = false;
-            constexpr wchar_t axes[]{L'x', L'y', L'z'};
-            for (int i = 0; i < 3; ++i)
+            std::size_t i = 0;
+            while (i < text.size())
             {
-                const auto value = ReadAxis(line, axes[i]);
-                if (!value) continue;
-                target[i] = *value;
-                changed = true;
+                while (i < text.size() && std::iswspace(text[i])) ++i;
+                if (i == text.size() || text[i] == L'#') break;
+                Token token;
+                token.column = baseColumn + i;
+                if (text[i] == L'"' || text[i] == L'\'')
+                {
+                    token.quoted = true;
+                    const wchar_t quote = text[i++];
+                    bool closed = false;
+                    while (i < text.size())
+                    {
+                        const wchar_t c = text[i++];
+                        if (c == quote) { closed = true; break; }
+                        if (c == L'\\' && i < text.size() &&
+                            (text[i] == quote || text[i] == L'\\'))
+                            token.value.push_back(text[i++]);
+                        else token.value.push_back(c);
+                    }
+                    if (!closed)
+                    {
+                        diagnostics.push_back({lineNumber, token.column, L"Unterminated quoted string."});
+                        return false;
+                    }
+                }
+                else
+                {
+                    const std::size_t start = i;
+                    while (i < text.size() && !std::iswspace(text[i])) ++i;
+                    token.value = text.substr(start, i - start);
+                }
+                if (!token.value.empty()) tokens.push_back(std::move(token));
             }
-            return changed;
+            return true;
         }
+
+        bool ParseFloat(const std::wstring& text, float& value)
+        {
+            if (text.empty()) return false;
+            wchar_t* end = nullptr;
+            errno = 0;
+            const float parsed = std::wcstof(text.c_str(), &end);
+            if (end == text.c_str() || *end != L'\0' || errno == ERANGE || !std::isfinite(parsed))
+                return false;
+            value = parsed;
+            return true;
+        }
+
+        void AddDiagnostic(SceneCommandParseResult& result, const Token& token,
+            const std::size_t line, const std::wstring& message)
+        {
+            result.diagnostics.push_back({line, token.column, message});
+        }
+
+        std::wstring Join(const std::vector<Token>& tokens, const std::size_t start)
+        {
+            std::wstring value;
+            for (std::size_t i = start; i < tokens.size(); ++i)
+            {
+                if (!value.empty()) value.push_back(L' ');
+                value += tokens[i].value;
+            }
+            return value;
+        }
+
+        bool IsOneOf(const std::wstring& value, std::initializer_list<std::wstring_view> options)
+        {
+            for (const auto option : options) if (value == option) return true;
+            return false;
+        }
+
+        void ParseStatement(const std::wstring& statement, const std::size_t line,
+            const std::size_t baseColumn, SceneCommandParseResult& result)
+        {
+            std::vector<Token> tokens;
+            if (!Tokenize(statement, line, baseColumn, tokens, result.diagnostics) || tokens.empty())
+                return;
+
+            std::size_t args = 1;
+            const std::wstring verb = Lower(tokens[0].value);
+            SceneCommand command{};
+            command.line = line;
+            command.column = tokens[0].column;
+
+            if (IsOneOf(verb, {L"create", L"add", L"أنشئ", L"انشئ", L"أضف", L"اضف", L"إنشاء", L"انشاء", L"اصنع"}))
+            {
+                if (tokens.size() < 2)
+                {
+                    AddDiagnostic(result, tokens[0], line, L"Expected an entity or cube after create/add.");
+                    return;
+                }
+                const auto kind = Lower(tokens[1].value);
+                if (!IsOneOf(kind, {L"entity", L"object", L"cube", L"a", L"كائن", L"مجسم", L"مكعب"}))
+                {
+                    AddDiagnostic(result, tokens[1], line, L"Unsupported object type; expected entity, object, or cube.");
+                    return;
+                }
+                if (kind == L"a" && tokens.size() > 2 &&
+                    IsOneOf(Lower(tokens[2].value), {L"cube", L"مكعب"})) args = 3;
+                else args = 2;
+                command.kind = SceneCommandKind::CreateEntity;
+            }
+            else if (IsOneOf(verb, {L"rename", L"سم", L"أعد", L"اعد"}))
+            {
+                command.kind = SceneCommandKind::RenameEntity;
+                if (tokens.size() > 1 && IsOneOf(Lower(tokens[1].value), {L"entity", L"object", L"الكائن"}))
+                    args = 2;
+            }
+            else if (IsOneOf(verb, {L"move", L"position", L"set-position", L"حرك", L"حرّك", L"تحريك", L"موضع"}))
+                command.kind = SceneCommandKind::SetPosition;
+            else if (IsOneOf(verb, {L"translate", L"تحريك-نسبي", L"ازح", L"أزح"}))
+                command.kind = SceneCommandKind::Translate;
+            else if (IsOneOf(verb, {L"rotate", L"rotation", L"set-rotation", L"دوران", L"تدوير"}))
+                command.kind = SceneCommandKind::SetRotation;
+            else if (IsOneOf(verb, {L"scale", L"set-scale", L"حجم", L"تحجيم"}))
+                command.kind = SceneCommandKind::SetScale;
+            else if ((verb == L"reset" && tokens.size() > 1 && Lower(tokens[1].value) == L"transform") ||
+                IsOneOf(verb, {L"reset-transform", L"إعادة-التحويل", L"اعادة-التحويل"}))
+            {
+                command.kind = SceneCommandKind::ResetTransform;
+                args = verb == L"reset" ? 2 : 1;
+            }
+            else
+            {
+                AddDiagnostic(result, tokens[0], line, L"Unknown command verb.");
+                return;
+            }
+
+            if (command.kind == SceneCommandKind::CreateEntity ||
+                command.kind == SceneCommandKind::RenameEntity)
+            {
+                std::wstring name;
+                for (std::size_t i = args; i < tokens.size(); ++i)
+                {
+                    const auto equal = tokens[i].value.find(L'=');
+                    if (equal != std::wstring::npos)
+                    {
+                        if (Lower(tokens[i].value.substr(0, equal)) != L"name" || equal + 1 == tokens[i].value.size())
+                        {
+                            AddDiagnostic(result, tokens[i], line, L"Expected name=<non-empty value>.");
+                            return;
+                        }
+                        name = tokens[i].value.substr(equal + 1);
+                        if (i + 1 < tokens.size())
+                        {
+                            AddDiagnostic(result, tokens[i + 1], line, L"Unexpected tokens after name= value.");
+                            return;
+                        }
+                        break;
+                    }
+                    if (!name.empty()) name.push_back(L' ');
+                    name += tokens[i].value;
+                }
+                if (name.empty())
+                {
+                    AddDiagnostic(result, tokens[0], line, L"Entity name is required.");
+                    return;
+                }
+                command.text = std::move(name);
+                result.commands.push_back(std::move(command));
+                return;
+            }
+
+            if (command.kind == SceneCommandKind::ResetTransform)
+            {
+                if (tokens.size() != args)
+                {
+                    AddDiagnostic(result, tokens[args], line, L"reset transform does not accept parameters.");
+                    return;
+                }
+                result.commands.push_back(std::move(command));
+                return;
+            }
+
+            std::vector<float> positional;
+            for (std::size_t i = args; i < tokens.size(); ++i)
+            {
+                const auto equal = tokens[i].value.find(L'=');
+                if (equal != std::wstring::npos)
+                {
+                    const auto key = Lower(tokens[i].value.substr(0, equal));
+                    const auto valueText = tokens[i].value.substr(equal + 1);
+                    const int axis = key == L"x" ? 0 : key == L"y" ? 1 : key == L"z" ? 2 : -1;
+                    if (axis < 0 || command.specified[axis])
+                    {
+                        AddDiagnostic(result, tokens[i], line, L"Unknown or duplicate axis; use x=, y=, or z=.");
+                        return;
+                    }
+                    if (!ParseFloat(valueText, command.values[axis]))
+                    {
+                        AddDiagnostic(result, tokens[i], line, L"Axis value must be a finite number.");
+                        return;
+                    }
+                    command.specified[axis] = true;
+                }
+                else
+                {
+                    float number = 0.0f;
+                    if (!ParseFloat(tokens[i].value, number))
+                    {
+                        AddDiagnostic(result, tokens[i], line, L"Expected x=, y=, z=, or a finite numeric value.");
+                        return;
+                    }
+                    positional.push_back(number);
+                }
+            }
+
+            if (!positional.empty())
+            {
+                if (positional.size() != 3)
+                {
+                    AddDiagnostic(result, tokens.back(), line, L"Positional vector syntax requires exactly three numbers.");
+                    return;
+                }
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    if (command.specified[axis])
+                    {
+                        AddDiagnostic(result, tokens.back(), line, L"Do not mix positional vector values with named axes.");
+                        return;
+                    }
+                    command.values[axis] = positional[static_cast<std::size_t>(axis)];
+                    command.specified[axis] = true;
+                }
+            }
+            if (!command.specified[0] && !command.specified[1] && !command.specified[2])
+            {
+                AddDiagnostic(result, tokens[0], line, L"At least one axis value is required.");
+                return;
+            }
+            result.commands.push_back(std::move(command));
+        }
+    }
+
+    SceneCommandParseResult SceneCommandParser::Parse(const std::wstring& instructions)
+    {
+        SceneCommandParseResult result;
+        std::size_t lineNumber = 1;
+        std::size_t start = 0;
+        while (start <= instructions.size())
+        {
+            const auto newline = instructions.find(L'\n', start);
+            const auto end = newline == std::wstring::npos ? instructions.size() : newline;
+            const std::wstring lineText = instructions.substr(start, end - start);
+            std::size_t statementStart = 0;
+            bool quoted = false;
+            wchar_t quote = 0;
+            for (std::size_t i = 0; i <= lineText.size(); ++i)
+            {
+                const wchar_t c = i < lineText.size() ? lineText[i] : L';';
+                if (quoted)
+                {
+                    if (c == L'\\' && i + 1 < lineText.size()) { ++i; continue; }
+                    if (c == quote) quoted = false;
+                }
+                else if (c == L'"' || c == L'\'') { quoted = true; quote = c; }
+                else if (c == L';')
+                {
+                    ParseStatement(lineText.substr(statementStart, i - statementStart),
+                        lineNumber, statementStart + 1, result);
+                    statementStart = i + 1;
+                }
+            }
+            if (newline == std::wstring::npos) break;
+            start = newline + 1;
+            ++lineNumber;
+        }
+        return result;
     }
 
     SceneCommandReport SceneCommandProcessor::Apply(
@@ -88,101 +328,82 @@ namespace GPlatform::Scene
         std::unique_ptr<Core::LinearArena> ownedScratch;
         if (!scratchMemory) ownedScratch = std::make_unique<Core::LinearArena>(64 * 1024);
         Core::LinearArena& scratch = scratchMemory ? *scratchMemory : *ownedScratch;
+
         SceneCommandReport report{};
         report.selectedEntity = selectedEntity;
-        std::wistringstream lines(instructions);
-        std::wstring line;
+        const auto parsed = SceneCommandParser::Parse(instructions);
+        report.parsedCommands = parsed.commands.size();
+        report.diagnostics = parsed.diagnostics;
+        report.rejectedCommands = parsed.diagnostics.size();
 
-        while (std::getline(lines, line))
+        bool changed = false;
+        for (const auto& command : parsed.commands)
         {
-            const auto first = line.find_first_not_of(L" \t\r");
-            if (first == std::wstring::npos) continue;
-            line.erase(0, first);
-            const auto lowered = Lowercase(line);
-
-            const bool createCube = ContainsAny(lowered, L"create cube", L"create a cube", L"add cube") ||
-                ContainsAny(lowered, L"add a cube", L"أنشئ مكعب", L"انشئ مكعب") ||
-                ContainsAny(lowered, L"أضف مكعب", L"اضف مكعب", L"اصنع مكعب");
-            const bool createEntity = ContainsAny(lowered, L"create entity", L"add entity", L"create object") ||
-                ContainsAny(lowered, L"add object", L"أنشئ كائن", L"انشئ كائن") ||
-                ContainsAny(lowered, L"إنشاء كائن", L"انشاء كائن", L"أنشئ مجسم");
-
-            if (createCube || createEntity)
+            if (command.kind == SceneCommandKind::CreateEntity)
             {
-                std::wstring name = ReadName(line, lowered);
-                if (name.empty()) name = createCube ? L"Cube" : L"Entity";
-                report.selectedEntity = scene.world.CreateEntity(EncodeUtf8(name, scratch));
+                const auto name = EncodeUtf8(command.text, scratch);
+                if (name.empty()) { ++report.rejectedCommands; continue; }
+                report.selectedEntity = scene.world.CreateEntity(name);
                 ++report.appliedCommands;
+                changed = true;
                 continue;
             }
 
             auto* entity = scene.world.FindEntity(report.selectedEntity);
+            if (!entity)
+            {
+                ++report.rejectedCommands;
+                report.diagnostics.push_back({command.line, command.column,
+                    L"No valid selected entity exists for this command."});
+                continue;
+            }
+
+            if (command.kind == SceneCommandKind::RenameEntity)
+            {
+                const auto name = EncodeUtf8(command.text, scratch);
+                if (name.empty()) { ++report.rejectedCommands; continue; }
+                entity->name = name;
+                scene.world.NotifyEntityChanged(report.selectedEntity);
+                ++report.appliedCommands;
+                changed = true;
+                continue;
+            }
+
             auto* transform = scene.world.GetComponent<TransformComponent>(report.selectedEntity);
-            if (lowered.find(L"rename") != std::wstring::npos ||
-                lowered.find(L"إعادة تسمية") != std::wstring::npos)
+            if (!transform)
             {
-                const auto name = ReadName(line, lowered);
-                if (entity && !name.empty())
+                ++report.rejectedCommands;
+                report.diagnostics.push_back({command.line, command.column,
+                    L"The selected entity has no Transform component."});
+                continue;
+            }
+
+            if (command.kind == SceneCommandKind::ResetTransform)
+            {
+                *transform = TransformComponent{};
+            }
+            else
+            {
+                float* target = command.kind == SceneCommandKind::SetPosition ||
+                    command.kind == SceneCommandKind::Translate ? transform->position :
+                    command.kind == SceneCommandKind::SetRotation ? transform->rotation : transform->scale;
+                for (int axis = 0; axis < 3; ++axis)
                 {
-                    entity->name = EncodeUtf8(name, scratch);
-                    ++report.appliedCommands;
+                    if (!command.specified[axis]) continue;
+                    if (command.kind == SceneCommandKind::Translate) target[axis] += command.values[axis];
+                    else target[axis] = command.values[axis];
                 }
-                else ++report.rejectedCommands;
-                continue;
             }
-
-            if (lowered.find(L"reset transform") != std::wstring::npos ||
-                lowered.find(L"إعادة التحويل") != std::wstring::npos)
-            {
-                if (transform)
-                {
-                    *transform = TransformComponent{};
-                    ++report.appliedCommands;
-                }
-                else ++report.rejectedCommands;
-                continue;
-            }
-
-            if (lowered.find(L"move") != std::wstring::npos ||
-                lowered.find(L"position") != std::wstring::npos ||
-                lowered.find(L"حرك") != std::wstring::npos ||
-                lowered.find(L"تحريك") != std::wstring::npos)
-            {
-                if (transform && ApplyVector(line, transform->position)) ++report.appliedCommands;
-                else ++report.rejectedCommands;
-                continue;
-            }
-
-            if (lowered.find(L"rotate") != std::wstring::npos ||
-                lowered.find(L"rotation") != std::wstring::npos ||
-                lowered.find(L"دوران") != std::wstring::npos ||
-                lowered.find(L"تدوير") != std::wstring::npos)
-            {
-                if (transform && ApplyVector(line, transform->rotation)) ++report.appliedCommands;
-                else ++report.rejectedCommands;
-                continue;
-            }
-
-            if (lowered.find(L"scale") != std::wstring::npos ||
-                lowered.find(L"حجم") != std::wstring::npos ||
-                lowered.find(L"تحجيم") != std::wstring::npos)
-            {
-                if (transform && ApplyVector(line, transform->scale)) ++report.appliedCommands;
-                else ++report.rejectedCommands;
-                continue;
-            }
-
-            ++report.rejectedCommands;
-        }
-
-        if (report.appliedCommands > 0)
-        {
-            scene.dirty = true;
             scene.world.NotifyEntityChanged(report.selectedEntity);
             scene.world.NotifyComponentChanged<TransformComponent>(report.selectedEntity);
+            ++report.appliedCommands;
+            changed = true;
         }
-        report.summary = std::to_wstring(report.appliedCommands) + L" command(s) applied; " +
-            std::to_wstring(report.rejectedCommands) + L" unsupported or invalid command(s).";
+
+        if (changed) scene.dirty = true;
+        report.summary = std::to_wstring(report.appliedCommands) + L" applied, " +
+            std::to_wstring(report.rejectedCommands) + L" rejected, " +
+            std::to_wstring(report.diagnostics.size()) + L" diagnostic(s).";
         return report;
     }
 }
