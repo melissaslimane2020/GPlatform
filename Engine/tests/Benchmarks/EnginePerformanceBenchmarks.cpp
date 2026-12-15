@@ -1,0 +1,265 @@
+#include "Engine/Events/EventBus.hpp"
+#include "Engine/Memory/MemoryManager.hpp"
+#include "Engine/Platform/PlatformInfo.hpp"
+#include "Engine/Threading/ThreadPool.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <ctime>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <numeric>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#elif defined(__linux__) || defined(__APPLE__)
+#include <sys/resource.h>
+#endif
+
+namespace {
+using Clock = std::chrono::steady_clock;
+
+struct Options {
+    std::size_t tasks{100000};
+    std::size_t events{100000};
+    std::size_t resources{100000};
+    std::vector<std::size_t> threads;
+    std::string output;
+};
+
+struct Sample {
+    std::size_t workers{};
+    double wall_ms{};
+    double cpu_ms{};
+    double cpu_percent{};
+    std::uint64_t peak_rss_bytes{};
+    std::uint64_t task_throughput{};
+    std::uint64_t event_throughput{};
+    std::uint64_t allocation_throughput{};
+    std::uint64_t task_p50_ns{};
+    std::uint64_t task_p95_ns{};
+    std::uint64_t task_p99_ns{};
+    std::uint64_t event_p50_ns{};
+    std::uint64_t event_p95_ns{};
+    std::uint64_t event_p99_ns{};
+    std::uint64_t tasks{};
+    std::uint64_t events{};
+    std::uint64_t resources{};
+    std::uint64_t callbacks{};
+    std::uint64_t allocated_bytes{};
+};
+
+std::uint64_t peak_rss_bytes() {
+#if defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS counters{};
+    counters.cb = sizeof(counters);
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)))
+        return static_cast<std::uint64_t>(counters.PeakWorkingSetSize);
+    return 0;
+#elif defined(__APPLE__)
+    rusage usage{};
+    return getrusage(RUSAGE_SELF, &usage) == 0 ? static_cast<std::uint64_t>(usage.ru_maxrss) : 0;
+#elif defined(__linux__)
+    rusage usage{};
+    return getrusage(RUSAGE_SELF, &usage) == 0 ? static_cast<std::uint64_t>(usage.ru_maxrss) * 1024u : 0;
+#else
+    return 0;
+#endif
+}
+
+std::uint64_t percentile(std::vector<std::uint64_t>& values, double fraction) {
+    if (values.empty()) return 0;
+    const auto index = static_cast<std::size_t>(std::ceil(fraction * static_cast<double>(values.size()))) - 1;
+    std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(index), values.end());
+    return values[index];
+}
+
+std::vector<std::size_t> parse_threads(const std::string& text) {
+    std::vector<std::size_t> result;
+    std::stringstream input(text);
+    std::string part;
+    while (std::getline(input, part, ',')) {
+        if (part.empty()) continue;
+        const auto value = static_cast<std::size_t>(std::stoull(part));
+        if (value == 0 || value > 4096) throw std::invalid_argument("thread counts must be in [1, 4096]");
+        result.push_back(value);
+    }
+    if (result.empty()) throw std::invalid_argument("--threads requires at least one count");
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
+}
+
+Options parse_args(int argc, char** argv) {
+    Options options;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        auto value = [&]() -> std::string {
+            if (i + 1 >= argc) throw std::invalid_argument("missing value for " + arg);
+            return argv[++i];
+        };
+        if (arg == "--tasks") options.tasks = std::stoull(value());
+        else if (arg == "--events") options.events = std::stoull(value());
+        else if (arg == "--resources") options.resources = std::stoull(value());
+        else if (arg == "--threads") options.threads = parse_threads(value());
+        else if (arg == "--output") options.output = value();
+        else if (arg == "--help") {
+            std::cout << "engine_performance_benchmarks [--tasks N] [--events N] [--resources N] "
+                         "[--threads 1,2,4] [--output report.json]\n";
+            std::exit(0);
+        } else throw std::invalid_argument("unknown argument: " + arg);
+    }
+    if (options.tasks == 0 || options.events == 0 || options.resources == 0)
+        throw std::invalid_argument("workload sizes must be greater than zero");
+    if (options.threads.empty()) {
+        const auto hardware = std::max(1u, std::thread::hardware_concurrency());
+        options.threads = {1, 2, 4, static_cast<std::size_t>(hardware)};
+        std::sort(options.threads.begin(), options.threads.end());
+        options.threads.erase(std::unique(options.threads.begin(), options.threads.end()), options.threads.end());
+    }
+    return options;
+}
+
+Sample run_sample(const Options& options, std::size_t workers) {
+    Sample sample;
+    sample.workers = workers;
+    sample.tasks = options.tasks;
+    sample.events = options.events;
+    sample.resources = options.resources;
+    std::atomic<std::uint64_t> checksum{0};
+    std::vector<std::uint64_t> task_latency(options.tasks);
+    std::vector<std::uint64_t> event_latency(options.events);
+
+    const auto cpu_start = std::clock();
+    const auto wall_start = Clock::now();
+
+    {
+        Engine::ThreadPool pool(workers);
+        std::vector<std::future<void>> futures;
+        futures.reserve(options.tasks);
+        for (std::size_t i = 0; i < options.tasks; ++i) {
+            const auto submitted = Clock::now();
+            futures.emplace_back(pool.submit([&, i, submitted] {
+                checksum.fetch_add((i * 2654435761ull) ^ 0x9e3779b97f4a7c15ull, std::memory_order_relaxed);
+                task_latency[i] = static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - submitted).count());
+            }));
+        }
+        for (auto& future : futures) future.get();
+        const auto stats = pool.stats();
+        if (stats.completed < options.tasks) throw std::runtime_error("ThreadPool completed fewer tasks than submitted");
+    }
+
+    Engine::EventBus bus;
+    std::atomic<std::uint64_t> callbacks{0};
+    bus.subscribe<std::uint64_t>([&](const std::uint64_t& value) {
+        callbacks.fetch_add(value ^ 0x5a5a5a5aull, std::memory_order_relaxed);
+    });
+    for (std::size_t i = 0; i < options.events; ++i) {
+        const auto start = Clock::now();
+        bus.publish(static_cast<std::uint64_t>(i));
+        event_latency[i] = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count());
+    }
+
+    Engine::MemoryManager memory(std::max<std::size_t>(256u * 1024u * 1024u, options.resources * 128u));
+    std::vector<void*> allocations;
+    allocations.reserve(options.resources);
+    for (std::size_t i = 0; i < options.resources; ++i) {
+        auto* block = memory.allocate(64);
+        if (!block) throw std::runtime_error("MemoryManager allocation failed during benchmark");
+        allocations.push_back(block);
+    }
+    sample.allocated_bytes = static_cast<std::uint64_t>(memory.live_bytes());
+    for (auto* block : allocations) memory.deallocate(block);
+    if (memory.live_allocations() != 0 || memory.live_bytes() != 0)
+        throw std::runtime_error("MemoryManager did not release all benchmark allocations");
+
+    const auto wall_end = Clock::now();
+    const auto cpu_end = std::clock();
+    const double wall_seconds = std::chrono::duration<double>(wall_end - wall_start).count();
+    const double cpu_seconds = static_cast<double>(cpu_end - cpu_start) / CLOCKS_PER_SEC;
+    sample.wall_ms = wall_seconds * 1000.0;
+    sample.cpu_ms = cpu_seconds * 1000.0;
+    sample.cpu_percent = wall_seconds > 0.0 ? (cpu_seconds / wall_seconds) * 100.0 : 0.0;
+    sample.peak_rss_bytes = peak_rss_bytes();
+    sample.task_throughput = static_cast<std::uint64_t>(static_cast<double>(options.tasks) / wall_seconds);
+    sample.event_throughput = static_cast<std::uint64_t>(static_cast<double>(options.events) / wall_seconds);
+    sample.allocation_throughput = static_cast<std::uint64_t>(static_cast<double>(options.resources) / wall_seconds);
+    sample.task_p50_ns = percentile(task_latency, 0.50);
+    sample.task_p95_ns = percentile(task_latency, 0.95);
+    sample.task_p99_ns = percentile(task_latency, 0.99);
+    sample.event_p50_ns = percentile(event_latency, 0.50);
+    sample.event_p95_ns = percentile(event_latency, 0.95);
+    sample.event_p99_ns = percentile(event_latency, 0.99);
+    sample.callbacks = callbacks.load(std::memory_order_relaxed);
+    return sample;
+}
+
+void write_sample(std::ostream& out, const Sample& s) {
+    out << "    {\"workers\":" << s.workers
+        << ",\"wall_ms\":" << s.wall_ms
+        << ",\"cpu_ms\":" << s.cpu_ms
+        << ",\"cpu_percent_one_core_equivalent\":" << s.cpu_percent
+        << ",\"peak_rss_bytes\":" << s.peak_rss_bytes
+        << ",\"tasks\":" << s.tasks
+        << ",\"task_throughput_per_second\":" << s.task_throughput
+        << ",\"task_latency_ns\":{\"p50\":" << s.task_p50_ns << ",\"p95\":" << s.task_p95_ns << ",\"p99\":" << s.task_p99_ns << "}"
+        << ",\"events\":" << s.events
+        << ",\"event_throughput_per_second\":" << s.event_throughput
+        << ",\"event_latency_ns\":{\"p50\":" << s.event_p50_ns << ",\"p95\":" << s.event_p95_ns << ",\"p99\":" << s.event_p99_ns << "}"
+        << ",\"callbacks_checksum\":" << s.callbacks
+        << ",\"resources\":" << s.resources
+        << ",\"allocated_bytes_peak_live\":" << s.allocated_bytes
+        << ",\"allocation_operations_per_second\":" << s.allocation_throughput << "}";
+}
+}
+
+int main(int argc, char** argv) {
+    try {
+        const auto options = parse_args(argc, argv);
+        std::ofstream file;
+        std::ostream* out = &std::cout;
+        if (!options.output.empty()) {
+            file.open(options.output, std::ios::out | std::ios::trunc);
+            if (!file) throw std::runtime_error("cannot open output report: " + options.output);
+            out = &file;
+        }
+        *out << std::fixed << std::setprecision(3);
+        *out << "{\n  \"schema\":\"gplatform.engine.performance.v1\",\n"
+             << "  \"host\":{\"os\":\"" << Engine::PlatformInfo::name()
+             << "\",\"hardware_threads\":" << Engine::PlatformInfo::hardware_threads()
+             << ",\"compiler\":\"" <<
+#if defined(_MSC_VER)
+             "MSVC " << _MSC_VER
+#elif defined(__clang__)
+             "Clang " << __clang_major__ << "." << __clang_minor__
+#elif defined(__GNUC__)
+             "GCC " << __GNUC__ << "." << __GNUC_MINOR__
+#else
+             "unknown"
+#endif
+             << "\"},\n  \"workload\":{\"tasks\":" << options.tasks
+             << ",\"events\":" << options.events << ",\"resources\":" << options.resources
+             << ",\"resource_allocation_bytes\":64},\n  \"samples\":[\n";
+        for (std::size_t i = 0; i < options.threads.size(); ++i) {
+            if (i) *out << ",\n";
+            write_sample(*out, run_sample(options, options.threads[i]));
+        }
+        *out << "\n  ]\n}\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "benchmark error: " << error.what() << '\n';
+        return 2;
+    }
+}
