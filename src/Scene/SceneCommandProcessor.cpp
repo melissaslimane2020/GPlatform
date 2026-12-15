@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Scene/CommandDependencyGraph.hpp"
 #include "GPlatform/Scene/CommandParameterExtractor.hpp"
 #include "GPlatform/Scene/SceneCommandValidation.hpp"
 
@@ -398,8 +399,24 @@ namespace GPlatform::Scene
             return report;
         }
 
+        const auto dependencyGraph = CommandDependencyGraph::FromCommands(parsed.commands);
+        std::vector<std::size_t> executionOrder;
+        std::string dependencyError;
+        if (!dependencyGraph.BuildExecutionOrder(executionOrder, &dependencyError))
+        {
+            report.rejectedCommands = parsed.commands.size();
+            report.diagnostics.push_back({1, 1, L"Command dependency graph is invalid; execution was blocked."});
+            report.summary = L"Command batch rejected: dependency cycle; no scene changes were applied.";
+            return report;
+        }
+
+        std::vector<SceneCommand> orderedCommands;
+        orderedCommands.reserve(parsed.commands.size());
+        for (const auto commandIndex : executionOrder)
+            orderedCommands.push_back(parsed.commands[commandIndex]);
+
         const auto validation = SceneCommandValidator::Validate(
-            parsed.commands, scene, selectedEntity);
+            orderedCommands, scene, selectedEntity);
         if (!validation.Succeeded())
         {
             report.diagnostics = validation.diagnostics;
