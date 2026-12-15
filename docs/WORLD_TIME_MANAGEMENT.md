@@ -11,7 +11,8 @@ It is a runtime controller, not a display-only clock.
   configured catch-up limit bounds work after a long frame.
 - Frame deltas above `maxFrameDeltaSeconds` are explicitly reported as dropped time.
   Excess accumulated whole steps after the catch-up limit are also discarded while the
-  fractional remainder is retained for interpolation.
+  fractional remainder is retained for interpolation. Dropped and accepted deltas in the
+  time-frame result are measured in scaled simulation seconds.
 - Time scale is applied before accumulation. A scale of zero freezes simulation without
   changing the world's lifecycle state.
 - `SetPaused` coordinates with `MultiWorldManager` lifecycle pause/resume, so paused
