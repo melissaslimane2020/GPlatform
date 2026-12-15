@@ -637,7 +637,7 @@ int main()
         Require(scheduler.Tick(0.016, [&]
         {
             const auto report = commands.Flush();
-            Require(report.submitted == 5 && report.applied == 5 && report.failed == 0);
+            Require(report.submitted == 6 && report.applied == 6 && report.failed == 0);
             return report.Succeeded();
         }));
         Require(commands.PendingCount() == 0);
