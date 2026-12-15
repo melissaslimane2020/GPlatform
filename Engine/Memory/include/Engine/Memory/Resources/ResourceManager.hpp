@@ -5,6 +5,7 @@
 #include "Engine/Memory/Ownership/ResourceRef.hpp"
 
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <typeindex>
 #include <vector>
@@ -101,10 +102,13 @@ public:
 
         slot.object.reset();
         slot.type = std::type_index(typeid(void));
-        ++slot.generation;
-        if (slot.generation == InvalidResourceGeneration) {
-            ++slot.generation;
+        // Never wrap a generation back to an earlier value: a slot reaching
+        // UINT32_MAX is retired permanently to prevent stale-handle ABA reuse.
+        if (slot.generation == std::numeric_limits<ResourceGeneration>::max()) {
+            slot.generation = InvalidResourceGeneration;
+            return true;
         }
+        ++slot.generation;
 
         // If vector growth fails, the slot remains safely invalidated but is
         // not recycled. Do not let allocation failure corrupt the registry.
