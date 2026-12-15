@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstdint>
 #include <limits>
+#include <thread>
 
 struct TestResource { explicit TestResource(int n):value(n){} int value; };
 
@@ -42,6 +43,19 @@ int main(){
  assert(double_buffer.allocate(32,16));
  double_buffer.begin_frame();
  assert(double_buffer.frame_index()==2 && double_buffer.used()==0);
+
+ Engine::ThreadLocalArena thread_arena(128);
+ assert(thread_arena.is_owner_thread());
+ assert(thread_arena.allocate(16));
+ bool foreign_allocation_rejected=false;
+ bool foreign_reset_rejected=false;
+ std::thread foreign([&] {
+     foreign_allocation_rejected = thread_arena.allocate(8)==nullptr;
+     foreign_reset_rejected = !thread_arena.reset();
+ });
+ foreign.join();
+ assert(foreign_allocation_rejected && foreign_reset_rejected);
+ assert(thread_arena.used()>=16);
 
  Engine::ResourceManager resources; auto h=resources.create<TestResource>(42); auto pin=resources.get(h);
  assert(pin&&pin->value==42); assert(resources.destroy(h)); assert(!resources.get(h)); assert(resources.live_count()==0);
