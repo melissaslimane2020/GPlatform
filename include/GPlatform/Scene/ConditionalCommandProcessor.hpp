@@ -69,7 +69,10 @@ namespace GPlatform::Scene
                         input[i] != L'>' && input[i] != L'<' && input[i] != L'=' &&
                         input[i] != L'&' && input[i] != L'|') ++i;
                     if (start == i) { m_valid = false; return; }
-                    m_tokens.emplace_back(input.substr(start, i - start));
+                    std::wstring token(input.substr(start, i - start));
+                    std::transform(token.begin(), token.end(), token.begin(),
+                        [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+                    m_tokens.push_back(std::move(token));
                 }
             }
 
