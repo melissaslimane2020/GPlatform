@@ -398,6 +398,47 @@ int main()
     Require(contextWorld.GetParent(restoredChild) == restoredParent);
     Require(contextWorld.GetComponent<SnapshotProbeComponent>(restoredChild)->value == 37);
 
+    // Archetype grouping must migrate entities on composition changes and drive queries.
+    {
+        struct ArchetypePosition { int value = 0; };
+        struct ArchetypeVelocity { int value = 0; };
+        GPlatform::Scene::World archetypeWorld;
+        const auto first = archetypeWorld.CreateEntity("Archetype A");
+        const auto second = archetypeWorld.CreateEntity("Archetype A peer");
+        Require(archetypeWorld.ArchetypeCount() == 1);
+        Require(archetypeWorld.ArchetypeEntityCount(first) == 2);
+        archetypeWorld.AddComponent<ArchetypePosition>(first, ArchetypePosition{10});
+        Require(archetypeWorld.ArchetypeCount() == 2);
+        Require(archetypeWorld.ArchetypeEntityCount(first) == 1);
+        Require(archetypeWorld.ArchetypeEntityCount(second) == 1);
+        archetypeWorld.AddComponent<ArchetypeVelocity>(first, ArchetypeVelocity{20});
+        Require(archetypeWorld.ArchetypeCount() == 2);
+        std::size_t positionMatches = 0;
+        archetypeWorld.ForEach<ArchetypePosition>([&](const auto id, ArchetypePosition& position)
+        {
+            Require(id == first && position.value == 10);
+            ++positionMatches;
+        });
+        Require(positionMatches == 1);
+        std::size_t joinedMatches = 0;
+        archetypeWorld.ForEach<ArchetypePosition, ArchetypeVelocity>(
+            [&](const auto id, ArchetypePosition& position, ArchetypeVelocity& velocity)
+            {
+                Require(id == first && velocity.value == position.value * 2);
+                ++joinedMatches;
+            });
+        Require(joinedMatches == 1);
+        Require(archetypeWorld.RemoveComponent<ArchetypePosition>(first));
+        Require(archetypeWorld.ArchetypeCount() == 2);
+        positionMatches = 0;
+        archetypeWorld.ForEach<ArchetypePosition>([&](const auto, ArchetypePosition&) { ++positionMatches; });
+        Require(positionMatches == 0);
+        Require(archetypeWorld.DestroyEntity(first));
+        Require(archetypeWorld.ArchetypeEntityCount(first) == 0);
+        Require(archetypeWorld.ArchetypeCount() == 1);
+        Require(archetypeWorld.ArchetypeEntityCount(second) == 1);
+    }
+
     // Dense ECS regression: indexed lookup, sparse component membership, query iteration,
     // and swap-removal must remain correct with thousands of live entities.
     struct PositionTag { int value = 0; };
