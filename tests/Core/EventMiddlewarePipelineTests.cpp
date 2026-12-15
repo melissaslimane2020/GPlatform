@@ -14,6 +14,7 @@ namespace
 
     struct DamageEvent { int amount = 0; };
     struct CancelEvent { bool accepted = true; };
+    struct SuppressEvent {};
 }
 
 int main()
@@ -66,6 +67,16 @@ int main()
     cancelled.Publish(CancelEvent{true});
     Require(cancelListenerCalls == 1);
     Require(cancelled.Middleware().Statistics().cancellations == 1);
+
+    // Omitting next() is a deliberate short-circuit even without cancellation.
+    EventBus suppressed;
+    int suppressedListenerCalls = 0;
+    (void)suppressed.Subscribe<SuppressEvent>([&](const SuppressEvent&) { ++suppressedListenerCalls; });
+    suppressed.Middleware().Add<SuppressEvent>("stop-chain", 0,
+        [](SuppressEvent&, EventMiddlewareContext&, const auto&) {});
+    suppressed.Publish(SuppressEvent{});
+    Require(suppressedListenerCalls == 0);
+    Require(suppressed.Middleware().Statistics().shortCircuits == 1);
 
     // Continue policy isolates a failed stage and executes the remaining chain.
     EventBus resilient;
