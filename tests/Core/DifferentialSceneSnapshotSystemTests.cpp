@@ -122,7 +122,7 @@ namespace
             "Cleared snapshot history still contains entries.");
     }
 
-    void TestCorruptChainDoesNotReplaceDestination()
+    void TestUnknownSnapshotDoesNotReplaceDestination()
     {
         WorldSerializer serializer = MakeSerializer();
         DifferentialSceneSnapshotSystem snapshots(serializer);
@@ -135,8 +135,7 @@ namespace
         Scene destination;
         destination.id = scene.id;
         const EntityId keep = destination.world.CreateEntity("Keep Live", 88);
-        // The public API exposes immutable metadata, not mutable delta bytes. This
-        // test verifies a missing target is rejected without touching live state.
+        // An unknown snapshot ID must be rejected without touching live state.
         std::string error;
         Require(!snapshots.Restore(destination, "missing", &error),
             "Unknown snapshot ID was accepted.");
@@ -153,8 +152,8 @@ int main()
         std::cout << "PASS differential capture and reconstruction\n";
         TestDeletionDeltaAndLeafRetention();
         std::cout << "PASS deletion delta and snapshot retention\n";
-        TestCorruptChainDoesNotReplaceDestination();
-        std::cout << "PASS failed restore preserves destination\n";
+        TestUnknownSnapshotDoesNotReplaceDestination();
+        std::cout << "PASS unknown snapshot preserves destination\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& exception)
