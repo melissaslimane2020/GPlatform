@@ -85,6 +85,37 @@ std::uint64_t peak_rss_bytes() {
 #endif
 }
 
+
+std::string cpu_model() {
+#if defined(_WIN32)
+    if (const char* value = std::getenv("PROCESSOR_IDENTIFIER")) return value;
+#elif defined(__linux__)
+    std::ifstream cpuinfo("/proc/cpuinfo");
+    std::string line;
+    while (std::getline(cpuinfo, line)) {
+        if (line.rfind("model name", 0) == 0 || line.rfind("Hardware", 0) == 0) {
+            const auto colon = line.find(':');
+            if (colon != std::string::npos) return line.substr(colon + 1);
+        }
+    }
+#endif
+    return "unavailable";
+}
+
+const char* architecture_name() {
+#if defined(__x86_64__) || defined(_M_X64)
+    return "x86_64";
+#elif defined(__i386__) || defined(_M_IX86)
+    return "x86";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    return "arm64";
+#elif defined(__arm__) || defined(_M_ARM)
+    return "arm";
+#else
+    return "unknown";
+#endif
+}
+
 std::uint64_t percentile(std::vector<std::uint64_t>& values, double fraction) {
     if (values.empty()) return 0;
     const auto index = static_cast<std::size_t>(std::ceil(fraction * static_cast<double>(values.size()))) - 1;
@@ -265,6 +296,8 @@ int main(int argc, char** argv) {
         *out << std::fixed << std::setprecision(3);
         *out << "{\n  \"schema\":\"gplatform.engine.performance.v1\",\n"
              << "  \"host\":{\"os\":\"" << Engine::PlatformInfo::name()
+             << "\",\"architecture\":\"" << architecture_name()
+             << "\",\"cpu_model\":\"" << cpu_model()
              << "\",\"hardware_threads\":" << Engine::PlatformInfo::hardware_threads()
              << ",\"compiler\":\"" <<
 #if defined(_MSC_VER)
