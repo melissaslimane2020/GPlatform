@@ -5,4 +5,4 @@
 - Metric names should be bounded; do not encode user IDs or unbounded labels into metric names.
 - EndSpan records a completed span. Unfinished spans are omitted from Chrome Trace export.
 - Health checks are copied under lock and executed without holding the registry mutex.
-- MinidumpWriter explicitly returns Unsupported in this build. CrashReporter writes textual metadata only.
+- On Windows, MinidumpWriter uses DbgHelp MiniDumpWriteDump and CrashReporter writes a companion .dmp file. Other platforms return Unsupported for binary dumps while preserving the textual report.
