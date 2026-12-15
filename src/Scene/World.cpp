@@ -353,6 +353,38 @@ namespace GPlatform::Scene
         return found == m_children.end() ? empty : found->second;
     }
 
+    std::size_t World::GetSiblingIndex(const EntityId childId) const noexcept
+    {
+        const auto parent = m_parents.find(childId);
+        if (parent == m_parents.end()) return std::numeric_limits<std::size_t>::max();
+        const auto siblings = m_children.find(parent->second);
+        if (siblings == m_children.end()) return std::numeric_limits<std::size_t>::max();
+        const auto position = std::find(siblings->second.begin(), siblings->second.end(), childId);
+        if (position == siblings->second.end()) return std::numeric_limits<std::size_t>::max();
+        return static_cast<std::size_t>(std::distance(siblings->second.begin(), position));
+    }
+
+    bool World::SetSiblingIndex(const EntityId childId, const std::size_t index)
+    {
+        if (!FindEntity(childId)) return false;
+        const auto parent = m_parents.find(childId);
+        if (parent == m_parents.end()) return false;
+        const auto siblings = m_children.find(parent->second);
+        if (siblings == m_children.end() || index >= siblings->second.size()) return false;
+
+        auto& ordered = siblings->second;
+        const auto position = std::find(ordered.begin(), ordered.end(), childId);
+        if (position == ordered.end()) return false;
+        const auto currentIndex = static_cast<std::size_t>(std::distance(ordered.begin(), position));
+        if (currentIndex == index) return true;
+
+        ordered.erase(position);
+        ordered.insert(ordered.begin() + static_cast<std::ptrdiff_t>(index), childId);
+        RecordChange(childId, WorldChangeKind::EntityUpdated);
+        if (m_events) m_events->Publish(EntityUpdatedEvent{childId});
+        return true;
+    }
+
     bool World::GetWorldTransform(const EntityId id, WorldTransform& result) const
     {
         if (!FindEntity(id)) return false;
