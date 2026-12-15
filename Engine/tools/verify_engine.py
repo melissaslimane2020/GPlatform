@@ -46,18 +46,40 @@ def evaluate_gate(stages: dict[str, bool], inventory: list[str], clean_source: b
     return not reasons, reasons
 
 
-def run_command(command: list[str], cwd: Path | None = None) -> dict[str, Any]:
+def bounded_output(value: str, limit: int = 16000) -> str:
+    """Keep both the first and last diagnostics instead of hiding the root error."""
+    if len(value) <= limit:
+        return value
+    half = limit // 2
+    omitted = len(value) - (half * 2)
+    return value[:half] + f"\\n... <{omitted} characters omitted> ...\\n" + value[-half:]
+
+
+def run_command(command: list[str], cwd: Path | None = None, *,
+                preserve_stdout: bool = False) -> dict[str, Any]:
     started = time.monotonic()
     try:
         result = subprocess.run(command, cwd=str(cwd) if cwd else None, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
         return {"command": command, "exit_code": result.returncode,
                 "duration_seconds": round(time.monotonic() - started, 6),
-                "stdout": result.stdout[-16000:], "stderr": result.stderr[-16000:]}
+                "stdout": result.stdout if preserve_stdout else bounded_output(result.stdout),
+                "stderr": bounded_output(result.stderr)}
     except OSError as exc:
         return {"command": command, "exit_code": None,
                 "duration_seconds": round(time.monotonic() - started, 6),
                 "stdout": "", "stderr": str(exc)}
+
+
+def parse_ctest_inventory(output: str) -> list[str]:
+    """Parse the complete CTest JSON document; callers must not truncate it."""
+    try:
+        data = json.loads(output)
+    except json.JSONDecodeError:
+        return []
+    tests = data.get("tests", []) if isinstance(data, dict) else []
+    return [item.get("name", "") for item in tests
+            if isinstance(item, dict) and item.get("name")]
 
 
 def git_metadata(source: Path) -> tuple[str | None, bool]:
@@ -145,15 +167,9 @@ def main() -> int:
     # compiling so a compiler failure does not erase visibility into tests that
     # are already declared by the project.
     inventory_result = run_command(["ctest", "--test-dir", str(build), "-C", args.config,
-                                    "--show-only=json-v1"]) if succeeded(configure) else {
+                                    "--show-only=json-v1"], preserve_stdout=True) if succeeded(configure) else {
         "exit_code": None, "command": [], "stdout": "", "stderr": "skipped: configure failed"}
-    inventory: list[str] = []
-    if succeeded(inventory_result):
-        try:
-            data = json.loads(inventory_result["stdout"])
-            inventory = [item.get("name", "") for item in data.get("tests", []) if item.get("name")]
-        except (json.JSONDecodeError, AttributeError, TypeError):
-            inventory = []
+    inventory: list[str] = parse_ctest_inventory(inventory_result["stdout"]) if succeeded(inventory_result) else []
     build_result = run_command(["cmake", "--build", str(build), "--config", args.config,
                                 "--parallel", str(args.jobs)]) if succeeded(configure) else {
         "exit_code": None, "command": [], "stdout": "", "stderr": "skipped: configure failed"}
@@ -262,6 +278,19 @@ class VerificationPolicyTests(unittest.TestCase):
         passed, reasons = evaluate_gate(stages, names, True)
         self.assertTrue(passed)
         self.assertEqual(reasons, [])
+
+    def test_ctest_inventory_parser_handles_large_json(self) -> None:
+        payload = {"tests": [{"name": "engine_unit"}, {"name": "engine_failure_recovery"}],
+                   "padding": "x" * 40000}
+        names = parse_ctest_inventory(json.dumps(payload))
+        self.assertEqual(names, ["engine_unit", "engine_failure_recovery"])
+
+    def test_bounded_output_keeps_head_and_tail(self) -> None:
+        value = "ROOT-CAUSE" + ("x" * 30000) + "FINAL-DIAGNOSTIC"
+        result = bounded_output(value)
+        self.assertIn("ROOT-CAUSE", result)
+        self.assertIn("FINAL-DIAGNOSTIC", result)
+        self.assertLess(len(result), len(value))
 
 
 if __name__ == "__main__":
