@@ -222,10 +222,10 @@ int main()
         const EntityId entity = scene.world.CreateEntity("ConditionalTarget");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF entity.exists AND transform.position.x == 0\\n"
-            L"move x=4\\n"
-            L"ELSE\\n"
-            L"move x=9\\n"
+            L"IF entity.exists AND transform.position.x == 0\n"
+            L"move x=4\n"
+            L"ELSE\n"
+            L"move x=9\n"
             L"ENDIF", scene, entity);
         assert(report.appliedCommands == 1);
         assert(report.rejectedCommands == 0);
@@ -238,12 +238,12 @@ int main()
         const EntityId entity = scene.world.CreateEntity("BranchTarget");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF transform.position.x > 10\\n"
-            L"rename name=WrongFirst\\n"
-            L"ELSEIF scene.entity_count >= 1\\n"
-            L"rename name=CorrectBranch\\n"
-            L"ELSE\\n"
-            L"rename name=WrongElse\\n"
+            L"IF transform.position.x > 10\n"
+            L"rename name=WrongFirst\n"
+            L"ELSEIF scene.entity_count >= 1\n"
+            L"rename name=CorrectBranch\n"
+            L"ELSE\n"
+            L"rename name=WrongElse\n"
             L"ENDIF", scene, entity);
         assert(report.appliedCommands == 1);
         assert(scene.world.FindEntity(entity)->name == "CorrectBranch");
@@ -254,8 +254,8 @@ int main()
         const EntityId entity = scene.world.CreateEntity("NoBranch");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF entity.exists == false\\n"
-            L"unknown-command\\n"
+            L"IF entity.exists == false\n"
+            L"unknown-command\n"
             L"ENDIF", scene, entity);
         assert(report.appliedCommands == 0);
         assert(report.rejectedCommands == 0);
@@ -267,8 +267,8 @@ int main()
         const EntityId entity = scene.world.CreateEntity("InvalidCondition");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF transform.position.missing > 0\\n"
-            L"rename name=MustNotApply\\n"
+            L"IF transform.position.missing > 0\n"
+            L"rename name=MustNotApply\n"
             L"ENDIF", scene, entity);
         assert(report.appliedCommands == 0);
         assert(!report.diagnostics.empty());
@@ -280,7 +280,7 @@ int main()
         const EntityId entity = scene.world.CreateEntity("UnclosedCondition");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF entity.exists\\nrename name=MustNotApply", scene, entity);
+            L"IF entity.exists\nrename name=MustNotApply", scene, entity);
         assert(report.appliedCommands == 0);
         assert(!report.diagnostics.empty());
         assert(scene.world.FindEntity(entity)->name == "UnclosedCondition");
