@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <mutex>
+#include <new>
 #include <utility>
 
 namespace Engine {
@@ -34,12 +35,14 @@ public:
 
     void* allocate(std::size_t bytes,
                    std::size_t alignment = alignof(std::max_align_t)) {
+        std::lock_guard lock(mutex_);
         return arena_.allocate(bytes, alignment);
     }
 
     template<class T, class... Args>
     T* create(Args&&... args) {
-        void* storage = allocate(sizeof(T), alignof(T));
+        std::lock_guard lock(mutex_);
+        void* storage = arena_.allocate(sizeof(T), alignof(T));
         return storage ? ::new (storage) T(std::forward<Args>(args)...) : nullptr;
     }
 
