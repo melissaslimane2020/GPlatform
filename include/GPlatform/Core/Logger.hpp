@@ -103,6 +103,7 @@ namespace GPlatform::Core
         std::uint64_t retentionProtectedFiles = 0;
         std::uint64_t retentionErrors = 0;
         std::uint64_t lastRetentionSweepUnixSeconds = 0;
+        std::uint64_t redactedValues = 0;
     };
 
     class Logger final
