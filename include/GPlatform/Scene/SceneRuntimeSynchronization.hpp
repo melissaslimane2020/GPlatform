@@ -87,7 +87,28 @@ namespace GPlatform::Scene
                 {
                     Scene* active = scenes.GetCurrentScene();
                     if (!active || &active->world != &world) return;
-                    Synchronize(scenes, world);
+                    Synchronize(active->id, scenes.GetGeneration(), world);
+                });
+            return m_schedulerToken;
+        }
+
+        // Standalone runtime sessions own a Scene directly instead of using
+        // SceneManager. The caller must keep that Scene alive until UnregisterFrom.
+        [[nodiscard]] SystemToken RegisterWith(SystemScheduler& scheduler,
+            Scene& activeScene, std::uint64_t sceneGeneration)
+        {
+            if (m_schedulerToken != 0)
+                throw std::logic_error("Scene runtime synchronization is already registered.");
+            if (activeScene.id.empty())
+                throw std::invalid_argument("Runtime scene synchronization requires a stable scene ID.");
+            const std::string sceneId = activeScene.id;
+            m_schedulerToken = scheduler.RegisterSystem(
+                "SceneRuntimeSynchronization",
+                (std::numeric_limits<int>::max)(),
+                [this, &activeScene, sceneId, sceneGeneration](World& world, float)
+                {
+                    if (&activeScene.world != &world) return;
+                    Synchronize(sceneId, sceneGeneration, world);
                 });
             return m_schedulerToken;
         }
@@ -134,7 +155,8 @@ namespace GPlatform::Scene
                 throw std::logic_error("Scene runtime synchronization must be managed by its owner thread.");
         }
 
-        void Synchronize(const SceneManager& scenes, const World& world)
+        void Synchronize(const std::string& sceneId, std::uint64_t sceneGeneration,
+            const World& world)
         {
             const auto currentThread = std::this_thread::get_id();
             if (m_ownerThread == std::thread::id{}) m_ownerThread = currentThread;
@@ -143,8 +165,7 @@ namespace GPlatform::Scene
             if (m_dispatching)
                 throw std::logic_error("Scene runtime synchronization cannot be recursive.");
 
-            const auto* active = scenes.GetCurrentScene();
-            if (!active || &active->world != &world) return;
+            if (sceneId.empty()) return;
 
             ++m_frame;
             ++m_stats.frames;
@@ -158,10 +179,10 @@ namespace GPlatform::Scene
             for (auto& consumer : m_consumers)
             {
                 const bool fullResync = !consumer.initialized ||
-                    consumer.generation != scenes.GetGeneration();
+                    consumer.generation != sceneGeneration;
                 SceneRuntimeSyncContext context;
-                context.sceneId = active->id;
-                context.sceneGeneration = scenes.GetGeneration();
+                context.sceneId = sceneId;
+                context.sceneGeneration = sceneGeneration;
                 context.frame = m_frame;
                 context.fullResynchronization = fullResync;
 
