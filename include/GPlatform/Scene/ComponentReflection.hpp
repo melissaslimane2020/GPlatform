@@ -55,6 +55,13 @@ namespace GPlatform::Scene
         std::vector<ComponentPropertyMetadata> properties;
     };
 
+    struct DiscoveredComponentType
+    {
+        std::type_index nativeType{typeid(void)};
+        std::optional<ComponentTypeMetadata> metadata;
+        std::size_t instanceCount = 0;
+    };
+
     struct InspectedComponentProperty
     {
         ComponentPropertyMetadata metadata;
@@ -140,6 +147,11 @@ namespace GPlatform::Scene
                         if (error) *error = "Property is read-only";
                         return false;
                     }
+                    if (!world.HasComponent<T>(entity))
+                    {
+                        if (error) *error = "Entity does not contain this component";
+                        return false;
+                    }
                     Field converted{};
                     if (!FromValue(value, converted))
                     {
@@ -186,6 +198,31 @@ namespace GPlatform::Scene
                 result.push_back(entry.metadata);
             }
             std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+            return result;
+        }
+
+        // Enumerates the actual component pools owned by a World, including native
+        // component types that have not yet been given editor/reflection metadata.
+        [[nodiscard]] std::vector<DiscoveredComponentType> DiscoverComponents(const World& world) const
+        {
+            const auto registeredTypes = world.RegisteredComponentTypes();
+            std::vector<DiscoveredComponentType> result;
+            result.reserve(registeredTypes.size());
+            for (const auto type : registeredTypes)
+            {
+                DiscoveredComponentType discovered;
+                discovered.nativeType = type;
+                discovered.metadata = FindComponent(type);
+                for (const auto& entity : world.GetEntities())
+                    if (world.HasComponentType(entity.id, type)) ++discovered.instanceCount;
+                result.push_back(std::move(discovered));
+            }
+            std::sort(result.begin(), result.end(), [](const auto& a, const auto& b)
+            {
+                const std::string left = a.metadata ? a.metadata->id : a.nativeType.name();
+                const std::string right = b.metadata ? b.metadata->id : b.nativeType.name();
+                return left < right;
+            });
             return result;
         }
 
