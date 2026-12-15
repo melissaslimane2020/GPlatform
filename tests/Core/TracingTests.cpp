@@ -3,6 +3,7 @@
 
 #include <Windows.h>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -33,8 +34,10 @@ int main()
     const auto empty = TraceContext::Current();
     Require(!empty.Valid(), "Trace context unexpectedly leaked into the test thread.");
     TraceContextSnapshot root;
+    std::function<TraceContextSnapshot()> bound;
     {
         TraceSpan operation("AssetImport", "asset-import-42");
+        bound = BindTraceContext([&] { return TraceContext::Current(); });
         root = operation.Context();
         Require(root.Valid() && root.parentSpanId.empty(), "Root span was not initialized correctly.");
         {
@@ -49,7 +52,6 @@ int main()
     }
     Require(!TraceContext::Current().Valid(), "Root destruction did not restore empty context.");
 
-    auto bound = BindTraceContext([&] { return TraceContext::Current(); });
     const auto propagated = bound();
     Require(propagated.traceId == root.traceId && propagated.correlationId == root.correlationId,
         "Captured trace context was not propagated to the executing callable.");
