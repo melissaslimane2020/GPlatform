@@ -119,6 +119,10 @@ def main():
             f"task p95={row['task_latency_p95_ns_median']:.0f} ns; "
             f"event p95={row['event_latency_p95_ns_median']:.0f} ns"
         )
+        print(
+            f"  CPU={row['cpu_percent_one_core_equivalent']['median']:.1f}% one-core-equivalent; "
+            f"process peak RSS={row['peak_rss_bytes']['median'] / (1024 * 1024):.1f} MiB"
+        )
         print(f"  dominant measured phase: {row['dominant_measured_phase']} ({row['phase_median_ms']})")
         for warning in row["warnings"]:
             print(f"  WARNING: {warning}")
