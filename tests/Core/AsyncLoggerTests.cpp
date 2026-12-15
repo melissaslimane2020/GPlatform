@@ -377,12 +377,12 @@ namespace
         Require(!error, "Could not age the expired archive fixture.");
         std::filesystem::last_write_time(protectedArchive, oldTime, error);
         Require(!error, "Could not age the protected archive fixture.");
-        Require(Logger::Initialize(), "Logger failed to initialize for retention tests.");
         LogRetentionPolicy policy;
         policy.enabled = true;
         policy.maximumAge = std::chrono::hours(24 * 30);
         policy.protectedFileNames = { protectedArchive.filename().wstring() };
         Require(Logger::SetRetentionPolicy(policy), "Logger rejected a valid retention policy.");
+        Require(Logger::Initialize(), "Logger failed to initialize for retention tests.");
         Require(Logger::RunRetentionCleanupNow(), "Retention cleanup reported a filesystem failure.");
         Require(!std::filesystem::exists(expired), "Expired archived log was not deleted.");
         Require(std::filesystem::exists(protectedArchive), "Protected archived log was deleted.");
