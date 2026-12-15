@@ -1,0 +1,4 @@
+add_executable(GPlatformDiagnosticsBasicLogging BasicLogging.cpp)
+target_link_libraries(GPlatformDiagnosticsBasicLogging PRIVATE GPlatform::Diagnostics)
+add_executable(GPlatformDiagnosticsMetrics MetricsMonitoring.cpp)
+target_link_libraries(GPlatformDiagnosticsMetrics PRIVATE GPlatform::Diagnostics)
