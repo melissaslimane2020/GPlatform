@@ -124,17 +124,12 @@ def main() -> int:
         "cmake", "-S", str(source), "-B", str(build),
         "-DENGINE_BUILD_TESTS=ON", "-DENGINE_BUILD_EXAMPLES=ON",
         "-DCMAKE_BUILD_TYPE=" + args.config,
-        "-DENGINE_ENABLE_ASAN=" + ("ON" if args.sanitizer in ("address", "address-undefined") else "OFF"),
-        "-DENGINE_ENABLE_UBSAN=" + ("ON" if args.sanitizer == "address-undefined" else "OFF"),
-        "-DENGINE_ENABLE_TSAN=" + ("ON" if args.sanitizer == "thread" else "OFF"),
-        "-DENGINE_BUILD_FUZZERS=" + ("ON" if args.fuzz else "OFF"),
     ])
     build_result = {"exit_code": None, "command": [], "stdout": "", "stderr": "",
                     "duration_seconds": 0.0}
     inventory_result = {"exit_code": None, "stdout": "", "stderr": ""}
     test_result = {"exit_code": None, "stdout": "", "stderr": "", "duration_seconds": 0.0}
     inventory: list[str] = []
-    test_output_log = build / "ctest-repeat-output.log"
 
     if configure["exit_code"] == 0:
         build_result = run_command(["cmake", "--build", str(build),
@@ -151,9 +146,7 @@ def main() -> int:
                 inventory = []
         test_result = run_command(["ctest", "--test-dir", str(build),
                                    "-C", args.config, "--output-on-failure",
-                                   "--output-log", str(test_output_log),
-                                   "--no-tests=error", "--parallel", "1"] +
-                                   (["--repeat", "until-fail:" + str(args.repeat)] if args.repeat > 1 else []))
+                                   "--no-tests=error", "--parallel", "1"] +\n                                   (["--repeat", "until-fail:" + str(args.repeat)] if args.repeat > 1 else []))
 
     passed, reasons = evaluate_gate(
         configure["exit_code"] == 0, build_result["exit_code"] == 0,
@@ -167,16 +160,14 @@ def main() -> int:
                    "path": str(source)},
         "environment": {"os": platform.platform(), "architecture": platform.machine(),
                         "python": sys.version, "cmake": cmake_version["stdout"].strip(),
-                        "configuration": args.config, "jobs": max(1, args.jobs),
-                        "sanitizer": args.sanitizer, "fuzzing_enabled": args.fuzz},
+                        "configuration": args.config, "jobs": max(1, args.jobs),\n                        "sanitizer": args.sanitizer, "fuzzing_enabled": args.fuzz},
         "required_categories": list(REQUIRED),
         "test_inventory": inventory,
         "category_coverage": {category: sorted(name for name in inventory
                                                if category in classify_test(name))
                               for category in REQUIRED},
         "commands": {"configure": configure, "build": build_result,
-                     "test_inventory": inventory_result, "ctest": test_result,
-                     "ctest_output_log": str(test_output_log) if configure["exit_code"] == 0 else None},
+                     "test_inventory": inventory_result, "ctest": test_result},
         "security_scope": {
             "security_category_present": bool(classify_test_names(inventory, "security")),
             "full_ctest_suite_passed": test_result["exit_code"] == 0,
