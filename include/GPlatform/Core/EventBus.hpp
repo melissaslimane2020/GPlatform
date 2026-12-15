@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <condition_variable>
 #include <cstddef>
 #include <future>
 #include <functional>
@@ -30,6 +31,23 @@ namespace GPlatform::Core
         Normal = 2,
         Low = 3,
         Background = 4
+    };
+
+    enum class EventQueueOverflowPolicy : std::uint8_t
+    {
+        RejectNewest = 0,
+        BlockProducer = 1
+    };
+
+    struct EventQueueSnapshot
+    {
+        std::size_t pendingEvents = 0;
+        std::size_t capacity = 0;
+        std::size_t blockedProducers = 0;
+        std::size_t peakPendingEvents = 0;
+        std::uint64_t acceptedEvents = 0;
+        std::uint64_t rejectedEvents = 0;
+        bool atCapacity = false;
     };
 
     class EventSubscription final
@@ -66,6 +84,19 @@ namespace GPlatform::Core
     // Scoped handles deactivate automatically; inactive registrations are compacted lazily.
     class EventBus final
     {
+        struct QueueState
+        {
+            mutable std::mutex mutex;
+            std::condition_variable spaceAvailable;
+            std::size_t pending = 0;
+            std::size_t capacity = 4096;
+            std::size_t blockedProducers = 0;
+            std::size_t peakPending = 0;
+            std::uint64_t accepted = 0;
+            std::uint64_t rejected = 0;
+            EventQueueOverflowPolicy policy = EventQueueOverflowPolicy::RejectNewest;
+        };
+
         struct Slot
         {
             std::uint64_t id = 0;
@@ -81,13 +112,37 @@ namespace GPlatform::Core
         };
 
     public:
-        EventBus() : m_filter(std::make_shared<EventFilter>()) {}
+        EventBus() : m_filter(std::make_shared<EventFilter>()),
+            m_queue(std::make_shared<QueueState>()) {}
         EventBus(const EventBus&) = delete;
         EventBus& operator=(const EventBus&) = delete;
 
         // Configure type-level and predicate-based filtering used by all dispatch paths.
         [[nodiscard]] EventFilter& Filters() noexcept { return *m_filter; }
         [[nodiscard]] const EventFilter& Filters() const noexcept { return *m_filter; }
+
+        // Bounds all outstanding asynchronous event dispatches owned by this bus.
+        // Configuration is rejected if it would place the current queue over capacity.
+        [[nodiscard]] bool ConfigureQueue(std::size_t capacity,
+            EventQueueOverflowPolicy policy = EventQueueOverflowPolicy::RejectNewest) noexcept
+        {
+            if (capacity == 0 || static_cast<std::uint8_t>(policy) >
+                static_cast<std::uint8_t>(EventQueueOverflowPolicy::BlockProducer)) return false;
+            std::scoped_lock lock(m_queue->mutex);
+            if (capacity < m_queue->pending) return false;
+            m_queue->capacity = capacity;
+            m_queue->policy = policy;
+            m_queue->spaceAvailable.notify_all();
+            return true;
+        }
+
+        [[nodiscard]] EventQueueSnapshot QueueSnapshot() const noexcept
+        {
+            std::scoped_lock lock(m_queue->mutex);
+            return EventQueueSnapshot{m_queue->pending, m_queue->capacity,
+                m_queue->blockedProducers, m_queue->peakPending, m_queue->accepted,
+                m_queue->rejected, m_queue->pending >= m_queue->capacity};
+        }
 
         template<class Event, class Function>
         std::uint64_t Subscribe(Function&& function)
@@ -237,10 +292,11 @@ namespace GPlatform::Core
             JobSystem& jobs, Event event, const EventPriority priority) const
         {
             ValidatePriority(priority);
+            auto queueReservation = ReserveQueueSlot(jobs);
             const auto snapshot = SnapshotTyped<Event>();
             const auto filter = m_filter;
             return jobs.Submit(static_cast<JobPriority>(priority),
-                [snapshot, event = std::move(event), filter]() mutable
+                [snapshot, event = std::move(event), filter, queueReservation = std::move(queueReservation)]() mutable
                 {
                     if (!filter->Allows(event)) return;
                     Dispatch(snapshot, event);
@@ -281,6 +337,43 @@ namespace GPlatform::Core
         }
 
     private:
+        // A reservation counts queued and currently executing dispatches. Its shared
+        // lifetime ends only when the submitted task is destroyed after completion.
+        std::shared_ptr<void> ReserveQueueSlot(JobSystem& jobs) const
+        {
+            const auto state = m_queue;
+            std::unique_lock lock(state->mutex);
+            if (state->pending >= state->capacity)
+            {
+                if (state->policy == EventQueueOverflowPolicy::BlockProducer &&
+                    jobs.CurrentWorkerIndex() == JobSystem::ExternalThreadIndex)
+                {
+                    ++state->blockedProducers;
+                    state->spaceAvailable.wait(lock, [&state]
+                    {
+                        return state->pending < state->capacity;
+                    });
+                    --state->blockedProducers;
+                }
+                else
+                {
+                    ++state->rejected;
+                    throw std::overflow_error("Event queue capacity reached; asynchronous event rejected.");
+                }
+            }
+            ++state->pending;
+            ++state->accepted;
+            state->peakPending = (std::max)(state->peakPending, state->pending);
+            return std::shared_ptr<void>(state.get(), [state](void*)
+            {
+                {
+                    std::scoped_lock queueLock(state->mutex);
+                    if (state->pending > 0) --state->pending;
+                }
+                state->spaceAvailable.notify_one();
+            });
+        }
+
         template<class Event, class Function>
         std::shared_ptr<Slot> MakeSlot(Function&& function)
         {
@@ -354,10 +447,11 @@ namespace GPlatform::Core
             std::string targetSystem, Event event, EventPriority priority) const
         {
             ValidatePriority(priority);
+            auto queueReservation = ReserveQueueSlot(jobs);
             const auto snapshot = SnapshotRoute<Event>(route, targetSystem);
             const auto filter = m_filter;
             return jobs.Submit(static_cast<JobPriority>(priority),
-                [snapshot, event = std::move(event), filter]() mutable -> std::size_t
+                [snapshot, event = std::move(event), filter, queueReservation = std::move(queueReservation)]() mutable -> std::size_t
                 {
                     if (!filter->Allows(event)) return 0;
                     return Dispatch(snapshot, event);
@@ -382,6 +476,7 @@ namespace GPlatform::Core
         mutable std::unordered_map<std::type_index, std::vector<std::shared_ptr<Slot>>> m_slots;
         std::unordered_map<std::type_index, std::vector<RouteRegistration>> m_routes;
         std::shared_ptr<EventFilter> m_filter;
+        std::shared_ptr<QueueState> m_queue;
         std::uint64_t m_nextId = 0;
     };
 }
