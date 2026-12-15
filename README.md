@@ -63,3 +63,8 @@ See [docs/SCENE_RUNTIME_SYNCHRONIZATION.md](docs/SCENE_RUNTIME_SYNCHRONIZATION.m
 ## Differential scene snapshots
 
 See [docs/DIFFERENTIAL_SCENE_SNAPSHOTS.md](docs/DIFFERENTIAL_SCENE_SNAPSHOTS.md) for baseline-plus-delta snapshot chains, integrity checks, staged reconstruction, tombstone deletion, and snapshot retention rules.
+
+
+## Asset reference resolution
+
+See [docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md) for durable asset reference validation, stale-reference recovery by verified content identity, safe rebinding, ambiguity handling, and regression test coverage.
