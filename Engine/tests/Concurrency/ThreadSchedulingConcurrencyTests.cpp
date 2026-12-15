@@ -16,4 +16,27 @@ int main(){
  assert(nested.get()==expected);
  auto stats=pool.stats();assert(completed==20000);assert(stats.submitted==20301&&stats.completed==20301&&stats.queued==0&&stats.active==0);
  assert(stats.stolen>0&&stats.steal_attempts>=stats.stolen&&stats.failed_steals>0);
+ // A worker can request shutdown without attempting to join itself. A later
+ // external caller must still join every worker and complete shutdown.
+ Engine::ThreadPool self_shutdown_pool(2);
+ auto self_shutdown=self_shutdown_pool.submit([&]{self_shutdown_pool.shutdown();return 17;});
+ assert(self_shutdown.get()==17);
+ self_shutdown_pool.shutdown();
+ assert(self_shutdown_pool.stats().completed==1);
+
+ // Concurrent external shutdown callers must serialize joins. Accepted work
+ // is drained exactly once before all callers return.
+ Engine::ThreadPool concurrent_shutdown_pool(4);
+ std::atomic<int> drained{0};
+ std::vector<std::future<void>> pending;
+ for(int i=0;i<2000;++i)pending.push_back(concurrent_shutdown_pool.submit([&]{drained.fetch_add(1,std::memory_order_relaxed);}));
+ std::vector<std::thread> shutdown_callers;
+ for(int i=0;i<4;++i)shutdown_callers.emplace_back([&]{concurrent_shutdown_pool.shutdown();});
+ for(auto& caller:shutdown_callers)caller.join();
+ for(auto& future:pending)future.get();
+ auto shutdown_stats=concurrent_shutdown_pool.stats();
+ assert(drained==2000);
+ assert(shutdown_stats.submitted==2000&&shutdown_stats.completed==2000);
+ assert(shutdown_stats.queued==0&&shutdown_stats.active==0);
+
 }
