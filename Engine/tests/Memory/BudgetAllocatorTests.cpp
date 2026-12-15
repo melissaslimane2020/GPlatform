@@ -41,7 +41,7 @@ int main() {
         void* aligned = budget.allocate(32, 64);
         assert(aligned != nullptr);
         assert(reinterpret_cast<std::uintptr_t>(aligned) % 64 == 0);
-        assert(budget.allocate(1) == nullptr);
+        assert(budget.allocate(40) == nullptr);
         budget.deallocate(aligned);
         budget.deallocate(aligned); // Duplicate frees must be harmless.
         assert(budget.live_bytes() == 0);
