@@ -37,15 +37,17 @@ namespace
         EventBus selfCancelling;
         std::uint64_t self = 0;
         std::atomic<int> selfCalls{0};
+        std::atomic<bool> selfCancelSucceeded{false};
         self = selfCancelling.Subscribe<ProbeEvent>([&](const ProbeEvent&)
         {
             selfCalls.fetch_add(1, std::memory_order_relaxed);
-            Require(selfCancelling.Unsubscribe<ProbeEvent>(self),
-                "Listener could not cancel itself from inside its callback.");
+            selfCancelSucceeded.store(selfCancelling.Unsubscribe<ProbeEvent>(self),
+                std::memory_order_release);
         });
         selfCancelling.Publish(ProbeEvent{1});
         selfCancelling.Publish(ProbeEvent{2});
-        Require(selfCalls.load() == 1, "Self-cancelled listener ran after cancellation.");
+        Require(selfCalls.load() == 1 && selfCancelSucceeded.load(std::memory_order_acquire),
+            "Self-cancelled listener ran after cancellation or could not cancel itself.");
     }
 
     void TestScopedMoveAndCancellationWaitsForCallback()
@@ -119,11 +121,15 @@ namespace
         EventBus bounded;
         Require(bounded.ConfigureQueue(2, EventQueueOverflowPolicy::RejectNewest),
             "Event queue capacity could not be configured.");
-        auto blockAgain = std::promise<void>();
+        std::promise<void> workerBlockedAgain;
+        std::promise<void> blockAgain;
         auto waitAgain = blockAgain.get_future().share();
-        auto blocker2 = jobs.Submit([waitAgain] { waitAgain.wait(); });
-        // Wait until the sole worker is occupied before reserving queue slots.
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        auto blocker2 = jobs.Submit([&workerBlockedAgain, waitAgain]
+        {
+            workerBlockedAgain.set_value();
+            waitAgain.wait();
+        });
+        workerBlockedAgain.get_future().wait();
         auto first = bounded.PublishAsync(jobs, ProbeEvent{1});
         auto second = bounded.PublishAsync(jobs, ProbeEvent{2});
         bool rejected = false;
@@ -173,6 +179,7 @@ namespace
             });
         }
 
+        std::atomic<std::uint64_t> churnFailures{0};
         std::thread churn([&]
         {
             ready.count_down();
@@ -180,8 +187,8 @@ namespace
             for (std::size_t i = 0; i < eventsPerProducer; ++i)
             {
                 const auto id = bus.Subscribe<ProbeEvent>([](const ProbeEvent&) {});
-                Require(bus.Unsubscribe<ProbeEvent>(id),
-                    "Concurrent subscription churn failed to cancel a listener.");
+                if (!bus.Unsubscribe<ProbeEvent>(id))
+                    churnFailures.fetch_add(1, std::memory_order_relaxed);
             }
         });
 
@@ -190,6 +197,7 @@ namespace
         for (auto& producer : producers) producer.join();
         churn.join();
         const auto expected = producerCount * eventsPerProducer;
+        Require(churnFailures.load() == 0, "Concurrent subscription churn failed to cancel a listener.");
         Require(publications.load() == expected, "Concurrent publishers lost accepted publications.");
         Require(persistentCalls.load() == expected, "Persistent listener missed concurrent publications.");
         Require(bus.Unsubscribe<ProbeEvent>(persistent), "Persistent listener could not be removed.");
