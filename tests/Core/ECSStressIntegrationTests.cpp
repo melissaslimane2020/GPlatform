@@ -10,6 +10,7 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -145,7 +146,7 @@ namespace
         Require(source.SetParent(child, root), "World hierarchy integration failed.");
 
         EntityRelationshipManager relationships(source);
-        Require(relationships.SetOwner(root, child, "attachment"), "Ownership relationship failed.");
+        Require(relationships.SetOwner(child, root, "attachment"), "Ownership relationship failed.");
         Require(relationships.AddDependency(dependent, child, "requires-child"), "Dependency relationship failed.");
         Require(!relationships.AddDependency(child, dependent, "cycle"), "Dependency cycle was accepted.");
         std::vector<EntityId> order;
