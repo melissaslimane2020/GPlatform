@@ -1,5 +1,9 @@
 #include "GPlatform/Core/Logger.hpp"
 
+#include <algorithm>
+#include <cwchar>
+#include <memory>
+
 #include <Windows.h>
 
 #include <condition_variable>
@@ -36,6 +40,8 @@ namespace GPlatform::Core
             std::uint64_t accepted = 0;
             std::uint64_t written = 0;
             std::uint64_t dropped = 0;
+            std::uint64_t filtered = 0;
+            std::shared_ptr<const LogFilter> filter = std::make_shared<const LogFilter>();
             bool running = false;
             bool stopping = false;
             bool writing = false;
@@ -56,8 +62,11 @@ namespace GPlatform::Core
             const wchar_t* label = L"INFO";
             switch (level)
             {
+            case LogLevel::Trace: label = L"TRACE"; break;
+            case LogLevel::Debug: label = L"DEBUG"; break;
             case LogLevel::Warning: label = L"WARN"; break;
             case LogLevel::Error: label = L"ERROR"; break;
+            case LogLevel::Fatal: label = L"FATAL"; break;
             default: break;
             }
 
@@ -73,6 +82,30 @@ namespace GPlatform::Core
             line += message;
             line += L"\r\n";
             return line;
+        }
+
+        bool ContainsInsensitive(const std::vector<std::wstring>& values, const std::wstring_view value)
+        {
+            return std::any_of(values.begin(), values.end(), [value](const std::wstring& candidate)
+            {
+                return _wcsicmp(candidate.c_str(), std::wstring(value).c_str()) == 0;
+            });
+        }
+
+        bool Matches(const LogFilter& filter, const LogLevel level,
+            const std::wstring_view source, const std::wstring_view category)
+        {
+            if (static_cast<int>(level) < static_cast<int>(filter.minimumLevel) ||
+                static_cast<int>(level) > static_cast<int>(filter.maximumLevel))
+                return false;
+            if (ContainsInsensitive(filter.excludedSources, source) ||
+                ContainsInsensitive(filter.excludedCategories, category))
+                return false;
+            if (!filter.includedSources.empty() && !ContainsInsensitive(filter.includedSources, source))
+                return false;
+            if (!filter.includedCategories.empty() && !ContainsInsensitive(filter.includedCategories, category))
+                return false;
+            return true;
         }
 
         bool WriteUtf8(std::ofstream& file, const std::wstring& line)
@@ -123,6 +156,8 @@ namespace GPlatform::Core
         state.accepted = 0;
         state.written = 0;
         state.dropped = 0;
+        state.filtered = 0;
+        state.filter = std::make_shared<const LogFilter>();
         state.stopping = false;
         state.writing = false;
         try
@@ -140,9 +175,23 @@ namespace GPlatform::Core
 
     void Logger::Write(const LogLevel level, const std::wstring_view message) noexcept
     {
+        Write(level, message, L"General", L"General");
+    }
+
+    void Logger::Write(const LogLevel level, const std::wstring_view message,
+        const std::wstring_view source, const std::wstring_view category) noexcept
+    {
         try
         {
             auto& state = State();
+            const auto filter = std::atomic_load_explicit(&state.filter, std::memory_order_acquire);
+            if (filter && !Matches(*filter, level, source, category))
+            {
+                std::lock_guard lock(state.mutex);
+                ++state.filtered;
+                return;
+            }
+
             std::unique_lock lock(state.mutex);
             if (!state.running || state.stopping)
             {
@@ -310,8 +359,47 @@ namespace GPlatform::Core
     {
         auto& state = State();
         std::lock_guard lock(state.mutex);
-        return { state.accepted, state.written, state.dropped, state.queue.size(),
+        return { state.accepted, state.written, state.dropped, state.filtered, state.queue.size(),
             QueueCapacity, state.running };
+    }
+
+    bool Logger::SetFilter(LogFilter filter) noexcept
+    {
+        try
+        {
+            if (static_cast<int>(filter.minimumLevel) > static_cast<int>(filter.maximumLevel))
+                return false;
+            for (const auto* list : { &filter.includedSources, &filter.excludedSources,
+                &filter.includedCategories, &filter.excludedCategories })
+            {
+                if (std::any_of(list->begin(), list->end(), [](const std::wstring& value)
+                    { return value.empty(); }))
+                    return false;
+            }
+            auto snapshot = std::make_shared<const LogFilter>(std::move(filter));
+            std::atomic_store_explicit(&State().filter, std::move(snapshot), std::memory_order_release);
+            return true;
+        }
+        catch (...)
+        {
+            return false;
+        }
+    }
+
+    void Logger::ResetFilter() noexcept
+    {
+        try
+        {
+            std::atomic_store_explicit(&State().filter,
+                std::make_shared<const LogFilter>(), std::memory_order_release);
+        }
+        catch (...) {}
+    }
+
+    LogFilter Logger::GetFilter()
+    {
+        const auto snapshot = std::atomic_load_explicit(&State().filter, std::memory_order_acquire);
+        return snapshot ? *snapshot : LogFilter{};
     }
 
     std::filesystem::path Logger::LogPath()
