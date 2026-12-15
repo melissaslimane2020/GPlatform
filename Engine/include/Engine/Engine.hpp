@@ -32,6 +32,7 @@
 #include "Engine/Plugins/PluginRegistry.hpp"
 #include "Engine/Plugins/PluginManager.hpp"
 #include "Engine/Runtime/Engine.hpp"
+#include "Engine/Runtime/RuntimeObservability.hpp"
 #include "Engine/Serialization/BinaryArchive.hpp"
 #include "Engine/Serialization/SchemaRegistry.hpp"
 #include "Engine/Serialization/UniversalSerializer.hpp"
