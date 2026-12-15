@@ -6,6 +6,6 @@ Diagnostics is a leaf dependency. Engine systems call its public API; the module
 - Metrics: atomic counters/gauges and bounded-sample histograms.
 - Tracing: trace IDs, parent-linked spans and Chrome Trace export.
 - Profiling: CPU wall-clock scope timing (not GPU profiling).
-- Crash: textual report writer and opt-in terminate hook; native minidumps unavailable.
+- Crash: textual report writer and opt-in terminate hook; Windows DbgHelp minidumps are supported; other platforms report them unsupported.
 - Health: callback-based health checks evaluated outside registry locks.
 - Export: JSON, CSV, Prometheus text and Chrome Trace JSON.
