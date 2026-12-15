@@ -222,6 +222,91 @@ namespace
         Logger::Shutdown();
     }
 
+    void TestRuntimeConfiguration()
+    {
+        using namespace GPlatform::Core;
+        Require(Logger::Initialize(), "Logger failed to initialize for runtime configuration test.");
+        auto sink = std::make_shared<CapturingSink>();
+        const auto sinkId = Logger::AddSink(sink);
+        Require(sinkId != 0, "Runtime configuration test could not register its capture sink.");
+
+        const auto before = Logger::GetRuntimeConfig();
+        RuntimeLogConfig config;
+        config.filter.minimumLevel = LogLevel::Warning;
+        config.filter.includedSubsystems = { L"Rendering" };
+        config.rotationPolicy.maximumFileBytes = 4096;
+        config.rotationPolicy.maximumArchives = 3;
+        config.rotationPolicy.rotateDaily = false;
+        Require(Logger::SetRuntimeConfig(config),
+            "Logger rejected a valid complete runtime configuration.");
+        const auto applied = Logger::GetRuntimeConfig();
+        Require(applied.generation > before.generation,
+            "Runtime configuration generation did not advance.");
+        Require(applied.filter.minimumLevel == LogLevel::Warning &&
+            applied.filter.includedSubsystems.size() == 1 &&
+            applied.rotationPolicy.maximumFileBytes == 4096 &&
+            !applied.rotationPolicy.rotateDaily,
+            "Runtime configuration snapshot did not preserve all applied settings.");
+
+        Logger::Write(LogLevel::Info, L"runtime-config-filtered-level", L"Editor", L"Diagnostics", L"Rendering");
+        Logger::Write(LogLevel::Warning, L"runtime-config-filtered-subsystem", L"Audio", L"Diagnostics", L"Audio");
+        Logger::Write(LogLevel::Warning, L"runtime-config-accepted", L"Renderer", L"Diagnostics", L"Rendering");
+        Require(Logger::Flush(), "Logger failed to flush the first live configuration.");
+        Require(sink->writes.load() == 1,
+            "Live level and subsystem filters did not affect newly submitted records.");
+        Require(Logger::Statistics().running,
+            "Applying runtime configuration stopped the logger.");
+
+        config = Logger::GetRuntimeConfig();
+        config.filter.minimumLevel = LogLevel::Error;
+        config.filter.includedSubsystems.clear();
+        config.filter.excludedSubsystems = { L"Audio" };
+        config.rotationPolicy.maximumFileBytes = 0;
+        config.enabled = false;
+        Require(Logger::SetRuntimeConfig(config),
+            "Logger rejected a valid second runtime configuration.");
+        const auto disabled = Logger::GetRuntimeConfig();
+        Require(disabled.generation > applied.generation && !disabled.enabled &&
+            disabled.filter.minimumLevel == LogLevel::Error &&
+            disabled.rotationPolicy.maximumFileBytes == 0,
+            "Second runtime configuration was not published atomically.");
+
+        Logger::Write(LogLevel::Fatal, L"runtime-config-disabled", L"Renderer", L"Diagnostics", L"Rendering");
+        Require(Logger::Flush(), "Logger failed to flush after runtime logging was disabled.");
+        Require(sink->writes.load() == 1,
+            "Disabling logging did not immediately suppress subsequent records.");
+
+        config = Logger::GetRuntimeConfig();
+        config.enabled = true;
+        Require(Logger::SetRuntimeConfig(config),
+            "Logger could not re-enable logging while the engine remained active.");
+        Logger::Write(LogLevel::Warning, L"runtime-config-filtered-new-level", L"Renderer", L"Diagnostics", L"Rendering");
+        Logger::Write(LogLevel::Error, L"runtime-config-accepted-after-enable", L"Renderer", L"Diagnostics", L"Rendering");
+        Logger::Write(LogLevel::Error, L"runtime-config-excluded-subsystem", L"Audio", L"Diagnostics", L"Audio");
+        Require(Logger::Flush(), "Logger failed to flush after live reconfiguration.");
+        Require(sink->writes.load() == 2,
+            "Re-enabling or changing subsystem filters did not affect live log traffic.");
+
+        const auto stable = Logger::GetRuntimeConfig();
+        auto invalid = stable;
+        invalid.filter.minimumLevel = LogLevel::Fatal;
+        invalid.filter.maximumLevel = LogLevel::Info;
+        Require(!Logger::SetRuntimeConfig(invalid),
+            "Logger accepted an invalid runtime configuration.");
+        const auto afterRejected = Logger::GetRuntimeConfig();
+        Require(afterRejected.generation == stable.generation &&
+            afterRejected.filter.minimumLevel == stable.filter.minimumLevel &&
+            afterRejected.enabled == stable.enabled,
+            "Rejected runtime configuration partially changed the active snapshot.");
+
+        Require(Logger::RemoveSink(sinkId),
+            "Runtime configuration test could not remove its capture sink.");
+        Logger::ResetRuntimeConfig();
+        Require(Logger::GetRuntimeConfig().enabled,
+            "ResetRuntimeConfig did not restore the default enabled state.");
+        Logger::Shutdown();
+    }
+
     void TestSizeBasedRotation()
     {
         using namespace GPlatform::Core;
@@ -291,6 +376,7 @@ int main()
     {
         TestConcurrentEnqueueAndDrain(root);
         TestRuntimeFiltering();
+        TestRuntimeConfiguration();
         TestSizeBasedRotation();
         TestRestart();
         TestMultipleOutputSinks();
