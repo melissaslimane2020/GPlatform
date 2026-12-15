@@ -120,3 +120,13 @@ CTest targets: engine_runtime_observability_unit, engine_runtime_observability_i
 
 ## Engine API compatibility validation
 CTest targets: `engine_api_compatibility_unit`, `engine_api_compatibility_integration`, `engine_api_compatibility_concurrency`, `engine_api_compatibility_stress`, `engine_api_compatibility_failure_recovery`, and `engine_api_compatibility_security`. The tests cover inclusive/exclusive range boundaries, major-version rejection, public umbrella-header exposure, 80,000 parallel evaluations, 250,000 checks with CSV throughput output, invalid-range recovery, and malformed/cross-major range rejection. Repeat stress at least 10 times per native target with compiler/version, standard library, OS, CPU/quota, and build mode fixed; report median and range. Run ASan/UBSan and TSan separately. Tests are authored and registered only; no CMake configure/build, CTest, sanitizer, platform build/run, or performance measurement is claimed for this change.
+
+
+## Automated Engine verification and evidence report
+Run the host verification from the Engine source directory:
+```sh
+python3 tools/verify_engine.py --source . --build build-verification --config Release --jobs 2 --report build-verification/engine-verification-report.json
+```
+Or build the CMake target `engine_verify` when Python 3 is found at configure time. The runner uses a separate build directory, requires a known Git revision and clean tracked worktree, enables tests/examples, inventories CTest, requires all six categories (unit, integration, concurrency, stress, failure recovery, security), builds, executes all registered tests serially, and atomically writes JSON evidence. Exit code 0 and report status PASS mean only that this host's configured build and registered CTest suite passed. Exit code nonzero or report FAIL means no pass is issued. Run `python3 tools/verify_engine.py --self-test` to test fail-closed gate policy.
+
+The report is not a signed certificate, SBOM, SLSA provenance, external accreditation, static-analysis/dependency-audit result, ABI proof, or cross-platform qualification. It records the host OS/architecture, revision, compiler/build command outcomes and test inventory. Native Windows, Linux, and Android-compatible builds/runs must each be performed on their own target environments. Sanitizers must be configured and run separately. For performance claims, repeat stress workloads at least 10 times with fixed compiler, standard library, CPU model/quota, OS, build type, and workload; report median and range. The runner does not trigger GitHub Actions or other remote workflows.

@@ -352,6 +352,22 @@ if(ENGINE_BUILD_TESTS)
   endif()
  endforeach()
 endif()
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+ add_test(NAME engine_verification_policy_unit
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_engine.py --self-test)
+ add_custom_target(engine_verify
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_engine.py
+   --source ${CMAKE_CURRENT_SOURCE_DIR}
+   --build ${CMAKE_CURRENT_BINARY_DIR}/engine-verification-build
+   --config $<IF:$<BOOL:$<CONFIG>>,$<CONFIG>,Release>
+   --jobs 2
+   --report ${CMAKE_CURRENT_BINARY_DIR}/engine-verification-report.json
+  USES_TERMINAL
+  COMMENT "Running Engine verification and generating a fail-closed evidence report")
+else()
+ message(STATUS "Python3 not found: engine_verify target and verification policy test are unavailable")
+endif()
 if(ENGINE_BUILD_EXAMPLES)
  add_executable(engine_minimal examples/minimal/main.cpp)
  target_link_libraries(engine_minimal PRIVATE Engine::Engine)
