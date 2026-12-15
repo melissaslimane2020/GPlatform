@@ -134,6 +134,7 @@ def main() -> int:
     inventory_result = {"exit_code": None, "stdout": "", "stderr": ""}
     test_result = {"exit_code": None, "stdout": "", "stderr": "", "duration_seconds": 0.0}
     inventory: list[str] = []
+    test_output_log = build / "ctest-repeat-output.log"
 
     if configure["exit_code"] == 0:
         build_result = run_command(["cmake", "--build", str(build),
@@ -148,7 +149,6 @@ def main() -> int:
                              if item.get("name")]
             except (json.JSONDecodeError, AttributeError, TypeError):
                 inventory = []
-        test_output_log = build / "ctest-repeat-output.log"
         test_result = run_command(["ctest", "--test-dir", str(build),
                                    "-C", args.config, "--output-on-failure",
                                    "--output-log", str(test_output_log),
