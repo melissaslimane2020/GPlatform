@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -122,9 +123,77 @@ namespace GPlatform::Scene
         template<class T>
         struct ComponentPool final : PoolBase
         {
-            std::unordered_map<EntityId, T> values;
-            void Erase(EntityId id) noexcept override { values.erase(id); }
-            [[nodiscard]] bool Contains(EntityId id) const noexcept override { return values.contains(id); }
+            // Sparse index maps EntityId -> dense row. Dense arrays keep component
+            // values contiguous and make iteration/cache locality predictable.
+            static constexpr std::size_t InvalidIndex = std::numeric_limits<std::size_t>::max();
+            std::vector<std::size_t> sparse;
+            std::vector<EntityId> denseEntities;
+            std::vector<T> denseValues;
+
+            [[nodiscard]] bool Contains(EntityId id) const noexcept override
+            {
+                if (id >= sparse.size()) return false;
+                const auto index = sparse[static_cast<std::size_t>(id)];
+                return index != InvalidIndex && index < denseEntities.size()
+                    && denseEntities[index] == id;
+            }
+            [[nodiscard]] T* Find(EntityId id) noexcept
+            {
+                return Contains(id) ? &denseValues[sparse[static_cast<std::size_t>(id)]] : nullptr;
+            }
+            [[nodiscard]] const T* Find(EntityId id) const noexcept
+            {
+                return Contains(id) ? &denseValues[sparse[static_cast<std::size_t>(id)]] : nullptr;
+            }
+            template<class... Args> T& InsertOrAssign(EntityId id, Args&&... args)
+            {
+                static_assert(std::is_move_constructible_v<T> && std::is_move_assignable_v<T>,
+                    "Sparse-set components must be move-constructible and move-assignable");
+                if (T* existing = Find(id))
+                {
+                    *existing = T(std::forward<Args>(args)...);
+                    return *existing;
+                }
+                if (id >= static_cast<EntityId>(sparse.max_size()))
+                    throw std::length_error("Entity ID exceeds sparse component index capacity");
+                const auto sparseIndex = static_cast<std::size_t>(id);
+                if (sparseIndex >= sparse.size()) sparse.resize(sparseIndex + 1, InvalidIndex);
+                const auto denseIndex = denseEntities.size();
+                denseEntities.push_back(id);
+                try
+                {
+                    denseValues.emplace_back(std::forward<Args>(args)...);
+                }
+                catch (...)
+                {
+                    denseEntities.pop_back();
+                    throw;
+                }
+                sparse[sparseIndex] = denseIndex;
+                return denseValues.back();
+            }
+            void Erase(EntityId id) noexcept override
+            {
+                if (!Contains(id)) return;
+                const auto index = sparse[static_cast<std::size_t>(id)];
+                const auto last = denseEntities.size() - 1;
+                sparse[static_cast<std::size_t>(id)] = InvalidIndex;
+                if (index != last)
+                {
+                    const EntityId movedId = denseEntities[last];
+                    denseEntities[index] = movedId;
+                    denseValues[index] = std::move(denseValues[last]);
+                    sparse[static_cast<std::size_t>(movedId)] = index;
+                }
+                denseEntities.pop_back();
+                denseValues.pop_back();
+            }
+            [[nodiscard]] std::size_t Size() const noexcept { return denseValues.size(); }
+            void Reserve(std::size_t count)
+            {
+                denseEntities.reserve(count);
+                denseValues.reserve(count);
+            }
             [[nodiscard]] std::type_index Type() const noexcept override { return std::type_index(typeid(T)); }
             [[nodiscard]] bool CanCopy(EntityId id) const noexcept override
             {
@@ -132,11 +201,11 @@ namespace GPlatform::Scene
             }
             [[nodiscard]] bool CopyTo(EntityId sourceId, World& destination, EntityId destinationId) const override
             {
-                const auto found = values.find(sourceId);
-                if (found == values.end()) return true;
+                const T* found = Find(sourceId);
+                if (!found) return true;
                 if constexpr (std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>)
                 {
-                    const T componentCopy(found->second);
+                    const T componentCopy(*found);
                     destination.AddComponent<T>(destinationId, componentCopy);
                     return true;
                 }
@@ -182,6 +251,16 @@ namespace GPlatform::Scene
         void ReserveEntities(std::size_t count) { m_entities.reserve(count); m_entityIndices.reserve(count); }
         // Archetypes group entities by their exact registered component signature.
         [[nodiscard]] std::size_t ArchetypeCount() const noexcept { return m_archetypes.size(); }
+        // Sparse-set diagnostics and reservation are exposed per component type.
+        template<class T> [[nodiscard]] std::size_t ComponentCount() const noexcept
+        {
+            const auto* pool = FindPool<T>();
+            return pool ? pool->Size() : 0;
+        }
+        template<class T> void ReserveComponents(std::size_t count)
+        {
+            GetPool<T>().Reserve(count);
+        }
         [[nodiscard]] std::size_t ArchetypeEntityCount(const EntityId id) const noexcept
         {
             const auto location = m_entityArchetypes.find(id);
@@ -236,7 +315,7 @@ namespace GPlatform::Scene
         {
             if (!FindEntity(id)) throw std::invalid_argument("Entity does not exist");
             auto& pool = GetPool<T>();
-            auto& component = pool.values.insert_or_assign(id, T(std::forward<Args>(args)...)).first->second;
+            auto& component = pool.InsertOrAssign(id, std::forward<Args>(args)...);
             RefreshArchetype(id);
             if constexpr (std::is_same_v<T, ActorKindComponent>)
             {
@@ -258,8 +337,7 @@ namespace GPlatform::Scene
         {
             auto* pool = FindPool<T>();
             if (!pool) return nullptr;
-            const auto it = pool->values.find(id);
-            return it == pool->values.end() ? nullptr : &it->second;
+            return pool->Find(id);
         }
 
         template<class T> T* GetComponent(EntityHandle handle) noexcept
@@ -276,8 +354,7 @@ namespace GPlatform::Scene
         {
             const auto* pool = FindPool<T>();
             if (!pool) return nullptr;
-            const auto it = pool->values.find(id);
-            return it == pool->values.end() ? nullptr : &it->second;
+            return pool->Find(id);
         }
 
         template<class T> bool RemoveComponent(EntityHandle handle)
@@ -293,14 +370,15 @@ namespace GPlatform::Scene
             bool removedActorClassification = false;
             if constexpr (std::is_same_v<T, ActorKindComponent>)
             {
-                const auto found = pool->values.find(id);
-                if (found != pool->values.end())
+                const auto* found = pool->Find(id);
+                if (found)
                 {
-                    removedActorKind = found->second.kind;
+                    removedActorKind = found->kind;
                     removedActorClassification = true;
                 }
             }
-            if (pool->values.erase(id) == 0) return false;
+            if (!pool->Contains(id)) return false;
+            pool->Erase(id);
             RefreshArchetype(id);
             if (m_events)
             {
