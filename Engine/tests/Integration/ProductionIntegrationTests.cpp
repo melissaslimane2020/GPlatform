@@ -32,7 +32,7 @@ public:
     }
 
     void update(double) override {
-        runtime_.events().publish(TickEvent{runtime_.tick_count() + 1});
+        runtime_.events().publish(TickEvent{runtime_.tick_count()});
     }
 
     void shutdown() noexcept override {
