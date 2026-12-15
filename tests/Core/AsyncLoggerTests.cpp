@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -21,6 +22,59 @@ namespace
             OutputDebugStringA("\n");
             std::abort();
         }
+    }
+
+
+    class CapturingSink final : public GPlatform::Core::ILogSink
+    {
+    public:
+        bool Write(const GPlatform::Core::LogRecord& record) noexcept override
+        {
+            try
+            {
+                std::lock_guard lock(mutex);
+                messages.push_back(record.message);
+                ++writes;
+                return true;
+            }
+            catch (...) { return false; }
+        }
+        bool Flush() noexcept override
+        {
+            ++flushes;
+            return true;
+        }
+        std::mutex mutex;
+        std::vector<std::wstring> messages;
+        std::atomic<std::size_t> writes{ 0 };
+        std::atomic<std::size_t> flushes{ 0 };
+    };
+
+    void TestMultipleOutputSinks()
+    {
+        using namespace GPlatform::Core;
+        Require(Logger::Initialize(), "Logger failed to initialize for output sink test.");
+        auto sink = std::make_shared<CapturingSink>();
+        const auto sinkId = Logger::AddSink(sink);
+        Require(sinkId != 0, "Logger rejected a valid custom output sink.");
+        Require(Logger::SinkCount() >= 1, "Registered output sink was not retained.");
+
+        Logger::Write(LogLevel::Warning, L"custom-sink-record-سلام", L"Tests", L"OutputSinks");
+        Require(Logger::Flush(), "Logger did not flush the custom output sink.");
+        Require(sink->writes.load() == 1, "Custom sink did not receive exactly one asynchronous record.");
+        Require(sink->flushes.load() > 0, "Custom sink Flush was not invoked.");
+        {
+            std::lock_guard lock(sink->mutex);
+            Require(sink->messages.size() == 1 && sink->messages.front() == L"custom-sink-record-سلام",
+                "Custom sink received a corrupted or unexpected log record.");
+        }
+
+        Require(Logger::RemoveSink(sinkId), "Logger failed to remove a registered output sink.");
+        Require(!Logger::RemoveSink(sinkId), "Logger removed the same output sink more than once.");
+        Logger::Write(LogLevel::Warning, L"must-not-reach-removed-sink", L"Tests", L"OutputSinks");
+        Require(Logger::Flush(), "Logger failed to flush after removing a custom sink.");
+        Require(sink->writes.load() == 1, "Removed sink continued receiving records.");
+        Logger::Shutdown();
     }
 
     void TestConcurrentEnqueueAndDrain(const std::filesystem::path& root)
@@ -192,6 +246,7 @@ int main()
         TestRuntimeFiltering();
         TestSizeBasedRotation();
         TestRestart();
+        TestMultipleOutputSinks();
         std::filesystem::remove_all(root, error);
         return 0;
     }
