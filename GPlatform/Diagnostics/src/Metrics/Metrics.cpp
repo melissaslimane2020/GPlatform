@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cctype>
 namespace GPlatform::Diagnostics {
-void Histogram::Observe(double v){if(!std::isfinite(v))return;std::lock_guard l(mutex_);if(data_.count==0)data_.minimum=data_.maximum=v;else{data_.minimum=std::min(data_.minimum,v);data_.maximum=std::max(data_.maximum,v);}data_.sum+=v;++data_.count;if(capacity_){if(data_.samples.size()<capacity_)data_.samples.push_back(v);else data_.samples[data_.count%capacity_]=v;}}
+void Histogram::Observe(double v){if(!std::isfinite(v))return;std::lock_guard l(mutex_);if(data_.count==0)data_.minimum=data_.maximum=v;else{data_.minimum=std::min(data_.minimum,v);data_.maximum=std::max(data_.maximum,v);}data_.sum+=v;++data_.count;if(capacity_){if(data_.samples.size()<capacity_)data_.samples.push_back(v);else data_.samples[(data_.count-1)%capacity_]=v;}}
 HistogramSnapshot Histogram::Snapshot()const{std::lock_guard l(mutex_);return data_;}
 std::shared_ptr<Counter>MetricRegistry::GetCounter(const std::string&n){std::lock_guard l(mutex_);auto&v=counters_[n];if(!v)v=std::make_shared<Counter>();return v;}
 std::shared_ptr<Gauge>MetricRegistry::GetGauge(const std::string&n){std::lock_guard l(mutex_);auto&v=gauges_[n];if(!v)v=std::make_shared<Gauge>();return v;}
