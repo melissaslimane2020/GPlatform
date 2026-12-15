@@ -32,4 +32,4 @@ This coordinator is the scene-to-runtime change-dispatch boundary. The current r
 
 ## Verification status
 
-The implementation is header-only and is included by consumers explicitly. It has been committed to `main`. A Windows/MSVC compile and runtime test has not been run in this environment; no successful build or runtime validation is claimed.
+The implementation is header-only and is integrated into `GameSessionController`. A focused `GPlatform.SceneRuntimeSynchronization` integration test is registered in the opt-in CMake test suite. The source and test have been committed to `main`, but the Windows/MSVC build and test have not been run in this environment; no successful build or runtime validation is claimed.
