@@ -155,3 +155,10 @@ A worker that waits on child work submitted to the same pool must use `ThreadPoo
 Local owner scheduling is FIFO for equal effective priority, matching the FIFO policy used by global and stolen work. Priority aging increases a queued task's effective priority by one level per 250 ms, capped at two levels above its base priority. Once tasks reach the same effective priority, the oldest sequence is selected. This reduces starvation under sustained higher-priority submissions, but does not constitute a hard real-time or formal bounded-latency guarantee.
 
 Unit tests now cover pending cancellation, cooperative cancellation of a running task, one-worker nested waits, all workers waiting on nested child tasks, and an aged background task competing with 1,000 high-priority tasks. These tests are registered but have not been executed in this session.
+
+
+## Resource governance contract
+
+`ResourceGovernor` provides thread-safe global and per-category byte quotas. Categories must be provisioned explicitly; reservation admission checks both limits under one mutex and rejects overflow-safe before accounting. Move-only RAII reservations release usage on reset/destruction. Limits cannot be lowered below current usage. `GovernedAllocator` applies the quota to real upstream allocations and releases the reservation only when the tracked allocation is deallocated. Unknown and duplicate frees are ignored and do not corrupt quota accounting.
+
+This is requested-byte accounting, not a process-wide OS memory limit: allocations bypassing `GovernedAllocator`, allocator metadata, stack, GPU/driver memory, and external libraries are not included. The governor must outlive its reservations and governed allocators. `GuardedAllocator` red-zones and quarantine are diagnostic detection aids; they cannot guarantee detection of arbitrary use-after-free after quarantine eviction, nor replace ASan/UBSan. The memory tests are authored and registered; no build, test, sanitizer, OOM-kill, cross-platform, or benchmark result is claimed until actually run.
