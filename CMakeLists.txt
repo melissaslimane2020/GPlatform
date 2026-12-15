@@ -165,6 +165,14 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformEntityRelationshipTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.EntityRelationships COMMAND GPlatformEntityRelationshipTests)
 
+    add_executable(GPlatformWorldTransitionTests tests/Core/WorldTransitionSystemTests.cpp)
+    target_include_directories(GPlatformWorldTransitionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldTransitionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldTransitionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldTransitionTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.WorldTransitions COMMAND GPlatformWorldTransitionTests)
+    set_tests_properties(GPlatform.WorldTransitions PROPERTIES LABELS "world;transition;integration" TIMEOUT 60)
+
     add_executable(GPlatformWorldHierarchyTests
         tests/Core/WorldHierarchyManagerTests.cpp
     )
