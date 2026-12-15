@@ -3,27 +3,51 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace GPlatform::Core
 {
-    enum class LogLevel
+    enum class LogLevel { Trace = 0, Debug = 1, Info = 2, Warning = 3, Error = 4, Fatal = 5 };
+
+    struct LogRecord final
     {
-        Trace = 0,
-        Debug = 1,
-        Info = 2,
-        Warning = 3,
-        Error = 4,
-        Fatal = 5
+        LogLevel level = LogLevel::Info;
+        std::wstring message;
+        std::wstring source;
+        std::wstring category;
+        std::wstring formattedMessage;
+    };
+
+    // A sink is invoked only by the logger's writer thread. Implementations must
+    // not call Logger::Flush/Shutdown from Write or Flush.
+    class ILogSink
+    {
+    public:
+        virtual ~ILogSink() = default;
+        virtual bool Write(const LogRecord& record) noexcept = 0;
+        virtual bool Flush() noexcept = 0;
+    };
+
+    using LogSinkId = std::uint64_t;
+
+    // Writes Unicode records to the process console. When stdout is redirected,
+    // UTF-8 bytes are written instead of attempting console-only APIs.
+    class ConsoleLogSink final : public ILogSink
+    {
+    public:
+        bool Write(const LogRecord& record) noexcept override;
+        bool Flush() noexcept override;
+    private:
+        std::mutex* MutexAddress() noexcept;
     };
 
     struct LogFilter final
     {
         LogLevel minimumLevel = LogLevel::Info;
         LogLevel maximumLevel = LogLevel::Fatal;
-        // Empty include lists mean "all". Exclude lists always take precedence.
         std::vector<std::wstring> includedSources;
         std::vector<std::wstring> excludedSources;
         std::vector<std::wstring> includedCategories;
@@ -32,12 +56,8 @@ namespace GPlatform::Core
 
     struct LogRotationPolicy final
     {
-        // Rotate before a write would make the active file exceed this size.
-        // A value of zero disables size-based rotation.
         std::uintmax_t maximumFileBytes = 10u * 1024u * 1024u;
-        // Number of archived files retained. Zero removes the previous active file.
         std::size_t maximumArchives = 5;
-        // Rotate when the local calendar date changes.
         bool rotateDaily = true;
     };
 
@@ -56,27 +76,25 @@ namespace GPlatform::Core
     {
     public:
         Logger() = delete;
-
-        // Opens the persistent log and starts the dedicated writer thread.
         static bool Initialize();
-        // Drains every accepted record, flushes the file, then joins the writer.
         static void Shutdown() noexcept;
-        // Enqueues a record. Normal traffic never performs file I/O on the caller.
         static void Write(LogLevel level, std::wstring_view message) noexcept;
-        // Source and category are evaluated by the filtering engine before enqueue.
         static void Write(LogLevel level, std::wstring_view message,
             std::wstring_view source, std::wstring_view category) noexcept;
-        // Replaces the immutable filter snapshot atomically; safe during concurrent writes.
         static bool SetFilter(LogFilter filter) noexcept;
         static void ResetFilter() noexcept;
-        // Changes the writer-thread rotation policy. Safe while logging is active.
         static bool SetRotationPolicy(LogRotationPolicy policy) noexcept;
         static LogRotationPolicy GetRotationPolicy() noexcept;
         static LogFilter GetFilter();
-        // Waits until all records accepted before the call have reached the file.
         static bool Flush() noexcept;
         static LoggerStatistics Statistics() noexcept;
         static std::filesystem::path LogPath();
+
+        // Registration is thread-safe and may be changed while logging is active.
+        // The returned ID identifies exactly one registration for later removal.
+        static LogSinkId AddSink(std::shared_ptr<ILogSink> sink) noexcept;
+        static bool RemoveSink(LogSinkId id) noexcept;
+        static std::size_t SinkCount() noexcept;
 
     private:
         static void WriterLoop() noexcept;
