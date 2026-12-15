@@ -3,6 +3,7 @@
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Scene/SceneInstancingSystem.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Scene/TransactionalSceneStore.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -111,10 +112,11 @@ namespace GPlatform::Scene
                     // file commit. A failed write leaves the previous target intact.
                     try
                     {
-                        const bool saved = SceneSerializer::Save(*request->snapshot, request->path);
+                        TransactionalSceneSaveReport saveReport;
+                        const bool saved = TransactionalSceneStore{}.Save(*request->snapshot, request->path, &saveReport);
                         if (!saved)
                         {
-                            SetError(*request, "Scene serialization or atomic file commit failed.");
+                            SetError(*request, saveReport.error.empty() ? "Transactional scene save failed." : saveReport.error);
                             request->state.store(AsyncSceneSaveState::Failed, std::memory_order_release);
                             request->progress.store(0.0f, std::memory_order_release);
                         }
