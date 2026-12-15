@@ -25,7 +25,8 @@ namespace GPlatform::Core
             std::vector<std::string> executed;
             std::vector<std::string> skipped;
             std::vector<std::string> failed;
-            [[nodiscard]] bool Succeeded() const noexcept { return failed.empty(); }
+            bool structuralChangesApplied = true;
+            [[nodiscard]] bool Succeeded() const noexcept { return failed.empty() && structuralChangesApplied; }
         };
 
         [[nodiscard]] bool Register(std::string name,
@@ -147,6 +148,13 @@ namespace GPlatform::Core
 
         [[nodiscard]] bool Tick(double deltaSeconds)
         {
+            return Tick(deltaSeconds, [] { return true; });
+        }
+
+        // Structural commands are committed only after all system callbacks finish.
+        template<class PostUpdateFunction>
+        [[nodiscard]] bool Tick(double deltaSeconds, PostUpdateFunction&& postUpdate)
+        {
             if (m_executing) return SetError("Scheduler ticks are not reentrant.");
             m_lastReport = {};
             if (!std::isfinite(deltaSeconds) || deltaSeconds < 0.0)
@@ -186,9 +194,11 @@ namespace GPlatform::Core
                     m_lastReport.failed.push_back(system.name);
                 }
             }
+            try { m_lastReport.structuralChangesApplied = std::invoke(std::forward<PostUpdateFunction>(postUpdate)); }
+            catch (...) { m_lastReport.structuralChangesApplied = false; }
             m_executing = false;
-            m_lastError = m_lastReport.failed.empty() ? std::string{} :
-                "One or more systems failed during the tick.";
+            m_lastError = m_lastReport.failed.empty() && m_lastReport.structuralChangesApplied ? std::string{} :
+                "One or more systems or the post-update structural phase failed during the tick.";
             return m_lastReport.Succeeded();
         }
 
