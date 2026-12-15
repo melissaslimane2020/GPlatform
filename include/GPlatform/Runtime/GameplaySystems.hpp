@@ -44,20 +44,23 @@ namespace GPlatform::Runtime
     public:
         void Update(Scene::World& world, float)
         {
-            world.ForEach<Scene::TransformComponent>([&](Scene::EntityId id, Scene::TransformComponent&)
+            // Adding the derived cache component changes archetype membership.
+            // Iterate a stable ID snapshot rather than mutating an active query.
+            const auto entities = world.Query().With<Scene::TransformComponent>().ToVector();
+            for (const Scene::EntityId id : entities)
             {
                 Scene::WorldTransform composed;
-                if (!world.GetWorldTransform(id, composed)) return;
+                if (!world.GetWorldTransform(id, composed)) continue;
                 auto* cached = world.GetComponent<RuntimeTransformComponent>(id);
                 const bool created = cached == nullptr;
                 if (created) cached = &world.AddComponent<RuntimeTransformComponent>(id);
-                if (!cached) return;
+                if (!cached) continue;
                 const bool changed = !cached->valid || cached->world.matrix != composed.matrix;
                 cached->world = composed;
                 cached->valid = true;
                 if (changed && !created)
                     world.MarkComponentChanged<RuntimeTransformComponent>(id);
-            });
+            }
         }
     };
 
@@ -67,9 +70,17 @@ namespace GPlatform::Runtime
         void Update(Scene::World& world, float deltaSeconds, const Input::InputSystem* input)
         {
             if (!(deltaSeconds > 0.0f) || !std::isfinite(deltaSeconds)) return;
-            world.ForEach<MovementComponent, Scene::TransformComponent>(
-                [&](Scene::EntityId entityId, MovementComponent& movement, Scene::TransformComponent& transform)
+            // ActorMovementStateComponent may be added below, so iterate a stable
+            // entity list rather than changing archetypes inside ForEach.
+            const auto entities = world.Query().With<MovementComponent>()
+                .With<Scene::TransformComponent>().ToVector();
+            for (const Scene::EntityId entityId : entities)
             {
+                auto* movementComponent = world.GetComponent<MovementComponent>(entityId);
+                auto* transformComponent = world.GetComponent<Scene::TransformComponent>(entityId);
+                if (!movementComponent || !transformComponent) continue;
+                MovementComponent& movement = *movementComponent;
+                Scene::TransformComponent& transform = *transformComponent;
                 const std::array<float, 3> previousPosition{
                     transform.position[0], transform.position[1], transform.position[2]};
                 float direction[3]{};
@@ -132,7 +143,7 @@ namespace GPlatform::Runtime
                         world.PublishEvent(Scene::ActorPositionChangedEvent{
                             entityId, actor->kind, previousPosition, currentPosition});
                 }
-            });
+            }
         }
     };
 
