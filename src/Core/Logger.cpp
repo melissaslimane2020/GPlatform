@@ -147,7 +147,7 @@ namespace GPlatform::Core
                 lock.unlock();
                 std::wstring fallback = L"[GPlatform] ";
                 fallback.append(message);
-                fallback.push_back(L'\\n');
+                fallback.push_back(L'\n');
                 OutputDebugStringW(fallback.c_str());
                 return;
             }
