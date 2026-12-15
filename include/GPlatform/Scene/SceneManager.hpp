@@ -150,6 +150,7 @@ namespace GPlatform::Scene
         std::string m_editorSandboxId;
         std::string m_editorSandboxBaseSceneId;
         std::uint64_t m_editorSandboxBaseGeneration = 0;
+        std::uint64_t m_editorSandboxBaseChangeCursor = 0;
         void ClearEditorSandbox() noexcept;
         std::filesystem::path m_currentPath;
         Core::EventBus* m_events = nullptr;
