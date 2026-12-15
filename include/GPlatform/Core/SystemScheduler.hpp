@@ -147,8 +147,8 @@ namespace GPlatform::Core
 
         [[nodiscard]] bool Tick(double deltaSeconds)
         {
-            m_lastReport = {};
             if (m_executing) return SetError("Scheduler ticks are not reentrant.");
+            m_lastReport = {};
             if (!std::isfinite(deltaSeconds) || deltaSeconds < 0.0)
                 return SetError("Tick delta must be finite and non-negative.");
             if (!BuildSchedule()) return false;
