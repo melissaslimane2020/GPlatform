@@ -6,6 +6,7 @@
 #include "GPlatform/Scene/SceneInstancingSystem.hpp"
 #include "GPlatform/Scene/SceneReferenceManager.hpp"
 #include "GPlatform/Scene/SceneProfiler.hpp"
+#include "GPlatform/Scene/SystemScheduler.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -129,6 +130,13 @@ namespace GPlatform::Scene
         void RecordScenePhase(const std::string& sceneId, const std::string& phase,
             double milliseconds)
         { m_profiler.RecordPhase(sceneId, phase, milliseconds); }
+        void AttachSceneScheduler(const std::string& sceneId, SystemScheduler& scheduler)
+        {
+            scheduler.SetExecutionObserver([this, sceneId](const std::string& system,
+                double milliseconds, bool, const std::string&) {
+                RecordScenePhase(sceneId, system, milliseconds);
+            });
+        }
         [[nodiscard]] SceneProfiler& GetSceneProfiler() noexcept { return m_profiler; }
         [[nodiscard]] const SceneProfiler& GetSceneProfiler() const noexcept { return m_profiler; }
 
