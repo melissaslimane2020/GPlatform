@@ -13,6 +13,19 @@ int main(){
  if(rows[1].find("\"\" 1 ")==std::string::npos||rows[1].find("1 1 1 1")==std::string::npos)return EXIT_FAILURE;
  const auto current=rows;
  if(!r.Migrate(rows,8,8,&error)||rows!=current)return EXIT_FAILURE;
+
+ // Large-scene regression: keep every record intact across migration.
+ // The migration implementation transfers the vector buffer instead of
+ // copying the full record set before running migration steps.
+ SceneSchemaMigrationRegistry::Records large;
+ large.reserve(100000);
+ for(std::size_t i=0;i<100000;++i)
+  large.push_back("ENTITY "+std::to_string(i+1)+" 1 \\"Large scene entity\\"");
+ const auto largeSize=large.size();
+ const auto firstRecord=large.front();
+ const auto lastRecord=large.back();
+ if(!r.Migrate(large,7,8,&error)||large.size()!=largeSize||
+    large.front()!=firstRecord||large.back()!=lastRecord)return EXIT_FAILURE;
  auto malformed=SceneSchemaMigrationRegistry::Records{"AUDIO_SOURCE 7 \"engine\""};
  const auto before=malformed;
  if(r.Migrate(malformed,5,8,&error)||malformed!=before||error.empty())return EXIT_FAILURE;
