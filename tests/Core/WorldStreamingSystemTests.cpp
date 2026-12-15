@@ -2,6 +2,7 @@
 #include "GPlatform/Scene/WorldPartitioningSystem.hpp"
 
 #include <limits>
+#include <memory>
 
 #include <cstdlib>
 #include <iostream>
@@ -12,6 +13,7 @@ namespace
 {
     using namespace GPlatform::Scene;
     struct RegionMarker { int value = 0; };
+    struct NonCopyableMarker { std::unique_ptr<int> value; };
 
     void Require(bool condition, const char* message)
     {
@@ -95,6 +97,44 @@ namespace
         Require(streaming.Update(world, distant), "Failed-save completion update failed.");
         Require(world.FindEntity(1) != nullptr, "Failed persistence incorrectly removed live entities.");
         Require(streaming.Stats().saveFailures == 1, "Save failure was not counted.");
+    }
+
+    void TestFailedComponentCopyRollsBackEveryEntity()
+    {
+        WorldStreamingConfig config;
+        config.regionSize = 100.0f;
+        config.loadRadius = 0;
+        config.unloadRadius = 0;
+        config.maxConcurrentLoads = 1;
+        config.maxLoadsPerUpdate = 1;
+
+        WorldStreamingSystem streaming(
+            [](WorldRegionKey, World& payload, std::string&)
+            {
+                const EntityId first = payload.CreateEntity("copyable-before-failure");
+                TransformComponent transform;
+                payload.AddComponent<TransformComponent>(first, transform);
+
+                const EntityId second = payload.CreateEntity("non-copyable-component");
+                payload.AddComponent<NonCopyableMarker>(
+                    second, NonCopyableMarker{std::make_unique<int>(7)});
+                return true;
+            },
+            [](WorldRegionKey, const World&, std::string&) { return true; },
+            config);
+
+        World world;
+        const float origin[3]{0.0f, 0.0f, 0.0f};
+        Require(streaming.Update(world, origin), "Initial transactional load request failed.");
+        streaming.WaitForIo();
+        Require(!streaming.Update(world, origin),
+            "A region containing a non-copyable component was incorrectly committed.");
+        Require(world.EntityCount() == 0,
+            "Failed region commit left partially restored entities in the live world.");
+        Require(!streaming.IsResident({0, 0}),
+            "A region with a failed component copy was marked resident.");
+        Require(streaming.Stats().loadFailures == 1,
+            "Transactional region load failure was not counted exactly once.");
     }
 
     void TestWorldPartitioningAndSpatialQueries()
@@ -217,6 +257,8 @@ int main()
         std::cout << "PASS asynchronous region load, ECS commit, persistence and unload\n";
         TestSaveFailureRetainsLiveEntities();
         std::cout << "PASS failed region persistence retains live ECS entities\n";
+        TestFailedComponentCopyRollsBackEveryEntity();
+        std::cout << "PASS failed component copy rolls back the entire streamed region\n";
         TestWorldPartitioningAndSpatialQueries();
         std::cout << "PASS world partition assignment, migration, spatial queries and invariants\\n";
         TestWorldPartitioningRejectsInvalidConfiguration();
