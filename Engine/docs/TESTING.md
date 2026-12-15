@@ -154,7 +154,7 @@ A worker that waits on child work submitted to the same pool must use `ThreadPoo
 
 Local owner scheduling is FIFO for equal effective priority, matching the FIFO policy used by global and stolen work. Priority aging increases a queued task's effective priority by one level per 250 ms, capped at two levels above its base priority. Once tasks reach the same effective priority, the oldest sequence is selected. This reduces starvation under sustained higher-priority submissions, but does not constitute a hard real-time or formal bounded-latency guarantee.
 
-Unit tests now cover pending cancellation, cooperative cancellation of a running task, one-worker nested waits, all workers waiting on nested child tasks, and an aged background task competing with 1,000 high-priority tasks. These tests are registered but have not been executed in this session.
+Unit tests now cover pending cancellation, cooperative cancellation of a running task, one-worker nested waits, all workers waiting on nested child tasks, an aged background task competing with 1,000 high-priority tasks, earliest-deadline ordering at equal effective priority, skip-on-expiry, bounded retries, final exception propagation, and timing counters. Failure-recovery tests verify that the pool accepts new work after exhausted retries. Stress output includes aggregate and maximum queue-wait/execution nanoseconds. These tests are registered but have not been built or executed in this session.
 
 
 ## Resource governance contract
