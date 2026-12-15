@@ -3,11 +3,13 @@
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
 #include "GPlatform/Core/SystemScheduler.hpp"
+#include "GPlatform/Core/SystemScheduler.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Scene/World.hpp"
+#include "GPlatform/Scene/StructuralChangeCommandBuffer.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
 #include "GPlatform/Modeling/Geometry/Mesh.hpp"
@@ -599,6 +601,79 @@ int main()
         Require(queryWorld.Query().With<QueryDisabled>().Without<QueryDisabled>().Count() == 0);
         Require(queryWorld.Query().With<QueryHealth>().Where<QueryHealth>(
             [](const QueryHealth& health) { return health.value > 200; }).Empty());
+    }
+
+    // Structural mutations requested during system iteration are committed at
+    // the scheduler post-update safe point, in submission order.
+    {
+        struct DeferredProbe { int role = 0; };
+        GPlatform::Scene::World commandWorld;
+        const auto original = commandWorld.CreateEntity("Original");
+        commandWorld.AddComponent<DeferredProbe>(original, DeferredProbe{0});
+        const auto originalHandle = commandWorld.GetHandle(original);
+        GPlatform::Scene::StructuralChangeCommandBuffer commands(commandWorld);
+        GPlatform::Core::SystemScheduler scheduler;
+        Require(scheduler.Register("structural-mutator", [&](double)
+        {
+            std::size_t visited = 0;
+            commandWorld.ForEach<DeferredProbe>([&](auto id, DeferredProbe&)
+            {
+                Require(id == original);
+                Require(commands.DestroyEntity(originalHandle));
+                ++visited;
+            });
+            Require(visited == 1);
+            // These entities and their components do not exist until Flush().
+            const auto parent = commands.CreateEntity("Deferred parent");
+            const auto child = commands.CreateEntity("Deferred child");
+            Require(parent && child);
+            Require(commands.AddComponent<DeferredProbe>(parent, DeferredProbe{1}));
+            Require(commands.AddComponent<DeferredProbe>(child, DeferredProbe{2}));
+            Require(commands.SetParent(child, parent));
+            Require(commandWorld.EntityCount() == 1);
+            Require(commandWorld.GetComponent<DeferredProbe>(original) != nullptr);
+            return true;
+        }));
+        Require(scheduler.Tick(0.016, [&]
+        {
+            const auto report = commands.Flush();
+            Require(report.submitted == 5 && report.applied == 5 && report.failed == 0);
+            return report.Succeeded();
+        }));
+        Require(commands.PendingCount() == 0);
+        Require(commands.LastReport().Succeeded());
+        Require(commandWorld.EntityCount() == 2);
+        Require(commandWorld.GetComponent<DeferredProbe>(original) == nullptr);
+        EntityId parentId = 0;
+        EntityId childId = 0;
+        commandWorld.ForEach<DeferredProbe>([&](auto id, DeferredProbe& value)
+        {
+            if (value.role == 1) parentId = id;
+            if (value.role == 2) childId = id;
+        });
+        Require(parentId != 0 && childId != 0);
+        Require(commandWorld.GetParent(childId) == parentId);
+        Require(scheduler.LastReport().structuralChangesApplied);
+
+        // Invalid commands are isolated; subsequent valid commands still apply.
+        const auto stale = originalHandle;
+        Require(commands.DestroyEntity(stale));
+        const auto survivor = commands.CreateEntity("Survivor after rejected command");
+        Require(survivor);
+        const auto failedBatch = commands.Flush();
+        Require(failedBatch.submitted == 2 && failedBatch.failed == 1 && failedBatch.applied == 1);
+        Require(commandWorld.EntityCount() == 3);
+        Require(!failedBatch.Succeeded());
+
+        // Component replacement/removal and entity removal are also deferred.
+        const auto currentHandle = commandWorld.GetHandle(parentId);
+        Require(commands.AddComponent<DeferredProbe>(currentHandle, DeferredProbe{10}));
+        Require(commands.RemoveComponent<DeferredProbe>(currentHandle));
+        Require(commands.DestroyEntity(currentHandle));
+        const auto finalBatch = commands.Flush();
+        Require(finalBatch.Succeeded() && finalBatch.applied == 3);
+        Require(commandWorld.FindEntity(parentId) == nullptr);
+        Require(commandWorld.FindEntity(childId) != nullptr);
     }
 
     // Dense ECS regression: indexed lookup, sparse component membership, query iteration,
