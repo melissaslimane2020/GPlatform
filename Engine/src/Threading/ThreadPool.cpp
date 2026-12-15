@@ -45,8 +45,8 @@ bool ThreadPool::take_best(std::deque<WorkItem>& q,WorkItem& out,bool prefer_new
 }
 bool ThreadPool::take_local(std::size_t index,WorkItem& out) {
  auto& q=*local_queues_[index];std::lock_guard lock(q.mutex);
- // Owner consumes the newest task among equal effective priorities (LIFO).
- if(!take_best(q.items,out,true))return false;
+ // Owners consume the oldest task among equal effective priorities (FIFO).
+ if(!take_best(q.items,out,false))return false;
  queued_.fetch_sub(1,std::memory_order_acq_rel);return true;
 }
 bool ThreadPool::take_global(WorkItem& out) {
@@ -73,15 +73,19 @@ bool ThreadPool::steal(std::size_t thief,WorkItem& out) {
  }
  return false;
 }
+bool ThreadPool::execute_one(std::size_t index) {
+ WorkItem item;
+ if(!(take_local(index,item)||take_global(item)||steal(index,item)))return false;
+ active_.fetch_add(1,std::memory_order_relaxed);
+ try{item.function();}catch(...){}
+ active_.fetch_sub(1,std::memory_order_relaxed);
+ completed_.fetch_add(1,std::memory_order_relaxed);
+ return true;
+}
 void ThreadPool::worker(std::size_t index) {
  current_pool_=this;current_worker_=index;
  for(;;) {
-  WorkItem item;
-  if(take_local(index,item)||take_global(item)||steal(index,item)) {
-   active_.fetch_add(1,std::memory_order_relaxed);
-   try{item.function();}catch(...){}
-   active_.fetch_sub(1,std::memory_order_relaxed);completed_.fetch_add(1,std::memory_order_relaxed);continue;
-  }
+  if(execute_one(index))continue;
   std::unique_lock lock(lifecycle_mutex_);
   cv_.wait(lock,[this]{return stopping_.load(std::memory_order_acquire)||queued_.load(std::memory_order_acquire)>0;});
   if(stopping_.load(std::memory_order_acquire)&&queued_.load(std::memory_order_acquire)==0)break;
