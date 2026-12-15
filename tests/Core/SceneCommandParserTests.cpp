@@ -2,7 +2,6 @@
 
 #include <cassert>
 #include <cmath>
-#include <string>
 
 using namespace GPlatform::Scene;
 
@@ -15,7 +14,7 @@ int main()
             L"rotate x=0 y=1.5708 z=0\n"
             L"scale x=1 y=2 z=1\n"
             L"rename name=\"Guard Prime\"\n"
-            L"reset transform\\n"
+            L"reset transform\n"
             L"set position x=9");
         assert(parsed.Succeeded());
         assert(parsed.commands.size() == 8);
@@ -36,7 +35,7 @@ int main()
 
     {
         const auto parsed = SceneCommandParser::Parse(
-            L"move x=nan\nmove x=1 x=2\nteleport x=4\ncreate entity");
+            L"move x=nan\nmove x=1 x=2\nteleport x=4\ncreate entity\nrename name=\"unfinished");
         assert(!parsed.Succeeded());
         assert(parsed.commands.empty());
         assert(parsed.diagnostics.size() == 5);
