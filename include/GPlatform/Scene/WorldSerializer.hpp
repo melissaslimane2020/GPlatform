@@ -191,7 +191,9 @@ namespace GPlatform::Scene
                         throw std::runtime_error("Invalid or cyclic entity parent relationship");
                 if (input.peek() != std::char_traits<char>::eof())
                     throw std::runtime_error("Unexpected trailing bytes in ECS archive");
+                auto* const destinationEvents = destination.GetEventBus();
                 destination = std::move(candidate);
+                destination.SetEventBus(destinationEvents);
                 return true;
             }
             catch (const std::exception& exception) { if (error) *error = exception.what(); return false; }
