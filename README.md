@@ -72,3 +72,7 @@ See [docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md) for durable asset reference
 ## Transactional scene saves
 
 See [docs/TRANSACTIONAL_SCENE_SAVE.md](docs/TRANSACTIONAL_SCENE_SAVE.md) for verified previous-generation backups, atomic commit, read-back validation, rollback behavior, synchronous/asynchronous save integration, and focused tests.
+
+## Transactional command execution
+
+See [docs/TRANSACTIONAL_COMMAND_EXECUTION.md](docs/TRANSACTIONAL_COMMAND_EXECUTION.md) for all-or-nothing command preflight, dependency-ordered execution, RAII rollback of target/entity mutations, and focused rollback tests.
