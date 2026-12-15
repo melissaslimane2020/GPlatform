@@ -435,7 +435,7 @@ namespace GPlatform::Scene
             if (command.kind == SceneCommandKind::CreateEntity)
             {
                 const auto name = EncodeUtf8(command.text, scratch);
-                if (name.empty()) { ++report.rejectedCommands; continue; }
+                if (name.empty()) throw std::runtime_error("Could not encode the entity name as UTF-8.");
                 report.selectedEntity = scene.world.CreateEntity(name);
                 transaction.TrackCreated(report.selectedEntity);
                 ++report.appliedCommands;
@@ -448,10 +448,7 @@ namespace GPlatform::Scene
                 ? scene.world.FindEntity(resolvedTarget.entity) : nullptr;
             if (!entity)
             {
-                ++report.rejectedCommands;
-                report.diagnostics.push_back({command.line, command.column,
-                    L"No valid selected entity exists for this command."});
-                continue;
+                throw std::runtime_error("The selected entity became unavailable during command execution.");
             }
 
             if (command.kind == SceneCommandKind::RenameEntity)
@@ -468,10 +465,7 @@ namespace GPlatform::Scene
             auto* transform = scene.world.GetComponent<TransformComponent>(report.selectedEntity);
             if (!transform)
             {
-                ++report.rejectedCommands;
-                report.diagnostics.push_back({command.line, command.column,
-                    L"The selected entity has no Transform component."});
-                continue;
+                throw std::runtime_error("The selected entity lost its Transform component during command execution.");
             }
 
             if (command.kind == SceneCommandKind::ResetTransform)
