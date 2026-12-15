@@ -37,4 +37,4 @@ The renderer adapter must implement SetSceneTransitionOverlay (or equivalent) by
 
 ## Verification
 
-GPlatform.SceneTransitionFramework covers an invalid asynchronous target, failure reporting, visibility restoration, and preservation of the previously active scene and generation. Run the test target with the supported Windows/MSVC CMake configuration; no build or runtime result is claimed by this source update.
+GPlatform.SceneTransitionFramework covers successful asynchronous activation, invalid-target failure reporting, visibility restoration, and preservation of the previously active scene and generation. Run the test target with the supported Windows/MSVC CMake configuration; no build or runtime result is claimed by this source update.
