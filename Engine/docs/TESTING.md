@@ -179,3 +179,34 @@ No hard real-time guarantee is made. The implementation uses general-purpose OS 
 
 ### Advanced event delivery semantics and limits
 The in-process AdvancedEventBus applies queue capacity to pending subscriber deliveries (active callbacks are outside the pending capacity). Under DropOldest, the lowest-priority queued delivery is evicted and recorded in the bounded dead-letter history with an explicit eviction reason; the dropped counter counts evicted deliveries, not whole published events. Dead-letter history retains at most 256 entries, so older records are discarded when that diagnostic buffer fills. A callback failure is distinguished from success even if its exception has an empty `what()` string. Retry is at-least-once: a callback that performs a side effect and then throws may perform that side effect again on retry. Consumers must therefore make retryable handlers idempotent. The bus does not provide durable storage, cross-process delivery, exactly-once effects, delayed retry scheduling, or per-subscriber deduplication. Concurrent calls to stop on the same instance and concurrent destruction/use are not a supported lifecycle contract. The new DropOldest dead-letter unit case is registered in `engine_advanced_events_unit`; it has not been built or executed in this session.
+
+## Repeated, sanitizer, and fuzz verification
+
+The host-local runner supports reproducible repeated execution and records the selected configuration in its JSON evidence report:
+
+```sh
+python3 tools/verify_engine.py --build ../Engine-build-release --config Release --jobs 4 --repeat 10
+python3 tools/verify_engine.py --build ../Engine-build-asan --config Debug --sanitizer address --repeat 3
+python3 tools/verify_engine.py --build ../Engine-build-asan-ubsan --config Debug --sanitizer address-undefined --repeat 3
+python3 tools/verify_engine.py --build ../Engine-build-tsan --config Debug --sanitizer thread --repeat 3
+```
+
+`--repeat N` runs the complete CTest suite with CTest's `until-fail:N` mode; the runner stops on the first failing iteration. It is not a claim that N successful runs have occurred until the command has actually completed. Keep build directories separate for each sanitizer configuration. ASan and UBSan can be combined; TSan must use its own build.
+
+### Coverage-guided fuzzing
+
+Fuzzing requires Clang and a working libFuzzer runtime:
+
+```sh
+python3 tools/verify_engine.py --build ../Engine-build-fuzz --config RelWithDebInfo --jobs 4 --fuzz --repeat 1
+```
+
+The `engine_config_archive_fuzzer` target sends bounded arbitrary byte sequences through the configuration parser and binary archive string/integer readers. The CTest smoke run executes 1,000 libFuzzer mutations with a 1 MiB maximum input. For longer campaigns, run the built fuzzer directly with a persistent corpus directory and retain crash artifacts:
+
+```sh
+./engine_config_archive_fuzzer -max_len=1048576 -max_total_time=3600 ./fuzz-corpus
+```
+
+Use a separate, versioned corpus per target and preserve any reproducer that crashes. The harness is an initial parser-coverage target, not exhaustive fuzz coverage of every Engine subsystem, ABI boundary, or plugin worker. Fuzzing is not available with MSVC through this target; use a supported Clang/libFuzzer toolchain.
+
+The report records source revision, host/toolchain details, sanitizer mode, fuzz mode, CTest inventory, and repeat count. A report is PASS only after configure, build, inventory, all selected CTest repetitions, and the required category gate succeed. Cross-platform qualification still requires separate native runs on each target OS/architecture. Sanitizer and fuzz options do not themselves prove absence of memory errors.

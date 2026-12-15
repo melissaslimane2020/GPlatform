@@ -98,9 +98,16 @@ def main() -> int:
     parser.add_argument("--build", type=Path)
     parser.add_argument("--config", default="Release")
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--repeat", type=int, default=1, help="repeat the complete CTest suite until failure")
+    parser.add_argument("--sanitizer", choices=("none", "address", "address-undefined", "thread"), default="none")
+    parser.add_argument("--fuzz", action="store_true", help="build and run the Clang libFuzzer smoke target")
     parser.add_argument("--report", type=Path)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
+    if args.repeat < 1:
+        parser.error("--repeat must be at least 1")
+    if args.fuzz and args.sanitizer != "none":
+        parser.error("--fuzz manages its own ASan/UBSan instrumentation; do not combine --fuzz with --sanitizer")
 
     if args.self_test:
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(VerificationPolicyTests)
@@ -139,7 +146,7 @@ def main() -> int:
                 inventory = []
         test_result = run_command(["ctest", "--test-dir", str(build),
                                    "-C", args.config, "--output-on-failure",
-                                   "--no-tests=error", "--parallel", "1"])
+                                   "--no-tests=error", "--parallel", "1"] +\n                                   (["--repeat", "until-fail:" + str(args.repeat)] if args.repeat > 1 else []))
 
     passed, reasons = evaluate_gate(
         configure["exit_code"] == 0, build_result["exit_code"] == 0,
@@ -153,7 +160,7 @@ def main() -> int:
                    "path": str(source)},
         "environment": {"os": platform.platform(), "architecture": platform.machine(),
                         "python": sys.version, "cmake": cmake_version["stdout"].strip(),
-                        "configuration": args.config, "jobs": max(1, args.jobs)},
+                        "configuration": args.config, "jobs": max(1, args.jobs),\n                        "sanitizer": args.sanitizer, "fuzzing_enabled": args.fuzz},
         "required_categories": list(REQUIRED),
         "test_inventory": inventory,
         "category_coverage": {category: sorted(name for name in inventory
@@ -174,8 +181,8 @@ def main() -> int:
             "stress_category_present": bool(classify_test_names(inventory, "stress")),
             "full_ctest_suite_passed": test_result["exit_code"] == 0,
             "portable_performance_claim": False,
-            "repeat_count": 1,
-            "note": "Stress output is retained in CTest stdout; repeated controlled runs and median/range analysis are separate work."
+            "repeat_count": args.repeat,
+            "note": "CTest repeats the complete suite until the first failure; preserve each stress CSV output and calculate median/range separately."
         },
         "failure_reasons": reasons,
         "created_unix_seconds": int(time.time()),
