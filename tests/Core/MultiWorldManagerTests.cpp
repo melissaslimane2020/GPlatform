@@ -131,6 +131,14 @@ namespace
         Require(manager.SetTimeScale("primary", 0.0f), "Zero time scale should be valid.");
         Require(manager.TickAll(0.1f) && ticks == 1, "Zero time scale should tick with zero delta.");
         Require(manager.StopWorld("primary"), "World stop failed.");
+        const auto previousWorldIdentity = manager.GetWorld("primary")->GetWorldId();
+        Require(manager.ResetWorld("primary"), "Stopped world reset failed.");
+        Require(manager.GetLifecycle("primary")->State() == WorldLifecycleState::Ready,
+            "Reset world did not return to Ready state.");
+        Require(manager.GetWorld("primary")->GetWorldId() != previousWorldIdentity,
+            "Reset world reused the previous runtime identity.");
+        Require(manager.StartWorld("primary"), "Reset world could not be restarted.");
+        Require(manager.StopWorld("primary"), "Reset world could not be stopped.");
         Require(manager.DestroyAll(), "Final world cleanup failed.");
     }
 }
