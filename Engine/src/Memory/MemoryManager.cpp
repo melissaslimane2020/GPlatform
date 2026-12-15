@@ -28,6 +28,30 @@ Result<void> MemoryManager::create_pool(std::string name,std::size_t block,std::
  pools_.emplace(std::move(name),PoolEntry{std::move(p),std::move(reservation)});
  return Result<void>::success();
 }
+void* MemoryManager::allocate(std::string_view category,std::size_t bytes,std::size_t alignment){
+ if(category.empty()||category=="general"||!bytes)return nullptr;
+ auto reservation=governor_.try_reserve(category,bytes);if(!reservation)return nullptr;
+ void* p=heap_.allocate(bytes,alignment);if(!p)return nullptr;
+ try{std::lock_guard l(categorized_mutex_);auto [it,ok]=categorized_live_.emplace(p,CategorizedAllocation{AllocationRecord{bytes,alignment},std::move(reservation)});if(!ok){heap_.deallocate(p,bytes,alignment);return nullptr;}}
+ catch(...){heap_.deallocate(p,bytes,alignment);return nullptr;}
+ return p;
+}
+void MemoryManager::deallocate(void* p)noexcept{
+ if(!p)return;
+ CategorizedAllocation allocation;
+ {std::lock_guard l(categorized_mutex_);auto i=categorized_live_.find(p);if(i!=categorized_live_.end()){allocation=std::move(i->second);categorized_live_.erase(i);}}
+ if(allocation.reservation){heap_.deallocate(p,allocation.record.bytes,allocation.record.alignment);allocation.reservation.reset();return;}
+ tracked_.deallocate(p);
+}
+std::size_t MemoryManager::live_allocations()const{
+ std::lock_guard l(categorized_mutex_);return tracked_.live_allocations()+categorized_live_.size();
+}
+std::size_t MemoryManager::live_bytes()const{
+ std::size_t bytes=tracked_.live_bytes();std::lock_guard l(categorized_mutex_);for(const auto& [_,a]:categorized_live_)bytes+=a.record.bytes;return bytes;
+}
+std::vector<std::pair<void*,AllocationRecord>> MemoryManager::leaks()const{
+ auto result=tracked_.leaks();std::lock_guard l(categorized_mutex_);result.reserve(result.size()+categorized_live_.size());for(const auto& [p,a]:categorized_live_)result.emplace_back(p,a.record);return result;
+}
 PoolAllocator* MemoryManager::pool(std::string_view name)noexcept{std::lock_guard l(mutex_);auto i=pools_.find(name);return i==pools_.end()?nullptr:i->second.allocator.get();}
 void* MemoryManager::allocate_from_pool(std::string_view name,std::size_t n,std::size_t a)noexcept{auto* p=pool(name);return p?p->allocate(n,a):nullptr;}
 void MemoryManager::deallocate_to_pool(std::string_view name,void* p)noexcept{if(auto* a=pool(name))a->deallocate(p);}
