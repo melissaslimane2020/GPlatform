@@ -14,6 +14,11 @@
 
 namespace GPlatform::Scene
 {
+    struct ManagedWorldCreatedEvent { std::string id; std::string name; std::uint64_t runtimeWorldId = 0; };
+    struct ManagedWorldDestroyedEvent { std::string id; std::uint64_t runtimeWorldId = 0; };
+    struct ManagedWorldActivatedEvent { std::string previousId; std::string currentId; };
+    struct ManagedWorldTickFailedEvent { std::string id; std::string reason; };
+
     struct ManagedWorldInfo
     {
         std::string id;
@@ -62,13 +67,19 @@ namespace GPlatform::Scene
 
             try
             {
-                auto lifecycle = std::make_unique<WorldLifecycleManager>(m_events);
+                auto worldEvents = std::make_unique<Core::EventBus>();
+                auto lifecycle = std::make_unique<WorldLifecycleManager>(worldEvents.get());
                 if (!lifecycle->Create(error)) return false;
                 Entry entry;
                 entry.name = name.empty() ? id : std::move(name);
+                entry.eventBus = std::move(worldEvents);
                 entry.lifecycle = std::move(lifecycle);
+                const std::string createdId = id;
+                const std::string createdName = entry.name;
+                const std::uint64_t runtimeWorldId = entry.lifecycle->GetWorld()->GetWorldId();
                 m_worlds.emplace(id, std::move(entry));
-                if (m_activeWorld.empty()) m_activeWorld = std::move(id);
+                if (m_activeWorld.empty()) m_activeWorld = id;
+                PublishManagerEvent(ManagedWorldCreatedEvent{createdId, createdName, runtimeWorldId});
                 ClearError();
                 return true;
             }
@@ -183,8 +194,10 @@ namespace GPlatform::Scene
                 {
                     allSucceeded = false;
                     if (!failures.empty()) failures += "; ";
-                    failures += id + ": " + (std::isfinite(scaledDelta)
-                        ? entry.lifecycle->LastError() : "scaled delta time overflow");
+                    const std::string reason = std::isfinite(scaledDelta)
+                        ? entry.lifecycle->LastError() : "scaled delta time overflow";
+                    failures += id + ": " + reason;
+                    PublishManagerEvent(ManagedWorldTickFailedEvent{id, reason});
                 }
             }
             m_isTicking = false;
@@ -219,7 +232,9 @@ namespace GPlatform::Scene
         {
             if (m_worlds.find(id) == m_worlds.end())
                 return Fail(error, "Cannot activate an unknown world ID.");
+            const std::string previous = m_activeWorld;
             m_activeWorld = id;
+            if (previous != id) PublishManagerEvent(ManagedWorldActivatedEvent{previous, id});
             ClearError();
             return true;
         }
@@ -229,11 +244,18 @@ namespace GPlatform::Scene
             if (m_isTicking) return Fail(error, "Worlds cannot be destroyed during a multi-world tick.");
             auto found = m_worlds.find(id);
             if (found == m_worlds.end()) return Fail(error, "World ID was not found.");
+            const auto runtimeWorldId = found->second.lifecycle->GetWorld()
+                ? found->second.lifecycle->GetWorld()->GetWorldId() : 0;
             if (!found->second.lifecycle->Shutdown())
                 return Fail(error, found->second.lifecycle->LastError());
             m_worlds.erase(found);
+            PublishManagerEvent(ManagedWorldDestroyedEvent{id, runtimeWorldId});
             if (m_activeWorld == id)
+            {
+                const std::string previous = m_activeWorld;
                 m_activeWorld = m_worlds.empty() ? std::string{} : m_worlds.begin()->first;
+                PublishManagerEvent(ManagedWorldActivatedEvent{previous, m_activeWorld});
+            }
             ClearError();
             return true;
         }
@@ -276,6 +298,16 @@ namespace GPlatform::Scene
         [[nodiscard]] const World* GetActiveWorld() const noexcept
         {
             return m_activeWorld.empty() ? nullptr : GetWorld(m_activeWorld);
+        }
+        [[nodiscard]] Core::EventBus* GetEventBus(const std::string& id) noexcept
+        {
+            Entry* entry = Find(id);
+            return entry ? entry->eventBus.get() : nullptr;
+        }
+        [[nodiscard]] const Core::EventBus* GetEventBus(const std::string& id) const noexcept
+        {
+            const Entry* entry = Find(id);
+            return entry ? entry->eventBus.get() : nullptr;
         }
         [[nodiscard]] WorldLifecycleManager* GetLifecycle(const std::string& id) noexcept
         {
@@ -336,6 +368,7 @@ namespace GPlatform::Scene
         struct Entry
         {
             std::string name;
+            std::unique_ptr<Core::EventBus> eventBus;
             std::unique_ptr<WorldLifecycleManager> lifecycle;
             float timeScale = 1.0f;
             bool tickingEnabled = true;
@@ -347,6 +380,12 @@ namespace GPlatform::Scene
         std::string m_activeWorld;
         std::string m_lastError;
         bool m_isTicking = false;
+
+        template<class Event> void PublishManagerEvent(const Event& event) noexcept
+        {
+            if (!m_events) return;
+            try { m_events->Publish(event); } catch (...) {}
+        }
 
         [[nodiscard]] Entry* Find(const std::string& id) noexcept
         {
