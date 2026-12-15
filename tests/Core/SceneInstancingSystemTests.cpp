@@ -13,6 +13,13 @@ namespace
         if (!condition) throw std::runtime_error(message);
     }
 
+    EntityId FindByName(const World& world, const std::string& name)
+    {
+        for (const Entity& entity : world.GetEntities())
+            if (entity.name == name) return entity.id;
+        return 0;
+    }
+
     Scene BuildSourceScene()
     {
         Scene source;
@@ -47,7 +54,9 @@ namespace
         Require(instancing.TemplateCount() == 1, "template was not registered");
 
         // A registered template is a snapshot, not a live alias to the source.
-        source.world.FindEntity(2)->name = "Changed source";
+        const EntityId sourcePlayer = FindByName(source.world, "Player");
+        Require(sourcePlayer != 0, "source player lookup failed");
+        source.world.FindEntity(sourcePlayer)->name = "Changed source";
         std::string firstId;
         std::string secondId;
         Require(instancing.InstantiateTemplate("combat-level", firstId, &error), error.c_str());
@@ -64,18 +73,23 @@ namespace
         Require(first->world.EntityCount() == 4 && second->world.EntityCount() == 4,
             "instance entity count is incorrect");
 
-        const EntityId firstPlayer = 2;
-        const EntityId secondPlayer = 2;
+        const EntityId firstPlayer = FindByName(first->world, "Player");
+        const EntityId secondPlayer = FindByName(second->world, "Player");
+        const EntityId firstRoot = FindByName(first->world, "Root");
+        const EntityId firstWeapon = FindByName(first->world, "Weapon");
+        const EntityId firstLight = FindByName(first->world, "Light");
+        Require(firstPlayer && secondPlayer && firstRoot && firstWeapon && firstLight,
+            "cloned entity lookup failed");
         Require(first->world.FindEntity(firstPlayer) &&
             first->world.FindEntity(firstPlayer)->name == "Player",
             "template snapshot was not isolated from later source edits");
-        Require(first->world.GetParent(3) == firstPlayer,
+        Require(first->world.GetParent(firstWeapon) == firstPlayer,
             "nested parent relationship was not cloned");
-        Require(first->world.GetParent(4) == 1,
+        Require(first->world.GetParent(firstLight) == firstRoot,
             "root child relationship was not cloned");
-        Require(first->world.GetSiblingIndex(4) == 1,
+        Require(first->world.GetSiblingIndex(firstLight) == 1,
             "sibling ordering was not cloned");
-        Require(!first->world.FindEntity(4)->enabled,
+        Require(!first->world.FindEntity(firstLight)->enabled,
             "entity enabled state was not cloned");
 
         const auto* firstTransform = first->world.GetComponent<TransformComponent>(firstPlayer);
@@ -87,7 +101,7 @@ namespace
             "model component was not cloned");
         Require(firstMaterial && firstMaterial->assetGuid == "soldier-material",
             "material component was not cloned");
-        const auto* audio = first->world.GetComponent<AudioSourceComponent>(3);
+        const auto* audio = first->world.GetComponent<AudioSourceComponent>(firstWeapon);
         Require(audio && audio->sources.size() == 1 &&
             audio->sources.front().assetGuid == "rifle-audio",
             "audio component data was not cloned");
