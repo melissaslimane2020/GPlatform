@@ -106,7 +106,7 @@ int main()
     }
     catch (...)
     {
-        Logger::Shutdown();
+        GPlatform::Core::Logger::Shutdown();
         std::filesystem::remove_all(root, error);
         throw;
     }
