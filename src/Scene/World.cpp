@@ -66,6 +66,8 @@ namespace GPlatform::Scene
           m_worldId(other.m_worldId),
           m_nextId(other.m_nextId),
           m_pools(std::move(other.m_pools)),
+          m_archetypes(std::move(other.m_archetypes)),
+          m_entityArchetypes(std::move(other.m_entityArchetypes)),
           m_events(other.m_events)
     {
         other.m_worldId = AllocateWorldId();
@@ -77,6 +79,8 @@ namespace GPlatform::Scene
         other.m_parents.clear();
         other.m_children.clear();
         other.m_pools.clear();
+        other.m_archetypes.clear();
+        other.m_entityArchetypes.clear();
     }
 
     World& World::operator=(World&& other)
@@ -91,6 +95,8 @@ namespace GPlatform::Scene
         m_worldId = other.m_worldId;
         m_nextId = other.m_nextId;
         m_pools = std::move(other.m_pools);
+        m_archetypes = std::move(other.m_archetypes);
+        m_entityArchetypes = std::move(other.m_entityArchetypes);
         m_events = other.m_events;
         other.m_worldId = replacementWorldId;
         other.m_nextId = 1;
@@ -205,6 +211,7 @@ namespace GPlatform::Scene
             }
             m_children.erase(current);
 
+            RemoveFromArchetype(current);
             const auto index = m_entityIndices.find(current);
             if (index == m_entityIndices.end()) continue;
             const std::size_t removedIndex = index->second;
