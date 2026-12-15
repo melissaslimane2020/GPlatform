@@ -5,7 +5,11 @@ include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
 option(GPLATFORM_DIAGNOSTICS_BUILD_TESTS "Build Diagnostics tests" OFF)
 option(GPLATFORM_DIAGNOSTICS_BUILD_EXAMPLES "Build Diagnostics examples" OFF)
-add_library(GPlatformDiagnostics src/Diagnostics.cpp src/Logger.cpp src/Metrics.cpp src/Tracing.cpp src/CrashReporter.cpp src/Exporters.cpp\n integrations/RuntimeDiagnosticsAdapter.cpp integrations/SceneDiagnosticsAdapter.cpp\n integrations/RendererDiagnosticsAdapter.cpp integrations/AudioDiagnosticsAdapter.cpp\n integrations/EventsDiagnosticsAdapter.cpp integrations/MemoryDiagnosticsAdapter.cpp\n integrations/ProjectDiagnosticsAdapter.cpp integrations/PluginDiagnosticsAdapter.cpp)
+add_library(GPlatformDiagnostics src/Diagnostics.cpp src/Logger.cpp src/Metrics.cpp src/Tracing.cpp src/CrashReporter.cpp src/Exporters.cpp
+ integrations/RuntimeDiagnosticsAdapter.cpp integrations/SceneDiagnosticsAdapter.cpp
+ integrations/RendererDiagnosticsAdapter.cpp integrations/AudioDiagnosticsAdapter.cpp
+ integrations/EventsDiagnosticsAdapter.cpp integrations/MemoryDiagnosticsAdapter.cpp
+ integrations/ProjectDiagnosticsAdapter.cpp integrations/PluginDiagnosticsAdapter.cpp)
 add_library(GPlatform::Diagnostics ALIAS GPlatformDiagnostics)
 set_target_properties(GPlatformDiagnostics PROPERTIES EXPORT_NAME Diagnostics POSITION_INDEPENDENT_CODE ON)
 target_compile_features(GPlatformDiagnostics PUBLIC cxx_std_20)
