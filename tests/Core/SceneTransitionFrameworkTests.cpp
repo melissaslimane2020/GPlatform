@@ -104,6 +104,8 @@ int main()
     {
         TestFailedLoadPreservesActiveScene();
         std::cout << "PASS failed-load rollback and fade restoration\n";
+        TestSuccessfulSceneActivation();
+        std::cout << "PASS successful asynchronous scene activation\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& exception)
