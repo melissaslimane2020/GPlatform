@@ -54,8 +54,12 @@ namespace GPlatform::Scene
 
                 std::uint64_t nextId = 1;
                 std::string readError;
-                const auto existing = ReadUnlocked(&readError);
+                std::uintmax_t validBytes = 0;
+                const auto existing = ReadUnlocked(&readError, &validBytes);
                 if (!readError.empty()) return Fail(error, readError);
+                if (std::filesystem::exists(m_filePath) &&
+                    std::filesystem::file_size(m_filePath) > validBytes)
+                    std::filesystem::resize_file(m_filePath, validBytes);
                 if (!existing.empty()) nextId = existing.back().id + 1;
                 record.id = nextId;
                 if (record.timestampUnixMs == 0)
@@ -198,9 +202,11 @@ namespace GPlatform::Scene
             if (!GetU32(data, p, size) || size > MaxStringBytes || data.size() - p < size) return false;
             value.assign(data.data() + p, size); p += size; return true;
         }
-        std::vector<CommandHistoryRecord> ReadUnlocked(std::string* error) const
+        std::vector<CommandHistoryRecord> ReadUnlocked(std::string* error,
+            std::uintmax_t* validBytes = nullptr) const
         {
             std::vector<CommandHistoryRecord> records;
+            if (validBytes) *validBytes = 0;
             if (!std::filesystem::exists(m_filePath)) return records;
             std::ifstream in(m_filePath, std::ios::binary);
             if (!in) { Fail(error, "Could not open command history."); return records; }
@@ -209,6 +215,7 @@ namespace GPlatform::Scene
             if (in.gcount() == 0) return records;
             if (in.gcount() != 4 || !std::equal(magic, magic + 4, Magic))
             { Fail(error, "Command history header is invalid."); return {}; }
+            if (validBytes) *validBytes = 4;
 
             for (;;)
             {
@@ -244,6 +251,7 @@ namespace GPlatform::Scene
                 }
                 if (p != payload.size()) { Fail(error, "A command history record has trailing data."); return {}; }
                 records.push_back(std::move(r));
+                if (validBytes) *validBytes = static_cast<std::uintmax_t>(in.tellg());
             }
             return records;
         }
