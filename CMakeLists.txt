@@ -648,8 +648,10 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformEntityTargetResolutionTests
         tests/Core/EntityTargetResolutionTests.cpp
+        src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformEntityTargetResolutionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformEntityTargetResolutionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformEntityTargetResolutionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformEntityTargetResolutionTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.EntityTargetResolution COMMAND GPlatformEntityTargetResolutionTests)
