@@ -681,6 +681,8 @@ namespace GPlatform::Editor
 
     void EditorPanels::Shutdown() noexcept
     {
+        (void)m_commandScheduler.CancelAll();
+        m_scheduledCommandScene = nullptr;
         (void)m_audioPreview.Stop();
         m_undoHistory.clear();
         m_redoHistory.clear();
