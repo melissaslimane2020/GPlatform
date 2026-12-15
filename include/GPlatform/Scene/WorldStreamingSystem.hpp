@@ -132,8 +132,8 @@ namespace GPlatform::Scene
             for (auto& [key, region] : m_regions)
             {
                 if (!region.resident || region.loading || region.saving) continue;
-                const auto dx = std::abs(key.x - center.x);
-                const auto dz = std::abs(key.z - center.z);
+                const auto dx = std::abs(static_cast<std::int64_t>(key.x) - center.x);
+                const auto dz = std::abs(static_cast<std::int64_t>(key.z) - center.z);
                 if (std::max(dx, dz) > m_config.unloadRadius)
                     StartSave(key, region, world);
             }
@@ -248,8 +248,16 @@ namespace GPlatform::Scene
             for (const auto& entity : world.GetEntities())
             {
                 const auto* transform = world.GetComponent<TransformComponent>(entity.id);
-                if (!transform) continue;
-                if (ToRegion(transform->position[0], transform->position[2]) != key) continue;
+                if (!transform || !std::isfinite(transform->position[0]) ||
+                    !std::isfinite(transform->position[2])) continue;
+                const double regionX = std::floor(static_cast<double>(transform->position[0]) / m_config.regionSize);
+                const double regionZ = std::floor(static_cast<double>(transform->position[2]) / m_config.regionSize);
+                if (regionX < std::numeric_limits<std::int32_t>::min() ||
+                    regionX > std::numeric_limits<std::int32_t>::max() ||
+                    regionZ < std::numeric_limits<std::int32_t>::min() ||
+                    regionZ > std::numeric_limits<std::int32_t>::max()) continue;
+                if (WorldRegionKey{static_cast<std::int32_t>(regionX),
+                    static_cast<std::int32_t>(regionZ)} != key) continue;
                 const EntityId copyId = snapshot->CreateEntity(entity.name, entity.id);
                 if (auto* copy = snapshot->FindEntity(copyId)) copy->enabled = entity.enabled;
                 if (!world.CopyEntityComponentsTo(entity.id, *snapshot, copyId))
