@@ -112,9 +112,10 @@ namespace
             "could not edit first instance");
         Require(first->world.FindEntity(firstPlayer)->name == "Player",
             "entity lookup unexpectedly changed");
+        const EntityId templatePlayer = FindByName(savedTemplate->world, "Player");
         Require(second->world.GetComponent<TransformComponent>(secondPlayer)->position[1] == 3.0f,
             "editing one instance changed another instance");
-        Require(savedTemplate->world.GetComponent<TransformComponent>(secondPlayer)->position[1] == 3.0f,
+        Require(savedTemplate->world.GetComponent<TransformComponent>(templatePlayer)->position[1] == 3.0f,
             "editing an instance changed its template");
 
         Require(instancing.GetInstanceTemplateId(firstId) &&
@@ -175,6 +176,7 @@ int main()
     try
     {
         TestTemplateInstancesAreIndependent();
+        TestSceneManagerIntegration();
         TestInvalidTemplateAndDirectSceneClone();
         std::cout << "PASS independent scene instances, templates, hierarchy and component cloning\n";
         return EXIT_SUCCESS;
