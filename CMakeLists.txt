@@ -173,6 +173,14 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.WorldTransitions COMMAND GPlatformWorldTransitionTests)
     set_tests_properties(GPlatform.WorldTransitions PROPERTIES LABELS "world;transition;integration" TIMEOUT 60)
 
+    add_executable(GPlatformSceneTransitionFrameworkTests tests/Core/SceneTransitionFrameworkTests.cpp)
+    target_include_directories(GPlatformSceneTransitionFrameworkTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformSceneTransitionFrameworkTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSceneTransitionFrameworkTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSceneTransitionFrameworkTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.SceneTransitionFramework COMMAND GPlatformSceneTransitionFrameworkTests)
+    set_tests_properties(GPlatform.SceneTransitionFramework PROPERTIES LABELS "scene;transition;integration" TIMEOUT 60)
+
     add_executable(GPlatformWorldHierarchyTests
         tests/Core/WorldHierarchyManagerTests.cpp
     )
