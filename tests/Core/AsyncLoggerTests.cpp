@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -24,6 +25,20 @@ namespace
         }
     }
 
+
+
+    class FailingSink final : public GPlatform::Core::ILogSink
+    {
+    public:
+        bool Write(const GPlatform::Core::LogRecord&) override
+        {
+            throw std::runtime_error("intentional sink failure");
+        }
+        bool Flush() override
+        {
+            throw std::runtime_error("intentional sink flush failure");
+        }
+    };
 
     class CapturingSink final : public GPlatform::Core::ILogSink
     {
@@ -58,9 +73,12 @@ namespace
         const auto sinkId = Logger::AddSink(sink);
         Require(sinkId != 0, "Logger rejected a valid custom output sink.");
         Require(Logger::SinkCount() >= 1, "Registered output sink was not retained.");
+        const auto failingSinkId = Logger::AddSink(std::make_shared<FailingSink>());
+        Require(failingSinkId != 0, "Logger rejected the failure-isolation test sink.");
 
         Logger::Write(LogLevel::Warning, L"custom-sink-record-سلام", L"Tests", L"OutputSinks");
-        Require(Logger::Flush(), "Logger did not flush the custom output sink.");
+        Require(!Logger::Flush(), "Logger did not report a failing custom sink Flush.");
+        Require(sink->writes.load() == 1, "A failing sink prevented delivery to another output sink.");
         Require(sink->writes.load() == 1, "Custom sink did not receive exactly one asynchronous record.");
         Require(sink->flushes.load() > 0, "Custom sink Flush was not invoked.");
         {
@@ -69,6 +87,8 @@ namespace
                 "Custom sink received a corrupted or unexpected log record.");
         }
 
+        Require(Logger::RemoveSink(failingSinkId), "Logger failed to remove the failing output sink.");
+        Require(Logger::Flush(), "Logger did not recover after removing the failing sink.");
         Require(Logger::RemoveSink(sinkId), "Logger failed to remove a registered output sink.");
         Require(!Logger::RemoveSink(sinkId), "Logger removed the same output sink more than once.");
         Logger::Write(LogLevel::Warning, L"must-not-reach-removed-sink", L"Tests", L"OutputSinks");
