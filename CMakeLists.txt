@@ -750,3 +750,21 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.WorldIntegrationStress PROPERTIES
         LABELS "world;integration;stress;concurrency" TIMEOUT 180)
 endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformAdditiveSceneLoadingTests
+        tests/Core/AdditiveSceneLoadingTests.cpp
+    )
+    target_include_directories(GPlatformAdditiveSceneLoadingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformAdditiveSceneLoadingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAdditiveSceneLoadingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAdditiveSceneLoadingTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformAdditiveSceneLoadingTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformAdditiveSceneLoadingTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.AdditiveSceneLoading COMMAND GPlatformAdditiveSceneLoadingTests)
+    set_tests_properties(GPlatform.AdditiveSceneLoading PROPERTIES
+        LABELS "scene;additive;async;integration" TIMEOUT 90)
+endif()
