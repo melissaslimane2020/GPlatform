@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Scene/CommandPermissionSystem.hpp"
 #include "GPlatform/Scene/ConditionalCommandProcessor.hpp"
 #include "GPlatform/Scene/CommandHistoryStore.hpp"
 #include "GPlatform/Scene/CommandDependencyGraph.hpp"
@@ -417,6 +418,59 @@ namespace GPlatform::Scene
             ++lineNumber;
         }
         return result;
+    }
+
+    SceneCommandReport SceneCommandProcessor::ApplyAuthorized(
+        const std::wstring& instructions, Scene& scene, const EntityId selectedEntity,
+        const CommandPermissionContext& permission, Core::LinearArena* scratchMemory)
+    {
+        SceneCommandReport report{};
+        report.selectedEntity = selectedEntity;
+
+        const auto conditional = ConditionalCommandProcessor::Resolve(
+            instructions, scene, selectedEntity);
+        if (!conditional.succeeded)
+        {
+            report.rejectedCommands = (std::max)(std::size_t{1}, conditional.diagnostics.size());
+            report.diagnostics = conditional.diagnostics;
+            report.summary = L"Command batch rejected: authorization preflight could not resolve conditional statements.";
+            PersistCommandHistory(instructions, report);
+            return report;
+        }
+
+        const auto parsed = SceneCommandParser::Parse(conditional.instructions);
+        report.parsedCommands = parsed.commands.size();
+        if (!parsed.Succeeded())
+        {
+            report.rejectedCommands = (std::max)(std::size_t{1}, parsed.diagnostics.size());
+            report.diagnostics = parsed.diagnostics;
+            report.summary = L"Command batch rejected: parsing failed before permission evaluation.";
+            PersistCommandHistory(instructions, report);
+            return report;
+        }
+        if (parsed.commands.empty())
+        {
+            report.summary = L"Conditional command batch completed without executable operations.";
+            PersistCommandHistory(instructions, report);
+            return report;
+        }
+
+        const auto decision = CommandPermissionEvaluator::Authorize(
+            parsed.commands, permission, selectedEntity);
+        if (!decision.allowed)
+        {
+            const auto index = (std::min)(decision.commandIndex, parsed.commands.size() - 1);
+            const auto& command = parsed.commands[index];
+            report.rejectedCommands = parsed.commands.size();
+            report.diagnostics.push_back({command.line, command.column, decision.reason});
+            report.summary = L"Command batch rejected by the command permission system; no scene changes were applied.";
+            PersistCommandHistory(instructions, report);
+            return report;
+        }
+
+        // Authorization is complete before entering the existing validation,
+        // dependency, transaction, and mutation pipeline.
+        return Apply(instructions, scene, selectedEntity, scratchMemory);
     }
 
     SceneCommandReport SceneCommandProcessor::Apply(
