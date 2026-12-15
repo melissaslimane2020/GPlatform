@@ -171,6 +171,7 @@ add_executable(GPlatform WIN32
     Core/EngineRuntime.cpp
     Scene/SceneCommandProcessor.cpp
     Editor/EditorPanels.cpp
+    Editor/LogViewerWindow.cpp
     Editor/Theme.cpp
     Editor/ThemeTokens.cpp
     Editor/ThemeProfile.cpp
