@@ -202,6 +202,10 @@ int main()
         std::cout << "PASS asynchronous region load, ECS commit, persistence and unload\n";
         TestSaveFailureRetainsLiveEntities();
         std::cout << "PASS failed region persistence retains live ECS entities\n";
+        TestWorldPartitioningAndSpatialQueries();
+        std::cout << "PASS world partition assignment, migration, spatial queries and invariants\\n";
+        TestWorldPartitioningRejectsInvalidConfiguration();
+        std::cout << "PASS world partition configuration validation\\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)
