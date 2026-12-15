@@ -112,14 +112,14 @@ def main() -> int:
         return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
 
     source = args.source.resolve()
-    build = (args.build or source / "build-verification").resolve()
+    build = (args.build or source.parent / (source.name + "-build-verification")).resolve()
     report_path = (args.report or build / "engine-verification-report.json").resolve()
     install_prefix = build / "package-install"
     consumer_source = source / "tests" / "Packaging" / "ConsumerSmoke"
     consumer_build = build / "installed-consumer-build"
-    build.mkdir(parents=True, exist_ok=True)
 
     revision, clean = git_metadata(source)
+    build.mkdir(parents=True, exist_ok=True)
     cmake_version = run_command(["cmake", "--version"])
     ctest_version = run_command(["ctest", "--version"])
     configure_args = [
