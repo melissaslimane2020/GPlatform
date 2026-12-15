@@ -157,7 +157,8 @@ namespace GPlatform::Core
         state.written = 0;
         state.dropped = 0;
         state.filtered = 0;
-        state.filter = std::make_shared<const LogFilter>();
+        std::atomic_store_explicit(&state.filter,
+            std::make_shared<const LogFilter>(), std::memory_order_release);
         state.stopping = false;
         state.writing = false;
         try
