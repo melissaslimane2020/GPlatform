@@ -785,3 +785,13 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.AdditiveSceneLoading PROPERTIES
         LABELS "scene;additive;async;integration" TIMEOUT 90)
 endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformSceneReferenceManagementTests
+        tests/Core/SceneReferenceManagementTests.cpp
+    )
+    target_include_directories(GPlatformSceneReferenceManagementTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformSceneReferenceManagementTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SceneReferenceManagement COMMAND GPlatformSceneReferenceManagementTests)
+endif()
