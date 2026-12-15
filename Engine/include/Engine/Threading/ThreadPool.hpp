@@ -15,10 +15,12 @@
 #include <vector>
 #include <stdexcept>
 #include <string>
+#include <optional>
 namespace Engine {
 class TaskCancelled final : public std::runtime_error {
 public: TaskCancelled():std::runtime_error("Task was cancelled before execution"){}
 };
+class TaskDeadlineExceeded final : public std::runtime_error { public: TaskDeadlineExceeded():std::runtime_error("Task deadline expired before execution"){} };
 class CancellationToken {
  std::shared_ptr<std::atomic_bool> state_;
  explicit CancellationToken(std::shared_ptr<std::atomic_bool> state):state_(std::move(state)){}
@@ -35,9 +37,19 @@ template<class R> struct TaskSubmission {
  bool cancellation_requested()const noexcept{return cancellation.stop_requested();}
 };
 enum class TaskPriority : std::uint8_t { Background=0, Normal=1, High=2 };
+struct TaskOptions {
+ using Clock=std::chrono::steady_clock;
+ TaskPriority priority{TaskPriority::Normal};
+ std::optional<Clock::time_point> deadline{};
+ bool skip_if_deadline_missed{false};
+ std::uint32_t max_retries{0};
+};
 struct ThreadPoolStats {
  std::uint64_t submitted{0}, completed{0}, stolen{0}, queued{0}, active{0};
  std::uint64_t steal_attempts{0}, failed_steals{0};
+ std::uint64_t deadline_misses{0}, retries{0}, failed{0};
+ std::uint64_t total_queue_wait_ns{0}, max_queue_wait_ns{0};
+ std::uint64_t total_execution_ns{0}, max_execution_ns{0};
 };
 class ThreadPool {
  struct WorkItem {
@@ -45,6 +57,8 @@ class ThreadPool {
   TaskPriority priority{TaskPriority::Normal};
   std::uint64_t sequence{0};
   std::chrono::steady_clock::time_point enqueued;
+  std::optional<TaskOptions::Clock::time_point> deadline;
+  bool skip_if_deadline_missed{false};
  };
  struct WorkerQueue { std::mutex mutex; std::deque<WorkItem> items; };
  std::mutex lifecycle_mutex_, global_mutex_;
@@ -59,6 +73,8 @@ class ThreadPool {
  std::atomic_bool stopping_{false};
  std::atomic<std::uint64_t> queued_{0},active_{0},submitted_{0},completed_{0},stolen_{0},sequence_{0};
  std::atomic<std::uint64_t> steal_attempts_{0},failed_steals_{0};
+ std::atomic<std::uint64_t> deadline_misses_{0},retries_{0},failed_{0};
+ std::atomic<std::uint64_t> total_queue_wait_ns_{0},max_queue_wait_ns_{0},total_execution_ns_{0},max_execution_ns_{0};
  static thread_local ThreadPool* current_pool_;
  static thread_local std::size_t current_worker_;
  void worker(std::size_t index);
@@ -68,6 +84,7 @@ class ThreadPool {
  bool steal(std::size_t thief,WorkItem& out);
  bool take_best(std::deque<WorkItem>& queue,WorkItem& out,bool prefer_newest=false);
  void enqueue(std::function<void()> job,TaskPriority priority);
+ void enqueue(std::function<void()> job,const TaskOptions& options);
 public:
  explicit ThreadPool(std::size_t count=0);
  ~ThreadPool();
@@ -85,6 +102,35 @@ public:
   enqueue([task]{(*task)();},priority);
   return result;
  }
+
+ template<class F>
+ auto submit_with_options(TaskOptions options,F&& function)->std::future<std::invoke_result_t<std::decay_t<F>&>> {
+  using Fn=std::decay_t<F>;using R=std::invoke_result_t<Fn&>;
+  struct State { std::promise<R> promise; Fn fn; TaskOptions options; std::uint32_t attempts{0}; };
+  auto state=std::make_shared<State>(State{{},std::forward<F>(function),options,0});
+  auto future=state->promise.get_future();
+  auto job=std::make_shared<std::function<void()>>();
+  *job=[this,state,job]() mutable {
+   if(state->options.skip_if_deadline_missed&&state->options.deadline&&TaskOptions::Clock::now()>*state->options.deadline) {
+    try{state->promise.set_exception(std::make_exception_ptr(TaskDeadlineExceeded()));}catch(...){} return;
+   }
+   try {
+    if constexpr(std::is_void_v<R>){std::invoke(state->fn);state->promise.set_value();}
+    else state->promise.set_value(std::invoke(state->fn));
+   } catch(...) {
+    auto error=std::current_exception();
+    if(state->attempts<state->options.max_retries&&!stopping_.load(std::memory_order_acquire)) {
+     ++state->attempts;retries_.fetch_add(1,std::memory_order_relaxed);
+     try{enqueue(*job,state->options);return;}catch(...){error=std::current_exception();}
+    }
+    failed_.fetch_add(1,std::memory_order_relaxed);
+    try{state->promise.set_exception(error);}catch(...){}
+   }
+  };
+  enqueue(*job,state->options);
+  return future;
+ }
+
  template<class F>
  auto submit_cancellable(F&& function,TaskPriority priority=TaskPriority::Normal)
   ->TaskSubmission<std::invoke_result_t<F,CancellationToken>> {
