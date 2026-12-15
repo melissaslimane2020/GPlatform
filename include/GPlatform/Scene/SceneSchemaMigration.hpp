@@ -34,7 +34,7 @@ public:
     std::istringstream in(line);std::string cmd,sid,asset,bus;std::uint64_t id=0;float vol=0,pitch=0,p[3]{},minD=0,maxD=0;int loop=0,stream=0,spatial=0;
     if(!(in>>cmd>>id>>std::quoted(sid)>>std::quoted(asset)>>std::quoted(bus)>>vol>>pitch>>loop>>stream>>spatial>>p[0]>>p[1]>>p[2]>>minD>>maxD)){SetError(error,"Malformed v5 AUDIO_SOURCE record.");return false;}
     in>>std::ws;if(!in.eof()){SetError(error,"Unexpected v5 AUDIO_SOURCE fields.");return false;}
-    std::ostringstream o;o<<std::setprecision(std::numeric_limits<float>::max_digits10)<<"AUDIO_SOURCE "<<id<<' '<<std::quoted(sid)<<' '<<std::quoted(asset)<<' '<<std::quoted(bus)<<' '<<vol<<' '<<pitch<<' '<<loop<<' '<<stream<<' '<<spatial<<' '<<p[0]<<' '<<p[1]<<' '<<p[2]<<' '<<minD<<' '<<maxD<<' '<<std::quoted(std::string{})<<' '<<1.0f<<' '<<0.5f<<' '<<1;out.push_back(o.str());
+    std::ostringstream o;o<<std::setprecision(std::numeric_limits<float>::max_digits10)<<"AUDIO_SOURCE "<<id<<' '<<std::quoted(sid)<<' '<<std::quoted(asset)<<' '<<std::quoted(bus)<<' '<<vol<<' '<<pitch<<' '<<loop<<' '<<stream<<' '<<spatial<<' '<<p[0]<<' '<<p[1]<<' '<<p[2]<<' '<<minD<<' '<<maxD<<' '<<std::quoted(std::string{})<<' '<<1.0f<<' '<<1.0f<<' '<<1;out.push_back(o.str());
    }rows.swap(out);return true;
   });
   (void)r.Register(6,[](Records& rows,std::string* error){

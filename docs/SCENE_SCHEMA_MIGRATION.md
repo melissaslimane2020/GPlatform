@@ -1,3 +1,3 @@
- # Scene Schema Migration Framework
+# Scene Schema Migration Framework
 
 SceneSchemaMigrationRegistry is the sequential, transactional migration pipeline called by SceneSerializer::Load. Each step advances exactly one schema version. Missing steps, unsupported version ranges, and malformed legacy records fail closed. Migration operates on a copy and replaces the caller's records only after every step succeeds. The default registry migrates versions 1–8; v5 and v6 audio records are expanded to the current representation. The loader parses normalized current-schema records into a staging Scene before replacing the live scene. Add future versions by registering a one-version step and updating CurrentVersion and the save header together.

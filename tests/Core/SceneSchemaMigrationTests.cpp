@@ -10,7 +10,7 @@ int main(){
  std::string error;
  if(!r.Migrate(rows,5,8,&error)||rows.size()!=2)return EXIT_FAILURE;
  if(rows[0]!="ENTITY 7 1 \"Audio entity\"")return EXIT_FAILURE;
- if(rows[1].find("\"\" 1 ")==std::string::npos||rows[1].find("0.5 1 1")==std::string::npos)return EXIT_FAILURE;
+ if(rows[1].find("\"\" 1 ")==std::string::npos||rows[1].find("1 1 1 1")==std::string::npos)return EXIT_FAILURE;
  const auto current=rows;
  if(!r.Migrate(rows,8,8,&error)||rows!=current)return EXIT_FAILURE;
  auto malformed=SceneSchemaMigrationRegistry::Records{"AUDIO_SOURCE 7 \"engine\""};
