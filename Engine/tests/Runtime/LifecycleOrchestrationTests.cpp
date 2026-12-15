@@ -48,7 +48,7 @@ int main(int argc,char** argv){
   assert(failed.add_subsystem(std::make_unique<LifecycleProbe>("bad",&rollback,nullptr,true),{"good"}));
   assert(failed.initialize(1));assert(!failed.start());assert(failed.state()==Engine::EngineState::Initialized);
   assert((rollback.values==std::vector<std::string>{"init:good","init:bad","start:good","start:bad","pause:bad","pause:good"}));
-  assert(failed.start()==false); // failed subsystem remains a deterministic start failure
+  assert(!failed.start()); // failed subsystem remains a deterministic start failure
   failed.shutdown();assert(failed.state()==Engine::EngineState::Stopped);
   Engine::EngineRuntime never_started;never_started.shutdown();assert(never_started.state()==Engine::EngineState::Stopped);
   return 0;
