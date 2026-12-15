@@ -527,7 +527,6 @@ int main()
         Require(queryWorld.RemoveComponent<QueryDisabled>(charlie));
         Require(queryWorld.AddComponent<QueryTeam>(charlie, QueryTeam{1}).value == 1);
         Require(healthyTeamOne.Count() == 3);
-        Require(!queryWorld.Query().With<QueryDisabled>().Without<QueryDisabled>().Empty());
         Require(queryWorld.Query().With<QueryDisabled>().Without<QueryDisabled>().Count() == 0);
         Require(queryWorld.Query().With<QueryHealth>().Where<QueryHealth>(
             [](const QueryHealth& health) { return health.value > 200; }).Empty());
