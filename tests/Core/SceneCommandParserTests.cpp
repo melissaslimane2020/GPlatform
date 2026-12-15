@@ -292,14 +292,14 @@ int main()
         const EntityId entity = scene.world.CreateEntity("NestedBranch");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF (NOT entity.exists) OR (scene.entity_count >= 1)\\n"
-            L"IF transform.scale.x == 1\\n"
-            L"move x=6\\n"
-            L"ELSE\\n"
-            L"move x=8\\n"
-            L"ENDIF\\n"
-            L"ELSE\\n"
-            L"move x=99\\n"
+            L"IF (NOT entity.exists) OR (scene.entity_count >= 1)\n"
+            L"IF transform.scale.x == 1\n"
+            L"move x=6\n"
+            L"ELSE\n"
+            L"move x=8\n"
+            L"ENDIF\n"
+            L"ELSE\n"
+            L"move x=99\n"
             L"ENDIF", scene, entity);
         assert(report.appliedCommands == 1);
         const auto* transform = scene.world.GetComponent<TransformComponent>(entity);
