@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <mutex>
@@ -120,6 +121,17 @@ namespace GPlatform::Scene
             if (metadata.kind != kind) return false;
             if (metadata.minimum && metadata.maximum && *metadata.minimum > *metadata.maximum) return false;
             if (metadata.minimumLength > metadata.maximumLength) return false;
+            if (metadata.defaultValue)
+            {
+                Field defaultValue{};
+                if (!FromValue(*metadata.defaultValue, defaultValue) ||
+                    !Validate(metadata, *metadata.defaultValue, nullptr)) return false;
+            }
+            for (const auto& allowed : metadata.allowedValues)
+            {
+                Field allowedValue{};
+                if (!FromValue(allowed, allowedValue)) return false;
+            }
 
             std::unique_lock lock(m_mutex);
             const auto found = m_byId.find(componentId);
@@ -314,6 +326,7 @@ namespace GPlatform::Scene
             const std::string& propertyId, const ComponentPropertyValue& value,
             std::string* error = nullptr) const
         {
+            if (error) error->clear();
             std::function<bool(World&, EntityId, const ComponentPropertyValue&, std::string*)> setter;
             {
                 std::shared_lock lock(m_mutex);
@@ -334,7 +347,7 @@ namespace GPlatform::Scene
             return setter(world, entity, value, error);
         }
 
-        [[nodiscard]] std::size_t ComponentCount() const noexcept
+        [[nodiscard]] std::size_t ComponentCount() const
         {
             std::shared_lock lock(m_mutex);
             return m_byId.size();
