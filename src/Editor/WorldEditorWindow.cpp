@@ -1,0 +1,356 @@
+#include "GPlatform/Editor/WorldEditorWindow.hpp"
+#include "GPlatform/Scene/MultiWorldManager.hpp"
+#include "GPlatform/Scene/WorldHierarchyManager.hpp"
+#include "GPlatform/Scene/WorldPersistenceSystem.hpp"
+
+#include <commdlg.h>
+#include <commctrl.h>
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace GPlatform::Editor
+{
+namespace
+{
+    constexpr wchar_t ClassName[] = L"GPlatform.WorldEditor.Window";
+    constexpr int WorldListId = 15001, EntityListId = 15002, WorldNameId = 15003,
+        EntityNameId = 15004, StatusId = 15005;
+    constexpr int CreateWorldId = 15010, ActivateWorldId = 15011, InitializeWorldId = 15012,
+        StartWorldId = 15013, PauseWorldId = 15014, ResumeWorldId = 15015,
+        StopWorldId = 15016, DestroyWorldId = 15017, CreateEntityId = 15020,
+        DeleteEntityId = 15021, RenameEntityId = 15022, AddTransformId = 15023,
+        RemoveTransformId = 15024, AddModelId = 15025, RemoveModelId = 15026,
+        SaveWorldId = 15030, LoadWorldId = 15031, ValidateWorldId = 15032;
+
+    HWND g_window = nullptr, g_worlds = nullptr, g_entities = nullptr,
+        g_worldName = nullptr, g_entityName = nullptr, g_status = nullptr;
+    HINSTANCE g_instance = nullptr;
+    Scene::MultiWorldManager g_manager;
+    Scene::WorldPersistenceSystem g_persistence;
+    std::uint64_t g_nextWorld = 1;
+    std::vector<std::string> g_worldIds;
+
+    HWND Control(HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style,
+        int x, int y, int w, int h, int id)
+    {
+        return CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style,
+            x, y, w, h, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+            g_instance, nullptr);
+    }
+
+    std::string Utf8(const std::wstring& value)
+    {
+        if (value.empty()) return {};
+        const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+            static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+        if (count <= 0) return {};
+        std::string result(static_cast<std::size_t>(count), '\0');
+        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+            static_cast<int>(value.size()), result.data(), count, nullptr, nullptr);
+        return result;
+    }
+
+    std::wstring ReadText(HWND control)
+    {
+        const int length = GetWindowTextLengthW(control);
+        std::wstring value(static_cast<std::size_t>((std::max)(0, length)) + 1, L'\0');
+        const int copied = GetWindowTextW(control, value.data(), length + 1);
+        value.resize(static_cast<std::size_t>((std::max)(0, copied)));
+        return value;
+    }
+
+    void Status(const std::wstring& message)
+    {
+        if (g_status) SetWindowTextW(g_status, message.c_str());
+    }
+
+    std::string SelectedWorldId()
+    {
+        const LRESULT index = SendMessageW(g_worlds, LB_GETCURSEL, 0, 0);
+        return index >= 0 && static_cast<std::size_t>(index) < g_worldIds.size()
+            ? g_worldIds[static_cast<std::size_t>(index)] : std::string{};
+    }
+
+    Scene::World* SelectedWorld()
+    {
+        const auto id = SelectedWorldId();
+        return id.empty() ? nullptr : g_manager.GetWorld(id);
+    }
+
+    Scene::EntityId SelectedEntity()
+    {
+        const LRESULT index = SendMessageW(g_entities, LB_GETCURSEL, 0, 0);
+        if (index == LB_ERR) return 0;
+        return static_cast<Scene::EntityId>(SendMessageW(g_entities, LB_GETITEMDATA,
+            static_cast<WPARAM>(index), 0));
+    }
+
+    void RefreshWorlds(const std::string& preferred = {})
+    {
+        if (!g_worlds) return;
+        SendMessageW(g_worlds, LB_RESETCONTENT, 0, 0);
+        g_worldIds.clear();
+        const auto worlds = g_manager.ListWorlds();
+        for (const auto& world : worlds)
+        {
+            const wchar_t* state = L"Created";
+            switch (world.state)
+            {
+            case Scene::WorldLifecycleState::Ready: state = L"Ready"; break;
+            case Scene::WorldLifecycleState::Running: state = L"Running"; break;
+            case Scene::WorldLifecycleState::Paused: state = L"Paused"; break;
+            case Scene::WorldLifecycleState::Stopped: state = L"Stopped"; break;
+            case Scene::WorldLifecycleState::Failed: state = L"Failed"; break;
+            case Scene::WorldLifecycleState::Disposed: state = L"Disposed"; break;
+            default: break;
+            }
+            const std::wstring label = std::wstring(world.name.begin(), world.name.end()) +
+                L"  [" + state + L"]  entities: " + std::to_wstring(world.entityCount);
+            const LRESULT index = SendMessageW(g_worlds, LB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(label.c_str()));
+            if (index != LB_ERR && index != LB_ERRSPACE)
+            {
+                g_worldIds.push_back(world.id);
+                if (world.id == preferred || (preferred.empty() && world.id == g_manager.ActiveWorldId()))
+                    SendMessageW(g_worlds, LB_SETCURSEL, static_cast<WPARAM>(index), 0);
+            }
+        }
+        if (SendMessageW(g_worlds, LB_GETCURSEL, 0, 0) == LB_ERR && !g_worldIds.empty())
+            SendMessageW(g_worlds, LB_SETCURSEL, 0, 0);
+    }
+
+    void RefreshEntities()
+    {
+        if (!g_entities) return;
+        SendMessageW(g_entities, LB_RESETCONTENT, 0, 0);
+        Scene::World* world = SelectedWorld();
+        if (!world) return;
+        for (const auto& entity : world->GetEntities())
+        {
+            std::wstring label = std::to_wstring(entity.id) + L"  " +
+                std::wstring(entity.name.begin(), entity.name.end());
+            if (!entity.enabled) label += L"  [disabled]";
+            if (world->HasComponent<Scene::TransformComponent>(entity.id)) label += L"  [Transform]";
+            if (world->HasComponent<Scene::ModelComponent>(entity.id)) label += L"  [Model]";
+            if (world->HasComponent<Scene::MaterialComponent>(entity.id)) label += L"  [Material]";
+            if (world->HasComponent<Scene::TextureComponent>(entity.id)) label += L"  [Texture]";
+            const LRESULT index = SendMessageW(g_entities, LB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(label.c_str()));
+            if (index != LB_ERR && index != LB_ERRSPACE)
+                SendMessageW(g_entities, LB_SETITEMDATA, static_cast<WPARAM>(index),
+                    static_cast<LPARAM>(entity.id));
+        }
+    }
+
+    void Refresh()
+    {
+        const auto selected = SelectedWorldId();
+        RefreshWorlds(selected);
+        RefreshEntities();
+    }
+
+    std::filesystem::path ChooseSnapshot(bool save)
+    {
+        wchar_t path[MAX_PATH]{};
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = g_window;
+        dialog.lpstrFilter = L"GPlatform World Snapshot (*.gscene)\0*.gscene\0All Files (*.*)\0*.*\0\0";
+        dialog.lpstrFile = path;
+        dialog.nMaxFile = MAX_PATH;
+        dialog.lpstrDefExt = L"gscene";
+        dialog.Flags = OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+        return (save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog))
+            ? std::filesystem::path(path) : std::filesystem::path{};
+    }
+
+    void HandleCommand(int id)
+    {
+        std::string error;
+        const std::string worldId = SelectedWorldId();
+        Scene::World* world = SelectedWorld();
+        switch (id)
+        {
+        case CreateWorldId:
+        {
+            const std::string name = Utf8(ReadText(g_worldName));
+            const std::string newId = "editor-world-" + std::to_string(g_nextWorld++);
+            if (!g_manager.CreateWorld(newId, name.empty() ? newId : name, &error) ||
+                !g_manager.InitializeWorld(newId, &error))
+            { Status(std::wstring(error.begin(), error.end())); return; }
+            (void)g_manager.SetActiveWorld(newId, &error);
+            RefreshWorlds(newId); RefreshEntities(); Status(L"World created and initialized.");
+            return;
+        }
+        case ActivateWorldId:
+            if (!worldId.empty() && g_manager.SetActiveWorld(worldId, &error))
+                Status(L"Selected world is now active.");
+            break;
+        case InitializeWorldId:
+            if (!worldId.empty() && g_manager.InitializeWorld(worldId, &error))
+                Status(L"World initialized.");
+            break;
+        case StartWorldId:
+            if (!worldId.empty() && g_manager.StartWorld(worldId, &error)) Status(L"World started.");
+            break;
+        case PauseWorldId:
+            if (!worldId.empty() && g_manager.PauseWorld(worldId, &error)) Status(L"World paused.");
+            break;
+        case ResumeWorldId:
+            if (!worldId.empty() && g_manager.ResumeWorld(worldId, &error)) Status(L"World resumed.");
+            break;
+        case StopWorldId:
+            if (!worldId.empty() && g_manager.StopWorld(worldId, &error)) Status(L"World stopped.");
+            break;
+        case DestroyWorldId:
+            if (!worldId.empty() && g_manager.DestroyWorld(worldId, &error))
+            { Refresh(); Status(L"World destroyed; its owned runtime resources were released."); return; }
+            break;
+        case CreateEntityId:
+            if (world)
+            {
+                const std::string name = Utf8(ReadText(g_entityName));
+                const auto entity = world->CreateEntity(name.empty() ? "Entity" : name);
+                world->AddComponent<Scene::TransformComponent>(entity);
+                RefreshEntities(); Status(L"Entity created with a live Transform component."); return;
+            }
+            break;
+        case DeleteEntityId:
+            if (world && world->DestroyEntity(SelectedEntity()))
+            { Refresh(); Status(L"Entity and its components destroyed."); return; }
+            break;
+        case RenameEntityId:
+            if (world)
+                if (auto* entity = world->FindEntity(SelectedEntity()))
+                {
+                    const std::string name = Utf8(ReadText(g_entityName));
+                    if (!name.empty()) { entity->name = name; RefreshEntities(); Status(L"Entity renamed."); return; }
+                }
+            break;
+        case AddTransformId:
+            if (world && SelectedEntity() && !world->HasComponent<Scene::TransformComponent>(SelectedEntity()))
+            { world->AddComponent<Scene::TransformComponent>(SelectedEntity()); RefreshEntities(); Status(L"Transform component added."); return; }
+            break;
+        case RemoveTransformId:
+            if (world && SelectedEntity() && world->RemoveComponent<Scene::TransformComponent>(SelectedEntity()))
+            { RefreshEntities(); Status(L"Transform component removed."); return; }
+            break;
+        case AddModelId:
+            if (world && SelectedEntity() && !world->HasComponent<Scene::ModelComponent>(SelectedEntity()))
+            { world->AddComponent<Scene::ModelComponent>(SelectedEntity()); RefreshEntities(); Status(L"Model component added (asset GUID can be assigned by the inspector)."); return; }
+            break;
+        case RemoveModelId:
+            if (world && SelectedEntity() && world->RemoveComponent<Scene::ModelComponent>(SelectedEntity()))
+            { RefreshEntities(); Status(L"Model component removed."); return; }
+            break;
+        case SaveWorldId:
+            if (world)
+            {
+                const auto path = ChooseSnapshot(true);
+                if (path.empty()) return;
+                const auto result = g_persistence.Save(*world, worldId, L"Editor World", path);
+                Status(result ? L"World snapshot saved." : std::wstring(result.error.begin(), result.error.end()));
+                return;
+            }
+            break;
+        case LoadWorldId:
+            if (world)
+            {
+                const auto path = ChooseSnapshot(false);
+                if (path.empty()) return;
+                const auto result = g_persistence.Load(*world, path);
+                if (result) { Refresh(); Status(L"World snapshot loaded and hierarchy validated."); return; }
+                Status(std::wstring(result.error.begin(), result.error.end())); return;
+            }
+            break;
+        case ValidateWorldId:
+            if (world)
+            {
+                Scene::WorldHierarchyManager hierarchy(*world);
+                const auto report = hierarchy.Validate();
+                if (report.IsValid()) Status(L"World hierarchy is valid.");
+                else Status(std::wstring(report.errors.front().begin(), report.errors.front().end()));
+                return;
+            }
+            break;
+        default: return;
+        }
+        if (!error.empty()) Status(std::wstring(error.begin(), error.end()));
+        else Status(L"Select a world and, where required, an entity first.");
+        Refresh();
+    }
+
+    LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        switch (message)
+        {
+        case WM_CREATE:
+        {
+            g_window = window;
+            g_worldName = Control(window, L"EDIT", L"New World", WS_BORDER | ES_AUTOHSCROLL, 12, 12, 250, 26, WorldNameId);
+            Control(window, L"BUTTON", L"Create World", BS_PUSHBUTTON, 270, 12, 112, 26, CreateWorldId);
+            Control(window, L"STATIC", L"WORLDS", SS_LEFT, 12, 48, 360, 20, 0);
+            g_worlds = Control(window, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY, 12, 70, 370, 230, WorldListId);
+            const struct { int id; const wchar_t* text; int x; int y; int w; } worldButtons[] = {
+                {ActivateWorldId,L"Set Active",12,310,86},{InitializeWorldId,L"Initialize",104,310,82},
+                {StartWorldId,L"Start",192,310,64},{PauseWorldId,L"Pause",262,310,64},
+                {ResumeWorldId,L"Resume",332,310,72},{StopWorldId,L"Stop",410,310,64},
+                {DestroyWorldId,L"Destroy",480,310,76}};
+            for (const auto& b : worldButtons) Control(window,L"BUTTON",b.text,BS_PUSHBUTTON,b.x,b.y,b.w,26,b.id);
+            Control(window, L"STATIC", L"ENTITIES / COMPONENTS", SS_LEFT, 400, 48, 400, 20, 0);
+            g_entities = Control(window, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY, 400, 70, 430, 230, EntityListId);
+            g_entityName = Control(window, L"EDIT", L"Entity", WS_BORDER | ES_AUTOHSCROLL, 400, 310, 180, 26, EntityNameId);
+            const struct { int id; const wchar_t* text; int x; int w; } entityButtons[] = {
+                {CreateEntityId,L"Create",590,70},{DeleteEntityId,L"Delete",664,70},
+                {RenameEntityId,L"Rename",738,78},{AddTransformId,L"+ Transform",400,340,100},
+                {RemoveTransformId,L"- Transform",504,340,100},{AddModelId,L"+ Model",608,340,88},
+                {RemoveModelId,L"- Model",700,340,88},{SaveWorldId,L"Save Snapshot",12,382,120},
+                {LoadWorldId,L"Load Snapshot",140,382,120},{ValidateWorldId,L"Validate Hierarchy",268,382,150}};
+            for (const auto& b : entityButtons)
+                Control(window,L"BUTTON",b.text,BS_PUSHBUTTON,b.x,b.y,b.w,26,b.id);
+            g_status = Control(window, L"STATIC", L"Ready. Create a world to begin editing.", SS_LEFT, 12, 420, 800, 42, StatusId);
+            RefreshWorlds(); RefreshEntities();
+            return 0;
+        }
+        case WM_COMMAND:
+            if (LOWORD(wParam) == WorldListId && HIWORD(wParam) == LBN_SELCHANGE)
+            { RefreshEntities(); return 0; }
+            if (LOWORD(wParam) == EntityListId && HIWORD(wParam) == LBN_SELCHANGE)
+            {
+                if (Scene::World* world = SelectedWorld())
+                    if (const auto* entity = world->FindEntity(SelectedEntity()))
+                    {
+                        const std::wstring name(entity->name.begin(), entity->name.end());
+                        SetWindowTextW(g_entityName, name.c_str());
+                    }
+                return 0;
+            }
+            HandleCommand(LOWORD(wParam)); return 0;
+        case WM_CLOSE: DestroyWindow(window); return 0;
+        case WM_DESTROY: g_window = nullptr; g_worlds = nullptr; g_entities = nullptr; return 0;
+        }
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
+}
+
+bool ShowWorldEditorWindow(HWND owner, HINSTANCE instance)
+{
+    if (g_window) { ShowWindow(g_window, SW_SHOW); SetForegroundWindow(g_window); return true; }
+    g_instance = instance;
+    WNDCLASSEXW wc{}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = Procedure;
+    wc.hInstance = instance; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1); wc.lpszClassName = ClassName;
+    if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+    HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, ClassName, L"GPlatform — World Editor",
+        WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 860, 520,
+        owner, nullptr, instance, nullptr);
+    return window != nullptr;
+}
+
+void CloseWorldEditorWindow() noexcept
+{
+    if (g_window) DestroyWindow(g_window);
+}
+}
