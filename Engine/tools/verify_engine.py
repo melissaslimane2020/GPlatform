@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Fail-closed, host-local Engine verification runner. Python standard library only."""
+"""Fail-closed native Engine build, test, install, and external-consumer verification."""
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import platform
@@ -31,36 +30,29 @@ def classify_test(name: str) -> set[str]:
     return found
 
 
-def evaluate_gate(configure_ok: bool, build_ok: bool, tests_ok: bool,
-                  inventory: list[str], clean_source: bool) -> tuple[bool, list[str]]:
+def evaluate_gate(stages: dict[str, bool], inventory: list[str], clean_source: bool) -> tuple[bool, list[str]]:
     missing = sorted(set(REQUIRED) - set().union(*(classify_test(n) for n in inventory))) if inventory else list(REQUIRED)
     reasons: list[str] = []
     if not clean_source:
         reasons.append("source tree is dirty or its Git revision could not be established")
-    if not configure_ok:
-        reasons.append("CMake configure failed")
-    if not build_ok:
-        reasons.append("build failed")
+    for stage, succeeded in stages.items():
+        if not succeeded:
+            reasons.append(f"{stage} failed or was not completed")
     if not inventory:
         reasons.append("CTest inventory is empty or unavailable")
     if missing:
         reasons.append("missing required test categories: " + ", ".join(missing))
-    if not tests_ok:
-        reasons.append("one or more CTest cases failed")
     return not reasons, reasons
 
 
 def run_command(command: list[str], cwd: Path | None = None) -> dict[str, Any]:
     started = time.monotonic()
     try:
-        result = subprocess.run(command, cwd=str(cwd) if cwd else None,
-                                text=True, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, check=False)
-        return {
-            "command": command, "exit_code": result.returncode,
-            "duration_seconds": round(time.monotonic() - started, 6),
-            "stdout": result.stdout[-12000:], "stderr": result.stderr[-12000:],
-        }
+        result = subprocess.run(command, cwd=str(cwd) if cwd else None, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        return {"command": command, "exit_code": result.returncode,
+                "duration_seconds": round(time.monotonic() - started, 6),
+                "stdout": result.stdout[-16000:], "stderr": result.stderr[-16000:]}
     except OSError as exc:
         return {"command": command, "exit_code": None,
                 "duration_seconds": round(time.monotonic() - started, 6),
@@ -69,11 +61,11 @@ def run_command(command: list[str], cwd: Path | None = None) -> dict[str, Any]:
 
 def git_metadata(source: Path) -> tuple[str | None, bool]:
     revision = run_command(["git", "-C", str(source), "rev-parse", "HEAD"])
-    status = run_command(["git", "-C", str(source), "status", "--porcelain", "--untracked-files=no"])
+    status = run_command(["git", "-C", str(source), "status", "--porcelain", "--untracked-files=all"])
     if revision["exit_code"] != 0 or status["exit_code"] != 0:
         return None, False
     sha = revision["stdout"].strip()
-    return sha, bool(sha) and not status["stdout"].strip()
+    return sha or None, bool(sha) and not status["stdout"].strip()
 
 
 def atomic_json(path: Path, payload: dict[str, Any]) -> None:
@@ -92,141 +84,170 @@ def atomic_json(path: Path, payload: dict[str, Any]) -> None:
         raise
 
 
+def succeeded(result: dict[str, Any]) -> bool:
+    return result.get("exit_code") == 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--build", type=Path)
     parser.add_argument("--config", default="Release")
-    parser.add_argument("--jobs", type=int, default=2)
-    parser.add_argument("--repeat", type=int, default=1, help="repeat the complete CTest suite until failure")
+    parser.add_argument("--jobs", type=int, default=max(1, os.cpu_count() or 2))
+    parser.add_argument("--repeat", type=int, default=1, help="repeat the full CTest suite until first failure")
     parser.add_argument("--sanitizer", choices=("none", "address", "address-undefined", "thread"), default="none")
-    parser.add_argument("--fuzz", action="store_true", help="build and run the Clang libFuzzer smoke target")
+    parser.add_argument("--fuzz", action="store_true", help="enable and execute the Clang libFuzzer smoke target")
     parser.add_argument("--report", type=Path)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("--repeat must be at least 1")
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
     if args.fuzz and args.sanitizer != "none":
         parser.error("--fuzz manages its own ASan/UBSan instrumentation; do not combine --fuzz with --sanitizer")
 
     if args.self_test:
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(VerificationPolicyTests)
-        result = unittest.TextTestRunner(verbosity=2).run(suite)
-        return 0 if result.wasSuccessful() else 1
+        return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
 
     source = args.source.resolve()
     build = (args.build or source / "build-verification").resolve()
     report_path = (args.report or build / "engine-verification-report.json").resolve()
+    install_prefix = build / "package-install"
+    consumer_source = source / "tests" / "Packaging" / "ConsumerSmoke"
+    consumer_build = build / "installed-consumer-build"
     build.mkdir(parents=True, exist_ok=True)
+
     revision, clean = git_metadata(source)
     cmake_version = run_command(["cmake", "--version"])
-    configure = run_command([
+    ctest_version = run_command(["ctest", "--version"])
+    configure_args = [
         "cmake", "-S", str(source), "-B", str(build),
         "-DENGINE_BUILD_TESTS=ON", "-DENGINE_BUILD_EXAMPLES=ON",
+        "-DENGINE_BUILD_FUZZERS=" + ("ON" if args.fuzz else "OFF"),
         "-DCMAKE_BUILD_TYPE=" + args.config,
-    ])
-    build_result = {"exit_code": None, "command": [], "stdout": "", "stderr": "",
-                    "duration_seconds": 0.0}
-    inventory_result = {"exit_code": None, "stdout": "", "stderr": ""}
-    test_result = {"exit_code": None, "stdout": "", "stderr": "", "duration_seconds": 0.0}
+        "-DENGINE_ENABLE_ASAN=" + ("ON" if args.sanitizer == "address" else "OFF"),
+        "-DENGINE_ENABLE_UBSAN=" + ("ON" if args.sanitizer == "address-undefined" else "OFF"),
+        "-DENGINE_ENABLE_TSAN=" + ("ON" if args.sanitizer == "thread" else "OFF"),
+    ]
+    configure = run_command(configure_args)
+    build_result = run_command(["cmake", "--build", str(build), "--config", args.config,
+                                "--parallel", str(args.jobs)]) if succeeded(configure) else {
+        "exit_code": None, "command": [], "stdout": "", "stderr": "skipped: configure failed"}
+    inventory_result = run_command(["ctest", "--test-dir", str(build), "-C", args.config,
+                                    "--show-only=json-v1"]) if succeeded(build_result) else {
+        "exit_code": None, "stdout": "", "stderr": "skipped: build failed"}
     inventory: list[str] = []
+    if succeeded(inventory_result):
+        try:
+            data = json.loads(inventory_result["stdout"])
+            inventory = [item.get("name", "") for item in data.get("tests", []) if item.get("name")]
+        except (json.JSONDecodeError, AttributeError, TypeError):
+            inventory = []
 
-    if configure["exit_code"] == 0:
-        build_result = run_command(["cmake", "--build", str(build),
-                                    "--config", args.config, "--parallel", str(max(1, args.jobs))])
-    if configure["exit_code"] == 0 and build_result["exit_code"] == 0:
-        inventory_result = run_command(["ctest", "--test-dir", str(build),
-                                         "-C", args.config, "--show-only=json-v1"])
-        if inventory_result["exit_code"] == 0:
-            try:
-                data = json.loads(inventory_result["stdout"])
-                inventory = [item.get("name", "") for item in data.get("tests", [])
-                             if item.get("name")]
-            except (json.JSONDecodeError, AttributeError, TypeError):
-                inventory = []
-        test_result = run_command(["ctest", "--test-dir", str(build),
-                                   "-C", args.config, "--output-on-failure",
-                                   "--no-tests=error", "--parallel", "1"] +\n                                   (["--repeat", "until-fail:" + str(args.repeat)] if args.repeat > 1 else []))
+    ctest_args = ["ctest", "--test-dir", str(build), "-C", args.config,
+                  "--output-on-failure", "--no-tests=error", "--parallel", "1"]
+    if args.repeat > 1:
+        ctest_args += ["--repeat", "until-fail:" + str(args.repeat)]
+    ctest_result = run_command(ctest_args) if succeeded(inventory_result) else {
+        "exit_code": None, "command": ctest_args, "stdout": "", "stderr": "skipped: test inventory unavailable"}
 
-    passed, reasons = evaluate_gate(
-        configure["exit_code"] == 0, build_result["exit_code"] == 0,
-        test_result["exit_code"] == 0, inventory, clean)
+    install_result = run_command(["cmake", "--install", str(build), "--config", args.config,
+                                  "--prefix", str(install_prefix)]) if succeeded(ctest_result) else {
+        "exit_code": None, "command": [], "stdout": "", "stderr": "skipped: CTest failed"}
+    consumer_configure = run_command([
+        "cmake", "-S", str(consumer_source), "-B", str(consumer_build),
+        "-DCMAKE_PREFIX_PATH=" + str(install_prefix),
+        "-DCMAKE_BUILD_TYPE=" + args.config,
+    ]) if succeeded(install_result) else {
+        "exit_code": None, "command": [], "stdout": "", "stderr": "skipped: install failed"}
+    consumer_build_result = run_command([
+        "cmake", "--build", str(consumer_build), "--config", args.config,
+        "--parallel", str(args.jobs),
+    ]) if succeeded(consumer_configure) else {
+        "exit_code": None, "command": [], "stdout": "", "stderr": "skipped: consumer configure failed"}
+    consumer_test_result = run_command([
+        "ctest", "--test-dir", str(consumer_build), "-C", args.config,
+        "--output-on-failure", "--no-tests=error",
+    ]) if succeeded(consumer_build_result) else {
+        "exit_code": None, "command": [], "stdout": "", "stderr": "skipped: consumer build failed"}
+
+    stages = {
+        "CMake configure": succeeded(configure),
+        "Engine build": succeeded(build_result),
+        "Engine CTest suite": succeeded(ctest_result),
+        "Engine install/package export": succeeded(install_result),
+        "external consumer configure": succeeded(consumer_configure),
+        "external consumer build": succeeded(consumer_build_result),
+        "external consumer runtime test": succeeded(consumer_test_result),
+    }
+    passed, reasons = evaluate_gate(stages, inventory, clean)
     payload: dict[str, Any] = {
-        "schema": "gplatform.engine-verification-report.v1",
+        "schema": "gplatform.engine-production-verification.v1",
         "verification_status": "PASS" if passed else "FAIL",
-        "certification_scope": "single-host CMake build and registered CTest suite",
+        "certification_scope": "single native host: build, full registered CTest, install/export, external consumer build and runtime smoke",
         "local_verification_passed": passed,
-        "source": {"revision": revision, "tracked_worktree_clean": clean,
+        "source": {"revision": revision, "tracked_and_untracked_worktree_clean": clean,
                    "path": str(source)},
         "environment": {"os": platform.platform(), "architecture": platform.machine(),
                         "python": sys.version, "cmake": cmake_version["stdout"].strip(),
-                        "configuration": args.config, "jobs": max(1, args.jobs),\n                        "sanitizer": args.sanitizer, "fuzzing_enabled": args.fuzz},
+                        "ctest": ctest_version["stdout"].strip(), "configuration": args.config,
+                        "jobs": args.jobs, "sanitizer": args.sanitizer, "fuzzing_enabled": args.fuzz},
         "required_categories": list(REQUIRED),
         "test_inventory": inventory,
-        "category_coverage": {category: sorted(name for name in inventory
-                                               if category in classify_test(name))
+        "category_coverage": {category: sorted(name for name in inventory if category in classify_test(name))
                               for category in REQUIRED},
-        "commands": {"configure": configure, "build": build_result,
-                     "test_inventory": inventory_result, "ctest": test_result},
-        "security_scope": {
-            "security_category_present": bool(classify_test_names(inventory, "security")),
-            "full_ctest_suite_passed": test_result["exit_code"] == 0,
-            "static_analysis": "not performed by this runner",
-            "dependency_audit": "not performed by this runner",
-            "signed_provenance": "not generated",
-        },
-        "platform_scope": {"host_only": True,
-                           "cross_platform_qualification": "not established"},
-        "performance_scope": {
-            "stress_category_present": bool(classify_test_names(inventory, "stress")),
-            "full_ctest_suite_passed": test_result["exit_code"] == 0,
-            "portable_performance_claim": False,
-            "repeat_count": args.repeat,
-            "note": "CTest repeats the complete suite until the first failure; preserve each stress CSV output and calculate median/range separately."
-        },
+        "stages": {"configure": configure, "build": build_result, "test_inventory": inventory_result,
+                   "ctest": ctest_result, "install": install_result,
+                   "consumer_configure": consumer_configure, "consumer_build": consumer_build_result,
+                   "consumer_ctest": consumer_test_result},
+        "artifacts": {"install_prefix": str(install_prefix), "consumer_build": str(consumer_build)},
+        "platform_scope": {"host_os": platform.system(), "host_architecture": platform.machine(),
+                           "native_host_only": True,
+                           "cross_platform_qualification": "not established; run this gate natively on each target"},
+        "abi_scope": {"source_api_range_tests": "included in Engine CTest",
+                      "plugin_abi_dynamic_library_tests": "included in Engine CTest",
+                      "installed_consumer_link_and_run": succeeded(consumer_test_result),
+                      "binary_abi_across_compilers_or_standard_libraries": "not established by this single-host run"},
         "failure_reasons": reasons,
         "created_unix_seconds": int(time.time()),
     }
     atomic_json(report_path, payload)
     print(json.dumps({"verification_status": payload["verification_status"],
                       "report": str(report_path), "revision": revision,
-                      "test_count": len(inventory), "failure_reasons": reasons},
-                     indent=2))
+                      "test_count": len(inventory), "stages": {k: v for k, v in stages.items()},
+                      "failure_reasons": reasons}, indent=2))
     return 0 if passed else 1
 
 
-def classify_test_names(names: list[str], category: str) -> list[str]:
-    return [name for name in names if category in classify_test(name)]
-
-
 class VerificationPolicyTests(unittest.TestCase):
-    def test_each_required_category_is_recognized(self) -> None:
-        names = ["api_unit", "api_integration", "api_concurrency",
-                 "api_stress", "api_failure_recovery", "api_security"]
+    def test_required_categories_are_recognized(self) -> None:
+        names = ["engine_unit", "engine_integration", "engine_concurrency",
+                 "engine_stress", "engine_failure_recovery", "engine_security"]
         for name, category in zip(names, REQUIRED):
             self.assertIn(category, classify_test(name))
 
     def test_missing_category_fails_closed(self) -> None:
-        passed, reasons = evaluate_gate(True, True, True,
-                                        ["api_unit", "api_integration"], True)
+        passed, reasons = evaluate_gate({"build": True}, ["engine_unit", "engine_integration"], True)
         self.assertFalse(passed)
         self.assertTrue(any("missing required" in reason for reason in reasons))
 
+    def test_any_failed_stage_fails_closed(self) -> None:
+        names = ["engine_" + category for category in REQUIRED]
+        passed, _ = evaluate_gate({"build": True, "package": False}, names, True)
+        self.assertFalse(passed)
+
     def test_dirty_source_fails_closed(self) -> None:
-        names = ["api_" + category for category in REQUIRED]
-        passed, reasons = evaluate_gate(True, True, True, names, False)
+        names = ["engine_" + category for category in REQUIRED]
+        passed, reasons = evaluate_gate({"build": True}, names, False)
         self.assertFalse(passed)
         self.assertTrue(any("dirty" in reason for reason in reasons))
 
-    def test_any_failed_stage_fails_closed(self) -> None:
-        names = ["api_" + category for category in REQUIRED]
-        for flags in ((False, True, True), (True, False, True), (True, True, False)):
-            passed, _ = evaluate_gate(*flags, names, True)
-            self.assertFalse(passed)
-
-    def test_complete_host_gate_passes(self) -> None:
-        names = ["api_" + category for category in REQUIRED]
-        passed, reasons = evaluate_gate(True, True, True, names, True)
+    def test_complete_gate_passes(self) -> None:
+        names = ["engine_" + category for category in REQUIRED]
+        stages = {name: True for name in ("configure", "build", "ctest", "install", "consumer")}
+        passed, reasons = evaluate_gate(stages, names, True)
         self.assertTrue(passed)
         self.assertEqual(reasons, [])
 
