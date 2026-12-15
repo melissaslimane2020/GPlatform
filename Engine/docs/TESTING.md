@@ -145,3 +145,13 @@ Known limits requiring further work before a no-deadlock or no-starvation claim:
 - The MPMC queue requires all producer/consumer threads to stop before its destructor runs. Its is_lock_free() query reports the target's atomic lock-free capability; it is not a portable guarantee that every supported CPU provides lock-free atomics.
 
 For the MPMC queue stress target, the workload uses four concurrent producers and four concurrent consumers, checks every item exactly once, and reports elapsed time and throughput. CTest's configured item count is a finite stress sample, not a multi-hour soak test. Run the stress target repeatedly under TSan and ASan/UBSan on native target machines before making production claims.
+
+## Cooperative cancellation, nested waits, and scheduler fairness
+
+`ThreadPool::submit_cancellable` accepts a callable receiving `CancellationToken` and returns `TaskSubmission<R>` (its `future` carries the result and its `cancel()` requests cancellation). If cancellation is requested before the callable starts, the future completes exceptionally with `TaskCancelled`. Once running, cancellation is cooperative: the callable must periodically check `token.stop_requested()` and return/clean up itself. C++ code is never forcefully interrupted. The ordinary `submit()` API remains non-cancellable.
+
+A worker that waits on child work submitted to the same pool must use `ThreadPool::wait_and_help(future)` rather than calling `future.get()` directly. The helper executes available pool work while waiting, including work stolen from other workers, so a fixed-size pool does not deadlock merely because every worker is waiting for its own child task. Calling `std::future::get()/wait()` directly inside a worker remains a blocking wait and can still exhaust the pool; this is an explicit API contract, not a guarantee that arbitrary user waits are intercepted. External threads may also call `wait_and_help`; they simply wait for readiness without executing worker queues.
+
+Local owner scheduling is FIFO for equal effective priority, matching the FIFO policy used by global and stolen work. Priority aging increases a queued task's effective priority by one level per 250 ms, capped at two levels above its base priority. Once tasks reach the same effective priority, the oldest sequence is selected. This reduces starvation under sustained higher-priority submissions, but does not constitute a hard real-time or formal bounded-latency guarantee.
+
+Unit tests now cover pending cancellation, cooperative cancellation of a running task, one-worker nested waits, all workers waiting on nested child tasks, and an aged background task competing with 1,000 high-priority tasks. These tests are registered but have not been executed in this session.
