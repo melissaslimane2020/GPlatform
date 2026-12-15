@@ -260,8 +260,8 @@ if(ENGINE_BUILD_TESTS)
 
  add_executable(engine_task_graph_tests tests/Unit/TaskGraphTests.cpp)
  target_link_libraries(engine_task_graph_tests PRIVATE Engine::Engine)
- add_test(NAME engine_task_graph_unit COMMAND engine_task_graph_tests)
- add_test(NAME engine_task_graph_integration COMMAND engine_task_graph_tests)
+ add_test(NAME engine_task_graph_unit COMMAND engine_task_graph_tests unit)
+ add_test(NAME engine_task_graph_integration COMMAND engine_task_graph_tests integration)
 
  add_executable(engine_realtime_unit_tests tests/Unit/RealTimeTaskSchedulerTests.cpp)
  target_link_libraries(engine_realtime_unit_tests PRIVATE Engine::Engine)
