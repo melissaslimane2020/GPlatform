@@ -66,6 +66,7 @@ add_subdirectory(Levels/Level_1_Foundation/EventBus)
 # Foundation owns the diagnostics target before Runtime consumes it.
 add_subdirectory(Levels/Level_1_Foundation/MemoryResources)
 add_subdirectory(Levels/Level_1_Foundation)
+add_subdirectory(Levels/Level_3_3D_World_and_Scenes/TransactionalSceneSave)
 add_subdirectory(src)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
@@ -930,16 +931,6 @@ endif()
 
 
 if(GPLATFORM_BUILD_TESTS)
-    add_executable(GPlatformTransactionalSceneStoreTests
-        tests/Core/TransactionalSceneStoreTests.cpp
-    )
-    target_include_directories(GPlatformTransactionalSceneStoreTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-    target_compile_definitions(GPlatformTransactionalSceneStoreTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformTransactionalSceneStoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformTransactionalSceneStoreTests PRIVATE GPlatformRuntime)
-    add_test(NAME GPlatform.TransactionalSceneStore COMMAND GPlatformTransactionalSceneStoreTests)
-    set_tests_properties(GPlatform.TransactionalSceneStore PROPERTIES
-        LABELS "scene;serialization;transaction;rollback;integration" TIMEOUT 60)
 endif()
 
 
