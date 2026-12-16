@@ -140,46 +140,6 @@ install(FILES
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformRuntime"
 )
 
-# D3D11 runtime rendering is hosted independently of EditorPanels and the editor viewport.
-add_library(GPlatformD3D11RenderCore STATIC
-    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11RenderCore.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11VideoFramePresenter.cpp
-)
-target_include_directories(GPlatformD3D11RenderCore PUBLIC
-    "${PROJECT_SOURCE_DIR}/include"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include"
-)
-target_compile_definitions(GPlatformD3D11RenderCore PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(GPlatformD3D11RenderCore PUBLIC d3d11 dxgi d3dcompiler)
-if(MSVC)
-    target_compile_options(GPlatformD3D11RenderCore PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
-    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
-        target_compile_options(GPlatformD3D11RenderCore PRIVATE /WX)
-    endif()
-endif()
-
-add_subdirectory(
-    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering
-    ${CMAKE_CURRENT_BINARY_DIR}/ModelRendering
-)
-
-add_library(GPlatformD3D11RuntimeRenderer STATIC
-    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11RuntimeRenderer.cpp
-)
-target_include_directories(GPlatformD3D11RuntimeRenderer PUBLIC
-    "${PROJECT_SOURCE_DIR}/include"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include"
-)
-target_compile_definitions(GPlatformD3D11RuntimeRenderer PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(GPlatformD3D11RuntimeRenderer PUBLIC GPlatformRuntime GPlatformD3D11RenderCore GPlatformModelRendering d3dcompiler)
-if(MSVC)
-    target_compile_options(GPlatformD3D11RuntimeRenderer PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
-    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
-        target_compile_options(GPlatformD3D11RuntimeRenderer PRIVATE /WX)
-    endif()
-endif()
-
 # Project package tool. Cooked packages can be extracted into a portable Player project folder.
 add_executable(GPlatformCooker ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/tools/CookerMain.cpp)
 target_include_directories(GPlatformCooker PRIVATE "${PROJECT_SOURCE_DIR}/include")
@@ -205,6 +165,11 @@ if(MSVC)
         target_compile_options(GPlatformPlayer PRIVATE /WX)
     endif()
 endif()
+
+add_subdirectory(
+    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer
+    ${CMAKE_CURRENT_BINARY_DIR}/RuntimeRenderer
+)
 
 # The editor consumes the runtime library; runtime implementation sources are
 # intentionally not compiled a second time into the editor executable.
