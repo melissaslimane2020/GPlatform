@@ -1,6 +1,6 @@
 # Scene Transition Framework
 
-The header include/GPlatform/Scene/SceneTransitionFramework.hpp coordinates real scene changes with the existing AsyncSceneLoader and SceneManager.
+The public header `include/GPlatform/Scene/SceneTransitionFramework.hpp` coordinates real scene changes with the existing AsyncSceneLoader and SceneManager.
 
 ## Runtime contract
 

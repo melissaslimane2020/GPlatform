@@ -2,7 +2,7 @@
 
 ## Authority
 
-This directory is the single authoritative home of GPlatform's Scene Manager system. It owns scene creation, opening, activation, saving, save-as, reloading, closing, lifecycle transitions, serialization, recovery, dependencies, transitions, asynchronous save/load, and scene command operations. Cross-scene entity reference semantics and implementation are owned exclusively by the sibling `SceneReferenceManagement/` module.
+This directory is the single authoritative home of GPlatform's Scene Manager system. It owns scene creation, opening, activation, saving, save-as, reloading, closing, lifecycle transitions, serialization, recovery, dependencies, asynchronous save/load, and scene command operations. Cross-scene entity reference semantics and implementation are owned exclusively by the sibling `SceneReferenceManagement/` module.
 
 No parallel Scene Manager implementation is maintained elsewhere in the repository.
 
@@ -11,7 +11,7 @@ No parallel Scene Manager implementation is maintained elsewhere in the reposito
 - `include/GPlatform/Scene/`: public scene-management interfaces and supporting contracts.
 - `src/Scene/`: Scene Manager, serializer, and command processor implementations.
 - `tests/`: tests dedicated to Scene Manager behavior and lifecycle subsystems.
-- `docs/`: architecture, persistence, loading, recovery, transition, and command documentation.
+- `docs/`: architecture, persistence, loading, recovery, and command documentation.
 
 ## Lifecycle contract
 
@@ -19,11 +19,7 @@ The lifecycle states are Empty, Creating, Loading, Active, Saving, Closing, and 
 
 ## Ownership boundary
 
-World/ECS implementation, world hierarchy, transform, rendering, profiling, foundation services, and external subsystem adapters remain owned by their respective systems. This directory contains the Scene Manager's own interfaces, implementations, tests, and documentation rather than copies of those systems.
-
-## Migration note
-
-Files were relocated without repairing external build-system references or unrelated source dependencies, as requested. No build or test execution is claimed.
+World/ECS implementation, world hierarchy, transform, rendering, profiling, foundation services, and external subsystem adapters remain owned by their respective systems. This directory contains the Scene Manager's own interfaces, implementations, tests, and documentation rather than copies of those systems. Scene and world transition orchestration is owned exclusively by the sibling `SceneWorldTransition/` module.
 
 
 Scene instancing is owned exclusively by the sibling `SceneInstancing/` module. Scene Manager consumes its public API but does not own a copy of its implementation, tests, or documentation.

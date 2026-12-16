@@ -1,5 +1,5 @@
 # World Transition System
-`WorldTransitionSystem.hpp` coordinates `MultiWorldManager`, `WorldLifecycleManager`,
+`include/GPlatform/Scene/WorldTransitionSystem.hpp` coordinates `MultiWorldManager`, `WorldLifecycleManager`,
 `WorldPersistenceSystem`, and `SceneManager`.
 
 ## Runtime behavior
