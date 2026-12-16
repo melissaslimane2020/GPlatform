@@ -11,25 +11,25 @@ add_library(GPlatformRuntime STATIC
     Scene/SceneManager.cpp
     Modeling/Geometry/Mesh.cpp
     Modeling/Geometry/MeshSerializer.cpp
-    Project/ProjectManifest.cpp
-    Project/ProjectManager.cpp
-    Project/ProjectDocument.cpp
-    Project/ProjectRecoveryService.cpp
-    Project/AssetRegistry.cpp
-    Project/AssetReferenceResolver.cpp
-    Project/MediaMetadataExtractor.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectManifest.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectManager.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectDocument.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectRecoveryService.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/AssetRegistry.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/AssetReferenceResolver.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/MediaMetadataExtractor.cpp
     Media/MediaFoundationDecoder.cpp
-    Timeline/TimelinePlaybackScheduler.cpp
-    Timeline/TimelineVideoCompositionRuntime.cpp
-    Timeline/TimelineVisualEffectsEngine.cpp
-    Timeline/TimelineOfflineRenderer.cpp
-    Timeline/TimelineSerializer.cpp
-    Project/MediaLibraryService.cpp
-    Project/MediaProcessingService.cpp
-    Project/AssetPipeline.cpp
-    Project/AssetCooker.cpp
-    Project/ProjectExportService.cpp
-    Project/DependencyExtractorRegistry.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelinePlaybackScheduler.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineVideoCompositionRuntime.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineVisualEffectsEngine.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineOfflineRenderer.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineSerializer.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/MediaLibraryService.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/MediaProcessingService.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/AssetPipeline.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/AssetCooker.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectExportService.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/DependencyExtractorRegistry.cpp
     Runtime/RuntimePluginManager.cpp
 )
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
@@ -193,7 +193,7 @@ add_executable(GPlatform WIN32
     Editor/CreatorStudioWindow.cpp
     Editor/WorldEditorWindow.cpp
     Renderer/D3D11Viewport.cpp
-    Timeline/TimelinePlaybackRuntime.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelinePlaybackRuntime.cpp
     Platform/Windows/WinMain.cpp
 )
 
