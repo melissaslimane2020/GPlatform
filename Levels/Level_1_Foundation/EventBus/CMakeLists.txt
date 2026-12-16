@@ -13,6 +13,7 @@ add_library(GPlatformLevel1EventBus STATIC
     src/EventFailureHandler.cpp
     src/EventJournal.cpp
     src/EventRecoveryManager.cpp
+    src/EventDeadLetterStore.cpp
     src/DeadLetterQueue.cpp
     src/Distributed/DistributedEventProtocol.cpp
 )

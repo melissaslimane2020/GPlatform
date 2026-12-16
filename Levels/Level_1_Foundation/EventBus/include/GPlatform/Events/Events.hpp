@@ -16,6 +16,7 @@
 #include "EventJournal.hpp"
 #include "EventPersistenceStore.hpp"
 #include "EventRecoveryManager.hpp"
+#include "EventDeadLetterStore.hpp"
 #include "DeadLetterQueue.hpp"
 #include "EventRouter.hpp"
 #include "EventSerializer.hpp"

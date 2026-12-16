@@ -12,4 +12,4 @@ The dead-letter container is bounded and memory-only. It does not persist across
 The journal flushes the C++ stream after each append. It does not currently issue platform-specific fsync/FlushFileBuffers calls, implement compaction, or provide transactional coupling between journal append and listener side effects. Do not treat this as a power-loss durability or exactly-once guarantee.
 
 ## Remaining work
-Dead-letter persistence, event-bus integration of the journal, route-aware replay, schema migrations, and network/TLS transport are not implemented by these components yet. Transport/security interfaces alone are not a TLS implementation.
+The persistent dead-letter store is now implemented as a dedicated journal-backed store. It must use its own journal file because it interprets every journal record as a dead-letter operation. Event-bus automatic journaling, route-aware replay, schema migrations, and network/TLS transport remain unimplemented. Transport/security interfaces alone are not a TLS implementation.
