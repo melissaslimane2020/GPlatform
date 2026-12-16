@@ -161,9 +161,34 @@ exist:
 - Desktop and Android Capability/Permission Adapters
 - Capture Diagnostics and Performance Monitoring
 
-## Implementation status
+## Implemented module
 
-This level is introduced as an architectural directory and scope document.
-Concrete capture backends, audio acquisition, encoders, muxers, controls,
-platform integrations, build targets, and tests must be added only when their
-implementations are established and verified.
+The Windows desktop recorder implementation is owned by this directory:
+
+- `include/GPlatform/Creator/ScreenRecorder.hpp` — public recording API,
+  display/audio device descriptors, capture configuration, recording state,
+  statistics, region validation, and timestamp calculation.
+- `src/ScreenRecorder.cpp` — DXGI Desktop Duplication with D3D11 staging
+  readback, selected-output enumeration, region cropping, Media Foundation
+  H.264 encoding, WASAPI loopback/microphone acquisition, and synchronized
+  audio/video sample submission.
+- `src/Mp4Validator.hpp` and `src/Mp4Validator.cpp` — finalized MP4
+  stream-format and sample validation using Media Foundation.
+- `tests/ScreenRecorderConfigTests.cpp` — capture-region and frame-timing
+  contract tests.
+- `CMakeLists.txt` — the standalone `GPlatformScreenRecorder` target and
+  module-owned test registration.
+
+The existing Creator Studio window remains an application integration point:
+it consumes the public Level 9 API and receives the module include path and
+library through `GPlatformScreenRecorder`. It does not own recorder
+implementation files. The root project composes the module through
+`add_subdirectory`; no second recorder implementation is compiled into the
+application.
+
+The implementation currently provides Windows desktop display selection,
+DXGI capture, optional region capture, H.264 MP4 output, optional system audio
+and microphone capture, encoder preference selection, frame timing/drop
+statistics, and finalized-file validation. Window-specific capture, Android
+capture, camera overlays, annotation tracks, hotkey management, and session
+recovery are not claimed as implemented by this migration.

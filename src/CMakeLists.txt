@@ -179,8 +179,6 @@ add_executable(GPlatform WIN32
     Editor/WidgetStylingEngine.cpp
     Editor/Win32WidgetStylingAdapter.cpp
     Levels/Level_7_Audio_Engine_and_Audio_Workstation/Workstation/src/Editor/AudioEditorWindow.cpp
-    Creator/ScreenRecorder.cpp
-    Creator/Mp4Validator.cpp
     Editor/CreatorStudioWindow.cpp
     Editor/WorldEditorWindow.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11Viewport.cpp
@@ -199,7 +197,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(GPlatform PRIVATE
-    GPlatformRuntime GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
+    GPlatformRuntime GPlatformScreenRecorder GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
     d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid ole32 uuid propsys
 )
 
