@@ -4,6 +4,9 @@ include(GNUInstallDirs)
 
 find_path(GPLATFORM_MINIAUDIO_INCLUDE_DIR NAMES miniaudio.h REQUIRED)
 
+set(GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR
+    "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include")
+
 add_library(GPlatformAudio STATIC
     "${PROJECT_SOURCE_DIR}/src/Audio/AudioEngine.cpp"
     "${PROJECT_SOURCE_DIR}/src/Audio/AudioPlaybackC.cpp"
@@ -19,6 +22,7 @@ add_library(GPlatformAudioScripting SHARED
 target_link_libraries(GPlatformAudioScripting PRIVATE GPlatformAudio)
 target_include_directories(GPlatformAudioScripting PUBLIC
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_compile_features(GPlatformAudioScripting PUBLIC cxx_std_20)
@@ -30,6 +34,7 @@ set_target_properties(GPlatformAudioScripting PROPERTIES
 target_include_directories(GPlatformAudio
     PUBLIC
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR}>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE "${GPLATFORM_MINIAUDIO_INCLUDE_DIR}"
 )
