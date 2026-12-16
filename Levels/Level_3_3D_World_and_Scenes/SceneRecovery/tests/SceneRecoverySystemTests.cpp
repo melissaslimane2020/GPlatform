@@ -78,6 +78,40 @@ namespace
         std::error_code ignored;
         std::filesystem::remove(path, ignored);
     }
+    void TestCorruptPrimaryFallsBackToNewestValidBackup()
+    {
+        const auto root = std::filesystem::temp_directory_path() / "GPlatform.SceneRecovery.fallback";
+        const auto primary = root / "primary.gscene";
+        const auto backups = root / "backups";
+        std::error_code ignored;
+        std::filesystem::remove_all(root, ignored);
+        std::filesystem::create_directories(root);
+
+        {
+            std::ofstream file(primary, std::ios::binary | std::ios::trunc);
+            file << "corrupt primary scene";
+        }
+
+        World source;
+        const auto expected = source.CreateEntity("Recovered From Backup", 901);
+        SceneRecoverySystem recovery;
+        const auto saved = recovery.CreateRecoveryPoint(source, "fallback-scene", L"Fallback Scene", backups);
+        Require(saved.success && std::filesystem::exists(saved.checkpoint),
+            "Could not create an on-disk recovery point.");
+
+        World destination;
+        destination.CreateEntity("Preserve Until Backup Commit", 902);
+        const auto restored = recovery.RecoverWithFallback(destination, primary, backups);
+        Require(restored.success, "A corrupt primary did not fall back to a valid backup.");
+        Require(destination.EntityCount() == 1 && destination.FindEntity(expected),
+            "Backup fallback did not restore the expected scene.");
+        Require(restored.checkpoint == saved.checkpoint,
+            "Fallback did not report the backup that was actually restored.");
+        Require(restored.attemptedCheckpoints.size() == 2,
+            "Fallback did not report both the primary and backup attempts.");
+        std::filesystem::remove_all(root, ignored);
+    }
+
 }
 
 int main()
