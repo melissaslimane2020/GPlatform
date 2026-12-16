@@ -21,7 +21,6 @@ endif()
 # This mode is suitable for independent desktop/mobile toolchain builds.
 if(GPLATFORM_AUDIO_ONLY_BUILD)
     add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
-add_subdirectory(Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation)
     install(TARGETS GPlatformAudio ARCHIVE DESTINATION lib)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
         DESTINATION include/GPlatform/Audio)
@@ -69,6 +68,7 @@ endif()
 
 # The audio library is a first-class target, not a private source file of Runtime.
 add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
+add_subdirectory(Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation)
 add_subdirectory(Levels/Level_1_Foundation/EventBus)
 
 # Foundation owns the diagnostics target before Runtime consumes it.
