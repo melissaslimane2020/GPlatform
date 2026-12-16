@@ -389,7 +389,7 @@ Levels/Level_1_Foundation/EventBus/
 | `AdvancedEventBus.hpp` | استخراج الأولويات وretry وDLQ والقدرات المفيدة إلى التصميم الموحد. | لا توجد AdvancedEventBus عامة مستقلة. |
 | `AsyncEventQueue.hpp` | دمج queue behavior مع queue policy وexecutor واحد. | لا توجد طوابير عامة متنافسة أو سياسات overflow مختلفة بلا مبرر. |
 | `DistributedEventNode.hpp` | فصل node عن transport/protocol/security وإضافة اختبارات. | النقل الموزع اختياري ومؤمن ومثبت، أو يبقى معطلاً بوضوح. |
-| `Engine/src/Events/*.cpp` | ترحيل التنفيذ المفيد إلى `Levels/Level_1_Foundation/EventBus/src/` أو إزالة المصدر القديم بعد التحقق. | لا يبقى تنفيذ Events مسجل في target Engine. |
+| تنفيذ الأحداث القديم في Engine | أُزيلت ملفات التنفيذ القديمة وارتباطاتها من `Engine/CMakeLists.txt`؛ التنفيذ الوحيد أصبح داخل Level 1 EventBus. | لا توجد مكتبة EventBus ثانية في Engine. |
 | `include/GPlatform/Scene/World.hpp` | تحديث include ونوع الحافلة وحقن الاعتماد. | World يبني ويستخدم Events دون Core::EventBus قديم. |
 | `src/Scene/World.cpp` | تحويل عمليات النشر إلى API الموحدة. | اختبارات World event integration تمر. |
 | `src/Core/EngineRuntime.cpp` | إنشاء الخدمة وربطها وإيقافها بترتيب آمن. | اختبار lifecycle يثبت عدم تسرب workers أو callbacks. |
