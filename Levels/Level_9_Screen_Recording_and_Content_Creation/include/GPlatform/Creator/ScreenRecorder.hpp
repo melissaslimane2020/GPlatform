@@ -1,5 +1,4 @@
 #pragma once
-#include "GPlatform/Timing/FrameTiming.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
