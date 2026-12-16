@@ -12,7 +12,6 @@ add_library(GPlatformEditorUI STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeTokens.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/WidgetStylingEngine.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Win32WidgetStylingAdapter.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/WorldEditorWindow.cpp"
 )
 
 target_include_directories(GPlatformEditorUI

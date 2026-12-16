@@ -164,6 +164,10 @@ install(FILES
 )
 
 
+# System 92 owns the independent World Editor Window implementation.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/WorldEditorWindow
+    ${CMAKE_CURRENT_BINARY_DIR}/WorldEditorWindow)
+
 # System 86 owns the complete Editor UI implementation in one Level 10 module.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI
     ${CMAKE_CURRENT_BINARY_DIR}/EditorUI)
@@ -193,7 +197,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(GPlatform PRIVATE
-    GPlatformRuntime GPlatformEditorUI GPlatformAudioEditorWindow GPlatformScreenRecorder GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
+    GPlatformRuntime GPlatformEditorUI GPlatformWorldEditorWindow GPlatformAudioEditorWindow GPlatformScreenRecorder GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
     d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid ole32 uuid propsys
 )
 
