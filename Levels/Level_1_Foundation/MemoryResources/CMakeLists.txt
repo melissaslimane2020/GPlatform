@@ -1,0 +1,6 @@
+add_library(GPlatformLevel1MemoryResources INTERFACE)
+add_library(GPlatform::Level1::MemoryResources ALIAS GPlatformLevel1MemoryResources)
+if(NOT TARGET EngineMemory)
+    message(FATAL_ERROR "Level 1 MemoryResources requires EngineMemory.")
+endif()
+target_link_libraries(GPlatformLevel1MemoryResources INTERFACE EngineMemory::EngineMemory)
