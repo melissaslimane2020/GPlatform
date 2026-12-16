@@ -9,7 +9,7 @@ The first Modeling Studio increment introduces a renderer-independent polygon me
 - Vertex, edge, and face selection sets, including additive selection and select-all.
 - Selected-element translation, Euler rotation (radians), and scale.
 - Procedural primitives: cube, plane, circle, UV sphere, cylinder, cone, torus, and capsule.
-- Bounded undo/redo snapshot history with redo-branch invalidation and configurable capacity.
+- Geometry snapshot undo/redo is provided by the standalone Geometry Undo/Redo — System 42 module; this modeling document does not own a duplicate history implementation.
 - Initial polygon operations: face extrusion, face inset, quad loop cut, and constrained manifold-edge bevel.
 - Initial interactive viewport modeling session: add a cube, choose vertex/edge/face selection, click or Shift-click components, drag the selection with Move/Rotate/Scale tools, right-drag to orbit, and use the mouse wheel to zoom.
 - A three-axis selection gizmo is drawn for the active component selection. Dragging a visible X/Y/Z handle constrains Move, Rotate, or Scale to that world axis; Ctrl+Z/Ctrl+Y undo and redo viewport transform drags.
