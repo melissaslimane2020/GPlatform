@@ -4,7 +4,6 @@
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneDependencyGraph.hpp"
 #include "GPlatform/Scene/SceneInstancingSystem.hpp"
-#include "GPlatform/Scene/SceneReferenceManager.hpp"
 #include "GPlatform/Scene/SceneProfiler.hpp"
 #include "GPlatform/Scene/SystemScheduler.hpp"
 #include <cstdint>
@@ -115,13 +114,6 @@ namespace GPlatform::Scene
             m_profiler->ForgetScene(instanceId);
             return true;
         }
-        [[nodiscard]] bool DestroySceneEntity(const std::string& sceneId, EntityId entityId,
-            std::string* error = nullptr)
-        { return m_references.DestroyEntity(sceneId, entityId, error); }
-        [[nodiscard]] SceneReferenceManager& GetSceneReferenceManager() noexcept
-        { return m_references; }
-        [[nodiscard]] const SceneReferenceManager& GetSceneReferenceManager() const noexcept
-        { return m_references; }
         [[nodiscard]] SceneInstancingSystem& GetSceneInstancingSystem() noexcept
         { return m_instancing; }
         [[nodiscard]] const SceneInstancingSystem& GetSceneInstancingSystem() const noexcept
@@ -171,7 +163,6 @@ namespace GPlatform::Scene
         ScenePtr m_current{nullptr, SceneDeleter{&m_scenePool}};
         SceneDependencyGraph m_dependencyGraph;
         SceneInstancingSystem m_instancing;
-        SceneReferenceManager m_references;
         std::shared_ptr<SceneProfiler> m_profiler = std::make_shared<SceneProfiler>();
         std::string m_editorSandboxId;
         std::string m_editorSandboxBaseSceneId;
