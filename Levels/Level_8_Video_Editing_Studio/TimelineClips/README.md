@@ -10,10 +10,10 @@ This directory is the sole authoritative home of GPlatform System 68, the video-
 - Timeline document state, validation, snapshots, tracks, clips, source in/out points, timeline positions, durations and end positions.
 - Track ordering and enable/visibility/lock/mute/solo state.
 - Clip references to automation lanes, transitions, markers and timeline evaluation integration.
-- Playback transport, deterministic clock advancement, seeking, frame stepping, scrubbing, looping and playback-rate control.
-- Timeline serialization and playback scheduling.
-- Timeline document evaluation, clip scheduling, visual-effect orchestration and playback.
-- Offline rendering and timeline playback/export integration tests.
+- Timeline document evaluation and non-destructive edit-state management.
+- Timeline serialization and deterministic offline-render input evaluation.
+- Shared visual-effect evaluation used by preview and offline rendering.
+- Timeline model and offline-rendering tests.
 
 ## Layout
 
@@ -23,7 +23,7 @@ This directory is the sole authoritative home of GPlatform System 68, the video-
 
 ## Boundaries
 
-System 72 (KeyframesAndTemporalAutomation) exclusively owns keyframe data, interpolation, lane validation and property-value evaluation. TimelineClips consumes that API and owns clip placement, edit operations, synchronization and playback orchestration. Level 8 owns audiovisual timeline placement, sequencing, synchronization and video-editing playback orchestration. System 76 VideoComposition exclusively owns final-frame layer compositing and transition rasterization. Level 7 remains the owner of the audio DSP/mixer engine; the timeline consumes its contracts. Level 2 remains the owner of project identity, asset registry, asset references and import lifecycle. This module does not own a duplicate global asset registry or project manager.
+System 72 (KeyframesAndTemporalAutomation) exclusively owns keyframe data, interpolation, lane validation and property-value evaluation. TimelineClips consumes that API and owns clip placement, edit operations, and timeline document evaluation. System 78 (TimelinePlaybackRuntime) exclusively owns interactive transport, decoder scheduling, audiovisual synchronization, and preview-frame delivery. System 76 VideoComposition exclusively owns final-frame layer compositing and transition rasterization. Level 7 remains the owner of the audio DSP/mixer engine; the timeline consumes its contracts. Level 2 remains the owner of project identity, asset registry, asset references and import lifecycle. This module does not own a duplicate global asset registry or project manager.
 
 ## Time and edit invariants
 
@@ -31,4 +31,4 @@ Timeline positions use integer 100-nanosecond ticks and rational frame rates. Fr
 
 ## Build ownership
 
-The repository's root CMake test registration and runtime target compile the sources from this directory directly. The owning paths are kept here; no copy remains under Level 2.
+The repository's root CMake test registration and runtime target compile the sources from this directory directly. Interactive playback implementation and its tests are exclusively owned by the sibling TimelinePlaybackRuntime module.

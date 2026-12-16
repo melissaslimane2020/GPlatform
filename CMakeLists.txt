@@ -475,8 +475,8 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformTimelineEngineTests PRIVATE GPlatformRuntime ole32)
     add_test(NAME GPlatform.TimelineEngine COMMAND GPlatformTimelineEngineTests)
 
-    add_executable(GPlatformPlaybackControllerTests Levels/Level_8_Video_Editing_Studio/TimelineClips/tests/PlaybackControllerTests.cpp)
-    target_include_directories(GPlatformPlaybackControllerTests PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/include")
+    add_executable(GPlatformPlaybackControllerTests Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/tests/PlaybackControllerTests.cpp)
+    target_include_directories(GPlatformPlaybackControllerTests PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/include")
     target_compile_definitions(GPlatformPlaybackControllerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformPlaybackControllerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformPlaybackControllerTests PRIVATE ole32)
@@ -523,8 +523,8 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.TimelineOfflineRenderer COMMAND GPlatformTimelineOfflineRendererTests)
 
     add_executable(GPlatformTimelinePlaybackIntegrationTests
-        Levels/Level_8_Video_Editing_Studio/TimelineClips/tests/TimelinePlaybackIntegrationTests.cpp
-        Levels/Level_8_Video_Editing_Studio/TimelineClips/src/Timeline/TimelinePlaybackRuntime.cpp
+        Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/tests/TimelinePlaybackIntegrationTests.cpp
+        Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackRuntime.cpp
         Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/src/D3D11Viewport.cpp
     )
     target_include_directories(GPlatformTimelinePlaybackIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
