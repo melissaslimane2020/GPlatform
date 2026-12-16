@@ -1,4 +1,4 @@
-foreach(test_name IN ITEMS EventCoreTests EventConcurrencyTests EventFailureRecoveryTests EventQueueTests EventRetrySchedulerTests EventDeliveryExecutorTests)
+foreach(test_name IN ITEMS EventCoreTests EventConcurrencyTests EventFailureRecoveryTests EventQueueTests EventRetrySchedulerTests EventDeliveryExecutorTests EventJournalTests)
  add_executable(${test_name} ${test_name}.cpp)
  target_link_libraries(${test_name} PRIVATE GPlatform::Events)
  target_compile_features(${test_name} PRIVATE cxx_std_20)

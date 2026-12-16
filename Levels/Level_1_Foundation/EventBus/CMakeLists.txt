@@ -11,6 +11,8 @@ add_library(GPlatformLevel1EventBus STATIC
     src/EventRetryScheduler.cpp
     src/EventDeliveryExecutor.cpp
     src/EventFailureHandler.cpp
+    src/EventJournal.cpp
+    src/EventRecoveryManager.cpp
     src/DeadLetterQueue.cpp
     src/Distributed/DistributedEventProtocol.cpp
 )
