@@ -1,6 +1,5 @@
 add_library(GPlatformModelRendering STATIC
     src/Renderer/D3D11SceneRenderer.cpp
-    src/Renderer/RuntimeAssetResolver.cpp
 )
 
 target_include_directories(GPlatformModelRendering
