@@ -2,11 +2,11 @@ add_library(GPlatformTransactionalCommandExecution INTERFACE)
 add_library(GPlatform::TransactionalCommandExecution ALIAS GPlatformTransactionalCommandExecution)
 
 target_include_directories(GPlatformTransactionalCommandExecution INTERFACE
-    "\${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "\${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
-    "\${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
-    "\${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
-    "\${PROJECT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
+    "${PROJECT_SOURCE_DIR}/include"
 )
 
 if(GPLATFORM_BUILD_TESTS)
