@@ -2,7 +2,7 @@
 
 ## Authority
 
-This directory is the single authoritative home of GPlatform's Scene Manager system. It owns scene creation, opening, activation, saving, save-as, reloading, closing, lifecycle transitions, serialization, recovery, dependencies, asynchronous scene saving, and scene command operations. Asynchronous scene loading is owned exclusively by the sibling `AsyncSceneLoading/` module. Cross-scene entity reference semantics and implementation are owned exclusively by the sibling `SceneReferenceManagement/` module.
+This directory is the single authoritative home of GPlatform's Scene Manager system. It owns scene creation, opening, activation, saving, save-as, reloading, closing, lifecycle transitions, serialization, dependencies, asynchronous scene saving, and scene command operations. Asynchronous scene loading is owned exclusively by the sibling `AsyncSceneLoading/` module. Cross-scene entity reference semantics and implementation are owned exclusively by the sibling `SceneReferenceManagement/` module.
 
 No parallel Scene Manager implementation is maintained elsewhere in the repository.
 
@@ -22,4 +22,4 @@ The lifecycle states are Empty, Creating, Loading, Active, Saving, Closing, and 
 World/ECS implementation, world hierarchy, transform, rendering, profiling, foundation services, and external subsystem adapters remain owned by their respective systems. This directory contains the Scene Manager's own interfaces, implementations, tests, and documentation rather than copies of those systems. Scene and world transition orchestration is owned exclusively by the sibling `SceneWorldTransition/` module.
 
 
-Scene instancing is owned exclusively by the sibling `SceneInstancing/` module. Scene Manager consumes its public API but does not own a copy of its implementation, tests, or documentation. Differential scene snapshot capture, chain management, and reconstruction are owned exclusively by the sibling `DifferentialSceneSnapshots/` module.
+Scene instancing is owned exclusively by the sibling `SceneInstancing/` module. Scene Manager consumes its public API but does not own a copy of its implementation, tests, or documentation. Recovery-point creation, integrity validation, backup fallback, and transactional restoration are owned exclusively by the sibling `SceneRecovery/` module. Differential scene snapshot capture, chain management, and reconstruction are owned exclusively by the sibling `DifferentialSceneSnapshots/` module.
