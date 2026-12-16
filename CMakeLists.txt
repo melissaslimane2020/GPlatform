@@ -294,7 +294,7 @@ if(GPLATFORM_BUILD_TESTS)
 
 
     add_executable(GPlatformTracingTests
-        tests/Core/TracingTests.cpp
+        Levels/Level_1_Foundation/TracingProfiling/tests/TracingTests.cpp
         src/Core/Logger.cpp
     )
     target_include_directories(GPlatformTracingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
@@ -408,11 +408,11 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.SerializationBenchmarkStress COMMAND GPlatformSerializationBenchmarkStressTests)
     set_tests_properties(GPlatform.SerializationBenchmarkStress PROPERTIES LABELS "scene;serialization;benchmark;stress" TIMEOUT 180)
 
-    add_executable(GPlatformSceneProfilerTests tests/Core/SceneProfilerTests.cpp)
+    add_executable(GPlatformSceneProfilerTests Levels/Level_1_Foundation/TracingProfiling/tests/SceneProfilerTests.cpp)
     target_include_directories(GPlatformSceneProfilerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformSceneProfilerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformSceneProfilerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformSceneProfilerTests PRIVATE GPlatformRuntime)
+    target_link_libraries(GPlatformSceneProfilerTests PRIVATE GPlatformRuntime GPlatformLevel1TracingProfiling)
     add_test(NAME GPlatform.SceneProfiler COMMAND GPlatformSceneProfilerTests)
     set_tests_properties(GPlatform.SceneProfiler PROPERTIES LABELS "scene;profiling;diagnostics;integration" TIMEOUT 60)
 
