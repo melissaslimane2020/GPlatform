@@ -1,4 +1,5 @@
 #pragma once
+#include "GPlatform/Audio/AudioDeviceRecovery.hpp"
 #include "GPlatform/Audio/AudioDspChain.hpp"
 #include "GPlatform/Audio/AudioAutomation.hpp"
 #include <cstddef>
@@ -248,21 +249,6 @@ struct AudioCommandQueueStats {
     std::uint64_t maxObservedOccupancy = 0;
     std::size_t approximateDepth = 0;
     std::size_t capacity = 0;
-};
-enum class AudioInterruptionReason : std::uint8_t { ApplicationFocusLost = 1, SystemSuspended = 2 };
-struct AudioDeviceRecoveryStats {
-    std::uint64_t detectionPasses = 0;
-    std::uint64_t recoveryAttempts = 0;
-    std::uint64_t successfulRecoveries = 0;
-    std::uint64_t failedRecoveries = 0;
-    bool monitoring = false;
-    bool deviceStarted = false;
-};
-struct AudioInterruptionStats {
-    std::uint64_t interruptionsStarted = 0;
-    std::uint64_t interruptionsEnded = 0;
-    std::uint32_t activeReasons = 0;
-    bool interrupted = false;
 };
 enum class AudioPlaybackErrorCode : std::uint8_t {
     None, InvalidRequest, FileNotFound, SourceFileRejected, EngineUnavailable,

@@ -650,60 +650,15 @@ struct AudioEngineState {
     bool noDevice = false;
     std::uint32_t interruptionMask = 0;
     AudioInterruptionStats interruptionStats{};
-    AudioDeviceRecoveryStats deviceRecoveryStats{};
-    std::atomic<bool> stopDeviceRecoveryThread{true};
-    std::mutex deviceRecoveryWaitMutex;
-    std::condition_variable deviceRecoveryWaitCv;
-    std::thread deviceRecoveryThread;
-    void RunDeviceRecoveryMonitor() noexcept {
-        std::chrono::milliseconds retryDelay{250};
-        while (!stopDeviceRecoveryThread.load(std::memory_order_acquire)) {
-            {
-                std::unique_lock waitLock(deviceRecoveryWaitMutex);
-                deviceRecoveryWaitCv.wait_for(waitLock, retryDelay, [this] {
-                    return stopDeviceRecoveryThread.load(std::memory_order_acquire);
-                });
-            }
-            if (stopDeviceRecoveryThread.load(std::memory_order_acquire)) break;
-            std::unique_lock lock(mutex);
-            if (!initialized || noDevice || interruptionMask != 0) continue;
-            ma_device* device = ma_engine_get_device(&engine);
-            if (device == nullptr) continue;
-            ++deviceRecoveryStats.detectionPasses;
-            const ma_device_state state = ma_device_get_state(device);
-            deviceRecoveryStats.deviceStarted = state == ma_device_state_started ||
-                state == ma_device_state_starting;
-            if (deviceRecoveryStats.deviceStarted || state != ma_device_state_stopped) {
-                retryDelay = std::chrono::milliseconds(250);
-                continue;
-            }
-            ++deviceRecoveryStats.recoveryAttempts;
-            const ma_result result = ma_engine_start(&engine);
-            if (result == MA_SUCCESS) {
-                ++deviceRecoveryStats.successfulRecoveries;
-                deviceRecoveryStats.deviceStarted = true;
-                retryDelay = std::chrono::milliseconds(250);
-                lastError.clear();
-            } else {
-                ++deviceRecoveryStats.failedRecoveries;
-                deviceRecoveryStats.deviceStarted = false;
-                lastError = std::string("Audio output recovery failed: ") + ma_result_description(result);
-                retryDelay = std::min(retryDelay * 2, std::chrono::milliseconds(5000));
-            }
-        }
-    }
+    AudioDeviceRecoveryMonitor deviceRecoveryMonitor;
     void Shutdown() noexcept {
-        stopDeviceRecoveryThread.store(true, std::memory_order_release);
-        deviceRecoveryWaitCv.notify_all();
-        if (deviceRecoveryThread.joinable()) deviceRecoveryThread.join();
+        deviceRecoveryMonitor.Stop();
         // Stop voice-command producers/consumer before taking the engine mutex: the
         // consumer executes AudioVoice methods that acquire this mutex themselves.
         acceptingVoiceCommands.store(false, std::memory_order_seq_cst);
         while (activeVoiceCommandProducers.load(std::memory_order_seq_cst) != 0 ||
             activeVoiceCommandConsumers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
         std::scoped_lock lock(mutex);
-        deviceRecoveryStats.monitoring = false;
-        deviceRecoveryStats.deviceStarted = false;
         acceptingCommands.store(false, std::memory_order_seq_cst);
         interruptionMask = 0;
         interruptionStats = {};
@@ -1113,8 +1068,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->concurrencyStats = {};
     m_state->interruptionMask = 0;
     m_state->interruptionStats = {};
-    m_state->deviceRecoveryStats = {};
-    m_state->stopDeviceRecoveryThread.store(true, std::memory_order_release);
+    m_state->deviceRecoveryMonitor.Reset();
     m_state->concurrencyRules.clear();
     m_state->voiceGroups.clear();
     m_state->voiceRoutingRules.clear();
@@ -1234,22 +1188,35 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->acceptingCommands.store(true, std::memory_order_release);
     if (!m_state->noDevice) {
         ma_device* outputDevice = ma_engine_get_device(&m_state->engine);
-        m_state->deviceRecoveryStats.monitoring = outputDevice != nullptr;
-        m_state->deviceRecoveryStats.deviceStarted = outputDevice != nullptr &&
-            ma_device_get_state(outputDevice) == ma_device_state_started;
         if (outputDevice != nullptr) {
-            m_state->stopDeviceRecoveryThread.store(false, std::memory_order_release);
-            try {
-                m_state->deviceRecoveryThread = std::thread([state = m_state.get()] {
-                    state->RunDeviceRecoveryMonitor();
+            const bool started = m_state->deviceRecoveryMonitor.Start(
+                [state = m_state.get()]() noexcept {
+                    std::scoped_lock lock(state->mutex);
+                    if (!state->initialized || state->noDevice || state->interruptionMask != 0)
+                        return AudioDeviceProbeResult::Interrupted;
+                    ma_device* device = ma_engine_get_device(&state->engine);
+                    if (device == nullptr) return AudioDeviceProbeResult::Unavailable;
+                    const auto nativeState = ma_device_get_state(device);
+                    if (nativeState == ma_device_state_started || nativeState == ma_device_state_starting)
+                        return AudioDeviceProbeResult::Started;
+                    return nativeState == ma_device_state_stopped
+                        ? AudioDeviceProbeResult::Stopped : AudioDeviceProbeResult::Unavailable;
+                },
+                [state = m_state.get()]() -> std::string {
+                    std::scoped_lock lock(state->mutex);
+                    if (!state->initialized || state->noDevice || state->interruptionMask != 0)
+                        return "Recovery deferred while the audio engine is interrupted or unavailable.";
+                    const ma_result recovery = ma_engine_start(&state->engine);
+                    if (recovery == MA_SUCCESS) {
+                        state->lastError.clear();
+                        return {};
+                    }
+                    state->lastError = std::string("Audio output recovery failed: ") +
+                        ma_result_description(recovery);
+                    return state->lastError;
                 });
-            } catch (...) {
-                m_state->stopDeviceRecoveryThread.store(true, std::memory_order_release);
-                m_state->deviceRecoveryStats.monitoring = false;
-                m_state->lastError = "Unable to start the audio device recovery monitor.";
-            }
+            if (!started) m_state->lastError = "Unable to start the audio device recovery monitor.";
         } else {
-            m_state->deviceRecoveryStats.monitoring = false;
             m_state->lastError = "Audio engine initialized without a native output device.";
         }
     }
@@ -1291,8 +1258,9 @@ bool AudioEngine::SetInterruptionActive(AudioInterruptionReason reason, bool act
 AudioDeviceRecoveryStats AudioEngine::GetDeviceRecoveryStats() const noexcept
 {
     if (!m_state) return {};
+    auto stats = m_state->deviceRecoveryMonitor.GetStats();
+    if (!m_state) return {};
     std::scoped_lock lock(m_state->mutex);
-    auto stats = m_state->deviceRecoveryStats;
     if (m_state->initialized && !m_state->noDevice) {
         ma_device* device = ma_engine_get_device(&m_state->engine);
         stats.deviceStarted = device != nullptr &&

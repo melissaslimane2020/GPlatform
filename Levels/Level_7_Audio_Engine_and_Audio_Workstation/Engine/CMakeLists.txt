@@ -36,12 +36,13 @@ target_include_directories(GPlatformAudio
     PUBLIC
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/AudioDeviceRecovery/include>
         $<BUILD_INTERFACE:${GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR}>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE "${GPLATFORM_MINIAUDIO_INCLUDE_DIR}"
 )
 target_compile_features(GPlatformAudio PUBLIC cxx_std_20)
-target_link_libraries(GPlatformAudio PUBLIC GPlatformAudioDSP)
+target_link_libraries(GPlatformAudio PUBLIC GPlatformAudioDSP GPlatform::AudioDeviceRecovery)
 
 # miniaudio includes Windows headers; keep their legacy min/max macros out of
 # the public C++ audio headers and all consumers of this target.
