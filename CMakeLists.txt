@@ -427,29 +427,29 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformScreenRecorderConfigTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ScreenRecorderConfig COMMAND GPlatformScreenRecorderConfigTests)
 
-    add_executable(GPlatformMediaLibraryTests tests/Core/MediaLibraryTests.cpp)
+    add_executable(GPlatformMediaLibraryTests Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/MediaLibraryTests.cpp)
     target_include_directories(GPlatformMediaLibraryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformMediaLibraryTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformMediaLibraryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformMediaLibraryTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.MediaLibrary COMMAND GPlatformMediaLibraryTests)
 
-    add_executable(GPlatformProjectPersistenceTests tests/Core/ProjectPersistenceTests.cpp)
+    add_executable(GPlatformProjectPersistenceTests Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/ProjectPersistenceTests.cpp)
     target_include_directories(GPlatformProjectPersistenceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformProjectPersistenceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformProjectPersistenceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformProjectPersistenceTests PRIVATE GPlatformRuntime ole32)
     add_test(NAME GPlatform.ProjectPersistence COMMAND GPlatformProjectPersistenceTests)
 
-    add_executable(GPlatformTimelineEngineTests tests/Core/TimelineEngineTests.cpp)
+    add_executable(GPlatformTimelineEngineTests Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/TimelineEngineTests.cpp)
     target_include_directories(GPlatformTimelineEngineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineEngineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineEngineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineEngineTests PRIVATE GPlatformRuntime ole32)
     add_test(NAME GPlatform.TimelineEngine COMMAND GPlatformTimelineEngineTests)
 
-    add_executable(GPlatformPlaybackControllerTests tests/Core/PlaybackControllerTests.cpp)
-    target_include_directories(GPlatformPlaybackControllerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    add_executable(GPlatformPlaybackControllerTests Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/PlaybackControllerTests.cpp)
+    target_include_directories(GPlatformPlaybackControllerTests PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/include")
     target_compile_definitions(GPlatformPlaybackControllerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformPlaybackControllerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformPlaybackControllerTests PRIVATE ole32)
@@ -467,28 +467,28 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformTimelineAudioMixerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.TimelineAudioMixer COMMAND GPlatformTimelineAudioMixerTests)
 
-    add_executable(GPlatformTimelineVideoCompositionTests tests/Core/TimelineVideoCompositionTests.cpp)
+    add_executable(GPlatformTimelineVideoCompositionTests Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/TimelineVideoCompositionTests.cpp)
     target_include_directories(GPlatformTimelineVideoCompositionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineVideoCompositionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineVideoCompositionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineVideoCompositionTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.TimelineVideoComposition COMMAND GPlatformTimelineVideoCompositionTests)
 
-    add_executable(GPlatformTimelineColorCorrectionTests tests/Core/TimelineColorCorrectionTests.cpp)
+    add_executable(GPlatformTimelineColorCorrectionTests Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/TimelineColorCorrectionTests.cpp)
     target_include_directories(GPlatformTimelineColorCorrectionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineColorCorrectionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineColorCorrectionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineColorCorrectionTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.TimelineColorCorrection COMMAND GPlatformTimelineColorCorrectionTests)
 
-    add_executable(GPlatformTimelineColorGradingTests tests/Core/TimelineColorGradingTests.cpp)
+    add_executable(GPlatformTimelineColorGradingTests Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/TimelineColorGradingTests.cpp)
     target_include_directories(GPlatformTimelineColorGradingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineColorGradingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineColorGradingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineColorGradingTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.TimelineColorGrading COMMAND GPlatformTimelineColorGradingTests)
 
-    add_executable(GPlatformTimelineOfflineRendererTests tests/Core/TimelineOfflineRendererTests.cpp)
+    add_executable(GPlatformTimelineOfflineRendererTests Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/TimelineOfflineRendererTests.cpp)
     target_include_directories(GPlatformTimelineOfflineRendererTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineOfflineRendererTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineOfflineRendererTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -496,8 +496,8 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.TimelineOfflineRenderer COMMAND GPlatformTimelineOfflineRendererTests)
 
     add_executable(GPlatformTimelinePlaybackIntegrationTests
-        tests/Core/TimelinePlaybackIntegrationTests.cpp
-        src/Timeline/TimelinePlaybackRuntime.cpp
+        Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/TimelinePlaybackIntegrationTests.cpp
+        Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelinePlaybackRuntime.cpp
         src/Renderer/D3D11Viewport.cpp
     )
     target_include_directories(GPlatformTimelinePlaybackIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
@@ -513,7 +513,7 @@ if(GPLATFORM_BUILD_TESTS)
     # Full Timeline -> Scheduler/Decoder -> Composition/Mixer -> MP4 encode/readback.
     # Return code 77 is reserved for machines without an available MF H.264/AAC encoder.
     add_executable(GPlatformTimelineExportIntegrationTests
-        tests/Core/TimelineExportIntegrationTests.cpp
+        Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/TimelineExportIntegrationTests.cpp
     )
     target_include_directories(GPlatformTimelineExportIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineExportIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -522,7 +522,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.TimelineExportIntegration COMMAND GPlatformTimelineExportIntegrationTests)
     set_tests_properties(GPlatform.TimelineExportIntegration PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 
-    add_executable(GPlatformMediaProcessingTests tests/Core/MediaProcessingTests.cpp)
+    add_executable(GPlatformMediaProcessingTests Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/MediaProcessingTests.cpp)
     target_include_directories(GPlatformMediaProcessingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformMediaProcessingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformMediaProcessingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -893,7 +893,7 @@ endif()
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformAssetReferenceResolutionTests
-        tests/Core/AssetReferenceResolutionTests.cpp
+        Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/AssetReferenceResolutionTests.cpp
     )
     target_include_directories(GPlatformAssetReferenceResolutionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformAssetReferenceResolutionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
