@@ -27,19 +27,6 @@ endif()
 if(GPLATFORM_BUILD_TESTS)
     enable_testing()
 
-    foreach(test_target IN ITEMS
-        GPlatformThemeTests
-        GPlatformThemeDesignerTests
-        GPlatformThemePreviewTests
-        GPlatformThemeProfileTests
-        GPlatformThemeLayoutTests
-        GPlatformThemeTokenTests
-        GPlatformWidgetStylingEngineTests
-        GPlatformWin32WidgetStylingAdapterTests
-    )
-        # Targets are declared below and remain owned by this module.
-    endforeach()
-
     add_executable(GPlatformThemeTests tests/ThemeTests.cpp)
     target_link_libraries(GPlatformThemeTests PRIVATE GPlatformThemeSystem)
     target_compile_options(GPlatformThemeTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
