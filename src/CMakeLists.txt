@@ -78,25 +78,6 @@ target_include_directories(GPlatformRuntime
 )
 target_compile_definitions(GPlatformRuntime PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 
-# The engine lifecycle coordinator is a separately compiled Level 1 library.
-add_library(GPlatformCoreEngineRuntime STATIC Core/EngineRuntime.cpp Core/Logger.cpp)
-add_library(GPlatform::CoreEngineRuntime ALIAS GPlatformCoreEngineRuntime)
-set_target_properties(GPlatformCoreEngineRuntime PROPERTIES EXPORT_NAME CoreEngineRuntime)
-target_include_directories(GPlatformCoreEngineRuntime PUBLIC
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-target_compile_definitions(GPlatformCoreEngineRuntime PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
-target_compile_features(GPlatformCoreEngineRuntime PUBLIC cxx_std_20)
-target_link_libraries(GPlatformCoreEngineRuntime PUBLIC GPlatformRuntime GPlatformJobSystem)
-if(MSVC)
-    target_compile_options(GPlatformCoreEngineRuntime PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
-    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
-        target_compile_options(GPlatformCoreEngineRuntime PRIVATE /WX)
-    endif()
-else()
-    message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
-endif()
 target_compile_features(GPlatformRuntime PUBLIC cxx_std_20)
 
 if(MSVC)
@@ -110,7 +91,7 @@ else()
 endif()
 
 # Export both independent audio and runtime targets as one relocatable package.
-install(TARGETS GPlatformAudio GPlatformJobSystem GPlatformRuntime GPlatformCoreEngineRuntime GPlatformEvents GPlatformDiagnostics
+install(TARGETS GPlatformAudio GPlatformJobSystem GPlatformRuntime GPlatformEvents GPlatformDiagnostics
     EXPORT GPlatformRuntimeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -249,7 +230,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(GPlatform PRIVATE
-    GPlatformCoreEngineRuntime GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer shell32 user32 gdi32 comctl32 comdlg32 ole32
+    GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer shell32 user32 gdi32 comctl32 comdlg32 ole32
     d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid ole32 uuid propsys
 )
 

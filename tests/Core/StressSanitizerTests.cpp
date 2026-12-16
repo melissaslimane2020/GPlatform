@@ -1,5 +1,4 @@
 #include "GPlatform/Core/EventBus.hpp"
-#include "GPlatform/Core/EngineRuntime.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Core/ResourceManager.hpp"
@@ -147,33 +146,6 @@ namespace
     }
 
     struct StressEvent { std::uint64_t sequence = 0; };
-
-    void TestEngineRuntimeLifecycle(const Profile& profile)
-    {
-        for (std::size_t cycle = 0; cycle < profile.lifecycleCycles; ++cycle)
-        {
-            GPlatform::Core::EngineRuntime runtime;
-            std::atomic<std::size_t> initialized{0};
-            std::atomic<std::size_t> shutdown{0};
-            runtime.Events().Subscribe<GPlatform::Core::EngineInitializedEvent>(
-                [&initialized](const auto&) { initialized.fetch_add(1, std::memory_order_relaxed); });
-            runtime.Events().Subscribe<GPlatform::Core::EngineShutdownEvent>(
-                [&shutdown](const auto&) { shutdown.fetch_add(1, std::memory_order_relaxed); });
-
-            Require(runtime.Initialize({}, profile.workers), "EngineRuntime failed to initialize.");
-            Require(runtime.IsInitialized(), "EngineRuntime state did not become initialized.");
-            std::atomic<std::size_t> completed{0};
-            for (std::size_t task = 0; task < 128; ++task)
-                (void)runtime.Jobs().Submit([&completed] { completed.fetch_add(1, std::memory_order_relaxed); });
-            runtime.Shutdown();
-            Require(!runtime.IsInitialized(), "EngineRuntime remained initialized after shutdown.");
-            Require(!runtime.Jobs().IsRunning(), "EngineRuntime left its JobSystem running after shutdown.");
-            Require(initialized.load() == 1 && shutdown.load() == 1,
-                    "EngineRuntime lifecycle events were not delivered exactly once.");
-            Require(completed.load() == 128, "EngineRuntime shutdown did not drain accepted jobs.");
-            runtime.Shutdown(); // Idempotent shutdown must be safe.
-        }
-    }
 
     void TestConcurrentEventDispatch(const Profile& profile)
     {
@@ -439,8 +411,6 @@ int main(int argc, char** argv)
         std::cout << "profile=" << profile.name << '\n';
         TestJobSystemLifecycleAndShutdownRace(profile);
         std::cout << "PASS JobSystem lifecycle, concurrent submit/shutdown, drain and restart\n";
-        TestEngineRuntimeLifecycle(profile);
-        std::cout << "PASS EngineRuntime initialize/shutdown, event delivery and job draining\n";
         TestConcurrentEventDispatch(profile);
         std::cout << "PASS EventBus concurrent publish and subscription churn\n";
         TestConcurrentResourceCache(profile);
