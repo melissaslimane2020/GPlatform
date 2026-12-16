@@ -95,7 +95,7 @@ else()
 endif()
 
 # Export both independent audio and runtime targets as one relocatable package.
-install(TARGETS GPlatformAudio GPlatformRuntime GPlatformLevel1EventBus GPlatformDiagnostics
+install(TARGETS GPlatformAudio GPlatformRuntime GPlatformLevel1EventBus GPlatformDiagnostics GPlatformTransactionalSceneSave
     EXPORT GPlatformRuntimeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -104,7 +104,9 @@ install(TARGETS GPlatformAudio GPlatformRuntime GPlatformLevel1EventBus GPlatfor
 )
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
-)install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransactionalSceneSave/include/GPlatform/"
+
+)
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransactionalSceneSave/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )
 
