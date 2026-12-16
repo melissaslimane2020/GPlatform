@@ -193,7 +193,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.ConfigurationTestingFramework COMMAND GPlatformConfigurationTestingFrameworkTests)
 
     add_executable(GPlatformEntityRelationshipTests
-        tests/Core/EntityRelationshipManagerTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/EntityRelationshipManagerTests.cpp
     )
     target_include_directories(GPlatformEntityRelationshipTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformEntityRelationshipTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -243,7 +243,7 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.WorldResourceOwnership PROPERTIES LABELS "world;resources;lifecycle" TIMEOUT 60)
 
     add_executable(GPlatformUnknownComponentPreservationTests
-        tests/Core/UnknownComponentPreservationTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/UnknownComponentPreservationTests.cpp
     )
     target_include_directories(GPlatformUnknownComponentPreservationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformUnknownComponentPreservationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -253,7 +253,7 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.UnknownComponentPreservation PROPERTIES LABELS "scene;serialization;compatibility" TIMEOUT 60)
 
     add_executable(GPlatformComponentReflectionTests
-        tests/Core/ComponentReflectionTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/ComponentReflectionTests.cpp
     )
     target_include_directories(GPlatformComponentReflectionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformComponentReflectionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -644,7 +644,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.SceneCommandParser COMMAND GPlatformSceneCommandParserTests)
 
     add_executable(GPlatformEntityTargetResolutionTests
-        tests/Core/EntityTargetResolutionTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/EntityTargetResolutionTests.cpp
         src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformEntityTargetResolutionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
@@ -694,7 +694,7 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
  
 
     add_executable(GPlatformECSStressIntegrationTests
-        tests/Core/ECSStressIntegrationTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/ECSStressIntegrationTests.cpp
     )
     target_include_directories(GPlatformECSStressIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformECSStressIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
