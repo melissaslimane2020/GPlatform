@@ -73,6 +73,11 @@ else()
 endif()
 target_compile_definitions(GPlatformRuntime PRIVATE GPLATFORM_HAS_ASSIMP=1)
 
+# System 104 owns conditional directive parsing and scene-state evaluation.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/ConditionalCommandExecution
+    ${CMAKE_CURRENT_BINARY_DIR}/ConditionalCommandExecution)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformConditionalCommandExecution)
+
 target_include_directories(GPlatformRuntime
     PUBLIC
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/include>
