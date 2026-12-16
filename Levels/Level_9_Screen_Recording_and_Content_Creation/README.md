@@ -174,11 +174,13 @@ The Windows desktop recorder implementation is owned by this directory:
   readback, selected-output enumeration, region cropping, Media Foundation
   H.264 encoding, WASAPI loopback/microphone acquisition, and synchronized
   audio/video sample submission.
-- `src/Mp4Validator.hpp` and `src/Mp4Validator.cpp` — finalized MP4
-  stream-format and sample validation using Media Foundation.
+- `MP4Validation/` — System 85's sole MP4 validation implementation,
+  public validation contract, Media Foundation stream/sample inspection,
+  and module-owned validation tests. The recorder consumes this module only
+  through its public `GPlatform/Recording/Mp4Validator.hpp` API.
 - `tests/ScreenRecorderConfigTests.cpp` — capture-region contract tests.
-- `CMakeLists.txt` — the standalone `GPlatformScreenRecorder` target and
-  module-owned test registration.
+- `CMakeLists.txt` — composes the standalone recorder, frame-timing, and
+  MP4-validation modules without duplicating their implementation sources.
 
 The existing Creator Studio window remains an application integration point:
 it consumes the public Level 9 API and receives the module include path and
@@ -188,7 +190,8 @@ implementation files. The root project composes the module through
 application.
 
 System 84 is independently owned by `FrameTiming/`; the recorder only consumes
-its public timing API. The implementation currently provides Windows desktop display selection,
+its public timing API. System 85 is independently owned by `MP4Validation/`;
+the recorder only consumes its public validation API. The implementation currently provides Windows desktop display selection,
 DXGI capture, optional region capture, H.264 MP4 output, optional system audio
 and microphone capture, encoder preference selection, frame timing/drop
 statistics, and finalized-file validation. Window-specific capture, Android

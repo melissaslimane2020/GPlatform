@@ -2,10 +2,10 @@ cmake_minimum_required(VERSION 3.25)
 
 # System 81 is the sole owner of Windows screen capture and recording.
 add_subdirectory(FrameTiming)
+add_subdirectory(MP4Validation)
 
 add_library(GPlatformScreenRecorder STATIC
     src/ScreenRecorder.cpp
-    src/Mp4Validator.cpp
 )
 add_library(GPlatform::ScreenRecorder ALIAS GPlatformScreenRecorder)
 
@@ -18,6 +18,7 @@ target_compile_features(GPlatformScreenRecorder PUBLIC cxx_std_20)
 target_link_libraries(GPlatformScreenRecorder
     PUBLIC
         GPlatformFrameTiming
+        GPlatformMP4Validation
         d3d11
         dxgi
         mfplat
