@@ -1,6 +1,6 @@
 # ECS World — authoritative module
 
-This directory is the single source-of-truth location for GPlatform's Entity–Component–System World core.
+This directory is the single source-of-truth location for GPlatform's Entity–Component–System World core. Entity relationship graph management is owned exclusively by the sibling `EntityRelationshipManager/` module.
 
 ## Ownership
 
@@ -10,13 +10,13 @@ The module owns:
 - Component type registration/reflection and component lifecycle events.
 - Sparse-set component pools (dense entity/value storage with sparse lookup).
 - Entity queries and component membership.
-- Entity relationship/target resolution contracts that directly operate on ECS entities.
+- ECS entity-target resolution contracts that directly operate on ECS entities.
 - Ordered world-change journal, cursors, acknowledgements, and change notifications.
 - ECS-specific unit, integration, preservation, and stress tests.
 
 ## Layout
 
-- `include/GPlatform/Scene/`: public ECS World API and directly owned ECS contracts.
+- `include/GPlatform/Scene/`: public ECS World API and ECS-owned entity-target resolution contracts.
 - `src/Scene/`: ECS World implementation.
 - `tests/`: tests owned by this system.
 

@@ -6,7 +6,8 @@ This level owns the representation and composition of GPlatform's three-dimensio
 
 ## Authoritative modules
 
-- `ECSWorld/` is the sole authoritative home for Entity, Component, component pools, stable entity identity, ECS queries, and ECS change notifications. Its module README defines the ownership boundary.
+- `ECSWorld/` is the sole authoritative home for Entity, Component, component pools, stable entity identity, ECS queries, ECS change notifications, and entity-target resolution. Its module README defines the ownership boundary.
+- `EntityRelationshipManager/` is the sole authoritative home for typed entity-to-entity references, ownership and dependency graphs, relationship validation, graph queries, dependency ordering, and owned-subtree destruction. No relationship-manager implementation or tests are maintained elsewhere.
 - `WorldHierarchy/` is the sole authoritative home for parent/child hierarchy operations, traversal, sibling ordering, subtree state/lifetime operations, and hierarchy validation. Its module README defines the ownership boundary; no hierarchy implementation or documentation is maintained elsewhere.
 - `TransformSystem/` is the sole authoritative home for spatial transform ownership and transform-system implementation.
 - `SceneManager/` is the sole authoritative home for scene lifecycle, serialization, recovery, references, transitions, and scene command operations.
