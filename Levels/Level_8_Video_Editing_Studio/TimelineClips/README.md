@@ -2,7 +2,7 @@
 
 ## Sole ownership
 
-This directory is the sole authoritative home of GPlatform System 68, the video-editing Timeline Engine. No timeline-engine implementation, public header, or system-specific test is owned by another level; color correction and grading are exclusively owned by the dedicated Level 8 ColorCorrection module.
+This directory is the sole authoritative home of GPlatform System 68, the video-editing Timeline Engine. No timeline-engine implementation, public header, or system-specific test is owned by another level; technical color correction is exclusively owned by Level 8 ColorCorrection, while creative grading, curves, wheels, hue bands and LUT processing are exclusively owned by Level 8 ColorGrading.
 
 ## Responsibilities
 

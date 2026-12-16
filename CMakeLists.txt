@@ -41,6 +41,7 @@ include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engin
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorCorrection/include")
+include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorGrading/include")
 
 # Keep every engine, tool, and test target on the same CRT as static vcpkg libraries.
 if(MSVC)
@@ -84,8 +85,9 @@ add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/MeshSerializatio
 add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/MeshOperations)
 add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/GeometryUndoRedo)
 add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorCorrection)
+add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorGrading)
 add_subdirectory(src)
-target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection GPlatformColorGrading)
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
@@ -506,7 +508,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformTimelineColorCorrectionTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.TimelineColorCorrection COMMAND GPlatformTimelineColorCorrectionTests)
 
-    add_executable(GPlatformTimelineColorGradingTests Levels/Level_8_Video_Editing_Studio/ColorCorrection/tests/TimelineColorGradingTests.cpp)
+    add_executable(GPlatformTimelineColorGradingTests Levels/Level_8_Video_Editing_Studio/ColorGrading/tests/TimelineColorGradingTests.cpp)
     target_include_directories(GPlatformTimelineColorGradingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineColorGradingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineColorGradingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)

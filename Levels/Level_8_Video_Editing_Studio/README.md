@@ -168,6 +168,11 @@ exist:
 - Workstation UI and Editing Interaction
 - Media Diagnostics, Performance, and Recovery
 
+## Dedicated color modules
+
+- System 73 — `ColorCorrection/`: technical per-clip correction and color-science helpers.
+- System 74 — `ColorGrading/`: creative grading curves, color wheels, hue-selective bands, `.cube` LUT processing and the grading processor. This directory is its sole authoritative home.
+
 ## Implementation status
 
 This level is introduced as an architectural directory and scope document.

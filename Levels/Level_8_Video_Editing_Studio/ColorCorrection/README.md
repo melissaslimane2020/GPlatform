@@ -1,25 +1,22 @@
 # System 73 — Color Correction
 
-## Sole ownership
-This directory is the sole authoritative home of GPlatform System 73 (Color Correction) for video clips. Its public API, grading/LUT support, validation contracts and system-specific tests live here only. No duplicate Color Correction or Color Grading headers or tests are owned by another module.
+## Sole authoritative ownership
+
+This directory is the only authoritative implementation home for GPlatform System 73 (Color Correction) for video clips. It owns clip-level correction parameters, validation, transfer-function helpers, tone mapping and the color-correction processor contract. Creative grading, curves, color wheels, hue-selective grading and .cube LUT processing belong exclusively to System 74 in ../ColorGrading/.
 
 ## Capabilities
+
 - Per-clip exposure, contrast, pivot, saturation, temperature and tint.
 - Per-channel lift, gamma and gain with parameter validation.
 - Linear/sRGB conversion and None, Reinhard, ACES and Neutral tone mapping.
-- Master, RGB and luma curves with monotone interpolation.
-- Shadow, midtone and highlight color wheels.
-- Six hue-selective bands for hue, saturation and luma adjustments.
-- .cube 1D/3D LUT parsing, domain handling, caching, trilinear and tetrahedral interpolation.
-- Neutral-state detection and clip-level serialization/evaluation contracts through the timeline API.
+- Neutral-state detection and clip-level correction evaluation contracts.
 
 ## Layout
-- `include/GPlatform/Timeline/`: public color correction and grading APIs.
-- `tests/`: color correction and color grading tests.
+
+- `include/GPlatform/Timeline/ColorCorrection.hpp`: public correction parameters and color-science helpers.
+- `tests/TimelineColorCorrectionTests.cpp`: focused correction tests.
 - `CMakeLists.txt`: exported interface target and include path.
 
 ## Ownership boundary
-TimelineClips owns timeline structure, clip placement, playback, composition and visual-effect orchestration. It consumes this module's color parameters and processing contracts but does not own duplicate color-correction or color-grading definitions.
 
-## Build
-The root project adds this directory as a CMake subdirectory and links `GPlatformColorCorrection` publicly to `GPlatformRuntime`, making the single public include root available to timeline consumers.
+TimelineClips owns timeline structure, clip placement, playback, composition and effect-stack orchestration. It consumes this module's correction parameters and processing contract but does not own duplicate correction definitions. System 74 owns the separate creative color-grading pipeline and LUT implementation.
