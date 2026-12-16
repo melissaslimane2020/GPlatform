@@ -25,6 +25,11 @@ add_library(GPlatformRuntime STATIC
 )
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
 
+# System 105 owns the sole Command Scheduling implementation and test target.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandScheduling
+    ${CMAKE_CURRENT_BINARY_DIR}/CommandScheduling)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformCommandScheduling)
+
 # System 78 owns interactive timeline transport, decoder scheduling and A/V playback orchestration.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime
     ${CMAKE_CURRENT_BINARY_DIR}/TimelinePlaybackRuntime)
