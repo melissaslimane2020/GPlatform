@@ -7,7 +7,7 @@ add_library(GPlatformRuntime STATIC
     Core/ConfigurationSecurity.cpp
     Core/ConfigurationProfiles.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/src/Scene/World.cpp
-    Scene/SceneSerializer.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_3D_World_and_Scenes/WorldPersistence/src/Scene/SceneSerializer.cpp
     Scene/SceneManager.cpp
     Modeling/Geometry/Mesh.cpp
     Modeling/Geometry/MeshSerializer.cpp

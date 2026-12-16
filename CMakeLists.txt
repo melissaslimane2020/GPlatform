@@ -387,7 +387,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.SceneChangeHistory COMMAND GPlatformSceneChangeHistoryTests)
 
 
-    add_executable(GPlatformSceneSchemaMigrationTests tests/Core/SceneSchemaMigrationTests.cpp)
+    add_executable(GPlatformSceneSchemaMigrationTests Levels/Level_3D_World_and_Scenes/WorldPersistence/tests/SceneSchemaMigrationTests.cpp)
     target_include_directories(GPlatformSceneSchemaMigrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformSceneSchemaMigrationTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SceneSchemaMigration COMMAND GPlatformSceneSchemaMigrationTests)
@@ -783,7 +783,7 @@ endif()
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldPersistenceTests
-        tests/Core/WorldPersistenceSystemTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/WorldPersistence/tests/WorldPersistenceSystemTests.cpp
     )
     target_include_directories(GPlatformWorldPersistenceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWorldPersistenceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
