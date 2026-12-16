@@ -9,7 +9,8 @@ This is the single authoritative implementation of GPlatform's project-scoped Me
 - Rename, move and copy registered media while refreshing the shared Asset Registry.
 - Move assets to a persistent project trash and restore them.
 - Preserve stable asset IDs and metadata across supported file operations.
-- Extract media metadata and run asynchronous media processing jobs, exposing thumbnails, waveforms and processing snapshots to consumers.
+- Run asynchronous media processing jobs, exposing thumbnails, waveforms and processing snapshots to consumers.
+- Consume metadata through the sibling MediaMetadataExtraction module; Media Library does not own or implement metadata extraction.
 
 ### Layout
 - `include/GPlatform/Project/`: public Media Library service and processing contracts.
