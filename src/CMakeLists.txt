@@ -75,7 +75,7 @@ target_include_directories(GPlatformRuntime
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneInstancing/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldHierarchy/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/include>
-        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/DependencyExtraction/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include>
@@ -172,7 +172,7 @@ add_executable(GPlatform WIN32
     Editor/CreatorStudioWindow.cpp
     Editor/WorldEditorWindow.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11Viewport.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelinePlaybackRuntime.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/src/Timeline/TimelinePlaybackRuntime.cpp
     Platform/Windows/WinMain.cpp
 )
 
