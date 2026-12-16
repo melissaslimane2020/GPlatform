@@ -36,6 +36,7 @@ if(NOT WIN32)
 endif()
 
 # System 43 public Direct3D 11 headers live exclusively in the Level 5 module.
+include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include")
@@ -392,7 +393,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformScenePickingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ScenePicking COMMAND GPlatformScenePickingTests)
 
-    add_executable(GPlatformEditorEditIsolationTests tests/Core/EditorEditIsolationTests.cpp)
+    add_executable(GPlatformEditorEditIsolationTests Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/EditorEditIsolationTests.cpp)
     target_include_directories(GPlatformEditorEditIsolationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformEditorEditIsolationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformEditorEditIsolationTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
@@ -554,15 +555,15 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.MediaProcessing COMMAND GPlatformMediaProcessingTests)
 
     add_executable(GPlatformThemeTests
-        tests/Core/ThemeTests.cpp
-        src/Editor/Theme.cpp
-        src/Editor/ThemeDesigner.cpp
-        src/Editor/ThemeTokens.cpp
-        src/Editor/ThemeDesignerModel.cpp
-        src/Editor/ThemeChangeDispatcher.cpp
-        src/Editor/ThemePreviewSession.cpp
-        src/Editor/WidgetStylingEngine.cpp
-        src/Editor/Win32WidgetStylingAdapter.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/ThemeTests.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/Theme.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeDesigner.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeTokens.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeDesignerModel.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeChangeDispatcher.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemePreviewSession.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/WidgetStylingEngine.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/Win32WidgetStylingAdapter.cpp
     )
     target_include_directories(GPlatformThemeTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformThemeTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -571,15 +572,15 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.Theme COMMAND GPlatformThemeTests)
 
     add_executable(GPlatformThemeDesignerTests
-        tests/Core/ThemeDesignerTests.cpp
-        src/Editor/Theme.cpp
-        src/Editor/ThemeDesigner.cpp
-        src/Editor/ThemeTokens.cpp
-        src/Editor/ThemeDesignerModel.cpp
-        src/Editor/ThemeChangeDispatcher.cpp
-        src/Editor/ThemePreviewSession.cpp
-        src/Editor/WidgetStylingEngine.cpp
-        src/Editor/Win32WidgetStylingAdapter.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/ThemeDesignerTests.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/Theme.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeDesigner.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeTokens.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeDesignerModel.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeChangeDispatcher.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemePreviewSession.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/WidgetStylingEngine.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/Win32WidgetStylingAdapter.cpp
     )
     target_include_directories(GPlatformThemeDesignerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformThemeDesignerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -588,15 +589,15 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.ThemeDesigner COMMAND GPlatformThemeDesignerTests)
 
     add_executable(GPlatformThemePreviewTests
-        tests/Core/ThemePreviewTests.cpp
-        src/Editor/Theme.cpp
-        src/Editor/ThemeDesigner.cpp
-        src/Editor/ThemeDesignerModel.cpp
-        src/Editor/ThemeTokens.cpp
-        src/Editor/ThemeChangeDispatcher.cpp
-        src/Editor/ThemePreviewSession.cpp
-        src/Editor/WidgetStylingEngine.cpp
-        src/Editor/Win32WidgetStylingAdapter.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/ThemePreviewTests.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/Theme.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeDesigner.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeDesignerModel.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeTokens.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeChangeDispatcher.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemePreviewSession.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/WidgetStylingEngine.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/Win32WidgetStylingAdapter.cpp
     )
     target_include_directories(GPlatformThemePreviewTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformThemePreviewTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -605,17 +606,17 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.ThemePreview COMMAND GPlatformThemePreviewTests)
 
     add_executable(GPlatformThemeProfileTests
-        tests/Core/ThemeProfileTests.cpp
-        src/Editor/Theme.cpp
-        src/Editor/ThemeDesigner.cpp
-        src/Editor/ThemeTokens.cpp
-        src/Editor/ThemeProfile.cpp
-        src/Editor/ThemeRepository.cpp
-        src/Editor/ThemeDesignerModel.cpp
-        src/Editor/ThemeChangeDispatcher.cpp
-        src/Editor/ThemePreviewSession.cpp
-        src/Editor/WidgetStylingEngine.cpp
-        src/Editor/Win32WidgetStylingAdapter.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/ThemeProfileTests.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/Theme.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeDesigner.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeTokens.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeProfile.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeRepository.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeDesignerModel.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeChangeDispatcher.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemePreviewSession.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/WidgetStylingEngine.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/Win32WidgetStylingAdapter.cpp
     )
     target_include_directories(GPlatformThemeProfileTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformThemeProfileTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -624,9 +625,9 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.ThemeProfiles COMMAND GPlatformThemeProfileTests)
 
     add_executable(GPlatformWin32WidgetStylingAdapterTests
-        tests/Core/Win32WidgetStylingAdapterTests.cpp
-        src/Editor/Win32WidgetStylingAdapter.cpp
-        src/Editor/WidgetStylingEngine.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/Win32WidgetStylingAdapterTests.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/Win32WidgetStylingAdapter.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/WidgetStylingEngine.cpp
     )
     target_include_directories(GPlatformWin32WidgetStylingAdapterTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWin32WidgetStylingAdapterTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -634,14 +635,14 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformWin32WidgetStylingAdapterTests PRIVATE comctl32 user32 gdi32)
     add_test(NAME GPlatform.Win32WidgetStylingAdapter COMMAND GPlatformWin32WidgetStylingAdapterTests)
 
-    add_executable(GPlatformThemeLayoutTests tests/Core/ThemeLayoutTests.cpp)
+    add_executable(GPlatformThemeLayoutTests Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/ThemeLayoutTests.cpp)
     target_include_directories(GPlatformThemeLayoutTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformThemeLayoutTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ThemeLayout COMMAND GPlatformThemeLayoutTests)
 
     add_executable(GPlatformThemeTokenTests
-        tests/Core/ThemeTokenTests.cpp
-        src/Editor/ThemeTokens.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/ThemeTokenTests.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/ThemeTokens.cpp
     )
     target_include_directories(GPlatformThemeTokenTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformThemeTokenTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -649,9 +650,9 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.ThemeTokens COMMAND GPlatformThemeTokenTests)
 
     add_executable(GPlatformWidgetStylingEngineTests
-        tests/Core/WidgetStylingEngineTests.cpp
-        src/Editor/WidgetStylingEngine.cpp
-        src/Editor/Win32WidgetStylingAdapter.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/WidgetStylingEngineTests.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/WidgetStylingEngine.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/Win32WidgetStylingAdapter.cpp
     )
     target_include_directories(GPlatformWidgetStylingEngineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWidgetStylingEngineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)

@@ -161,26 +161,16 @@ install(FILES
 )
 
 
+# System 86 owns the complete Editor UI implementation in one Level 10 module.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI
+    ${CMAKE_CURRENT_BINARY_DIR}/EditorUI)
+
 # The editor consumes the runtime library; runtime implementation sources are
 # intentionally not compiled a second time into the editor executable.
 add_executable(GPlatform WIN32
     Scene/SceneCommandProcessor.cpp
-    Editor/EditorPanels.cpp
     ../Levels/Level_1_Foundation/LoggingDiagnostics/integrations/editor/LogViewerWindow.cpp
-    Editor/Theme.cpp
-    Editor/ThemeTokens.cpp
-    Editor/ThemeProfile.cpp
-    Editor/ThemeRepository.cpp
-    Editor/ThemeProfilesDialog.cpp
-    Editor/ThemeDesignerModel.cpp
-    Editor/ThemeChangeDispatcher.cpp
-    Editor/ThemePreviewSession.cpp
-    Editor/ThemeDesigner.cpp
-    Editor/WidgetStylingEngine.cpp
-    Editor/Win32WidgetStylingAdapter.cpp
     Levels/Level_7_Audio_Engine_and_Audio_Workstation/Workstation/src/Editor/AudioEditorWindow.cpp
-    Editor/CreatorStudioWindow.cpp
-    Editor/WorldEditorWindow.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11Viewport.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackRuntime.cpp
     Platform/Windows/WinMain.cpp
@@ -197,7 +187,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(GPlatform PRIVATE
-    GPlatformRuntime GPlatformScreenRecorder GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
+    GPlatformRuntime GPlatformEditorUI GPlatformScreenRecorder GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
     d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid ole32 uuid propsys
 )
 
