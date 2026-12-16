@@ -24,3 +24,12 @@ Scheduling is in-memory: queued jobs are not restored after process restart. Sce
 ## Build and tests
 
 GPlatformCommandScheduling exports the module include directory and C++20 requirement. GPlatformCommandSchedulingTests covers deadlines, delayed execution, pause/resume, rescheduling, repeating work, cancellation, scene command dispatch, failure reporting, and pruning.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 11 may depend on systems in Level 11 and all lower levels (Levels 1 through 10). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.

@@ -37,3 +37,12 @@ The Scene Manager command processor consumes this public contract through the Le
 When `GPLATFORM_BUILD_TESTS=ON`, the module registers `GPlatform.EntityTargetResolution`. The tests cover ID, name, explicit selection, ambiguous names, conflicting selectors, stale handles, missing entities, successful command integration, and rejection without scene mutation.
 
 Tests are registered but are not claimed to have been built or executed unless a supported local build actually runs them.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 11 may depend on systems in Level 11 and all lower levels (Levels 1 through 10). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.

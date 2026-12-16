@@ -24,3 +24,12 @@ The public header retains the existing `GPlatform::Scene::SceneCommandExecutionT
 The current implementation is an owner-thread scene mutation transaction for the operations supported by the Scene command processor. It is not a cross-thread locking primitive or a durable database transaction. Notifications already delivered to observers cannot be withdrawn; rollback emits compensating notifications and the final committed World state remains authoritative. Rollback is best-effort for cleanup operations that themselves fail and must not be described as a universal reversal of external side effects.
 
 Preflight parsing, dependency ordering, authorization, target resolution, and semantic validation are performed by their owning command systems before mutation. This module owns the transaction boundary and recovery of the scene state it explicitly captures; it does not duplicate those systems.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 11 may depend on systems in Level 11 and all lower levels (Levels 1 through 10). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
