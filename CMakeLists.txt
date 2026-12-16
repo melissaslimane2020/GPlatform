@@ -40,6 +40,7 @@ include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engin
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation/include")
+include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorCorrection/include")
 
 # Keep every engine, tool, and test target on the same CRT as static vcpkg libraries.
 if(MSVC)
@@ -82,7 +83,9 @@ add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/MeshEditing)
 add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/MeshSerialization)
 add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/MeshOperations)
 add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/GeometryUndoRedo)
+add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorCorrection)
 add_subdirectory(src)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection)
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
