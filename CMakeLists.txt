@@ -67,6 +67,7 @@ add_subdirectory(Levels/Level_1_Foundation/EventBus)
 add_subdirectory(Levels/Level_1_Foundation/MemoryResources)
 add_subdirectory(Levels/Level_1_Foundation)
 add_subdirectory(src)
+add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
 
 # Make the shipped environment profiles available from the build/portable working directory.
 file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
@@ -738,12 +739,12 @@ endif()
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldStreamingTests
-        tests/Core/WorldStreamingSystemTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/WorldStreaming/tests/WorldStreamingSystemTests.cpp
     )
     target_include_directories(GPlatformWorldStreamingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWorldStreamingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformWorldStreamingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformWorldStreamingTests PRIVATE GPlatformRuntime)
+    target_link_libraries(GPlatformWorldStreamingTests PRIVATE GPlatformRuntime GPlatformWorldStreaming)
     if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
         target_compile_options(GPlatformWorldStreamingTests PRIVATE /fsanitize=address)
         target_link_options(GPlatformWorldStreamingTests PRIVATE /fsanitize=address)
