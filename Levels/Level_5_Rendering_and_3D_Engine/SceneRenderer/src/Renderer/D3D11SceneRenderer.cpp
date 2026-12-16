@@ -1,0 +1,492 @@
+#include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
+#include "GPlatform/Runtime/GameplaySystems.hpp"
+#include <d3dcompiler.h>
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cmath>
+#include <cstdint>
+#include <iterator>
+#include <limits>
+#include <string>
+#include <vector>
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "d3dcompiler.lib")
+namespace GPlatform::Renderer
+{
+ namespace
+ {
+  using Microsoft::WRL::ComPtr;
+  using namespace DirectX;
+  struct Vertex { XMFLOAT3 position; XMFLOAT3 color; XMFLOAT2 texcoord; };
+  struct MatrixConstants { XMMATRIX worldViewProjection; };
+  struct MaterialConstants { XMFLOAT4 diffuseColor{1,1,1,1}; UINT hasTexture=0; float padding[3]{}; };
+  bool CompileShader(const char* source,const char* entry,const char* target,ComPtr<ID3DBlob>& bytecode) noexcept
+  { ComPtr<ID3DBlob> errors; return SUCCEEDED(D3DCompile(source,std::char_traits<char>::length(source),nullptr,nullptr,nullptr,entry,target,D3DCOMPILE_ENABLE_STRICTNESS,0,&bytecode,&errors)); }
+ }
+bool D3D11SceneRenderer::Initialize() noexcept
+    {
+        constexpr char shaderSource[] = R"(
+            cbuffer SceneConstants : register(b0) { matrix WorldViewProjection; };
+            cbuffer MaterialConstants : register(b1) { float4 DiffuseColor; uint HasTexture; float3 MaterialPadding; };
+            Texture2D DiffuseTexture : register(t0);
+            SamplerState MaterialSampler : register(s0);
+            struct VSInput { float3 position : POSITION; float3 color : COLOR; float2 uv : TEXCOORD0; };
+            struct VSOutput { float4 position : SV_POSITION; float3 color : COLOR; float2 uv : TEXCOORD0; };
+            VSOutput VSMain(VSInput input)
+            {
+                VSOutput output;
+                output.position = mul(float4(input.position, 1.0f), WorldViewProjection);
+                output.color = input.color;
+                output.uv = input.uv;
+                return output;
+            }
+            float4 PSMain(VSOutput input) : SV_TARGET
+            {
+                float4 texel = HasTexture != 0 ? DiffuseTexture.Sample(MaterialSampler, input.uv) : float4(1, 1, 1, 1);
+                return float4(input.color, 1.0f) * DiffuseColor * texel;
+            }
+        )";
+
+        ComPtr<ID3DBlob> vertexCode;
+        ComPtr<ID3DBlob> pixelCode;
+        if (!CompileShader(shaderSource, "VSMain", "vs_4_0", vertexCode) ||
+            !CompileShader(shaderSource, "PSMain", "ps_4_0", pixelCode))
+            return false;
+
+        if (FAILED(m_core.Device()->CreateVertexShader(vertexCode->GetBufferPointer(), vertexCode->GetBufferSize(),
+            nullptr, &m_vertexShader))) return false;
+        if (FAILED(m_core.Device()->CreatePixelShader(pixelCode->GetBufferPointer(), pixelCode->GetBufferSize(),
+            nullptr, &m_pixelShader))) return false;
+
+        constexpr D3D11_INPUT_ELEMENT_DESC layout[]{
+            {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, position), D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, color), D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, texcoord), D3D11_INPUT_PER_VERTEX_DATA, 0}
+        };
+        if (FAILED(m_core.Device()->CreateInputLayout(layout, static_cast<UINT>(std::size(layout)),
+            vertexCode->GetBufferPointer(), vertexCode->GetBufferSize(), &m_inputLayout))) return false;
+
+        constexpr Vertex vertices[]{
+            {{-1,-1,-1},{0.95f,0.25f,0.22f}}, {{-1, 1,-1},{0.95f,0.45f,0.20f}},
+            {{ 1, 1,-1},{0.95f,0.75f,0.20f}}, {{ 1,-1,-1},{0.90f,0.35f,0.18f}},
+            {{-1,-1, 1},{0.18f,0.65f,0.95f}}, {{-1, 1, 1},{0.25f,0.85f,0.95f}},
+            {{ 1, 1, 1},{0.30f,0.90f,0.65f}}, {{ 1,-1, 1},{0.20f,0.75f,0.55f}}
+        };
+        constexpr std::uint16_t indices[]{
+            0,1,2, 0,2,3, 4,6,5, 4,7,6,
+            4,5,1, 4,1,0, 3,2,6, 3,6,7,
+            1,5,6, 1,6,2, 4,0,3, 4,3,7
+        };
+
+        D3D11_BUFFER_DESC vertexDescription{};
+        vertexDescription.ByteWidth = sizeof(vertices);
+        vertexDescription.Usage = D3D11_USAGE_DEFAULT;
+        vertexDescription.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        D3D11_SUBRESOURCE_DATA vertexData{};
+        vertexData.pSysMem = vertices;
+        if (!m_core.CreateBuffer(vertexDescription, &vertexData, &m_vertexBuffer)) return false;
+
+        D3D11_BUFFER_DESC indexDescription{};
+        indexDescription.ByteWidth = sizeof(indices);
+        indexDescription.Usage = D3D11_USAGE_DEFAULT;
+        indexDescription.BindFlags = D3D11_BIND_INDEX_BUFFER;
+        D3D11_SUBRESOURCE_DATA indexData{};
+        indexData.pSysMem = indices;
+        if (!m_core.CreateBuffer(indexDescription, &indexData, &m_indexBuffer)) return false;
+
+        D3D11_BUFFER_DESC constantsDescription{};
+        constantsDescription.ByteWidth = sizeof(MatrixConstants);
+        constantsDescription.Usage = D3D11_USAGE_DEFAULT;
+        constantsDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        if (!m_core.CreateBuffer(constantsDescription, nullptr, &m_constantBuffer)) return false;
+        D3D11_BUFFER_DESC materialDescription{};
+        materialDescription.ByteWidth = sizeof(MaterialConstants);
+        materialDescription.Usage = D3D11_USAGE_DEFAULT;
+        materialDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        if (!m_core.CreateBuffer(materialDescription, nullptr, &m_materialBuffer)) return false;
+
+        D3D11_SAMPLER_DESC samplerDescription{};
+        samplerDescription.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        samplerDescription.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
+        samplerDescription.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
+        samplerDescription.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        samplerDescription.MaxLOD = D3D11_FLOAT32_MAX;
+        if (FAILED(m_core.Device()->CreateSamplerState(&samplerDescription, &m_materialSampler))) return false;
+
+        std::array<Vertex, 84> gridVertices{};
+        std::size_t gridIndex = 0;
+        for (int line = -10; line <= 10; ++line)
+        {
+            const float offset = static_cast<float>(line);
+            const XMFLOAT3 xColor = line == 0 ? XMFLOAT3{0.85f, 0.25f, 0.22f} : XMFLOAT3{0.24f, 0.29f, 0.36f};
+            const XMFLOAT3 zColor = line == 0 ? XMFLOAT3{0.20f, 0.48f, 0.90f} : XMFLOAT3{0.24f, 0.29f, 0.36f};
+            gridVertices[gridIndex++] = {{-10.0f, -1.05f, offset}, xColor};
+            gridVertices[gridIndex++] = {{ 10.0f, -1.05f, offset}, xColor};
+            gridVertices[gridIndex++] = {{offset, -1.05f, -10.0f}, zColor};
+            gridVertices[gridIndex++] = {{offset, -1.05f,  10.0f}, zColor};
+        }
+        D3D11_BUFFER_DESC gridDescription{};
+        gridDescription.ByteWidth = sizeof(gridVertices);
+        gridDescription.Usage = D3D11_USAGE_DEFAULT;
+        gridDescription.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        D3D11_SUBRESOURCE_DATA gridData{};
+        gridData.pSysMem = gridVertices.data();
+        if (!m_core.CreateBuffer(gridDescription, &gridData, &m_gridVertexBuffer)) return false;
+        m_gridVertexCount = static_cast<UINT>(gridVertices.size());
+        return true;
+    }
+
+bool D3D11SceneRenderer::SetPreviewMesh(std::shared_ptr<const Project::MeshAsset> mesh) noexcept
+    {
+        m_previewMesh = std::move(mesh);
+        m_previewVertexBuffer.Reset();
+        m_previewIndexBuffer.Reset();
+        m_previewIndexCount = 0;
+        return !m_previewMesh || UploadPreviewMesh();
+    }
+
+bool D3D11SceneRenderer::UploadPreviewMesh() noexcept
+    {
+        if (!m_previewMesh) return false;
+        GPUModelResource resource;
+        if (!UploadModel(*m_previewMesh, resource)) return false;
+        m_previewVertexBuffer = std::move(resource.vertexBuffer);
+        m_previewIndexBuffer = std::move(resource.indexBuffer);
+        m_previewIndexCount = resource.indexCount;
+        return true;
+    }
+
+bool D3D11SceneRenderer::SetModelAsset(const std::string& assetGuid,
+        std::shared_ptr<const Project::MeshAsset> mesh) noexcept
+    {
+        if (assetGuid.empty() || !mesh) return false;
+        const auto existing = m_gpuModels.find(assetGuid);
+        if (existing != m_gpuModels.end()) return true;
+        GPUModelResource resource;
+        if (!UploadModel(*mesh, resource)) return false;
+        try { m_gpuModels.emplace(assetGuid, std::move(resource)); }
+        catch (...) { return false; }
+        return true;
+    }
+
+bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
+        std::shared_ptr<const Project::MaterialDefinition> material) noexcept
+    {
+        if (guid.empty() || !material || !m_core.Device()) return false;
+        if (m_gpuMaterials.contains(guid)) return true;
+        GPUModelResource::Batch resource;
+        resource.diffuse[0] = material->diffuseColor[0]; resource.diffuse[1] = material->diffuseColor[1];
+        resource.diffuse[2] = material->diffuseColor[2]; resource.diffuse[3] = material->opacity;
+        if (material->embeddedDiffuseTexture || !material->diffuseTexture.empty())
+        {
+            auto texture = material->embeddedDiffuseTexture ? material->embeddedDiffuseTexture
+                : Project::AssetPipeline::ImportTexture(material->diffuseTexture);
+            if (texture && texture->width && texture->height)
+            {
+                D3D11_TEXTURE2D_DESC desc{}; desc.Width = texture->width; desc.Height = texture->height;
+                desc.MipLevels = 1; desc.ArraySize = 1; desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_DEFAULT; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                D3D11_SUBRESOURCE_DATA data{}; data.pSysMem = texture->rgba8.data(); data.SysMemPitch = texture->width * 4;
+                Microsoft::WRL::ComPtr<ID3D11Texture2D> gpuTexture;
+                if (m_core.CreateTexture2D(desc, &data, &gpuTexture))
+                    (void)m_core.CreateShaderResourceView(gpuTexture.Get(), nullptr, &resource.texture);
+            }
+        }
+        try { m_gpuMaterials.emplace(guid, std::move(resource)); return true; } catch (...) { return false; }
+    }
+
+    bool D3D11SceneRenderer::SetTextureAsset(const std::string& guid,
+        std::shared_ptr<const Project::TextureAsset> texture) noexcept
+    {
+        if (guid.empty() || !texture || !m_core.Device() || !texture->width || !texture->height ||
+            texture->rgba8.size() != static_cast<std::size_t>(texture->width) * texture->height * 4) return false;
+        if (m_gpuTextureAssets.contains(guid)) return true;
+        D3D11_TEXTURE2D_DESC desc{}; desc.Width = texture->width; desc.Height = texture->height;
+        desc.MipLevels = 1; desc.ArraySize = 1; desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_DEFAULT; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA data{}; data.pSysMem = texture->rgba8.data(); data.SysMemPitch = texture->width * 4;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> gpuTexture; Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
+        if (!m_core.CreateTexture2D(desc, &data, &gpuTexture) ||
+            !m_core.CreateShaderResourceView(gpuTexture.Get(), nullptr, &view)) return false;
+        try { m_gpuTextureAssets.emplace(guid, std::move(view)); return true; } catch (...) { return false; }
+    }
+
+    void D3D11SceneRenderer::RemoveModelAsset(const std::string& assetGuid) noexcept { m_gpuModels.erase(assetGuid); }
+    void D3D11SceneRenderer::RemoveMaterialAsset(const std::string& guid) noexcept { m_gpuMaterials.erase(guid); }
+    void D3D11SceneRenderer::RemoveTextureAsset(const std::string& guid) noexcept { m_gpuTextureAssets.erase(guid); }
+
+void D3D11SceneRenderer::ClearModelAssets() noexcept
+    {
+        m_gpuModels.clear();
+        m_gpuMaterials.clear();
+        m_gpuTextureAssets.clear();
+        m_gpuTextures.clear();
+    }
+
+bool D3D11SceneRenderer::UploadModel(const Project::MeshAsset& mesh, GPUModelResource& output) noexcept
+    {
+        if (m_core.Device() == nullptr || mesh.vertices.empty() || mesh.indices.empty()) return false;
+        const auto vertexBytes = mesh.vertices.size() * sizeof(Vertex);
+        const auto indexBytes = mesh.indices.size() * sizeof(std::uint32_t);
+        if (vertexBytes > (std::numeric_limits<UINT>::max)() ||
+            indexBytes > (std::numeric_limits<UINT>::max)() ||
+            mesh.indices.size() > (std::numeric_limits<UINT>::max)()) return false;
+
+        try
+        {
+            float minimum[3]{
+                (std::numeric_limits<float>::max)(),
+                (std::numeric_limits<float>::max)(),
+                (std::numeric_limits<float>::max)()
+            };
+            float maximum[3]{
+                (std::numeric_limits<float>::lowest)(),
+                (std::numeric_limits<float>::lowest)(),
+                (std::numeric_limits<float>::lowest)()
+            };
+            for (const auto& source : mesh.vertices)
+            {
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    minimum[axis] = (std::min)(minimum[axis], source.position[axis]);
+                    maximum[axis] = (std::max)(maximum[axis], source.position[axis]);
+                }
+            }
+            const float center[3]{
+                (minimum[0] + maximum[0]) * 0.5f,
+                (minimum[1] + maximum[1]) * 0.5f,
+                (minimum[2] + maximum[2]) * 0.5f
+            };
+            const float largestExtent = (std::max)({maximum[0] - minimum[0],
+                maximum[1] - minimum[1], maximum[2] - minimum[2]});
+            const float normalization = largestExtent > 1.0e-6f ? 2.0f / largestExtent : 1.0f;
+
+            std::vector<Vertex> vertices;
+            vertices.reserve(mesh.vertices.size());
+            for (const auto& source : mesh.vertices)
+            {
+                const auto shade = [](const float normal) { return 0.35f + 0.65f * std::abs(normal); };
+                vertices.push_back({
+                    {(source.position[0] - center[0]) * normalization,
+                     (source.position[1] - center[1]) * normalization,
+                     (source.position[2] - center[2]) * normalization},
+                    {shade(source.normal[0]), shade(source.normal[1]), shade(source.normal[2])},
+                    {source.texcoord[0], source.texcoord[1]}
+                });
+            }
+            for (const auto index : mesh.indices)
+                if (index >= vertices.size()) return false;
+
+            D3D11_BUFFER_DESC vertexDescription{};
+            vertexDescription.ByteWidth = static_cast<UINT>(vertexBytes);
+            vertexDescription.Usage = D3D11_USAGE_DEFAULT;
+            vertexDescription.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA vertexData{};
+            vertexData.pSysMem = vertices.data();
+            ComPtr<ID3D11Buffer> vertexBuffer;
+            if (!m_core.CreateBuffer(vertexDescription, &vertexData, &vertexBuffer)) return false;
+
+            D3D11_BUFFER_DESC indexDescription{};
+            indexDescription.ByteWidth = static_cast<UINT>(indexBytes);
+            indexDescription.Usage = D3D11_USAGE_DEFAULT;
+            indexDescription.BindFlags = D3D11_BIND_INDEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA indexData{};
+            indexData.pSysMem = mesh.indices.data();
+            ComPtr<ID3D11Buffer> indexBuffer;
+            if (!m_core.CreateBuffer(indexDescription, &indexData, &indexBuffer)) return false;
+
+            output.vertexBuffer = std::move(vertexBuffer);
+            output.indexBuffer = std::move(indexBuffer);
+            output.indexCount = static_cast<UINT>(mesh.indices.size());
+            output.batches.clear();
+            for (const auto& range : mesh.materialRanges)
+            {
+                GPUModelResource::Batch batch;
+                batch.firstIndex = range.firstIndex;
+                batch.indexCount = range.indexCount;
+                const auto material = std::find_if(mesh.materials.begin(), mesh.materials.end(),
+                    [&](const Project::MaterialDefinition& value) { return value.name == range.materialName; });
+                if (material != mesh.materials.end())
+                {
+                    batch.diffuse[0] = material->diffuseColor[0];
+                    batch.diffuse[1] = material->diffuseColor[1];
+                    batch.diffuse[2] = material->diffuseColor[2];
+                    batch.diffuse[3] = material->opacity;
+                    if (material->embeddedDiffuseTexture || !material->diffuseTexture.empty())
+                    {
+                        const auto texturePath = material->diffuseTexture.lexically_normal();
+                        const auto textureKey = material->embeddedDiffuseTexture
+                            ? std::wstring(L"embedded:") + std::to_wstring(reinterpret_cast<std::uintptr_t>(material->embeddedDiffuseTexture.get()))
+                            : texturePath.wstring();
+                        auto cachedTexture = m_gpuTextures.find(textureKey);
+                        if (cachedTexture == m_gpuTextures.end())
+                        {
+                            auto texture = material->embeddedDiffuseTexture ? material->embeddedDiffuseTexture
+                                : Project::AssetPipeline::ImportTexture(texturePath);
+                            if (texture && texture->width > 0 && texture->height > 0)
+                            {
+                                D3D11_TEXTURE2D_DESC textureDescription{};
+                                textureDescription.Width = texture->width;
+                                textureDescription.Height = texture->height;
+                                textureDescription.MipLevels = 1;
+                                textureDescription.ArraySize = 1;
+                                textureDescription.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                                textureDescription.SampleDesc.Count = 1;
+                                textureDescription.Usage = D3D11_USAGE_DEFAULT;
+                                textureDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                                D3D11_SUBRESOURCE_DATA textureData{};
+                                textureData.pSysMem = texture->rgba8.data();
+                                textureData.SysMemPitch = texture->width * 4;
+                                ComPtr<ID3D11Texture2D> gpuTexture;
+                                ComPtr<ID3D11ShaderResourceView> textureView;
+                                if (m_core.CreateTexture2D(textureDescription, &textureData, &gpuTexture) &&
+                                    m_core.CreateShaderResourceView(gpuTexture.Get(), nullptr, &textureView))
+                                    cachedTexture = m_gpuTextures.emplace(textureKey, std::move(textureView)).first;
+                            }
+                        }
+                        if (cachedTexture != m_gpuTextures.end()) batch.texture = cachedTexture->second;
+                    }
+                }
+                if (batch.indexCount > 0) output.batches.push_back(std::move(batch));
+            }
+            if (output.batches.empty()) output.batches.push_back({0, output.indexCount});
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
+        const XMMATRIX& view, const XMMATRIX& projection, const bool editorModelingActive,
+        const float fallbackRotation) noexcept
+    {
+        constexpr UINT stride = sizeof(Vertex);
+        constexpr UINT offset = 0;
+        ID3D11Buffer* constantBuffer = m_constantBuffer.Get();
+        ID3D11Buffer* gridBuffer = m_gridVertexBuffer.Get();
+        m_core.Context()->IASetInputLayout(m_inputLayout.Get());
+        m_core.Context()->VSSetShader(m_vertexShader.Get(), nullptr, 0);
+        m_core.Context()->VSSetConstantBuffers(0, 1, &constantBuffer);
+        m_core.Context()->PSSetShader(m_pixelShader.Get(), nullptr, 0);
+
+        m_core.Context()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+        m_core.Context()->IASetVertexBuffers(0, 1, &gridBuffer, &stride, &offset);
+        m_core.Context()->IASetIndexBuffer(nullptr, DXGI_FORMAT_R16_UINT, 0);
+        const MatrixConstants gridConstants{XMMatrixTranspose(view * projection)};
+        m_core.Context()->UpdateSubresource(m_constantBuffer.Get(), 0, nullptr, &gridConstants, 0, 0);
+        m_core.Context()->Draw(m_gridVertexCount, 0);
+
+        if (m_previewMesh && !m_previewVertexBuffer) (void)UploadPreviewMesh();
+        const bool usePreviewMesh = m_previewVertexBuffer && m_previewIndexBuffer && m_previewIndexCount > 0;
+        ID3D11Buffer* vertexBuffer = usePreviewMesh ? m_previewVertexBuffer.Get() : m_vertexBuffer.Get();
+        ID3D11Buffer* indexBuffer = usePreviewMesh ? m_previewIndexBuffer.Get() : m_indexBuffer.Get();
+        m_core.Context()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        m_core.Context()->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
+        m_core.Context()->IASetIndexBuffer(indexBuffer, usePreviewMesh ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT, 0);
+
+        const auto drawEntity = [&](const Scene::TransformComponent& transform, const Runtime::RuntimeTransformComponent* runtimeTransform,
+            ID3D11Buffer* entityVertexBuffer, ID3D11Buffer* entityIndexBuffer,
+            const UINT entityIndexCount, const DXGI_FORMAT indexFormat, const GPUModelResource* modelResource,
+            const GPUModelResource::Batch* materialOverride, ID3D11ShaderResourceView* textureOverride)
+        {
+            XMMATRIX world;
+            if (runtimeTransform && runtimeTransform->valid)
+            {
+                const auto& m = runtimeTransform->world.matrix;
+                world = XMMatrixTranspose(XMMatrixSet(m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11],m[12],m[13],m[14],m[15]));
+            }
+            else
+            {
+                const XMMATRIX scale = XMMatrixScaling(transform.scale[0], transform.scale[1], transform.scale[2]);
+                const XMMATRIX rotation = XMMatrixRotationRollPitchYaw(transform.rotation[0], transform.rotation[1], transform.rotation[2]);
+                const XMMATRIX translation = XMMatrixTranslation(transform.position[0], transform.position[1], transform.position[2]);
+                world = scale * rotation * translation;
+            }
+            const MatrixConstants constants{XMMatrixTranspose(world * view * projection)};
+            m_core.Context()->IASetVertexBuffers(0, 1, &entityVertexBuffer, &stride, &offset);
+            m_core.Context()->IASetIndexBuffer(entityIndexBuffer, indexFormat, 0);
+            m_core.Context()->UpdateSubresource(m_constantBuffer.Get(), 0, nullptr, &constants, 0, 0);
+            const auto drawBatch = [&](const UINT firstIndex, const UINT count, const float* diffuse,
+                ID3D11ShaderResourceView* texture)
+            {
+                MaterialConstants material{};
+                material.diffuseColor = XMFLOAT4(diffuse[0], diffuse[1], diffuse[2], diffuse[3]);
+                material.hasTexture = texture ? 1U : 0U;
+                m_core.Context()->UpdateSubresource(m_materialBuffer.Get(), 0, nullptr, &material, 0, 0);
+                ID3D11Buffer* materialBuffer = m_materialBuffer.Get();
+                m_core.Context()->PSSetConstantBuffers(1, 1, &materialBuffer);
+                ID3D11ShaderResourceView* textureView = texture;
+                m_core.Context()->PSSetShaderResources(0, 1, &textureView);
+                ID3D11SamplerState* sampler = m_materialSampler.Get();
+                m_core.Context()->PSSetSamplers(0, 1, &sampler);
+                m_core.Context()->DrawIndexed(count, firstIndex, 0);
+            };
+            if (materialOverride || textureOverride)
+            {
+                constexpr float white[]{1, 1, 1, 1};
+                const float* diffuse = materialOverride ? materialOverride->diffuse : white;
+                ID3D11ShaderResourceView* texture = textureOverride ? textureOverride
+                    : (materialOverride ? materialOverride->texture.Get() : nullptr);
+                drawBatch(0, entityIndexCount, diffuse, texture);
+            }
+            else if (modelResource && !modelResource->batches.empty())
+            {
+                for (const auto& batch : modelResource->batches)
+                    drawBatch(batch.firstIndex, batch.indexCount, batch.diffuse, batch.texture.Get());
+            }
+            else
+            {
+                constexpr float white[]{1, 1, 1, 1};
+                drawBatch(0, entityIndexCount, white, nullptr);
+            }
+        };
+
+        bool renderedEntity = false;
+        bool hasSceneEntity = false;
+        if (scene && !editorModelingActive)
+        {
+            for (const auto& entity : scene->world.GetEntities())
+            {
+                if (!entity.enabled) continue;
+                const auto* transform = scene->world.GetComponent<Scene::TransformComponent>(entity.id);
+                if (!transform) continue;
+                hasSceneEntity = true;
+                const auto* runtimeTransform = scene->world.GetComponent<Runtime::RuntimeTransformComponent>(entity.id);
+                const auto* model = scene->world.GetComponent<Scene::ModelComponent>(entity.id);
+                const auto* material = scene->world.GetComponent<Scene::MaterialComponent>(entity.id);
+                const auto* texture = scene->world.GetComponent<Scene::TextureComponent>(entity.id);
+                const auto materialIt = material ? m_gpuMaterials.find(material->assetGuid) : m_gpuMaterials.end();
+                const auto textureIt = texture ? m_gpuTextureAssets.find(texture->assetGuid) : m_gpuTextureAssets.end();
+                const auto* materialOverride = materialIt == m_gpuMaterials.end() ? nullptr : &materialIt->second;
+                auto* textureOverride = textureIt == m_gpuTextureAssets.end() ? nullptr : textureIt->second.Get();
+                if (model && !model->assetGuid.empty())
+                {
+                    const auto cachedModel = m_gpuModels.find(model->assetGuid);
+                    if (cachedModel == m_gpuModels.end()) continue;
+                    drawEntity(*transform, runtimeTransform, cachedModel->second.vertexBuffer.Get(), cachedModel->second.indexBuffer.Get(),
+                        cachedModel->second.indexCount, DXGI_FORMAT_R32_UINT, &cachedModel->second, materialOverride, textureOverride);
+                }
+                else
+                {
+                    drawEntity(*transform, runtimeTransform, vertexBuffer, indexBuffer, usePreviewMesh ? m_previewIndexCount : 36U,
+                        usePreviewMesh ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT, nullptr, materialOverride, textureOverride);
+                }
+                renderedEntity = true;
+            }
+        }
+        if (!renderedEntity && !hasSceneEntity)
+        {
+            Scene::TransformComponent sample{};
+            sample.rotation[1] = editorModelingActive ? 0.0f : fallbackRotation;
+            drawEntity(sample, nullptr, vertexBuffer, indexBuffer, usePreviewMesh ? m_previewIndexCount : 36U,
+                usePreviewMesh ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT, nullptr, nullptr, nullptr);
+        }
+    }
+ void D3D11SceneRenderer::Shutdown() noexcept
+ {
+  if(m_core.Context())m_core.Context()->ClearState();
+  m_gpuModels.clear();m_gpuMaterials.clear();m_gpuTextureAssets.clear();m_gpuTextures.clear();m_previewIndexBuffer.Reset();m_previewVertexBuffer.Reset();m_previewMesh.reset();m_previewIndexCount=0;
+  m_materialSampler.Reset();m_materialBuffer.Reset();m_constantBuffer.Reset();m_gridVertexBuffer.Reset();m_indexBuffer.Reset();m_vertexBuffer.Reset();m_inputLayout.Reset();m_pixelShader.Reset();m_vertexShader.Reset();
+ }
+}
