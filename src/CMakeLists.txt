@@ -78,7 +78,7 @@ install(TARGETS GPlatformAudio GPlatformRuntime GPlatformLevel1EventBus GPlatfor
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )
-install(DIRECTORY "${PROJECT_SOURCE_DIR}/GPlatform/Diagnostics/include/GPlatform/Diagnostics"
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/include/GPlatform/Diagnostics"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )
 install(EXPORT GPlatformRuntimeTargets
@@ -174,7 +174,7 @@ add_executable(GPlatform WIN32
     Modeling/Geometry/MeshOperations.cpp
     Scene/SceneCommandProcessor.cpp
     Editor/EditorPanels.cpp
-    Editor/LogViewerWindow.cpp
+    ../Levels/Level_1_Foundation/LoggingDiagnostics/integrations/editor/LogViewerWindow.cpp
     Editor/Theme.cpp
     Editor/ThemeTokens.cpp
     Editor/ThemeProfile.cpp

@@ -63,13 +63,12 @@ endif()
 add_subdirectory(audio)
 add_subdirectory(Levels/Level_1_Foundation/EventBus)
 
-add_subdirectory(src)
-
-# Compose the Level 1 foundation after the runtime target has consumed its subsystem targets.
+# Foundation owns the diagnostics target before Runtime consumes it.
 add_subdirectory(Levels/Level_1_Foundation/MemoryResources)
 set(GPLATFORM_SUBSYSTEMS_BUILD_TESTS OFF CACHE BOOL "Build subsystem tests from their owning test configuration" FORCE)
 add_subdirectory(GPlatform/Subsystems)
 add_subdirectory(Levels/Level_1_Foundation)
+add_subdirectory(src)
 
 # Make the shipped environment profiles available from the build/portable working directory.
 file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
@@ -313,7 +312,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformFrameExecutionPipelineTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.FrameExecutionPipeline COMMAND GPlatformFrameExecutionPipelineTests)
 
-    add_executable(GPlatformRuntimeDiagnosticsTests tests/Core/RuntimeDiagnosticsTests.cpp)
+    add_executable(GPlatformRuntimeDiagnosticsTests Levels/Level_1_Foundation/LoggingDiagnostics/tests/Runtime/RuntimeDiagnosticsTests.cpp)
     target_include_directories(GPlatformRuntimeDiagnosticsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformRuntimeDiagnosticsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeDiagnosticsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
