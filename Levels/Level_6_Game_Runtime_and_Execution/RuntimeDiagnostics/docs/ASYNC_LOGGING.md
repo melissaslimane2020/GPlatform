@@ -49,3 +49,12 @@ Every record is sanitized synchronously at the Logger::Write ingress boundary, b
 The built-in redactor masks common credential assignments (passwords, API keys, secrets, access/refresh tokens, client secrets, cookies, authorization headers, session identifiers and credentials), Bearer/Basic authorization values, compact JWT-like triples, and PEM private-key blocks. It also sanitizes source, category, and subsystem metadata. Each field is bounded to 64 Ki characters before scanning; oversized values are truncated with an explicit marker. Logger::Statistics().redactedValues reports the cumulative number of masked values in the current logger session. Redaction is always enabled and is not a runtime-disableable logging option.
 
 The security regression test verifies that plaintext credentials do not reach a custom sink, formatted records, or the persisted log file, and that the redaction counter increases.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 6 may depend on systems in Level 6 and all lower levels (Levels 1 through 5). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
