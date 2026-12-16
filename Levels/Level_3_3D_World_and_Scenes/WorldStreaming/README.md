@@ -32,3 +32,7 @@ The root CMake project adds this module and exposes its include directory togeth
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+## Architecture assessment and production roadmap
+
+See [WORLD_STREAMING_PROFESSIONAL_ARCHITECTURE_ROADMAP.md](docs/WORLD_STREAMING_PROFESSIONAL_ARCHITECTURE_ROADMAP.md) for the audited current capabilities, concrete gaps, correctness risks, target architecture, proposed module boundaries, implementation phases, test matrix, performance metrics, and production-readiness criteria. Planned capabilities in that document are explicitly distinguished from implemented behavior.
