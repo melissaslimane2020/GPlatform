@@ -7,10 +7,12 @@ This directory is the single authoritative home for GPlatform's project-manageme
 It owns:
 - Project creation, opening, closing, identity, manifest, settings and persistence.
 - Project documents, recovery and autosave.
-- Project asset registry, references, import/load pipeline, media library and processing.
+- Project asset references, media library and processing.
 - Project packaging, dependency extraction and export.
 - The project's foundational Timeline engine, serialization, playback and composition.
 - The corresponding project and Timeline tests.
+
+The Asset Registry and Asset Import Pipeline are independent Level 2 systems with their own authoritative directories. This module consumes their public APIs where required.
 
 The Scene runtime and general-purpose audio subsystems remain separate engine systems; this module consumes their public APIs where required.
 
