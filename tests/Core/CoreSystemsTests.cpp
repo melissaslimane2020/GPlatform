@@ -15,6 +15,8 @@
 #include "GPlatform/Scene/StructuralChangeCommandBuffer.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Modeling/Geometry/Mesh.hpp"
+#include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 
 #include <cstdlib>
 #include <algorithm>
@@ -311,7 +313,9 @@ int main()
     std::filesystem::remove_all(projectRoot, ignored);
     std::filesystem::create_directories(projectRoot / "Assets");
     { std::ofstream file(projectRoot / "Assets" / "sample.bin", std::ios::binary); file << "GPlatform"; }
-    Require(MeshSerializer::Save(plane, projectRoot / "Assets" / "native.gpmesh", &meshError));
+    std::string meshError;
+    Require(GPlatform::Modeling::MeshSerializer::Save(GPlatform::Modeling::PrimitiveFactory::Plane(),
+        projectRoot / "Assets" / "native.gpmesh", &meshError));
     { std::ofstream file(projectRoot / "Assets" / "quad.obj"); file << "mtllib quad.mtl\nusemtl TestMaterial\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n"; }
     { std::ofstream file(projectRoot / "Assets" / "quad.mtl"); file << "newmtl TestMaterial\nKd 0.2 0.4 0.8\nd 0.75\nmap_Kd pixel.bmp\n"; }
     {
