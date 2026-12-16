@@ -4,7 +4,7 @@
 
 This directory is the sole authoritative implementation of GPlatform's asset dependency extraction system.
 
-It owns the extractor registry, format-specific parsers, public API, build definition, tests, and documentation. Project packaging consumes this module through its public API; it does not own or duplicate extraction logic.
+It owns the extractor registry, format-specific parsers, recursive dependency-resolution service, public APIs, build definition, tests, and documentation. Project packaging supplies scene and Timeline root references and consumes the resolved dependency graph through this module; it does not own or duplicate extraction logic.
 
 ### Current format coverage
 
@@ -17,7 +17,7 @@ It owns the extractor registry, format-specific parsers, public API, build defin
 
 ### Safety and resolution
 
-References are decoded and resolved relative to their owning asset, canonicalized against the project root, and rejected when they are absolute, escape the project root, malformed, or point to external network resources. The project export service recursively traverses the extracted references and performs missing-asset and dependency-cycle checks.
+References are decoded and resolved relative to their owning asset, canonicalized against the project root, and rejected when they are absolute, escape the project root, malformed, or point to external network resources. The module recursively traverses extracted references and performs missing-asset, missing-GUID, dependency-cycle, and cancellation checks before returning the resolved asset graph.
 
 ### Ownership boundary
 
