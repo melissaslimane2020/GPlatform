@@ -442,3 +442,12 @@ CMake configuration explicitly rejects non-Windows platforms and the runtime
 requires MSVC plus Windows system libraries, so Linux CMake execution cannot
 validate this target. Offline PCM functional tests do not establish device
 callback deadline performance or prove that `ReadPcmFrames` is lock-free.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 7 may depend on systems in Level 7 and all lower levels (Levels 1 through 6). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.

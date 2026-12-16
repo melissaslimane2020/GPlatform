@@ -26,3 +26,12 @@ Click and clipping thresholds are explicit initial heuristics (0.8 sample delta 
 - Integrations/RuntimeDiagnostics/AudioDiagnosticsAdapter.cpp — Foundation diagnostics adapter.
 
 Engine and DSP modules call this module through its public API. They do not own duplicate click/clipping/peak/RMS scanning implementations. All System 67 source, public API, tests, documentation, and audio-specific diagnostics adapter files belong here.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 7 may depend on systems in Level 7 and all lower levels (Levels 1 through 6). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
