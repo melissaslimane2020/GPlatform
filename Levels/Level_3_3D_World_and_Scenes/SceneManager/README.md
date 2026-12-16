@@ -22,4 +22,4 @@ The lifecycle states are Empty, Creating, Loading, Active, Saving, Closing, and 
 World/ECS implementation, world hierarchy, transform, rendering, profiling, foundation services, and external subsystem adapters remain owned by their respective systems. This directory contains the Scene Manager's own interfaces, implementations, tests, and documentation rather than copies of those systems. Scene and world transition orchestration is owned exclusively by the sibling `SceneWorldTransition/` module.
 
 
-Scene instancing is owned exclusively by the sibling `SceneInstancing/` module. Scene Manager consumes its public API but does not own a copy of its implementation, tests, or documentation.
+Scene instancing is owned exclusively by the sibling `SceneInstancing/` module. Scene Manager consumes its public API but does not own a copy of its implementation, tests, or documentation. Differential scene snapshot capture, chain management, and reconstruction are owned exclusively by the sibling `DifferentialSceneSnapshots/` module.

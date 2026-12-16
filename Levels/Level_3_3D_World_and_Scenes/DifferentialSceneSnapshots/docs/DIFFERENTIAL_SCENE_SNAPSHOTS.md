@@ -1,6 +1,6 @@
 # Differential Scene Snapshots
 
-`include/GPlatform/Scene/DifferentialSceneSnapshotSystem.hpp` stores immutable, entity-granular scene snapshot chains on top of the world's change journal and the registered `WorldSerializer` codecs.
+`DifferentialSceneSnapshots/include/GPlatform/Scene/DifferentialSceneSnapshotSystem.hpp` stores immutable, entity-granular scene snapshot chains on top of the world's change journal and the registered `WorldSerializer` codecs.
 
 ## Capture contract
 
