@@ -34,6 +34,9 @@ if(NOT WIN32)
     message(FATAL_ERROR "The GPlatform editor/player application currently requires Windows 10/11 x64. Use -DGPLATFORM_AUDIO_ONLY_BUILD=ON to build the cross-platform audio library independently.")
 endif()
 
+# System 43 public Direct3D 11 headers live exclusively in the Level 5 module.
+include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include")
+
 # Keep every engine, tool, and test target on the same CRT as static vcpkg libraries.
 if(MSVC)
     set(GPLATFORM_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
