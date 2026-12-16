@@ -142,10 +142,13 @@ install(FILES
 
 # D3D11 runtime rendering is hosted independently of EditorPanels and the editor viewport.
 add_library(GPlatformD3D11RenderCore STATIC
-    Renderer/D3D11RenderCore.cpp
-    Renderer/D3D11VideoFramePresenter.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11RenderCore.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11VideoFramePresenter.cpp
 )
-target_include_directories(GPlatformD3D11RenderCore PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_include_directories(GPlatformD3D11RenderCore PUBLIC
+    "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include"
+)
 target_compile_definitions(GPlatformD3D11RenderCore PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformD3D11RenderCore PUBLIC d3d11 dxgi d3dcompiler)
 if(MSVC)
@@ -155,27 +158,21 @@ if(MSVC)
     endif()
 endif()
 
-add_library(GPlatformD3D11SceneRenderer STATIC Renderer/D3D11SceneRenderer.cpp)
-target_include_directories(GPlatformD3D11SceneRenderer PUBLIC "${PROJECT_SOURCE_DIR}/include")
-target_compile_definitions(GPlatformD3D11SceneRenderer PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(GPlatformD3D11SceneRenderer PUBLIC GPlatformRuntime GPlatformD3D11RenderCore d3dcompiler windowscodecs)
-if(MSVC)
- target_compile_options(GPlatformD3D11SceneRenderer PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
- if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
-  target_compile_options(GPlatformD3D11SceneRenderer PRIVATE /WX)
- endif()
-endif()
+add_subdirectory(
+    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering
+    ${CMAKE_CURRENT_BINARY_DIR}/ModelRendering
+)
 
 add_library(GPlatformD3D11RuntimeRenderer STATIC
-    Renderer/D3D11RuntimeRenderer.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/src/RuntimeAssetResolver.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11RuntimeRenderer.cpp
 )
 target_include_directories(GPlatformD3D11RuntimeRenderer PUBLIC
     "${PROJECT_SOURCE_DIR}/include"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include"
 )
 target_compile_definitions(GPlatformD3D11RuntimeRenderer PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(GPlatformD3D11RuntimeRenderer PUBLIC GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer d3dcompiler)
+target_link_libraries(GPlatformD3D11RuntimeRenderer PUBLIC GPlatformRuntime GPlatformD3D11RenderCore GPlatformModelRendering d3dcompiler)
 if(MSVC)
     target_compile_options(GPlatformD3D11RuntimeRenderer PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
@@ -247,7 +244,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(GPlatform PRIVATE
-    GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer shell32 user32 gdi32 comctl32 comdlg32 ole32
+    GPlatformRuntime GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
     d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid ole32 uuid propsys
 )
 

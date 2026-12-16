@@ -36,6 +36,7 @@ endif()
 
 # System 43 public Direct3D 11 headers live exclusively in the Level 5 module.
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include")
+include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include")
 
 # Keep every engine, tool, and test target on the same CRT as static vcpkg libraries.
 if(MSVC)
@@ -86,7 +87,7 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization)
 file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
-    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer GPlatformD3D11RuntimeRenderer GPlatform GPlatformPlayer GPlatformCooker)
+    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformRuntime GPlatformD3D11RenderCore GPlatformModelRendering GPlatformD3D11RuntimeRenderer GPlatform GPlatformPlayer GPlatformCooker)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             get_target_property(target_type ${target} TYPE)
@@ -520,7 +521,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_definitions(GPlatformTimelinePlaybackIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelinePlaybackIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelinePlaybackIntegrationTests PRIVATE
-        GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer
+        GPlatformRuntime GPlatformD3D11RenderCore GPlatformModelRendering
         d3d11 dxgi d3dcompiler windowscodecs ole32 mfplat mfreadwrite mfuuid
     )
     add_test(NAME GPlatform.TimelinePlaybackIntegration COMMAND GPlatformTimelinePlaybackIntegrationTests)

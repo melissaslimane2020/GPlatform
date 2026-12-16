@@ -100,3 +100,12 @@ exist:
 This level is introduced as an architectural directory and scope document.
 Concrete modules, build targets, APIs, platform backends, and tests must be
 added only when their implementations are established and verified.
+
+
+## Current implementation modules
+
+- **System 45 — Model Rendering** is maintained exclusively in
+  `ModelRendering/`. It owns the current Direct3D 11 model GPU upload/draw
+  implementation and runtime synchronization of model, material, and texture
+  asset references. Its public headers, sources, module build definition, and
+  module documentation are kept together there.
