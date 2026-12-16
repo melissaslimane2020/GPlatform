@@ -568,3 +568,131 @@ docs/FAILURE_AND_RECOVERY.md
 - `../MediaMetadataExtraction/` — المالك الرسمي لاستخراج metadata.
 
 > **الخلاصة:** أفضل مسار ليس إضافة المزيد من الوظائف داخل `MediaProcessingService.cpp`، بل تثبيت العقد أولًا، ثم فصل orchestration والطوابير والـ pipelines والـ backends والكاش والـ artifacts، وبعد ذلك استكمال الفيديو والمنصات والاختبارات. بهذه الطريقة يصبح النظام قابلًا للصيانة والتوسع والقياس والتكامل، بدل أن يتحول إلى ملف ضخم مرتبط بمنصة واحدة.
+
+
+---
+
+## 19. تدقيق إضافي مباشر للكود — ملاحظات يجب ألا تضيع أثناء التنفيذ
+
+هذا القسم يميز بين ما تمت ملاحظته مباشرة في ملفات المصدر وبين التحسينات المقترحة. لا يعني وجود المشكلة أن النظام غير صالح كليًا؛ بل يعني أن حدود الاستخدام الحالية يجب أن تبقى واضحة إلى أن تعالج.
+
+### 19.1 ملاحظات مؤكدة من التنفيذ الحالي
+
+| الموضع | الملاحظة من الكود | الأثر الهندسي | الإجراء المطلوب |
+|---|---|---|---|
+| `src/MediaProcessingService.cpp` includes | تضمين `Windows.h` و`bcrypt.h` و`wincodec.h` وWRL مباشرة | المصدر نفسه غير قابل للبناء على منصات لا توفر هذه الواجهات | نقل كل API خاص بالمنصة إلى backend منفصل خلف واجهة محايدة |
+| `ComputeSha256` | SHA-256 يعتمد على BCrypt | لا توجد خدمة hash محايدة للمنصة في هذا المسار | واجهة HashProvider أو خدمة Hash مشتركة موجودة في مستوى أدنى |
+| `WritePngThumbnail` | WIC هو decoder/encoder المباشر، وحد الصورة المصغرة الحالي 512px | صيغ وقدرات وجودة المخرجات مرتبطة بما يوفره WIC | توثيق capabilities، واختبار orientation/alpha/color profile والملفات التالفة |
+| `BuildWaveform` | يوجد parser مباشر لـ RIFF/WAVE لعدة أنواع PCM/float | المسار لا يمثل دعمًا عامًا لكل صيغ الصوت أو كل امتدادات WAV | تثبيت حدود الصيغ المدعومة، وفصل parser واختبار malformed/truncated/extensible WAV |
+| `BuildDecodedWaveform` | يعتمد على `MediaFoundationDecoder` | مسار فك الصوت مرتبط حاليًا ببيئة Windows decoder | استخدام واجهة decoder محايدة وتحديد codecs المدعومة لكل backend |
+| فرع `AssetType::Video` | يضيف warning بأن استخراج frame thumbnail غير منفذ | لا توجد صورة معاينة فعلية للفيديو | تنفيذ Video pipeline واختبار frame selection وseek وposter frame |
+| `Start` | عدد العمال الافتراضي مشتق من hardware concurrency ثم يقيّد إلى 1..8 | لا توجد ميزانية ذاكرة/نوع مهمة ضمن قرار التوازي | جدولة حسب CPU/I/O/decoder limits وmemory budget |
+| `Enqueue` | حدود ثابتة حالية: 4096 سجلًا و1024 عنصرًا بالطابور، مع إعادة استخدام job النشط لنفس asset ID | الحدود ليست quotas واعية بالمشروع، ولا توجد سياسة تنظيف للسجل المكتمل | Queue policy وhistory retention وproject quotas |
+| `Process` | مجلد مشتقات باسم asset ID وملفات بأسماء ثابتة | استبدال المصدر أو تغير إعدادات المعالجة قد ينتج stale artifact | content hash + pipeline version + options hash ضمن cache key |
+| مولدات المخرجات | تكتب بعض المخرجات مباشرة إلى الوجهة النهائية | crash أو cancellation أو فشل متأخر قد يترك مخرجات جزئية/يتيمة | temporary output + validation + atomic publish + orphan cleanup |
+| `Cancel` و`Shutdown` | الإلغاء تعاوني ويعتمد على نقاط فحص داخل العمليات | يجب إثبات سلوك كل backend عند حجب decoder أو I/O طويل | cancellation contract لكل مرحلة واختبارات timeout/shutdown |
+| `GetSnapshots` و`GetAssetReference` | نسخ snapshots/arrays يتم أثناء حماية mutex | نسخ نتائج كبيرة قد يطيل زمن القفل ويؤثر في enqueue/progress | immutable result snapshots أو تقليل critical sections |
+| `m_jobs` | سجل المهام يبقى في الذاكرة ويوقف قبول مهام جديدة عند بلوغ الحد | قد تتوقف الخدمة بعد تراكم مهام مكتملة/فاشلة حتى إعادة تهيئتها | retention policy وbounded history وmetrics |
+| `Start` / `Shutdown` | توجد دورة تشغيل وإيقاف للعمال، لكن إعادة الاستخدام المتكرر تحتاج اختبارات مستقلة | قد تظهر أخطاء lifecycle عند Start/Shutdown المتكرر أو أثناء تزامن المستهلكين | اختبارات lifecycle متعددة الدورات والتزامن |
+
+### 19.2 نقاط تحقق أمنية يجب اختبارها قبل الاعتماد
+
+- إعادة فحص هوية الملف ومساره عند فتحه فعليًا، وليس الاكتفاء بفحص المسار قبل فتحه؛ لمنع TOCTOU وتبديل symlink بين الفحص والاستخدام.
+- التأكد من أن مجلد cache نفسه لا يمكن تحويله إلى رابط رمزي يقود خارج project root.
+- منع نشر Artifact إذا تغير الملف الأصلي أثناء hashing أو decoding.
+- فحص حجم الملف الحقيقي، ونتائج فك الترميز، والأبعاد، وعدد القنوات، ومعدل العينة، والمدة، وأي حسابات ضرب/جمع قد تتجاوز الحدود.
+- اختبار RIFF chunks غير المرتبة، وامتدادات chunks، وWAVE_FORMAT_EXTENSIBLE، والملفات ذات أطوال غير متوافقة.
+- التحقق من قيم float الصوتية غير المحدودة/غير الرقمية، والقيم الخارجة عن المجال المتوقع، وعدم السماح بتلويث بيانات waveform.
+- عدم كشف absolute paths أو معلومات المشروع الحساسة في رسائل الأخطاء التي تصل للمستخدم النهائي.
+- التأكد من أن كل مسار فشل أو إلغاء يغلق decoder/handles ويزيل الملفات المؤقتة ويحرر الذاكرة.
+
+### 19.3 ملاحظة مهمة حول التسجيل في نظام البناء
+
+ملف `AsyncMediaProcessing/CMakeLists.txt` الحالي يضيف ملف المصدر إلى `GPlatformRuntime` ويضيف include directory. وجود `tests/MediaProcessingTests.cpp` داخل المجلد لا يثبت وحده أن الاختبار يُبنى أو يُكتشف بواسطة CTest. يجب تتبع CMake الأعلى وكل test registration فعليًا، ثم إثبات ظهور الاختبار في قائمة الاختبارات وتنفيذه يدويًا في بيئة التطوير. لا تغيّر نظام CI ولا تشغّل GitHub Actions لهذا الغرض.
+
+---
+
+## 20. ترتيب ملفات التنفيذ — من المسؤولية الأساسية إلى التفاصيل
+
+هذه خريطة تنفيذ مقترحة وليست أمرًا بإنشاء ملفات فارغة. أنشئ الملف فقط عندما تنتقل إليه شيفرة حقيقية ويكون له اختبار أو عقد واضح.
+
+### الدفعة الأولى: تثبيت العقود
+
+1. `include/GPlatform/Project/MediaProcessingTypes.hpp` — أنواع مستقرة وstrong IDs وحالات/مراحل وأخطاء.
+2. `include/GPlatform/Project/MediaArtifact.hpp` — عقد artifact وmanifest وversion.
+3. `include/GPlatform/Project/MediaProcessingOptions.hpp` — سياسات الجودة والموارد والكاش والمهلة.
+4. `include/GPlatform/Project/MediaProcessingEvents.hpp` — إشعارات تقدم/حالة دون ربط الخدمة بواجهة المستخدم.
+5. إبقاء `MediaProcessingService.hpp` facade متوافقًا مع المستهلكين، مع انتقال تدريجي موثق.
+
+### الدفعة الثانية: فصل دورة الحياة
+
+1. `src/MediaJobStateMachine.cpp` — انتقالات الحالات والتحقق منها.
+2. `src/MediaJobQueue.cpp` — bounded queue وbackpressure.
+3. `src/MediaJobScheduler.cpp` — الأولوية والعدالة وحدود الموارد.
+4. `src/MediaWorkerPool.cpp` — دورة العمال وshutdown.
+5. `src/MediaJobOrchestrator.cpp` — idempotency وربط المراحل وإدارة المحاولات.
+
+### الدفعة الثالثة: النتائج والكاش
+
+1. `src/MediaArtifactManager.cpp` — كتابة ذرية والتحقق والنشر.
+2. `src/MediaCacheKey.cpp` — بناء مفتاح قابل لإعادة الإنتاج من المصدر والإصدار والخيارات.
+3. `src/MediaCacheManager.cpp` — lookup/invalidation/eviction/quotas.
+4. `src/MediaJobHistoryStore.cpp` — retention أو persistence إذا ثبتت الحاجة.
+5. `src/MediaProcessingDiagnostics.cpp` — counters وdurations وcorrelation IDs.
+
+### الدفعة الرابعة: Pipelines وPlatform adapters
+
+1. `src/pipelines/ImageProcessingPipeline.cpp`
+2. `src/pipelines/AudioProcessingPipeline.cpp`
+3. `src/pipelines/VideoProcessingPipeline.cpp`
+4. `src/platform/MediaBackendFactory.cpp`
+5. `src/platform/windows/WindowsMediaBackend.cpp`
+6. Backends إضافية فقط للمنصات التي يقرر المشروع دعمها ويستطيع بناءها واختبارها فعليًا.
+
+لا تنشئ `LinuxMediaBackend.cpp` أو `AndroidMediaBackend.cpp` أو `MacOSMediaBackend.cpp` كملفات placeholders. يجب أن يحتوي كل backend على تكامل حقيقي، capability declaration، وإثبات بناء واختبار على منصته.
+
+---
+
+## 21. سجل المخاطر والأولوية
+
+| الأولوية | الخطر | لماذا هو مهم؟ | شرط الإغلاق |
+|---|---|---|---|
+| P0 | كتابة artifacts مباشرة إلى المسار النهائي | قد تظهر ملفات ناقصة أو غير صالحة للمستهلكين | atomic publish واختبارات crash/cancel |
+| P0 | الاعتماد المباشر على Windows APIs | يمنع portability ويخلط المنطق العام بالمنصة | platform boundary واختبار build لكل منصة معلنة |
+| P0 | مسار الفيديو غير منفذ | نوع رئيسي من الوسائط لا ينتج preview | video thumbnail pipeline حقيقي |
+| P0 | cache key يعتمد على asset ID فقط | احتمال نتائج قديمة عند تغيير المصدر أو الإعدادات | content-addressed/versioned cache |
+| P1 | TOCTOU وsymlink/cache-root hardening | احتمال تجاوز حدود الملفات بعد التحقق | فتح آمن واختبارات security regression |
+| P1 | لا توجد سياسة retention لسجل jobs | امتلاء سجل الخدمة مع التشغيل الطويل | history retention وقياس memory |
+| P1 | غياب priority/backpressure/resource governor | قد تتأثر استجابة المحرر والذاكرة عند الاستيراد الكبير | scheduler وحدود موارد قابلة للضبط |
+| P1 | تغطية اختبار ضيقة | أخطاء الإلغاء والفشل والتزامن غير مثبتة | unit/integration/stress/security suites |
+| P2 | غياب persistence/recovery | ضياع حالة المهام بعد إغلاق التطبيق | قرار منتج موثق؛ persistence فقط عند الحاجة |
+| P2 | غياب observability | صعوبة تشخيص الأداء والفشل ميدانيًا | structured logs/metrics/diagnostics |
+
+**قاعدة الأولوية:** عالج سلامة الملفات والحدود الأمنية والـ cache وصحة lifecycle قبل إضافة codecs كثيرة أو واجهات تحكم جديدة.
+
+---
+
+## 22. تعريف الإنجاز لكل ميزة
+
+لا تنتقل أي ميزة من Planned إلى Implemented إلا بوجود جميع الأدلة ذات الصلة:
+
+- عقد API واضح ومراجع.
+- تنفيذ فعلي موصول بمسار الخدمة، لا class غير مستدعى.
+- اختبار يثبت السلوك الطبيعي وحالة فشل واحدة على الأقل.
+- اختبار إلغاء/تنظيف إذا كانت الميزة تنشئ موارد أو ملفات.
+- تحقق من platform capability قبل إعلان الدعم.
+- تحديث README وArchitecture File Map عند تغير الملكية أو الملفات.
+- تحديث هذا التصميم بحالة الميزة ومرجع الاختبار وقيودها.
+- تسجيل نتائج البناء والاختبار الفعلية؛ وإذا لم تنفذ تكتب `NOT_RUN` ولا تستنتج النجاح.
+
+---
+
+## 23. الحالة الرسمية بعد هذا التدقيق
+
+- **Implemented (source-visible):** bounded in-memory queue، worker threads، job snapshots، progress percentage، cooperative cancellation، orderly shutdown، SHA-256 عبر BCrypt، image thumbnail عبر WIC، audio waveform عبر WAV parser/Media Foundation، وربط metadata/asset identity عبر العقود المشتركة.
+- **Partial:** image/audio format coverage، cache behavior، resource limits، cancellation cleanup، error diagnostics، lifecycle robustness.
+- **Not implemented in the reviewed path:** video frame thumbnail generation، persistent job storage/recovery، priority scheduler، retry/backoff/dead-letter handling، content-addressed cache، atomic artifact publishing، generic cross-platform decoder abstraction.
+- **Not verified in this review:** build result، CTest discovery/execution، runtime behavior على Windows، وأي دعم Linux/macOS/Android.
+- **Production status:** `NOT_PRODUCTION_READY` حتى تُغلق مخاطر P0/P1 وتُثبت الاختبارات على المنصات المعلنة.
+
+هذه الحالة تصف مراجعة المصدر فقط، ولا تدعي تشغيل build أو tests أو runtime.
