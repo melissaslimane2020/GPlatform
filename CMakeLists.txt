@@ -70,6 +70,7 @@ if(GPLATFORM_BUILD_TESTS)
     enable_testing()
 endif()
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/TransactionalSceneSave)
+add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/PrimitiveFactory)
 add_subdirectory(src)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
@@ -278,7 +279,6 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformCoreSystemsTests
         tests/Core/CoreSystemsTests.cpp
-        src/Modeling/Geometry/MeshOperations.cpp
         src/Scene/SceneManager.cpp
     )
     target_include_directories(GPlatformCoreSystemsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")

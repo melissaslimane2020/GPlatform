@@ -10,7 +10,7 @@ worlds and scenes.
 
 The level is intended to contain cohesive content-authoring systems, including:
 
-- Primitive and procedural mesh/object creation.
+- Primitive and procedural mesh/object creation, owned by the standalone [Primitive Factory — System 38](PrimitiveFactory/README.md) module.
 - Editable geometry, mesh topology, and modeling operations.
 - Sculpting, deformation, and shape-editing workflows.
 - Object-level construction tools, modifiers, and non-destructive editing.

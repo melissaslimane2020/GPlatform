@@ -9,8 +9,6 @@ add_library(GPlatformRuntime STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/src/Scene/World.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_3D_World_and_Scenes/WorldPersistence/src/Scene/SceneSerializer.cpp
     Scene/SceneManager.cpp
-    Modeling/Geometry/Mesh.cpp
-    Modeling/Geometry/MeshSerializer.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectManifest.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectManager.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectDocument.cpp
@@ -49,7 +47,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Mana
     ${CMAKE_CURRENT_BINARY_DIR}/ProjectExport)
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
 
-target_link_libraries(GPlatformRuntime PUBLIC GPlatform::TransactionalSceneSave GPlatformJobSystem GPlatformAudio GPlatformLevel1EventBus GPlatformDiagnostics GPlatformDependencyExtraction ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatform::PrimitiveFactory GPlatform::TransactionalSceneSave GPlatformJobSystem GPlatformAudio GPlatformLevel1EventBus GPlatformDiagnostics GPlatformDependencyExtraction ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
 # Interchange import is a required engine capability. Fail configuration rather
 # than silently producing a build that cannot load FBX, glTF or GLB assets.
 find_package(assimp CONFIG REQUIRED)
@@ -214,7 +212,6 @@ endif()
 # The editor consumes the runtime library; runtime implementation sources are
 # intentionally not compiled a second time into the editor executable.
 add_executable(GPlatform WIN32
-    Modeling/Geometry/MeshOperations.cpp
     Scene/SceneCommandProcessor.cpp
     Editor/EditorPanels.cpp
     ../Levels/Level_1_Foundation/LoggingDiagnostics/integrations/editor/LogViewerWindow.cpp
