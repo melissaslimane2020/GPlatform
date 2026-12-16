@@ -124,6 +124,8 @@ int main()
         std::cout << "PASS checkpoint and transactional recovery\n";
         TestCorruptCheckpointNeverMutatesDestination();
         std::cout << "PASS corrupt checkpoint rollback\n";
+        TestCorruptPrimaryFallsBackToNewestValidBackup();
+        std::cout << "PASS automatic backup fallback\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)
