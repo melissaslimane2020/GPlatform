@@ -72,7 +72,7 @@ add_subdirectory(Levels/Level_1_Foundation)
 file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
-    foreach(target IN ITEMS GPlatformAudio GPlatformDiagnostics GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer GPlatformD3D11RuntimeRenderer GPlatform GPlatformPlayer GPlatformCooker)
+    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformDiagnostics GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer GPlatformD3D11RuntimeRenderer GPlatform GPlatformPlayer GPlatformCooker)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             get_target_property(target_type ${target} TYPE)
