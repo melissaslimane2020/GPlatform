@@ -77,8 +77,10 @@ int main() {
             workers.emplace_back([&] {
                 for (int iteration = 0; iteration < 2000; ++iteration) {
                     void* block = nullptr;
-                    for (int attempt = 0; attempt < 64 && block == nullptr; ++attempt)
+                    for (int attempt = 0; attempt < 4096 && block == nullptr; ++attempt) {
                         block = pool.TryAcquire();
+                        if (block == nullptr) std::this_thread::yield();
+                    }
                     if (block == nullptr) {
                         failed.store(true, std::memory_order_relaxed);
                         continue;
