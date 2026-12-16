@@ -69,15 +69,14 @@ add_library(Engine STATIC
  src/Tasks/TaskGraph.cpp src/Tasks/RealTimeTaskScheduler.cpp
  src/Platform/NativeFileSystem.cpp src/Platform/PlatformInfo.cpp src/Platform/PlatformCapabilities.cpp
  src/Time/Clock.cpp
- src/Diagnostics/Logger.cpp src/Diagnostics/DistributedDiagnostics.cpp src/Diagnostics/Profiler.cpp src/Diagnostics/Metrics.cpp src/Diagnostics/Trace.cpp src/Diagnostics/CrashReporter.cpp
+
  src/Configuration/ConfigStore.cpp src/Configuration/LayeredConfig.cpp src/Configuration/ConfigWatcher.cpp src/Configuration/ConfigIntelligence.cpp src/Configuration/ConfigTransactions.cpp
  src/Serialization/BinaryArchive.cpp src/Serialization/SchemaRegistry.cpp src/Serialization/UniversalSerializer.cpp src/Recovery/CrashRecoveryStore.cpp
  src/Plugins/PluginRegistry.cpp src/Plugins/DynamicLibrary.cpp src/Plugins/PluginSecurity.cpp src/Plugins/PluginManager.cpp)
-target_sources(Engine PRIVATE src/Diagnostics/ContinuousPerformanceIntelligence.cpp)
 add_library(Engine::Engine ALIAS Engine)
 target_compile_features(Engine PUBLIC cxx_std_20)
-target_include_directories(Engine PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(Engine PUBLIC EngineMemory::EngineMemory Threads::Threads PRIVATE ${CMAKE_DL_LIBS})
+target_include_directories(Engine PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../Levels/Level_1_Foundation/LoggingDiagnostics/Engine/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(Engine PUBLIC EngineMemory::EngineMemory Threads::Threads GPlatformDiagnostics PRIVATE ${CMAKE_DL_LIBS})
 if(WIN32)
  target_link_libraries(Engine PUBLIC ws2_32)
 endif()
@@ -105,7 +104,7 @@ if(ENGINE_BUILD_TESTS)
  add_test(NAME engine_config_transactions_stress COMMAND engine_config_transactions_tests stress)
  add_test(NAME engine_config_transactions_failure_recovery COMMAND engine_config_transactions_tests recovery)
  add_test(NAME engine_config_transactions_security COMMAND engine_config_transactions_tests security)
- add_executable(engine_continuous_performance_tests tests/Diagnostics/ContinuousPerformanceIntelligenceTests.cpp)
+ add_executable(engine_continuous_performance_tests ../Levels/Level_1_Foundation/LoggingDiagnostics/tests/Engine/ContinuousPerformanceIntelligenceTests.cpp)
  target_link_libraries(engine_continuous_performance_tests PRIVATE Engine::Engine)
  add_test(NAME engine_continuous_performance_unit COMMAND engine_continuous_performance_tests unit)
  add_test(NAME engine_continuous_performance_integration COMMAND engine_continuous_performance_tests integration)
@@ -125,7 +124,7 @@ if(ENGINE_BUILD_TESTS)
  add_test(NAME engine_crash_recovery_crc_corruption COMMAND engine_crash_recovery_tests crc_corruption)
  add_test(NAME engine_crash_recovery_truncation_boundaries COMMAND engine_crash_recovery_tests truncation_boundaries)
  add_test(NAME engine_crash_recovery_io_failures COMMAND engine_crash_recovery_tests io_failures)
- add_executable(engine_distributed_diagnostics_tests tests/Diagnostics/DistributedDiagnosticsTests.cpp)
+ add_executable(engine_distributed_diagnostics_tests ../Levels/Level_1_Foundation/LoggingDiagnostics/tests/Engine/DistributedDiagnosticsTests.cpp)
  target_link_libraries(engine_distributed_diagnostics_tests PRIVATE Engine::Engine)
  add_test(NAME engine_distributed_diagnostics_unit COMMAND engine_distributed_diagnostics_tests unit)
  add_test(NAME engine_distributed_diagnostics_integration COMMAND engine_distributed_diagnostics_tests integration)

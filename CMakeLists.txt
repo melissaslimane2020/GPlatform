@@ -62,7 +62,7 @@ endif()
 # The audio library is a first-class target, not a private source file of Runtime.
 add_subdirectory(audio)
 add_subdirectory(Levels/Level_1_Foundation/EventBus)
-add_subdirectory(GPlatform/Diagnostics)
+
 add_subdirectory(src)
 
 # Compose the Level 1 foundation after the runtime target has consumed its subsystem targets.
@@ -282,7 +282,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.RuntimeSystems COMMAND GPlatformRuntimeSystemsTests)
 
     add_executable(GPlatformAsyncLoggerTests
-        tests/Core/AsyncLoggerTests.cpp
+        Levels/Level_1_Foundation/LoggingDiagnostics/tests/Engine/AsyncLoggerTests.cpp
         src/Core/Logger.cpp
     )
     target_include_directories(GPlatformAsyncLoggerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
