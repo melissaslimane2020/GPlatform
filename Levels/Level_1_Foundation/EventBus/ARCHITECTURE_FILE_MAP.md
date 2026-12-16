@@ -8,7 +8,7 @@
 
 ## 1. الهدف وحدود المسؤولية
 
-يجب أن تصبح `GPlatform/Events/` المالك الوحيد للبنية العامة للأحداث وآلية توزيعها وسياسات التسليم والتعافي. لا ينبغي أن يحتفظ `Core` أو `Engine` أو `World` أو أي نظام فرعي بحافلة أحداث عامة موازية.
+يجب أن تصبح `Levels/Level_1_Foundation/EventBus/` المالك الوحيد للبنية العامة للأحداث وآلية توزيعها وسياسات التسليم والتعافي. لا ينبغي أن يحتفظ `Core` أو `Engine` أو `World` أو أي نظام فرعي بحافلة أحداث عامة موازية.
 
 المكتبة مسؤولة عن:
 
@@ -30,7 +30,7 @@
 هذا هو الهيكل المرجعي المستهدف لمكتبة C++20 مستقلة وقابلة للربط والاختبار والتغليف. يمكن تقسيم بعض الرؤوس إذا كشف التنفيذ عن حاجة فعلية، لكن لا يجوز إنشاء ملفات فارغة أو واجهات شكلية لمجرد مطابقة الشجرة.
 
 ```text
-GPlatform/Events/
+Levels/Level_1_Foundation/EventBus/
 ├── CMakeLists.txt
 ├── README.md
 ├── ARCHITECTURE_FILE_MAP.md
@@ -179,7 +179,7 @@ GPlatform/Events/
 
 ## 3. شرح ملفات الواجهة العامة
 
-كل ملف داخل `include/GPlatform/Events/` هو جزء من API يمكن لمستهلكي المكتبة تضمينه. يجب أن يحتوي على تصريحات وعقود مستقرة، لا تفاصيل تنفيذ العمال والأقفال والطوابير الداخلية إلا عند الضرورة التقنية.
+كل ملف داخل `include/Levels/Level_1_Foundation/EventBus/` هو جزء من API يمكن لمستهلكي المكتبة تضمينه. يجب أن يحتوي على تصريحات وعقود مستقرة، لا تفاصيل تنفيذ العمال والأقفال والطوابير الداخلية إلا عند الضرورة التقنية.
 
 | الملف | ما يجب أن يحتويه | علاقته ببقية المشروع |
 |---|---|---|
@@ -353,7 +353,7 @@ GPlatform/Events/
 
 ## 7. CMake والتغليف
 
-### `GPlatform/Events/CMakeLists.txt`
+### `Levels/Level_1_Foundation/EventBus/CMakeLists.txt`
 يجب أن:
 - ينشئ target مستقلاً اسمه المقترح `GPlatformEvents` مع alias `GPlatform::Events`.
 - يحدد C++20 وinclude directories للـbuild/install.
@@ -364,11 +364,11 @@ GPlatform/Events/
 - يوفر install/export rules للـheaders والـtarget والـCMake package config.
 - لا يضيف مصادر Engine القديمة بالتوازي مع مصادر Events الجديدة.
 
-### `GPlatform/Events/tests/CMakeLists.txt`
+### `Levels/Level_1_Foundation/EventBus/tests/CMakeLists.txt`
 ينشئ أهداف الاختبارات حسب التصنيفات، ويستخدم `enable_testing()` أو يتركه للجذر وفق نمط المشروع. يجب أن تكون اختبارات stress/fuzz/benchmarks اختيارية عند كلفتها العالية، مع بقاء unit/integration قابلة للتشغيل في إعداد الاختبارات الأساسي.
 
 ### تكامل CMake الجذري
-يجب تعديل `CMakeLists.txt` الجذري لإضافة `add_subdirectory(GPlatform/Events)` قبل الأهداف التي تربط المكتبة، ثم ربط `GPlatform::Events` بالأهداف المستهلكة فقط. لا تضع قائمة مصادر Events في عدة أهداف مختلفة.
+يجب تعديل `CMakeLists.txt` الجذري لإضافة `add_subdirectory(Levels/Level_1_Foundation/EventBus)` قبل الأهداف التي تربط المكتبة، ثم ربط `GPlatform::Events` بالأهداف المستهلكة فقط. لا تضع قائمة مصادر Events في عدة أهداف مختلفة.
 
 ### تكامل `Engine/CMakeLists.txt`
 المستودع يحتوي حالياً target مستقلاً باسم `Engine` ويضيف مصادر `Engine/src/Events/*.cpp` إلى ذلك الهدف. عند التوحيد:
@@ -383,13 +383,13 @@ GPlatform/Events/
 
 | المصدر/الوضع الحالي المعروف | الإجراء المطلوب | شرط الإنهاء |
 |---|---|---|
-| `GPlatform/Events/include/GPlatform/Events/EventBus.hpp` | فك الاعتماد على `GPlatform/Core/JobSystem.hpp` المحذوف، وتحويله إلى public API مستقرة، ونقل التنفيذ من header إلى src عند الحاجة. | لا توجد includes لمسارات محذوفة، والـAPI تُبنى من مستهلك مستقل. |
+| `Levels/Level_1_Foundation/EventBus/include/Levels/Level_1_Foundation/EventBus/EventBus.hpp` | فك الاعتماد على `GPlatform/Core/JobSystem.hpp` المحذوف، وتحويله إلى public API مستقرة، ونقل التنفيذ من header إلى src عند الحاجة. | لا توجد includes لمسارات محذوفة، والـAPI تُبنى من مستهلك مستقل. |
 | `EventFilter.hpp` و`EventMiddlewarePipeline.hpp` و`EventSchema.hpp` | توحيد namespace والعقود، وإضافة registry/implementation واختبارات. | كل مسارات النشر تمر بالعقود نفسها. |
 | `RuntimeEventOrchestrator.hpp` | حسم ملكية lifecycle وربطه بـEventBus واحدة. | لا يوجد orchestrator أو event bus موازٍ. |
 | `AdvancedEventBus.hpp` | استخراج الأولويات وretry وDLQ والقدرات المفيدة إلى التصميم الموحد. | لا توجد AdvancedEventBus عامة مستقلة. |
 | `AsyncEventQueue.hpp` | دمج queue behavior مع queue policy وexecutor واحد. | لا توجد طوابير عامة متنافسة أو سياسات overflow مختلفة بلا مبرر. |
 | `DistributedEventNode.hpp` | فصل node عن transport/protocol/security وإضافة اختبارات. | النقل الموزع اختياري ومؤمن ومثبت، أو يبقى معطلاً بوضوح. |
-| `Engine/src/Events/*.cpp` | ترحيل التنفيذ المفيد إلى `GPlatform/Events/src/` أو إزالة المصدر القديم بعد التحقق. | لا يبقى تنفيذ Events مسجل في target Engine. |
+| `Engine/src/Events/*.cpp` | ترحيل التنفيذ المفيد إلى `Levels/Level_1_Foundation/EventBus/src/` أو إزالة المصدر القديم بعد التحقق. | لا يبقى تنفيذ Events مسجل في target Engine. |
 | `include/GPlatform/Scene/World.hpp` | تحديث include ونوع الحافلة وحقن الاعتماد. | World يبني ويستخدم Events دون Core::EventBus قديم. |
 | `src/Scene/World.cpp` | تحويل عمليات النشر إلى API الموحدة. | اختبارات World event integration تمر. |
 | `src/Core/EngineRuntime.cpp` | إنشاء الخدمة وربطها وإيقافها بترتيب آمن. | اختبار lifecycle يثبت عدم تسرب workers أو callbacks. |
@@ -479,7 +479,7 @@ Domain Systems (Scene / Resources / Runtime / Audio / ...)
 
 ---
 
-**الخلاصة:** `GPlatform/Events/` يجب أن يكون مكتبة مستقلة ذات API عامة واحدة وتنفيذ ومجموعة اختبارات وتغليف واضح. أما أحداث World والموارد وRuntime فهي عقود مجال يملكها كل نظام في مكانه، وتستخدم جميعها آلية النقل الموحدة. هذه الخريطة هي مواصفة تنفيذ وترحيل، وليست إعلاناً بأن النظام اكتمل.
+**الخلاصة:** `Levels/Level_1_Foundation/EventBus/` يجب أن يكون مكتبة مستقلة ذات API عامة واحدة وتنفيذ ومجموعة اختبارات وتغليف واضح. أما أحداث World والموارد وRuntime فهي عقود مجال يملكها كل نظام في مكانه، وتستخدم جميعها آلية النقل الموحدة. هذه الخريطة هي مواصفة تنفيذ وترحيل، وليست إعلاناً بأن النظام اكتمل.
 
 
 ---
@@ -489,8 +489,8 @@ Domain Systems (Scene / Resources / Runtime / Audio / ...)
 هذه الحالة تخص التنفيذ الذي أضيف بعد كتابة الخريطة الأصلية. وهي لا تعني اكتمال كل عناصر الشجرة المستهدفة.
 
 ### ملفات أصبحت لها وظائف فعلية
-- نواة الحافلة typed: `include/GPlatform/Events/EventBus.hpp`، مع نشر متزامن وغير متزامن، اشتراكات RAII، إلغاء ينتظر انتهاء callback الجاري، مستمع one-shot، ترتيب أولوية المستمعين، middleware، schema validation، ومقاييس.
-- الطابور المحدود: `include/GPlatform/Events/EventQueue.hpp` و`src/EventQueue.cpp`، مع reject أو block وسياسة drain عند الإغلاق.
+- نواة الحافلة typed: `include/Levels/Level_1_Foundation/EventBus/EventBus.hpp`، مع نشر متزامن وغير متزامن، اشتراكات RAII، إلغاء ينتظر انتهاء callback الجاري، مستمع one-shot، ترتيب أولوية المستمعين، middleware، schema validation، ومقاييس.
+- الطابور المحدود: `include/Levels/Level_1_Foundation/EventBus/EventQueue.hpp` و`src/EventQueue.cpp`، مع reject أو block وسياسة drain عند الإغلاق.
 - عقود الاشتراك والنتيجة والسياق والهوية والأولوية والإعدادات والمقاييس والمرشحات والمخططات.
 - سياسات retry الحسابية وDead Letter Queue داخل الذاكرة، مع توضيح أنها ليست durable ولا retry تلقائياً.
 - إطار موزع محدود الحجم بصيغة little-endian، وعقود Transport وSecurityProvider قابلة للحقن؛ لا توجد خدمة TCP أو تشفير أو حماية replay جاهزة.
