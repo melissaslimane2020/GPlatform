@@ -183,7 +183,7 @@ add_executable(GPlatform WIN32
     Editor/CreatorStudioWindow.cpp
     Editor/WorldEditorWindow.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11Viewport.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/src/Timeline/TimelinePlaybackRuntime.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackRuntime.cpp
     Platform/Windows/WinMain.cpp
 )
 
