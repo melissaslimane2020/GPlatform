@@ -1,0 +1,6 @@
+add_library(GPlatformLevel1EventBus INTERFACE)
+add_library(GPlatform::Level1::EventBus ALIAS GPlatformLevel1EventBus)
+if(NOT TARGET GPlatformEvents)
+    message(FATAL_ERROR "Level 1 EventBus requires the existing GPlatformEvents library.")
+endif()
+target_link_libraries(GPlatformLevel1EventBus INTERFACE GPlatformEvents)
