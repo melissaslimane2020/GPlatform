@@ -11,6 +11,8 @@
 #include "EventPublisher.hpp"
 #include "EventRetryPolicy.hpp"
 #include "EventRetryScheduler.hpp"
+#include "EventDeliveryExecutor.hpp"
+#include "EventFailureHandler.hpp"
 #include "DeadLetterQueue.hpp"
 #include "EventRouter.hpp"
 #include "EventSerializer.hpp"
