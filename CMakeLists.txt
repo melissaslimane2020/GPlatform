@@ -893,7 +893,7 @@ endif()
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformAssetReferenceResolutionTests
-        Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/AssetReferenceResolutionTests.cpp
+        Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/tests/AssetReferenceResolutionTests.cpp
     )
     target_include_directories(GPlatformAssetReferenceResolutionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformAssetReferenceResolutionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
