@@ -2,16 +2,18 @@
 
 ## Authority
 
-This directory is the single authoritative home of GPlatform's Scene Manager system. It owns scene creation, opening, activation, saving, save-as, reloading, closing, lifecycle transitions, serialization, dependencies, asynchronous scene saving, and scene command operations. Asynchronous scene loading is owned exclusively by the sibling `AsyncSceneLoading/` module. Cross-scene entity reference semantics and implementation are owned exclusively by the sibling `SceneReferenceManagement/` module.
+This directory is the single authoritative home of GPlatform's Scene Manager system. It owns scene creation, opening, activation, saving, save-as, reloading, closing, lifecycle transitions, serialization, dependencies, asynchronous scene saving, and  Asynchronous scene loading is owned exclusively by the sibling `AsyncSceneLoading/` module. Cross-scene entity reference semantics and implementation are owned exclusively by the sibling `SceneReferenceManagement/` module.
 
 No parallel Scene Manager implementation is maintained elsewhere in the repository.
 
 ## Layout
 
 - `include/GPlatform/Scene/`: public scene-management interfaces and supporting contracts.
-- `src/Scene/`: Scene Manager, serializer, and command processor implementations.
+- `src/Scene/`: Scene Manager and serializer implementations.
 - `tests/`: tests dedicated to Scene Manager behavior and lifecycle subsystems.
-- `docs/`: architecture, persistence, and command documentation.
+- `docs/`: architecture and persistence documentation.
+
+Command parsing, parameter extraction, and command validation are owned exclusively by `Levels/Level_11_Control_Commands_and_Automation/CommandParser/`. Scene Manager consumes typed command contracts but does not maintain a parallel parser implementation, parser tests, or parser documentation.
 
 ## Lifecycle contract
 
