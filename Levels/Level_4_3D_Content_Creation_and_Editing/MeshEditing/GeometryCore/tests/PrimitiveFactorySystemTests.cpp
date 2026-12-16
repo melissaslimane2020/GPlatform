@@ -1,5 +1,4 @@
 #include "GPlatform/Modeling/Geometry/Mesh.hpp"
-#include "GPlatform/Modeling/Geometry/MeshOperations.hpp"
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 
 #include <cstdlib>
@@ -40,25 +39,13 @@ int main()
     Require(cube.selectedFaces.size() == cube.faces.size());
     cube.SelectEdge(0);
     Require(cube.selectedEdges.size() == 1);
-    auto extruded = PrimitiveFactory::Cube();
-    extruded.SelectFace(1);
-    Require(MeshOperations::ExtrudeFaces(extruded, 0.5f));
-    Require(extruded.Validate() && extruded.faces.size() == 10);
-    auto inset = PrimitiveFactory::Cube();
-    inset.SelectFace(1);
-    Require(MeshOperations::InsetFaces(inset, 0.2f));
-    Require(inset.Validate() && inset.faces.size() == 10);
-    auto loopCut = PrimitiveFactory::Cube();
-    loopCut.SelectFace(1);
-    Require(MeshOperations::LoopCut(loopCut));
-    Require(loopCut.Validate() && loopCut.faces.size() == 7);
     const auto nativeMeshPath = std::filesystem::temp_directory_path() / "gplatform-native-mesh.gpmesh";
     std::string meshError;
-    Require(MeshSerializer::Save(extruded, nativeMeshPath, &meshError));
+    Require(MeshSerializer::Save(cube, nativeMeshPath, &meshError));
     Mesh reopenedMesh;
     Require(MeshSerializer::Load(reopenedMesh, nativeMeshPath, &meshError));
-    Require(reopenedMesh.name == extruded.name && reopenedMesh.vertices.size() == extruded.vertices.size());
-    Require(reopenedMesh.faces.size() == extruded.faces.size() && reopenedMesh.Validate());
+    Require(reopenedMesh.name == cube.name && reopenedMesh.vertices.size() == cube.vertices.size());
+    Require(reopenedMesh.faces.size() == cube.faces.size() && reopenedMesh.Validate());
     std::error_code meshFileError;
     std::filesystem::remove(nativeMeshPath, meshFileError);
     Mesh invalid;

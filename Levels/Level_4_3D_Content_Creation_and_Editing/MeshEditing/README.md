@@ -8,7 +8,7 @@ This is the sole authoritative directory for GPlatform Mesh Editing. The complet
 - Single, additive, and select-all component selection.
 - Translation, Euler rotation, and non-uniform scaling of selected components.
 - Bounded undo/redo history.
-- Face extrusion and inset, quad loop cut, and constrained manifold-quad edge bevel.
+- Mesh operations are owned exclusively by System 40 in the sibling MeshOperations module.
 - Versioned native .gpmesh serialization with bounded element counts and validation.
 - Existing primitive creation implementation is retained as a nested dependency/component so that its mesh consumers continue to use this single mesh model.
 - Existing D3D11 viewport remains an integration client; it does not own a separate mesh-editing implementation.

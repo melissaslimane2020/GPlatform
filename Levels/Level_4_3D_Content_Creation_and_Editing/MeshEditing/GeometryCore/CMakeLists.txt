@@ -1,6 +1,5 @@
 add_library(GPlatformPrimitiveFactory STATIC
     src/Mesh.cpp
-    src/MeshOperations.cpp
     src/MeshSerializer.cpp
 )
 add_library(GPlatform::PrimitiveFactory ALIAS GPlatformPrimitiveFactory)
