@@ -23,6 +23,6 @@ Each editor process uses a mutex to serialize in-process access. The store is no
 
 ## Verification
 
-`tests/Core/CommandHistoryStoreTests.cpp` verifies append, stable ordering/IDs, reload through a new store instance, UTF-8 Arabic command preservation, diagnostics, case-insensitive search, and clear. It is registered as `GPlatform.CommandHistoryStore` when `GPLATFORM_BUILD_TESTS=ON`.
+`Levels/Level_11_Control_Commands_and_Automation/CommandHistoryStore/tests/CommandHistoryStoreTests.cpp` verifies append, stable ordering/IDs, reload through a new store instance, UTF-8 Arabic command preservation, diagnostics, case-insensitive search, and clear. It is registered as `GPlatform.CommandHistoryStore` when `GPLATFORM_BUILD_TESTS=ON`.
 
 The test has been added but has not been executed in this environment. No build, runtime, or visual validation is claimed.
