@@ -1,7 +1,7 @@
 #include "GPlatform/Audio/AudioEngine.hpp"
 #include "GPlatform/Audio/AudioPlaybackC.h"
 #include "GPlatform/Audio/AudioPlaybackQueue.hpp"
-#include "GPlatform/Audio/AudioDspChain.hpp"
+#include "GPlatform/AudioDSP/AudioDspChain.hpp"
 #include "GPlatform/Audio/AudioWaveform.hpp"
 #include "GPlatform/Audio/AudioWaveformEditor.hpp"
 #include "GPlatform/Audio/AudioAutomation.hpp"

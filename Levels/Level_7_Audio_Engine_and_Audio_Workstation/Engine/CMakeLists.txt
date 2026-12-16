@@ -39,6 +39,7 @@ target_include_directories(GPlatformAudio
     PRIVATE "${GPLATFORM_MINIAUDIO_INCLUDE_DIR}"
 )
 target_compile_features(GPlatformAudio PUBLIC cxx_std_20)
+target_link_libraries(GPlatformAudio PUBLIC GPlatformAudioDSP)
 
 # miniaudio includes Windows headers; keep their legacy min/max macros out of
 # the public C++ audio headers and all consumers of this target.
