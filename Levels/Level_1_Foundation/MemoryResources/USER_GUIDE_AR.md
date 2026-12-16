@@ -1,7 +1,7 @@
 # دليل نظام الذاكرة والموارد في GPlatform
 ## Engine Memory — الدليل التعليمي والتقني
 
-**المسار:** `Engine/Memory/`  
+**المسار:** `Levels/Level_1_Foundation/MemoryResources/`  
 **المكتبة:** `EngineMemory`  
 **اسم CMake المستعار:** `EngineMemory::EngineMemory`  
 **لغة التنفيذ:** C++20  
@@ -38,31 +38,31 @@
 
 | المسار | المسؤولية |
 |---|---|
-| `Engine/Memory/CMakeLists.txt` | إنشاء المكتبة الثابتة وإعداد التثبيت وحزمة CMake |
-| `Engine/Memory/README.md` | مقدمة مختصرة عن المكتبة |
-| `Engine/Memory/ARCHITECTURE.md` | اتجاه الاعتماد المعماري |
-| `Engine/Memory/ARCHITECTURE_FILE_MAP.md` | خريطة الملفات والطبقات |
-| `Engine/Memory/include/Engine/Memory/MemoryTypes.hpp` | الأنواع المشتركة وأحجام الذاكرة والأجيال |
-| `Engine/Memory/include/Engine/Memory/MemoryConfig.hpp` | إعدادات الذاكرة الافتراضية |
-| `Engine/Memory/include/Engine/Memory/MemoryErrors.hpp` | أصناف أخطاء الذاكرة |
-| `Engine/Memory/include/Engine/Memory/Memory.hpp` | الرأس الجامع للواجهات |
-| `Engine/Memory/include/Engine/Memory/Arena/StackArena.hpp` | مخصص Stack Arena مع marker/rewind |
-| `Engine/Memory/include/Engine/Memory/Arena/ArenaScope.hpp` | استرجاع تلقائي لموضع Arena عند نهاية النطاق |
-| `Engine/Memory/include/Engine/Memory/Arena/FrameArena.hpp` | Arena ذات دورة حياة مرتبطة بإطار المحرك |
-| `Engine/Memory/include/Engine/Memory/Arena/DoubleBufferedArena.hpp` | التناوب بين منطقتي ذاكرة للإطارات |
-| `Engine/Memory/include/Engine/Memory/Arena/ThreadLocalArena.hpp` | Arena مقيدة بخيط الإنشاء ومناسبة لنسخة لكل worker |
-| `Engine/Memory/include/Engine/Memory/Ownership/ResourceRef.hpp` | مراجع قوية وضعيفة وleases لإدارة عمر الموارد |
-| `Engine/Memory/include/Engine/Memory/Ownership/ResourceHandle.hpp` | معرّف مورد typed مع generation |
-| `Engine/Memory/include/Engine/Memory/Resources/ResourceManager.hpp` | سجل موارد typed وإدارة عمرها |
-| `Engine/include/Engine/Memory/Allocator.hpp` | واجهة المخصصات وتطبيقاتها |
-| `Engine/src/Memory/Allocator.cpp` | تنفيذ المخصصات |
-| `Engine/include/Engine/Memory/MemoryManager.hpp` | مدير الذاكرة والميزانيات والفئات والمسابح |
-| `Engine/src/Memory/MemoryManager.cpp` | تنفيذ مدير الذاكرة |
-| `Engine/include/Engine/Memory/LinearArena.hpp` | واجهة Linear Arena الحالية |
-| `Engine/src/Memory/LinearArena.cpp` | تنفيذ Linear Arena |
-| `Engine/tests/Memory/MemoryModuleTests.cpp` | اختبار أولي للمخصصات وStackArena وسجل الموارد |
+| `Levels/Level_1_Foundation/MemoryResources/CMakeLists.txt` | إنشاء المكتبة الثابتة وإعداد التثبيت وحزمة CMake |
+| `Levels/Level_1_Foundation/MemoryResources/README.md` | مقدمة مختصرة عن المكتبة |
+| `Levels/Level_1_Foundation/MemoryResources/ARCHITECTURE.md` | اتجاه الاعتماد المعماري |
+| `Levels/Level_1_Foundation/MemoryResources/ARCHITECTURE_FILE_MAP.md` | خريطة الملفات والطبقات |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/MemoryTypes.hpp` | الأنواع المشتركة وأحجام الذاكرة والأجيال |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/MemoryConfig.hpp` | إعدادات الذاكرة الافتراضية |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/MemoryErrors.hpp` | أصناف أخطاء الذاكرة |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Memory.hpp` | الرأس الجامع للواجهات |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Arena/StackArena.hpp` | مخصص Stack Arena مع marker/rewind |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Arena/ArenaScope.hpp` | استرجاع تلقائي لموضع Arena عند نهاية النطاق |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Arena/FrameArena.hpp` | Arena ذات دورة حياة مرتبطة بإطار المحرك |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Arena/DoubleBufferedArena.hpp` | التناوب بين منطقتي ذاكرة للإطارات |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Arena/ThreadLocalArena.hpp` | Arena مقيدة بخيط الإنشاء ومناسبة لنسخة لكل worker |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Ownership/ResourceRef.hpp` | مراجع قوية وضعيفة وleases لإدارة عمر الموارد |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Ownership/ResourceHandle.hpp` | معرّف مورد typed مع generation |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Resources/ResourceManager.hpp` | سجل موارد typed وإدارة عمرها |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Allocator.hpp` | واجهة المخصصات وتطبيقاتها |
+| `Levels/Level_1_Foundation/MemoryResources/src/Memory/Allocator.cpp` | تنفيذ المخصصات |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/MemoryManager.hpp` | مدير الذاكرة والميزانيات والفئات والمسابح |
+| `Levels/Level_1_Foundation/MemoryResources/src/Memory/MemoryManager.cpp` | تنفيذ مدير الذاكرة |
+| `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/LinearArena.hpp` | واجهة Linear Arena الحالية |
+| `Levels/Level_1_Foundation/MemoryResources/src/Memory/LinearArena.cpp` | تنفيذ Linear Arena |
+| `Levels/Level_1_Foundation/MemoryResources/Tests/Unit/MemoryModuleTests.cpp` | اختبار أولي للمخصصات وStackArena وسجل الموارد |
 
-> ملاحظة حول تنظيم المسارات: ملفات الواجهات الجديدة موجودة تحت `Engine/Memory/include`، بينما بعض الواجهات الأقدم التي تعتمد عليها المكتبة ما زالت في `Engine/include`. هذا الفصل جزء من الوضع الحالي للمستودع، ولا يعني أن جميع الملفات قد نُقلت إلى شجرة موحدة.
+> ملاحظة حول تنظيم المسارات: ملفات الواجهات الجديدة موجودة تحت `Levels/Level_1_Foundation/MemoryResources/include`، بينما بعض الواجهات الأقدم التي تعتمد عليها المكتبة ما زالت في `Engine/include`. هذا الفصل جزء من الوضع الحالي للمستودع، ولا يعني أن جميع الملفات قد نُقلت إلى شجرة موحدة.
 
 ---
 
@@ -498,7 +498,7 @@ bool removed = resources.destroy(handle);
 يمكن تضمين الرأس الجامع:
 
 ```cpp
-#include "Engine/Memory/Memory.hpp"
+#include "Levels/Level_1_Foundation/MemoryResources/Memory.hpp"
 ```
 
 وهو يجمع الأنواع والإعدادات والأخطاء والمخصصات ومدير الذاكرة وLinearArena وPMR وStackArena وArenaScope وResourceHandle وResourceManager.
@@ -509,16 +509,16 @@ bool removed = resources.destroy(handle);
 
 ## 11. التكامل مع CMake والمحرك
 
-يعرّف `Engine/Memory/CMakeLists.txt` مكتبة static باسم `EngineMemory` ويضيف alias:
+يعرّف `Levels/Level_1_Foundation/MemoryResources/CMakeLists.txt` مكتبة static باسم `EngineMemory` ويضيف alias:
 
 ```cmake
 EngineMemory::EngineMemory
 ```
 
 المصادر التي يجري تجميعها في الهدف حالياً:
-- `Engine/src/Memory/LinearArena.cpp`
-- `Engine/src/Memory/Allocator.cpp`
-- `Engine/src/Memory/MemoryManager.cpp`
+- `Levels/Level_1_Foundation/MemoryResources/src/Memory/LinearArena.cpp`
+- `Levels/Level_1_Foundation/MemoryResources/src/Memory/Allocator.cpp`
+- `Levels/Level_1_Foundation/MemoryResources/src/Memory/MemoryManager.cpp`
 
 ويستخدم الهدف:
 - C++20.
@@ -539,7 +539,7 @@ EngineMemory::EngineMemory
 ### 12.1 تخصيص عام مع مدير الذاكرة
 
 ```cpp
-#include "Engine/Memory/MemoryManager.hpp"
+#include "Levels/Level_1_Foundation/MemoryResources/MemoryManager.hpp"
 
 Engine::MemoryManager memory(64u * 1024u * 1024u);
 
@@ -584,7 +584,7 @@ if (result) {
 ### 12.4 استخدام ResourceManager
 
 ```cpp
-#include "Engine/Memory/Memory.hpp"
+#include "Levels/Level_1_Foundation/MemoryResources/Memory.hpp"
 
 struct MaterialData {
     explicit MaterialData(int value) : id(value) {}
@@ -648,7 +648,7 @@ scratch.rewind(outer);
 
 يوجد اختبار أولي في:
 
-`Engine/tests/Memory/MemoryModuleTests.cpp`
+`Levels/Level_1_Foundation/MemoryResources/Tests/Unit/MemoryModuleTests.cpp`
 
 ويغطي حالياً حالات من الأنواع التالية:
 
@@ -789,23 +789,23 @@ Engine Memory هو أساس لإدارة ذاكرة المحرك: يقدم تخ�
 
 ## 18. مراجع المصدر داخل المستودع
 
-- `Engine/Memory/CMakeLists.txt`
-- `Engine/Memory/README.md`
-- `Engine/Memory/ARCHITECTURE.md`
-- `Engine/Memory/ARCHITECTURE_FILE_MAP.md`
-- `Engine/Memory/include/Engine/Memory/Memory.hpp`
-- `Engine/Memory/include/Engine/Memory/Arena/StackArena.hpp`
-- `Engine/Memory/include/Engine/Memory/Arena/ArenaScope.hpp`
-- `Engine/Memory/include/Engine/Memory/Arena/FrameArena.hpp`
-- `Engine/Memory/include/Engine/Memory/Arena/DoubleBufferedArena.hpp`
-- `Engine/Memory/include/Engine/Memory/Arena/ThreadLocalArena.hpp`
-- `Engine/Memory/include/Engine/Memory/Ownership/ResourceHandle.hpp`
-- `Engine/Memory/include/Engine/Memory/Ownership/ResourceRef.hpp`
-- `Engine/Memory/include/Engine/Memory/Resources/ResourceManager.hpp`
-- `Engine/include/Engine/Memory/Allocator.hpp`
-- `Engine/src/Memory/Allocator.cpp`
-- `Engine/include/Engine/Memory/MemoryManager.hpp`
-- `Engine/src/Memory/MemoryManager.cpp`
-- `Engine/include/Engine/Memory/LinearArena.hpp`
-- `Engine/src/Memory/LinearArena.cpp`
-- `Engine/tests/Memory/MemoryModuleTests.cpp`
+- `Levels/Level_1_Foundation/MemoryResources/CMakeLists.txt`
+- `Levels/Level_1_Foundation/MemoryResources/README.md`
+- `Levels/Level_1_Foundation/MemoryResources/ARCHITECTURE.md`
+- `Levels/Level_1_Foundation/MemoryResources/ARCHITECTURE_FILE_MAP.md`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Memory.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Arena/StackArena.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Arena/ArenaScope.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Arena/FrameArena.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Arena/DoubleBufferedArena.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Arena/ThreadLocalArena.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Ownership/ResourceHandle.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Ownership/ResourceRef.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Resources/ResourceManager.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/Allocator.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/src/Memory/Allocator.cpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/MemoryManager.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/src/Memory/MemoryManager.cpp`
+- `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/LinearArena.hpp`
+- `Levels/Level_1_Foundation/MemoryResources/src/Memory/LinearArena.cpp`
+- `Levels/Level_1_Foundation/MemoryResources/Tests/Unit/MemoryModuleTests.cpp`

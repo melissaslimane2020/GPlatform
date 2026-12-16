@@ -62,7 +62,7 @@ add_subdirectory(GPlatform/Diagnostics)
 add_subdirectory(src)
 
 # Compose the Level 1 foundation after the runtime target has consumed its subsystem targets.
-add_subdirectory(Engine/Memory)
+add_subdirectory(Levels/Level_1_Foundation/MemoryResources)
 set(GPLATFORM_SUBSYSTEMS_BUILD_TESTS OFF CACHE BOOL "Build subsystem tests from their owning test configuration" FORCE)
 add_subdirectory(GPlatform/Subsystems)
 add_subdirectory(Levels/Level_1_Foundation)
@@ -233,11 +233,11 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.SceneInstancing PROPERTIES LABELS "scene;instancing;integration" TIMEOUT 60)
 
     add_executable(GPlatformWorldResourceOwnershipTests
-        tests/Core/WorldResourceOwnershipTests.cpp
+        Levels/Level_1_Foundation/MemoryResources/Tests/Integration/WorldResourceOwnershipTests.cpp
     )
     target_include_directories(GPlatformWorldResourceOwnershipTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformWorldResourceOwnershipTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformWorldResourceOwnershipTests PRIVATE GPlatformRuntime)
+    target_link_libraries(GPlatformWorldResourceOwnershipTests PRIVATE GPlatformRuntime GPlatformLevel1MemoryResources)
     add_test(NAME GPlatform.WorldResourceOwnership COMMAND GPlatformWorldResourceOwnershipTests)
     set_tests_properties(GPlatform.WorldResourceOwnership PROPERTIES LABELS "world;resources;lifecycle" TIMEOUT 60)
 

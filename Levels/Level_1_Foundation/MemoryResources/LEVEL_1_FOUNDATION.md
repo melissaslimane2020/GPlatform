@@ -31,7 +31,7 @@
 
 ## موضع التنفيذ الحالي
 
-توجد مكتبة EngineMemory المستقلة في `Engine/Memory/`، وتضم allocators وarenas وResourceManager وhandles/references. كما يحتوي Engine على MemoryManager في `Engine/include/Engine/Memory/` و`Engine/src/Memory/`. ويوجد تكامل موارد على مستوى GPlatform Subsystems عبر `GPlatform/Subsystems/integrations/ResourceSubsystemAdapter.*`. هذه نقاط تنفيذ وتكامل مختلفة؛ يجب توثيق المسار الفعلي الذي يستخدمه كل مستهلك وعدم افتراض أن كل نظام يستخدم المكتبة المستقلة تلقائياً.
+توجد مكتبة EngineMemory المستقلة في `Levels/Level_1_Foundation/MemoryResources/`، وتضم allocators وarenas وResourceManager وhandles/references. كما يحتوي Engine على MemoryManager في `Levels/Level_1_Foundation/MemoryResources/include/Levels/Level_1_Foundation/MemoryResources/` و`Levels/Level_1_Foundation/MemoryResources/src/Memory/`. ويوجد تكامل موارد على مستوى GPlatform Subsystems عبر `GPlatform/Subsystems/integrations/ResourceSubsystemAdapter.*`. هذه نقاط تنفيذ وتكامل مختلفة؛ يجب توثيق المسار الفعلي الذي يستخدمه كل مستهلك وعدم افتراض أن كل نظام يستخدم المكتبة المستقلة تلقائياً.
 
 ## علاقته ببقية أنظمة المستوى الأول
 
