@@ -11,7 +11,7 @@ No parallel Scene Manager implementation is maintained elsewhere in the reposito
 - `include/GPlatform/Scene/`: public scene-management interfaces and supporting contracts.
 - `src/Scene/`: Scene Manager, serializer, and command processor implementations.
 - `tests/`: tests dedicated to Scene Manager behavior and lifecycle subsystems.
-- `docs/`: architecture, persistence, recovery, and command documentation.
+- `docs/`: architecture, persistence, and command documentation.
 
 ## Lifecycle contract
 
