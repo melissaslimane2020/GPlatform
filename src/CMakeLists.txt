@@ -25,7 +25,6 @@ add_library(GPlatformRuntime STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineSerializer.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/AssetPipeline.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/src/AssetCooker.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectExportService.cpp
     Runtime/RuntimePluginManager.cpp
 )
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
@@ -43,6 +42,11 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Mana
     ${CMAKE_CURRENT_BINARY_DIR}/MediaLibrary)
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AsyncMediaProcessing
     ${CMAKE_CURRENT_BINARY_DIR}/AsyncMediaProcessing)
+
+# Project Export owns package creation, dependency validation, SHA-256 integrity,
+# cancellation, and the embedded distribution manifest.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectExport
+    ${CMAKE_CURRENT_BINARY_DIR}/ProjectExport)
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
 
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformJobSystem GPlatformAudio GPlatformLevel1EventBus GPlatformDiagnostics GPlatformDependencyExtraction ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
