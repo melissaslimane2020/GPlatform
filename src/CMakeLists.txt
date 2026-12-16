@@ -168,18 +168,21 @@ install(FILES
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI
     ${CMAKE_CURRENT_BINARY_DIR}/EditorUI)
 
+# System 90 owns the complete Audio Editor Window and its preview controller.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/AudioEditorWindow
+    ${CMAKE_CURRENT_BINARY_DIR}/AudioEditorWindow)
+
 # The editor consumes the runtime library; runtime implementation sources are
 # intentionally not compiled a second time into the editor executable.
 add_executable(GPlatform WIN32
     Scene/SceneCommandProcessor.cpp
     ../Levels/Level_1_Foundation/LoggingDiagnostics/integrations/editor/LogViewerWindow.cpp
-    Levels/Level_7_Audio_Engine_and_Audio_Workstation/Workstation/src/Editor/AudioEditorWindow.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11Viewport.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackRuntime.cpp
     Platform/Windows/WinMain.cpp
 )
 
-target_include_directories(GPlatform PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Workstation/include")
+target_include_directories(GPlatform PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(GPlatform PRIVATE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
     GPLATFORM_VERSION=L"${PROJECT_VERSION}"
@@ -190,7 +193,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(GPlatform PRIVATE
-    GPlatformRuntime GPlatformEditorUI GPlatformScreenRecorder GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
+    GPlatformRuntime GPlatformEditorUI GPlatformAudioEditorWindow GPlatformScreenRecorder GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
     d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid ole32 uuid propsys
 )
 
