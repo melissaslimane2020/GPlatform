@@ -7,6 +7,7 @@ This level owns the representation and composition of GPlatform's three-dimensio
 ## Authoritative modules
 
 - `ECSWorld/` is the sole authoritative home for Entity, Component, component pools, stable entity identity, ECS queries, and ECS change notifications. Its module README defines the ownership boundary.
+- `WorldHierarchy/` is the sole authoritative home for parent/child hierarchy operations, traversal, sibling ordering, subtree state/lifetime operations, and hierarchy validation. Its module README defines the ownership boundary; no hierarchy implementation or documentation is maintained elsewhere.
 - Other world/scene modules in this level may build on the ECS World public API, but must not create competing Entity/Component/Pool implementations.
 
 ## Scope

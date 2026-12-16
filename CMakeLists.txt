@@ -217,7 +217,7 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.SceneTransitionFramework PROPERTIES LABELS "scene;transition;integration" TIMEOUT 60)
 
     add_executable(GPlatformWorldHierarchyTests
-        tests/Core/WorldHierarchyManagerTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/WorldHierarchy/tests/WorldHierarchyManagerTests.cpp
     )
     target_include_directories(GPlatformWorldHierarchyTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformWorldHierarchyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
