@@ -22,3 +22,12 @@ Atomicity depends on each subsystem's `capture_state` and `restore_state` implem
 A successful file flush (`fsync` on POSIX or `FlushFileBuffers` on Windows) requests that the operating system flush file data and metadata according to the platform and filesystem contract. It is not an absolute guarantee against every controller cache, firmware defect, filesystem bug, network filesystem behavior, device failure, or power-loss scenario. Directory synchronization is used on POSIX when creating a new journal; the current Windows directory-sync path is intentionally a no-op.
 
 Closing and reopening a process tests application-level replay and process-crash behavior. It does not simulate sudden power loss, torn device writes, volatile hardware caches, or physical media failure. Those guarantees require controlled power-cut testing on the actual target hardware and storage stack.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 6 may depend on systems in Level 6 and all lower levels (Levels 1 through 5). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.

@@ -251,3 +251,12 @@ The benchmark defaults to one warmup and five measured repetitions; use `--warmu
 Keep compiler/version, standard library, Release flags, OS/kernel, CPU model, power mode, worker counts, workload sizes, warmup count, and repeat count fixed when comparing commits. Close unrelated CPU/memory-heavy applications, run on an otherwise idle host, and retain the raw JSON alongside the analyzed report. Compare medians and ranges, not a single run. Run at least 10 measured repetitions after warmup for release comparisons. Repeat natively on each target architecture; a desktop measurement does not qualify Android or another platform.
 
 The benchmark reports the host OS, compiler family/version, hardware thread count, workload, warmups, repetitions, and raw samples. CPU model and exact build flags should be captured in the surrounding benchmark record when the host does not expose them through the executable. Peak RSS may be unavailable on unsupported platforms and is then reported as zero. The harness measures Engine ThreadPool, EventBus, and MemoryManager paths; it does not claim to benchmark every Engine subsystem, GPU work, external libraries, kernel scheduling internals, or whole-application frame time. No performance number, bottleneck, speedup, or cross-platform qualification is claimed until the executable has been built and run on the target machine.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 6 may depend on systems in Level 6 and all lower levels (Levels 1 through 5). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.

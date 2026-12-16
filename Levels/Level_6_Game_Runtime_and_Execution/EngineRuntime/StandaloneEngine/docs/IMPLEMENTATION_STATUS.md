@@ -245,3 +245,12 @@ Source-level tests are present in the repository. This session did not execute C
 - **Evidence fields:** source revision, host OS/architecture, Python/CMake versions, build configuration, exact command exit codes and durations, test inventory/category coverage, bounded command output, and explicit security/platform/performance scope are written to `engine-verification-report.json`.
 - **Limits:** PASS is a single-host build-and-CTest result, not a third-party certification, signed attestation, SBOM, ABI guarantee, static-analysis result, dependency audit, or cross-platform qualification. The runner records whether security/stress test categories ran but does not claim penetration testing or a performance baseline. It runs once; reproducible performance qualification still requires repeated controlled runs and median/range analysis. Cross-platform certification requires native runs on each target host.
 - **Validation status:** policy unit tests and CMake target are authored and registered. This source change was not executed locally in this session; no CMake configure/build, CTest, sanitizer, platform build, security audit, or performance measurement is claimed.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 6 may depend on systems in Level 6 and all lower levels (Levels 1 through 5). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
