@@ -22,7 +22,6 @@ add_library(GPlatformRuntime STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineOfflineRenderer.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineSerializer.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/AssetPipeline.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/src/AssetCooker.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/src/RuntimePluginManager.cpp
 )
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
@@ -41,10 +40,10 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Mana
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AsyncMediaProcessing
     ${CMAKE_CURRENT_BINARY_DIR}/AsyncMediaProcessing)
 
-# Project Export owns package creation, dependency validation, SHA-256 integrity,
-# cancellation, and the embedded distribution manifest.
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectExport
-    ${CMAKE_CURRENT_BINARY_DIR}/ProjectExport)
+# Level 6 owns the complete project packaging, cooking, export, and integrity workflow.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/GamePackagingAndCooker
+    ${CMAKE_CURRENT_BINARY_DIR}/GamePackagingAndCooker)
+
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
 
 target_link_libraries(GPlatformRuntime PUBLIC GPlatform::PrimitiveFactory GPlatform::TransactionalSceneSave GPlatformJobSystem GPlatformAudio GPlatformLevel1EventBus GPlatformDiagnostics GPlatformDependencyExtraction ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
@@ -73,7 +72,6 @@ target_include_directories(GPlatformRuntime
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldHierarchy/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/DependencyExtraction/include>
-        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/include>
@@ -145,18 +143,6 @@ install(FILES
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformRuntime"
 )
 
-# Project package tool. Cooked packages can be extracted into a portable Player project folder.
-add_executable(GPlatformCooker ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/tools/CookerMain.cpp)
-target_include_directories(GPlatformCooker PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_compile_definitions(GPlatformCooker PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(GPlatformCooker PRIVATE GPlatformRuntime ole32 windowscodecs)
-if(MSVC)
-    set_property(TARGET GPlatformCooker PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
-    target_compile_options(GPlatformCooker PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
-    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
-        target_compile_options(GPlatformCooker PRIVATE /WX)
-    endif()
-endif()
 
 # The editor consumes the runtime library; runtime implementation sources are
 # intentionally not compiled a second time into the editor executable.
