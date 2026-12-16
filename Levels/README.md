@@ -14,17 +14,20 @@ level-based architecture.
 - **Level_3_3D_World_and_Scenes** — the 3D world and scene foundation: world
   representation, scene composition, spatial organization, transforms,
   environment structure, and the runtime-facing scene/world model.
+- **Level_4_3D_Content_Creation_and_Editing** — authoring and editing tools for
+  creating the 3D objects, meshes, and content that are placed into scenes.
 
 A level directory is introduced only with an explicit architectural scope and
 documentation. Concrete modules, build targets, public APIs, and verification
-coverage are added as their implementations are established; this directory
-does not claim that those systems already exist.
+coverage are added as their implementations are established; a directory does
+not claim that those systems already exist.
 
 ## Dependency direction
 
 - Level 1 must not depend on Level 2 or any higher level.
 - Level 2 may depend on Level 1.
 - Level 3 may depend on Levels 1 and 2.
+- Level 4 may depend on Levels 1, 2, and 3.
 - Each subsequent level may depend only on itself and lower levels.
 - Circular dependencies are forbidden.
 
@@ -36,8 +39,8 @@ cooker link this aggregate. Individual modules expose namespaced targets under
 `GPlatform::Level1::`; implementation files and public include paths remain in
 their existing locations until a reviewed migration can preserve compatibility.
 
-See [Level 1 Foundation](Level_1_Foundation/README.md) and
-[Level 2 Project and Asset Content Management](Level_2_Project_Asset_Content_Management/README.md)
-for their current module boundaries. See
-[Level 3 3D World and Scenes](Level_3_3D_World_and_Scenes/README.md) for the
-scope and ownership boundaries of the third level.
+See [Level 1 Foundation](Level_1_Foundation/README.md),
+[Level 2 Project and Asset Content Management](Level_2_Project_Asset_Content_Management/README.md),
+[Level 3 3D World and Scenes](Level_3_3D_World_and_Scenes/README.md), and
+[Level 4 3D Content Creation and Editing](Level_4_3D_Content_Creation_and_Editing/README.md)
+for their current module boundaries and ownership scopes.
