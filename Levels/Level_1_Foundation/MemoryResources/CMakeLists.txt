@@ -57,3 +57,22 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/EngineMemoryConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/EngineMemory
 )
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformFixedMemoryPoolTests
+        Tests/Unit/FixedMemoryPoolTests.cpp
+    )
+    target_include_directories(GPlatformFixedMemoryPoolTests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_compile_features(GPlatformFixedMemoryPoolTests PRIVATE cxx_std_20)
+    target_link_libraries(GPlatformFixedMemoryPoolTests PRIVATE Threads::Threads)
+    if(MSVC)
+        target_compile_options(GPlatformFixedMemoryPoolTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(GPlatformFixedMemoryPoolTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.FixedMemoryPool COMMAND GPlatformFixedMemoryPoolTests)
+    set_tests_properties(GPlatform.FixedMemoryPool PROPERTIES
+        LABELS "memory;pool;unit;concurrency")
+endif()
