@@ -1,0 +1,51 @@
+#pragma once
+#include <algorithm>
+#include <chrono>
+#include <compare>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+namespace GPlatform::Subsystems {
+struct SubsystemId{std::string value;explicit SubsystemId(std::string v={}):value(std::move(v)){}bool valid()const noexcept{return !value.empty()&&value.size()<=128;}friend bool operator==(const SubsystemId&,const SubsystemId&)=default;friend bool operator<(const SubsystemId&a,const SubsystemId&b){return a.value<b.value;}};
+struct SubsystemVersion{std::uint32_t major{},minor{},patch{};friend auto operator<=>(const SubsystemVersion&,const SubsystemVersion&)=default;static std::optional<SubsystemVersion> Parse(std::string_view);std::string ToString()const;};
+enum class LifecycleState{Registered,Initialized,Running,Stopping,Stopped,Failed,Quarantined};
+enum class DependencyKind{Required,Optional};
+enum class ErrorCode{InvalidArgument,AlreadyExists,NotFound,MissingDependency,VersionMismatch,PlatformMismatch,CycleDetected,InvalidState,CallbackFailed,Busy};
+struct SubsystemError{ErrorCode code{ErrorCode::InvalidArgument};std::string message,subsystem;};
+template<class T>class Result{std::optional<T>v_;std::optional<SubsystemError>e_;public:static Result Success(T v){Result r;r.v_=std::move(v);return r;}static Result Failure(SubsystemError e){Result r;r.e_=std::move(e);return r;}explicit operator bool()const{return v_.has_value();}T&Value(){return v_.value();}const T&Value()const{return v_.value();}const SubsystemError&Error()const{return e_.value();}};
+template<>class Result<void>{bool ok_{true};std::optional<SubsystemError>e_;public:static Result Success(){return{};}static Result Failure(SubsystemError e){Result r;r.ok_=false;r.e_=std::move(e);return r;}explicit operator bool()const{return ok_;}const SubsystemError&Error()const{return e_.value();}};
+struct SubsystemPlatformConstraints{std::set<std::string>allowed_platforms,required_capabilities;bool Allows(std::string_view,const std::set<std::string>&)const;};
+struct SubsystemDependency{SubsystemId id;DependencyKind kind{DependencyKind::Required};std::optional<SubsystemVersion>minimum,maximum;};
+struct LifecycleCallbacks{std::function<Result<void>()>initialize,start;std::function<void()>stop,shutdown;};
+struct SubsystemDescriptor{SubsystemId id;SubsystemVersion version;std::string description;SubsystemPlatformConstraints platform;std::vector<SubsystemDependency>dependencies;LifecycleCallbacks lifecycle;};
+struct DependencyPlan{std::vector<SubsystemId>startup_order,shutdown_order;std::vector<std::string>diagnostics;};
+struct SubsystemSnapshot{SubsystemId id;SubsystemVersion version;LifecycleState state{LifecycleState::Registered};};
+struct SubsystemMetric{SubsystemId id;std::chrono::nanoseconds initialize_time{},start_time{},stop_time{},shutdown_time{};std::uint64_t failures{};};
+struct SubsystemFailure{SubsystemId id;SubsystemError error;std::uint64_t sequence{};};
+class SubsystemRegistry{mutable std::mutex mutex_;std::map<SubsystemId,SubsystemDescriptor>entries_;public:Result<void>Register(SubsystemDescriptor);Result<void>Unregister(const SubsystemId&);std::optional<SubsystemDescriptor>Find(const SubsystemId&)const;std::vector<SubsystemDescriptor>Snapshot()const;std::size_t Size()const;void Clear();};
+class SubsystemDependencyGraph{std::map<SubsystemId,std::set<SubsystemId>>edges_;public:Result<void>AddNode(const SubsystemId&);Result<void>AddDependency(const SubsystemId&,const SubsystemId&);Result<void>RemoveNode(const SubsystemId&);Result<DependencyPlan>BuildPlan()const;const auto&Edges()const{return edges_;}};
+class DependencyGraphBuilder{public:static Result<SubsystemDependencyGraph>Build(const std::vector<SubsystemDescriptor>&);};
+class DependencyValidator{public:static Result<void>Validate(const std::vector<SubsystemDescriptor>&,std::string_view,const std::set<std::string>&);};
+class TopologicalSorter{public:static Result<std::vector<SubsystemId>>Sort(const SubsystemDependencyGraph&);};
+class DependencyResolver{public:static Result<DependencyPlan>Resolve(const SubsystemRegistry&,std::string_view platform={},const std::set<std::string>&capabilities={});};
+class SubsystemObserver{public:virtual~SubsystemObserver()=default;virtual void OnStateChanged(const SubsystemId&,LifecycleState,LifecycleState){}virtual void OnFailure(const SubsystemFailure&){}};
+class SubsystemDiagnostics{mutable std::mutex mutex_;std::vector<SubsystemFailure>failures_;std::uint64_t sequence_{};public:void Record(const SubsystemId&,const SubsystemError&);std::vector<SubsystemFailure>Failures()const;void Clear();};
+class SubsystemMetrics{mutable std::mutex mutex_;std::map<SubsystemId,SubsystemMetric>metrics_;public:void Add(const SubsystemId&,std::chrono::nanoseconds,std::chrono::nanoseconds,std::chrono::nanoseconds,std::chrono::nanoseconds,bool);std::vector<SubsystemMetric>Snapshot()const;};
+class SubsystemSnapshotStore{public:static std::vector<SubsystemSnapshot>Capture(const SubsystemRegistry&,const std::map<SubsystemId,LifecycleState>&);};
+class StartupTransaction{std::vector<SubsystemId>done_;public:void Commit(const SubsystemId&i){done_.push_back(i);}const auto&Completed()const{return done_;}};
+class RollbackManager{public:static void Rollback(const SubsystemRegistry&,const StartupTransaction&)noexcept;};
+class ShutdownCoordinator{public:static void Shutdown(const SubsystemRegistry&,const std::vector<SubsystemId>&,std::map<SubsystemId,LifecycleState>&)noexcept;};
+class SubsystemRecovery{public:static Result<void>Quarantine(const SubsystemId&,std::map<SubsystemId,LifecycleState>&);static Result<void>Reset(const SubsystemId&,std::map<SubsystemId,LifecycleState>&);};
+class LifecycleOrchestrator{SubsystemRegistry&registry_;mutable std::mutex mutex_;DependencyPlan plan_;std::map<SubsystemId,LifecycleState>states_;std::vector<SubsystemObserver*>observers_;SubsystemDiagnostics diagnostics_;SubsystemMetrics metrics_;bool initialized_{},running_{};void ChangeState(const SubsystemId&,LifecycleState);public:explicit LifecycleOrchestrator(SubsystemRegistry&r):registry_(r){}Result<DependencyPlan>Initialize(std::string_view platform={},const std::set<std::string>&capabilities={});Result<void>Start();Result<void>Stop();void Shutdown()noexcept;Result<void>Recover(const SubsystemId&);LifecycleState State(const SubsystemId&)const;std::vector<SubsystemSnapshot>Snapshot()const;const SubsystemDiagnostics&Diagnostics()const{return diagnostics_;}const SubsystemMetrics&Metrics()const{return metrics_;}void AddObserver(SubsystemObserver*);void RemoveObserver(SubsystemObserver*);};
+class SubsystemConfiguration{std::map<std::string,std::string>values_;public:void Set(std::string,std::string);std::optional<std::string>Get(std::string_view)const;const auto&Values()const{return values_;}};
+class SubsystemQuery{public:static std::vector<SubsystemDescriptor>ByPlatform(const SubsystemRegistry&,std::string_view,const std::set<std::string>&capabilities={});};
+class SubsystemFactory{public:using Creator=std::function<Result<SubsystemDescriptor>()>;Result<void>Register(std::string,Creator);Result<SubsystemDescriptor>Create(std::string_view)const;private:std::map<std::string,Creator>creators_;};
+class SubsystemHandle{SubsystemId id_;const SubsystemRegistry*registry_{};public:SubsystemHandle()=default;SubsystemHandle(SubsystemId i,const SubsystemRegistry&r):id_(std::move(i)),registry_(&r){}bool Valid()const;std::optional<SubsystemDescriptor>Get()const;const SubsystemId&Id()const{return id_;}};
+using SubsystemErrors=std::vector<SubsystemError>;
+}

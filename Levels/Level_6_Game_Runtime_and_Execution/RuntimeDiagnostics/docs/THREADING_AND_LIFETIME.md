@@ -1,0 +1,2 @@
+# Threading and lifetime
+Logger owns one worker thread. Start creates it; Stop requests drain and joins it. Producers synchronize through a mutex and condition variables. Sink writes are serialized by the worker. A sink must not call Flush or Stop on the same Logger from its Write callback. The host must serialize DiagnosticsService shutdown against use of returned logger references. A CrashReporter installed as the process terminate handler must remain alive until it is destroyed; its destructor restores the previously installed terminate handler.

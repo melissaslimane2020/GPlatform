@@ -1,0 +1,10 @@
+add_library(GPlatformKeyframes INTERFACE)
+target_include_directories(GPlatformKeyframes INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(GPlatformKeyframes INTERFACE cxx_std_20)
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformKeyframesTests tests/KeyframesAndTemporalAutomationTests.cpp)
+    target_link_libraries(GPlatformKeyframesTests PRIVATE GPlatformKeyframes)
+    target_compile_options(GPlatformKeyframesTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.KeyframesAndTemporalAutomation COMMAND GPlatformKeyframesTests)
+endif()

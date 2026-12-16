@@ -1,0 +1,166 @@
+#include "GPlatform/Renderer/D3D11RenderCore.hpp"
+
+#include <iterator>
+
+namespace GPlatform::Renderer
+{
+    bool D3D11RenderCore::Initialize(const HWND window, const UINT width, const UINT height) noexcept
+    {
+        if (!window || m_device || width == 0 || height == 0) return false;
+        m_width = width;
+        m_height = height;
+        if (!CreateDeviceAndSwapChain(window, width, height) ||
+            !CreateBackBufferTarget() || !CreateDepthTarget())
+        {
+            Shutdown();
+            return false;
+        }
+        return true;
+    }
+
+    bool D3D11RenderCore::CreateDeviceAndSwapChain(const HWND window, const UINT width, const UINT height) noexcept
+    {
+        DXGI_SWAP_CHAIN_DESC description{};
+        description.BufferCount = 2;
+        description.BufferDesc.Width = width;
+        description.BufferDesc.Height = height;
+        description.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        description.BufferDesc.RefreshRate = {60, 1};
+        description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        description.OutputWindow = window;
+        description.SampleDesc.Count = 1;
+        description.Windowed = TRUE;
+        description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+
+        constexpr D3D_FEATURE_LEVEL featureLevels[]{
+            D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0
+        };
+        D3D_FEATURE_LEVEL selectedLevel{};
+        HRESULT result = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, featureLevels, static_cast<UINT>(std::size(featureLevels)),
+            D3D11_SDK_VERSION, &description, &m_swapChain, &m_device, &selectedLevel, &m_context);
+        if (FAILED(result))
+        {
+            m_swapChain.Reset();
+            m_context.Reset();
+            m_device.Reset();
+            result = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT, featureLevels, static_cast<UINT>(std::size(featureLevels)),
+                D3D11_SDK_VERSION, &description, &m_swapChain, &m_device, &selectedLevel, &m_context);
+        }
+        return SUCCEEDED(result);
+    }
+
+    bool D3D11RenderCore::CreateBackBufferTarget() noexcept
+    {
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+        return m_swapChain &&
+            SUCCEEDED(m_swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))) &&
+            SUCCEEDED(m_device->CreateRenderTargetView(backBuffer.Get(), nullptr, &m_renderTarget));
+    }
+
+    bool D3D11RenderCore::CreateDepthTarget() noexcept
+    {
+        m_depthView.Reset();
+        m_depthState.Reset();
+        m_depthTexture.Reset();
+
+        D3D11_TEXTURE2D_DESC textureDescription{};
+        textureDescription.Width = m_width;
+        textureDescription.Height = m_height;
+        textureDescription.MipLevels = 1;
+        textureDescription.ArraySize = 1;
+        textureDescription.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+        textureDescription.SampleDesc.Count = 1;
+        textureDescription.Usage = D3D11_USAGE_DEFAULT;
+        textureDescription.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+        if (FAILED(m_device->CreateTexture2D(&textureDescription, nullptr, m_depthTexture.ReleaseAndGetAddressOf())) ||
+            FAILED(m_device->CreateDepthStencilView(m_depthTexture.Get(), nullptr, m_depthView.ReleaseAndGetAddressOf())))
+            return false;
+
+        D3D11_DEPTH_STENCIL_DESC stateDescription{};
+        stateDescription.DepthEnable = TRUE;
+        stateDescription.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+        stateDescription.DepthFunc = D3D11_COMPARISON_LESS;
+        stateDescription.StencilEnable = FALSE;
+        return SUCCEEDED(m_device->CreateDepthStencilState(&stateDescription, m_depthState.ReleaseAndGetAddressOf()));
+    }
+
+    bool D3D11RenderCore::Resize(const UINT width, const UINT height) noexcept
+    {
+        if (!m_swapChain || !m_context || width == 0 || height == 0) return false;
+        m_context->OMSetRenderTargets(0, nullptr, nullptr);
+        m_renderTarget.Reset();
+        m_depthView.Reset();
+        m_depthState.Reset();
+        m_depthTexture.Reset();
+        if (FAILED(m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0))) return false;
+        m_width = width;
+        m_height = height;
+        return CreateBackBufferTarget() && CreateDepthTarget();
+    }
+
+    bool D3D11RenderCore::BeginFrame(const float clearColor[4]) noexcept
+    {
+        if (!IsReady() || !clearColor || m_width == 0 || m_height == 0) return false;
+        ID3D11RenderTargetView* target = m_renderTarget.Get();
+        m_context->OMSetRenderTargets(1, &target, m_depthView.Get());
+        m_context->OMSetDepthStencilState(m_depthState.Get(), 0);
+        m_context->ClearRenderTargetView(m_renderTarget.Get(), clearColor);
+        m_context->ClearDepthStencilView(m_depthView.Get(),
+            D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+
+        D3D11_VIEWPORT viewport{};
+        viewport.Width = static_cast<float>(m_width);
+        viewport.Height = static_cast<float>(m_height);
+        viewport.MinDepth = 0.0f;
+        viewport.MaxDepth = 1.0f;
+        m_context->RSSetViewports(1, &viewport);
+        return true;
+    }
+
+    bool D3D11RenderCore::CreateBuffer(const D3D11_BUFFER_DESC& description,
+        const D3D11_SUBRESOURCE_DATA* initialData,
+        Microsoft::WRL::ComPtr<ID3D11Buffer>* output) const noexcept
+    {
+        if (!output || !m_device) return false;
+        output->Reset();
+        return SUCCEEDED(m_device->CreateBuffer(&description, initialData, output->ReleaseAndGetAddressOf()));
+    }
+
+    bool D3D11RenderCore::CreateTexture2D(const D3D11_TEXTURE2D_DESC& description,
+        const D3D11_SUBRESOURCE_DATA* initialData,
+        Microsoft::WRL::ComPtr<ID3D11Texture2D>* output) const noexcept
+    {
+        if (!output || !m_device) return false;
+        output->Reset();
+        return SUCCEEDED(m_device->CreateTexture2D(&description, initialData, output->ReleaseAndGetAddressOf()));
+    }
+
+    bool D3D11RenderCore::CreateShaderResourceView(ID3D11Resource* resource,
+        const D3D11_SHADER_RESOURCE_VIEW_DESC* description,
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>* output) const noexcept
+    {
+        if (!output || !m_device || !resource) return false;
+        output->Reset();
+        return SUCCEEDED(m_device->CreateShaderResourceView(resource, description, output->ReleaseAndGetAddressOf()));
+    }
+
+    void D3D11RenderCore::Present(const bool vsync) noexcept
+    {
+        if (m_swapChain) (void)m_swapChain->Present(vsync ? 1U : 0U, 0);
+    }
+
+    void D3D11RenderCore::Shutdown() noexcept
+    {
+        if (m_context) m_context->ClearState();
+        m_depthState.Reset();
+        m_depthView.Reset();
+        m_depthTexture.Reset();
+        m_renderTarget.Reset();
+        m_swapChain.Reset();
+        m_context.Reset();
+        m_device.Reset();
+        m_width = m_height = 1;
+    }
+}

@@ -1,0 +1,27 @@
+add_library(GPlatformCommandScheduling INTERFACE)
+target_include_directories(GPlatformCommandScheduling INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/include"
+)
+target_compile_features(GPlatformCommandScheduling INTERFACE cxx_std_20)
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformCommandSchedulingTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/CommandSchedulingTests.cpp"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp"
+    )
+    target_include_directories(GPlatformCommandSchedulingTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    )
+    target_compile_definitions(GPlatformCommandSchedulingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformCommandSchedulingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformCommandSchedulingTests PRIVATE GPlatformCommandScheduling)
+    if(TARGET GPlatformRuntime)
+        target_link_libraries(GPlatformCommandSchedulingTests PRIVATE GPlatformRuntime)
+    endif()
+    add_test(NAME GPlatform.CommandScheduling COMMAND GPlatformCommandSchedulingTests)
+endif()

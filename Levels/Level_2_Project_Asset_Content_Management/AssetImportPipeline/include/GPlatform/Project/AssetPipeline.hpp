@@ -1,0 +1,93 @@
+#pragma once
+
+#include "GPlatform/Core/ResourceManager.hpp"
+#include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace GPlatform::Project
+{
+    struct MeshVertex
+    {
+        float position[3]{};
+        float normal[3]{};
+        float texcoord[2]{};
+    };
+
+    struct TextureAsset;
+
+    struct MaterialDefinition
+    {
+        std::string name;
+        std::array<float, 3> diffuseColor{1.0f, 1.0f, 1.0f};
+        float opacity = 1.0f;
+        std::filesystem::path diffuseTexture;
+        std::shared_ptr<TextureAsset> embeddedDiffuseTexture;
+        std::filesystem::path sourcePath;
+    };
+
+    struct MaterialLibrary
+    {
+        std::vector<MaterialDefinition> materials;
+        std::filesystem::path sourcePath;
+    };
+
+    struct TextureAsset
+    {
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::vector<std::uint8_t> rgba8;
+        std::filesystem::path sourcePath;
+    };
+
+    struct MaterialRange
+    {
+        std::uint32_t firstIndex = 0;
+        std::uint32_t indexCount = 0;
+        std::string materialName;
+    };
+
+    struct MeshAsset
+    {
+        std::vector<MeshVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        std::vector<MaterialRange> materialRanges;
+        std::vector<MaterialDefinition> materials;
+        std::filesystem::path sourcePath;
+    };
+
+    class AssetPipeline final
+    {
+    public:
+        AssetPipeline(const AssetRegistry& registry, Core::ResourceManager& resources,
+                      std::filesystem::path projectRoot)
+            : m_registry(registry), m_resources(resources), m_projectRoot(std::move(projectRoot)) {}
+
+        [[nodiscard]] std::shared_ptr<MeshAsset> LoadModel(const std::string& assetId) const;
+        [[nodiscard]] std::shared_ptr<TextureAsset> LoadTexture(const std::string& assetId) const;
+        [[nodiscard]] std::shared_ptr<MaterialDefinition> LoadMaterial(
+            const std::filesystem::path& relativePath) const;
+        [[nodiscard]] std::shared_ptr<MaterialDefinition> LoadMaterialById(const std::string& assetId) const;
+
+        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportObj(const std::filesystem::path& path);
+        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportInterchange(const std::filesystem::path& path);
+        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportNativeMesh(const std::filesystem::path& path);
+        [[nodiscard]] static std::shared_ptr<TextureAsset> ImportTexture(const std::filesystem::path& path);
+        [[nodiscard]] static std::shared_ptr<MaterialLibrary> ImportMtlLibrary(
+            const std::filesystem::path& path);
+        [[nodiscard]] static std::shared_ptr<MaterialDefinition> ImportMtl(
+            const std::filesystem::path& path, const std::string& materialName = {});
+
+    private:
+        const AssetRegistry& m_registry;
+        Core::ResourceManager& m_resources;
+        std::filesystem::path m_projectRoot;
+    };
+}

@@ -1,0 +1,4 @@
+#include "GPlatform/Diagnostics/Diagnostics.hpp"
+#include <cassert>
+using namespace GPlatform::Diagnostics;
+int main(){MetricRegistry m;auto c=m.GetCounter("jobs");c->Increment(3);assert(c->Value()==3);auto h=m.GetHistogram("latency");h->Observe(1);h->Observe(3);assert(h->Snapshot().count==2);Tracer t;{SpanScope s(t,"request");}assert(t.Snapshot().size()==1);Profiler p;{ProfileScope s(p,"tick");}assert(p.Snapshot().entries.at("tick").calls==1);Logger l;auto sink=std::make_shared<MemorySink>();assert(l.AddSink(sink));assert(l.Start());assert(l.Log(DiagnosticSeverity::Info,"test","password=secret"));assert(l.Flush());assert(sink->Snapshot().size()==1);assert(sink->Snapshot()[0].message.find("secret")==std::string::npos);assert(l.Stop());HealthMonitor hm;hm.Register({"ok",[]{return DiagnosticResult<void>{};}});assert(hm.Evaluate().checksPassed==1);return 0;}

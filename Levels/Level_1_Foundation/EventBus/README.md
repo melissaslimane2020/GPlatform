@@ -1,0 +1,29 @@
+# GPlatform Events
+
+مكتبة C++20 مستقلة لتمرير الأحداث typed داخل GPlatform.
+
+## الوظائف المنفذة في هذه المرحلة
+- اشتراكات typed آمنة تحت قفل سجل الاشتراكات، مع RAII cancellation ومستمع one-shot.
+- نشر متزامن، ونشر غير متزامن بطابور محدود السعة وعمّال مملوكين للحافلة.
+- سياسة overflow: رفض الحدث الجديد أو حجب المنتج حتى تتوفر سعة.
+- نقاط تحقق schema قابلة للتخصيص، وMiddleware مرتب، ونتائج تسليم صريحة.
+- Metrics ذرية ولقطة تشخيصية وحالة إيقاف/drain.
+- جدولة إعادة المحاولة الفعلية بمهل متزايدة، مع إلغاء المهام ومؤشرات التنفيذ.
+- منفذ تسليم يعيد المحاولة حتى الحد المحدد، ثم يسجل الفشل في Dead Letter؛ يمكن اختيار مخزن داخل الذاكرة أو مخزن دائم.
+- سجل أحداث append-only على القرص بصيغة ثنائية وإصدار وسلامة CRC32، مع إعادة تشغيل مرتبة.
+- صيغة frame موزعة محدودة الحجم وعقود Transport/Security قابلة للحقن.
+
+## البناء المستقل
+```sh
+cmake -S Levels/Level_1_Foundation/EventBus -B build/events -DGPLATFORM_EVENTS_BUILD_TESTS=ON
+cmake --build build/events
+ctest --test-dir build/events --output-on-failure
+```
+
+## حدود معلنة
+- `DeadLetterQueue` هي النسخة المحدودة داخل الذاكرة؛ `EventDeadLetterStore` يقدم تخزيناً دائماً منفصلاً عبر ملف journal مخصص.
+- `EventDeliveryExecutor` ينفذ إعادة المحاولة للـ callback الذي يمرره المستهلك؛ لم يتم ربطه تلقائياً بدورة `EventBus::Publish` أو `PublishAsync` بعد.
+- `EventJournal` يسجل بايتات يوفرها المستهلك ولا يقوم وحده بترميز كل أنواع الأحداث أو ترحيل إصدارات المخططات. كما أن flush لا يعادل ضمان الكتابة على وسيط التخزين عند انقطاع الطاقة.
+- النقل الموزع لا يحتوي TCP/IPC implementation ولا تشفيراً أو مصادقة جاهزة؛ يلزم حقن Transport وSecurityProvider موثوقين.
+- لا يوجد ضمان exactly-once.
+- تكامل World وEngineRuntime وResourceManager واختباراتهم يجب أن يكتمل بعد هذه النواة؛ وجود target مستقل لا يثبت أن كل مستهلك في التطبيق يستخدمه.

@@ -1,0 +1,18 @@
+#include "Engine/Plugins/PluginManager.hpp"
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <filesystem>
+#include <iostream>
+#include <thread>
+#include <vector>
+namespace {
+Engine::PluginSecurityPolicy policy_for(const std::filesystem::path&a,const std::filesystem::path&b){Engine::PluginSecurityPolicy p;p.allow_in_process_execution=true;p.trusted_roots.insert(a.parent_path());p.trusted_roots.insert(b.parent_path());auto x=Engine::sha256_file(a),y=Engine::sha256_file(b);assert(x&&y);p.trusted_sha256.insert(x.value());p.trusted_sha256.insert(y.value());p.granted_capabilities={"logging","logging-v2"};return p;}
+void unit(const std::filesystem::path&a,const std::filesystem::path&b){Engine::PluginManager m(policy_for(a,b));assert(!m.reload(a));assert(m.load(a));auto old=m.acquire("dynamic-test");assert(old&&old->required_capabilities().front()=="logging");assert(m.reload(b));auto now=m.acquire("dynamic-test");assert(now&&now->required_capabilities().front()=="logging-v2");assert(old->required_capabilities().front()=="logging");assert(m.unload("dynamic-test"));assert(now->required_capabilities().front()=="logging-v2");old.reset();now.reset();}
+void integration(const std::filesystem::path&a,const std::filesystem::path&b){Engine::PluginManager m(policy_for(a,b));assert(m.load(a));auto before=m.acquire("dynamic-test");assert(m.reload(b));auto after=m.acquire("dynamic-test");assert(before.get()!=after.get());assert(before->required_capabilities().front()=="logging");assert(after->required_capabilities().front()=="logging-v2");}
+void concurrency(const std::filesystem::path&a,const std::filesystem::path&b){Engine::PluginManager m(policy_for(a,b));assert(m.load(a));std::atomic<bool>bad{false};std::vector<std::thread>ts;for(int t=0;t<6;++t)ts.emplace_back([&,t]{for(int i=0;i<300;++i){auto lease=m.acquire("dynamic-test");if(!lease){bad=true;continue;}auto caps=lease->required_capabilities();if(caps.empty()||(caps[0]!="logging"&&caps[0]!="logging-v2"))bad=true;if(t==0){auto r=m.reload((i%2)?a:b);if(!r)bad=true;}}});for(auto&t:ts)t.join();assert(!bad);}
+void stress(const std::filesystem::path&a,const std::filesystem::path&b){Engine::PluginManager m(policy_for(a,b));assert(m.load(a));constexpr int n=1000;auto start=std::chrono::steady_clock::now();for(int i=0;i<n;++i)assert(m.reload((i%2)?a:b));auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();std::cout<<"reloads,elapsed_ns,reloads_per_second\n"<<n<<','<<ns<<','<<(ns?1.0e9*n/ns:0)<<'\n';}
+void recovery(const std::filesystem::path&a,const std::filesystem::path&b){auto p=policy_for(a,b);p.granted_capabilities.erase("logging-v2");Engine::PluginManager m(p);assert(m.load(a));auto original=m.acquire("dynamic-test");assert(!m.reload(b));auto still=m.acquire("dynamic-test");assert(still&&still->required_capabilities().front()=="logging");assert(m.reload(a));}
+void security(const std::filesystem::path&a,const std::filesystem::path&b){auto p=policy_for(a,b);p.trusted_sha256.clear();Engine::PluginManager m(p);assert(!m.load(a));assert(m.size()==0);p=policy_for(a,b);p.granted_capabilities.erase("logging-v2");Engine::PluginManager noCap(p);assert(noCap.load(a));assert(!noCap.reload(b));assert(noCap.acquire("dynamic-test")->required_capabilities().front()=="logging");}
+}
+int main(int argc,char**argv){assert(argc==4);std::filesystem::path a=std::filesystem::canonical(argv[1]),b=std::filesystem::canonical(argv[2]);std::string mode=argv[3];if(mode=="unit")unit(a,b);else if(mode=="integration")integration(a,b);else if(mode=="concurrency")concurrency(a,b);else if(mode=="stress")stress(a,b);else if(mode=="recovery")recovery(a,b);else if(mode=="security")security(a,b);else assert(false);}

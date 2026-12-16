@@ -1,0 +1,477 @@
+#include "GPlatform/Core/JobSystem.hpp"
+
+#include <algorithm>
+
+namespace
+{
+    thread_local const GPlatform::Core::JobSystem* g_currentJobSystem = nullptr;
+    thread_local std::size_t g_currentWorkerIndex = GPlatform::Core::JobSystem::ExternalThreadIndex;
+}
+
+
+namespace GPlatform::Core
+{
+    void JobSystem::Enqueue(QueuedJob job)
+    {
+        if (job.allowedWorkers == 0 || static_cast<std::size_t>(job.priority) >= 5) throw std::invalid_argument("invalid job affinity or priority");
+        std::unique_lock lock(m_mutex);
+        if (!m_accepting || m_stopping) throw std::logic_error("cannot submit to a stopped JobSystem");
+        const auto active=m_activeWorkerCount.load(std::memory_order_acquire);
+        const auto mask=active>=32?0xffffffffu:((std::uint32_t{1}<<active)-1);
+        if ((job.allowedWorkers&mask)==0) throw std::invalid_argument("job affinity does not include an active worker");
+        if(m_maxPendingJobs!=static_cast<std::size_t>(-1)&&m_pendingJobs.load(std::memory_order_relaxed)>=m_maxPendingJobs){
+            m_blockedProducers.fetch_add(1,std::memory_order_relaxed);
+            m_spaceCondition.wait(lock,[this]{return !m_accepting||m_stopping||m_pendingJobs.load(std::memory_order_acquire)<m_maxPendingJobs;});
+            m_blockedProducers.fetch_sub(1,std::memory_order_relaxed);
+            if(!m_accepting||m_stopping)throw std::logic_error("JobSystem stopped while producer was waiting");
+        }
+        const auto index=m_nextQueue.fetch_add(1,std::memory_order_relaxed)%active;
+        {std::scoped_lock qlock(m_queues[index]->mutex);m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));}
+        const auto pending=m_pendingJobs.fetch_add(1,std::memory_order_acq_rel)+1;UpdateBackpressureState(pending);
+        lock.unlock();m_condition.notify_all();MaybeScaleUp();
+    }
+
+    JobSystem::~JobSystem()
+    {
+        (void)Shutdown();
+    }
+
+    bool JobSystem::ConfigureWorkerScaling(const std::size_t minimumWorkers,
+        const std::size_t maximumWorkers, const std::size_t pendingJobsPerWorker,
+        const std::chrono::milliseconds idleRetirementTimeout) noexcept
+    {
+        if (minimumWorkers == 0 || maximumWorkers < minimumWorkers ||
+            maximumWorkers > 32 || pendingJobsPerWorker == 0 ||
+            idleRetirementTimeout <= std::chrono::milliseconds::zero())
+            return false;
+
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
+        std::scoped_lock lock(m_mutex);
+        if (m_accepting || !m_workers.empty())
+            return false;
+        m_minWorkerCount = minimumWorkers;
+        m_maxWorkerCount = maximumWorkers;
+        m_pendingJobsPerWorker = pendingJobsPerWorker;
+        m_idleRetirementTimeout = idleRetirementTimeout;
+        return true;
+    }
+
+    bool JobSystem::WorkerScalingEnabled() const noexcept
+    {
+        std::scoped_lock lock(m_mutex);
+        return m_maxWorkerCount > m_minWorkerCount;
+    }
+
+    bool JobSystem::Start(const std::size_t workerCount)
+    {
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
+        std::unique_lock lock(m_mutex);
+        if (m_accepting || !m_workers.empty())
+            return false;
+
+        const auto hardwareCount = static_cast<std::size_t>(std::thread::hardware_concurrency());
+        const auto defaultCount = hardwareCount > 1 ? hardwareCount - 1 : 1;
+        const auto requestedCount = workerCount == 0 ? defaultCount : workerCount;
+        const auto count = std::clamp(requestedCount, m_minWorkerCount, m_maxWorkerCount);
+
+        try
+        {
+            m_queues.clear();
+            m_queues.reserve(m_maxWorkerCount);
+            for (std::size_t index = 0; index < m_maxWorkerCount; ++index)
+                m_queues.push_back(std::make_unique<WorkerQueue>());
+            m_workers.clear();
+            m_workers.reserve(m_maxWorkerCount);
+        }
+        catch (...)
+        {
+            m_queues.clear();
+            return false;
+        }
+
+        m_stopping = false;
+        m_exitedWorkers = 0;
+        m_totalStartedWorkers = 0;
+        m_activeWorkerCount.store(count, std::memory_order_release);
+        for (auto& exited : m_workerExited) exited.store(true, std::memory_order_relaxed);
+        m_nextQueue.store(0, std::memory_order_relaxed);
+        m_pendingJobs.store(0, std::memory_order_relaxed);
+        m_blockedProducers.store(0, std::memory_order_relaxed);
+        m_backpressureActive.store(false, std::memory_order_relaxed);
+        m_stealCount.store(0, std::memory_order_relaxed);
+        m_accepting = true;
+        try
+        {
+            for (std::size_t index = 0; index < count; ++index)
+            {
+                m_workerExited[index].store(false, std::memory_order_relaxed);
+                m_workers.emplace_back([this, index] { WorkerLoop(index); });
+                ++m_totalStartedWorkers;
+            }
+        }
+        catch (...)
+        {
+            m_accepting = false;
+            m_stopping = true;
+            lock.unlock();
+            m_condition.notify_all();
+            for (auto& worker : m_workers)
+                if (worker.joinable()) worker.join();
+            lock.lock();
+            m_workers.clear();
+            m_queues.clear();
+            m_activeWorkerCount.store(0, std::memory_order_release);
+            m_totalStartedWorkers = 0;
+            m_stopping = false;
+            m_exitedWorkers = 0;
+            return false;
+        }
+        return true;
+    }
+
+    JobSystemShutdownReport JobSystem::Shutdown(const std::chrono::milliseconds timeout) noexcept
+    {
+        JobSystemShutdownReport report;
+        std::unique_lock lifecycleLock(m_lifecycleMutex);
+        std::unique_lock lock(m_mutex);
+        if (m_workers.empty())
+        {
+            m_accepting = false;
+            m_stopping = false;
+            m_activeWorkerCount.store(0, std::memory_order_release);
+            report.completed = true;
+            return report;
+        }
+
+        m_accepting = false;
+        m_stopping = true;
+        m_condition.notify_all();
+        m_spaceCondition.notify_all();
+
+        const auto current = std::this_thread::get_id();
+        const bool calledFromWorker = std::any_of(m_workers.begin(), m_workers.end(),
+            [current](const std::thread& worker)
+            {
+                return worker.joinable() && worker.get_id() == current;
+            });
+        if (calledFromWorker)
+        {
+            report.pendingJobsAtTimeout = m_pendingJobs.load(std::memory_order_acquire);
+            report.activeWorkersAtTimeout = m_activeWorkerCount.load(std::memory_order_acquire);
+            return report;
+        }
+
+        const auto allWorkersExited = [this] { return m_exitedWorkers == m_totalStartedWorkers; };
+        if (!m_condition.wait_for(lock, timeout, allWorkersExited))
+        {
+            report.exceededTimeout = true;
+            report.pendingJobsAtTimeout = m_pendingJobs.load(std::memory_order_acquire);
+            report.activeWorkersAtTimeout = m_activeWorkerCount.load(std::memory_order_acquire);
+        }
+
+        // A timeout is diagnostic only: arbitrary C++ jobs cannot be safely
+        // force-terminated, so every worker is still joined before destruction.
+        lock.unlock();
+        for (auto& worker : m_workers)
+            if (worker.joinable()) worker.join();
+
+        lock.lock();
+        m_workers.clear();
+        m_queues.clear();
+        m_activeWorkerCount.store(0, std::memory_order_release);
+        m_totalStartedWorkers = 0;
+        m_pendingJobs.store(0, std::memory_order_relaxed);
+        m_exitedWorkers = 0;
+        m_stopping = false;
+        report.completed = true;
+        return report;
+    }
+
+    bool JobSystem::IsRunning() const noexcept
+    {
+        std::scoped_lock lock(m_mutex);
+        return m_accepting;
+    }
+
+    std::size_t JobSystem::PendingCount() const noexcept
+    {
+        return m_pendingJobs.load(std::memory_order_acquire);
+    }
+
+    std::size_t JobSystem::WorkerCount() const noexcept
+    {
+        return m_activeWorkerCount.load(std::memory_order_acquire);
+    }
+
+    std::size_t JobSystem::StealCount() const noexcept
+    {
+        return m_stealCount.load(std::memory_order_relaxed);
+    }
+
+    bool JobSystem::ConfigureQueueBackpressure(const std::size_t maxPendingJobs,
+        const std::size_t highWatermarkPercent, const std::size_t lowWatermarkPercent) noexcept
+    {
+        if (maxPendingJobs == 0 || highWatermarkPercent == 0 ||
+            highWatermarkPercent > 100 || lowWatermarkPercent >= highWatermarkPercent)
+            return false;
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
+        std::scoped_lock lock(m_mutex);
+        if (m_accepting || !m_workers.empty())
+            return false;
+        m_maxPendingJobs = maxPendingJobs;
+        m_highWatermarkPercent = highWatermarkPercent;
+        m_lowWatermarkPercent = lowWatermarkPercent;
+        m_backpressureActive.store(false, std::memory_order_release);
+        m_blockedProducers.store(0, std::memory_order_relaxed);
+        m_rejectedSubmissions.store(0, std::memory_order_relaxed);
+        return true;
+    }
+
+    QueueBackpressureSnapshot JobSystem::BackpressureSnapshot() const noexcept
+    {
+        QueueBackpressureSnapshot snapshot;
+        snapshot.pendingJobs = m_pendingJobs.load(std::memory_order_acquire);
+        {
+            std::scoped_lock lock(m_mutex);
+            snapshot.capacity = m_maxPendingJobs;
+        }
+        snapshot.blockedProducers = m_blockedProducers.load(std::memory_order_relaxed);
+        snapshot.rejectedSubmissions = m_rejectedSubmissions.load(std::memory_order_relaxed);
+        snapshot.backpressured = m_backpressureActive.load(std::memory_order_acquire);
+        return snapshot;
+    }
+
+    void JobSystem::UpdateBackpressureState(const std::size_t pending) noexcept
+    {
+        const auto capacity = m_maxPendingJobs;
+        const auto highThreshold = (capacity * m_highWatermarkPercent + 99) / 100;
+        const auto lowThreshold = (capacity * m_lowWatermarkPercent) / 100;
+        const bool active = m_backpressureActive.load(std::memory_order_relaxed);
+        if (!active && pending >= highThreshold)
+            m_backpressureActive.store(true, std::memory_order_release);
+        else if (active && pending <= lowThreshold)
+            m_backpressureActive.store(false, std::memory_order_release);
+    }
+
+    void JobSystem::SetFailureHandler(FailureHandler handler)
+    {
+        std::scoped_lock lock(m_failureMutex);
+        m_failureHandler = std::move(handler);
+    }
+
+    std::uint64_t JobSystem::FailureCount() const noexcept
+    {
+        return m_failureCount.load(std::memory_order_acquire);
+    }
+
+    void JobSystem::ReportFailure(const std::uint64_t jobId, const JobPriority priority,
+        std::exception_ptr exception) noexcept
+    {
+        m_failureCount.fetch_add(1, std::memory_order_acq_rel);
+        try
+        {
+            FailureHandler handler;
+            {
+                std::scoped_lock lock(m_failureMutex);
+                handler = m_failureHandler;
+            }
+            if (handler)
+                handler(JobFailure{jobId, priority, CurrentWorkerIndex(), std::move(exception)});
+        }
+        catch (...)
+        {
+            // Includes handler-copy/allocation failures and exceptions thrown by the handler.
+            // Reporting is best-effort and must never terminate a worker.
+        }
+    }
+
+    std::size_t JobSystem::CurrentWorkerIndex() const noexcept
+    {
+        return g_currentJobSystem == this ? g_currentWorkerIndex : ExternalThreadIndex;
+    }
+
+    bool JobSystem::TryTakeJob(const std::size_t workerIndex,
+        std::function<void()>& job) noexcept
+    {
+        const auto count = m_activeWorkerCount.load(std::memory_order_acquire);
+        if (count == 0 || workerIndex >= count || workerIndex >= m_queues.size())
+            return false;
+        const auto workerBit = std::uint32_t{1} << workerIndex;
+
+        // Owners prefer their newest eligible job. Ineligible pinned jobs stay queued.
+        {
+            auto& queue = *m_queues[workerIndex];
+            std::scoped_lock lock(queue.mutex);
+            for (auto& priorityQueue : queue.jobs)
+                for (auto iterator = priorityQueue.end(); iterator != priorityQueue.begin();)
+                {
+                    --iterator;
+                    if ((iterator->allowedWorkers & workerBit) == 0)
+                        continue;
+                    job = std::move(iterator->execute);
+                    priorityQueue.erase(iterator);
+                    const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
+                    UpdateBackpressureState(pending);
+                    m_spaceCondition.notify_one();
+                    return true;
+                }
+        }
+
+        // Stealing is legal only when the thief is explicitly allowed by the job mask.
+        for (std::size_t offset = 1; offset < count; ++offset)
+        {
+            const auto victimIndex = (workerIndex + offset) % count;
+            auto& victim = *m_queues[victimIndex];
+            std::scoped_lock lock(victim.mutex);
+            for (auto& priorityQueue : victim.jobs)
+                for (auto iterator = priorityQueue.begin(); iterator != priorityQueue.end(); ++iterator)
+                {
+                    if ((iterator->allowedWorkers & workerBit) == 0)
+                        continue;
+                    job = std::move(iterator->execute);
+                    priorityQueue.erase(iterator);
+                    const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
+                    UpdateBackpressureState(pending);
+                    m_spaceCondition.notify_one();
+                    m_stealCount.fetch_add(1, std::memory_order_relaxed);
+                    return true;
+                }
+        }
+        return false;
+    }
+
+    bool JobSystem::HasPendingJobs() const noexcept
+    {
+        return m_pendingJobs.load(std::memory_order_acquire) != 0;
+    }
+
+    bool JobSystem::HasRunnableJob(const std::size_t workerIndex) const noexcept
+    {
+        if (workerIndex >= m_queues.size()) return false;
+        const auto workerBit = std::uint32_t{1} << workerIndex;
+        for (const auto& queuePointer : m_queues)
+        {
+            std::scoped_lock lock(queuePointer->mutex);
+            for (const auto& priorityQueue : queuePointer->jobs)
+                for (const auto& queued : priorityQueue)
+                    if ((queued.allowedWorkers & workerBit) != 0)
+                        return true;
+        }
+        return false;
+    }
+
+    void JobSystem::MaybeScaleUp() noexcept
+    {
+        // Serialize thread-handle reuse with Start/Shutdown. Queue submission and
+        // retirement use m_mutex, so the active prefix cannot change mid-enqueue.
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
+        std::unique_lock lock(m_mutex);
+        if (!m_accepting || m_stopping)
+            return;
+
+        const auto active = m_activeWorkerCount.load(std::memory_order_acquire);
+        const auto pending = m_pendingJobs.load(std::memory_order_acquire);
+        if (active >= m_maxWorkerCount ||
+            pending <= active * m_pendingJobsPerWorker)
+            return;
+
+        const auto index = active;
+        if (index < m_workers.size())
+        {
+            if (!m_workerExited[index].load(std::memory_order_acquire))
+                return;
+            lock.unlock();
+            if (m_workers[index].joinable())
+                m_workers[index].join();
+            lock.lock();
+            if (!m_accepting || m_stopping ||
+                m_activeWorkerCount.load(std::memory_order_acquire) != index)
+                return;
+        }
+        else if (index != m_workers.size())
+        {
+            return;
+        }
+
+        m_workerExited[index].store(false, std::memory_order_release);
+        m_activeWorkerCount.store(index + 1, std::memory_order_release);
+        try
+        {
+            if (index == m_workers.size())
+                m_workers.emplace_back([this, index] { WorkerLoop(index); });
+            else
+                m_workers[index] = std::thread([this, index] { WorkerLoop(index); });
+            ++m_totalStartedWorkers;
+        }
+        catch (...)
+        {
+            m_activeWorkerCount.store(index, std::memory_order_release);
+            m_workerExited[index].store(true, std::memory_order_release);
+            return;
+        }
+        lock.unlock();
+        m_condition.notify_all();
+    }
+
+    void JobSystem::WorkerLoop(const std::size_t workerIndex) noexcept
+    {
+        g_currentJobSystem = this;
+        g_currentWorkerIndex = workerIndex;
+        for (;;)
+        {
+            std::function<void()> job;
+            if (TryTakeJob(workerIndex, job))
+            {
+                try { job(); }
+                catch (...) { /* packaged_task stores callable exceptions in its future. */ }
+                continue;
+            }
+
+            std::unique_lock lock(m_mutex);
+            const auto exitWorker = [this, workerIndex]
+            {
+                m_workerExited[workerIndex].store(true, std::memory_order_release);
+                ++m_exitedWorkers;
+                m_condition.notify_all();
+                g_currentJobSystem = nullptr;
+                g_currentWorkerIndex = ExternalThreadIndex;
+            };
+
+            if (workerIndex >= m_activeWorkerCount.load(std::memory_order_acquire))
+            {
+                exitWorker();
+                return;
+            }
+
+            const bool signalled = m_condition.wait_for(lock, m_idleRetirementTimeout,
+                [this, workerIndex]
+                {
+                    return HasRunnableJob(workerIndex) ||
+                        (m_stopping && !HasPendingJobs()) ||
+                        workerIndex >= m_activeWorkerCount.load(std::memory_order_acquire);
+                });
+
+            if (m_stopping && !HasPendingJobs())
+            {
+                exitWorker();
+                return;
+            }
+
+            if (!signalled &&
+                workerIndex + 1 == m_activeWorkerCount.load(std::memory_order_acquire) &&
+                m_activeWorkerCount.load(std::memory_order_relaxed) > m_minWorkerCount &&
+                !HasRunnableJob(workerIndex))
+            {
+                // Only the highest worker slot retires. Any job pinned to this
+                // worker keeps HasRunnableJob true, so affinity work is drained first.
+                m_activeWorkerCount.store(workerIndex, std::memory_order_release);
+                exitWorker();
+                return;
+            }
+
+            lock.unlock();
+            if (!signalled)
+                std::this_thread::yield();
+        }
+    }
+}

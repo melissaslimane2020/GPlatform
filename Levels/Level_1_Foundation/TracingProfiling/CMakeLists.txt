@@ -1,0 +1,24 @@
+add_library(GPlatformLevel1TracingProfiling
+    src/Tracing/Tracing.cpp
+    src/Profiling/Profiler.cpp
+    src/Telemetry/Telemetry.cpp
+    Engine/src/Diagnostics/Profiler.cpp
+    Engine/src/Diagnostics/ContinuousPerformanceIntelligence.cpp
+)
+add_library(GPlatform::Level1::TracingProfiling ALIAS GPlatformLevel1TracingProfiling)
+target_compile_features(GPlatformLevel1TracingProfiling PUBLIC cxx_std_20)
+target_include_directories(GPlatformLevel1TracingProfiling
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Engine/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_link_libraries(GPlatformLevel1TracingProfiling PUBLIC GPlatformDiagnostics)
+if(MSVC)
+    target_compile_options(GPlatformLevel1TracingProfiling PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+    target_compile_options(GPlatformLevel1TracingProfiling PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+install(TARGETS GPlatformLevel1TracingProfiling EXPORT GPlatformRuntimeTargets)
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})

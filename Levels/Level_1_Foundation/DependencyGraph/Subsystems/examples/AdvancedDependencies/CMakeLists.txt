@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(GPlatformSubsystemsAdvanced LANGUAGES CXX)
+find_package(GPlatformSubsystems CONFIG REQUIRED)
+add_executable(advanced_dependencies main.cpp)
+target_link_libraries(advanced_dependencies PRIVATE GPlatform::Subsystems)

@@ -1,0 +1,45 @@
+#pragma once
+#include "Engine/Memory/Allocator.hpp"
+#include "Engine/Core/Error.hpp"
+#include <limits>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+namespace Engine {
+class MemoryManager {
+ struct PoolEntry { EngineResourceGovernor::Reservation reservation; std::unique_ptr<PoolAllocator> allocator; };
+ HeapAllocator heap_;
+ EngineResourceGovernor governor_;
+ GovernedAllocator governed_;
+ TrackingAllocator tracked_;
+ struct CategorizedAllocation { AllocationRecord record; EngineResourceGovernor::Reservation reservation; };
+ std::map<std::string,PoolEntry,std::less<>> pools_;
+ mutable std::mutex mutex_;
+ mutable std::mutex categorized_mutex_;
+ std::unordered_map<void*,CategorizedAllocation> categorized_live_;
+public:
+ explicit MemoryManager(std::size_t global_limit=256u*1024u*1024u);
+ ~MemoryManager();
+ void* allocate(std::size_t bytes,std::size_t alignment=alignof(std::max_align_t)){return tracked_.allocate(bytes,alignment);}
+ void* allocate(std::string_view category,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t));
+ void deallocate(void* p)noexcept;
+ bool set_global_limit(std::size_t bytes)noexcept{
+  if(!governor_.set_global_limit(bytes))return false;
+  // The default allocation path is also constrained by the "general" category.
+  // Keep that category in sync with the global limit so increasing the global
+  // budget actually makes the additional capacity usable.
+  return governor_.set_category_limit("general",bytes);
+ }
+ bool set_category_limit(std::string category,std::size_t bytes){return governor_.set_category_limit(std::move(category),bytes);}
+ EngineResourceGovernor::Snapshot resource_snapshot()const{return governor_.snapshot();}
+ Result<void> create_pool(std::string name,std::size_t block_size,std::size_t blocks);
+ PoolAllocator* pool(std::string_view name)noexcept;
+ void* allocate_from_pool(std::string_view name,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t))noexcept;
+ void deallocate_to_pool(std::string_view name,void* p)noexcept;
+ std::size_t live_allocations()const;
+ std::size_t live_bytes()const;
+ std::size_t peak_bytes()const{return governor_.snapshot().global_peak;}
+ std::vector<std::pair<void*,AllocationRecord>> leaks()const;
+};
+}

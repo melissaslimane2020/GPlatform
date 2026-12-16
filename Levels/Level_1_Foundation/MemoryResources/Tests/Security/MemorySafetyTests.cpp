@@ -1,0 +1,5 @@
+#include "Engine/Memory/Allocator.hpp"
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+int main(){Engine::HeapAllocator heap;Engine::GuardedAllocator g(heap,4096);assert(!g.allocate(0)&&!g.allocate(8,3));auto* p=static_cast<std::byte*>(g.allocate(32,32));assert(p&&reinterpret_cast<std::uintptr_t>(p)%32==0);p[-1]=std::byte{0};assert(!g.validate()&&g.stats().buffer_underflows==1);g.deallocate(p);g.deallocate(p);assert(g.stats().double_frees==1);auto* q=static_cast<std::byte*>(g.allocate(16));assert(q);g.deallocate(q);q[3]=std::byte{0};assert(!g.validate()&&g.stats().use_after_free==1);int foreign{};g.deallocate(&foreign);assert(g.stats().invalid_frees==1);g.set_quarantine_limit(0);assert(g.stats().quarantined_allocations==0);auto* r=static_cast<std::byte*>(g.allocate(24));assert(r);r[24]=std::byte{1};g.deallocate(r);assert(g.stats().buffer_overflows==1);g.drain_quarantine();assert(g.stats().live_allocations==0);}

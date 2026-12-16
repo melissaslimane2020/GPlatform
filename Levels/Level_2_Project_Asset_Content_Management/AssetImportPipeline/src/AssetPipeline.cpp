@@ -1,0 +1,531 @@
+#include "GPlatform/Project/AssetPipeline.hpp"
+#include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
+
+#if GPLATFORM_HAS_ASSIMP
+#include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
+#include <assimp/scene.h>
+#endif
+
+#include <Windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cwctype>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <utility>
+
+namespace GPlatform::Project
+{
+    namespace
+    {
+        struct Vec3 { float x = 0, y = 0, z = 0; };
+
+        Vec3 Subtract(const Vec3& a, const Vec3& b) noexcept
+        {
+            return {a.x - b.x, a.y - b.y, a.z - b.z};
+        }
+
+        Vec3 Normalize(const Vec3& value) noexcept
+        {
+            const float length = std::sqrt(value.x * value.x + value.y * value.y + value.z * value.z);
+            return length > 1.0e-8f ? Vec3{value.x / length, value.y / length, value.z / length} : Vec3{0, 1, 0};
+        }
+
+        struct ObjIndex { int position = 0; int texcoord = 0; int normal = 0; };
+
+        bool ParseObjIndex(const std::string& token, ObjIndex& result)
+        {
+            std::istringstream stream(token);
+            std::string part;
+            if (!std::getline(stream, part, '/') || part.empty()) return false;
+            try { result.position = std::stoi(part); } catch (...) { return false; }
+            if (std::getline(stream, part, '/') && !part.empty())
+            {
+                try { result.texcoord = std::stoi(part); } catch (...) { return false; }
+            }
+            if (std::getline(stream, part, '/') && !part.empty())
+            {
+                try { result.normal = std::stoi(part); } catch (...) { return false; }
+            }
+            return result.position != 0;
+        }
+
+        bool ResolveIndex(const int objIndex, const std::size_t count, std::size_t& resolved) noexcept
+        {
+            const long long index = objIndex > 0 ? static_cast<long long>(objIndex) - 1
+                : static_cast<long long>(count) + objIndex;
+            if (index < 0 || static_cast<std::size_t>(index) >= count) return false;
+            resolved = static_cast<std::size_t>(index);
+            return true;
+        }
+
+#if GPLATFORM_HAS_ASSIMP
+        std::shared_ptr<TextureAsset> DecodeEmbeddedTexture(const aiTexture& embedded)
+        {
+            auto texture = std::make_shared<TextureAsset>();
+            if (embedded.mHeight > 0)
+            {
+                if (!embedded.pcData || embedded.mWidth == 0 || embedded.mHeight == 0) return {};
+                const std::uint64_t bytes = static_cast<std::uint64_t>(embedded.mWidth) * embedded.mHeight * 4;
+                if (bytes > 512ULL * 1024ULL * 1024ULL) return {};
+                texture->width = embedded.mWidth;
+                texture->height = embedded.mHeight;
+                texture->rgba8.resize(static_cast<std::size_t>(bytes));
+                for (std::size_t i = 0; i < static_cast<std::size_t>(embedded.mWidth) * embedded.mHeight; ++i)
+                {
+                    texture->rgba8[i * 4 + 0] = embedded.pcData[i].r;
+                    texture->rgba8[i * 4 + 1] = embedded.pcData[i].g;
+                    texture->rgba8[i * 4 + 2] = embedded.pcData[i].b;
+                    texture->rgba8[i * 4 + 3] = embedded.pcData[i].a;
+                }
+                return texture;
+            }
+            if (!embedded.pcData || embedded.mWidth == 0 ||
+                embedded.mWidth > 512U * 1024U * 1024U || embedded.mWidth > (std::numeric_limits<DWORD>::max)())
+                return {};
+            using Microsoft::WRL::ComPtr;
+            std::vector<BYTE> encoded(embedded.mWidth);
+            std::memcpy(encoded.data(), embedded.pcData, embedded.mWidth);
+            ComPtr<IWICImagingFactory> factory;
+            if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                IID_PPV_ARGS(&factory)))) return {};
+            ComPtr<IWICStream> stream;
+            if (FAILED(factory->CreateStream(&stream)) ||
+                FAILED(stream->InitializeFromMemory(encoded.data(), static_cast<DWORD>(encoded.size())))) return {};
+            ComPtr<IWICBitmapDecoder> decoder;
+            if (FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder))) return {};
+            ComPtr<IWICBitmapFrameDecode> frame;
+            if (FAILED(decoder->GetFrame(0, &frame))) return {};
+            UINT width = 0, height = 0;
+            if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 ||
+                width > 16384 || height > 16384) return {};
+            const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
+            if (byteCount > 512ULL * 1024ULL * 1024ULL) return {};
+            ComPtr<IWICFormatConverter> converter;
+            if (FAILED(factory->CreateFormatConverter(&converter)) ||
+                FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
+                    WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) return {};
+            texture->width = width;
+            texture->height = height;
+            texture->rgba8.resize(static_cast<std::size_t>(byteCount));
+            if (FAILED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(byteCount), texture->rgba8.data()))) return {};
+            return texture;
+        }
+#endif
+    }
+
+    std::shared_ptr<MeshAsset> AssetPipeline::LoadModel(const std::string& assetId) const
+    {
+        const auto* record = m_registry.FindById(assetId);
+        if (!record || (record->type != AssetType::Model && record->type != AssetType::NativeMesh)) return {};
+        const auto absolutePath = m_projectRoot / record->relativePath;
+        return m_resources.Load<MeshAsset>(absolutePath, [this, record](const std::filesystem::path& path)
+        {
+            auto extension = path.extension().wstring();
+            std::transform(extension.begin(), extension.end(), extension.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+            auto mesh = record->type == AssetType::NativeMesh ? ImportNativeMesh(path)
+                : (extension == L".obj" ? ImportObj(path) : ImportInterchange(path));
+            if (!mesh) return std::shared_ptr<MeshAsset>{};
+            for (auto& material : mesh->materials)
+            {
+                const auto materialPath = material.sourcePath;
+                if (materialPath.empty()) continue;
+                auto library = m_resources.Load<MaterialLibrary>(materialPath,
+                    [](const std::filesystem::path& source) { return ImportMtlLibrary(source); });
+                if (!library) return std::shared_ptr<MeshAsset>{};
+                const auto found = std::find_if(library->materials.begin(), library->materials.end(),
+                    [&](const MaterialDefinition& candidate) { return candidate.name == material.name; });
+                if (found != library->materials.end())
+                {
+                    material = *found;
+                    if (!material.diffuseTexture.empty())
+                    {
+                        auto texturePath = material.diffuseTexture;
+                        if (texturePath.is_absolute()) texturePath = texturePath.lexically_relative(m_projectRoot);
+                        if (const auto* textureRecord = m_registry.FindByPath(texturePath))
+                            (void)LoadTexture(textureRecord->id);
+                    }
+                }
+            }
+            return mesh;
+        });
+    }
+
+    std::shared_ptr<MeshAsset> AssetPipeline::ImportNativeMesh(const std::filesystem::path& path)
+    {
+        Modeling::Mesh nativeMesh;
+        if (!Modeling::MeshSerializer::Load(nativeMesh, path)) return {};
+        auto result = std::make_shared<MeshAsset>();
+        result->sourcePath = path;
+        result->vertices.reserve(nativeMesh.vertices.size());
+        for (const auto& vertex : nativeMesh.vertices)
+        {
+            MeshVertex converted{};
+            converted.position[0] = vertex.position.x;
+            converted.position[1] = vertex.position.y;
+            converted.position[2] = vertex.position.z;
+            converted.normal[0] = vertex.normal.x;
+            converted.normal[1] = vertex.normal.y;
+            converted.normal[2] = vertex.normal.z;
+            result->vertices.push_back(converted);
+        }
+        const auto first = static_cast<std::uint32_t>(result->indices.size());
+        for (const auto& face : nativeMesh.faces)
+        {
+            if (face.vertices.size() < 3) return {};
+            for (std::size_t corner = 1; corner + 1 < face.vertices.size(); ++corner)
+            {
+                result->indices.push_back(face.vertices[0]);
+                result->indices.push_back(face.vertices[corner]);
+                result->indices.push_back(face.vertices[corner + 1]);
+            }
+        }
+        if (!result->indices.empty()) result->materialRanges.push_back({first,
+            static_cast<std::uint32_t>(result->indices.size()) - first, {}});
+        return result->vertices.empty() || result->indices.empty() ? std::shared_ptr<MeshAsset>{} : result;
+    }
+
+    std::shared_ptr<MeshAsset> AssetPipeline::ImportInterchange(const std::filesystem::path& path)
+    {
+#if GPLATFORM_HAS_ASSIMP
+        Assimp::Importer importer;
+        const aiScene* scene = importer.ReadFile(path.string(),
+            aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_JoinIdenticalVertices |
+            aiProcess_ImproveCacheLocality | aiProcess_SortByPType | aiProcess_ValidateDataStructure |
+            aiProcess_PreTransformVertices);
+        if (!scene || !scene->HasMeshes()) return {};
+        auto result = std::make_shared<MeshAsset>();
+        result->sourcePath = path;
+        for (unsigned materialIndex = 0; materialIndex < scene->mNumMaterials; ++materialIndex)
+        {
+            const aiMaterial* source = scene->mMaterials[materialIndex];
+            MaterialDefinition material;
+            aiString name;
+            if (AI_SUCCESS == source->Get(AI_MATKEY_NAME, name)) material.name = name.C_Str();
+            aiColor3D diffuse(1.0f, 1.0f, 1.0f);
+            if (AI_SUCCESS == source->Get(AI_MATKEY_COLOR_DIFFUSE, diffuse))
+                material.diffuseColor = {diffuse.r, diffuse.g, diffuse.b};
+            float opacity = 1.0f;
+            if (AI_SUCCESS == source->Get(AI_MATKEY_OPACITY, opacity)) material.opacity = (std::clamp)(opacity, 0.0f, 1.0f);
+            aiString texture;
+            if (AI_SUCCESS == source->GetTexture(aiTextureType_DIFFUSE, 0, &texture) && texture.length > 0)
+            {
+                if (texture.C_Str()[0] == '*')
+                {
+                    try
+                    {
+                        const auto embeddedIndex = static_cast<unsigned long>(std::stoul(texture.C_Str() + 1));
+                        if (embeddedIndex < scene->mNumTextures && scene->mTextures[embeddedIndex])
+                            material.embeddedDiffuseTexture = DecodeEmbeddedTexture(*scene->mTextures[embeddedIndex]);
+                    }
+                    catch (...) {}
+                }
+                else
+                    material.diffuseTexture = (path.parent_path() / std::filesystem::path(texture.C_Str())).lexically_normal();
+            }
+            result->materials.push_back(std::move(material));
+        }
+        for (unsigned meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex)
+        {
+            const aiMesh* source = scene->mMeshes[meshIndex];
+            if (!source || !source->HasPositions()) continue;
+            const auto base = static_cast<std::uint32_t>(result->vertices.size());
+            for (unsigned vertexIndex = 0; vertexIndex < source->mNumVertices; ++vertexIndex)
+            {
+                MeshVertex vertex{};
+                const auto& position = source->mVertices[vertexIndex];
+                vertex.position[0] = position.x; vertex.position[1] = position.y; vertex.position[2] = position.z;
+                if (source->HasNormals())
+                {
+                    const auto& normal = source->mNormals[vertexIndex];
+                    vertex.normal[0] = normal.x; vertex.normal[1] = normal.y; vertex.normal[2] = normal.z;
+                }
+                if (source->HasTextureCoords(0))
+                {
+                    const auto& uv = source->mTextureCoords[0][vertexIndex];
+                    vertex.texcoord[0] = uv.x; vertex.texcoord[1] = uv.y;
+                }
+                result->vertices.push_back(vertex);
+            }
+            const auto first = static_cast<std::uint32_t>(result->indices.size());
+            for (unsigned faceIndex = 0; faceIndex < source->mNumFaces; ++faceIndex)
+            {
+                const aiFace& face = source->mFaces[faceIndex];
+                if (face.mNumIndices != 3) continue;
+                for (unsigned corner = 0; corner < 3; ++corner)
+                {
+                    if (face.mIndices[corner] >= source->mNumVertices) return {};
+                    result->indices.push_back(base + face.mIndices[corner]);
+                }
+            }
+            if (result->indices.size() > first)
+            {
+                const std::string materialName = source->mMaterialIndex < result->materials.size()
+                    ? result->materials[source->mMaterialIndex].name : std::string{};
+                result->materialRanges.push_back({first,
+                    static_cast<std::uint32_t>(result->indices.size()) - first, materialName});
+            }
+        }
+        return result->vertices.empty() || result->indices.empty() ? std::shared_ptr<MeshAsset>{} : result;
+#else
+        (void)path;
+        return {};
+#endif
+    }
+
+    std::shared_ptr<TextureAsset> AssetPipeline::LoadTexture(const std::string& assetId) const
+    {
+        const auto* record = m_registry.FindById(assetId);
+        if (!record || record->type != AssetType::Texture) return {};
+        const auto absolutePath = m_projectRoot / record->relativePath;
+        return m_resources.Load<TextureAsset>(absolutePath, [](const std::filesystem::path& path)
+        {
+            return ImportTexture(path);
+        });
+    }
+
+    std::shared_ptr<MaterialDefinition> AssetPipeline::LoadMaterialById(const std::string& assetId) const
+    {
+        const auto* record = m_registry.FindById(assetId);
+        if (!record || record->type != AssetType::Material) return {};
+        return LoadMaterial(record->relativePath);
+    }
+
+    std::shared_ptr<MaterialDefinition> AssetPipeline::LoadMaterial(
+        const std::filesystem::path& relativePath) const
+    {
+        const auto absolutePath = m_projectRoot / relativePath;
+        auto library = m_resources.Load<MaterialLibrary>(absolutePath,
+            [](const std::filesystem::path& path) { return ImportMtlLibrary(path); });
+        if (!library || library->materials.empty()) return {};
+        return std::shared_ptr<MaterialDefinition>(library, &library->materials.front());
+    }
+
+    std::shared_ptr<TextureAsset> AssetPipeline::ImportTexture(const std::filesystem::path& path)
+    {
+        using Microsoft::WRL::ComPtr;
+        ComPtr<IWICImagingFactory> factory;
+        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&factory)))) return {};
+        ComPtr<IWICBitmapDecoder> decoder;
+        if (FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+            WICDecodeMetadataCacheOnLoad, &decoder))) return {};
+        ComPtr<IWICBitmapFrameDecode> frame;
+        if (FAILED(decoder->GetFrame(0, &frame))) return {};
+        UINT width = 0, height = 0;
+        if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 ||
+            width > 16384 || height > 16384) return {};
+        const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
+        if (byteCount > (512ULL * 1024ULL * 1024ULL)) return {};
+        ComPtr<IWICFormatConverter> converter;
+        if (FAILED(factory->CreateFormatConverter(&converter))) return {};
+        if (FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
+            WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) return {};
+        auto texture = std::make_shared<TextureAsset>();
+        texture->width = width;
+        texture->height = height;
+        texture->sourcePath = path;
+        texture->rgba8.resize(static_cast<std::size_t>(byteCount));
+        if (FAILED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(byteCount), texture->rgba8.data()))) return {};
+        return texture;
+    }
+
+    std::shared_ptr<MaterialLibrary> AssetPipeline::ImportMtlLibrary(const std::filesystem::path& path)
+    {
+        std::ifstream input(path);
+        if (!input) return {};
+        auto library = std::make_shared<MaterialLibrary>();
+        library->sourcePath = path;
+        std::string line;
+        while (std::getline(input, line))
+        {
+            std::istringstream row(line);
+            std::string command;
+            row >> command;
+            if (command != "newmtl") continue;
+            std::string name;
+            row >> name;
+            if (name.empty() || std::any_of(library->materials.begin(), library->materials.end(),
+                [&](const MaterialDefinition& material) { return material.name == name; })) continue;
+            if (auto material = ImportMtl(path, name)) library->materials.push_back(std::move(*material));
+        }
+        return library->materials.empty() ? std::shared_ptr<MaterialLibrary>{} : library;
+    }
+
+    std::shared_ptr<MaterialDefinition> AssetPipeline::ImportMtl(
+        const std::filesystem::path& path, const std::string& requestedName)
+    {
+        std::ifstream input(path);
+        if (!input) return {};
+        auto material = std::make_shared<MaterialDefinition>();
+        material->sourcePath = path;
+        bool found = requestedName.empty();
+        std::string line;
+        while (std::getline(input, line))
+        {
+            std::istringstream row(line);
+            std::string command;
+            row >> command;
+            if (command.empty() || command[0] == '#') continue;
+            if (command == "newmtl")
+            {
+                std::string name;
+                row >> name;
+                if (found && !material->name.empty()) break;
+                material->name = name;
+                found = requestedName.empty() || name == requestedName;
+                continue;
+            }
+            if (!found) continue;
+            if (command == "Kd") row >> material->diffuseColor[0] >> material->diffuseColor[1] >> material->diffuseColor[2];
+            else if (command == "d") row >> material->opacity;
+            else if (command == "Tr")
+            {
+                float transparency = 0.0f;
+                row >> transparency;
+                material->opacity = 1.0f - transparency;
+            }
+            else if (command == "map_Kd")
+            {
+                std::string texture;
+                std::getline(row >> std::ws, texture);
+                if (!texture.empty()) material->diffuseTexture = path.parent_path() / std::filesystem::path(texture);
+            }
+        }
+        if (!found || material->name.empty()) return {};
+        material->opacity = (std::clamp)(material->opacity, 0.0f, 1.0f);
+        return material;
+    }
+
+    std::shared_ptr<MeshAsset> AssetPipeline::ImportObj(const std::filesystem::path& path)
+    {
+        std::ifstream input(path);
+        if (!input) return {};
+        std::vector<Vec3> positions;
+        std::vector<Vec3> normals;
+        std::vector<std::array<float, 2>> texcoords;
+        auto mesh = std::make_shared<MeshAsset>();
+        mesh->sourcePath = path;
+        std::vector<std::filesystem::path> materialLibraries;
+        std::string currentMaterial;
+        std::string line;
+
+        while (std::getline(input, line))
+        {
+            std::istringstream row(line);
+            std::string command;
+            row >> command;
+            if (command.empty() || command[0] == '#') continue;
+            if (command == "v")
+            {
+                Vec3 value;
+                if (!(row >> value.x >> value.y >> value.z)) return {};
+                positions.push_back(value);
+            }
+            else if (command == "vn")
+            {
+                Vec3 value;
+                if (!(row >> value.x >> value.y >> value.z)) return {};
+                normals.push_back(Normalize(value));
+            }
+            else if (command == "vt")
+            {
+                std::array<float, 2> value{};
+                if (!(row >> value[0] >> value[1])) return {};
+                texcoords.push_back(value);
+            }
+            else if (command == "mtllib")
+            {
+                std::string library;
+                while (row >> library) materialLibraries.push_back(path.parent_path() / library);
+            }
+            else if (command == "usemtl")
+            {
+                row >> currentMaterial;
+            }
+            else if (command == "f")
+            {
+                std::vector<MeshVertex> face;
+                std::string token;
+                while (row >> token)
+                {
+                    ObjIndex obj{};
+                    if (!ParseObjIndex(token, obj)) return {};
+                    std::size_t positionIndex = 0;
+                    if (!ResolveIndex(obj.position, positions.size(), positionIndex)) return {};
+                    MeshVertex vertex{};
+                    const auto& position = positions[positionIndex];
+                    vertex.position[0] = position.x; vertex.position[1] = position.y; vertex.position[2] = position.z;
+                    if (obj.texcoord != 0)
+                    {
+                        std::size_t index = 0;
+                        if (!ResolveIndex(obj.texcoord, texcoords.size(), index)) return {};
+                        vertex.texcoord[0] = texcoords[index][0]; vertex.texcoord[1] = texcoords[index][1];
+                    }
+                    if (obj.normal != 0)
+                    {
+                        std::size_t index = 0;
+                        if (!ResolveIndex(obj.normal, normals.size(), index)) return {};
+                        vertex.normal[0] = normals[index].x; vertex.normal[1] = normals[index].y; vertex.normal[2] = normals[index].z;
+                    }
+                    face.push_back(vertex);
+                }
+                if (face.size() < 3) return {};
+                const Vec3 edgeA = Subtract({face[1].position[0], face[1].position[1], face[1].position[2]},
+                    {face[0].position[0], face[0].position[1], face[0].position[2]});
+                const Vec3 edgeB = Subtract({face[2].position[0], face[2].position[1], face[2].position[2]},
+                    {face[0].position[0], face[0].position[1], face[0].position[2]});
+                const Vec3 faceNormal = Normalize({edgeA.y * edgeB.z - edgeA.z * edgeB.y,
+                    edgeA.z * edgeB.x - edgeA.x * edgeB.z, edgeA.x * edgeB.y - edgeA.y * edgeB.x});
+                const auto firstIndex = static_cast<std::uint32_t>(mesh->indices.size());
+                for (std::size_t i = 1; i + 1 < face.size(); ++i)
+                {
+                    const std::size_t triangle[]{0, i, i + 1};
+                    for (const auto vertexIndex : triangle)
+                    {
+                        auto vertex = face[vertexIndex];
+                        if (vertex.normal[0] == 0 && vertex.normal[1] == 0 && vertex.normal[2] == 0)
+                        {
+                            vertex.normal[0] = faceNormal.x; vertex.normal[1] = faceNormal.y; vertex.normal[2] = faceNormal.z;
+                        }
+                        mesh->indices.push_back(static_cast<std::uint32_t>(mesh->vertices.size()));
+                        mesh->vertices.push_back(vertex);
+                    }
+                }
+                if (mesh->materialRanges.empty() || mesh->materialRanges.back().materialName != currentMaterial)
+                    mesh->materialRanges.push_back({firstIndex, 0, currentMaterial});
+                mesh->materialRanges.back().indexCount += static_cast<std::uint32_t>(mesh->indices.size()) - firstIndex;
+            }
+        }
+
+        if (mesh->vertices.empty() || mesh->indices.empty()) return {};
+        for (const auto& library : materialLibraries)
+        {
+            std::ifstream mtl(library);
+            if (!mtl) continue;
+            std::string materialLine;
+            std::string materialName;
+            while (std::getline(mtl, materialLine))
+            {
+                std::istringstream row(materialLine);
+                std::string command;
+                row >> command;
+                if (command == "newmtl")
+                {
+                    row >> materialName;
+                    if (std::any_of(mesh->materials.begin(), mesh->materials.end(),
+                        [&](const MaterialDefinition& item) { return item.name == materialName; })) continue;
+                    if (auto material = ImportMtl(library, materialName))
+                        mesh->materials.push_back(std::move(*material));
+                }
+            }
+        }
+        return mesh;
+    }
+}

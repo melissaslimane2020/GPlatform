@@ -1,0 +1,24 @@
+add_library(GPlatformTransactionalCommandExecution INTERFACE)
+add_library(GPlatform::TransactionalCommandExecution ALIAS GPlatformTransactionalCommandExecution)
+
+target_include_directories(GPlatformTransactionalCommandExecution INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
+    "${PROJECT_SOURCE_DIR}/include"
+)
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformTransactionalCommandExecutionTests
+        tests/TransactionalCommandExecutionTests.cpp
+    )
+    target_link_libraries(GPlatformTransactionalCommandExecutionTests PRIVATE GPlatformTransactionalCommandExecution)
+    target_compile_definitions(GPlatformTransactionalCommandExecutionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    if(MSVC)
+        target_compile_options(GPlatformTransactionalCommandExecutionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.TransactionalCommandExecution COMMAND GPlatformTransactionalCommandExecutionTests)
+    set_tests_properties(GPlatform.TransactionalCommandExecution PROPERTIES
+        LABELS "commands;transactions;rollback;integration" TIMEOUT 60)
+endif()

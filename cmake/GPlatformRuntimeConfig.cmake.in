@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+# GPlatformRuntime exposes Assimp through its public link interface.
+find_dependency(assimp CONFIG REQUIRED)
+find_dependency(Threads REQUIRED)
+
+include("${CMAKE_CURRENT_LIST_DIR}/GPlatformRuntimeTargets.cmake")
+check_required_components(GPlatformRuntime)
