@@ -12,7 +12,7 @@ target_include_directories(GPlatformEditorUI
 target_compile_definitions(GPlatformEditorUI PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 
 target_link_libraries(GPlatformEditorUI
-    PUBLIC GPlatformRuntime GPlatformThemeSystem GPlatformThemeDesigner
+    PUBLIC GPlatformRuntime GPlatformThemeSystem GPlatformThemeDesigner GPlatformThemeProfilesRepository
     PRIVATE comctl32 comdlg32 user32 gdi32 ole32
 )
 

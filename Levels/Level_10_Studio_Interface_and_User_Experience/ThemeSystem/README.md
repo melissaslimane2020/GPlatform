@@ -5,17 +5,18 @@ This directory is the sole authoritative home for GPlatform's shared theme found
 ## Ownership
 
 - Theme tokens, palettes, typography and layout primitives
-- Theme profiles and persistence
 - Theme change sets and change dispatch
 - Widget styling engine and Win32 styling adapter
 - Shared theme APIs consumed by editor tools
 - Tests for the shared theme foundation
 - Build target: `GPlatformThemeSystem` (`GPlatform::ThemeSystem`)
 
+Theme profile persistence, profile management, import/export, recovery and the profile-management dialog are owned exclusively by System 95 in `../ThemeProfilesRepository/`.
+
 ## Integration
 
-Theme Designer (System 94) is a separate module and links this target as its shared foundation. The Theme System does not own Theme Designer UI, its editing model, or its preview-session implementation.
+Theme Designer (System 94) consumes this module as its shared foundation. Theme Profiles & Repository (System 95) consumes this module and the Theme Designer preview transaction API.
 
 ## Single source of truth
 
-Only shared theme foundation code belongs here. Theme Designer implementation and its dedicated tests belong exclusively to `../ThemeDesigner/`.
+Only shared theme foundation code belongs here. Theme Designer implementation and its dedicated tests belong exclusively to `../ThemeDesigner/`. Theme profile and repository implementation belongs exclusively to `../ThemeProfilesRepository/`.

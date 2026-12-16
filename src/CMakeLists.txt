@@ -168,11 +168,13 @@ install(FILES
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/WorldEditorWindow
     ${CMAKE_CURRENT_BINARY_DIR}/WorldEditorWindow)
 
-# System 93 owns the shared theme foundation; System 94 owns the designer and its preview workflow.
+# System 93 owns the shared theme foundation; System 94 owns the designer and preview workflow; System 95 owns profile persistence and repository management.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/ThemeSystem
     ${CMAKE_CURRENT_BINARY_DIR}/ThemeSystem)
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/ThemeDesigner
     ${CMAKE_CURRENT_BINARY_DIR}/ThemeDesigner)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/ThemeProfilesRepository
+    ${CMAKE_CURRENT_BINARY_DIR}/ThemeProfilesRepository)
 
 # System 86 owns the complete Editor UI implementation in one Level 10 module.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI

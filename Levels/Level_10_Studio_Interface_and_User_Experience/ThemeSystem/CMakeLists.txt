@@ -1,9 +1,6 @@
 add_library(GPlatformThemeSystem STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Theme.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeChangeDispatcher.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeProfile.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeProfilesDialog.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeRepository.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeTokens.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/WidgetStylingEngine.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Win32WidgetStylingAdapter.cpp"
@@ -28,11 +25,6 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformThemeTests PRIVATE GPlatformThemeSystem)
     target_compile_options(GPlatformThemeTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.Theme COMMAND GPlatformThemeTests)
-
-    add_executable(GPlatformThemeProfileTests tests/ThemeProfileTests.cpp)
-    target_link_libraries(GPlatformThemeProfileTests PRIVATE GPlatformThemeSystem)
-    target_compile_options(GPlatformThemeProfileTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.ThemeProfiles COMMAND GPlatformThemeProfileTests)
 
     add_executable(GPlatformThemeLayoutTests tests/ThemeLayoutTests.cpp)
     target_include_directories(GPlatformThemeLayoutTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
