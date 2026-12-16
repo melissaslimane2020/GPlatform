@@ -1,0 +1,31 @@
+#include <GPlatform/Events/Events.hpp>
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <future>
+#include <thread>
+#include <vector>
+using namespace GPlatform::Events;
+struct Ping{int value=0;};
+struct Checked{int value=0;};
+template<>struct GPlatform::Events::EventSchema<Checked>{static constexpr std::uint32_t Version=1;static bool Validate(const Checked&v,std::string&e){if(v.value<0){e="negative";return false;}return true;}};
+int main(){
+ EventBus bus(EventBusConfig{EventQueuePolicy{32,QueueOverflow::RejectNewest},2,true});
+ std::atomic<int> sum{0};
+ auto sub=bus.Subscribe<Ping>([&](const Ping&p){sum+=p.value;});
+ assert(bus.Publish(Ping{2}).delivered==1);assert(sum==2);
+ auto once=bus.Subscribe<Ping>([&](const Ping&){sum+=10;},{EventPriority::High,true});
+ bus.Publish(Ping{1});bus.Publish(Ping{1});assert(sum==14);
+ assert(bus.Schemas().Register<Checked>());
+ assert(bus.Publish(Checked{-1}).status==EventStatus::ValidationFailed);
+ std::promise<void> delivered;auto future=delivered.get_future();
+ auto asyncSub=bus.Subscribe<Ping>([&](const Ping&){delivered.set_value();});
+ assert(bus.PublishAsync(Ping{1}));assert(future.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+ bus.Middleware().Add([](const EventContext&,const EventNext&next){return next();});
+ assert(bus.Snapshot().subscriptions>=2);
+ bus.Shutdown(true);assert(bus.Snapshot().state==EventBusState::Stopped);
+ EventRetryPolicy retry;assert(retry.Valid());assert(retry.DelayFor(2)>=retry.DelayFor(1));
+ DeadLetterQueue dlq(2);assert(dlq.Push(DeadLetter{NextEventId(),"Ping","listener failure",1}));assert(dlq.Size()==1);
+ std::vector<std::byte> payload{std::byte{1},std::byte{2}},frame;Distributed::FrameHeader h;assert(Distributed::EncodeFrame(h,payload,frame,128));
+ Distributed::FrameHeader decoded;std::span<const std::byte> view;assert(Distributed::DecodeFrame(frame,decoded,view,128));assert(view.size()==2);
+}
