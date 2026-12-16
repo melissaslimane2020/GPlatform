@@ -1,5 +1,6 @@
 add_library(GPlatformTransactionalSceneSave INTERFACE)
 add_library(GPlatform::TransactionalSceneSave ALIAS GPlatformTransactionalSceneSave)
+set_target_properties(GPlatformTransactionalSceneSave PROPERTIES EXPORT_NAME TransactionalSceneSave)
 target_include_directories(GPlatformTransactionalSceneSave INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformTransactionalSceneStoreTests tests/TransactionalSceneStoreTests.cpp)
