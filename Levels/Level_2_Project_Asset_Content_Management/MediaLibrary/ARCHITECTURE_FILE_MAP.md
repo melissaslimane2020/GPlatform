@@ -4,7 +4,7 @@
 |---|---|
 | Project-scoped import, rename, move, copy, trash and restore | `src/MediaLibraryService.cpp` |
 | Public file-operation contract and trash records | `include/GPlatform/Project/MediaLibraryService.hpp` |
-| Metadata extraction | `src/MediaMetadataExtractor.cpp` and `include/GPlatform/Project/MediaMetadataExtractor.hpp` |
+| Metadata extraction dependency | `../MediaMetadataExtraction/` (authoritative owner) |
 | Asynchronous thumbnails / waveform processing | `src/MediaProcessingService.cpp` and `include/GPlatform/Project/MediaProcessingService.hpp` |
 | File-operation and identity regression coverage | `tests/MediaLibraryTests.cpp` |
 | Processing regression coverage | `tests/MediaProcessingTests.cpp` |
