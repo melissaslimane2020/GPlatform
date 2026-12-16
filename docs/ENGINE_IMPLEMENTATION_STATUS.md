@@ -124,3 +124,11 @@ Query callback contract: do not add/remove the first queried component or destro
 - The Runtime library does not link Editor panels, WinMain, D3D11 viewport code, or Win32 Editor UI libraries. It links the Windows GUID support required by the existing project manager. Its public API accepts a host render callback and leaves window/message-pump ownership with the host.
 - **Boundary still intentionally incomplete:** the current D3D11 viewport and GPU asset/preview pipeline remain editor-owned. A standalone Win32 Player host, runtime-owned D3D11 renderer/presentation path, runtime GPU asset loading, and packaged game export are not implemented by this increment. Do not describe the entire rendering/player stack as independent yet.
 - **Build/tests:** CMake target and tests are configured but Windows/MSVC build and CTest have NOT RUN in this environment. GitHub Actions/workflows were not triggered.
+
+## GPlatform level architecture and canonical placement
+
+- **Canonical system location:** `Levels/` is the sole official home for every system, subsystem, feature module, or future addition that belongs to one of GPlatform's defined level domains. Place it under its owning `Levels/Level_N_.../` directory and module; never create a parallel authoritative implementation elsewhere.
+- **Narrow exception:** content may remain outside `Levels/` only when it is genuinely repository-wide infrastructure or project governance/documentation that does not belong to any system/domain represented by the Levels hierarchy. Convenience, historical location, or cross-level consumption alone is not an exception.
+- **Dependency direction:** systems may consume same-level systems through explicit acyclic public contracts and all lower-level systems through their published contracts. They must not depend on higher levels.
+- **Upward impact:** lower-level contract changes can directly affect higher-level consumers. Record affected consumers, compatibility expectations, migration notes, and verification evidence.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
