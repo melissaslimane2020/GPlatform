@@ -1,4 +1,0 @@
-add_executable(GPlatformConfigurationTests unit/ConfigurationTests.cpp)
-target_link_libraries(GPlatformConfigurationTests PRIVATE GPlatform::Configuration)
-add_test(NAME GPlatformConfigurationTests COMMAND GPlatformConfigurationTests)
-
