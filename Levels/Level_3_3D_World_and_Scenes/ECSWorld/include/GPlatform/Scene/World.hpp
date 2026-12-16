@@ -31,23 +31,6 @@ namespace GPlatform::Scene
         friend bool operator==(const EntityHandle&, const EntityHandle&) = default;
     };
 
-    struct TransformComponent
-    {
-        // Local-space Euler rotation in radians (X, then Y, then Z composition).
-        float position[3]{0.0f, 0.0f, 0.0f};
-        float rotation[3]{0.0f, 0.0f, 0.0f};
-        float scale[3]{1.0f, 1.0f, 1.0f};
-    };
-
-    struct WorldTransform
-    {
-        // Row-major 4x4 matrix; points are treated as column vectors.
-        std::array<float, 16> matrix{1.0f, 0.0f, 0.0f, 0.0f,
-                                     0.0f, 1.0f, 0.0f, 0.0f,
-                                     0.0f, 0.0f, 1.0f, 0.0f,
-                                     0.0f, 0.0f, 0.0f, 1.0f};
-    };
-
     struct ModelComponent { std::string assetGuid; };
     struct MaterialComponent { std::string assetGuid; };
     struct TextureComponent { std::string assetGuid; };
@@ -377,7 +360,6 @@ namespace GPlatform::Scene
         // Reorders an existing child without changing its parent or local transform.
         // index is interpreted in the final sibling list; roots cannot be reordered here.
         [[nodiscard]] bool SetSiblingIndex(EntityId childId, std::size_t index);
-        [[nodiscard]] bool GetWorldTransform(EntityId id, WorldTransform& result) const;
         [[nodiscard]] const Entity* FindEntity(EntityId id) const noexcept;
         [[nodiscard]] const std::vector<Entity>& GetEntities() const noexcept { return m_entities; }
         [[nodiscard]] std::size_t EntityCount() const noexcept { return m_entities.size(); }

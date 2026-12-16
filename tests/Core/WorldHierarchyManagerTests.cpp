@@ -25,21 +25,6 @@ int main()
     Require(hierarchy.Reparent(optic, weapon));
     Require(hierarchy.Reparent(light, level));
 
-    Require(world.UpdateComponent<TransformComponent>(worldRoot, [](TransformComponent& value) {
-        value.position[0] = 10.0f;
-    }));
-    Require(world.UpdateComponent<TransformComponent>(level, [](TransformComponent& value) {
-        value.position[1] = 2.0f;
-    }));
-    Require(world.UpdateComponent<TransformComponent>(player, [](TransformComponent& value) {
-        value.position[2] = 3.0f;
-    }));
-    WorldTransform playerWorld;
-    Require(hierarchy.GetWorldTransform(player, playerWorld));
-    Require(playerWorld.matrix[3] == 10.0f);
-    Require(playerWorld.matrix[7] == 2.0f);
-    Require(playerWorld.matrix[11] == 3.0f);
-
     Require(!hierarchy.Reparent(worldRoot, optic));
     Require(!hierarchy.Reparent(player, player));
     Require(!hierarchy.Reparent(player, 999999));

@@ -1,43 +1,10 @@
 #include "GPlatform/Scene/World.hpp"
 #include <algorithm>
 #include <limits>
-#include <cmath>
 
 namespace
 {
     std::atomic<std::uint64_t> g_nextWorldId{1};
-
-    using Matrix4 = std::array<float, 16>;
-
-    Matrix4 Multiply(const Matrix4& a, const Matrix4& b) noexcept
-    {
-        Matrix4 result{};
-        for (std::size_t row = 0; row < 4; ++row)
-            for (std::size_t column = 0; column < 4; ++column)
-                for (std::size_t k = 0; k < 4; ++k)
-                    result[row * 4 + column] += a[row * 4 + k] * b[k * 4 + column];
-        return result;
-    }
-
-    Matrix4 MakeLocalMatrix(const GPlatform::Scene::TransformComponent& transform) noexcept
-    {
-        const float sx = std::sin(transform.rotation[0]);
-        const float cx = std::cos(transform.rotation[0]);
-        const float sy = std::sin(transform.rotation[1]);
-        const float cy = std::cos(transform.rotation[1]);
-        const float sz = std::sin(transform.rotation[2]);
-        const float cz = std::cos(transform.rotation[2]);
-        const float scaleX = transform.scale[0];
-        const float scaleY = transform.scale[1];
-        const float scaleZ = transform.scale[2];
-
-        return Matrix4{
-            cz * cy * scaleX, (cz * sy * sx - sz * cx) * scaleY, (cz * sy * cx + sz * sx) * scaleZ, transform.position[0],
-            sz * cy * scaleX, (sz * sy * sx + cz * cx) * scaleY, (sz * sy * cx - cz * sx) * scaleZ, transform.position[1],
-            -sy * scaleX,      cy * sx * scaleY,                  cy * cx * scaleZ,                  transform.position[2],
-            0.0f, 0.0f, 0.0f, 1.0f
-        };
-    }
 
     std::uint64_t AllocateWorldId()
     {
@@ -184,7 +151,6 @@ namespace GPlatform::Scene
         try
         {
             m_entityIndices.emplace(id, m_entities.size() - 1);
-            AddComponent<TransformComponent>(id);
         }
         catch (...)
         {
@@ -382,35 +348,6 @@ namespace GPlatform::Scene
         ordered.insert(ordered.begin() + static_cast<std::ptrdiff_t>(index), childId);
         RecordChange(childId, WorldChangeKind::EntityUpdated);
         if (m_events) m_events->Publish(EntityUpdatedEvent{childId});
-        return true;
-    }
-
-    bool World::GetWorldTransform(const EntityId id, WorldTransform& result) const
-    {
-        if (!FindEntity(id)) return false;
-        std::vector<EntityId> chain;
-        EntityId current = id;
-        std::size_t traversed = 0;
-        while (current != 0)
-        {
-            if (++traversed > m_entities.size()) return false;
-            chain.push_back(current);
-            const auto parent = m_parents.find(current);
-            current = parent == m_parents.end() ? 0 : parent->second;
-            if (current != 0 && !FindEntity(current)) return false;
-        }
-
-        Matrix4 world = Matrix4{1.0f, 0.0f, 0.0f, 0.0f,
-                                0.0f, 1.0f, 0.0f, 0.0f,
-                                0.0f, 0.0f, 1.0f, 0.0f,
-                                0.0f, 0.0f, 0.0f, 1.0f};
-        for (auto it = chain.rbegin(); it != chain.rend(); ++it)
-        {
-            const auto* transform = GetComponent<TransformComponent>(*it);
-            if (!transform) return false;
-            world = Multiply(world, MakeLocalMatrix(*transform));
-        }
-        result.matrix = world;
         return true;
     }
 

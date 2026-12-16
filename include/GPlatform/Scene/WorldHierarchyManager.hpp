@@ -30,11 +30,6 @@ namespace GPlatform::Scene
             return m_world && m_world->FindEntity(entity) ? m_world->GetParent(entity) : 0;
         }
 
-        [[nodiscard]] bool GetWorldTransform(EntityId entity, WorldTransform& result) const
-        {
-            return m_world && m_world->GetWorldTransform(entity, result);
-        }
-
         [[nodiscard]] std::vector<EntityId> Children(EntityId parent) const
         {
             if (!m_world || !m_world->FindEntity(parent)) return {};
