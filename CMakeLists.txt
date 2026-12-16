@@ -387,7 +387,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.SceneChangeHistory COMMAND GPlatformSceneChangeHistoryTests)
 
 
-    add_executable(GPlatformSceneSchemaMigrationTests Levels/Level_3D_World_and_Scenes/WorldPersistence/tests/SceneSchemaMigrationTests.cpp)
+    add_executable(GPlatformSceneSchemaMigrationTests Levels/Level_3_3D_World_and_Scenes/WorldPersistence/tests/SceneSchemaMigrationTests.cpp)
     target_include_directories(GPlatformSceneSchemaMigrationTests PRIVATE
         "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include"
