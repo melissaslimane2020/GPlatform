@@ -33,3 +33,12 @@ The modeling toolbar now exposes Extrude, Inset, Bevel, and Loop Cut using the e
 Face click selection now tests projected face triangles and chooses the nearest interpolated depth instead of selecting by face centroid. Dragging on empty viewport space starts a marquee selection: vertices are selected by projected position, edges when both endpoints fall inside the rectangle, and faces when a projected face triangle intersects the rectangle at a visible depth sample. Shift adds to the current selection. When a project is open, Save Mesh defaults to `Assets/Models`, requires the saved file to remain inside the project's configured asset directory, and rescans the Asset Registry so the `.gpmesh` receives a persistent GUID and the `Native Mesh` asset type. Loading an external `.gpmesh` copies it into the project's `Assets/Models` folder (using a unique filename if needed) before loading and registering it.
 
 Remaining viewport work: improve perspective-accurate axis drag scaling, add robust clipping-aware polygon selection tests, and provide direct asset-browser selection/opening for native `.gpmesh` assets. These are known follow-up items, not claims of full DCC parity.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 4 may depend on systems in Level 4 and all lower levels (Levels 1 through 3). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
