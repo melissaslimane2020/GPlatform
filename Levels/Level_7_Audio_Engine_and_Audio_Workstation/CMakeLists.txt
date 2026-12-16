@@ -4,7 +4,6 @@ add_subdirectory(AudioAutomation)
 add_subdirectory(AudioDSP)
 # System 65 owns the voice-management implementation and public engine header.
 add_subdirectory(VoiceManagement)
-add_subdirectory(Engine)
-
-# System 66 — Audio Device Recovery (sole module owner)
+# System 66 must be defined before Engine links its public target.
 add_subdirectory(AudioDeviceRecovery)
+add_subdirectory(Engine)

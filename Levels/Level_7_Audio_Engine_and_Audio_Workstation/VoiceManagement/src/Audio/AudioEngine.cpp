@@ -1259,7 +1259,6 @@ AudioDeviceRecoveryStats AudioEngine::GetDeviceRecoveryStats() const noexcept
 {
     if (!m_state) return {};
     auto stats = m_state->deviceRecoveryMonitor.GetStats();
-    if (!m_state) return {};
     std::scoped_lock lock(m_state->mutex);
     if (m_state->initialized && !m_state->noDevice) {
         ma_device* device = ma_engine_get_device(&m_state->engine);
