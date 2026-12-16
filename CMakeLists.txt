@@ -996,3 +996,6 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformDependencyExtractionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.DependencyExtraction COMMAND GPlatformDependencyExtractionTests)
 endif()
+
+add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/MeshEditing)
+add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/MeshOperations)
