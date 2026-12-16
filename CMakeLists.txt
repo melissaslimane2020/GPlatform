@@ -132,7 +132,7 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformCommandSchedulingTests
         tests/Core/CommandSchedulingTests.cpp
-        Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp
+        src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformCommandSchedulingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformCommandSchedulingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -554,10 +554,12 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformSceneCommandParserTests
         Levels/Level_3_3D_World_and_Scenes/SceneManager/tests/SceneCommandParserTests.cpp
-        src/Scene/SceneCommandProcessor.cpp
+        Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformSceneCommandParserTests PRIVATE
         "${PROJECT_SOURCE_DIR}/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandDependencyGraph/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandPermissionSystem/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/EntityTargetResolution/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/TransactionalCommandExecution/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
