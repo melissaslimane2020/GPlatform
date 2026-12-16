@@ -43,7 +43,6 @@ include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engin
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorCorrection/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorGrading/include")
-include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandParser/include")
 
 # Keep every engine, tool, and test target on the same CRT as static vcpkg libraries.
 if(MSVC)
@@ -91,7 +90,6 @@ add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorCorrection)
 add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorGrading)
 add_subdirectory(Levels/Level_9_Screen_Recording_and_Content_Creation)
 add_subdirectory(src)
-add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandParser)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection GPlatformColorGrading GPlatformAudioVideoSynchronization)
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
@@ -134,7 +132,7 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformCommandSchedulingTests
         tests/Core/CommandSchedulingTests.cpp
-        Levels/Level_11_Control_Commands_and_Automation/CommandParser/src/SceneCommandProcessor.cpp
+        src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformCommandSchedulingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformCommandSchedulingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -554,9 +552,18 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.MediaProcessing COMMAND GPlatformMediaProcessingTests)
 
 
+    add_executable(GPlatformSceneCommandParserTests
+        tests/Core/SceneCommandParserTests.cpp
+        src/Scene/SceneCommandProcessor.cpp
+    )
+    target_include_directories(GPlatformSceneCommandParserTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformSceneCommandParserTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSceneCommandParserTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SceneCommandParser COMMAND GPlatformSceneCommandParserTests)
+
     add_executable(GPlatformEntityTargetResolutionTests
         Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/EntityTargetResolutionTests.cpp
-        Levels/Level_11_Control_Commands_and_Automation/CommandParser/src/SceneCommandProcessor.cpp
+        src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformEntityTargetResolutionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformEntityTargetResolutionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -853,7 +860,7 @@ endif()
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformCommandPermissionSystemTests
         tests/Core/CommandPermissionSystemTests.cpp
-        Levels/Level_11_Control_Commands_and_Automation/CommandParser/src/SceneCommandProcessor.cpp
+        src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformCommandPermissionSystemTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformCommandPermissionSystemTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)

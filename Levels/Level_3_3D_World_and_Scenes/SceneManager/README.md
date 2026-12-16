@@ -2,7 +2,7 @@
 
 ## Authority
 
-This directory is the single authoritative home of GPlatform's Scene Manager system. It owns scene creation, opening, activation, saving, save-as, reloading, closing, lifecycle transitions, serialization, dependencies, asynchronous scene saving, and  Asynchronous scene loading is owned exclusively by the sibling `AsyncSceneLoading/` module. Cross-scene entity reference semantics and implementation are owned exclusively by the sibling `SceneReferenceManagement/` module.
+This directory is the single authoritative home of GPlatform's Scene Manager system. It owns scene creation, opening, activation, saving, save-as, reloading, closing, lifecycle transitions, serialization, dependencies, asynchronous scene saving. Asynchronous scene loading is owned exclusively by the sibling `AsyncSceneLoading/` module. Cross-scene entity reference semantics and implementation are owned exclusively by the sibling `SceneReferenceManagement/` module.
 
 No parallel Scene Manager implementation is maintained elsewhere in the repository.
 
