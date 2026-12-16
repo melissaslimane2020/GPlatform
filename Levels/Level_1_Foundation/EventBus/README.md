@@ -13,7 +13,7 @@
 
 ## البناء المستقل
 ```sh
-cmake -S GPlatform/Events -B build/events -DGPLATFORM_EVENTS_BUILD_TESTS=ON
+cmake -S Levels/Level_1_Foundation/EventBus -B build/events -DGPLATFORM_EVENTS_BUILD_TESTS=ON
 cmake --build build/events
 ctest --test-dir build/events --output-on-failure
 ```
