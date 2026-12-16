@@ -49,7 +49,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Mana
     ${CMAKE_CURRENT_BINARY_DIR}/ProjectExport)
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
 
-target_link_libraries(GPlatformRuntime PUBLIC GPlatform::TransactionalSceneSave GPlatformJobSystem GPlatformAudio GPlatformLevel1EventBus GPlatformDiagnostics GPlatformDependencyExtraction ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformJobSystem GPlatformAudio GPlatformLevel1EventBus GPlatformDiagnostics GPlatformDependencyExtraction ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
 # Interchange import is a required engine capability. Fail configuration rather
 # than silently producing a build that cannot load FBX, glTF or GLB assets.
 find_package(assimp CONFIG REQUIRED)
@@ -95,7 +95,7 @@ else()
 endif()
 
 # Export both independent audio and runtime targets as one relocatable package.
-install(TARGETS GPlatformAudio GPlatformRuntime GPlatformLevel1EventBus GPlatformDiagnostics GPlatformTransactionalSceneSave
+install(TARGETS GPlatformAudio GPlatformRuntime GPlatformLevel1EventBus GPlatformDiagnostics
     EXPORT GPlatformRuntimeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -104,10 +104,7 @@ install(TARGETS GPlatformAudio GPlatformRuntime GPlatformLevel1EventBus GPlatfor
 )
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
-)install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransactionalSceneSave/include/GPlatform/"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )
-
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/DependencyExtraction/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/MediaMetadataExtraction/include/GPlatform/"

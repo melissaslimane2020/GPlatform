@@ -15,11 +15,11 @@ No parallel Scene Manager implementation is maintained elsewhere in the reposito
 
 ## Lifecycle contract
 
-The lifecycle states are Empty, Creating, Loading, Active, Saving, Closing, and Failed. Synchronous scene operations validate candidate scenes before activation. Background parsing and owner-thread activation are delegated to `AsyncSceneLoading/`. Save operations delegate to the sibling TransactionalSceneSave/ module; transaction implementation, rollback policy, and transaction-specific tests are not owned here. Reload and close are explicit lifecycle operations. Lifecycle and activation events are published through the configured event bus.
+The lifecycle states are Empty, Creating, Loading, Active, Saving, Closing, and Failed. Synchronous scene operations validate candidate scenes before activation. Background parsing and owner-thread activation are delegated to `AsyncSceneLoading/`. Save operations use the transactional store; reload and close are explicit lifecycle operations. Lifecycle and activation events are published through the configured event bus.
 
 ## Ownership boundary
 
 World/ECS implementation, world hierarchy, transform, rendering, profiling, foundation services, and external subsystem adapters remain owned by their respective systems. This directory contains the Scene Manager's own interfaces, implementations, tests, and documentation rather than copies of those systems. Scene and world transition orchestration is owned exclusively by the sibling `SceneWorldTransition/` module.
 
 
-Scene instancing is owned exclusively by the sibling `SceneInstancing/` module. Scene Manager consumes its public API but does not own a copy of its implementation, tests, or documentation. Recovery-point creation, integrity validation, and recovery-point fallback/restoration are owned exclusively by the sibling `SceneRecovery/` module. Transactional file replacement and immediate previous-generation rollback are owned exclusively by the sibling `TransactionalSceneSave/` module. Differential scene snapshot capture, chain management, and reconstruction are owned exclusively by the sibling `DifferentialSceneSnapshots/` module.
+Scene instancing is owned exclusively by the sibling `SceneInstancing/` module. Scene Manager consumes its public API but does not own a copy of its implementation, tests, or documentation. Recovery-point creation, integrity validation, backup fallback, and transactional restoration are owned exclusively by the sibling `SceneRecovery/` module. Differential scene snapshot capture, chain management, and reconstruction are owned exclusively by the sibling `DifferentialSceneSnapshots/` module.
