@@ -244,14 +244,6 @@ namespace GPlatform::Creator
             return hr;
         }
 
-        LONGLONG QueryQpc100ns()
-        {
-            LARGE_INTEGER counter{}, frequency{};
-            QueryPerformanceCounter(&counter);
-            QueryPerformanceFrequency(&frequency);
-            return frequency.QuadPart > 0
-                ? static_cast<LONGLONG>((counter.QuadPart * 10'000'000LL) / frequency.QuadPart) : 0;
-        }
     }
 
     std::vector<DisplayCaptureDevice> EnumerateDisplayCaptureDevices()
@@ -571,7 +563,13 @@ namespace GPlatform::Creator
         {
             started = true;
             signalStartup(true);
-            const LONGLONG sessionQpc100ns = QueryQpc100ns();
+            std::uint64_t sessionQpc100nsValue = 0;
+            if (!GPlatform::Timing::MonotonicFrameClock::TryGetNow100ns(sessionQpc100nsValue))
+            {
+                SetError(L"Could not read the monotonic frame clock.");
+                break;
+            }
+            const LONGLONG sessionQpc100ns = static_cast<LONGLONG>(sessionQpc100nsValue);
             const auto framePeriod = std::chrono::nanoseconds(1'000'000'000LL / config.framesPerSecond);
             auto nextFrame = std::chrono::steady_clock::now();
             const std::size_t bufferBytes = static_cast<std::size_t>(config.width) * config.height * 4u;
@@ -618,10 +616,10 @@ namespace GPlatform::Creator
                 if (SUCCEEDED(result)) result = sample->AddBuffer(mediaBuffer.Get());
                 // Use the same QPC-derived 100-ns timeline as WASAPI instead of
                 // synthesizing video time solely from the number of successfully written frames.
-                const LONGLONG qpcNow = QueryQpc100ns();
-                VideoFrameTiming timing{};
-                if (qpcNow < 0 || sessionQpc100ns < 0 ||
-                    !TryCalculateVideoFrameTiming(static_cast<std::uint64_t>(qpcNow),
+                std::uint64_t qpcNow100ns = 0;
+                GPlatform::Timing::VideoFrameTiming timing{};
+                if (!GPlatform::Timing::MonotonicFrameClock::TryGetNow100ns(qpcNow100ns) ||
+                    !GPlatform::Timing::TryCalculateVideoFrameTiming(qpcNow100ns,
                         static_cast<std::uint64_t>(sessionQpc100ns), config.framesPerSecond,
                         static_cast<std::uint64_t>(lastVideoSampleEnd), frameIndex + 1, timing))
                 {

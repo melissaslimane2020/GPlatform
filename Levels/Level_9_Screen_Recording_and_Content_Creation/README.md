@@ -167,15 +167,16 @@ The Windows desktop recorder implementation is owned by this directory:
 
 - `include/GPlatform/Creator/ScreenRecorder.hpp` — public recording API,
   display/audio device descriptors, capture configuration, recording state,
-  statistics, region validation, and timestamp calculation.
+  statistics, and region validation.
+- `FrameTiming/` — System 84's sole monotonic clock and frame timestamp
+  implementation, consumed by the recorder through `GPlatformFrameTiming`.
 - `src/ScreenRecorder.cpp` — DXGI Desktop Duplication with D3D11 staging
   readback, selected-output enumeration, region cropping, Media Foundation
   H.264 encoding, WASAPI loopback/microphone acquisition, and synchronized
   audio/video sample submission.
 - `src/Mp4Validator.hpp` and `src/Mp4Validator.cpp` — finalized MP4
   stream-format and sample validation using Media Foundation.
-- `tests/ScreenRecorderConfigTests.cpp` — capture-region and frame-timing
-  contract tests.
+- `tests/ScreenRecorderConfigTests.cpp` — capture-region contract tests.
 - `CMakeLists.txt` — the standalone `GPlatformScreenRecorder` target and
   module-owned test registration.
 
@@ -186,7 +187,8 @@ implementation files. The root project composes the module through
 `add_subdirectory`; no second recorder implementation is compiled into the
 application.
 
-The implementation currently provides Windows desktop display selection,
+System 84 is independently owned by `FrameTiming/`; the recorder only consumes
+its public timing API. The implementation currently provides Windows desktop display selection,
 DXGI capture, optional region capture, H.264 MP4 output, optional system audio
 and microphone capture, encoder preference selection, frame timing/drop
 statistics, and finalized-file validation. Window-specific capture, Android
