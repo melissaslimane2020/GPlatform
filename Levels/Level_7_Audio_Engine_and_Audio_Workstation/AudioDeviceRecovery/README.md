@@ -9,7 +9,7 @@ reason contracts for GPlatform.
 - Detect unexpected stopped devices and retry backend start.
 - Apply bounded exponential retry backoff (250 ms to 5 s).
 - Expose detection, attempt, success, failure, monitoring, and device-running statistics.
-- Provide interruption reason and state contracts for application focus loss and system suspension.
+- Own interruption reason validation, reference-counted focus/suspension state, transition rollback on backend failure, and interruption telemetry.
 - Stop and join the monitor deterministically during engine shutdown.
 
 ## Ownership
@@ -21,4 +21,4 @@ provided by the owning engine because the native device handle belongs to its ba
 ## Real-time constraints
 The monitor is a control-thread facility. The audio callback must never wait for this
 thread, perform device restart, allocate for recovery, or execute blocking I/O.
-The supplied probe/recovery callbacks serialize backend access with the engine.
+The interruption controller serializes independent interruption causes and only commits state after a successful backend transition. The supplied probe/recovery callbacks serialize backend access with the engine.

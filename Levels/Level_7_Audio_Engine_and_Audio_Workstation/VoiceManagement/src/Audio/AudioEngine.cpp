@@ -648,8 +648,7 @@ struct AudioEngineState {
     std::uint64_t decodedVoiceReservationBytes = 0;
     bool initialized = false;
     bool noDevice = false;
-    std::uint32_t interruptionMask = 0;
-    AudioInterruptionStats interruptionStats{};
+    AudioInterruptionController interruptionController;
     AudioDeviceRecoveryMonitor deviceRecoveryMonitor;
     void Shutdown() noexcept {
         deviceRecoveryMonitor.Stop();
@@ -660,8 +659,7 @@ struct AudioEngineState {
             activeVoiceCommandConsumers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
         std::scoped_lock lock(mutex);
         acceptingCommands.store(false, std::memory_order_seq_cst);
-        interruptionMask = 0;
-        interruptionStats = {};
+        interruptionController.Reset();
         while (activeCommandProducers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
         if (initialized && !noDevice) (void)ma_engine_stop(&engine);
         if (timelineSourceNode.initialized) {
@@ -1066,8 +1064,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->voiceVirtualizationStats = {};
     m_state->spatialManagerStats = {};
     m_state->concurrencyStats = {};
-    m_state->interruptionMask = 0;
-    m_state->interruptionStats = {};
+    m_state->interruptionController.Reset();
     m_state->deviceRecoveryMonitor.Reset();
     m_state->concurrencyRules.clear();
     m_state->voiceGroups.clear();
@@ -1192,7 +1189,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
             const bool started = m_state->deviceRecoveryMonitor.Start(
                 [state = m_state.get()]() noexcept {
                     std::scoped_lock lock(state->mutex);
-                    if (!state->initialized || state->noDevice || state->interruptionMask != 0)
+                    if (!state->initialized || state->noDevice || state->interruptionController.IsInterrupted())
                         return AudioDeviceProbeResult::Interrupted;
                     ma_device* device = ma_engine_get_device(&state->engine);
                     if (device == nullptr) return AudioDeviceProbeResult::Unavailable;
@@ -1226,34 +1223,21 @@ void AudioEngine::Shutdown() noexcept { if (m_state) m_state->Shutdown(); }
 bool AudioEngine::SetInterruptionActive(AudioInterruptionReason reason, bool active) noexcept
 {
     if (!m_state) return false;
-    const auto reasonBit = static_cast<std::uint8_t>(reason);
-    if (reasonBit == 0 || (reasonBit & (reasonBit - 1u)) != 0 ||
-        (reasonBit & ~(static_cast<std::uint8_t>(AudioInterruptionReason::ApplicationFocusLost) |
-            static_cast<std::uint8_t>(AudioInterruptionReason::SystemSuspended))) != 0) return false;
-    std::scoped_lock lock(m_state->mutex);
-    if (!m_state->initialized) return false;
-    const std::uint32_t previousMask = m_state->interruptionMask;
-    const std::uint32_t nextMask = active ? (previousMask | reasonBit) : (previousMask & ~reasonBit);
-    if (nextMask == previousMask) return true;
-    const bool wasInterrupted = previousMask != 0;
-    const bool isInterrupted = nextMask != 0;
-    if (wasInterrupted != isInterrupted && !m_state->noDevice)
-    {
-        const ma_result result = isInterrupted
-            ? ma_engine_stop(&m_state->engine)
-            : ma_engine_start(&m_state->engine);
-        if (result != MA_SUCCESS)
-        {
-            m_state->lastError = std::string("Audio interruption transition failed: ") + ma_result_description(result);
-            return false;
-        }
-    }
-    m_state->interruptionMask = nextMask;
-    m_state->interruptionStats.activeReasons = nextMask;
-    m_state->interruptionStats.interrupted = isInterrupted;
-    if (!wasInterrupted && isInterrupted) ++m_state->interruptionStats.interruptionsStarted;
-    if (wasInterrupted && !isInterrupted) ++m_state->interruptionStats.interruptionsEnded;
-    return true;
+    return m_state->interruptionController.SetActive(reason, active,
+        [state = m_state.get()](bool interrupted) noexcept {
+            std::scoped_lock lock(state->mutex);
+            if (!state->initialized) return false;
+            if (state->noDevice) return true;
+            const ma_result result = interrupted
+                ? ma_engine_stop(&state->engine)
+                : ma_engine_start(&state->engine);
+            if (result != MA_SUCCESS) {
+                state->lastError = std::string("Audio interruption transition failed: ") +
+                    ma_result_description(result);
+                return false;
+            }
+            return true;
+        });
 }
 AudioDeviceRecoveryStats AudioEngine::GetDeviceRecoveryStats() const noexcept
 {
@@ -1269,9 +1253,7 @@ AudioDeviceRecoveryStats AudioEngine::GetDeviceRecoveryStats() const noexcept
 }
 AudioInterruptionStats AudioEngine::GetInterruptionStats() const noexcept
 {
-    if (!m_state) return {};
-    std::scoped_lock lock(m_state->mutex);
-    return m_state->interruptionStats;
+    return m_state ? m_state->interruptionController.GetStats() : AudioInterruptionStats{};
 }
 bool AudioEngine::SetTimelinePcmCallback(AudioPcmCallback callback, void* context) noexcept
 {

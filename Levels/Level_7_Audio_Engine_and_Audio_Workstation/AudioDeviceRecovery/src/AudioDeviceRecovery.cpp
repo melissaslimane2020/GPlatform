@@ -5,6 +5,55 @@
 namespace GPlatform::Audio {
 AudioDeviceRecoveryMonitor::~AudioDeviceRecoveryMonitor() { Stop(); }
 
+bool AudioInterruptionController::SetActive(AudioInterruptionReason reason, bool active,
+    Transition transition) noexcept {
+    const auto bit = static_cast<std::uint8_t>(reason);
+    constexpr std::uint32_t allowed =
+        static_cast<std::uint8_t>(AudioInterruptionReason::ApplicationFocusLost) |
+        static_cast<std::uint8_t>(AudioInterruptionReason::SystemSuspended);
+    if (bit == 0 || (bit & (bit - 1u)) != 0 || (bit & ~allowed) != 0) return false;
+    std::scoped_lock serial(m_transitionMutex);
+    std::uint32_t previous = 0;
+    {
+        std::scoped_lock lock(m_mutex);
+        previous = m_stats.activeReasons;
+    }
+    const std::uint32_t next = active ? (previous | bit) : (previous & ~bit);
+    if (next == previous) return true;
+    const bool wasInterrupted = previous != 0;
+    const bool interrupted = next != 0;
+    if (wasInterrupted != interrupted) {
+        if (!transition) return false;
+        bool transitioned = false;
+        try { transitioned = transition(interrupted); } catch (...) { transitioned = false; }
+        if (!transitioned) return false;
+    }
+    {
+        std::scoped_lock lock(m_mutex);
+        m_stats.activeReasons = next;
+        m_stats.interrupted = interrupted;
+        if (!wasInterrupted && interrupted) ++m_stats.interruptionsStarted;
+        if (wasInterrupted && !interrupted) ++m_stats.interruptionsEnded;
+    }
+    return true;
+}
+
+AudioInterruptionStats AudioInterruptionController::GetStats() const noexcept {
+    std::scoped_lock lock(m_mutex);
+    return m_stats;
+}
+
+bool AudioInterruptionController::IsInterrupted() const noexcept {
+    std::scoped_lock lock(m_mutex);
+    return m_stats.interrupted;
+}
+
+void AudioInterruptionController::Reset() noexcept {
+    std::scoped_lock serial(m_transitionMutex);
+    std::scoped_lock lock(m_mutex);
+    m_stats = {};
+}
+
 bool AudioDeviceRecoveryMonitor::Start(Probe probe, Recover recover) noexcept {
     if (!probe || !recover) return false;
     Stop();

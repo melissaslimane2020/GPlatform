@@ -29,6 +29,19 @@ enum class AudioDeviceProbeResult : std::uint8_t { Unavailable, Started, Stopped
 // Owns the device-loss monitor, bounded retry backoff, and recovery telemetry.
 // Probe/recovery callbacks run on the monitor thread and must serialize access
 // to the native backend through the owning engine.
+class AudioInterruptionController final {
+public:
+    using Transition = std::function<bool(bool interrupted)>;
+    [[nodiscard]] bool SetActive(AudioInterruptionReason reason, bool active, Transition transition) noexcept;
+    [[nodiscard]] AudioInterruptionStats GetStats() const noexcept;
+    [[nodiscard]] bool IsInterrupted() const noexcept;
+    void Reset() noexcept;
+private:
+    mutable std::mutex m_mutex;
+    std::mutex m_transitionMutex;
+    AudioInterruptionStats m_stats{};
+};
+
 class AudioDeviceRecoveryMonitor final {
 public:
     using Probe = std::function<AudioDeviceProbeResult()>;
