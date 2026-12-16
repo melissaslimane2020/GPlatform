@@ -68,7 +68,6 @@ endif()
 
 # The audio library is a first-class target, not a private source file of Runtime.
 add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
-add_subdirectory(Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation)
 add_subdirectory(Levels/Level_1_Foundation/EventBus)
 
 # Foundation owns the diagnostics target before Runtime consumes it.
@@ -77,6 +76,7 @@ add_subdirectory(Levels/Level_1_Foundation)
 if(GPLATFORM_BUILD_TESTS)
     enable_testing()
 endif()
+add_subdirectory(Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/TransactionalSceneSave)
 add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/MeshEditing)
 add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/MeshSerialization)
