@@ -1,4 +1,5 @@
 #include "GPlatform/Creator/ScreenRecorder.hpp"
+#include "GPlatform/Timing/FrameTiming.hpp"
 #include "Mp4Validator.hpp"
 #include <mfapi.h>
 #include <mferror.h>
