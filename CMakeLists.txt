@@ -118,7 +118,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.RuntimeStateMachine COMMAND GPlatformStateMachineTests)
 
     add_executable(GPlatformCoreTests
-        Levels/Level_1_Foundation/JobSystem/Tests/JobSystemTests.cpp
+        Levels/Level_1_Foundation/JobSystem/Tests/Integration/JobSystemTests.cpp
     )
     target_include_directories(GPlatformCoreTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_link_libraries(GPlatformCoreTests PRIVATE GPlatformJobSystem)
@@ -126,7 +126,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.JobSystem COMMAND GPlatformCoreTests)
 
     add_executable(GPlatformJobSynchronizationTests
-        Levels/Level_1_Foundation/JobSystem/Tests/JobSynchronizationTests.cpp
+        Levels/Level_1_Foundation/JobSystem/Tests/Concurrency/JobSynchronizationTests.cpp
     )
     target_include_directories(GPlatformJobSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformJobSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -134,7 +134,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.JobSynchronization COMMAND GPlatformJobSynchronizationTests)
 
     add_executable(GPlatformJobContinuationTests
-        Levels/Level_1_Foundation/JobSystem/Tests/JobContinuationTests.cpp
+        Levels/Level_1_Foundation/JobSystem/Tests/Unit/JobContinuationTests.cpp
     )
     target_include_directories(GPlatformJobContinuationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformJobContinuationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -979,4 +979,23 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.CommandPermissionSystem COMMAND GPlatformCommandPermissionSystemTests)
     set_tests_properties(GPlatform.CommandPermissionSystem PROPERTIES
         LABELS "scene;commands;security;authorization" TIMEOUT 60)
+endif()
+
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformJobSystemFailureRecoveryTests
+        Levels/Level_1_Foundation/JobSystem/Tests/FailureRecovery/JobSystemFailureRecoveryTests.cpp
+    )
+    target_link_libraries(GPlatformJobSystemFailureRecoveryTests PRIVATE GPlatformJobSystem)
+    target_compile_options(GPlatformJobSystemFailureRecoveryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.JobSystemFailureRecovery COMMAND GPlatformJobSystemFailureRecoveryTests)
+
+    add_executable(GPlatformJobSystemStressTests
+        Levels/Level_1_Foundation/JobSystem/Tests/Stress/JobSystemStressTests.cpp
+    )
+    target_link_libraries(GPlatformJobSystemStressTests PRIVATE GPlatformJobSystem)
+    target_compile_options(GPlatformJobSystemStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.JobSystemStress COMMAND GPlatformJobSystemStressTests)
+    set_tests_properties(GPlatform.JobSystemStress PROPERTIES LABELS "jobs;stress;concurrency" TIMEOUT 120)
 endif()

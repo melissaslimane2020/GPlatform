@@ -11,6 +11,26 @@ namespace
 
 namespace GPlatform::Core
 {
+    void JobSystem::Enqueue(QueuedJob job)
+    {
+        if (job.allowedWorkers == 0 || static_cast<std::size_t>(job.priority) >= 5) throw std::invalid_argument("invalid job affinity or priority");
+        std::unique_lock lock(m_mutex);
+        if (!m_accepting || m_stopping) throw std::logic_error("cannot submit to a stopped JobSystem");
+        const auto active=m_activeWorkerCount.load(std::memory_order_acquire);
+        const auto mask=active>=32?0xffffffffu:((std::uint32_t{1}<<active)-1);
+        if ((job.allowedWorkers&mask)==0) throw std::invalid_argument("job affinity does not include an active worker");
+        if(m_maxPendingJobs!=static_cast<std::size_t>(-1)&&m_pendingJobs.load(std::memory_order_relaxed)>=m_maxPendingJobs){
+            m_blockedProducers.fetch_add(1,std::memory_order_relaxed);
+            m_spaceCondition.wait(lock,[this]{return !m_accepting||m_stopping||m_pendingJobs.load(std::memory_order_acquire)<m_maxPendingJobs;});
+            m_blockedProducers.fetch_sub(1,std::memory_order_relaxed);
+            if(!m_accepting||m_stopping)throw std::logic_error("JobSystem stopped while producer was waiting");
+        }
+        const auto index=m_nextQueue.fetch_add(1,std::memory_order_relaxed)%active;
+        {std::scoped_lock qlock(m_queues[index]->mutex);m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));}
+        const auto pending=m_pendingJobs.fetch_add(1,std::memory_order_acq_rel)+1;UpdateBackpressureState(pending);
+        lock.unlock();m_condition.notify_all();MaybeScaleUp();
+    }
+
     JobSystem::~JobSystem()
     {
         (void)Shutdown();
