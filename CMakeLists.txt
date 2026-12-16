@@ -119,9 +119,9 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformCoreTests
         Levels/Level_1_Foundation/JobSystem/Tests/JobSystemTests.cpp
-        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformCoreTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_link_libraries(GPlatformCoreTests PRIVATE GPlatformJobSystem)
     target_compile_options(GPlatformCoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     add_test(NAME GPlatform.JobSystem COMMAND GPlatformCoreTests)
 
@@ -130,14 +130,15 @@ if(GPLATFORM_BUILD_TESTS)
     )
     target_include_directories(GPlatformJobSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformJobSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformJobSynchronizationTests PRIVATE GPlatformJobSystem)
     add_test(NAME GPlatform.JobSynchronization COMMAND GPlatformJobSynchronizationTests)
 
     add_executable(GPlatformJobContinuationTests
         Levels/Level_1_Foundation/JobSystem/Tests/JobContinuationTests.cpp
-        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformJobContinuationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformJobContinuationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformJobContinuationTests PRIVATE GPlatformJobSystem)
     add_test(NAME GPlatform.JobContinuation COMMAND GPlatformJobContinuationTests)
 
     add_executable(GPlatformConfigurationSecurityTests
@@ -289,28 +290,28 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformAsyncEventDispatchTests
         tests/Core/AsyncEventDispatchTests.cpp
-        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformAsyncEventDispatchTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformAsyncEventDispatchTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAsyncEventDispatchTests PRIVATE GPlatformJobSystem)
     add_test(NAME GPlatform.AsyncEventDispatch COMMAND GPlatformAsyncEventDispatchTests)
     set_tests_properties(GPlatform.AsyncEventDispatch PROPERTIES TIMEOUT 60)
 
     add_executable(GPlatformTypedEventSchemaTests
         tests/Core/TypedEventSchemaTests.cpp
-        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformTypedEventSchemaTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformTypedEventSchemaTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTypedEventSchemaTests PRIVATE GPlatformJobSystem)
     add_test(NAME GPlatform.TypedEventSchema COMMAND GPlatformTypedEventSchemaTests)
     set_tests_properties(GPlatform.TypedEventSchema PROPERTIES TIMEOUT 60)
 
     add_executable(GPlatformEventMiddlewarePipelineTests
         tests/Core/EventMiddlewarePipelineTests.cpp
-        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformEventMiddlewarePipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformEventMiddlewarePipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformEventMiddlewarePipelineTests PRIVATE GPlatformJobSystem)
     add_test(NAME GPlatform.EventMiddlewarePipeline COMMAND GPlatformEventMiddlewarePipelineTests)
     set_tests_properties(GPlatform.EventMiddlewarePipeline PROPERTIES TIMEOUT 60)
 
@@ -689,10 +690,10 @@ endif()
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformRuntimeFaultRecoveryTests
         tests/Core/RuntimeFaultRecoveryTests.cpp
-        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformRuntimeFaultRecoveryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformRuntimeFaultRecoveryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformRuntimeFaultRecoveryTests PRIVATE GPlatformJobSystem)
     add_test(NAME GPlatform.RuntimeFaultRecovery COMMAND GPlatformRuntimeFaultRecoveryTests)
 endif()
 
@@ -701,7 +702,6 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
 
     add_executable(GPlatformStressTests
         tests/Core/StressSanitizerTests.cpp
-        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
         src/Core/Logger.cpp
         src/Scene/SceneManager.cpp
     )
@@ -718,7 +718,6 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
 
     add_executable(GPlatformEventBusStressIntegrationTests
         tests/Core/EventBusStressIntegrationTests.cpp
-        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformEventBusStressIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformEventBusStressIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)

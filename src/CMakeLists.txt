@@ -1,29 +1,6 @@
 # Add the editor-independent runtime as a separately buildable and installable library.
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
-find_package(Threads REQUIRED)
-
-# Job scheduling is a first-class Level 1 library, not an implementation
-# hidden inside the monolithic runtime target.
-add_library(GPlatformJobSystem STATIC Core/JobSystem.cpp)
-add_library(GPlatform::JobSystem ALIAS GPlatformJobSystem)
-set_target_properties(GPlatformJobSystem PROPERTIES EXPORT_NAME JobSystem)
-target_include_directories(GPlatformJobSystem PUBLIC
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-target_compile_definitions(GPlatformJobSystem PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
-target_compile_features(GPlatformJobSystem PUBLIC cxx_std_20)
-target_link_libraries(GPlatformJobSystem PUBLIC Threads::Threads)
-if(MSVC)
-    target_compile_options(GPlatformJobSystem PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
-    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
-        target_compile_options(GPlatformJobSystem PRIVATE /WX)
-    endif()
-else()
-    message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
-endif()
-
 add_library(GPlatformRuntime STATIC
     Core/AtomicConfigurationStore.cpp
     Core/Configuration.cpp
@@ -91,7 +68,7 @@ else()
 endif()
 
 # Export both independent audio and runtime targets as one relocatable package.
-install(TARGETS GPlatformAudio GPlatformJobSystem GPlatformRuntime GPlatformEvents GPlatformDiagnostics
+install(TARGETS GPlatformAudio GPlatformRuntime GPlatformEvents GPlatformDiagnostics
     EXPORT GPlatformRuntimeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -243,12 +220,3 @@ else()
     message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
 endif()
 
-if(GPLATFORM_BUILD_TESTS)
-    add_executable(GPlatformJobContinuationTests
-        tests/Core/JobContinuationTests.cpp
-        src/Core/JobSystem.cpp
-    )
-    target_include_directories(GPlatformJobContinuationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-    target_compile_options(GPlatformJobContinuationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.JobContinuation COMMAND GPlatformJobContinuationTests)
-endif()
