@@ -84,4 +84,4 @@ See [docs/CONDITIONAL_COMMAND_EXECUTION.md](docs/CONDITIONAL_COMMAND_EXECUTION.m
 
 ## Command scheduling
 
-See [docs/COMMAND_SCHEDULING_SYSTEM.md](docs/COMMAND_SCHEDULING_SYSTEM.md) for deadline-based scene command execution, repeat intervals, pause/resume, cancellation, owner-thread dispatch, and scheduler tests.
+See [System 105 — Command Scheduling](Levels/Level_11_Control_Commands_and_Automation/CommandScheduling/README.md) for deadline-based execution, repeat intervals, pause/resume, cancellation, owner-thread dispatch, and scheduler tests.
