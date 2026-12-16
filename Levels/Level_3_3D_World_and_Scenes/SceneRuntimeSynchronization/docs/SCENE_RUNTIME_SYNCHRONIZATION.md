@@ -35,3 +35,12 @@ This coordinator is the scene-to-runtime change-dispatch boundary. The current r
 ## Verification status
 
 The implementation is header-only and is integrated into `GameSessionController`. A focused `GPlatform.SceneRuntimeSynchronization` integration test is registered in the opt-in CMake test suite. The source and test have been committed to `main`, but the Windows/MSVC build and test have not been run in this environment; no successful build or runtime validation is claimed.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 3 may depend on systems in Level 3 and all lower levels (Levels 1 through 2). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
