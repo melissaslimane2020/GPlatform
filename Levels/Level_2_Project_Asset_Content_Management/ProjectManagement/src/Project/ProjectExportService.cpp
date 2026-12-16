@@ -1,7 +1,7 @@
 #include "GPlatform/Project/ProjectExportService.hpp"
 
 #include "GPlatform/Project/AssetCooker.hpp"
-#include "GPlatform/Project/DependencyExtractorRegistry.hpp"
+#include "GPlatform/Project/DependencyExtractionService.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
@@ -401,12 +401,10 @@ namespace GPlatform::Project
             if (!registry.Scan(root, manifest.assetDirectory))
                 throw std::runtime_error("Asset registry scan failed; dependency graph cannot be trusted");
             std::unordered_map<std::string, const AssetRecord*> byId;
-            std::unordered_map<std::wstring, const AssetRecord*> byPath;
             for (const auto& asset : registry.GetAssets())
             {
                 if (asset.id.empty() || !byId.emplace(asset.id, &asset).second)
                     throw std::runtime_error("Asset registry contains an empty or duplicate asset GUID");
-                byPath.emplace(asset.relativePath.lexically_normal().generic_wstring(), &asset);
             }
             std::map<std::string, std::set<std::string>> graph;
             const auto addReference = [&](const std::string& owner, const std::string& id)
@@ -468,45 +466,12 @@ namespace GPlatform::Project
                 }
             }
 
-            DependencyExtractorRegistry extractors;
-            enum class Visit : unsigned char { Unvisited, Visiting, Visited };
-            std::unordered_map<std::string, Visit> visits;
-            std::function<void(const std::string&)> resolve = [&](const std::string& id)
-            {
-                if (cancelled()) throw std::runtime_error("Export cancelled");
-                const auto state = visits[id];
-                if (state == Visit::Visiting)
-                    throw std::runtime_error("Dependency cycle detected at asset GUID: " + id);
-                if (state == Visit::Visited) return;
-                const auto assetIt = byId.find(id);
-                if (assetIt == byId.end())
-                    throw std::runtime_error("Dependency graph references a missing asset GUID: " + id);
-                visits[id] = Visit::Visiting;
-                std::vector<AssetDependencyReference> references;
-                std::string extractionError;
-                const auto assetPath = root / assetIt->second->relativePath;
-                if (!extractors.Extract(root, assetIt->second->type, assetPath, references, extractionError))
-                    throw std::runtime_error(extractionError.empty()
-                        ? "Dependency extraction failed for " + Utf8Path(assetIt->second->relativePath)
-                        : extractionError);
-                for (const auto& reference : references)
-                {
-                    const auto normalized = reference.relativePath.lexically_normal();
-                    const auto target = byPath.find(normalized.generic_wstring());
-                    if (target == byPath.end())
-                        throw std::runtime_error("Missing nested dependency '" + reference.source +
-                            "' referenced by " + Utf8Path(assetIt->second->relativePath));
-                    graph[id].insert(target->second->id);
-                    graph.try_emplace(target->second->id);
-                    resolve(target->second->id);
-                }
-                visits[id] = Visit::Visited;
-            };
-            std::vector<std::string> roots;
-            for (const auto& [owner, dependencies] : graph)
-                if (owner.starts_with("scene:") || owner.starts_with("timeline:"))
-                    roots.insert(roots.end(), dependencies.begin(), dependencies.end());
-            for (const auto& id : roots) resolve(id);
+            DependencyExtractionService dependencyExtraction;
+            std::string extractionError;
+            if (!dependencyExtraction.Resolve(root, registry.GetAssets(), graph, cancelled, extractionError))
+                throw std::runtime_error(extractionError.empty()
+                    ? "Dependency extraction or resolution failed"
+                    : extractionError);
             if (cancelled()) throw std::runtime_error("Export cancelled");
 
             ProjectExportSnapshot local;

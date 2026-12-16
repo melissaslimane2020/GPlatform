@@ -1,5 +1,6 @@
 add_library(GPlatformDependencyExtraction STATIC
     src/DependencyExtractorRegistry.cpp
+    src/DependencyExtractionService.cpp
 )
 target_include_directories(GPlatformDependencyExtraction PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
