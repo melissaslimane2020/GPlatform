@@ -1,0 +1,6 @@
+add_library(GPlatformLevel1LoggingDiagnostics INTERFACE)
+add_library(GPlatform::Level1::LoggingDiagnostics ALIAS GPlatformLevel1LoggingDiagnostics)
+if(NOT TARGET GPlatformDiagnostics)
+    message(FATAL_ERROR "Level 1 LoggingDiagnostics requires GPlatformDiagnostics.")
+endif()
+target_link_libraries(GPlatformLevel1LoggingDiagnostics INTERFACE GPlatformDiagnostics)
