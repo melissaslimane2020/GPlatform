@@ -41,6 +41,11 @@ level-based architecture.
   studio shell and UX layer, including navigation, workspace composition,
   dockable panels, command routing, preferences, accessibility, and coherent
   desktop and Android interaction patterns.
+- **Level_11_Control_Commands_and_Automation** — the command-driven control
+  and cross-subsystem automation layer, including command schemas and
+  discovery, interpretation, parsing, target resolution, validation, execution
+  planning, orchestration, reversible-operation history, workflow graphs,
+  triggers, scheduling, governance, and execution observability.
 
 A level directory is introduced only with an explicit architectural scope and
 documentation. Concrete modules, build targets, public APIs, and verification
@@ -59,6 +64,7 @@ not claim that those systems already exist.
 - Level 8 may depend on Levels 1 through 7 through explicit public contracts.
 - Level 9 may depend on Levels 1 through 8 through explicit public contracts.
 - Level 10 may depend on Levels 1 through 9 through explicit public contracts.
+- Level 11 may depend on Levels 1 through 10 through explicit public contracts.
 - Each subsequent level may depend only on itself and lower levels.
 - Lower levels must not depend on higher levels; integrations between higher
   levels must preserve ownership boundaries and use dependency inversion or
@@ -82,5 +88,6 @@ See [Level 1 Foundation](Level_1_Foundation/README.md),
 [Level 7 Audio Engine and Audio Workstation](Level_7_Audio_Engine_and_Audio_Workstation/README.md),
 [Level 8 Video Editing Studio](Level_8_Video_Editing_Studio/README.md),
 [Level 9 Screen Recording and Content Creation](Level_9_Screen_Recording_and_Content_Creation/README.md),
-and [Level 10 Studio Interface and User Experience](Level_10_Studio_Interface_and_User_Experience/README.md)
+[Level 10 Studio Interface and User Experience](Level_10_Studio_Interface_and_User_Experience/README.md),
+and [Level 11 Control Commands and Automation](Level_11_Control_Commands_and_Automation/README.md)
 for their current module boundaries and ownership scopes.
