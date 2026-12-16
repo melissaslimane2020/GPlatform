@@ -13,6 +13,6 @@ It owns:
 
 The Asset Registry and Asset Import Pipeline are independent Level 2 systems with their own authoritative directories. This module consumes their public APIs where required.
 
-The Scene runtime and general-purpose audio subsystems remain separate engine systems; this module consumes their public APIs where required. Distributable project packaging and export are owned exclusively by the sibling `ProjectExport` module.
+The Scene runtime and general-purpose audio subsystems remain separate engine systems; this module consumes their public APIs where required. Distributable project packaging, cooking, and export are owned exclusively by `Levels/Level_6_Game_Runtime_and_Execution/GamePackagingAndCooker/`.
 
 Build orchestration remains registered by the repository's top-level CMake files, while implementation and module tests live here.
