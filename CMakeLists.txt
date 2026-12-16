@@ -235,7 +235,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneWorldTransition)
 
     add_executable(GPlatformWorldHierarchyTests
-        Levels/Level_3_3D_World_and_Scenes/WorldHierarchy/tests/WorldHierarchyManagerTests.cpp
+        Levels/Level_10_Studio_Interface_and_User_Experience/Hierarchy/tests/WorldHierarchyManagerTests.cpp
     )
     target_include_directories(GPlatformWorldHierarchyTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformWorldHierarchyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -263,7 +263,7 @@ if(GPLATFORM_BUILD_TESTS)
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneInstancing/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldHierarchy/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/Hierarchy/include"
     )
     target_compile_options(GPlatformSceneInstancingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformSceneInstancingTests PRIVATE GPlatformRuntime)
@@ -793,7 +793,7 @@ if(GPLATFORM_BUILD_TESTS)
         "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldHierarchy/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/Hierarchy/include"
     )
     target_compile_definitions(GPlatformDifferentialSceneSnapshotTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformDifferentialSceneSnapshotTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -850,7 +850,7 @@ if(GPLATFORM_BUILD_TESTS)
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneRecovery/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldHierarchy/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/Hierarchy/include"
     )
     target_compile_definitions(GPlatformSceneRecoveryTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformSceneRecoveryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
