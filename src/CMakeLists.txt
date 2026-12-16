@@ -82,6 +82,9 @@ install(TARGETS GPlatformAudio GPlatformRuntime GPlatformLevel1EventBus GPlatfor
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
+)
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/include/GPlatform/Diagnostics"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )
@@ -136,7 +139,10 @@ add_library(GPlatformD3D11RuntimeRenderer STATIC
     Renderer/D3D11RuntimeRenderer.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/src/RuntimeAssetResolver.cpp
 )
-target_include_directories(GPlatformD3D11RuntimeRenderer PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_include_directories(GPlatformD3D11RuntimeRenderer PUBLIC
+    "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/include"
+)
 target_compile_definitions(GPlatformD3D11RuntimeRenderer PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformD3D11RuntimeRenderer PUBLIC GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer d3dcompiler)
 if(MSVC)
