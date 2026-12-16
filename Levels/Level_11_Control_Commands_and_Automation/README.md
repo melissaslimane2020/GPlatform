@@ -174,6 +174,12 @@ exist:
 - Workflow Persistence, Migration, Import, and Export
 - Command and Automation Verification
 
+## Authoritative command systems
+
+- **System 101 — Command Dependency Graph:** `CommandDependencyGraph/` is the sole owner of command dependency ordering and cycle detection.
+- **System 102 — Command Permission System:** `CommandPermissionSystem/` is the sole owner of command authorization policy and permission evaluation.
+- **System 103 — Transactional Command Execution:** `TransactionalCommandExecution/` is the sole owner of transaction state capture, commit/rollback behavior, and transaction-specific verification. Command processors consume its public contract; they do not keep a parallel transaction implementation.
+
 ## Implementation status
 
 This level is introduced as an architectural directory and scope document.

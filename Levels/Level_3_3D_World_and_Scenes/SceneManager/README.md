@@ -25,3 +25,6 @@ World/ECS implementation, world hierarchy, transform, rendering, profiling, foun
 
 
 Scene instancing is owned exclusively by the sibling `SceneInstancing/` module. Scene Manager consumes its public API but does not own a copy of its implementation, tests, or documentation. Recovery-point creation, integrity validation, and recovery-point fallback/restoration are owned exclusively by the sibling `SceneRecovery/` module. Transactional file replacement and immediate previous-generation rollback are owned exclusively by the sibling `TransactionalSceneSave/` module. Differential scene snapshot capture, chain management, and reconstruction are owned exclusively by the sibling `DifferentialSceneSnapshots/` module.
+
+
+Transactional command execution, including command-batch state capture, commit, rollback policy, and transaction-specific tests, is owned exclusively by `Levels/Level_11_Control_Commands_and_Automation/TransactionalCommandExecution/`. Scene Manager's command processor consumes that public contract; Scene Manager does not own a parallel transaction implementation or transaction-specific test suite.
