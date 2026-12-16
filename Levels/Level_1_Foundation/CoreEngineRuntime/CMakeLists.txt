@@ -1,0 +1,7 @@
+add_library(GPlatformLevel1CoreEngineRuntime INTERFACE)
+add_library(GPlatform::Level1::CoreEngineRuntime ALIAS GPlatformLevel1CoreEngineRuntime)
+if(NOT TARGET GPlatformRuntime)
+    message(FATAL_ERROR "Level 1 CoreEngineRuntime requires the existing GPlatformRuntime target.")
+endif()
+target_link_libraries(GPlatformLevel1CoreEngineRuntime INTERFACE GPlatformRuntime)
+target_include_directories(GPlatformLevel1CoreEngineRuntime INTERFACE "${PROJECT_SOURCE_DIR}/include")
