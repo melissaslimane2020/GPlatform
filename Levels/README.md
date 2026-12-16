@@ -20,6 +20,10 @@ level-based architecture.
   that transforms scene and 3D content data into frames displayed on screen,
   including GPU resource representation, render pipelines, shaders, lighting,
   render targets, post-processing, and final presentation.
+- **Level_6_Game_Runtime_and_Execution** — the game execution layer that turns
+  authored worlds into active game sessions through the game loop, simulation,
+  gameplay behavior and rules, input routing, runtime state, and lifecycle
+  orchestration.
 
 A level directory is introduced only with an explicit architectural scope and
 documentation. Concrete modules, build targets, public APIs, and verification
@@ -33,6 +37,7 @@ not claim that those systems already exist.
 - Level 3 may depend on Levels 1 and 2.
 - Level 4 may depend on Levels 1, 2, and 3.
 - Level 5 may depend on Levels 1, 2, 3, and 4.
+- Level 6 may depend on Levels 1, 2, 3, 4, and 5.
 - Each subsequent level may depend only on itself and lower levels.
 - Circular dependencies are forbidden.
 
@@ -48,5 +53,6 @@ See [Level 1 Foundation](Level_1_Foundation/README.md),
 [Level 2 Project and Asset Content Management](Level_2_Project_Asset_Content_Management/README.md),
 [Level 3 3D World and Scenes](Level_3_3D_World_and_Scenes/README.md),
 [Level 4 3D Content Creation and Editing](Level_4_3D_Content_Creation_and_Editing/README.md),
-and [Level 5 Rendering and 3D Engine](Level_5_Rendering_and_3D_Engine/README.md)
+[Level 5 Rendering and 3D Engine](Level_5_Rendering_and_3D_Engine/README.md),
+and [Level 6 Game Runtime and Execution](Level_6_Game_Runtime_and_Execution/README.md)
 for their current module boundaries and ownership scopes.
