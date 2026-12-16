@@ -1,6 +1,5 @@
+add_subdirectory(Subsystems)
+
 add_library(GPlatformLevel1DependencyGraph INTERFACE)
 add_library(GPlatform::Level1::DependencyGraph ALIAS GPlatformLevel1DependencyGraph)
-if(NOT TARGET GPlatformSubsystems)
-    message(FATAL_ERROR "Level 1 DependencyGraph requires GPlatformSubsystems.")
-endif()
 target_link_libraries(GPlatformLevel1DependencyGraph INTERFACE GPlatformSubsystems)

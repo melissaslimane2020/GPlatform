@@ -65,8 +65,6 @@ add_subdirectory(Levels/Level_1_Foundation/EventBus)
 
 # Foundation owns the diagnostics target before Runtime consumes it.
 add_subdirectory(Levels/Level_1_Foundation/MemoryResources)
-set(GPLATFORM_SUBSYSTEMS_BUILD_TESTS OFF CACHE BOOL "Build subsystem tests from their owning test configuration" FORCE)
-add_subdirectory(GPlatform/Subsystems)
 add_subdirectory(Levels/Level_1_Foundation)
 add_subdirectory(src)
 
@@ -91,7 +89,7 @@ if(GPLATFORM_BUILD_TESTS)
     enable_testing()
 
     add_executable(GPlatformSubsystemDependencyTests
-        tests/Core/SubsystemDependencyGraphTests.cpp
+        Levels/Level_1_Foundation/DependencyGraph/tests/SubsystemDependencyGraphTests.cpp
     )
     target_include_directories(GPlatformSubsystemDependencyTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformSubsystemDependencyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
