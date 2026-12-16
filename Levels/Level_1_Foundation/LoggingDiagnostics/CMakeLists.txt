@@ -15,7 +15,7 @@ add_library(GPlatformDiagnostics
  integrations/RuntimeDiagnosticsAdapter.cpp integrations/SceneDiagnosticsAdapter.cpp
  integrations/RendererDiagnosticsAdapter.cpp integrations/AudioDiagnosticsAdapter.cpp
  integrations/EventsDiagnosticsAdapter.cpp integrations/MemoryDiagnosticsAdapter.cpp
- integrations/ProjectDiagnosticsAdapter.cpp integrations/PluginDiagnosticsAdapter.cpp)
+ ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/integrations/LoggingDiagnostics/ProjectDiagnosticsAdapter.cpp integrations/PluginDiagnosticsAdapter.cpp)
 add_library(GPlatform::Diagnostics ALIAS GPlatformDiagnostics)
 set_target_properties(GPlatformDiagnostics PROPERTIES EXPORT_NAME Diagnostics POSITION_INDEPENDENT_CODE ON)
 target_compile_features(GPlatformDiagnostics PUBLIC cxx_std_20)
