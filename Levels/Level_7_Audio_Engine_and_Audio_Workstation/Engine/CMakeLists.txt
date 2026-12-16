@@ -8,8 +8,8 @@ set(GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR
     "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include")
 
 add_library(GPlatformAudio STATIC
-    "${PROJECT_SOURCE_DIR}/${level}/Engine/src/Audio/AudioEngine.cpp"
-    "${PROJECT_SOURCE_DIR}/${level}/Engine/src/Audio/AudioPlaybackC.cpp"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/src/Audio/AudioEngine.cpp"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/src/Audio/AudioPlaybackC.cpp"
 )
 add_library(GPlatform::Audio ALIAS GPlatformAudio)
 set_target_properties(GPlatformAudio PROPERTIES EXPORT_NAME Audio POSITION_INDEPENDENT_CODE ON)
@@ -17,7 +17,7 @@ set_target_properties(GPlatformAudio PROPERTIES EXPORT_NAME Audio POSITION_INDEP
 # Shared C ABI library for Lua/Python/C# and other FFI-based scripting hosts.
 # It links the same engine implementation instead of maintaining a second audio backend.
 add_library(GPlatformAudioScripting SHARED
-    "${PROJECT_SOURCE_DIR}/${level}/Engine/src/Audio/AudioPlaybackC.cpp"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/src/Audio/AudioPlaybackC.cpp"
 )
 target_link_libraries(GPlatformAudioScripting PRIVATE GPlatformAudio)
 target_include_directories(GPlatformAudioScripting PUBLIC
