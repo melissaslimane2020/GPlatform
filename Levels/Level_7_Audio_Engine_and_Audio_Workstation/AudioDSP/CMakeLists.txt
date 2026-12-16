@@ -1,4 +1,17 @@
 # System 60 — Audio DSP module
+include(GNUInstallDirs)
+
+if(GPLATFORM_AUDIO_BUILD_TESTS)
+    enable_testing()
+    add_executable(GPlatformAudioDspTests tests/AudioDspChainTests.cpp)
+    target_link_libraries(GPlatformAudioDspTests PRIVATE GPlatformAudioDSP)
+    if(MSVC)
+        target_compile_options(GPlatformAudioDspTests PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(GPlatformAudioDspTests PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AudioDSP COMMAND GPlatformAudioDspTests)
+endif()
 add_library(GPlatformAudioDSP INTERFACE)
 add_library(GPlatform::AudioDSP ALIAS GPlatformAudioDSP)
 

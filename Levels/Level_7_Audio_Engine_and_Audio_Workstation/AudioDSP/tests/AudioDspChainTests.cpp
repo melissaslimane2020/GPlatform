@@ -11,7 +11,7 @@ int main() {
     AudioDspChain chain(48000, 2);
     assert(chain.IsValid());
 
-    const std::array<AudioDspChain::EffectType, 14> effects{{
+    const std::array<AudioDspChain::EffectType, 15> effects{{
         AudioDspChain::EffectType::ParametricEq,
         AudioDspChain::EffectType::LowPass,
         AudioDspChain::EffectType::HighPass,
@@ -24,6 +24,7 @@ int main() {
         AudioDspChain::EffectType::Delay,
         AudioDspChain::EffectType::Saturation,
         AudioDspChain::EffectType::GainRamp,
+        AudioDspChain::EffectType::StereoPan,
         AudioDspChain::EffectType::Tremolo,
         AudioDspChain::EffectType::BitCrusher
     }};
