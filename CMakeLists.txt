@@ -61,6 +61,13 @@ add_subdirectory(GPlatform/Events)
 add_subdirectory(GPlatform/Diagnostics)
 add_subdirectory(src)
 
+# Level 1 foundation implementations that are already maintained as independent libraries.
+# Keep their legacy source locations stable while composing them under Levels/.
+add_subdirectory(Engine/Memory)
+set(GPLATFORM_SUBSYSTEMS_BUILD_TESTS OFF CACHE BOOL "Build subsystem tests from their owning test configuration" FORCE)
+add_subdirectory(GPlatform/Subsystems)
+add_subdirectory(Levels/Level_1_Foundation)
+
 # Make the shipped environment profiles available from the build/portable working directory.
 file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
 
