@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GPlatform/Timeline/Keyframes.hpp"
+
 #include "GPlatform/Core/Guid.hpp"
 #include "GPlatform/Timeline/ColorGrading.hpp"
 
@@ -21,9 +23,6 @@ namespace GPlatform::Timeline
 {
     // Timeline time uses Media Foundation's 100-nanosecond unit. Frame rates
     // remain rational (for example 30000/1001), never stored as rounded floats.
-    using Tick = std::int64_t;
-    inline constexpr Tick TicksPerSecond = 10'000'000;
-
     struct FrameRate
     {
         std::uint32_t numerator = 30;
@@ -70,55 +69,6 @@ namespace GPlatform::Timeline
         RadialWipe, PushLeft, PushRight, SlideLeft, SlideRight,
         ZoomIn, ZoomOut, BlurDissolve, LumaFade
     };
-    enum class Interpolation : std::uint8_t { Constant, Linear, EaseIn, EaseOut, EaseInOut };
-    enum class ClipProperty : std::uint8_t { Opacity, Volume, Pan, PositionX, PositionY, ScaleX, ScaleY, Rotation, AudioFadeIn, AudioFadeOut };
-
-    struct Keyframe
-    {
-        Tick position = 0; // clip-local ticks
-        double value = 0.0;
-        Interpolation interpolation = Interpolation::Linear;
-    };
-
-    struct AutomationLane
-    {
-        ClipProperty property = ClipProperty::Opacity;
-        std::vector<Keyframe> keys;
-
-        [[nodiscard]] bool NormalizeAndValidate() noexcept
-        {
-            for (const auto& key : keys)
-                if (key.position < 0 || !std::isfinite(key.value)) return false;
-            std::stable_sort(keys.begin(), keys.end(),
-                [](const Keyframe& a, const Keyframe& b) { return a.position < b.position; });
-            for (std::size_t i = 1; i < keys.size(); ++i)
-                if (keys[i - 1].position == keys[i].position) return false;
-            return true;
-        }
-
-        [[nodiscard]] std::optional<double> Evaluate(Tick position) const noexcept
-        {
-            if (keys.empty() || position < 0) return std::nullopt;
-            if (position <= keys.front().position) return keys.front().value;
-            if (position >= keys.back().position) return keys.back().value;
-            const auto right = std::upper_bound(keys.begin(), keys.end(), position,
-                [](Tick value, const Keyframe& key) { return value < key.position; });
-            const auto& b = *right;
-            const auto& a = *(right - 1);
-            double t = static_cast<double>(position - a.position) /
-                static_cast<double>(b.position - a.position);
-            switch (a.interpolation)
-            {
-            case Interpolation::Constant: t = 0.0; break;
-            case Interpolation::EaseIn: t *= t; break;
-            case Interpolation::EaseOut: t = 1.0 - (1.0 - t) * (1.0 - t); break;
-            case Interpolation::EaseInOut: t = t * t * (3.0 - 2.0 * t); break;
-            case Interpolation::Linear: break;
-            }
-            return a.value + (b.value - a.value) * t;
-        }
-    };
-
     struct Clip
     {
         std::string id;

@@ -21,6 +21,7 @@ endif()
 # This mode is suitable for independent desktop/mobile toolchain builds.
 if(GPLATFORM_AUDIO_ONLY_BUILD)
     add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
+add_subdirectory(Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation)
     install(TARGETS GPlatformAudio ARCHIVE DESTINATION lib)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
         DESTINATION include/GPlatform/Audio)
@@ -39,6 +40,7 @@ endif()
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include")
+include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation/include")
 
 # Keep every engine, tool, and test target on the same CRT as static vcpkg libraries.
 if(MSVC)
