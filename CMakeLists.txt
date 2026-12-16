@@ -405,10 +405,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformEditTransactionTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.EditTransactions COMMAND GPlatformEditTransactionTests)
 
-    add_executable(GPlatformSceneChangeHistoryTests tests/Core/SceneChangeHistoryTests.cpp)
-    target_include_directories(GPlatformSceneChangeHistoryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-    target_compile_options(GPlatformSceneChangeHistoryTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.SceneChangeHistory COMMAND GPlatformSceneChangeHistoryTests)
+    add_subdirectory(Levels/Level_10_Studio_Interface_and_User_Experience/SceneChangeHistory)
 
 
     add_executable(GPlatformSceneSchemaMigrationTests Levels/Level_3_3D_World_and_Scenes/WorldPersistence/tests/SceneSchemaMigrationTests.cpp)
