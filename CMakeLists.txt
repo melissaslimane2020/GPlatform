@@ -118,19 +118,27 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.RuntimeStateMachine COMMAND GPlatformStateMachineTests)
 
     add_executable(GPlatformCoreTests
-        tests/Core/JobSystemTests.cpp
-        src/Core/JobSystem.cpp
+        Levels/Level_1_Foundation/JobSystem/Tests/JobSystemTests.cpp
+        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformCoreTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformCoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     add_test(NAME GPlatform.JobSystem COMMAND GPlatformCoreTests)
 
     add_executable(GPlatformJobSynchronizationTests
-        tests/Core/JobSynchronizationTests.cpp
+        Levels/Level_1_Foundation/JobSystem/Tests/JobSynchronizationTests.cpp
     )
     target_include_directories(GPlatformJobSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformJobSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.JobSynchronization COMMAND GPlatformJobSynchronizationTests)
+
+    add_executable(GPlatformJobContinuationTests
+        Levels/Level_1_Foundation/JobSystem/Tests/JobContinuationTests.cpp
+        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
+    )
+    target_include_directories(GPlatformJobContinuationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformJobContinuationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.JobContinuation COMMAND GPlatformJobContinuationTests)
 
     add_executable(GPlatformConfigurationSecurityTests
         tests/Core/ConfigurationSecurityTests.cpp
@@ -281,7 +289,7 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformAsyncEventDispatchTests
         tests/Core/AsyncEventDispatchTests.cpp
-        src/Core/JobSystem.cpp
+        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformAsyncEventDispatchTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformAsyncEventDispatchTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -290,7 +298,7 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformTypedEventSchemaTests
         tests/Core/TypedEventSchemaTests.cpp
-        src/Core/JobSystem.cpp
+        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformTypedEventSchemaTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformTypedEventSchemaTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -299,7 +307,7 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformEventMiddlewarePipelineTests
         tests/Core/EventMiddlewarePipelineTests.cpp
-        src/Core/JobSystem.cpp
+        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformEventMiddlewarePipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformEventMiddlewarePipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -681,7 +689,7 @@ endif()
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformRuntimeFaultRecoveryTests
         tests/Core/RuntimeFaultRecoveryTests.cpp
-        src/Core/JobSystem.cpp
+        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformRuntimeFaultRecoveryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformRuntimeFaultRecoveryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -693,7 +701,7 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
 
     add_executable(GPlatformStressTests
         tests/Core/StressSanitizerTests.cpp
-        src/Core/JobSystem.cpp
+        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
         src/Core/Logger.cpp
         src/Scene/SceneManager.cpp
     )
@@ -710,7 +718,7 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
 
     add_executable(GPlatformEventBusStressIntegrationTests
         tests/Core/EventBusStressIntegrationTests.cpp
-        src/Core/JobSystem.cpp
+        Levels/Level_1_Foundation/JobSystem/Source/JobSystem.cpp
     )
     target_include_directories(GPlatformEventBusStressIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformEventBusStressIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
