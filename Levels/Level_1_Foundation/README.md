@@ -9,7 +9,7 @@ is consumed by the editor, player, and cooker targets.
 
 | Level 1 module | Current implementation/build owner |
 |---|---|
-| CoreEngineRuntime | `GPlatformRuntime`; runtime implementation and public runtime APIs remain under `src/` and `include/GPlatform/`. |
+| CoreEngineRuntime | `GPlatformCoreEngineRuntime` (compiled from `src/Core/EngineRuntime.cpp` and `src/Core/Logger.cpp`) over `GPlatformRuntime`. |
 | JobSystem | `src/Core/JobSystem.cpp`, compiled as the independent `GPlatformJobSystem` static library and linked publicly by `GPlatformRuntime`. |
 | EventBus | `GPlatformEvents` from `GPlatform/Events/CMakeLists.txt`. |
 | MemoryResources | `EngineMemory` from `Engine/Memory/CMakeLists.txt`. |
@@ -28,9 +28,12 @@ are namespaced under `GPlatform::Level1::`.
 ## Important implementation boundary
 
 The Level 1 directories establish stable module names and actual CMake dependency
-edges. They do not claim that all legacy source files have already been physically
-moved here or that similarly named systems from the separate `Engine/` tree have
-been merged into the application runtime. In particular, Configuration currently compiles as part of `GPlatformRuntime`; extracting it into an independent compiled library requires a separate source/API migration and regression build. JobSystem has already been extracted into its own compiled target.
+edges. CoreEngineRuntime and JobSystem are independent compiled libraries; EventBus,
+MemoryResources, Diagnostics, and DependencyGraph link to their existing compiled
+libraries. The Configuration facade still links to the active implementation in
+GPlatformRuntime. The legacy source files and public headers have not all been
+physically moved here, and similarly named systems from the separate `Engine/` tree
+have not been merged into the application runtime. In particular, Configuration currently compiles as part of `GPlatformRuntime`; extracting it into an independent compiled library requires a separate source/API migration and regression build. JobSystem has already been extracted into its own compiled target.
 Existing source paths and public include paths are intentionally preserved.
 
 Level 2 and higher must depend on these public Level 1 targets, not on private
