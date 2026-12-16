@@ -1,9 +1,6 @@
 add_library(GPlatformThemeSystem STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Theme.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeChangeDispatcher.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeDesigner.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeDesignerModel.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemePreviewSession.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeProfile.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeProfilesDialog.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeRepository.cpp"
@@ -31,16 +28,6 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformThemeTests PRIVATE GPlatformThemeSystem)
     target_compile_options(GPlatformThemeTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.Theme COMMAND GPlatformThemeTests)
-
-    add_executable(GPlatformThemeDesignerTests tests/ThemeDesignerTests.cpp)
-    target_link_libraries(GPlatformThemeDesignerTests PRIVATE GPlatformThemeSystem)
-    target_compile_options(GPlatformThemeDesignerTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.ThemeDesigner COMMAND GPlatformThemeDesignerTests)
-
-    add_executable(GPlatformThemePreviewTests tests/ThemePreviewTests.cpp)
-    target_link_libraries(GPlatformThemePreviewTests PRIVATE GPlatformThemeSystem)
-    target_compile_options(GPlatformThemePreviewTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.ThemePreview COMMAND GPlatformThemePreviewTests)
 
     add_executable(GPlatformThemeProfileTests tests/ThemeProfileTests.cpp)
     target_link_libraries(GPlatformThemeProfileTests PRIVATE GPlatformThemeSystem)
