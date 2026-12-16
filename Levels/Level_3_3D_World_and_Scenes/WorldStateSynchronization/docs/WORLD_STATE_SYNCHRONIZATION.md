@@ -1,6 +1,6 @@
 # World State Synchronization
 
-`GPlatform/Scene/WorldStateSynchronization.hpp` provides a bounded cross-thread command queue for the ECS world.
+`Levels/Level_3D_World_and_Scenes/WorldStateSynchronization/include/GPlatform/Scene/WorldStateSynchronization.hpp` provides a bounded cross-thread command queue for the ECS world.
 
 ## Threading contract
 

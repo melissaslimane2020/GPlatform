@@ -68,6 +68,7 @@ add_subdirectory(Levels/Level_1_Foundation/MemoryResources)
 add_subdirectory(Levels/Level_1_Foundation)
 add_subdirectory(src)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
+add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization)
 
 # Make the shipped environment profiles available from the build/portable working directory.
 file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
@@ -807,12 +808,12 @@ endif()
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldStateSynchronizationTests
-        tests/Core/WorldStateSynchronizationTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization/tests/WorldStateSynchronizationTests.cpp
     )
     target_include_directories(GPlatformWorldStateSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWorldStateSynchronizationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformWorldStateSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformWorldStateSynchronizationTests PRIVATE GPlatformRuntime)
+    target_link_libraries(GPlatformWorldStateSynchronizationTests PRIVATE GPlatformRuntime GPlatformWorldStateSynchronization)
     if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
         target_compile_options(GPlatformWorldStateSynchronizationTests PRIVATE /fsanitize=address)
         target_link_options(GPlatformWorldStateSynchronizationTests PRIVATE /fsanitize=address)
