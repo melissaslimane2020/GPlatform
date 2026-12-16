@@ -9,11 +9,16 @@ level-based architecture.
   level. It contains eight build modules: CoreEngineRuntime, JobSystem, EventBus,
   MemoryResources, Configuration, LoggingDiagnostics, TracingProfiling, and
   DependencyGraph.
+- **Level_2_Project_Asset_Content_Management** — project lifecycle, asset
+  organization, import, processing, registry, references, and content workflows.
+- **Level_3_3D_World_and_Scenes** — the 3D world and scene foundation: world
+  representation, scene composition, spatial organization, transforms,
+  environment structure, and the runtime-facing scene/world model.
 
-Higher-level directories are introduced when their systems have defined public
-APIs, real implementation targets, dependency declarations, and verification
-coverage. Empty level folders or placeholder modules are intentionally not
-created merely to reserve names.
+A level directory is introduced only with an explicit architectural scope and
+documentation. Concrete modules, build targets, public APIs, and verification
+coverage are added as their implementations are established; this directory
+does not claim that those systems already exist.
 
 ## Dependency direction
 
@@ -31,5 +36,8 @@ cooker link this aggregate. Individual modules expose namespaced targets under
 `GPlatform::Level1::`; implementation files and public include paths remain in
 their existing locations until a reviewed migration can preserve compatibility.
 
-See [Level 1 Foundation](Level_1_Foundation/README.md) for the exact target-to-
-implementation map and the current extraction boundaries.
+See [Level 1 Foundation](Level_1_Foundation/README.md) and
+[Level 2 Project and Asset Content Management](Level_2_Project_Asset_Content_Management/README.md)
+for their current module boundaries. See
+[Level 3 3D World and Scenes](Level_3_3D_World_and_Scenes/README.md) for the
+scope and ownership boundaries of the third level.
