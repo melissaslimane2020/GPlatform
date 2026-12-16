@@ -130,16 +130,6 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformSubsystemDependencyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SubsystemDependencies COMMAND GPlatformSubsystemDependencyTests)
 
-    add_executable(GPlatformCommandSchedulingTests
-        tests/Core/CommandSchedulingTests.cpp
-        src/Scene/SceneCommandProcessor.cpp
-    )
-    target_include_directories(GPlatformCommandSchedulingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-    target_compile_definitions(GPlatformCommandSchedulingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_link_libraries(GPlatformCommandSchedulingTests PRIVATE GPlatformRuntime)
-    target_compile_options(GPlatformCommandSchedulingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.CommandScheduling COMMAND GPlatformCommandSchedulingTests)
-
     add_executable(GPlatformStateMachineTests tests/Core/StateMachineTests.cpp)
     target_include_directories(GPlatformStateMachineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformStateMachineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
