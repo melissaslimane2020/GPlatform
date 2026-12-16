@@ -81,6 +81,6 @@ See [Level 1 Foundation](Level_1_Foundation/README.md),
 [Level 6 Game Runtime and Execution](Level_6_Game_Runtime_and_Execution/README.md),
 [Level 7 Audio Engine and Audio Workstation](Level_7_Audio_Engine_and_Audio_Workstation/README.md),
 [Level 8 Video Editing Studio](Level_8_Video_Editing_Studio/README.md),
-and [Level 9 Screen Recording and Content Creation](Level_9_Screen_Recording_and_Content_Creation/README.md),
+[Level 9 Screen Recording and Content Creation](Level_9_Screen_Recording_and_Content_Creation/README.md),
 and [Level 10 Studio Interface and User Experience](Level_10_Studio_Interface_and_User_Experience/README.md)
 for their current module boundaries and ownership scopes.
