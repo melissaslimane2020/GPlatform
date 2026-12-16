@@ -14,7 +14,7 @@ This is the single authoritative implementation of GPlatform's project-scoped Me
 
 ### Layout
 - `include/GPlatform/Project/`: public Media Library service and processing contracts.
-- `src/`: implementation and metadata extraction.
+- `src/`: Media Library file-operation and processing implementations.
 - `tests/`: regression and processing tests.
 - `CMakeLists.txt`: registers this module's sources and public include directory with `GPlatformRuntime`.
 
