@@ -8,7 +8,7 @@ set(GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR
     "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include")
 
 add_library(GPlatformAudio STATIC
-    "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/src/Audio/AudioEngine.cpp"
+    "${GPLATFORM_AUDIO_VOICE_MANAGEMENT_SOURCE}"
     "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/src/Audio/AudioPlaybackC.cpp"
 )
 add_library(GPlatform::Audio ALIAS GPlatformAudio)
@@ -21,6 +21,7 @@ add_library(GPlatformAudioScripting SHARED
 )
 target_link_libraries(GPlatformAudioScripting PRIVATE GPlatformAudio)
 target_include_directories(GPlatformAudioScripting PUBLIC
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include>
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include>
     $<BUILD_INTERFACE:${GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -33,6 +34,7 @@ set_target_properties(GPlatformAudioScripting PROPERTIES
 
 target_include_directories(GPlatformAudio
     PUBLIC
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include>
         $<BUILD_INTERFACE:${GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR}>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -96,4 +98,6 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
 endif()
 
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
+install(FILES "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
