@@ -12,9 +12,9 @@ if(GPLATFORM_BUILD_TESTS)
     )
     target_include_directories(GPlatformCommandSchedulingTests PRIVATE
         "${PROJECT_SOURCE_DIR}/include"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_3D_World_and_Scenes/SceneManager/include"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_3D_World_and_Scenes/ECSWorld/include"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_3D_World_and_Scenes/TransformSystem/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
     )
     target_compile_definitions(GPlatformCommandSchedulingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
