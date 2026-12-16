@@ -148,6 +148,7 @@ integration adapters, documentation, and audio-specific tests are maintained
 exclusively inside this Level 7 directory. This directory is the single source
 of truth for System 59.
 
+- `AudioDeviceRecovery/` — System 66 canonical owner of device-loss monitoring, retry policy, interruption state, public API, tests, and documentation.
 - `Engine/` — audio engine, device/playback implementation, public audio API,
   DSP/mixing/voice systems, build target, and engine tests.
 - `Workstation/` — audio editor window, preview controller, and workstation UI

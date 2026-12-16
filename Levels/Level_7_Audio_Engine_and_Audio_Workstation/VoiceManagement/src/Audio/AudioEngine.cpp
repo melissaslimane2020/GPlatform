@@ -1201,7 +1201,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
                 },
                 [state = m_state.get()]() -> std::string {
                     std::scoped_lock lock(state->mutex);
-                    if (!state->initialized || state->noDevice || state->interruptionMask != 0)
+                    if (!state->initialized || state->noDevice || state->interruptionController.IsInterrupted())
                         return "Recovery deferred while the audio engine is interrupted or unavailable.";
                     const ma_result recovery = ma_engine_start(&state->engine);
                     if (recovery == MA_SUCCESS) {
