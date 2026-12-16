@@ -228,7 +228,7 @@ add_executable(GPlatform WIN32
     Creator/Mp4Validator.cpp
     Editor/CreatorStudioWindow.cpp
     Editor/WorldEditorWindow.cpp
-    Renderer/D3D11Viewport.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11Viewport.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelinePlaybackRuntime.cpp
     Platform/Windows/WinMain.cpp
 )
