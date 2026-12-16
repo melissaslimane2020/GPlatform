@@ -1,0 +1,6 @@
+add_executable(EventsBasicPublishSubscribe BasicPublishSubscribe.cpp)
+target_link_libraries(EventsBasicPublishSubscribe PRIVATE GPlatform::Events)
+add_executable(EventsScopedSubscription ScopedSubscription.cpp)
+target_link_libraries(EventsScopedSubscription PRIVATE GPlatform::Events)
+add_executable(EventsAsyncDispatch AsyncDispatch.cpp)
+target_link_libraries(EventsAsyncDispatch PRIVATE GPlatform::Events)
