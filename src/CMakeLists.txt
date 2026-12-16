@@ -17,15 +17,12 @@ add_library(GPlatformRuntime STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectRecoveryService.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/src/AssetRegistry.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/src/AssetReferenceResolver.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/MediaMetadataExtractor.cpp
     Media/MediaFoundationDecoder.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelinePlaybackScheduler.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineVideoCompositionRuntime.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineVisualEffectsEngine.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineOfflineRenderer.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineSerializer.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/MediaLibraryService.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/MediaProcessingService.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/AssetPipeline.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/AssetCooker.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectExportService.cpp
@@ -33,6 +30,10 @@ add_library(GPlatformRuntime STATIC
     Runtime/RuntimePluginManager.cpp
 )
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
+
+# Media Library owns its complete implementation and public API in one Level 2 module.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/MediaLibrary
+    ${CMAKE_CURRENT_BINARY_DIR}/MediaLibrary)
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
 
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformJobSystem GPlatformAudio GPlatformLevel1EventBus GPlatformDiagnostics ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)

@@ -7,7 +7,7 @@ This directory is the single authoritative home for GPlatform's project-manageme
 It owns:
 - Project creation, opening, closing, identity, manifest, settings and persistence.
 - Project documents, recovery and autosave.
-- Media library and processing; durable asset-reference resolution is owned by the dedicated AssetReferenceResolution module.
+- Project creation, documents, recovery, packaging and export. Media Library is owned exclusively by the sibling `MediaLibrary` module; durable asset-reference resolution is owned by the dedicated `AssetReferenceResolution` module.
 - Project packaging, dependency extraction and export.
 - The project's foundational Timeline engine, serialization, playback and composition.
 - The corresponding project and Timeline tests.
