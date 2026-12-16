@@ -14,9 +14,16 @@ supports interactive commands as well as reusable automation workflows while
 preserving authorization, ownership, dependency direction, and failure
 boundaries.
 
-This directory establishes architectural scope and ownership only. It does
-not claim that a command interpreter, automation graph, scheduler, or
-execution engine is already implemented.
+Level 11 is organized into authoritative, independently owned system
+modules. Each module owns its implementation, public contracts, tests, and
+documentation; integration points in other levels call these APIs without
+duplicating their implementation.
+
+System 104, **Conditional Command Execution**, is owned exclusively by
+`ConditionalCommandExecution/`. It resolves `IF`, `ELSEIF`, `ELSE`, and
+`ENDIF` blocks against a read-only scene state before the selected commands
+enter the scene command pipeline. Its implementation, tests, and detailed
+contract are maintained inside that module.
 
 ## Ownership and scope
 
