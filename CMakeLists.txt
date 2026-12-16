@@ -80,6 +80,10 @@ add_subdirectory(Levels/Level_1_Foundation)
 if(GPLATFORM_BUILD_TESTS)
     enable_testing()
 endif()
+add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandDependencyGraph)
+if(GPLATFORM_BUILD_TESTS)
+    enable_testing()
+endif()
 add_subdirectory(Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/TransactionalSceneSave)
 add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/MeshEditing)
@@ -122,13 +126,6 @@ if(GPLATFORM_BUILD_TESTS)
     target_include_directories(GPlatformSubsystemDependencyTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformSubsystemDependencyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SubsystemDependencies COMMAND GPlatformSubsystemDependencyTests)
-
-    add_executable(GPlatformCommandDependencyGraphTests
-        tests/Core/CommandDependencyGraphTests.cpp
-    )
-    target_include_directories(GPlatformCommandDependencyGraphTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-    target_compile_options(GPlatformCommandDependencyGraphTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.CommandDependencyGraph COMMAND GPlatformCommandDependencyGraphTests)
 
     add_executable(GPlatformCommandSchedulingTests
         tests/Core/CommandSchedulingTests.cpp
