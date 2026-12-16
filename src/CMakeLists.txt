@@ -16,11 +16,11 @@ add_library(GPlatformRuntime STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/src/AssetRegistry.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/src/AssetReferenceResolver.cpp
     Media/MediaFoundationDecoder.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelinePlaybackScheduler.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineVideoCompositionRuntime.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineVisualEffectsEngine.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineOfflineRenderer.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelineSerializer.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelinePlaybackScheduler.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelineVideoCompositionRuntime.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelineVisualEffectsEngine.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelineOfflineRenderer.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelineSerializer.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/AssetPipeline.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/src/RuntimePluginManager.cpp
 )
@@ -71,6 +71,7 @@ target_include_directories(GPlatformRuntime
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneInstancing/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldHierarchy/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/DependencyExtraction/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include>
@@ -167,7 +168,7 @@ add_executable(GPlatform WIN32
     Editor/CreatorStudioWindow.cpp
     Editor/WorldEditorWindow.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11Viewport.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelinePlaybackRuntime.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelinePlaybackRuntime.cpp
     Platform/Windows/WinMain.cpp
 )
 
