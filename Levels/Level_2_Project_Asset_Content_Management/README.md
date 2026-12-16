@@ -8,5 +8,5 @@ This directory is the dedicated root for Level 2 systems responsible for project
 
 ## Authoritative systems
 
-- `ProjectExport/` is the sole owner of distributable project packaging, dependency validation, SHA-256 manifests, integrity verification, and cancellable export jobs.
-- `ProjectManagement/` owns project lifecycle, documents, recovery, persistence, and Timeline functionality; it consumes Project Export only through its public API when needed.
+- `ProjectManagement/` owns project lifecycle, documents, recovery, persistence, and Timeline functionality.
+- Project distribution, package cooking, dependency-aware export, and package integrity are owned exclusively by `Levels/Level_6_Game_Runtime_and_Execution/GamePackagingAndCooker/`.
