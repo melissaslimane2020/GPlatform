@@ -482,7 +482,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformPlaybackControllerTests PRIVATE ole32)
     add_test(NAME GPlatform.PlaybackController COMMAND GPlatformPlaybackControllerTests)
 
-    add_executable(GPlatformMediaFoundationDecoderTests tests/Core/MediaFoundationDecoderTests.cpp)
+    add_executable(GPlatformMediaFoundationDecoderTests Levels/Level_8_Video_Editing_Studio/MediaFoundationDecoder/tests/MediaFoundationDecoderTests.cpp)
     target_include_directories(GPlatformMediaFoundationDecoderTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformMediaFoundationDecoderTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformMediaFoundationDecoderTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
