@@ -153,24 +153,6 @@ if(MSVC)
     endif()
 endif()
 
-# Standalone game host. It has no Editor or EditorPanels dependency.
-add_executable(GPlatformPlayer WIN32 Platform/Windows/PlayerMain.cpp)
-target_include_directories(GPlatformPlayer PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_compile_definitions(GPlatformPlayer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(GPlatformPlayer PRIVATE GPlatformD3D11RuntimeRenderer shell32 user32 ole32)
-if(MSVC)
-    set_property(TARGET GPlatformPlayer PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
-    target_compile_options(GPlatformPlayer PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
-    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
-        target_compile_options(GPlatformPlayer PRIVATE /WX)
-    endif()
-endif()
-
-add_subdirectory(
-    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer
-    ${CMAKE_CURRENT_BINARY_DIR}/RuntimeRenderer
-)
-
 # The editor consumes the runtime library; runtime implementation sources are
 # intentionally not compiled a second time into the editor executable.
 add_executable(GPlatform WIN32
