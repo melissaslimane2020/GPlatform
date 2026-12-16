@@ -17,6 +17,10 @@ This directory is the one and only authoritative home for GPlatform geometry und
 - Capacity is configurable (default 128); oldest entries are discarded when exceeded. Capacity zero disables history.
 - This is an in-memory history primitive. Persistent history serialization, multi-object atomic transactions, and automatic editor command wiring are not claimed.
 
+## Architecture and professional roadmap
+
+See [ARCHITECTURE_AND_ROADMAP.md](docs/ARCHITECTURE_AND_ROADMAP.md) for the audited baseline, gap analysis, target architecture, integration contracts, validation strategy, and phased production roadmap. Planned capabilities in that document are explicitly distinguished from implemented behavior.
+
 ## Layout
 
 - `include/` — sole public API.
