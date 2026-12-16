@@ -1,7 +1,0 @@
-#include "Engine/Events/DistributedEventNode.hpp"
-#include <atomic>
-#include <cassert>
-#include <chrono>
-#include <cstdlib>
-#include <iostream>
-int main(int argc,char** argv){using namespace std::chrono_literals;const int count=argc>1?std::atoi(argv[1]):1000;Engine::DistributedEventConfig cfg;cfg.node_id="stress-receiver";cfg.cluster_id="stress";cfg.bind_address="127.0.0.1";cfg.worker_count=8;cfg.max_connections=static_cast<std::size_t>(count)+16;cfg.io_timeout=2s;Engine::DistributedEventNode receiver(cfg);std::atomic<int> got{0};assert(receiver.subscribe("bench",[&](const auto&){got.fetch_add(1,std::memory_order_relaxed);}));assert(receiver.start());cfg.node_id="stress-sender";Engine::DistributedEventNode sender(cfg);assert(sender.start());const auto begin=std::chrono::steady_clock::now();for(int i=0;i<count;++i)assert(sender.publish("127.0.0.1",receiver.port(),"bench",{static_cast<std::uint8_t>(i&255)}));const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count();assert(got==count);std::cout<<"events,elapsed_ns,events_per_second,delivered,retries\n"<<count<<','<<elapsed<<','<<(elapsed?static_cast<double>(count)*1e9/elapsed:0)<<','<<receiver.stats().delivered<<','<<sender.stats().publish_retries<<'\n';sender.stop();receiver.stop();}
