@@ -161,7 +161,7 @@ add_executable(GPlatform WIN32
     Editor/ThemeDesigner.cpp
     Editor/WidgetStylingEngine.cpp
     Editor/Win32WidgetStylingAdapter.cpp
-    Editor/AudioEditorWindow.cpp
+    Levels/Level_7_Audio_Engine_and_Audio_Workstation/Workstation/src/Editor/AudioEditorWindow.cpp
     Creator/ScreenRecorder.cpp
     Creator/Mp4Validator.cpp
     Editor/CreatorStudioWindow.cpp
@@ -171,7 +171,7 @@ add_executable(GPlatform WIN32
     Platform/Windows/WinMain.cpp
 )
 
-target_include_directories(GPlatform PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_include_directories(GPlatform PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Workstation/include")
 target_compile_definitions(GPlatform PRIVATE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
     GPLATFORM_VERSION=L"${PROJECT_VERSION}"

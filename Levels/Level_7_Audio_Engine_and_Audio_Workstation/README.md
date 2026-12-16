@@ -141,7 +141,20 @@ exist:
 
 ## Implementation status
 
-This level is introduced as an architectural directory and scope document.
-Concrete modules, build targets, public APIs, device backends, workstation UI,
-and tests must be added only when their implementations are established and
-verified.
+## Canonical implementation layout
+
+All audio-owned implementation, public headers, workstation editor components,
+integration adapters, documentation, and audio-specific tests are maintained
+exclusively inside this Level 7 directory. This directory is the single source
+of truth for System 59.
+
+- `Engine/` — audio engine, device/playback implementation, public audio API,
+  DSP/mixing/voice systems, build target, and engine tests.
+- `Workstation/` — audio editor window, preview controller, and workstation UI
+  headers and sources.
+- `Integrations/` — audio-facing adapters consumed by Foundation and Runtime.
+- `Documentation/` — audio engine and standalone build documentation.
+
+The implementation files were relocated here from their former top-level,
+Foundation, Runtime, `include/`, `src/`, `tests/`, and `docs/` locations.
+The root build delegates audio target ownership to this level.

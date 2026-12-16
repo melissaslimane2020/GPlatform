@@ -20,12 +20,12 @@ endif()
 # Audio is deliberately buildable without the Windows editor, renderer, or runtime.
 # This mode is suitable for independent desktop/mobile toolchain builds.
 if(GPLATFORM_AUDIO_ONLY_BUILD)
-    add_subdirectory(audio)
+    add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
     install(TARGETS GPlatformAudio ARCHIVE DESTINATION lib)
-    install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/GPlatform/Audio/"
+    install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
         DESTINATION include/GPlatform/Audio)
     install(FILES
-        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include/GPlatform/Audio/FixedMemoryPool.hpp"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/FixedMemoryPool.hpp"
         DESTINATION include/GPlatform/Audio)
     return()
 endif()
@@ -65,7 +65,7 @@ if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
 endif()
 
 # The audio library is a first-class target, not a private source file of Runtime.
-add_subdirectory(audio)
+add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
 add_subdirectory(Levels/Level_1_Foundation/EventBus)
 
 # Foundation owns the diagnostics target before Runtime consumes it.
