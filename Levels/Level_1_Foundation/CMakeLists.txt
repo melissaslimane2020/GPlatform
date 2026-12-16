@@ -1,12 +1,12 @@
-# Level 1 is the build-facing composition of the existing foundation libraries.
-# Implementations remain in their current source modules until a separately
-# reviewed migration can preserve public headers, ABI, and downstream includes.
+# Level 1 owns the complete implementation of each foundation subsystem.
 add_library(GPlatformLevel1Foundation INTERFACE)
 add_library(GPlatform::Level1::Foundation ALIAS GPlatformLevel1Foundation)
 
 add_subdirectory(CoreEngineRuntime)
 add_subdirectory(JobSystem)
-add_subdirectory(EventBus)
+if(NOT TARGET GPlatformLevel1EventBus)
+    add_subdirectory(EventBus)
+endif()
 add_subdirectory(MemoryResources)
 add_subdirectory(Configuration)
 add_subdirectory(LoggingDiagnostics)
