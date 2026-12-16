@@ -61,8 +61,7 @@ add_subdirectory(Levels/Level_1_Foundation/EventBus)
 add_subdirectory(GPlatform/Diagnostics)
 add_subdirectory(src)
 
-# Level 1 foundation implementations that are already maintained as independent libraries.
-# Keep their legacy source locations stable while composing them under Levels/.
+# Compose the Level 1 foundation after the runtime target has consumed its subsystem targets.
 add_subdirectory(Engine/Memory)
 set(GPLATFORM_SUBSYSTEMS_BUILD_TESTS OFF CACHE BOOL "Build subsystem tests from their owning test configuration" FORCE)
 add_subdirectory(GPlatform/Subsystems)
@@ -72,7 +71,7 @@ add_subdirectory(Levels/Level_1_Foundation)
 file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
-    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer GPlatformD3D11RuntimeRenderer GPlatform GPlatformPlayer GPlatformCooker)
+    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer GPlatformD3D11RuntimeRenderer GPlatform GPlatformPlayer GPlatformCooker)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             get_target_property(target_type ${target} TYPE)
