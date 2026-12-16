@@ -1,0 +1,3 @@
+#pragma once
+#include <atomic>
+namespace GPlatform::Events {enum class LifecycleState{Created,Running,Stopping,Stopped};class EventBusLifecycle final{public:LifecycleState State()const noexcept{return state_.load();}bool Start()noexcept{auto e=LifecycleState::Created;return state_.compare_exchange_strong(e,LifecycleState::Running);}bool BeginStop()noexcept{auto c=state_.load();while(c==LifecycleState::Created||c==LifecycleState::Running)if(state_.compare_exchange_weak(c,LifecycleState::Stopping))return true;return false;}void MarkStopped()noexcept{state_=LifecycleState::Stopped;}private:std::atomic<LifecycleState>state_{LifecycleState::Created};};}
