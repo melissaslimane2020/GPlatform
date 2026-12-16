@@ -10,6 +10,7 @@
 #include "EventFilter.hpp"
 #include "EventPublisher.hpp"
 #include "EventRetryPolicy.hpp"
+#include "EventRetryScheduler.hpp"
 #include "DeadLetterQueue.hpp"
 #include "EventRouter.hpp"
 #include "EventSerializer.hpp"

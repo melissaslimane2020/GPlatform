@@ -8,6 +8,7 @@ add_library(GPlatformLevel1EventBus STATIC
     src/EventQueue.cpp
     src/EventMiddlewarePipeline.cpp
     src/EventRetryPolicy.cpp
+    src/EventRetryScheduler.cpp
     src/DeadLetterQueue.cpp
     src/Distributed/DistributedEventProtocol.cpp
 )
