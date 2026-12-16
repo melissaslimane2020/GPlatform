@@ -1,9 +1,6 @@
 #include "GPlatform/Modeling/Geometry/Mesh.hpp"
-#include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 
 #include <cstdlib>
-#include <filesystem>
-#include <string>
 
 namespace { void Require(bool value) { if (!value) std::abort(); } }
 
@@ -39,15 +36,6 @@ int main()
     Require(cube.selectedFaces.size() == cube.faces.size());
     cube.SelectEdge(0);
     Require(cube.selectedEdges.size() == 1);
-    const auto nativeMeshPath = std::filesystem::temp_directory_path() / "gplatform-native-mesh.gpmesh";
-    std::string meshError;
-    Require(MeshSerializer::Save(cube, nativeMeshPath, &meshError));
-    Mesh reopenedMesh;
-    Require(MeshSerializer::Load(reopenedMesh, nativeMeshPath, &meshError));
-    Require(reopenedMesh.name == cube.name && reopenedMesh.vertices.size() == cube.vertices.size());
-    Require(reopenedMesh.faces.size() == cube.faces.size() && reopenedMesh.Validate());
-    std::error_code meshFileError;
-    std::filesystem::remove(nativeMeshPath, meshFileError);
     Mesh invalid;
     invalid.vertices.push_back({});
     invalid.faces.push_back({{0,1,2},{}});

@@ -1,6 +1,6 @@
 # Mesh Editing — System 39
 
-This is the sole authoritative directory for GPlatform Mesh Editing. The complete existing polygon-mesh editing foundation, its public API, implementation, operations, serializer, tests, and editor-modeling documentation have been relocated here. No duplicate implementation remains under PrimitiveFactory or elsewhere.
+This is the sole authoritative directory for GPlatform Mesh Editing. The complete existing polygon-mesh editing foundation, its public API, implementation, operations, tests, and editor-modeling documentation have been relocated here. No duplicate implementation remains under PrimitiveFactory or elsewhere.
 
 ## Capabilities
 
@@ -9,7 +9,6 @@ This is the sole authoritative directory for GPlatform Mesh Editing. The complet
 - Translation, Euler rotation, and non-uniform scaling of selected components.
 - Bounded undo/redo history.
 - Mesh operations are owned exclusively by System 40 in the sibling MeshOperations module.
-- Versioned native .gpmesh serialization with bounded element counts and validation.
 - Existing primitive creation implementation is retained as a nested dependency/component so that its mesh consumers continue to use this single mesh model.
 - Existing D3D11 viewport remains an integration client; it does not own a separate mesh-editing implementation.
 

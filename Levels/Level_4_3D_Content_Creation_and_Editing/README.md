@@ -12,6 +12,7 @@ The level is intended to contain cohesive content-authoring systems, including:
 
 - Primitive and procedural mesh/object creation, owned by the standalone [Primitive Factory — System 38](PrimitiveFactory/README.md) module.
 - Editable geometry, mesh topology, and modeling operations.
+- Versioned mesh serialization and persistence, owned exclusively by [Mesh Serialization — System 41](MeshSerialization/README.md).
 - Sculpting, deformation, and shape-editing workflows.
 - Object-level construction tools, modifiers, and non-destructive editing.
 - Mesh inspection, validation, optimization, and authoring-time previews.

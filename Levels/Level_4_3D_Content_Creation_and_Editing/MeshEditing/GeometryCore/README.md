@@ -7,7 +7,6 @@ This directory is the single authoritative implementation of GPlatform's primiti
 ## Public API
 
 - `GPlatform/Modeling/Geometry/Mesh.hpp` — mesh data model, topology validation/rebuild, normals, selection, transforms, `PrimitiveFactory`, and bounded undo/redo.
-- `GPlatform/Modeling/Geometry/MeshSerializer.hpp` — native `.gpmesh` serialization.
 
 `PrimitiveFactory` creates Cube, Plane, Circle, UV Sphere, Cylinder, Cone, Torus, and Capsule meshes. Segment and ring counts are bounded; generated topology and normals are rebuilt before return.
 
