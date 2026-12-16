@@ -31,6 +31,10 @@ add_library(GPlatformRuntime STATIC
 )
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
 
+# Media metadata extraction owns its metadata contract and decoder-backed implementation.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/MediaMetadataExtraction
+    ${CMAKE_CURRENT_BINARY_DIR}/MediaMetadataExtraction)
+
 # Media Library owns its complete implementation and public API in one Level 2 module.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/MediaLibrary
     ${CMAKE_CURRENT_BINARY_DIR}/MediaLibrary)
