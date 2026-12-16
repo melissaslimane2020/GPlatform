@@ -57,7 +57,7 @@ endif()
 
 # The audio library is a first-class target, not a private source file of Runtime.
 add_subdirectory(audio)
-add_subdirectory(GPlatform/Events)
+add_subdirectory(Levels/Level_1_Foundation/EventBus)
 add_subdirectory(GPlatform/Diagnostics)
 add_subdirectory(src)
 
@@ -288,32 +288,8 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.AsyncLogger COMMAND GPlatformAsyncLoggerTests)
     set_tests_properties(GPlatform.AsyncLogger PROPERTIES TIMEOUT 60)
 
-    add_executable(GPlatformAsyncEventDispatchTests
-        tests/Core/AsyncEventDispatchTests.cpp
-    )
-    target_include_directories(GPlatformAsyncEventDispatchTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-    target_compile_options(GPlatformAsyncEventDispatchTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformAsyncEventDispatchTests PRIVATE GPlatformJobSystem)
-    add_test(NAME GPlatform.AsyncEventDispatch COMMAND GPlatformAsyncEventDispatchTests)
-    set_tests_properties(GPlatform.AsyncEventDispatch PROPERTIES TIMEOUT 60)
 
-    add_executable(GPlatformTypedEventSchemaTests
-        tests/Core/TypedEventSchemaTests.cpp
-    )
-    target_include_directories(GPlatformTypedEventSchemaTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-    target_compile_options(GPlatformTypedEventSchemaTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformTypedEventSchemaTests PRIVATE GPlatformJobSystem)
-    add_test(NAME GPlatform.TypedEventSchema COMMAND GPlatformTypedEventSchemaTests)
-    set_tests_properties(GPlatform.TypedEventSchema PROPERTIES TIMEOUT 60)
 
-    add_executable(GPlatformEventMiddlewarePipelineTests
-        tests/Core/EventMiddlewarePipelineTests.cpp
-    )
-    target_include_directories(GPlatformEventMiddlewarePipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-    target_compile_options(GPlatformEventMiddlewarePipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformEventMiddlewarePipelineTests PRIVATE GPlatformJobSystem)
-    add_test(NAME GPlatform.EventMiddlewarePipeline COMMAND GPlatformEventMiddlewarePipelineTests)
-    set_tests_properties(GPlatform.EventMiddlewarePipeline PROPERTIES TIMEOUT 60)
 
     add_executable(GPlatformTracingTests
         tests/Core/TracingTests.cpp
@@ -715,19 +691,7 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
     endif()
     add_test(NAME GPlatform.StressSanitizer COMMAND GPlatformStressTests --profile smoke)
     set_tests_properties(GPlatform.StressSanitizer PROPERTIES LABELS "stress;sanitizer-ready" TIMEOUT 180)
-
-    add_executable(GPlatformEventBusStressIntegrationTests
-        tests/Core/EventBusStressIntegrationTests.cpp
-    )
-    target_include_directories(GPlatformEventBusStressIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-    target_compile_options(GPlatformEventBusStressIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformEventBusStressIntegrationTests PRIVATE GPlatformJobSystem)
-    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
-        target_compile_options(GPlatformEventBusStressIntegrationTests PRIVATE /fsanitize=address)
-        target_link_options(GPlatformEventBusStressIntegrationTests PRIVATE /fsanitize=address)
-    endif()
-    add_test(NAME GPlatform.EventBusStressIntegration COMMAND GPlatformEventBusStressIntegrationTests)
-    set_tests_properties(GPlatform.EventBusStressIntegration PROPERTIES LABELS "stress;event-bus" TIMEOUT 90)
+ 
 
     add_executable(GPlatformECSStressIntegrationTests
         tests/Core/ECSStressIntegrationTests.cpp
