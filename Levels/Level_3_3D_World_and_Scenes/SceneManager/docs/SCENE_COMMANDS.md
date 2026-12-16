@@ -63,3 +63,12 @@ Only axes explicitly supplied are changed. Rotation values are in radians. Scale
 `SceneCommandProcessor::Apply` has an overload accepting `EntityTargetQuery`. It resolves the target before applying any command; unresolved or ambiguous targets are rejected without mutating the scene. The legacy ID overload also validates the entity against the live World before each command.
 
 `tests/Core/EntityTargetResolutionTests.cpp` covers ID, exact-name, current-selection and stale-handle resolution, duplicate-name ambiguity, invalid multi-selector requests, and end-to-end command application/non-mutation on ambiguity.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 3 may depend on systems in Level 3 and all lower levels (Levels 1 through 2). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.

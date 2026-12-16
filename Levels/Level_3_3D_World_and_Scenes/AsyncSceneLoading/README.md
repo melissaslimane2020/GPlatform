@@ -28,3 +28,12 @@ The module consumes the Level 1 `Core::JobSystem` and the Level 3 `SceneManager`
 ## Verification
 
 The module registers `GPlatform.AsyncSceneLoading` when `GPLATFORM_BUILD_TESTS` is enabled. Build and run it on the supported Windows/MSVC toolchain; no build or runtime result is claimed by this source change alone.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 3 may depend on systems in Level 3 and all lower levels (Levels 1 through 2). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.

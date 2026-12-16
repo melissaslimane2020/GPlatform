@@ -27,3 +27,12 @@ The level owns world and scene data models, scene composition, hierarchy, transf
 ## Dependency boundary
 
 Level 3 may depend on Levels 1 and 2. Levels 1 and 2 must not depend on Level 3. Higher levels may depend on Level 3; circular dependencies are forbidden.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 3 may depend on systems in Level 3 and all lower levels (Levels 1 through 2). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
