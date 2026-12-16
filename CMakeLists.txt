@@ -70,6 +70,7 @@ endif()
 
 # The audio library is a first-class target, not a private source file of Runtime.
 add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
+add_subdirectory(Levels/Level_8_Video_Editing_Studio/AudioVideoSynchronization)
 add_subdirectory(Levels/Level_1_Foundation/EventBus)
 
 # Foundation owns the diagnostics target before Runtime consumes it.
@@ -87,7 +88,7 @@ add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/GeometryUndoRedo
 add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorCorrection)
 add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorGrading)
 add_subdirectory(src)
-target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection GPlatformColorGrading)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection GPlatformColorGrading GPlatformAudioVideoSynchronization)
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
@@ -489,10 +490,11 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformMediaFoundationDecoderTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
     add_test(NAME GPlatform.MediaFoundationDecoder COMMAND GPlatformMediaFoundationDecoderTests)
 
-    add_executable(GPlatformTimelineAudioMixerTests Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Integration/TimelineAudioMixerTests.cpp)
+    add_executable(GPlatformTimelineAudioMixerTests Levels/Level_8_Video_Editing_Studio/AudioVideoSynchronization/tests/AudioVideoSynchronizationTests.cpp)
     target_include_directories(GPlatformTimelineAudioMixerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_link_libraries(GPlatformTimelineAudioMixerTests PRIVATE GPlatformAudioVideoSynchronization)
     target_compile_options(GPlatformTimelineAudioMixerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.TimelineAudioMixer COMMAND GPlatformTimelineAudioMixerTests)
+    add_test(NAME GPlatform.AudioVideoSynchronization COMMAND GPlatformTimelineAudioMixerTests)
 
     add_executable(GPlatformTimelineVideoCompositionTests Levels/Level_8_Video_Editing_Studio/VideoComposition/tests/TimelineVideoCompositionTests.cpp)
     target_include_directories(GPlatformTimelineVideoCompositionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
