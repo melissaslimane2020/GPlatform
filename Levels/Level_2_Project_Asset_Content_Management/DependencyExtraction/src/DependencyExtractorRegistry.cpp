@@ -238,7 +238,7 @@ namespace GPlatform::Project
                 if (first == std::string::npos || line.compare(first, 8, "#include") != 0) continue;
                 auto value = Trim(line.substr(first + 8));
                 if (!value.empty() && value.front() == '<') continue; // System include.
-                if (!AddReference(path, value, output, error)) return false;
+                if (!AddReference(projectRoot, path, value, output, error)) return false;
             }
             if (input.bad()) { error = "Failed while reading shader asset"; return false; }
             return true;
