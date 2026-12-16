@@ -1,6 +1,6 @@
 # Scene Runtime Synchronization
 
-`GPlatform/Scene/SceneRuntimeSynchronization.hpp` coordinates scene lifecycle changes and incremental ECS world changes with runtime consumers.
+`include/GPlatform/Scene/SceneRuntimeSynchronization.hpp` coordinates scene lifecycle changes and incremental ECS world changes with runtime consumers.
 
 ## Runtime integration
 
