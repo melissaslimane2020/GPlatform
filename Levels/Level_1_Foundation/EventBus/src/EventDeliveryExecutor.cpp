@@ -1,4 +1,5 @@
 #include "GPlatform/Events/EventDeliveryExecutor.hpp"
+#include <exception>
 #include <memory>
 #include <utility>
 namespace GPlatform::Events {

@@ -15,9 +15,9 @@ std::vector<std::byte> ChecksumInput(std::uint64_t seq,std::string_view type,std
 }
 EventJournal::EventJournal(std::filesystem::path file):file_(std::move(file)){
  if(file_.empty())throw std::invalid_argument("Journal path cannot be empty");
- std::string error;if(!Replay([](const JournalRecord&){return true;},error))throw std::runtime_error("Cannot open/replay event journal: "+error);
- std::ifstream in(file_,std::ios::binary);if(!in)return;std::uint64_t magic,version,typeLen,payloadLen,seq,crc;
- while(Get(in,magic,4)){if(!Get(in,version,2)||!Get(in,typeLen,2)||!Get(in,payloadLen,4)||!Get(in,seq,8)||!Get(in,crc,4))break;lastSequence_=seq;in.seekg(static_cast<std::streamoff>(typeLen+payloadLen),std::ios::cur);if(!in)break;}
+ std::string error;
+ if(!Replay([this](const JournalRecord& record){lastSequence_=record.sequence;return true;},error))
+  throw std::runtime_error("Cannot open/replay event journal: "+error);
 }
 bool EventJournal::Append(std::string type,std::span<const std::byte> payload,std::uint64_t* sequence){
  if(type.empty()||type.size()>std::numeric_limits<std::uint16_t>::max()||payload.size()>std::numeric_limits<std::uint32_t>::max())return false;

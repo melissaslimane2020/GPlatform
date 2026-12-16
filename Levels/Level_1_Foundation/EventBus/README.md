@@ -21,8 +21,9 @@ ctest --test-dir build/events --output-on-failure
 ```
 
 ## حدود معلنة
-- DeadLetterQueue الحالية داخل الذاكرة فقط وليست تخزيناً دائماً.
-- Retry policy تحسب التأخير؛ لا توجد بعد إعادة محاولة تلقائية مدمجة في EventBus.
+- `DeadLetterQueue` هي النسخة المحدودة داخل الذاكرة؛ `EventDeadLetterStore` يقدم تخزيناً دائماً منفصلاً عبر ملف journal مخصص.
+- `EventDeliveryExecutor` ينفذ إعادة المحاولة للـ callback الذي يمرره المستهلك؛ لم يتم ربطه تلقائياً بدورة `EventBus::Publish` أو `PublishAsync` بعد.
+- `EventJournal` يسجل بايتات يوفرها المستهلك ولا يقوم وحده بترميز كل أنواع الأحداث أو ترحيل إصدارات المخططات. كما أن flush لا يعادل ضمان الكتابة على وسيط التخزين عند انقطاع الطاقة.
 - النقل الموزع لا يحتوي TCP/IPC implementation ولا تشفيراً أو مصادقة جاهزة؛ يلزم حقن Transport وSecurityProvider موثوقين.
 - لا يوجد ضمان exactly-once.
 - تكامل World وEngineRuntime وResourceManager واختباراتهم يجب أن يكتمل بعد هذه النواة؛ وجود target مستقل لا يثبت أن كل مستهلك في التطبيق يستخدمه.
