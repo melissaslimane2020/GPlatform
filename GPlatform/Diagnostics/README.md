@@ -1,17 +1,35 @@
 # GPlatform Diagnostics
 
-Standalone C++20 observability library. It provides bounded asynchronous logging, console/file/rotating/debugger/memory sinks, secret redaction, counters/gauges/histograms, trace spans, CPU scope profiling, health checks, crash reports, exporters and the functional observability modules below.
+GPlatform Diagnostics is the C++20 observability subsystem for recording, measuring, inspecting and exporting diagnostic information produced by GPlatform applications and engine modules.
 
-## Functional observability modules
+It is designed as a reusable library: application systems publish logs, metrics, spans and structured events through the public Diagnostics API. Diagnostics owns the collection primitives and their bounded in-process state; it does not own the renderer, scene, audio engine, editor or project lifecycle.
 
-- **TelemetryRecorder** stores timestamped, sequenced structured events in a bounded in-memory buffer. It validates names/attributes, reports overwritten-event counts, supports snapshots and destructive drains.
-- **Sampling** provides always-on, always-off, deterministic trace-ID probability sampling and parent-based sampling. A trace's probability decision is stable for a given trace ID within the same standard-library implementation.
-- **RollingAggregator** aggregates finite numeric samples per series, maintains bounded recent samples, and calculates count/sum/min/max/mean and p50/p95/p99 over the retained sample window.
-- **AlertEngine** evaluates metric snapshots against validated threshold rules, supports consecutive-breach activation, independent resolve thresholds (hysteresis), cooldowns and active/resolved transition events.
+> **Implementation status:** This document distinguishes working in-process functionality from capabilities that are not yet implemented. Telemetry, Sampling, Aggregation and Alerts are compiled C++ implementations, not network services or durable distributed observability infrastructure.
 
-These modules are compiled into GPlatform::Diagnostics, exported through Diagnostics.hpp, and covered by GPlatformDiagnosticsObservabilityTests. They are in-process primitives; this release does not claim a network telemetry exporter, durable event store, GPU profiler, distributed collector, or native Android/Linux crash dump support.
+## What the subsystem provides
 
-## Build independently
+| Area | Actual responsibility |
+|---|---|
+| Core / service | Shared diagnostic types, result/error reporting and service lifecycle. |
+| Logging / sinks | Asynchronous log queue, severity/category filtering, log statistics, redaction and pluggable sinks. |
+| Metrics | Counters, gauges, histograms, named metric registry and metric snapshots. |
+| Tracing | Trace IDs, parent-linked spans, scope-based span completion and Chrome Trace JSON export. |
+| Profiling | CPU wall-clock scope measurements and per-name call/total/min/max summaries. |
+| Telemetry | Bounded structured event recording with timestamps, sequence numbers, snapshots, draining and dropped-event accounting. |
+| Sampling | Always-on, always-off, trace-ID probability and parent-based sampling decisions. |
+| Aggregation | Per-series numeric aggregation and quantiles over a bounded recent sample window. |
+| Alerts | Metric threshold rules, consecutive-breach activation, resolve thresholds, cooldown and state-transition events. |
+| Health | Registered callback checks and health snapshots. |
+| Crash | Text crash reports and an opt-in terminate handler; native minidump support is platform-dependent. |
+| Export / storage | JSON, CSV, Prometheus text and Chrome Trace export, plus local diagnostic storage and log retention helpers. |
+
+## Read the implementation guide
+
+See [Diagnostics implementation and usage guide](docs/DIAGNOSTICS_GUIDE.md) for component responsibilities, public APIs, C++ examples, lifecycle and thread-safety notes, integration guidance, and a clear list of implemented and outstanding capabilities.
+
+## Build
+
+From the repository root:
 
 ~~~sh
 cmake -S GPlatform/Diagnostics -B build/diagnostics -DGPLATFORM_DIAGNOSTICS_BUILD_TESTS=ON
@@ -19,6 +37,30 @@ cmake --build build/diagnostics
 ctest --test-dir build/diagnostics --output-on-failure
 ~~~
 
-Requires a C++20 compiler and Threads. Include GPlatform/Diagnostics/Diagnostics.hpp and link GPlatform::Diagnostics.
+The library requires a C++20 compiler and Threads. The public target is GPlatform::Diagnostics. Include the umbrella header:
 
-Call DiagnosticsRuntime::Start() before using the singleton logger, and Stop() before host shutdown. Windows uses DbgHelp to write a real process minidump. Other platforms return DiagnosticError::Unsupported and do not create a fake dump.
+~~~cpp
+#include <GPlatform/Diagnostics/Diagnostics.hpp>
+~~~
+
+When using the service-managed logger, start Diagnostics before logging and stop it during orderly application shutdown:
+
+~~~cpp
+GPlatform::Diagnostics::DiagnosticsRuntime diagnostics;
+auto started = diagnostics.Start();
+if (!started) {
+    // Handle started.Error() and started.Message().
+}
+// Application work...
+auto stopped = diagnostics.Stop();
+~~~
+
+## Important boundaries
+
+- Telemetry events are held in a bounded in-memory buffer. They are not persisted or sent to a remote collector by TelemetryRecorder.
+- The rolling aggregator retains only a bounded recent sample set for quantiles. Count, sum, minimum, maximum and mean cover all observations since reset; p50/p95/p99 describe the retained sample window.
+- Probability sampling uses the C++ standard-library hash of the trace ID. It is repeatable within a given implementation/runtime, but is not a cross-platform stable sampling protocol.
+- Profiling currently measures CPU wall-clock duration. It is not a GPU timer, hardware-counter profiler or memory-allocation profiler.
+- Native crash dump support is not claimed on platforms where the implementation reports it unsupported.
+- An adapter instruments a subsystem only when it is actually called from that subsystem's execution path.
+- A documentation update is not evidence that the module has compiled or that tests have passed. Run the build and CTest commands above to validate the checkout.
