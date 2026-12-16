@@ -511,7 +511,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformTimelinePlaybackIntegrationTests
         Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/TimelinePlaybackIntegrationTests.cpp
         Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Timeline/TimelinePlaybackRuntime.cpp
-        src/Renderer/D3D11Viewport.cpp
+        Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11Viewport.cpp
     )
     target_include_directories(GPlatformTimelinePlaybackIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelinePlaybackIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
