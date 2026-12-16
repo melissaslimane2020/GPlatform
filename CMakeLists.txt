@@ -90,3 +90,879 @@ option(GPLATFORM_BUILD_TESTS "Build GPlatform core tests" OFF)
 
 if(GPLATFORM_BUILD_TESTS)
     enable_testing()
+
+    add_executable(GPlatformSubsystemDependencyTests
+        tests/Core/SubsystemDependencyGraphTests.cpp
+    )
+    target_include_directories(GPlatformSubsystemDependencyTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformSubsystemDependencyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SubsystemDependencies COMMAND GPlatformSubsystemDependencyTests)
+
+    add_executable(GPlatformCommandDependencyGraphTests
+        tests/Core/CommandDependencyGraphTests.cpp
+    )
+    target_include_directories(GPlatformCommandDependencyGraphTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformCommandDependencyGraphTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.CommandDependencyGraph COMMAND GPlatformCommandDependencyGraphTests)
+
+    add_executable(GPlatformCommandSchedulingTests
+        tests/Core/CommandSchedulingTests.cpp
+        src/Scene/SceneCommandProcessor.cpp
+    )
+    target_include_directories(GPlatformCommandSchedulingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformCommandSchedulingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(GPlatformCommandSchedulingTests PRIVATE GPlatformRuntime)
+    target_compile_options(GPlatformCommandSchedulingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.CommandScheduling COMMAND GPlatformCommandSchedulingTests)
+
+    add_executable(GPlatformStateMachineTests tests/Core/StateMachineTests.cpp)
+    target_include_directories(GPlatformStateMachineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformStateMachineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.RuntimeStateMachine COMMAND GPlatformStateMachineTests)
+
+    add_executable(GPlatformCoreTests
+        Levels/Level_1_Foundation/JobSystem/Tests/Integration/JobSystemTests.cpp
+    )
+    target_include_directories(GPlatformCoreTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_link_libraries(GPlatformCoreTests PRIVATE GPlatformJobSystem)
+    target_compile_options(GPlatformCoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    add_test(NAME GPlatform.JobSystem COMMAND GPlatformCoreTests)
+
+    add_executable(GPlatformJobSynchronizationTests
+        Levels/Level_1_Foundation/JobSystem/Tests/Concurrency/JobSynchronizationTests.cpp
+    )
+    target_include_directories(GPlatformJobSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformJobSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformJobSynchronizationTests PRIVATE GPlatformJobSystem)
+    add_test(NAME GPlatform.JobSynchronization COMMAND GPlatformJobSynchronizationTests)
+
+    add_executable(GPlatformJobContinuationTests
+        Levels/Level_1_Foundation/JobSystem/Tests/Unit/JobContinuationTests.cpp
+    )
+    target_include_directories(GPlatformJobContinuationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformJobContinuationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformJobContinuationTests PRIVATE GPlatformJobSystem)
+    add_test(NAME GPlatform.JobContinuation COMMAND GPlatformJobContinuationTests)
+
+    add_executable(GPlatformConfigurationSecurityTests
+        tests/Core/ConfigurationSecurityTests.cpp
+    )
+    target_include_directories(GPlatformConfigurationSecurityTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformConfigurationSecurityTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformConfigurationSecurityTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformConfigurationSecurityTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.ConfigurationSecurity COMMAND GPlatformConfigurationSecurityTests)
+
+    add_executable(GPlatformConfigurationValidationTests
+        tests/Core/ConfigurationValidationTests.cpp
+    )
+    target_include_directories(GPlatformConfigurationValidationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformConfigurationValidationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformConfigurationValidationTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.ConfigurationValidation COMMAND GPlatformConfigurationValidationTests)
+
+    add_executable(GPlatformConfigurationProfilesTests
+        tests/Core/ConfigurationProfilesTests.cpp
+    )
+    target_include_directories(GPlatformConfigurationProfilesTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformConfigurationProfilesTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformConfigurationProfilesTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.ConfigurationProfiles COMMAND GPlatformConfigurationProfilesTests)
+
+    add_executable(GPlatformConfigurationLayerStackTests
+        tests/Core/ConfigurationLayerStackTests.cpp
+    )
+    target_include_directories(GPlatformConfigurationLayerStackTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformConfigurationLayerStackTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformConfigurationLayerStackTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.ConfigurationLayerStack COMMAND GPlatformConfigurationLayerStackTests)
+
+    add_executable(GPlatformAtomicConfigurationPersistenceTests
+        tests/Core/AtomicConfigurationPersistenceTests.cpp
+    )
+    target_include_directories(GPlatformAtomicConfigurationPersistenceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformAtomicConfigurationPersistenceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAtomicConfigurationPersistenceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAtomicConfigurationPersistenceTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.AtomicConfigurationPersistence COMMAND GPlatformAtomicConfigurationPersistenceTests)
+
+    add_executable(GPlatformConfigurationTestingFrameworkTests
+        tests/Core/ConfigurationTestingFrameworkTests.cpp
+    )
+    target_include_directories(GPlatformConfigurationTestingFrameworkTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformConfigurationTestingFrameworkTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformConfigurationTestingFrameworkTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformConfigurationTestingFrameworkTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.ConfigurationTestingFramework COMMAND GPlatformConfigurationTestingFrameworkTests)
+
+    add_executable(GPlatformEntityRelationshipTests
+        tests/Core/EntityRelationshipManagerTests.cpp
+    )
+    target_include_directories(GPlatformEntityRelationshipTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformEntityRelationshipTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformEntityRelationshipTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.EntityRelationships COMMAND GPlatformEntityRelationshipTests)
+
+    add_executable(GPlatformWorldTransitionTests tests/Core/WorldTransitionSystemTests.cpp)
+    target_include_directories(GPlatformWorldTransitionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldTransitionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldTransitionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldTransitionTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.WorldTransitions COMMAND GPlatformWorldTransitionTests)
+    set_tests_properties(GPlatform.WorldTransitions PROPERTIES LABELS "world;transition;integration" TIMEOUT 60)
+
+    add_executable(GPlatformSceneTransitionFrameworkTests tests/Core/SceneTransitionFrameworkTests.cpp)
+    target_include_directories(GPlatformSceneTransitionFrameworkTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformSceneTransitionFrameworkTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSceneTransitionFrameworkTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSceneTransitionFrameworkTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.SceneTransitionFramework COMMAND GPlatformSceneTransitionFrameworkTests)
+    set_tests_properties(GPlatform.SceneTransitionFramework PROPERTIES LABELS "scene;transition;integration" TIMEOUT 60)
+
+    add_executable(GPlatformWorldHierarchyTests
+        tests/Core/WorldHierarchyManagerTests.cpp
+    )
+    target_include_directories(GPlatformWorldHierarchyTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformWorldHierarchyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldHierarchyTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.WorldHierarchy COMMAND GPlatformWorldHierarchyTests)
+
+    add_executable(GPlatformSceneInstancingTests
+        tests/Core/SceneInstancingSystemTests.cpp
+    )
+    target_include_directories(GPlatformSceneInstancingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformSceneInstancingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSceneInstancingTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.SceneInstancing COMMAND GPlatformSceneInstancingTests)
+    set_tests_properties(GPlatform.SceneInstancing PROPERTIES LABELS "scene;instancing;integration" TIMEOUT 60)
+
+    add_executable(GPlatformWorldResourceOwnershipTests
+        Levels/Level_1_Foundation/MemoryResources/Tests/Integration/WorldResourceOwnershipTests.cpp
+    )
+    target_include_directories(GPlatformWorldResourceOwnershipTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformWorldResourceOwnershipTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldResourceOwnershipTests PRIVATE GPlatformRuntime GPlatformLevel1MemoryResources)
+    add_test(NAME GPlatform.WorldResourceOwnership COMMAND GPlatformWorldResourceOwnershipTests)
+    set_tests_properties(GPlatform.WorldResourceOwnership PROPERTIES LABELS "world;resources;lifecycle" TIMEOUT 60)
+
+    add_executable(GPlatformUnknownComponentPreservationTests
+        tests/Core/UnknownComponentPreservationTests.cpp
+    )
+    target_include_directories(GPlatformUnknownComponentPreservationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformUnknownComponentPreservationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformUnknownComponentPreservationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformUnknownComponentPreservationTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.UnknownComponentPreservation COMMAND GPlatformUnknownComponentPreservationTests)
+    set_tests_properties(GPlatform.UnknownComponentPreservation PROPERTIES LABELS "scene;serialization;compatibility" TIMEOUT 60)
+
+    add_executable(GPlatformComponentReflectionTests
+        tests/Core/ComponentReflectionTests.cpp
+    )
+    target_include_directories(GPlatformComponentReflectionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformComponentReflectionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformComponentReflectionTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.ComponentReflection COMMAND GPlatformComponentReflectionTests)
+
+    add_executable(GPlatformCoreSystemsTests
+        tests/Core/CoreSystemsTests.cpp
+        src/Modeling/Geometry/MeshOperations.cpp
+        src/Scene/SceneManager.cpp
+    )
+    target_include_directories(GPlatformCoreSystemsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformCoreSystemsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformCoreSystemsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_link_libraries(GPlatformCoreSystemsTests PRIVATE GPlatformRuntime ole32 windowscodecs)
+    add_test(NAME GPlatform.CoreSystems COMMAND GPlatformCoreSystemsTests)
+
+    add_executable(GPlatformRuntimeSystemsTests tests/Core/RuntimeSystemsTests.cpp)
+    target_include_directories(GPlatformRuntimeSystemsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformRuntimeSystemsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRuntimeSystemsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_link_libraries(GPlatformRuntimeSystemsTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.RuntimeSystems COMMAND GPlatformRuntimeSystemsTests)
+
+    add_executable(GPlatformAsyncLoggerTests
+        tests/Core/AsyncLoggerTests.cpp
+        src/Core/Logger.cpp
+    )
+    target_include_directories(GPlatformAsyncLoggerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformAsyncLoggerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAsyncLoggerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.AsyncLogger COMMAND GPlatformAsyncLoggerTests)
+    set_tests_properties(GPlatform.AsyncLogger PROPERTIES TIMEOUT 60)
+
+
+
+
+    add_executable(GPlatformTracingTests
+        tests/Core/TracingTests.cpp
+        src/Core/Logger.cpp
+    )
+    target_include_directories(GPlatformTracingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTracingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTracingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.Tracing COMMAND GPlatformTracingTests)
+    set_tests_properties(GPlatform.Tracing PROPERTIES TIMEOUT 60)
+
+    add_executable(GPlatformFrameExecutionPipelineTests
+        tests/Core/FrameExecutionPipelineTests.cpp
+    )
+    target_include_directories(GPlatformFrameExecutionPipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformFrameExecutionPipelineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformFrameExecutionPipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformFrameExecutionPipelineTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.FrameExecutionPipeline COMMAND GPlatformFrameExecutionPipelineTests)
+
+    add_executable(GPlatformRuntimeDiagnosticsTests tests/Core/RuntimeDiagnosticsTests.cpp)
+    target_include_directories(GPlatformRuntimeDiagnosticsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformRuntimeDiagnosticsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRuntimeDiagnosticsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformRuntimeDiagnosticsTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.RuntimeDiagnostics COMMAND GPlatformRuntimeDiagnosticsTests)
+
+    add_library(GPlatformTestRuntimePlugin MODULE tests/Plugins/RuntimePluginTestPlugin.cpp)
+    target_include_directories(GPlatformTestRuntimePlugin PRIVATE
+        "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/tests/Plugins")
+    target_compile_definitions(GPlatformTestRuntimePlugin PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTestRuntimePlugin PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+
+    add_executable(GPlatformRuntimePluginTests tests/Core/RuntimePluginTests.cpp)
+    target_include_directories(GPlatformRuntimePluginTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/tests/Plugins")
+    target_compile_definitions(GPlatformRuntimePluginTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRuntimePluginTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformRuntimePluginTests PRIVATE GPlatformRuntime)
+    add_dependencies(GPlatformRuntimePluginTests GPlatformTestRuntimePlugin)
+    add_test(NAME GPlatform.RuntimePlugins COMMAND GPlatformRuntimePluginTests "$<TARGET_FILE:GPlatformTestRuntimePlugin>")
+
+    add_executable(GPlatformAudioTests tests/Core/AudioTests.cpp)
+    target_compile_definitions(GPlatformAudioTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAudioTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAudioTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.Audio COMMAND GPlatformAudioTests)
+
+    add_executable(GPlatformAudioSceneTests tests/Core/AudioSceneTests.cpp)
+    target_include_directories(GPlatformAudioSceneTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformAudioSceneTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAudioSceneTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAudioSceneTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.AudioScene COMMAND GPlatformAudioSceneTests)
+
+    add_executable(GPlatformRuntimeAudioSourceTests tests/Core/RuntimeAudioSourceTests.cpp)
+    target_include_directories(GPlatformRuntimeAudioSourceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformRuntimeAudioSourceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRuntimeAudioSourceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformRuntimeAudioSourceTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.RuntimeAudioSources COMMAND GPlatformRuntimeAudioSourceTests)
+
+    add_executable(GPlatformScenePickingTests tests/Core/ScenePickingTests.cpp)
+    target_include_directories(GPlatformScenePickingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformScenePickingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.ScenePicking COMMAND GPlatformScenePickingTests)
+
+    add_executable(GPlatformEditorEditIsolationTests tests/Core/EditorEditIsolationTests.cpp)
+    target_include_directories(GPlatformEditorEditIsolationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformEditorEditIsolationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformEditorEditIsolationTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformEditorEditIsolationTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.EditorEditIsolation COMMAND GPlatformEditorEditIsolationTests)
+
+    add_executable(GPlatformEditTransactionTests tests/Core/EditTransactionTests.cpp)
+    target_include_directories(GPlatformEditTransactionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformEditTransactionTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.EditTransactions COMMAND GPlatformEditTransactionTests)
+
+    add_executable(GPlatformSceneChangeHistoryTests tests/Core/SceneChangeHistoryTests.cpp)
+    target_include_directories(GPlatformSceneChangeHistoryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformSceneChangeHistoryTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SceneChangeHistory COMMAND GPlatformSceneChangeHistoryTests)
+
+    add_executable(GPlatformSceneRuntimeSynchronizationTests
+        tests/Core/SceneRuntimeSynchronizationTests.cpp
+    )
+    target_include_directories(GPlatformSceneRuntimeSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformSceneRuntimeSynchronizationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSceneRuntimeSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSceneRuntimeSynchronizationTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.SceneRuntimeSynchronization COMMAND GPlatformSceneRuntimeSynchronizationTests)
+    set_tests_properties(GPlatform.SceneRuntimeSynchronization PROPERTIES LABELS "scene;runtime;synchronization;integration" TIMEOUT 60)
+
+    add_executable(GPlatformSceneSchemaMigrationTests tests/Core/SceneSchemaMigrationTests.cpp)
+    target_include_directories(GPlatformSceneSchemaMigrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformSceneSchemaMigrationTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SceneSchemaMigration COMMAND GPlatformSceneSchemaMigrationTests)
+
+    add_executable(GPlatformSceneIntegrationStressTests tests/Core/SceneIntegrationStressTests.cpp)
+    target_include_directories(GPlatformSceneIntegrationStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformSceneIntegrationStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSceneIntegrationStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSceneIntegrationStressTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.SceneIntegrationStress COMMAND GPlatformSceneIntegrationStressTests)
+    set_tests_properties(GPlatform.SceneIntegrationStress PROPERTIES LABELS "scene;integration;stress" TIMEOUT 120)
+
+    # End-to-end performance and large-scene round-trip stress coverage.
+    add_executable(GPlatformSerializationBenchmarkStressTests tests/Core/SerializationBenchmarkStressTests.cpp)
+    target_include_directories(GPlatformSerializationBenchmarkStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformSerializationBenchmarkStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSerializationBenchmarkStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSerializationBenchmarkStressTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.SerializationBenchmarkStress COMMAND GPlatformSerializationBenchmarkStressTests)
+    set_tests_properties(GPlatform.SerializationBenchmarkStress PROPERTIES LABELS "scene;serialization;benchmark;stress" TIMEOUT 180)
+
+    add_executable(GPlatformSceneProfilerTests tests/Core/SceneProfilerTests.cpp)
+    target_include_directories(GPlatformSceneProfilerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformSceneProfilerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSceneProfilerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSceneProfilerTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.SceneProfiler COMMAND GPlatformSceneProfilerTests)
+    set_tests_properties(GPlatform.SceneProfiler PROPERTIES LABELS "scene;profiling;diagnostics;integration" TIMEOUT 60)
+
+    add_executable(GPlatformRuntimeApiTests tests/Core/RuntimeApiTests.cpp)
+    target_include_directories(GPlatformRuntimeApiTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformRuntimeApiTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRuntimeApiTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_link_libraries(GPlatformRuntimeApiTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.RuntimeApi COMMAND GPlatformRuntimeApiTests)
+
+    add_executable(GPlatformScreenRecorderConfigTests tests/Core/ScreenRecorderConfigTests.cpp)
+    target_include_directories(GPlatformScreenRecorderConfigTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformScreenRecorderConfigTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformScreenRecorderConfigTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.ScreenRecorderConfig COMMAND GPlatformScreenRecorderConfigTests)
+
+    add_executable(GPlatformMediaLibraryTests tests/Core/MediaLibraryTests.cpp)
+    target_include_directories(GPlatformMediaLibraryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformMediaLibraryTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformMediaLibraryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformMediaLibraryTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.MediaLibrary COMMAND GPlatformMediaLibraryTests)
+
+    add_executable(GPlatformProjectPersistenceTests tests/Core/ProjectPersistenceTests.cpp)
+    target_include_directories(GPlatformProjectPersistenceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformProjectPersistenceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformProjectPersistenceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformProjectPersistenceTests PRIVATE GPlatformRuntime ole32)
+    add_test(NAME GPlatform.ProjectPersistence COMMAND GPlatformProjectPersistenceTests)
+
+    add_executable(GPlatformTimelineEngineTests tests/Core/TimelineEngineTests.cpp)
+    target_include_directories(GPlatformTimelineEngineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTimelineEngineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTimelineEngineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTimelineEngineTests PRIVATE GPlatformRuntime ole32)
+    add_test(NAME GPlatform.TimelineEngine COMMAND GPlatformTimelineEngineTests)
+
+    add_executable(GPlatformPlaybackControllerTests tests/Core/PlaybackControllerTests.cpp)
+    target_include_directories(GPlatformPlaybackControllerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformPlaybackControllerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformPlaybackControllerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformPlaybackControllerTests PRIVATE ole32)
+    add_test(NAME GPlatform.PlaybackController COMMAND GPlatformPlaybackControllerTests)
+
+    add_executable(GPlatformMediaFoundationDecoderTests tests/Core/MediaFoundationDecoderTests.cpp)
+    target_include_directories(GPlatformMediaFoundationDecoderTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformMediaFoundationDecoderTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformMediaFoundationDecoderTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformMediaFoundationDecoderTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
+    add_test(NAME GPlatform.MediaFoundationDecoder COMMAND GPlatformMediaFoundationDecoderTests)
+
+    add_executable(GPlatformTimelineAudioMixerTests tests/Core/TimelineAudioMixerTests.cpp)
+    target_include_directories(GPlatformTimelineAudioMixerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformTimelineAudioMixerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.TimelineAudioMixer COMMAND GPlatformTimelineAudioMixerTests)
+
+    add_executable(GPlatformTimelineVideoCompositionTests tests/Core/TimelineVideoCompositionTests.cpp)
+    target_include_directories(GPlatformTimelineVideoCompositionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTimelineVideoCompositionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTimelineVideoCompositionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTimelineVideoCompositionTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.TimelineVideoComposition COMMAND GPlatformTimelineVideoCompositionTests)
+
+    add_executable(GPlatformTimelineColorCorrectionTests tests/Core/TimelineColorCorrectionTests.cpp)
+    target_include_directories(GPlatformTimelineColorCorrectionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTimelineColorCorrectionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTimelineColorCorrectionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTimelineColorCorrectionTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.TimelineColorCorrection COMMAND GPlatformTimelineColorCorrectionTests)
+
+    add_executable(GPlatformTimelineColorGradingTests tests/Core/TimelineColorGradingTests.cpp)
+    target_include_directories(GPlatformTimelineColorGradingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTimelineColorGradingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTimelineColorGradingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTimelineColorGradingTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.TimelineColorGrading COMMAND GPlatformTimelineColorGradingTests)
+
+    add_executable(GPlatformTimelineOfflineRendererTests tests/Core/TimelineOfflineRendererTests.cpp)
+    target_include_directories(GPlatformTimelineOfflineRendererTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTimelineOfflineRendererTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTimelineOfflineRendererTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTimelineOfflineRendererTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
+    add_test(NAME GPlatform.TimelineOfflineRenderer COMMAND GPlatformTimelineOfflineRendererTests)
+
+    add_executable(GPlatformTimelinePlaybackIntegrationTests
+        tests/Core/TimelinePlaybackIntegrationTests.cpp
+        src/Timeline/TimelinePlaybackRuntime.cpp
+        src/Renderer/D3D11Viewport.cpp
+    )
+    target_include_directories(GPlatformTimelinePlaybackIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTimelinePlaybackIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTimelinePlaybackIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTimelinePlaybackIntegrationTests PRIVATE
+        GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11SceneRenderer
+        d3d11 dxgi d3dcompiler windowscodecs ole32 mfplat mfreadwrite mfuuid
+    )
+    add_test(NAME GPlatform.TimelinePlaybackIntegration COMMAND GPlatformTimelinePlaybackIntegrationTests)
+    set_tests_properties(GPlatform.TimelinePlaybackIntegration PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+
+    # Full Timeline -> Scheduler/Decoder -> Composition/Mixer -> MP4 encode/readback.
+    # Return code 77 is reserved for machines without an available MF H.264/AAC encoder.
+    add_executable(GPlatformTimelineExportIntegrationTests
+        tests/Core/TimelineExportIntegrationTests.cpp
+    )
+    target_include_directories(GPlatformTimelineExportIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTimelineExportIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTimelineExportIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTimelineExportIntegrationTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
+    add_test(NAME GPlatform.TimelineExportIntegration COMMAND GPlatformTimelineExportIntegrationTests)
+    set_tests_properties(GPlatform.TimelineExportIntegration PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+
+    add_executable(GPlatformMediaProcessingTests tests/Core/MediaProcessingTests.cpp)
+    target_include_directories(GPlatformMediaProcessingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformMediaProcessingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformMediaProcessingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformMediaProcessingTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.MediaProcessing COMMAND GPlatformMediaProcessingTests)
+
+    add_executable(GPlatformThemeTests
+        tests/Core/ThemeTests.cpp
+        src/Editor/Theme.cpp
+        src/Editor/ThemeDesigner.cpp
+        src/Editor/ThemeTokens.cpp
+        src/Editor/ThemeDesignerModel.cpp
+        src/Editor/ThemeChangeDispatcher.cpp
+        src/Editor/ThemePreviewSession.cpp
+        src/Editor/WidgetStylingEngine.cpp
+        src/Editor/Win32WidgetStylingAdapter.cpp
+    )
+    target_include_directories(GPlatformThemeTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformThemeTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformThemeTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformThemeTests PRIVATE comctl32 comdlg32 user32 gdi32)
+    add_test(NAME GPlatform.Theme COMMAND GPlatformThemeTests)
+
+    add_executable(GPlatformThemeDesignerTests
+        tests/Core/ThemeDesignerTests.cpp
+        src/Editor/Theme.cpp
+        src/Editor/ThemeDesigner.cpp
+        src/Editor/ThemeTokens.cpp
+        src/Editor/ThemeDesignerModel.cpp
+        src/Editor/ThemeChangeDispatcher.cpp
+        src/Editor/ThemePreviewSession.cpp
+        src/Editor/WidgetStylingEngine.cpp
+        src/Editor/Win32WidgetStylingAdapter.cpp
+    )
+    target_include_directories(GPlatformThemeDesignerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformThemeDesignerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformThemeDesignerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformThemeDesignerTests PRIVATE comctl32 comdlg32 user32 gdi32 ole32)
+    add_test(NAME GPlatform.ThemeDesigner COMMAND GPlatformThemeDesignerTests)
+
+    add_executable(GPlatformThemePreviewTests
+        tests/Core/ThemePreviewTests.cpp
+        src/Editor/Theme.cpp
+        src/Editor/ThemeDesigner.cpp
+        src/Editor/ThemeDesignerModel.cpp
+        src/Editor/ThemeTokens.cpp
+        src/Editor/ThemeChangeDispatcher.cpp
+        src/Editor/ThemePreviewSession.cpp
+        src/Editor/WidgetStylingEngine.cpp
+        src/Editor/Win32WidgetStylingAdapter.cpp
+    )
+    target_include_directories(GPlatformThemePreviewTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformThemePreviewTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformThemePreviewTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformThemePreviewTests PRIVATE comctl32 comdlg32 user32 gdi32 ole32)
+    add_test(NAME GPlatform.ThemePreview COMMAND GPlatformThemePreviewTests)
+
+    add_executable(GPlatformThemeProfileTests
+        tests/Core/ThemeProfileTests.cpp
+        src/Editor/Theme.cpp
+        src/Editor/ThemeDesigner.cpp
+        src/Editor/ThemeTokens.cpp
+        src/Editor/ThemeProfile.cpp
+        src/Editor/ThemeRepository.cpp
+        src/Editor/ThemeDesignerModel.cpp
+        src/Editor/ThemeChangeDispatcher.cpp
+        src/Editor/ThemePreviewSession.cpp
+        src/Editor/WidgetStylingEngine.cpp
+        src/Editor/Win32WidgetStylingAdapter.cpp
+    )
+    target_include_directories(GPlatformThemeProfileTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformThemeProfileTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformThemeProfileTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformThemeProfileTests PRIVATE comctl32 comdlg32 user32 gdi32 ole32)
+    add_test(NAME GPlatform.ThemeProfiles COMMAND GPlatformThemeProfileTests)
+
+    add_executable(GPlatformWin32WidgetStylingAdapterTests
+        tests/Core/Win32WidgetStylingAdapterTests.cpp
+        src/Editor/Win32WidgetStylingAdapter.cpp
+        src/Editor/WidgetStylingEngine.cpp
+    )
+    target_include_directories(GPlatformWin32WidgetStylingAdapterTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWin32WidgetStylingAdapterTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWin32WidgetStylingAdapterTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWin32WidgetStylingAdapterTests PRIVATE comctl32 user32 gdi32)
+    add_test(NAME GPlatform.Win32WidgetStylingAdapter COMMAND GPlatformWin32WidgetStylingAdapterTests)
+
+    add_executable(GPlatformThemeLayoutTests tests/Core/ThemeLayoutTests.cpp)
+    target_include_directories(GPlatformThemeLayoutTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformThemeLayoutTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.ThemeLayout COMMAND GPlatformThemeLayoutTests)
+
+    add_executable(GPlatformThemeTokenTests
+        tests/Core/ThemeTokenTests.cpp
+        src/Editor/ThemeTokens.cpp
+    )
+    target_include_directories(GPlatformThemeTokenTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformThemeTokenTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformThemeTokenTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.ThemeTokens COMMAND GPlatformThemeTokenTests)
+
+    add_executable(GPlatformWidgetStylingEngineTests
+        tests/Core/WidgetStylingEngineTests.cpp
+        src/Editor/WidgetStylingEngine.cpp
+        src/Editor/Win32WidgetStylingAdapter.cpp
+    )
+    target_include_directories(GPlatformWidgetStylingEngineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWidgetStylingEngineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWidgetStylingEngineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.WidgetStylingEngine COMMAND GPlatformWidgetStylingEngineTests)
+
+    add_executable(GPlatformSceneCommandParserTests
+        tests/Core/SceneCommandParserTests.cpp
+        src/Scene/SceneCommandProcessor.cpp
+    )
+    target_include_directories(GPlatformSceneCommandParserTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformSceneCommandParserTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSceneCommandParserTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SceneCommandParser COMMAND GPlatformSceneCommandParserTests)
+
+    add_executable(GPlatformEntityTargetResolutionTests
+        tests/Core/EntityTargetResolutionTests.cpp
+        src/Scene/SceneCommandProcessor.cpp
+    )
+    target_include_directories(GPlatformEntityTargetResolutionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformEntityTargetResolutionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformEntityTargetResolutionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformEntityTargetResolutionTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.EntityTargetResolution COMMAND GPlatformEntityTargetResolutionTests)
+endif()
+
+if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
+    foreach(target IN ITEMS GPlatformCoreTests GPlatformConfigurationValidationTests GPlatformCoreSystemsTests GPlatformRuntimeSystemsTests GPlatformRuntimePluginTests GPlatformTestRuntimePlugin GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformScreenRecorderConfigTests GPlatformMediaLibraryTests GPlatformProjectPersistenceTests GPlatformMediaProcessingTests GPlatformTimelineEngineTests GPlatformPlaybackControllerTests GPlatformMediaFoundationDecoderTests GPlatformTimelineAudioMixerTests GPlatformTimelinePlaybackIntegrationTests GPlatformTimelineExportIntegrationTests GPlatformConfigurationProfilesTests GPlatformConfigurationLayerStackTests GPlatformAtomicConfigurationPersistenceTests GPlatformConfigurationTestingFrameworkTests GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests GPlatformTimelineColorGradingTests GPlatformThemeTests GPlatformThemeDesignerTests GPlatformThemeProfileTests GPlatformThemeLayoutTests GPlatformThemeTokenTests GPlatformWidgetStylingEngineTests GPlatformWin32WidgetStylingAdapterTests GPlatformSceneCommandParserTests)
+        if(TARGET ${target})
+            target_compile_options(${target} PRIVATE /fsanitize=address)
+            target_link_options(${target} PRIVATE /fsanitize=address)
+        endif()
+    endforeach()
+endif()
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformRuntimeFaultRecoveryTests
+        tests/Core/RuntimeFaultRecoveryTests.cpp
+    )
+    target_include_directories(GPlatformRuntimeFaultRecoveryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformRuntimeFaultRecoveryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformRuntimeFaultRecoveryTests PRIVATE GPlatformJobSystem)
+    add_test(NAME GPlatform.RuntimeFaultRecovery COMMAND GPlatformRuntimeFaultRecoveryTests)
+endif()
+
+if(GPLATFORM_BUILD_STRESS_TESTS)
+    enable_testing()
+
+    add_executable(GPlatformStressTests
+        tests/Core/StressSanitizerTests.cpp
+        src/Core/Logger.cpp
+        src/Scene/SceneManager.cpp
+    )
+    target_include_directories(GPlatformStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_link_libraries(GPlatformStressTests PRIVATE GPlatformRuntime ole32 psapi)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformStressTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformStressTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.StressSanitizer COMMAND GPlatformStressTests --profile smoke)
+    set_tests_properties(GPlatform.StressSanitizer PROPERTIES LABELS "stress;sanitizer-ready" TIMEOUT 180)
+ 
+
+    add_executable(GPlatformECSStressIntegrationTests
+        tests/Core/ECSStressIntegrationTests.cpp
+    )
+    target_include_directories(GPlatformECSStressIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformECSStressIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformECSStressIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformECSStressIntegrationTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformECSStressIntegrationTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformECSStressIntegrationTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.ECSStressIntegration COMMAND GPlatformECSStressIntegrationTests)
+    set_tests_properties(GPlatform.ECSStressIntegration PROPERTIES LABELS "stress;ecs;integration" TIMEOUT 120)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldLifecycleTests
+        tests/Core/WorldLifecycleTests.cpp
+    )
+    target_include_directories(GPlatformWorldLifecycleTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldLifecycleTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldLifecycleTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldLifecycleTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldLifecycleTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldLifecycleTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldLifecycle COMMAND GPlatformWorldLifecycleTests)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldStreamingTests
+        tests/Core/WorldStreamingSystemTests.cpp
+    )
+    target_include_directories(GPlatformWorldStreamingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldStreamingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldStreamingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldStreamingTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldStreamingTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldStreamingTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldStreaming COMMAND GPlatformWorldStreamingTests)
+    set_tests_properties(GPlatform.WorldStreaming PROPERTIES LABELS "world;streaming;integration" TIMEOUT 60)
+endif()
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformMultiWorldManagerTests
+        tests/Core/MultiWorldManagerTests.cpp
+    )
+    target_include_directories(GPlatformMultiWorldManagerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformMultiWorldManagerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformMultiWorldManagerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformMultiWorldManagerTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformMultiWorldManagerTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformMultiWorldManagerTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.MultiWorldManager COMMAND GPlatformMultiWorldManagerTests)
+    set_tests_properties(GPlatform.MultiWorldManager PROPERTIES LABELS "world;multi-world;integration" TIMEOUT 60)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformDifferentialSceneSnapshotTests
+        tests/Core/DifferentialSceneSnapshotSystemTests.cpp
+    )
+    target_include_directories(GPlatformDifferentialSceneSnapshotTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformDifferentialSceneSnapshotTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformDifferentialSceneSnapshotTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformDifferentialSceneSnapshotTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformDifferentialSceneSnapshotTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformDifferentialSceneSnapshotTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.DifferentialSceneSnapshots COMMAND GPlatformDifferentialSceneSnapshotTests)
+    set_tests_properties(GPlatform.DifferentialSceneSnapshots PROPERTIES
+        LABELS "scene;snapshots;differential;integration" TIMEOUT 60)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldPersistenceTests
+        tests/Core/WorldPersistenceSystemTests.cpp
+    )
+    target_include_directories(GPlatformWorldPersistenceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldPersistenceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldPersistenceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldPersistenceTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldPersistenceTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldPersistenceTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldPersistence COMMAND GPlatformWorldPersistenceTests)
+    set_tests_properties(GPlatform.WorldPersistence PROPERTIES LABELS "world;persistence;integration" TIMEOUT 60)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldStateSynchronizationTests
+        tests/Core/WorldStateSynchronizationTests.cpp
+    )
+    target_include_directories(GPlatformWorldStateSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldStateSynchronizationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldStateSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldStateSynchronizationTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldStateSynchronizationTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldStateSynchronizationTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldStateSynchronization COMMAND GPlatformWorldStateSynchronizationTests)
+    set_tests_properties(GPlatform.WorldStateSynchronization PROPERTIES LABELS "world;synchronization;concurrency" TIMEOUT 60)
+endif()
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldRecoveryTests
+        tests/Core/WorldRecoverySystemTests.cpp
+    )
+    target_include_directories(GPlatformWorldRecoveryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldRecoveryTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldRecoveryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldRecoveryTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldRecoveryTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldRecoveryTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldRecovery COMMAND GPlatformWorldRecoveryTests)
+    set_tests_properties(GPlatform.WorldRecovery PROPERTIES LABELS "world;recovery;validation;integration" TIMEOUT 60)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformWorldIntegrationStressTests
+        tests/Core/WorldIntegrationStressTests.cpp
+    )
+    target_include_directories(GPlatformWorldIntegrationStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformWorldIntegrationStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformWorldIntegrationStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformWorldIntegrationStressTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformWorldIntegrationStressTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformWorldIntegrationStressTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.WorldIntegrationStress COMMAND GPlatformWorldIntegrationStressTests)
+    set_tests_properties(GPlatform.WorldIntegrationStress PROPERTIES
+        LABELS "world;integration;stress;concurrency" TIMEOUT 180)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformAdditiveSceneLoadingTests
+        tests/Core/AdditiveSceneLoadingTests.cpp
+    )
+    target_include_directories(GPlatformAdditiveSceneLoadingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformAdditiveSceneLoadingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAdditiveSceneLoadingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAdditiveSceneLoadingTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformAdditiveSceneLoadingTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformAdditiveSceneLoadingTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.AdditiveSceneLoading COMMAND GPlatformAdditiveSceneLoadingTests)
+    set_tests_properties(GPlatform.AdditiveSceneLoading PROPERTIES
+        LABELS "scene;additive;async;integration" TIMEOUT 90)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformAsyncSceneSavePipelineTests
+        tests/Core/AsyncSceneSavePipelineTests.cpp
+    )
+    target_include_directories(GPlatformAsyncSceneSavePipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformAsyncSceneSavePipelineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAsyncSceneSavePipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAsyncSceneSavePipelineTests PRIVATE GPlatformRuntime)
+    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
+        target_compile_options(GPlatformAsyncSceneSavePipelineTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformAsyncSceneSavePipelineTests PRIVATE /fsanitize=address)
+    endif()
+    add_test(NAME GPlatform.AsyncSceneSavePipeline COMMAND GPlatformAsyncSceneSavePipelineTests)
+    set_tests_properties(GPlatform.AsyncSceneSavePipeline PROPERTIES
+        LABELS "scene;serialization;async;save;integration" TIMEOUT 90)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformSceneReferenceManagementTests
+        tests/Core/SceneReferenceManagementTests.cpp
+    )
+    target_include_directories(GPlatformSceneReferenceManagementTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformSceneReferenceManagementTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSceneReferenceManagementTests PRIVATE ole32)
+    add_test(NAME GPlatform.SceneReferenceManagement COMMAND GPlatformSceneReferenceManagementTests)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformAssetReferenceResolutionTests
+        tests/Core/AssetReferenceResolutionTests.cpp
+    )
+    target_include_directories(GPlatformAssetReferenceResolutionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformAssetReferenceResolutionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformAssetReferenceResolutionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAssetReferenceResolutionTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.AssetReferenceResolution COMMAND GPlatformAssetReferenceResolutionTests)
+    set_tests_properties(GPlatform.AssetReferenceResolution PROPERTIES
+        LABELS "assets;references;recovery;integration" TIMEOUT 60)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformTransactionalSceneStoreTests
+        tests/Core/TransactionalSceneStoreTests.cpp
+    )
+    target_include_directories(GPlatformTransactionalSceneStoreTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformTransactionalSceneStoreTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTransactionalSceneStoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTransactionalSceneStoreTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.TransactionalSceneStore COMMAND GPlatformTransactionalSceneStoreTests)
+    set_tests_properties(GPlatform.TransactionalSceneStore PROPERTIES
+        LABELS "scene;serialization;transaction;rollback;integration" TIMEOUT 60)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformCommandHistoryStoreTests
+        tests/Core/CommandHistoryStoreTests.cpp
+    )
+    target_include_directories(GPlatformCommandHistoryStoreTests PRIVATE "\${PROJECT_SOURCE_DIR}/include")
+    target_compile_options(GPlatformCommandHistoryStoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.CommandHistoryStore COMMAND GPlatformCommandHistoryStoreTests)
+    set_tests_properties(GPlatform.CommandHistoryStore PROPERTIES
+        LABELS "scene;commands;history;persistence" TIMEOUT 30)
+endif()
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformCommandPermissionSystemTests
+        tests/Core/CommandPermissionSystemTests.cpp
+        src/Scene/SceneCommandProcessor.cpp
+    )
+    target_include_directories(GPlatformCommandPermissionSystemTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(GPlatformCommandPermissionSystemTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformCommandPermissionSystemTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformCommandPermissionSystemTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.CommandPermissionSystem COMMAND GPlatformCommandPermissionSystemTests)
+    set_tests_properties(GPlatform.CommandPermissionSystem PROPERTIES
+        LABELS "scene;commands;security;authorization" TIMEOUT 60)
+endif()
+
+
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformJobSystemFailureRecoveryTests
+        Levels/Level_1_Foundation/JobSystem/Tests/FailureRecovery/JobSystemFailureRecoveryTests.cpp
+    )
+    target_link_libraries(GPlatformJobSystemFailureRecoveryTests PRIVATE GPlatformJobSystem)
+    target_compile_options(GPlatformJobSystemFailureRecoveryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.JobSystemFailureRecovery COMMAND GPlatformJobSystemFailureRecoveryTests)
+
+    add_executable(GPlatformJobSystemStressTests
+        Levels/Level_1_Foundation/JobSystem/Tests/Stress/JobSystemStressTests.cpp
+    )
+    target_link_libraries(GPlatformJobSystemStressTests PRIVATE GPlatformJobSystem)
+    target_compile_options(GPlatformJobSystemStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.JobSystemStress COMMAND GPlatformJobSystemStressTests)
+    set_tests_properties(GPlatform.JobSystemStress PROPERTIES LABELS "jobs;stress;concurrency" TIMEOUT 120)
+endif()
