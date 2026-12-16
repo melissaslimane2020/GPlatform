@@ -16,6 +16,10 @@ level-based architecture.
   environment structure, and the runtime-facing scene/world model.
 - **Level_4_3D_Content_Creation_and_Editing** — authoring and editing tools for
   creating the 3D objects, meshes, and content that are placed into scenes.
+- **Level_5_Rendering_and_3D_Engine** — the runtime graphics and rendering layer
+  that transforms scene and 3D content data into frames displayed on screen,
+  including GPU resource representation, render pipelines, shaders, lighting,
+  render targets, post-processing, and final presentation.
 
 A level directory is introduced only with an explicit architectural scope and
 documentation. Concrete modules, build targets, public APIs, and verification
@@ -28,6 +32,7 @@ not claim that those systems already exist.
 - Level 2 may depend on Level 1.
 - Level 3 may depend on Levels 1 and 2.
 - Level 4 may depend on Levels 1, 2, and 3.
+- Level 5 may depend on Levels 1, 2, 3, and 4.
 - Each subsequent level may depend only on itself and lower levels.
 - Circular dependencies are forbidden.
 
@@ -41,6 +46,7 @@ their existing locations until a reviewed migration can preserve compatibility.
 
 See [Level 1 Foundation](Level_1_Foundation/README.md),
 [Level 2 Project and Asset Content Management](Level_2_Project_Asset_Content_Management/README.md),
-[Level 3 3D World and Scenes](Level_3_3D_World_and_Scenes/README.md), and
-[Level 4 3D Content Creation and Editing](Level_4_3D_Content_Creation_and_Editing/README.md)
+[Level 3 3D World and Scenes](Level_3_3D_World_and_Scenes/README.md),
+[Level 4 3D Content Creation and Editing](Level_4_3D_Content_Creation_and_Editing/README.md),
+and [Level 5 Rendering and 3D Engine](Level_5_Rendering_and_3D_Engine/README.md)
 for their current module boundaries and ownership scopes.
