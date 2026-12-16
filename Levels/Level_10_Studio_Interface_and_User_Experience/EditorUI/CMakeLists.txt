@@ -1,17 +1,6 @@
 add_library(GPlatformEditorUI STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/CreatorStudioWindow.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/EditorPanels.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/Theme.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeChangeDispatcher.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeDesigner.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeDesignerModel.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemePreviewSession.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeProfile.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeProfilesDialog.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeRepository.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ThemeTokens.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/WidgetStylingEngine.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/Win32WidgetStylingAdapter.cpp"
 )
 
 target_include_directories(GPlatformEditorUI
@@ -23,7 +12,7 @@ target_include_directories(GPlatformEditorUI
 target_compile_definitions(GPlatformEditorUI PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 
 target_link_libraries(GPlatformEditorUI
-    PUBLIC GPlatformRuntime
+    PUBLIC GPlatformRuntime GPlatformThemeSystem
     PRIVATE comctl32 comdlg32 user32 gdi32 ole32
 )
 

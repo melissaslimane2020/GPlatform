@@ -9,7 +9,7 @@ This directory is the sole authoritative home for the GPlatform editor user-inte
 - System tests: `tests/`
 - Build integration: this module's `CMakeLists.txt`
 
-The module owns editor panels and workspace windows, Creator Studio windows, theme design and preview sessions, theme profiles and repositories, widget styling, and the Win32 styling adapter.
+The module owns editor panels and workspace windows, and Creator Studio windows.
 
 ## Integration
 
