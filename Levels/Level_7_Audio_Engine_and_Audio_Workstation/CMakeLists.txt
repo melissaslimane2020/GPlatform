@@ -6,4 +6,6 @@ add_subdirectory(AudioDSP)
 add_subdirectory(VoiceManagement)
 # System 66 must be defined before Engine links its public target.
 add_subdirectory(AudioDeviceRecovery)
+# System 67 owns DSP quality metrics and PCM artifact diagnostics.
+add_subdirectory(AudioQualityDiagnostics)
 add_subdirectory(Engine)

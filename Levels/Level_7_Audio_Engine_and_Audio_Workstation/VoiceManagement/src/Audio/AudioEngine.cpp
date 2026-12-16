@@ -103,14 +103,7 @@ struct AudioBusDspNode {
     std::atomic<std::uint64_t> dspProcessingNanoseconds{0}, maxDspProcessingNanoseconds{0};
     std::atomic<std::uint64_t> chainPublications{0}, chainsRetired{0}, chainsReclaimed{0}, retirementBackpressure{0};
     std::atomic<std::uint64_t> crossfadeFrames{0}, gainRampFramesProcessed{0};
-    std::atomic<float> peakLevel{0.0f}, rmsLevel{0.0f};
-    std::atomic<std::uint64_t> artifactAnalyzedSamples{0}, artifactAnalyzedBlocks{0};
-    std::atomic<std::uint64_t> artifactClickCandidates{0}, artifactClippedSamples{0};
-    std::atomic<std::uint64_t> artifactNonFiniteSamples{0}, artifactSilentBlocks{0};
-    std::atomic<std::uint64_t> artifactBoundaryDiscontinuities{0};
-    std::atomic<float> artifactMaximumPeak{0.0f}, artifactMaximumAdjacentDelta{0.0f};
-    std::array<float, AudioDspChain::MaxChannels> artifactPreviousFrame{};
-    bool artifactHasPreviousFrame = false;
+    AudioQualityDiagnostics qualityDiagnostics;
     std::atomic<std::uint32_t> maxActiveReaders{0};
     std::uint32_t sampleRate = 48000;
     std::atomic<bool> processingEnabled{true};
@@ -310,55 +303,7 @@ static void AudioBusDspProcess(ma_node* node, const float** input, ma_uint32* in
         }
     }
     dsp->gainRampFramesProcessed.fetch_add(gainRampFramesProcessed, std::memory_order_relaxed);
-    float blockPeak = 0.0f;
-    double blockSquareSum = 0.0;
-    std::uint64_t clickCandidates = 0, clippedSamples = 0, nonFiniteSamples = 0;
-    std::uint64_t boundaryDiscontinuities = 0;
-    float blockMaximumDelta = 0.0f;
-    bool blockSilent = sampleCount != 0;
-    constexpr float clickThreshold = 0.8f;
-    constexpr float clippingThreshold = 0.999f;
-    for (ma_uint32 frame = 0; frame < frames; ++frame) {
-        for (ma_uint32 channel = 0; channel < channels; ++channel) {
-            const std::size_t index = static_cast<std::size_t>(frame) * channels + channel;
-            const float raw = output[0][index];
-            if (!std::isfinite(raw)) {
-                ++nonFiniteSamples;
-                output[0][index] = 0.0f; // Keep invalid floating-point values out of the device path.
-            }
-            const float value = output[0][index];
-            const float magnitude = std::abs(value);
-            blockPeak = (std::max)(blockPeak, magnitude);
-            blockSquareSum += static_cast<double>(value) * static_cast<double>(value);
-            if (magnitude >= clippingThreshold) ++clippedSamples;
-            if (magnitude > 1.0e-5f) blockSilent = false;
-            if (dsp->artifactHasPreviousFrame) {
-                const float delta = std::abs(value - dsp->artifactPreviousFrame[channel]);
-                blockMaximumDelta = (std::max)(blockMaximumDelta, delta);
-                if (delta >= clickThreshold) {
-                    ++clickCandidates;
-                    if (frame == 0) ++boundaryDiscontinuities;
-                }
-            }
-            dsp->artifactPreviousFrame[channel] = value;
-        }
-        dsp->artifactHasPreviousFrame = true;
-    }
-    if (blockSilent) dsp->artifactSilentBlocks.fetch_add(1, std::memory_order_relaxed);
-    dsp->artifactAnalyzedSamples.fetch_add(sampleCount, std::memory_order_relaxed);
-    dsp->artifactAnalyzedBlocks.fetch_add(1, std::memory_order_relaxed);
-    dsp->artifactClickCandidates.fetch_add(clickCandidates, std::memory_order_relaxed);
-    dsp->artifactClippedSamples.fetch_add(clippedSamples, std::memory_order_relaxed);
-    dsp->artifactNonFiniteSamples.fetch_add(nonFiniteSamples, std::memory_order_relaxed);
-    dsp->artifactBoundaryDiscontinuities.fetch_add(boundaryDiscontinuities, std::memory_order_relaxed);
-    auto maximumPeak = dsp->artifactMaximumPeak.load(std::memory_order_relaxed);
-    while (blockPeak > maximumPeak && !dsp->artifactMaximumPeak.compare_exchange_weak(
-        maximumPeak, blockPeak, std::memory_order_relaxed, std::memory_order_relaxed)) {}
-    auto maximumDelta = dsp->artifactMaximumAdjacentDelta.load(std::memory_order_relaxed);
-    while (blockMaximumDelta > maximumDelta && !dsp->artifactMaximumAdjacentDelta.compare_exchange_weak(
-        maximumDelta, blockMaximumDelta, std::memory_order_relaxed, std::memory_order_relaxed)) {}
-    dsp->peakLevel.store(blockPeak, std::memory_order_relaxed);
-    dsp->rmsLevel.store(sampleCount == 0 ? 0.0f : static_cast<float>(std::sqrt(blockSquareSum / static_cast<double>(sampleCount))), std::memory_order_relaxed);
+    dsp->qualityDiagnostics.ProcessBlock(output[0], frames, channels);
     dsp->activeReaders.fetch_sub(1, std::memory_order_seq_cst);
     const auto callbackEnd = std::chrono::steady_clock::now();
     const auto elapsed = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(callbackEnd - callbackStart).count());
@@ -2445,27 +2390,17 @@ AudioDspRuntimeStats AudioEngine::GetBusDspRuntimeStats(const std::string& name)
     result.estimatedCpuLoad = audioSeconds > 0.0 ? measuredSeconds / audioSeconds : 0.0;
     const double measuredDspSeconds = static_cast<double>(result.dspProcessingNanoseconds) / 1.0e9;
     result.estimatedDspCpuLoad = audioSeconds > 0.0 ? measuredDspSeconds / audioSeconds : 0.0;
-    result.peakLevel = node.peakLevel.load(std::memory_order_relaxed);
-    result.rmsLevel = node.rmsLevel.load(std::memory_order_relaxed);
+    const auto qualityStats = node.qualityDiagnostics.GetStats();
+    result.peakLevel = qualityStats.peakLevel;
+    result.rmsLevel = qualityStats.rmsLevel;
     return result;
 }
-AudioArtifactDetectionStats AudioEngine::GetBusArtifactDetectionStats(const std::string& name) const noexcept {
-    AudioArtifactDetectionStats result{};
-    if (!m_state) return result;
+AudioQualityDiagnosticsStats AudioEngine::GetBusQualityDiagnosticsStats(const std::string& name) const noexcept {
+    if (!m_state) return {};
     std::scoped_lock lock(m_state->mutex);
     const auto it = m_state->buses.find(name);
-    if (!m_state->initialized || it == m_state->buses.end()) return result;
-    const auto& node = it->second->dspNode;
-    result.analyzedSamples = node.artifactAnalyzedSamples.load(std::memory_order_relaxed);
-    result.analyzedBlocks = node.artifactAnalyzedBlocks.load(std::memory_order_relaxed);
-    result.clickCandidates = node.artifactClickCandidates.load(std::memory_order_relaxed);
-    result.clippedSamples = node.artifactClippedSamples.load(std::memory_order_relaxed);
-    result.nonFiniteSamples = node.artifactNonFiniteSamples.load(std::memory_order_relaxed);
-    result.silentBlocks = node.artifactSilentBlocks.load(std::memory_order_relaxed);
-    result.boundaryDiscontinuities = node.artifactBoundaryDiscontinuities.load(std::memory_order_relaxed);
-    result.maximumSamplePeak = node.artifactMaximumPeak.load(std::memory_order_relaxed);
-    result.maximumAdjacentDelta = node.artifactMaximumAdjacentDelta.load(std::memory_order_relaxed);
-    return result;
+    if (!m_state->initialized || it == m_state->buses.end()) return {};
+    return it->second->dspNode.qualityDiagnostics.GetStats();
 }
 
 bool AudioEngine::SetBusDspGain(const std::string& name, float gain) noexcept {
