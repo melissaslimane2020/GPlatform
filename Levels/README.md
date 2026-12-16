@@ -37,6 +37,10 @@ level-based architecture.
   capture and recording subsystem, including capture sessions, frame timing,
   audio acquisition, encoding/muxing, creator overlays, annotations, output
   validation, and handoff to the asset and video-editing workflows.
+- **Level_10_Studio_Interface_and_User_Experience** — the application-facing
+  studio shell and UX layer, including navigation, workspace composition,
+  dockable panels, command routing, preferences, accessibility, and coherent
+  desktop and Android interaction patterns.
 
 A level directory is introduced only with an explicit architectural scope and
 documentation. Concrete modules, build targets, public APIs, and verification
@@ -54,6 +58,7 @@ not claim that those systems already exist.
 - Level 7 may depend on Levels 1 through 6 through explicit public contracts.
 - Level 8 may depend on Levels 1 through 7 through explicit public contracts.
 - Level 9 may depend on Levels 1 through 8 through explicit public contracts.
+- Level 10 may depend on Levels 1 through 9 through explicit public contracts.
 - Each subsequent level may depend only on itself and lower levels.
 - Lower levels must not depend on higher levels; integrations between higher
   levels must preserve ownership boundaries and use dependency inversion or
@@ -76,5 +81,6 @@ See [Level 1 Foundation](Level_1_Foundation/README.md),
 [Level 6 Game Runtime and Execution](Level_6_Game_Runtime_and_Execution/README.md),
 [Level 7 Audio Engine and Audio Workstation](Level_7_Audio_Engine_and_Audio_Workstation/README.md),
 [Level 8 Video Editing Studio](Level_8_Video_Editing_Studio/README.md),
-and [Level 9 Screen Recording and Content Creation](Level_9_Screen_Recording_and_Content_Creation/README.md)
+and [Level 9 Screen Recording and Content Creation](Level_9_Screen_Recording_and_Content_Creation/README.md),
+and [Level 10 Studio Interface and User Experience](Level_10_Studio_Interface_and_User_Experience/README.md)
 for their current module boundaries and ownership scopes.
