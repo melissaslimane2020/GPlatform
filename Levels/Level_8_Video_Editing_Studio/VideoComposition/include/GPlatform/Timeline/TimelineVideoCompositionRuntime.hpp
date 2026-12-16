@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/Media/MediaFoundationDecoder.hpp"
+#include "GPlatform/Timeline/TimelineEngine.hpp"
 #include <cstdint>
 #include <vector>
 

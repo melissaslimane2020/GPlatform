@@ -16,15 +16,19 @@ add_library(GPlatformRuntime STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/src/AssetRegistry.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/src/AssetReferenceResolver.cpp
     Media/MediaFoundationDecoder.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelinePlaybackScheduler.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelineVideoCompositionRuntime.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelineVisualEffectsEngine.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelineOfflineRenderer.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineEngine/src/Timeline/TimelineSerializer.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/src/Timeline/TimelinePlaybackScheduler.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/src/Timeline/TimelineVisualEffectsEngine.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/src/Timeline/TimelineOfflineRenderer.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/src/Timeline/TimelineSerializer.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/AssetPipeline.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/src/RuntimePluginManager.cpp
 )
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
+
+# System 76 owns final-frame layer composition and transition rasterization.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/VideoComposition
+    ${CMAKE_CURRENT_BINARY_DIR}/VideoComposition)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformVideoComposition)
 
 # Dependency Extraction owns format-specific dependency discovery used by project packaging.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/DependencyExtraction

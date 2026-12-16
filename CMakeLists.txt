@@ -494,7 +494,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformTimelineAudioMixerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.TimelineAudioMixer COMMAND GPlatformTimelineAudioMixerTests)
 
-    add_executable(GPlatformTimelineVideoCompositionTests Levels/Level_8_Video_Editing_Studio/TimelineClips/tests/TimelineVideoCompositionTests.cpp)
+    add_executable(GPlatformTimelineVideoCompositionTests Levels/Level_8_Video_Editing_Studio/VideoComposition/tests/TimelineVideoCompositionTests.cpp)
     target_include_directories(GPlatformTimelineVideoCompositionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineVideoCompositionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineVideoCompositionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)

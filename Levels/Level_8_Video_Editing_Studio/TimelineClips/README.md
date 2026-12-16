@@ -12,7 +12,7 @@ This directory is the sole authoritative home of GPlatform System 68, the video-
 - Clip references to automation lanes, transitions, markers and timeline evaluation integration.
 - Playback transport, deterministic clock advancement, seeking, frame stepping, scrubbing, looping and playback-rate control.
 - Timeline serialization and playback scheduling.
-- Video composition, visual effects and timeline playback orchestration.
+- Timeline document evaluation, clip scheduling, visual-effect orchestration and playback.
 - Offline rendering and timeline playback/export integration tests.
 
 ## Layout
@@ -23,7 +23,7 @@ This directory is the sole authoritative home of GPlatform System 68, the video-
 
 ## Boundaries
 
-System 72 (KeyframesAndTemporalAutomation) exclusively owns keyframe data, interpolation, lane validation and property-value evaluation. TimelineClips consumes that API and owns clip placement, edit operations, synchronization and playback orchestration. Level 8 owns audiovisual timeline placement, sequencing, synchronization and video-editing playback orchestration. Level 7 remains the owner of the audio DSP/mixer engine; the timeline consumes its contracts. Level 2 remains the owner of project identity, asset registry, asset references and import lifecycle. This module does not own a duplicate global asset registry or project manager.
+System 72 (KeyframesAndTemporalAutomation) exclusively owns keyframe data, interpolation, lane validation and property-value evaluation. TimelineClips consumes that API and owns clip placement, edit operations, synchronization and playback orchestration. Level 8 owns audiovisual timeline placement, sequencing, synchronization and video-editing playback orchestration. System 76 VideoComposition exclusively owns final-frame layer compositing and transition rasterization. Level 7 remains the owner of the audio DSP/mixer engine; the timeline consumes its contracts. Level 2 remains the owner of project identity, asset registry, asset references and import lifecycle. This module does not own a duplicate global asset registry or project manager.
 
 ## Time and edit invariants
 
