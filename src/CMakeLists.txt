@@ -38,6 +38,8 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Mana
 # Media Library owns its complete implementation and public API in one Level 2 module.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/MediaLibrary
     ${CMAKE_CURRENT_BINARY_DIR}/MediaLibrary)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AsyncMediaProcessing
+    ${CMAKE_CURRENT_BINARY_DIR}/AsyncMediaProcessing)
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
 
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformJobSystem GPlatformAudio GPlatformLevel1EventBus GPlatformDiagnostics ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)

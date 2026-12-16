@@ -5,9 +5,7 @@
 | Project-scoped import, rename, move, copy, trash and restore | `src/MediaLibraryService.cpp` |
 | Public file-operation contract and trash records | `include/GPlatform/Project/MediaLibraryService.hpp` |
 | Metadata extraction dependency | `../MediaMetadataExtraction/` (authoritative owner) |
-| Asynchronous thumbnails / waveform processing | `src/MediaProcessingService.cpp` and `include/GPlatform/Project/MediaProcessingService.hpp` |
 | File-operation and identity regression coverage | `tests/MediaLibraryTests.cpp` |
-| Processing regression coverage | `tests/MediaProcessingTests.cpp` |
 | Runtime target integration | `CMakeLists.txt` |
 
-Asset identity remains owned by the sibling AssetRegistry module. This module is the only owner of Media Library behavior.
+Asset identity remains owned by the sibling AssetRegistry module. This module is the only owner of Media Library file-operation behavior. Asynchronous processing is owned by `../AsyncMediaProcessing/`.

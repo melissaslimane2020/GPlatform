@@ -522,7 +522,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.TimelineExportIntegration COMMAND GPlatformTimelineExportIntegrationTests)
     set_tests_properties(GPlatform.TimelineExportIntegration PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 
-    add_executable(GPlatformMediaProcessingTests Levels/Level_2_Project_Asset_Content_Management/MediaLibrary/tests/MediaProcessingTests.cpp)
+    add_executable(GPlatformMediaProcessingTests Levels/Level_2_Project_Asset_Content_Management/AsyncMediaProcessing/tests/MediaProcessingTests.cpp)
     target_include_directories(GPlatformMediaProcessingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformMediaProcessingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformMediaProcessingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
