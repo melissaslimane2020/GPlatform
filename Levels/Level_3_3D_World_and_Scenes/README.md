@@ -11,6 +11,7 @@ This level owns the representation and composition of GPlatform's three-dimensio
 - `WorldHierarchy/` is the sole authoritative home for parent/child hierarchy operations, traversal, sibling ordering, subtree state/lifetime operations, and hierarchy validation. Its module README defines the ownership boundary; no hierarchy implementation or documentation is maintained elsewhere.
 - `TransformSystem/` is the sole authoritative home for spatial transform ownership and transform-system implementation.
 - `SceneManager/` is the sole authoritative home for scene lifecycle, serialization, recovery, references, transitions, and scene command operations.
+- `SceneInstancing/` is the sole authoritative home for scene-template registration, independent scene cloning/instantiation, instance lifetime, tests, and documentation.
 - `SystemScheduler/` is the sole authoritative home for world-update system registration, priority ordering, enable/disable, and deterministic execution.
 
 ## Scope

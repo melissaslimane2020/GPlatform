@@ -242,9 +242,15 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.TransformSystem COMMAND GPlatformTransformSystemTests)
 
     add_executable(GPlatformSceneInstancingTests
-        tests/Core/SceneInstancingSystemTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/SceneInstancing/tests/SceneInstancingSystemTests.cpp
     )
-    target_include_directories(GPlatformSceneInstancingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_include_directories(GPlatformSceneInstancingTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneInstancing/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldHierarchy/include"
+    )
     target_compile_options(GPlatformSceneInstancingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformSceneInstancingTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.SceneInstancing COMMAND GPlatformSceneInstancingTests)
