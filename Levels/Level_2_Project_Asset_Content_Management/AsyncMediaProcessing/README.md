@@ -20,3 +20,12 @@ This directory is the sole authoritative owner of asynchronous media-processing 
 
 ### Ownership boundary
 Media Library owns project-scoped file operations only. Asset Registry owns asset identity. Media Metadata Extraction owns metadata extraction. Generic threading/job scheduling remains in Level 1 Foundation; this system owns media-specific job orchestration and processing. No second Media Processing implementation may be added elsewhere.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 2 may depend on systems in Level 2 and all lower levels (Levels 1 through 1). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
