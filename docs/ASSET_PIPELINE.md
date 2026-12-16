@@ -115,3 +115,11 @@ Recovery is conservative by design. A content match is accepted only when exactl
 The API is available from `GPlatform::Project::AssetReferenceResolver`. It operates on the current `AssetRegistry` snapshot; callers must refresh the registry after filesystem changes before resolving. Rebinding updates the in-memory reference supplied by the caller; persistence into a scene/document remains the responsibility of that owning serializer and must be committed only after its own validation succeeds.
 
 `GPlatform.AssetReferenceResolution` covers direct GUID resolution, moved-file recovery by verified SHA-256, explicit rebinding, duplicate-content ambiguity, expected-type filtering, unsafe path rejection, and non-mutating batch validation. Source tests are registered in CMake; execution and Windows runtime behavior are not claimed until run on the supported MSVC toolchain.
+
+## GPlatform level architecture and canonical placement
+
+- **Canonical system location:** `Levels/` is the sole official home for every system, subsystem, feature module, or future addition that belongs to one of GPlatform's defined level domains. Place it under its owning `Levels/Level_N_.../` directory and module; never create a parallel authoritative implementation elsewhere.
+- **Narrow exception:** content may remain outside `Levels/` only when it is genuinely repository-wide infrastructure or project governance/documentation that does not belong to any system/domain represented by the Levels hierarchy. Convenience, historical location, or cross-level consumption alone is not an exception.
+- **Dependency direction:** systems may consume same-level systems through explicit acyclic public contracts and all lower-level systems through their published contracts. They must not depend on higher levels.
+- **Upward impact:** lower-level contract changes can directly affect higher-level consumers. Record affected consumers, compatibility expectations, migration notes, and verification evidence.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.

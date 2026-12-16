@@ -41,3 +41,12 @@ audio acquisition, or the recording session lifecycle.
 Level 9 composes this target with `add_subdirectory(MP4Validation)` and links
 `GPlatformMP4Validation` into the recorder. Consumers include only the public
 header; implementation files are compiled exclusively by this module.
+
+## GPlatform level architecture and canonical placement
+
+- **Dependency direction:** Level 9 may depend on systems in Level 9 and all lower levels (Levels 1 through 8). No level may depend on a higher level.
+- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
+- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
+- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.

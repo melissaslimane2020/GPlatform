@@ -240,3 +240,11 @@ Timeline files use a versioned binary format with bounded strings, track/clip/ke
 The editor's existing 35 ms `WM_TIMER` update loop drives `TimelinePlaybackRuntime::Update()` before rendering the editor viewport. The runtime is detached and destroyed before the viewport, mixer, or `GameRuntime` audio engine is destroyed. Timeline playback is blocked while Game Play mode is active; entering Game Play pauses Timeline playback.
 
 Project manifests now store the active `start_timeline` project-relative path (manifest version 2). Version 1 project manifests remain readable and migrate to `Timelines/Main.gtimeline` by default; the next project save writes version 2. Opening or creating another Timeline updates the active path, so reopening the project restores the same Timeline rather than always returning to the default file. Paths are rejected if rooted or if they traverse outside the project directory.
+
+## GPlatform level architecture and canonical placement
+
+- **Canonical system location:** `Levels/` is the sole official home for every system, subsystem, feature module, or future addition that belongs to one of GPlatform's defined level domains. Place it under its owning `Levels/Level_N_.../` directory and module; never create a parallel authoritative implementation elsewhere.
+- **Narrow exception:** content may remain outside `Levels/` only when it is genuinely repository-wide infrastructure or project governance/documentation that does not belong to any system/domain represented by the Levels hierarchy. Convenience, historical location, or cross-level consumption alone is not an exception.
+- **Dependency direction:** systems may consume same-level systems through explicit acyclic public contracts and all lower-level systems through their published contracts. They must not depend on higher levels.
+- **Upward impact:** lower-level contract changes can directly affect higher-level consumers. Record affected consumers, compatibility expectations, migration notes, and verification evidence.
+- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
