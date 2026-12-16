@@ -388,7 +388,10 @@ if(GPLATFORM_BUILD_TESTS)
 
 
     add_executable(GPlatformSceneSchemaMigrationTests Levels/Level_3D_World_and_Scenes/WorldPersistence/tests/SceneSchemaMigrationTests.cpp)
-    target_include_directories(GPlatformSceneSchemaMigrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_include_directories(GPlatformSceneSchemaMigrationTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include"
+    )
     target_compile_options(GPlatformSceneSchemaMigrationTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SceneSchemaMigration COMMAND GPlatformSceneSchemaMigrationTests)
 
