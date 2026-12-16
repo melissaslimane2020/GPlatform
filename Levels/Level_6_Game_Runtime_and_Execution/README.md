@@ -106,6 +106,10 @@ exist:
 - Runtime Snapshots, Checkpoints, and Save Integration
 - Runtime Diagnostics and Failure Handling
 
+## Runtime System Scheduler — System 53
+
+The authoritative implementation and focused tests for gameplay-system priority execution are located in `RuntimeSystemScheduler/`. This module owns the scheduler API, core gameplay-system registration, and its dedicated tests; Level 3 owns the World and scene data structures, while Level 1 owns generic worker/job scheduling.
+
 ## Implementation status
 
 This level is introduced as an architectural directory and scope document.
