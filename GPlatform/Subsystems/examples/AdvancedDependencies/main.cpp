@@ -1,0 +1,3 @@
+#include <GPlatform/Subsystems/Subsystems.hpp>
+using namespace GPlatform::Subsystems;
+int main(){SubsystemRegistry r;SubsystemDescriptor a;a.id=SubsystemId{"assets"};a.lifecycle.initialize=[]{return Result<void>::Success();};a.lifecycle.shutdown=[]{ };SubsystemDescriptor b;b.id=SubsystemId{"renderer"};b.dependencies.push_back({SubsystemId{"assets"},DependencyKind::Required});b.lifecycle.initialize=[]{return Result<void>::Success();};b.lifecycle.shutdown=[]{ };if(!r.Register(std::move(b))||!r.Register(std::move(a)))return 1;LifecycleOrchestrator o(r);if(!o.Initialize("desktop"))return 2;if(!o.Start())return 3;o.Shutdown();}

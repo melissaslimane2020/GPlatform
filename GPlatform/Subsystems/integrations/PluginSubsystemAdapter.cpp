@@ -1,0 +1,1 @@
+#include "PluginSubsystemAdapter.hpp"

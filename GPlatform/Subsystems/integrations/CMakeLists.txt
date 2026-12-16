@@ -1,0 +1,4 @@
+add_library(GPlatformSubsystemAdapters STATIC RuntimeSubsystemAdapter.cpp SceneSubsystemAdapter.cpp PluginSubsystemAdapter.cpp ResourceSubsystemAdapter.cpp RendererSubsystemAdapter.cpp AudioSubsystemAdapter.cpp PlatformSubsystemAdapter.cpp)
+target_link_libraries(GPlatformSubsystemAdapters PUBLIC GPlatform::Subsystems)
+target_include_directories(GPlatformSubsystemAdapters PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(GPlatformSubsystemAdapters PUBLIC cxx_std_20)
