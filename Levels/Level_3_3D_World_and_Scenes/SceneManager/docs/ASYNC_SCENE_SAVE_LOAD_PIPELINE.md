@@ -1,6 +1,6 @@
 # Asynchronous Scene Save/Load Pipeline
 
-GPlatform already provides `AsyncSceneLoader` for background parsing and owner-thread scene activation. `AsyncSceneSaver` complements it with background serialization and disk I/O using the existing `Core::JobSystem`.
+`AsyncSceneSaver` provides background serialization and disk I/O using the existing `Core::JobSystem`. Asynchronous scene loading is independently owned by `../AsyncSceneLoading/` and is documented in that module.
 
 ## Save ownership and thread safety
 
@@ -14,7 +14,7 @@ GPlatform already provides `AsyncSceneLoader` for background parsing and owner-t
 
 ## Load ownership and thread safety
 
-`AsyncSceneLoader::Request(path)` parses and validates a private candidate on a worker. Call `Pump(sceneManager)` from the SceneManager owner thread to activate completed candidates. Failed or cancelled loads do not replace the active scene. Renderer/GPU resource creation remains on the renderer's owning thread.
+The separate `AsyncSceneLoading` module owns the complete asynchronous load path. Its worker parses and validates a private candidate; its owner-thread pump activates completed candidates. Failed or cancelled loads do not replace the active scene. Renderer/GPU resource creation remains on the renderer's owning thread.
 
 ## Verification
 

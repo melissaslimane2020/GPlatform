@@ -718,6 +718,8 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
 endif()
 
 
+add_subdirectory(Levels/Level_3_3D_World_and_Scenes/AsyncSceneLoading)
+
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldLifecycleTests
         tests/Core/WorldLifecycleTests.cpp

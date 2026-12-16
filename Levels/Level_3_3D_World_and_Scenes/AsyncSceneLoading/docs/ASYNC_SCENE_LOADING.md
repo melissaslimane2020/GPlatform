@@ -1,6 +1,6 @@
 # Asynchronous Scene Loading
 
-`GPlatform/Scene/AsyncSceneLoader.hpp` implements asynchronous scene preparation using the engine's existing `Core::JobSystem`.
+`include/GPlatform/Scene/AsyncSceneLoader.hpp` implements asynchronous scene preparation using the engine's existing `Core::JobSystem`.
 
 ## Execution and ownership
 

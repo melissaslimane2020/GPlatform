@@ -2,7 +2,7 @@
 
 ## Authority
 
-This directory is the single authoritative home of GPlatform's Scene Manager system. It owns scene creation, opening, activation, saving, save-as, reloading, closing, lifecycle transitions, serialization, recovery, dependencies, asynchronous save/load, and scene command operations. Cross-scene entity reference semantics and implementation are owned exclusively by the sibling `SceneReferenceManagement/` module.
+This directory is the single authoritative home of GPlatform's Scene Manager system. It owns scene creation, opening, activation, saving, save-as, reloading, closing, lifecycle transitions, serialization, recovery, dependencies, asynchronous scene saving, and scene command operations. Asynchronous scene loading is owned exclusively by the sibling `AsyncSceneLoading/` module. Cross-scene entity reference semantics and implementation are owned exclusively by the sibling `SceneReferenceManagement/` module.
 
 No parallel Scene Manager implementation is maintained elsewhere in the repository.
 
@@ -11,11 +11,11 @@ No parallel Scene Manager implementation is maintained elsewhere in the reposito
 - `include/GPlatform/Scene/`: public scene-management interfaces and supporting contracts.
 - `src/Scene/`: Scene Manager, serializer, and command processor implementations.
 - `tests/`: tests dedicated to Scene Manager behavior and lifecycle subsystems.
-- `docs/`: architecture, persistence, loading, recovery, and command documentation.
+- `docs/`: architecture, persistence, recovery, and command documentation.
 
 ## Lifecycle contract
 
-The lifecycle states are Empty, Creating, Loading, Active, Saving, Closing, and Failed. Candidate scenes are loaded and validated before activation. Save operations use the transactional store; reload and close are explicit lifecycle operations. Lifecycle and activation events are published through the configured event bus.
+The lifecycle states are Empty, Creating, Loading, Active, Saving, Closing, and Failed. Synchronous scene operations validate candidate scenes before activation. Background parsing and owner-thread activation are delegated to `AsyncSceneLoading/`. Save operations use the transactional store; reload and close are explicit lifecycle operations. Lifecycle and activation events are published through the configured event bus.
 
 ## Ownership boundary
 
