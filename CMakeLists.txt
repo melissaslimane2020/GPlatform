@@ -230,7 +230,7 @@ if(GPLATFORM_BUILD_TESTS)
     )
     target_include_directories(GPlatformTransformSystemTests PRIVATE
         "${PROJECT_SOURCE_DIR}/include"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_3D_World_and_Scenes/TransformSystem/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
     )
     target_compile_options(GPlatformTransformSystemTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
