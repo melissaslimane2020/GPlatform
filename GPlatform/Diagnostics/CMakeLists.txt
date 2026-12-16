@@ -5,7 +5,13 @@ include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
 option(GPLATFORM_DIAGNOSTICS_BUILD_TESTS "Build Diagnostics tests" OFF)
 option(GPLATFORM_DIAGNOSTICS_BUILD_EXAMPLES "Build Diagnostics examples" OFF)
-add_library(GPlatformDiagnostics src/Core/DiagnosticsService.cpp src/Logging/Logger.cpp src/Sinks/Sinks.cpp src/Storage/Storage.cpp src/Metrics/Metrics.cpp src/Tracing/Tracing.cpp src/Profiling/Profiler.cpp src/Crash/CrashReporter.cpp src/Health/HealthMonitor.cpp src/Export/Exporters.cpp src/Platform/PlatformDiagnostics.cpp
+add_library(GPlatformDiagnostics
+ src/Core/DiagnosticsService.cpp src/Logging/Logger.cpp src/Sinks/Sinks.cpp
+ src/Storage/Storage.cpp src/Metrics/Metrics.cpp src/Tracing/Tracing.cpp
+ src/Profiling/Profiler.cpp src/Crash/CrashReporter.cpp src/Health/HealthMonitor.cpp
+ src/Export/Exporters.cpp src/Platform/PlatformDiagnostics.cpp
+ src/Telemetry/Telemetry.cpp src/Sampling/Sampling.cpp
+ src/Aggregation/Aggregation.cpp src/Alerts/Alerts.cpp
  integrations/RuntimeDiagnosticsAdapter.cpp integrations/SceneDiagnosticsAdapter.cpp
  integrations/RendererDiagnosticsAdapter.cpp integrations/AudioDiagnosticsAdapter.cpp
  integrations/EventsDiagnosticsAdapter.cpp integrations/MemoryDiagnosticsAdapter.cpp
@@ -40,5 +46,4 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
  install(DIRECTORY include/GPlatform/Diagnostics DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform)
  install(EXPORT GPlatformDiagnosticsTargets FILE GPlatformDiagnosticsTargets.cmake NAMESPACE GPlatform:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformDiagnostics)
  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/GPlatformDiagnosticsConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/GPlatformDiagnosticsVersion.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformDiagnostics)
- 
 endif()
