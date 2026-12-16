@@ -2,7 +2,7 @@
 
 ## Sole ownership
 
-This directory is the sole authoritative home of GPlatform System 68, the video-editing Timeline Engine. No implementation, public header, or system-specific test is owned by another level.
+This directory is the sole authoritative home of GPlatform System 68, the video-editing Timeline Engine. No timeline-engine implementation, public header, or system-specific test is owned by another level; color correction and grading are exclusively owned by the dedicated Level 8 ColorCorrection module.
 
 ## Responsibilities
 
@@ -12,7 +12,7 @@ This directory is the sole authoritative home of GPlatform System 68, the video-
 - Clip references to automation lanes, transitions, markers and timeline evaluation integration.
 - Playback transport, deterministic clock advancement, seeking, frame stepping, scrubbing, looping and playback-rate control.
 - Timeline serialization and playback scheduling.
-- Video composition, visual effects, color correction and color grading.
+- Video composition, visual effects and timeline playback orchestration.
 - Offline rendering and timeline playback/export integration tests.
 
 ## Layout

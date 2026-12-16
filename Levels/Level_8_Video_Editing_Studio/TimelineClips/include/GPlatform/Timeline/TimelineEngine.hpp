@@ -3,7 +3,7 @@
 #include "GPlatform/Timeline/Keyframes.hpp"
 
 #include "GPlatform/Core/Guid.hpp"
-#include "GPlatform/Timeline/ColorGrading.hpp"
+#include <GPlatform/Timeline/ColorGrading.hpp>
 
 #include <algorithm>
 #include <cstddef>

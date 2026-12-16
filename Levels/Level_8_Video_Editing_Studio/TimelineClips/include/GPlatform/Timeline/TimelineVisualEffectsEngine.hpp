@@ -1,7 +1,7 @@
 #pragma once
 
 #include "GPlatform/Timeline/TimelineVideoCompositionRuntime.hpp"
-#include "GPlatform/Timeline/ColorCorrection.hpp"
+#include <GPlatform/Timeline/ColorCorrection.hpp>
 #include <cstdint>
 #include <functional>
 #include <vector>
