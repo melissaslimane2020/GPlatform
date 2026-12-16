@@ -79,7 +79,7 @@ target_include_directories(GPlatformRuntime
 target_compile_definitions(GPlatformRuntime PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 
 # The engine lifecycle coordinator is a separately compiled Level 1 library.
-add_library(GPlatformCoreEngineRuntime STATIC Core/EngineRuntime.cpp)
+add_library(GPlatformCoreEngineRuntime STATIC Core/EngineRuntime.cpp Core/Logger.cpp)
 add_library(GPlatform::CoreEngineRuntime ALIAS GPlatformCoreEngineRuntime)
 set_target_properties(GPlatformCoreEngineRuntime PROPERTIES EXPORT_NAME CoreEngineRuntime)
 target_include_directories(GPlatformCoreEngineRuntime PUBLIC
@@ -213,7 +213,6 @@ endif()
 # The editor consumes the runtime library; runtime implementation sources are
 # intentionally not compiled a second time into the editor executable.
 add_executable(GPlatform WIN32
-    Core/Logger.cpp
     Modeling/Geometry/MeshOperations.cpp
     Scene/SceneCommandProcessor.cpp
     Editor/EditorPanels.cpp
