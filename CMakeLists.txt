@@ -94,6 +94,8 @@ add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorCorrection)
 add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorGrading)
 add_subdirectory(Levels/Level_9_Screen_Recording_and_Content_Creation)
 add_subdirectory(src)
+add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandPermissionSystem)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformCommandPermissionSystem)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection GPlatformColorGrading GPlatformAudioVideoSynchronization)
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
@@ -852,19 +854,7 @@ if(GPLATFORM_BUILD_TESTS)
 endif()
 
 
-if(GPLATFORM_BUILD_TESTS)
-    add_executable(GPlatformCommandPermissionSystemTests
-        tests/Core/CommandPermissionSystemTests.cpp
-        src/Scene/SceneCommandProcessor.cpp
-    )
-    target_include_directories(GPlatformCommandPermissionSystemTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
-    target_compile_definitions(GPlatformCommandPermissionSystemTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformCommandPermissionSystemTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformCommandPermissionSystemTests PRIVATE GPlatformRuntime)
-    add_test(NAME GPlatform.CommandPermissionSystem COMMAND GPlatformCommandPermissionSystemTests)
-    set_tests_properties(GPlatform.CommandPermissionSystem PROPERTIES
-        LABELS "scene;commands;security;authorization" TIMEOUT 60)
-endif()
+
 
 
 
