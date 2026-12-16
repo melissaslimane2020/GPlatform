@@ -1,2 +1,0 @@
-# Architecture
-The registry stores descriptors under a mutex. The resolver snapshots and validates dependencies, versions and platform capabilities. The graph uses consumer-to-provider edges; deterministic topological sorting emits providers first. The lifecycle orchestrator executes the plan synchronously, rolls back successful initialization in reverse order and shuts down in reverse order. Graph independence is not assumed to imply thread safety; startup is not implicitly parallelized.

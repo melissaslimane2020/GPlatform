@@ -1,1 +1,0 @@
-#include "ResourceSubsystemAdapter.hpp"

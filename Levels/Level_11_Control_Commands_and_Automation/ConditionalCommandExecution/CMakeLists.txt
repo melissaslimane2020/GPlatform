@@ -1,5 +1,0 @@
-add_library(GPlatformConditionalCommandExecution INTERFACE)
-target_include_directories(GPlatformConditionalCommandExecution INTERFACE
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
-)
-target_compile_features(GPlatformConditionalCommandExecution INTERFACE cxx_std_20)

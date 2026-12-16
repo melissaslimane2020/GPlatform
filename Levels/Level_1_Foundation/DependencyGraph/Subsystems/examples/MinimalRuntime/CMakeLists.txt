@@ -1,5 +1,0 @@
-cmake_minimum_required(VERSION 3.20)
-project(GPlatformSubsystemsMinimal LANGUAGES CXX)
-find_package(GPlatformSubsystems CONFIG REQUIRED)
-add_executable(minimal_runtime main.cpp)
-target_link_libraries(minimal_runtime PRIVATE GPlatform::Subsystems)

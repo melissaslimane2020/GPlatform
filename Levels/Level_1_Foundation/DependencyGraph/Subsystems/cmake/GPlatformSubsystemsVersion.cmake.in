@@ -1,1 +1,0 @@
-set(GPlatformSubsystems_VERSION "@PROJECT_VERSION@")

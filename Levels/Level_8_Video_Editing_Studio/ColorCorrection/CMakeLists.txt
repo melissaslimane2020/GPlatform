@@ -1,2 +1,0 @@
-add_library(GPlatformColorCorrection INTERFACE)
-target_include_directories(GPlatformColorCorrection INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
