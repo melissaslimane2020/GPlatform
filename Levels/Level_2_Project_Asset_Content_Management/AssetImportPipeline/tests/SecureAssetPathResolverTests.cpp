@@ -213,7 +213,8 @@ int main(){
    auto corruptedCIR=*firstArtifact.value;
    corruptedCIR.front()=std::byte{0};
    assert(!CIRBinarySerializer::Deserialize(corruptedCIR));
-   const auto firstTexture=std::find_if(firstManifest.value->artifacts.begin(),firstManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Textures/auto.png";});\n   assert(firstTexture!=firstManifest.value->artifacts.end());\n   const auto firstTextureHash=firstTexture->hash;
+   const auto firstTexture=std::find_if(firstManifest.value->artifacts.begin(),firstManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Textures/auto.png";});
+   assert(firstTexture!=firstManifest.value->artifacts.end());\n   const auto firstTextureHash=firstTexture->hash;
    WriteFile(root/"Assets"/"Textures"/"auto.png","texture-changed-content");
    const auto scheduled=cirService.ScheduleReimportsForChangedDependency("Assets/Textures/auto.png");
    assert(scheduled.size()==1 && scheduled.front()=="auto-asset");
@@ -221,10 +222,13 @@ int main(){
    const auto secondManifest=cirStore.Load("auto-asset");
    assert(secondManifest && cirStore.IsFresh("auto-asset"));
    assert(secondManifest.value->artifacts.size()==3);
-   const auto secondTexture=std::find_if(secondManifest.value->artifacts.begin(),secondManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Textures/auto.png";});\n   assert(secondTexture!=secondManifest.value->artifacts.end() && !(secondTexture->hash==firstTextureHash));
+   const auto secondTexture=std::find_if(secondManifest.value->artifacts.begin(),secondManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Textures/auto.png";});
+   assert(secondTexture!=secondManifest.value->artifacts.end() && !(secondTexture->hash==firstTextureHash));
    const auto secondArtifact=cirStore.ReadArtifact("auto-asset","scene.cir");
    assert(secondArtifact && CIRBinarySerializer::Deserialize(*secondArtifact.value));
-   const auto secondMaterial=std::find_if(secondManifest.value->artifacts.begin(),secondManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Models/auto.mtl";});\n   assert(secondMaterial!=secondManifest.value->artifacts.end());\n   const auto secondMaterialHash=secondMaterial->hash;
+   const auto secondMaterial=std::find_if(secondManifest.value->artifacts.begin(),secondManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Models/auto.mtl";});
+   assert(secondMaterial!=secondManifest.value->artifacts.end());
+   const auto secondMaterialHash=secondMaterial->hash;
    WriteFile(root/"Assets"/"Models"/"auto.mtl",
     "newmtl surface\nKd 0.2 0.7 0.9\nmap_Kd ../Textures/auto.png\n");
    const auto mtlScheduled=cirService.ScheduleReimportsForChangedDependency("Assets/Models/auto.mtl");
@@ -232,7 +236,8 @@ int main(){
    while(cirService.ActiveSessionCount()!=0) std::this_thread::yield();
    const auto thirdManifest=cirStore.Load("auto-asset");
    assert(thirdManifest && cirStore.IsFresh("auto-asset"));
-   const auto thirdMaterial=std::find_if(thirdManifest.value->artifacts.begin(),thirdManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Models/auto.mtl";});\n   assert(thirdMaterial!=thirdManifest.value->artifacts.end() && !(thirdMaterial->hash==secondMaterialHash));
+   const auto thirdMaterial=std::find_if(thirdManifest.value->artifacts.begin(),thirdManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Models/auto.mtl";});
+   assert(thirdMaterial!=thirdManifest.value->artifacts.end() && !(thirdMaterial->hash==secondMaterialHash));
    const auto thirdArtifact=cirStore.ReadArtifact("auto-asset","scene.cir");
    assert(thirdArtifact && CIRBinarySerializer::Deserialize(*thirdArtifact.value));
   }
