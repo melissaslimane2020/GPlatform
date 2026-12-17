@@ -14,7 +14,7 @@ The Asset Import Pipeline is the single authoritative implementation for convert
 - Load registered model, native mesh, material, and texture assets through the shared resource manager.
 - Import Wavefront OBJ geometry, including position/texture-coordinate/normal indices and material ranges. Concave face polygons are triangulated with projected ear clipping rather than triangle-fan splitting.
 - Parse Wavefront MTL material libraries, diffuse color, opacity/transparency, and diffuse texture references.
-- Decode image files to RGBA8 using Windows Imaging Component (WIC).
+- Decode image files and compressed embedded textures to bounded RGBA8 through the portable STB image-decoder adapter.
 - Import interchange formats supported by Assimp, including FBX, glTF, and GLB when enabled by the installed Assimp build.
 - Convert native GPlatform mesh data into the runtime mesh representation.
 - Decode embedded textures supplied by Assimp and preserve material associations.
@@ -71,7 +71,7 @@ Project packaging/cooking is owned by ProjectManagement and is not part of this 
 - `AssetPipeline::ImportCIR` exposes that conversion through the asset pipeline. `ImporterRegistry` provides thread-safe registration, extension probing, ordered importer selection, capability discovery and dispatch; the built-in Assimp adapter is created by `CreateAssimpCIRImporter`.
 - `ContentAddressedStore` computes SHA-256 with Windows CNG, writes blobs under their digest, flushes a unique temporary file and publishes with a same-volume atomic rename, and verifies the digest again on reads.
 
-The blob store is a verified byte store, not yet a serialized CIR artifact cache. Persistent dependency manifests, reverse dependency invalidation, source-to-artifact mapping, reimport scheduling, and atomic multi-artifact/dependency transactions are still outstanding. Assimp's parse call itself cannot be interrupted by the current elapsed-time budget; the limit is checked immediately after parse and between conversion stages. The CIR working-set counter estimates the converted representation, not Assimp's internal peak allocation.
+DependencyAwareArtifactStore now persists source/dependency/artifact manifests and commits a complete artifact set through one atomic manifest replacement. Automatic reimport scheduling and orphan-blob collection remain outstanding. Assimp's parse call itself cannot be interrupted by the current elapsed-time budget; the limit is checked immediately after parse and between conversion stages. The CIR working-set counter estimates the converted representation, not Assimp's internal peak allocation.
 
 ## Dependency-aware artifact cache and image decoder adapters
 
