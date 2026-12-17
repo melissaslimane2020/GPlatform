@@ -134,6 +134,7 @@ int main(){
  const auto invalidated=dependencyStore.FindInvalidatedDependents("Assets/Textures/albedo.png");
  assert(invalidated.size()==1 && invalidated.front()=="asset-model-001");
  assert(!dependencyStore.IsFresh("asset-model-001"));
+ assert(!dependencyStore.Commit(manifest,artifactPayloads));
  assert(dependencyStore.Invalidate("asset-model-001"));
  assert(!dependencyStore.Load("asset-model-001"));
  std::string shaPayload="abc";
@@ -197,6 +198,7 @@ int main(){
  if(!symlinkError) {
   assert(!resolver.ResolveProjectFile("Assets/Models/escape.obj",limits,resolved,diagnostic));
   assert(diagnostic.code==ImportError::PathOutsideProject);
+  assert(!secureReader.Read("Assets/Models/escape.obj"));
  }
  limits.maxSourceFileBytes=4;
  assert(!resolver.ResolveProjectFile("Assets/Models/mesh.obj",limits,resolved,diagnostic));
