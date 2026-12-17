@@ -81,7 +81,7 @@ namespace GPlatform::Project
         [[nodiscard]] std::shared_ptr<MaterialDefinition> LoadMaterialById(const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
 
         [[nodiscard]] static std::shared_ptr<MeshAsset> ImportObj(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
-        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
+        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {}, const std::filesystem::path& projectRoot = {});
         [[nodiscard]] static std::shared_ptr<MeshAsset> ImportNativeMesh(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
         [[nodiscard]] static std::shared_ptr<TextureAsset> ImportTexture(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
         [[nodiscard]] static std::shared_ptr<MaterialLibrary> ImportMtlLibrary(
