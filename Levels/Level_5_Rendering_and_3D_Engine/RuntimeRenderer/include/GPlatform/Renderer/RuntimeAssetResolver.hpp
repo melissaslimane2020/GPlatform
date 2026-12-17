@@ -37,6 +37,7 @@ namespace GPlatform::Renderer
         std::unordered_map<std::string, Resources::ResourceRequest> m_pending;
         std::unordered_map<std::string, Resources::ResourceLease> m_leases;
         std::unordered_map<std::string, Resources::SnapshotAssetDependencyGraph> m_modelDependencies;
+        std::unordered_map<std::string, Resources::SnapshotAssetDependencyGraph> m_materialDependencies;
         std::unordered_map<std::string, Resources::ResourceRequest> m_dependencyPending;
         std::unordered_map<std::string, std::unordered_map<std::string, Resources::ResourceLease>> m_dependencyLeases;
         std::unordered_map<std::string, Resources::SnapshotDependencyNode> m_dependencyPublished;
