@@ -12,6 +12,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iterator>
 #include <algorithm>
 #include <stdexcept>
@@ -90,13 +91,13 @@ int main()
     const auto malformedManifestPath = root / L"Malformed.gproj";
     {
         std::ofstream malformed(malformedManifestPath, std::ios::binary | std::ios::trunc);
-        malformed << "GPLATFORM_PROJECT 2\\n"
-            << "id " << std::quoted(manager.GetManifest()->id) << "\\n"
-            << "name " << std::quoted(std::string("Malformed")) << "\\n"
-            << "name " << std::quoted(std::string("Duplicate")) << "\\n"
-            << "start_scene " << std::quoted(std::string("Scenes/Main.gscene")) << "\\n"
-            << "asset_directory " << std::quoted(std::string("Assets")) << "\\n"
-            << "start_timeline " << std::quoted(std::string("Timelines/Cut.gtimeline")) << "\\n";
+        malformed << "GPLATFORM_PROJECT 2\n"
+            << "id " << std::quoted(manager.GetManifest()->id) << "\n"
+            << "name " << std::quoted(std::string("Malformed")) << "\n"
+            << "name " << std::quoted(std::string("Duplicate")) << "\n"
+            << "start_scene " << std::quoted(std::string("Scenes/Main.gscene")) << "\n"
+            << "asset_directory " << std::quoted(std::string("Assets")) << "\n"
+            << "start_timeline " << std::quoted(std::string("Timelines/Cut.gtimeline")) << "\n";
         Require(static_cast<bool>(malformed), "Could not write duplicate-key manifest fixture.");
     }
     ProjectManifest unchangedManifest;
@@ -108,13 +109,13 @@ int main()
     const auto unknownManifestPath = root / L"UnknownField.gproj";
     {
         std::ofstream unknown(unknownManifestPath, std::ios::binary | std::ios::trunc);
-        unknown << "GPLATFORM_PROJECT 2\\n"
-            << "id " << std::quoted(manager.GetManifest()->id) << "\\n"
-            << "name " << std::quoted(std::string("Unknown field")) << "\\n"
-            << "start_scene " << std::quoted(std::string("Scenes/Main.gscene")) << "\\n"
-            << "asset_directory " << std::quoted(std::string("Assets")) << "\\n"
-            << "start_timeline " << std::quoted(std::string("Timelines/Cut.gtimeline")) << "\\n"
-            << "unrecognized " << std::quoted(std::string("must reject")) << "\\n";
+        unknown << "GPLATFORM_PROJECT 2\n"
+            << "id " << std::quoted(manager.GetManifest()->id) << "\n"
+            << "name " << std::quoted(std::string("Unknown field")) << "\n"
+            << "start_scene " << std::quoted(std::string("Scenes/Main.gscene")) << "\n"
+            << "asset_directory " << std::quoted(std::string("Assets")) << "\n"
+            << "start_timeline " << std::quoted(std::string("Timelines/Cut.gtimeline")) << "\n"
+            << "unrecognized " << std::quoted(std::string("must reject")) << "\n";
         Require(static_cast<bool>(unknown), "Could not write unknown-field manifest fixture.");
     }
     Require(!ProjectManifest::Load(unknownManifestPath, unchangedManifest),
