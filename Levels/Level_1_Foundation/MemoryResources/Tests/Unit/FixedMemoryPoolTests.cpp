@@ -11,6 +11,32 @@
 
 using GPlatform::Audio::FixedMemoryPool;
 
+class BlockingAllocator final : public Engine::IAllocator {
+    Engine::HeapAllocator heap_;
+public:
+    std::atomic<bool> block_allocate{false};
+    std::atomic<bool> block_deallocate{false};
+    std::atomic<bool> entered{false};
+    std::atomic<bool> proceed{false};
+
+    void* allocate(std::size_t bytes, std::size_t alignment) override {
+        if (block_allocate.load(std::memory_order_acquire)) {
+            entered.store(true, std::memory_order_release);
+            while (!proceed.load(std::memory_order_acquire)) std::this_thread::yield();
+        }
+        return heap_.allocate(bytes, alignment);
+    }
+
+    void deallocate(void* pointer, std::size_t bytes,
+                    std::size_t alignment) noexcept override {
+        if (block_deallocate.load(std::memory_order_acquire)) {
+            entered.store(true, std::memory_order_release);
+            while (!proceed.load(std::memory_order_acquire)) std::this_thread::yield();
+        }
+        heap_.deallocate(pointer, bytes, alignment);
+    }
+};
+
 int main() {
     {
         FixedMemoryPool pool;
@@ -64,6 +90,35 @@ int main() {
         assert(pool.UsedBlocks() == FixedMemoryPool::MaxBlocks);
         for (void* block : blocks) assert(pool.Release(block));
         assert(pool.Reset());
+    }
+
+    // Callback operations are rejected while control-thread initialization
+    // or reset owns the operation gate.
+    {
+        BlockingAllocator upstream;
+        FixedMemoryPool pool;
+        upstream.block_allocate.store(true, std::memory_order_release);
+        bool initialized = false;
+        std::thread initializer([&] {
+            initialized = pool.Initialize(32, 2, 64, upstream);
+        });
+        while (!upstream.entered.load(std::memory_order_acquire)) std::this_thread::yield();
+        assert(pool.TryAcquire() == nullptr);
+        upstream.proceed.store(true, std::memory_order_release);
+        initializer.join();
+        assert(initialized && pool.IsInitialized());
+
+        upstream.entered.store(false, std::memory_order_release);
+        upstream.proceed.store(false, std::memory_order_release);
+        upstream.block_allocate.store(false, std::memory_order_release);
+        upstream.block_deallocate.store(true, std::memory_order_release);
+        bool reset = false;
+        std::thread resetter([&] { reset = pool.Reset(); });
+        while (!upstream.entered.load(std::memory_order_acquire)) std::this_thread::yield();
+        assert(pool.TryAcquire() == nullptr);
+        upstream.proceed.store(true, std::memory_order_release);
+        resetter.join();
+        assert(reset && !pool.IsInitialized());
     }
 
     // Backing storage can be charged to a caller-owned budget without
