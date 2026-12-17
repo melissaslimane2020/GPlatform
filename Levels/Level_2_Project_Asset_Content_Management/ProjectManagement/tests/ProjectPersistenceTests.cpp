@@ -50,6 +50,7 @@ int main()
         "Could not scan automatic discovery project assets.");
     const auto* discoveredAsset = discoveredAssets.FindByPath(std::filesystem::path(L"Assets/source.obj"));
     Require(discoveredAsset != nullptr, "Automatic discovery fixture asset was not indexed.");
+    const auto discoveredAssetId = discoveredAssetId;
 
     const auto discoveredScenesDirectory = discoveredRoot / L"Scenes";
     const auto discoveredTimelineDirectory = discoveredRoot / L"Timelines";
@@ -64,11 +65,11 @@ int main()
     GPlatform::Scene::Scene discoveredSceneA;
     const auto discoveredEntityA = discoveredSceneA.world.CreateEntity("Discovered A");
     discoveredSceneA.world.AddComponent<GPlatform::Scene::ModelComponent>(discoveredEntityA,
-        GPlatform::Scene::ModelComponent{discoveredAsset->id});
+        GPlatform::Scene::ModelComponent{discoveredAssetId});
     GPlatform::Scene::Scene discoveredSceneB;
     const auto discoveredEntityB = discoveredSceneB.world.CreateEntity("Discovered B");
     discoveredSceneB.world.AddComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB,
-        GPlatform::Scene::ModelComponent{discoveredAsset->id});
+        GPlatform::Scene::ModelComponent{discoveredAssetId});
     Require(GPlatform::Scene::SceneSerializer::Save(discoveredSceneA, discoveredSceneAPath) &&
         GPlatform::Scene::SceneSerializer::Save(discoveredSceneB, discoveredSceneBPath),
         "Could not persist automatic discovery Scene fixtures.");
@@ -127,9 +128,9 @@ int main()
         "Could not reload Scene documents after injected rollback.");
     const auto* rolledBackModelA = rolledBackDiscoveredSceneA.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityA);
     const auto* rolledBackModelB = rolledBackDiscoveredSceneB.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB);
-    Require(rolledBackModelA && rolledBackModelA->assetGuid == discoveredAsset->id &&
+    Require(rolledBackModelA && rolledBackModelA->assetGuid == discoveredAssetId &&
         rolledBackModelA->assetReference.assetGuid.empty() &&
-        rolledBackModelB && rolledBackModelB->assetGuid == discoveredAsset->id &&
+        rolledBackModelB && rolledBackModelB->assetGuid == discoveredAssetId &&
         rolledBackModelB->assetReference.assetGuid.empty(),
         "Mid-transaction rollback did not restore the original Scene reference representation.");
 
@@ -153,7 +154,7 @@ int main()
     Require(GPlatform::Scene::SceneSerializer::Load(undoneDiscoveredSceneB, discoveredSceneBPath),
         "Could not reload Scene after automatic discovery Undo.");
     const auto* undoneDiscoveredModelB = undoneDiscoveredSceneB.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB);
-    Require(undoneDiscoveredModelB && undoneDiscoveredModelB->assetGuid == discoveredAsset->id &&
+    Require(undoneDiscoveredModelB && undoneDiscoveredModelB->assetGuid == discoveredAssetId &&
         undoneDiscoveredModelB->assetReference.assetGuid.empty() &&
         discoveredTimeline.Snapshot().clips.front().assetReference == discoveredLegacyReference,
         "Automatic discovery Undo did not restore Scene and Timeline references.");
