@@ -80,7 +80,7 @@ namespace GPlatform::Project
 
     struct MetadataExtractionResult
     {
-        static constexpr std::uint32_t CurrentSchemaVersion = 1;
+        static constexpr std::uint32_t CurrentSchemaVersion = 2;
 
         MetadataExtractionOutcome outcome = MetadataExtractionOutcome::Failed;
         std::uint32_t schemaVersion = CurrentSchemaVersion;
