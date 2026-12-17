@@ -37,6 +37,49 @@ namespace GPlatform::Project
             bool m_uninitialize;
         };
 
+        // Keep a read-only handle open for the complete provider call. The
+        // restrictive share mode prevents concurrent writers/deletion while
+        // WIC or Media Foundation reopens the same path for decoding.
+        class ReadOnlySourceHandle final
+        {
+        public:
+            explicit ReadOnlySourceHandle(const std::filesystem::path& path)
+                : m_handle(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr))
+            {
+            }
+            ~ReadOnlySourceHandle()
+            {
+                if (m_handle != INVALID_HANDLE_VALUE) CloseHandle(m_handle);
+            }
+            ReadOnlySourceHandle(const ReadOnlySourceHandle&) = delete;
+            ReadOnlySourceHandle& operator=(const ReadOnlySourceHandle&) = delete;
+
+            [[nodiscard]] bool IsOpen() const noexcept
+            {
+                return m_handle != INVALID_HANDLE_VALUE;
+            }
+            [[nodiscard]] bool IsRegularFile() const noexcept
+            {
+                if (!IsOpen() || GetFileType(m_handle) != FILE_TYPE_DISK) return false;
+                FILE_ATTRIBUTE_TAG_INFO info{};
+                return GetFileInformationByHandleEx(m_handle, FileAttributeTagInfo,
+                    &info, sizeof(info)) && (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 &&
+                    (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+            }
+            [[nodiscard]] bool GetSize(std::uint64_t& size) const noexcept
+            {
+                LARGE_INTEGER value{};
+                if (!IsOpen() || !GetFileSizeEx(m_handle, &value) || value.QuadPart < 0)
+                    return false;
+                size = static_cast<std::uint64_t>(value.QuadPart);
+                return true;
+            }
+
+        private:
+            HANDLE m_handle = INVALID_HANDLE_VALUE;
+        };
+
         std::string GuidName(REFGUID value)
         {
             wchar_t text[64]{};
@@ -306,32 +349,25 @@ namespace GPlatform::Project
             return finish();
         }
 
-        std::error_code error;
-        const auto linkStatus = std::filesystem::symlink_status(request.sourcePath, error);
-        if (error || !std::filesystem::exists(linkStatus))
+        ReadOnlySourceHandle sourceHandle(request.sourcePath);
+        if (!sourceHandle.IsOpen())
         {
             result.outcome = MetadataExtractionOutcome::InvalidInput;
-            addDiagnostic(MetadataDiagnosticCode::MissingFile, "The source does not exist or cannot be inspected.", true);
+            addDiagnostic(MetadataDiagnosticCode::MissingFile,
+                "The source could not be opened read-only without concurrent write/delete sharing.", true);
             return finish();
         }
-        if (std::filesystem::is_symlink(linkStatus))
+        if (!sourceHandle.IsRegularFile())
         {
             result.outcome = MetadataExtractionOutcome::InvalidInput;
-            addDiagnostic(MetadataDiagnosticCode::SymbolicLinkRejected, "Symbolic-link media sources are rejected by the extraction boundary.", true);
+            addDiagnostic(MetadataDiagnosticCode::SymbolicLinkRejected,
+                "Directories, device objects and reparse-point sources are rejected.", true);
             return finish();
         }
-        if (!std::filesystem::is_regular_file(linkStatus))
+        if (!sourceHandle.GetSize(result.sourceSizeBytes))
         {
             result.outcome = MetadataExtractionOutcome::InvalidInput;
-            addDiagnostic(MetadataDiagnosticCode::NotRegularFile, "The source is not a regular file.", true);
-            return finish();
-        }
-
-        result.sourceSizeBytes = std::filesystem::file_size(request.sourcePath, error);
-        if (error)
-        {
-            result.outcome = MetadataExtractionOutcome::InvalidInput;
-            addDiagnostic(MetadataDiagnosticCode::MissingFile, "The source size could not be established.", true);
+            addDiagnostic(MetadataDiagnosticCode::MissingFile, "The source size could not be established from its open handle.", true);
             return finish();
         }
         if (request.options.maximumInputBytes == 0 ||
