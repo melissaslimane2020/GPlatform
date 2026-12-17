@@ -185,16 +185,26 @@ void ConfigurationService::AddProviderLayer(const ConfigurationProvider& provide
     resolver_.AddLayer(provider);
 }
 
-std::optional<ConfigurationValue> ConfigurationService::Resolve(const std::string& key) const {
+std::optional<ConfigurationResolution> ConfigurationService::ResolveWithProvenance(const std::string& key) const {
     ConfigurationResolver resolverSnapshot;
     {
         std::lock_guard lock(lifecycle_mutex_);
         resolverSnapshot = resolver_;
     }
-    if (auto resolved = resolverSnapshot.Resolve(key)) return resolved;
+    if (auto resolved = resolverSnapshot.ResolveWithProvenance(key)) return resolved;
     auto path = ConfigurationPath::Parse(key);
     if (!path) return std::nullopt;
-    return Get(path.Value());
+    std::lock_guard lock(mutex_);
+    const auto found = state_.values.find(key);
+    if (found == state_.values.end()) return std::nullopt;
+    const auto source = state_.value_sources.find(key);
+    return ConfigurationResolution{found->second,
+        source == state_.value_sources.end() ? "snapshot:unspecified" : "snapshot:" + source->second};
+}
+
+std::optional<ConfigurationValue> ConfigurationService::Resolve(const std::string& key) const {
+    auto resolved = ResolveWithProvenance(key);
+    return resolved ? std::optional<ConfigurationValue>(std::move(resolved->value)) : std::nullopt;
 }
 
 ConfigurationResult<void> ConfigurationService::Load() {
