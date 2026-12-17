@@ -1,30 +1,33 @@
-# Asset Cooking
+# AssetCooking — Level 2
 
-Asset Cooking is the single authoritative owner of GPlatform's project package cooking and extraction implementation.
+AssetCooking is the sole authoritative owner of GPlatform project export, asset selection, package cooking/assembly, package extraction, integrity verification and the `GPlatformCooker` command-line tool.
 
-## Contents
+## Canonical implementation
 
-- `include/GPlatform/Project/AssetCooker.hpp`: public cooking/extraction API and options.
-- `src/AssetCooker.cpp`: package serialization, integrity checks, validation, and extraction.
-- `tools/CookerMain.cpp`: command-line entry point for `GPlatformCooker`.
+- `CMakeLists.txt`: module-owned build integration for the runtime sources, public include path, CLI target and header installation.
+- `include/GPlatform/Project/AssetCooker.hpp`: public archive cooking/extraction API.
+- `include/GPlatform/Project/ProjectExportService.hpp`: asynchronous project export job API.
+- `src/AssetCooker.cpp`: GPACK serialization, integrity checks, validation and extraction.
+- `src/ProjectExportService.cpp`: project validation, scene/Timeline reference discovery, dependency resolution, export manifest/report and cooking orchestration.
+- `tools/CookerMain.cpp`: the single `GPlatformCooker` CLI entry point.
+- `docs/`: architecture plans, format and implementation status.
 
-## Build integration
+## Build ownership
 
-The runtime target compiles the implementation from this module and exports its include directory. The `GPlatformCooker` executable uses the command-line entry point stored here. Build-target wiring remains in the top-level source build integration (`src/CMakeLists.txt`); it is an integration reference, not a second implementation.
+The repository's `src/CMakeLists.txt` adds this module exactly once after `GPlatformRuntime` and the required Level 2 dependencies exist. This module adds its source files to `GPlatformRuntime`, exports its public include directory and defines `GPlatformCooker`.
 
-## Ownership rule
+Level 6 is a consumer of runtime-ready package contracts; it does not own cooker source, export orchestration or the cooker executable. There must be no parallel implementation under Level 6 or a nested duplicate module.
 
-No Asset Cooking implementation or command-line entry point is owned outside this directory. Related project manifest, scene serialization, timeline serialization, and platform cryptography APIs remain dependencies consumed by this module; they are not duplicated here.
+## Implemented behavior — source-level status
 
-## Current behavior
+The current implementation is a dependency-aware project archive/package workflow. It supports GPACK versions 1–3 compatibility paths as implemented in the package source, SHA-256 integrity records for the modern format, explicit asset inclusion, progress/cancellation callbacks, staged extraction and project export orchestration.
 
-The implementation creates and extracts portable `.gpack` archives, validates the project manifest and startup scene/timeline, protects entries with SHA-256 integrity data, supports progress cancellation and explicit asset lists, and rejects unsafe paths.
+**It is not yet a complete asset compiler pipeline.** Mesh/texture/audio/shader/animation target conversion, CookTarget/CookProfile, deterministic output guarantees, Derived Data Cache, digital signatures/authenticity, package compression, chunk streaming, patching and a runtime package reader are not claimed as implemented.
 
-## GPlatform level architecture and canonical placement
+## Dependency boundaries
 
-- **Dependency direction:** Level 2 may depend on systems in Level 2 and all lower levels (Levels 1 through 1). No level may depend on a higher level.
-- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
-- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
-- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
-- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
-- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+AssetCooking consumes the existing ProjectManagement, AssetRegistry, DependencyExtraction, scene/Timeline serialization and lower-level platform services. It must not duplicate those owners. The module must not introduce a dependency from Level 2 to Level 6 or to Editor UI.
+
+## Verification policy
+
+A source change is not considered validated until the relevant MSVC build and module/integration tests have actually run. GitHub Actions are never started by automated repository work; the repository owner starts workflows manually.
