@@ -121,7 +121,7 @@ void AssetImportFileWatcher::Run() noexcept
         DWORD bytes=0;
         const BOOL immediate=ReadDirectoryChangesW(directory,buffer.data(),static_cast<DWORD>(buffer.size()),TRUE,
             FILE_NOTIFY_CHANGE_FILE_NAME|FILE_NOTIFY_CHANGE_DIR_NAME|FILE_NOTIFY_CHANGE_LAST_WRITE|
-            FILE_NOTIFY_CHANGE_SIZE|FILE_NOTIFY_CHANGE_CREATION,&bytes,&overlapped,nullptr);
+            FILE_NOTIFY_CHANGE_SIZE|FILE_NOTIFY_CHANGE_CREATION,nullptr,&overlapped,nullptr);
         DWORD completionError=ERROR_SUCCESS;
         if(!immediate) {
             completionError=GetLastError();
@@ -132,6 +132,8 @@ void AssetImportFileWatcher::Run() noexcept
                     completionError=GetLastError();
                 else completionError=ERROR_SUCCESS;
             }
+        } else if(!GetOverlappedResult(directory,&overlapped,&bytes,FALSE)) {
+            completionError=GetLastError();
         }
         if(completionError!=ERROR_SUCCESS) {
             if(!m_running.load(std::memory_order_acquire) || completionError==ERROR_OPERATION_ABORTED) break;
