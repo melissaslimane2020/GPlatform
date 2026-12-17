@@ -18,7 +18,7 @@ This matrix describes implemented signature routing and provider paths. It does 
 | MP3 | ID3 or MPEG audio frame sync | Media Foundation | Duration and exposed audio stream properties | Pending |
 | AIFF | FORM/AIFF | Media Foundation | Duration and exposed audio stream properties | Pending |
 | MP4/MOV family | ISO BMFF ftyp signature | Media Foundation | Duration, stream inventory, exposed audio/video properties; kind is AudioVideo unless an M4A-family audio brand is present | Pending |
-| AVI | RIFF/AVI | Media Foundation | Duration, stream inventory, exposed audio/video properties | Generated uncompressed single-frame AVI integration fixture added; execution pending |
+| AVI | RIFF/AVI | Media Foundation | Duration, stream inventory, exposed audio/video properties | Generated single-frame and four-track (two audio/two video) AVI integration fixtures with distinct dimensions, sample rates, channel counts and durations added; execution pending |
 | Matroska/WebM | EBML signature | Media Foundation | Duration, stream inventory, exposed audio/video properties | Pending |
 | ASF/WMV | ASF header GUID | Media Foundation | Duration, stream inventory, exposed audio/video properties | Pending |
 
