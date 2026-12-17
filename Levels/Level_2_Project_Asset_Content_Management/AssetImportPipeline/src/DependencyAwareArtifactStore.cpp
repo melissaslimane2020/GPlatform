@@ -104,7 +104,10 @@ namespace
             std::string path;
             if(!String(path)||!Hash(stamp.hash)||!Number(stamp.sizeBytes)) return false;
             stamp.relativePath=std::filesystem::u8path(path);
-            return !stamp.relativePath.empty()&&!stamp.relativePath.is_absolute();
+            if(stamp.relativePath.empty()||stamp.relativePath.is_absolute()||
+           stamp.relativePath.has_root_name()||stamp.relativePath.has_root_directory()) return false;
+        for(const auto& component:stamp.relativePath) if(component==L"..") return false;
+        return true;
         }
         bool Done() const { return m_offset==m_bytes.size(); }
     private:
@@ -330,6 +333,19 @@ ImportResult<AssetImportManifest> DependencyAwareArtifactStore::Commit(
        manifest.dependencies.size()>limits.maxDependencies||artifacts.size()>4096) {
         result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::InvalidRequest,{},"Manifest identity, store readiness, or dependency/artifact count is invalid."));return result;
     }
+    if(manifest.assetId.size()>1024U*1024U||manifest.importerId.size()>1024U*1024U||
+       manifest.source.relativePath.empty()||manifest.dependencies.size()>16384) {
+        result.AddDiagnostic(Error(ImportStage::Validate,ImportError::ResourceLimitExceeded,{},"Manifest identity or dependency data exceeds serialization limits."));return result;
+    }
+    for(const auto& dependency:manifest.dependencies) {
+        if(dependency.relativePath.empty()||dependency.relativePath.is_absolute()||
+           dependency.relativePath.has_root_name()||dependency.relativePath.has_root_directory()) {
+            result.AddDiagnostic(Error(ImportStage::Validate,ImportError::PathTraversalRejected,dependency.relativePath,"Manifest dependency path must be project-relative."));return result;
+        }
+        for(const auto& component:dependency.relativePath) if(component==L"..") {
+            result.AddDiagnostic(Error(ImportStage::Validate,ImportError::PathTraversalRejected,dependency.relativePath,"Manifest dependency path cannot contain parent traversal."));return result;
+        }
+    }
     std::scoped_lock lock(m_mutex);
     auto source=m_reader.Capture(manifest.source.relativePath,limits);
     if(!source||source.value->hash!=manifest.source.hash) {
@@ -349,7 +365,7 @@ ImportResult<AssetImportManifest> DependencyAwareArtifactStore::Commit(
             result.AddDiagnostic(Error(ImportStage::Validate,ImportError::ResourceLimitExceeded,{},"Staged artifacts exceed aggregate import working-memory budget."));return result;
         }
         totalArtifactBytes+=artifact.bytes.size();
-        if(artifact.logicalName.empty()||std::find(names.begin(),names.end(),artifact.logicalName)!=names.end()) {
+        if(artifact.logicalName.empty()||artifact.logicalName.size()>1024U*1024U||std::find(names.begin(),names.end(),artifact.logicalName)!=names.end()) {
             result.AddDiagnostic(Error(ImportStage::Validate,ImportError::InvalidRequest,{},"Artifact logical names must be nonempty and unique."));return result;
         }
         names.push_back(artifact.logicalName);
@@ -400,6 +416,14 @@ bool DependencyAwareArtifactStore::IsFresh(const std::string& assetId,const Impo
     return true;
 }
 
+bool DependencyAwareArtifactStore::IsFresh(const std::string& assetId,const std::string& importerId,
+    const std::uint32_t importerVersion,const ImportLimits& limits) const
+{
+    const auto manifest=Load(assetId);
+    return manifest&&manifest.value->importerId==importerId&&
+        manifest.value->importerVersion==importerVersion&&IsFresh(assetId,limits);
+}
+
 std::vector<std::string> DependencyAwareArtifactStore::FindInvalidatedDependents(
     const std::filesystem::path& changedRelativePath,const ImportLimits& limits) const
 {
@@ -446,6 +470,7 @@ ImportResult<std::vector<std::byte>> DependencyAwareArtifactStore::ReadArtifact(
 
 bool DependencyAwareArtifactStore::Invalidate(const std::string& assetId)
 {
+    if(assetId.empty()) return false;
     std::scoped_lock lock(m_mutex);std::error_code error;
     return std::filesystem::remove(ManifestPath(assetId),error)&&!error;
 }
