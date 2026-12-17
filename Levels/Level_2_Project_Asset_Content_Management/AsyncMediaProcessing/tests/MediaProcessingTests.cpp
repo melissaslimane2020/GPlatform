@@ -497,6 +497,7 @@ int main()
         const auto id = beforeRestart.Enqueue(persistedAssets[i], priority);
         Require(id != 0);
         if (i == 0) persistenceGate->WaitForFirstJob();
+        if (i + 1 == persistedAssets.size()) cancelledPersistedId = id;
     }
     Require(cancelledPersistedId != 0 && beforeRestart.Cancel(cancelledPersistedId));
     std::thread stopPersistence([&beforeRestart] { beforeRestart.Shutdown(); });
