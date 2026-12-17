@@ -1,10 +1,10 @@
 #include "GPlatform/Project/ProjectDocument.hpp"
+#include "GPlatform/Project/ProjectFileTransactionStore.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
-
-#include <Windows.h>
 
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -14,6 +14,11 @@ namespace
         const auto relative = candidate.lexically_relative(root);
         return !relative.empty() && !relative.is_absolute() &&
             *relative.begin() != L"..";
+    }
+
+    std::filesystem::path WithBackupSuffix(const std::filesystem::path& path)
+    {
+        return std::filesystem::path(path.native() + L".bak");
     }
 }
 
@@ -31,51 +36,68 @@ namespace GPlatform::Project
 
             std::error_code error;
             const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory(), error);
-            if (error) return false;
+            if (error || root.empty()) return false;
             const auto timelineFile = std::filesystem::weakly_canonical(timelinePath, error);
             if (error || !IsWithinProject(root, timelineFile)) return false;
+            const auto manifestFile = std::filesystem::weakly_canonical(
+                project.GetManifestPath(), error);
+            if (error || !IsWithinProject(root, manifestFile)) return false;
             const auto assetRoot = std::filesystem::weakly_canonical(
                 root / manifest->assetDirectory, error);
             if (error || !IsWithinProject(root, assetRoot)) return false;
-            const auto relative = timelineFile.lexically_relative(root);
 
-            // Preserve the last committed Timeline before replacing it. The Timeline
-            // serializer writes a validated temporary file and atomically replaces the target.
-            const auto backupPath = std::filesystem::path(timelineFile.wstring() + L".bak");
-            const bool timelineExists = std::filesystem::exists(timelineFile, error);
-            if (error) return false;
-            if (timelineExists && !CopyFileW(timelineFile.c_str(), backupPath.c_str(), FALSE))
-                return false;
-
-            const auto rollbackTimeline = [&]() noexcept
-            {
-                if (!timelineExists)
-                {
-                    std::error_code cleanup;
-                    std::filesystem::remove(timelineFile, cleanup);
-                    return;
-                }
-                auto rollbackPath = timelineFile;
-                rollbackPath += L".rollback";
-                if (CopyFileW(backupPath.c_str(), rollbackPath.c_str(), FALSE))
-                    (void)MoveFileExW(rollbackPath.c_str(), timelineFile.c_str(),
-                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+            const auto timelineRelative = timelineFile.lexically_relative(root);
+            const auto manifestRelative = manifestFile.lexically_relative(root);
+            const auto previousTimelineReference = manifest->startTimeline;
+            const std::vector<std::filesystem::path> transactionFiles{
+                timelineRelative,
+                WithBackupSuffix(timelineRelative),
+                manifestRelative,
+                WithBackupSuffix(manifestRelative),
+                std::filesystem::path(L".gplatform-assets")
             };
 
-            const auto previousTimelineReference = manifest->startTimeline;
-            if (!Timeline::TimelineSerializer::Save(timeline, timelineFile)) return false;
+            // The durable PREPARED journal and verified pre-images are committed
+            // before any project-owned file is modified.
+            if (!ProjectFileTransactionStore::Begin(root, transactionFiles)) return false;
+
+            const auto rollback = [&]() noexcept
+            {
+                const bool recovered = ProjectFileTransactionStore::Recover(root);
+                (void)project.SetStartTimeline(previousTimelineReference);
+                (void)assets.Scan(root, manifest->assetDirectory);
+                return recovered;
+            };
+
+            if (!Timeline::TimelineSerializer::Save(timeline, timelineFile))
+            {
+                (void)rollback();
+                return false;
+            }
             if (!assets.Scan(root, manifest->assetDirectory))
             {
-                rollbackTimeline();
+                (void)rollback();
                 return false;
             }
-            if (!project.SetStartTimeline(relative) || !project.Save())
+            if (!project.SetStartTimeline(timelineRelative) || !project.Save())
             {
-                (void)project.SetStartTimeline(previousTimelineReference);
-                rollbackTimeline();
+                (void)rollback();
                 return false;
             }
-            return true;
+
+            // COMMITTED is flushed only after all coordinated files have been
+            // written and their post-images have been hashed and copied.
+            if (ProjectFileTransactionStore::Commit(root)) return true;
+
+            // A crash/failure between writing COMMITTED and promoting the journal
+            // is resolved by Recover(). A PREPARED journal instead restores pre-images.
+            if (ProjectFileTransactionStore::Recover(root))
+            {
+                std::error_code pendingError;
+                if (!ProjectFileTransactionStore::HasPending(root) && !pendingError)
+                    return true;
+            }
+            return false;
         }
         catch (...) { return false; }
     }
@@ -87,15 +109,19 @@ namespace GPlatform::Project
     {
         try
         {
+            if (manifestPath.empty()) return false;
+            std::error_code error;
+            const auto root = std::filesystem::weakly_canonical(manifestPath.parent_path(), error);
+            if (error || root.empty()) return false;
+
+            // Resolve an interrupted multi-file save before reading any of its members.
+            if (!ProjectFileTransactionStore::Recover(root)) return false;
+
             ProjectManager candidateProject;
             if (!candidateProject.Open(manifestPath)) return false;
             const auto* manifest = candidateProject.GetManifest();
             if (!manifest) return false;
 
-            std::error_code error;
-            const auto root = std::filesystem::weakly_canonical(
-                candidateProject.GetRootDirectory(), error);
-            if (error) return false;
             const auto candidateTimelinePath = std::filesystem::weakly_canonical(
                 root / manifest->startTimeline, error);
             if (error || !IsWithinProject(root, candidateTimelinePath)) return false;
@@ -116,6 +142,22 @@ namespace GPlatform::Project
             assets = std::move(candidateAssets);
             loadedTimelinePath = candidateTimelinePath;
             return true;
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectDocument::UndoLastSave(ProjectManager& project,
+        Timeline::TimelineEngine& timeline, AssetRegistry& assets) noexcept
+    {
+        try
+        {
+            if (!project.IsOpen()) return false;
+            const auto manifestPath = project.GetManifestPath();
+            const auto root = std::filesystem::weakly_canonical(
+                project.GetRootDirectory());
+            if (!ProjectFileTransactionStore::UndoLast(root)) return false;
+            std::filesystem::path restoredTimelinePath;
+            return Load(project, timeline, assets, manifestPath, restoredTimelinePath);
         }
         catch (...) { return false; }
     }
