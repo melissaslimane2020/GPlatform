@@ -434,6 +434,10 @@ std::vector<std::string> DependencyAwareArtifactStore::FindInvalidatedDependents
     for(std::filesystem::directory_iterator it(m_cacheRoot/"manifests",error),end;!error&&it!=end;it.increment(error)) {
         if(!it->is_regular_file(error)||error||it->path().extension()!=L".manifest")continue;
         const auto manifest=ReadManifest(it->path());if(!manifest)continue;
+        if(changedRelativePath.empty()) {
+            if(!IsFresh(manifest.value->assetId,limits)) invalidated.push_back(manifest.value->assetId);
+            continue;
+        }
         const auto same=[&](const DependencyFileStamp& stamp){
             auto a=stamp.relativePath.lexically_normal().generic_wstring();
             auto b=changedRelativePath.lexically_normal().generic_wstring();
