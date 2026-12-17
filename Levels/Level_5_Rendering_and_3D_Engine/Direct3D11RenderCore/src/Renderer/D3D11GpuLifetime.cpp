@@ -144,7 +144,16 @@ namespace GPlatform::Renderer
 
     void D3D11GpuLifetime::Shutdown() noexcept
     {
-        if (m_initialized && CheckThread()) (void)WaitIdle(2000);
+        if (m_initialized && CheckThread())
+        {
+            // A healthy device must retire every submitted batch before CPU-side
+            // payloads and COM references are released. Device removal is the
+            // only condition that permits abandoning outstanding GPU work.
+            while (!WaitIdle(2000))
+            {
+                if (!m_device || FAILED(m_device->GetDeviceRemovedReason())) break;
+            }
+        }
         AbandonDevice();
     }
 
