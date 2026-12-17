@@ -21,6 +21,8 @@ namespace GPlatform::Resources
         std::promise<ResourceStatus> promise;
         std::shared_future<ResourceStatus> future = promise.get_future().share();
         bool completed = false;
+        std::size_t activeConsumers = 0;
+        std::stop_source consumerStop;
     };
 
     bool ResourceRuntimeCache::WorkOrder::operator()(const WorkItem& a, const WorkItem& b) const noexcept
@@ -91,7 +93,26 @@ namespace GPlatform::Resources
             std::promise<ResourceStatus> promise;
             auto future = promise.get_future().share();
             promise.set_value({ResourceState::Failed, error, message});
-            return ResourceRequest({}, std::move(future), 0);
+            return ResourceRequest({}, std::move(future), 0, {});
+        };
+        const auto makeConsumerToken = [](const std::shared_ptr<ResourceRequest::Entry>& entry)
+        {
+            {
+                std::lock_guard entryLock(entry->mutex);
+                ++entry->activeConsumers;
+            }
+            const std::weak_ptr<ResourceRequest::Entry> weakEntry = entry;
+            return std::shared_ptr<void>(entry.get(), [weakEntry](void*)
+            {
+                if (const auto value = weakEntry.lock())
+                {
+                    std::lock_guard entryLock(value->mutex);
+                    if (value->activeConsumers > 0) --value->activeConsumers;
+                    if (value->activeConsumers == 0 &&
+                        (value->state == ResourceState::Queued || value->state == ResourceState::Loading))
+                        value->consumerStop.request_stop();
+                }
+            });
         };
         if (m_stopping)
             return failedRequest(ResourceError::ShuttingDown, "Resource cache is shutting down.");
@@ -101,14 +122,18 @@ namespace GPlatform::Resources
         if (const auto found = m_entries.find(key); found != m_entries.end())
         {
             const auto& entry = found->second;
-            if (entry->state == ResourceState::Failed || entry->state == ResourceState::Cancelled ||
-                entry->state == ResourceState::Stale || entry->state == ResourceState::Evicted)
+            ResourceState state;
+            { std::lock_guard entryLock(entry->mutex); state = entry->state; }
+            if (state == ResourceState::Failed || state == ResourceState::Cancelled ||
+                state == ResourceState::Stale || state == ResourceState::Evicted)
                 m_entries.erase(found); // Transient failures are retryable; old request futures remain immutable.
             else
             {
-                if (entry->state == ResourceState::Resident) ++m_stats.cacheHits;
+                if (state == ResourceState::Resident) ++m_stats.cacheHits;
                 else ++m_stats.deduplicatedRequests;
-                return ResourceRequest(entry, entry->future, entry->requestId);
+                auto consumerToken = makeConsumerToken(entry);
+                return ResourceRequest(entry, entry->future, entry->requestId,
+                    std::move(consumerToken));
             }
         }
         if (m_queue.size() >= m_config.maxQueuedRequests)
@@ -122,8 +147,10 @@ namespace GPlatform::Resources
         m_entries.emplace(entry->key, entry);
         m_queue.push(WorkItem{priority, ++m_sequence, entry, std::move(loader)});
         ++m_stats.queued;
+        auto consumerToken = makeConsumerToken(entry);
         m_wake.notify_one();
-        return ResourceRequest(entry, entry->future, entry->requestId);
+        return ResourceRequest(entry, entry->future, entry->requestId,
+            std::move(consumerToken));
     }
 
     bool ResourceRuntimeCache::SetProjectEpoch(std::uint64_t epoch) noexcept
