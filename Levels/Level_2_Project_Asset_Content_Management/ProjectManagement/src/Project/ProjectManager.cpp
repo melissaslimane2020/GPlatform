@@ -2,6 +2,10 @@
 #include "GPlatform/Core/Guid.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Timeline/TimelineEngine.hpp"
+#include "GPlatform/Timeline/TimelineSerializer.hpp"
+#include <Windows.h>
+#include <system_error>
 #include <filesystem>
 #include <utility>
 
@@ -9,26 +13,116 @@ namespace GPlatform::Project
 {
     bool ProjectManager::Create(const std::filesystem::path& manifestPath, std::wstring name)
     {
-        if (manifestPath.empty() || name.empty()) return false;
+        if (manifestPath.empty() || name.empty() || manifestPath.filename().empty()) return false;
         try
         {
-            const auto root = manifestPath.parent_path();
-            std::filesystem::create_directories(root / L"Assets");
-            std::filesystem::create_directories(root / L"Scenes");
+            const auto root = std::filesystem::absolute(manifestPath).parent_path().lexically_normal();
+            if (root.empty()) return false;
+            std::error_code error;
+            std::filesystem::create_directories(root.parent_path(), error);
+            if (error) return false;
+
+            // Never merge a new project into an existing directory. An empty
+            // user-selected directory is accepted and atomically replaced by
+            // the fully staged project tree.
+            const bool rootExists = std::filesystem::exists(root, error);
+            if (error) return false;
+            if (rootExists)
+            {
+                if (!std::filesystem::is_directory(root, error) || error ||
+                    std::filesystem::directory_iterator(root, error) !=
+                        std::filesystem::directory_iterator{} || error)
+                    return false;
+            }
+
+            const auto staging = root.parent_path() /
+                (root.filename().wstring() + L".gplatform-create-" + Core::NewGuid());
+            const auto displaced = root.parent_path() /
+                (root.filename().wstring() + L".gplatform-empty-" + Core::NewGuid());
+            const auto cleanup = [&]() noexcept
+            {
+                std::error_code ignored;
+                std::filesystem::remove_all(staging, ignored);
+                std::filesystem::remove_all(displaced, ignored);
+            };
+            std::filesystem::create_directories(staging / L"Assets", error);
+            if (error) { cleanup(); return false; }
+            std::filesystem::create_directories(staging / L"Scenes", error);
+            if (error) { cleanup(); return false; }
+            std::filesystem::create_directories(staging / L"Timelines", error);
+            if (error) { cleanup(); return false; }
 
             ProjectManifest manifest;
             manifest.id = Core::NewGuid();
             manifest.name = std::move(name);
-            if (!manifest.Save(manifestPath)) return false;
+            if (manifest.id.size() != 36 ||
+                !manifest.Save(staging / manifestPath.filename()))
+            {
+                cleanup();
+                return false;
+            }
 
             Scene::Scene startScene;
             startScene.id = Core::NewGuid();
             startScene.name = L"Main";
-            if (!Scene::SceneSerializer::Save(startScene, root / manifest.startScene))
+            if (startScene.id.size() != 36 ||
+                !Scene::SceneSerializer::Save(startScene, staging / manifest.startScene))
+            {
+                cleanup();
                 return false;
+            }
+
+            Timeline::TimelineEngine startTimeline;
+            if (!Timeline::TimelineSerializer::Save(startTimeline, staging / manifest.startTimeline))
+            {
+                cleanup();
+                return false;
+            }
+
+            // Read back every startup document before publishing the directory.
+            ProjectManifest verifiedManifest;
+            Scene::Scene verifiedScene;
+            Timeline::TimelineEngine verifiedTimeline;
+            if (!ProjectManifest::Load(staging / manifestPath.filename(), verifiedManifest) ||
+                verifiedManifest.id != manifest.id ||
+                !Scene::SceneSerializer::Load(verifiedScene, staging / manifest.startScene) ||
+                verifiedScene.id != startScene.id ||
+                !Timeline::TimelineSerializer::Load(verifiedTimeline, staging / manifest.startTimeline))
+            {
+                cleanup();
+                return false;
+            }
+
+            bool displacedEmptyRoot = false;
+            if (rootExists)
+            {
+                if (!MoveFileExW(root.c_str(), displaced.c_str(), MOVEFILE_WRITE_THROUGH))
+                {
+                    cleanup();
+                    return false;
+                }
+                displacedEmptyRoot = true;
+            }
+            if (!MoveFileExW(staging.c_str(), root.c_str(), MOVEFILE_WRITE_THROUGH))
+            {
+                if (displacedEmptyRoot)
+                    (void)MoveFileExW(displaced.c_str(), root.c_str(), MOVEFILE_WRITE_THROUGH);
+                cleanup();
+                return false;
+            }
+            if (displacedEmptyRoot)
+            {
+                std::filesystem::remove_all(displaced, error);
+                if (error)
+                {
+                    // The published project is valid; retain the harmless empty
+                    // displaced directory rather than rolling back a valid project.
+                    error.clear();
+                }
+            }
 
             m_manifest = std::move(manifest);
-            m_manifestPath = manifestPath;
+            m_manifestPath = root / manifestPath.filename();
             return true;
         }
         catch (...) { return false; }
