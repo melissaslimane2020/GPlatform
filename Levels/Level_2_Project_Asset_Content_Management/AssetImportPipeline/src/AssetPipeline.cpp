@@ -19,6 +19,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <system_error>
 #include <utility>
 
 namespace GPlatform::Project
@@ -261,8 +262,10 @@ namespace GPlatform::Project
         for (const auto& face : nativeMesh.faces)
         {
             if (face.vertices.size() < 3) return {};
+            for (const auto index : face.vertices) if (index >= nativeMesh.vertices.size()) return {};
             const std::uint64_t addedIndices = static_cast<std::uint64_t>(face.vertices.size() - 2) * 3;
             if (result->indices.size() > limits.maxIndices || addedIndices > limits.maxIndices - result->indices.size() ||
+                addedIndices > (std::numeric_limits<std::uint32_t>::max)() ||
                 result->indices.size() > (std::numeric_limits<std::uint32_t>::max)() - addedIndices)
                 return {};
             for (std::size_t corner = 1; corner + 1 < face.vertices.size(); ++corner)
@@ -538,21 +541,23 @@ namespace GPlatform::Project
             if (command == "v")
             {
                 Vec3 value;
-                if (!(row >> value.x >> value.y >> value.z)) return {};
+                if (!(row >> value.x >> value.y >> value.z) || !std::isfinite(value.x) ||
+                    !std::isfinite(value.y) || !std::isfinite(value.z)) return {};
                 if (positions.size() >= limits.maxVertices) return {};
                 positions.push_back(value);
             }
             else if (command == "vn")
             {
                 Vec3 value;
-                if (!(row >> value.x >> value.y >> value.z)) return {};
+                if (!(row >> value.x >> value.y >> value.z) || !std::isfinite(value.x) ||
+                    !std::isfinite(value.y) || !std::isfinite(value.z)) return {};
                 if (normals.size() >= limits.maxVertices) return {};
                 normals.push_back(Normalize(value));
             }
             else if (command == "vt")
             {
                 std::array<float, 2> value{};
-                if (!(row >> value[0] >> value[1])) return {};
+                if (!(row >> value[0] >> value[1]) || !std::isfinite(value[0]) || !std::isfinite(value[1])) return {};
                 if (texcoords.size() >= limits.maxVertices) return {};
                 texcoords.push_back(value);
             }
@@ -575,6 +580,7 @@ namespace GPlatform::Project
                 std::string token;
                 while (row >> token)
                 {
+                    if (face.size() >= limits.maxVertices) return {};
                     ObjIndex obj{};
                     if (!ParseObjIndex(token, obj)) return {};
                     std::size_t positionIndex = 0;
