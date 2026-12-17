@@ -15,6 +15,7 @@
 #include <array>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace GPlatform::Project
@@ -272,9 +273,12 @@ namespace GPlatform::Project
                         encodedProfileBytes + std::string_view("ICC.ProfileBytes").size() + 16ULL;
                     const std::uint64_t remaining = maximumMetadataBytes -
                         std::min(metadataBytes, maximumMetadataBytes);
+                    const auto retainedTagCount = metadata.metadataTags.size();
+                    const bool tagSlotsAvailable = retainedTagCount <= maximumTagCount &&
+                        static_cast<std::uint64_t>(maximumTagCount) - retainedTagCount >= 2ULL;
                     if ((SUCCEEDED(profileSizeResult) || profileSizeResult == WINCODEC_ERR_INSUFFICIENTBUFFER) &&
                         profileBytes > 0 && profileBytes <= maximumIccProfileBytes &&
-                        encodedProfileBytes <= remaining && profileTagBytes <= remaining) {
+                        tagSlotsAvailable && encodedProfileBytes <= remaining && profileTagBytes <= remaining) {
                         std::vector<BYTE> profile(profileBytes);
                         if (SUCCEEDED(colorContext->GetProfileBytes(&profileBytes, profile.data()))) {
                             static constexpr char hex[] = "0123456789abcdef";
