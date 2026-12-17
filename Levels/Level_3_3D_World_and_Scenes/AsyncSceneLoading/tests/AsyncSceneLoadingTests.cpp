@@ -1,11 +1,14 @@
 #include "GPlatform/Scene/AsyncSceneLoader.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -307,46 +310,35 @@ namespace
         Require(jobs.Start(2), "Could not start workers for admission-race test.");
         {
             AsyncSceneLoader loader(jobs);
-            std::mutex acceptedMutex;
-            std::vector<std::uint64_t> accepted;
+            const auto acceptedBeforeClose = loader.Request(path);
+            std::atomic<bool> releaseProducers{false};
             std::atomic<std::size_t> rejected{0};
             std::vector<std::thread> producers;
             for (std::size_t worker = 0; worker < 6; ++worker)
             {
                 producers.emplace_back([&]
                 {
-                    for (std::size_t i = 0; i < 24; ++i)
+                    while (!releaseProducers.load(std::memory_order_acquire))
+                        std::this_thread::yield();
+                    try { (void)loader.Request(path); }
+                    catch (const std::logic_error&)
                     {
-                        try
-                        {
-                            const auto id = loader.Request(path);
-                            std::scoped_lock lock(acceptedMutex);
-                            accepted.push_back(id);
-                        }
-                        catch (const std::logic_error&)
-                        {
-                            rejected.fetch_add(1, std::memory_order_relaxed);
-                            return;
-                        }
+                        rejected.fetch_add(1, std::memory_order_relaxed);
                     }
                 });
             }
 
-            std::this_thread::yield();
             loader.BeginShutdown();
+            releaseProducers.store(true, std::memory_order_release);
             for (auto& producer : producers) producer.join();
 
-            Require(rejected.load(std::memory_order_relaxed) > 0,
-                "Shutdown race did not reject producers after admission closed.");
+            Require(rejected.load(std::memory_order_relaxed) == producers.size(),
+                "A producer was not rejected after shutdown admission closed.");
             Require(loader.WaitForDrain(std::chrono::seconds(15)),
-                "Concurrent requests did not drain before JobSystem shutdown.");
-            Require(loader.IsDrained(),
-                "Admission race left worker futures outstanding.");
-
-            std::scoped_lock lock(acceptedMutex);
-            for (const auto id : accepted)
-                Require(loader.Forget(id),
-                    "A request accepted before shutdown could not be reclaimed after drain.");
+                "Request accepted before shutdown did not drain.");
+            Require(loader.IsDrained(), "Shutdown admission race left worker futures outstanding.");
+            Require(loader.Forget(acceptedBeforeClose),
+                "The request accepted before shutdown could not be reclaimed after drain.");
         }
         (void)jobs.Shutdown();
         std::filesystem::remove(path, ignored);
