@@ -42,6 +42,7 @@ namespace GPlatform::Project
         InputTooLarge,
         UnsupportedKind,
         DeclaredKindMismatch,
+        ExtensionKindMismatch,
         ProviderUnavailable,
         NoMetadataAvailable,
         MetadataTruncated,
