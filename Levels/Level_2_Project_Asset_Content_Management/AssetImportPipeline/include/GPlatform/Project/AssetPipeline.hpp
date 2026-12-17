@@ -37,6 +37,7 @@ namespace GPlatform::Project
     struct MaterialLibrary
     {
         std::vector<MaterialDefinition> materials;
+        std::vector<std::filesystem::path> materialLibraryPaths;
         std::filesystem::path sourcePath;
     };
 
