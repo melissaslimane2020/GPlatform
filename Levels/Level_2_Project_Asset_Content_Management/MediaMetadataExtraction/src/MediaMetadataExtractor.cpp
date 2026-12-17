@@ -165,11 +165,11 @@ namespace GPlatform::Project
                     (bytes[10] == 'A' || bytes[10] == 'B' || bytes[10] == 'P') && bytes[11] == ' ') ||
                     (bytes[8] == 'm' && bytes[9] == '4' && bytes[10] == 'a' && bytes[11] == ' '))
                     return MediaKind::Audio;
-                return MediaKind::Video;
+                return MediaKind::AudioVideo;
             }
             if (starts({0x1a,0x45,0xdf,0xa3}) ||
                 starts({0x30,0x26,0xb2,0x75,0x8e,0x66,0xcf,0x11,0xa6,0xd9,0x00,0xaa,0x00,0x62,0xce,0x6c}))
-                return MediaKind::Video;
+                return MediaKind::AudioVideo;
             return MediaKind::Unknown;
         }
 
@@ -351,7 +351,7 @@ namespace GPlatform::Project
             if (!com.IsUsable()) return false;
             if (kind == MediaKind::Image)
                 ReadImageMetadata(path, metadata, maximumTagCount, maximumIccProfileBytes, cancellation, truncated, cancelled);
-            else if (kind == MediaKind::Audio || kind == MediaKind::Video)
+            else if (kind == MediaKind::Audio || kind == MediaKind::Video || kind == MediaKind::AudioVideo)
                 ReadMediaFoundationMetadata(path, metadata, maximumStreamCount, cancellation, truncated, cancelled);
             return metadata.imageMetadataAvailable || metadata.mediaMetadataAvailable;
         }
@@ -435,8 +435,10 @@ namespace GPlatform::Project
 
         const MediaKind kind = DetectMediaKindFromSignature(request.sourcePath);
         result.detectedKind = kind;
+        const bool declaredKindCompatible = kind == MediaKind::AudioVideo &&
+            (request.declaredKind == MediaKind::Audio || request.declaredKind == MediaKind::Video);
         if (kind != MediaKind::Unknown && request.declaredKind != MediaKind::Unknown &&
-            request.declaredKind != kind)
+            request.declaredKind != kind && !declaredKindCompatible)
         {
             addDiagnostic(MetadataDiagnosticCode::DeclaredKindMismatch,
                 "The source signature disagrees with the caller's media-kind hint; the detected kind takes precedence.", false);
