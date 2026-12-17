@@ -3,10 +3,11 @@
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Timeline/TimelineEngine.hpp"
-#include "GPlatform/Scene/Scene.hpp"
 
 #include <filesystem>
 #include <vector>
+
+namespace GPlatform::Scene { struct Scene; }
 
 namespace GPlatform::Project
 {
