@@ -690,8 +690,8 @@ docs/FAILURE_AND_RECOVERY.md
 ## 23. الحالة الرسمية بعد هذا التدقيق
 
 - **Implemented (source-visible):** bounded in-memory queue، worker threads، job snapshots، progress percentage، cooperative cancellation، orderly shutdown، SHA-256 عبر BCrypt، image thumbnail عبر WIC، audio waveform عبر WAV parser/Media Foundation، وربط metadata/asset identity عبر العقود المشتركة.
-- **Partial:** image/audio format coverage، cache behavior، resource limits، cancellation cleanup، error diagnostics، lifecycle robustness.
-- **Not implemented in the reviewed path:** video frame thumbnail generation، persistent job storage/recovery، priority scheduler، retry/backoff/dead-letter handling، content-addressed cache، atomic artifact publishing، generic cross-platform decoder abstraction.
+- **Partial:** image/audio format coverage، cache behavior، resource limits، cancellation cleanup، error diagnostics، lifecycle robustness. أُضيف نشر ذري لمخرجات PNG وwaveform ومساحة تخزين مشتقة من SHA-256 + pipeline version + asset type؛ لكن lookup/reuse وeviction/quota وإثبات crash recovery ما زالت غير منفذة.
+- **Not implemented in the reviewed path:** video frame thumbnail generation، persistent job storage/recovery، priority scheduler، retry/backoff/dead-letter handling، cache manager كامل، generic cross-platform decoder abstraction.
 - **Not verified in this review:** build result، CTest discovery/execution، runtime behavior على Windows، وأي دعم Linux/macOS/Android.
 - **Production status:** `NOT_PRODUCTION_READY` حتى تُغلق مخاطر P0/P1 وتُثبت الاختبارات على المنصات المعلنة.
 
