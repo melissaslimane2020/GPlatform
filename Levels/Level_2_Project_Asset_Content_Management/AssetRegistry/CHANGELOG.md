@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — 2026-12-17
+- Added generation-stamped immutable Registry snapshots with owned AssetRecord storage.
+- Added GUID, normalized path and SHA-256 lookup indexes to each snapshot.
+- Published successful Scan/Clear mutations under an exclusive lock; snapshot capture copies under a shared lock.
+- Retained legacy reference-returning APIs for compatibility and documented their concurrency/lifetime limitations.
+
+
 ## 2026-12-16
 
 - Established `AssetRegistry/` as the single authoritative module directory.
