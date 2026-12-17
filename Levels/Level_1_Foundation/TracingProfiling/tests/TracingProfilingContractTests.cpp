@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cassert>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <thread>
 #include <vector>
@@ -124,6 +125,15 @@ int main() {
     }
     assert(propagated.load(std::memory_order_acquire));
     assert(!token.Valid());
+    std::function<TraceContext()> boundContext;
+    {
+        SpanScope scope(tracer, "bound-context");
+        boundContext = BindTraceContext([] { return CurrentTraceContext(); });
+    }
+    const auto rebound = boundContext();
+    assert(rebound.Valid());
+    assert(!CurrentTraceContext().Valid());
+
 
     TelemetryRecorder telemetry(2);
     assert(telemetry.Record("event.one", {{"count", std::int64_t{1}}}));
