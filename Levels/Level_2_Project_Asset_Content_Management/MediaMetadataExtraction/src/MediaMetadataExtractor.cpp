@@ -420,11 +420,19 @@ namespace GPlatform::Project
             // Enumerate every stream reported by the source's presentation descriptor.
             if (streamCount > maximumStreamCount) truncated = true;
             const DWORD boundedStreamCount = std::min(streamCount, static_cast<DWORD>(maximumStreamCount));
-            for (DWORD streamIndex = 0; streamIndex < boundedStreamCount; ++streamIndex) {
+            for (DWORD descriptorIndex = 0; descriptorIndex < boundedStreamCount; ++descriptorIndex) {
                 if (cancellation.stop_requested()) { cancelled = true; return; }
+                if (!presentation) continue;
+                BOOL selected = FALSE;
+                ComPtr<IMFStreamDescriptor> streamDescriptor;
+                if (FAILED(presentation->GetStreamDescriptorByIndex(
+                    descriptorIndex, &selected, &streamDescriptor)) || !streamDescriptor)
+                    continue;
+                DWORD streamIndex = 0;
+                if (FAILED(streamDescriptor->GetStreamIdentifier(&streamIndex))) continue;
                 ComPtr<IMFMediaType> nativeType;
                 const HRESULT streamResult = reader->GetNativeMediaType(streamIndex, 0, &nativeType);
-                if (streamResult == MF_E_INVALIDSTREAMNUMBER) break;
+                if (streamResult == MF_E_INVALIDSTREAMNUMBER) continue;
                 if (FAILED(streamResult)) continue;
                 MediaStreamMetadata stream{}; stream.streamIndex = streamIndex;
                 GUID major{}, subtype{};
