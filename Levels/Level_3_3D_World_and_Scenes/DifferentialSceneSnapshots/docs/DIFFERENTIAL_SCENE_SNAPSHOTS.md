@@ -20,7 +20,7 @@
 
 ## Durable storage (format version 1)
 
-The default constructor remains transient/in-memory. Enable file persistence explicitly:
+The default constructor remains transient/in-memory. Call OpenStorage before the first Capture to enable file persistence. The method refuses to replace non-empty transient histories, avoiding silent loss:
 
 ```cpp
 DifferentialSceneSnapshotSystem snapshots(serializer);
@@ -40,7 +40,7 @@ Each .gssnap file contains GPSSNAP1 magic, format version, scene/snapshot/parent
 
 Capture writes to a unique .tmp sibling, flushes and closes it, then renames it to the immutable .gssnap name. Recovery treats malformed or corrupt .gssnap files as a failed open and does not partially replace in-memory histories. Abandoned .tmp files and deletion tombstones are removed during recovery. RemoveLeaf and ClearHistory stage durable files out of the committed namespace before removing history.
 
-This implementation does not yet promise power-loss durability: it does not call OS-specific file and directory synchronization primitives. It also has no cross-process writer lock, transactional catalog/manifest, schema fingerprint/migration registry, cryptographic hash, or MAC/signature. FNV-1a detects accidental changes only and is not tamper protection. Histories remain linear. Reopened histories can be restored but cannot be appended to because the runtime World journal identity/cursor is not persisted or re-established.
+This implementation does not yet promise power-loss durability: it does not call OS-specific file and directory synchronization primitives. It also has no cross-process writer lock, transactional catalog/manifest, schema fingerprint/migration registry, cryptographic hash, or MAC/signature. FNV-1a detects accidental changes only and is not tamper protection. Histories remain linear. Reopened histories can be restored but cannot be appended to because the runtime World journal identity/cursor is not persisted or re-established. A coarse per-facade mutex serializes Capture, Restore, listing, and storage I/O; the supplied WorldSerializer must outlive the facade.
 
 ## Codec registration
 
