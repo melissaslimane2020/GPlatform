@@ -1,0 +1,91 @@
+#include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
+
+#include <atomic>
+#include <cassert>
+#include <cmath>
+#include <thread>
+#include <vector>
+
+int main() {
+    using namespace GPlatform::Diagnostics;
+
+    Tracer tracer(64);
+    const auto empty = CurrentTraceContext();
+    assert(!empty.Valid());
+    TraceContext root;
+    {
+        SpanScope rootScope(tracer, "root");
+        root = rootScope.Context();
+        assert(root.Valid());
+        assert(root.parentSpanId.empty());
+        {
+            SpanScope childScope(tracer, "child");
+            const auto child = CurrentTraceContext();
+            assert(child.traceId.value == root.traceId.value);
+            assert(child.parentSpanId == root.spanId);
+            assert(child.spanId != root.spanId);
+        }
+        assert(CurrentTraceContext().spanId == root.spanId);
+    }
+    assert(!CurrentTraceContext().Valid());
+
+    auto span = tracer.StartSpan("single-end");
+    assert(tracer.EndSpan(span));
+    assert(!tracer.EndSpan(span));
+    assert(tracer.Snapshot().size() == 3);
+
+    Tracer bounded(2);
+    for (int i = 0; i < 5; ++i) {
+        auto item = bounded.StartSpan("bounded");
+        assert(bounded.EndSpan(item));
+    }
+    assert(bounded.Snapshot().size() == 2);
+    assert(bounded.DroppedSpans() == 3);
+
+    Tracer concurrent(4096);
+    auto shared = concurrent.StartSpan("concurrent-end");
+    std::atomic<unsigned> successfulEnds{0};
+    std::vector<std::thread> finishers;
+    for (int i = 0; i < 16; ++i) {
+        finishers.emplace_back([&] {
+            if (concurrent.EndSpan(shared)) successfulEnds.fetch_add(1, std::memory_order_relaxed);
+        });
+    }
+    for (auto& thread : finishers) thread.join();
+    assert(successfulEnds.load() == 1);
+    assert(concurrent.Snapshot().size() == 1);
+
+    Profiler profiler;
+    profiler.Record("frame", 10.0);
+    profiler.Record("frame", 20.0);
+    profiler.Record("frame", -1.0);
+    profiler.Record("frame", std::numeric_limits<double>::infinity());
+    {
+        ProfileScope scope(profiler, "scope");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const auto profile = profiler.Snapshot();
+    const auto& frame = profile.entries.at("frame");
+    assert(frame.calls == 2);
+    assert(frame.totalMs == 30.0);
+    assert(frame.minMs == 10.0);
+    assert(frame.maxMs == 20.0);
+    assert(profile.entries.at("scope").calls == 1);
+    profiler.Reset();
+    assert(profiler.Snapshot().entries.empty());
+
+    const auto token = CaptureTraceContext();
+    std::atomic<bool> propagated{false};
+    {
+        SpanScope scope(tracer, "capture");
+        const auto captured = CaptureTraceContext();
+        std::thread worker([captured, &propagated] {
+            ContextScope restore(captured);
+            propagated.store(CurrentTraceContext().Valid(), std::memory_order_release);
+        });
+        worker.join();
+    }
+    assert(propagated.load(std::memory_order_acquire));
+    assert(!token.Valid());
+    return 0;
+}
