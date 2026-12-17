@@ -19,14 +19,14 @@ namespace GPlatform::Player
     class PlayerHost final
     {
     public:
-        PlayerHost() = default;
+        PlayerHost(std::shared_ptr<Runtime::GameRuntime> runtime,
+            std::shared_ptr<Input::InputSystem> input);
         ~PlayerHost();
 
         PlayerHost(const PlayerHost&) = delete;
         PlayerHost& operator=(const PlayerHost&) = delete;
 
-        [[nodiscard]] bool Initialize(HINSTANCE instance, int showCommand,
-            const std::filesystem::path& contentPath);
+        [[nodiscard]] bool Initialize(HINSTANCE instance, int showCommand);
         [[nodiscard]] bool Start();
         void Stop() noexcept;
         // Advances one real Windows message/input/simulation/render frame.
@@ -42,29 +42,27 @@ namespace GPlatform::Player
         [[nodiscard]] bool IsRunning() const noexcept { return running_.load(std::memory_order_acquire); }
         [[nodiscard]] HWND Window() const noexcept { return window_; }
         [[nodiscard]] const std::wstring& LastError() const noexcept { return lastError_; }
-        [[nodiscard]] Runtime::GameRuntime& Runtime() noexcept { return runtime_; }
-        [[nodiscard]] Input::InputSystem& Input() noexcept { return input_; }
+        [[nodiscard]] Runtime::GameRuntime& Runtime() noexcept { return *runtime_; }
+        [[nodiscard]] Input::InputSystem& Input() noexcept { return *input_; }
+        [[nodiscard]] const std::shared_ptr<Runtime::GameRuntime>& RuntimeHandle() const noexcept { return runtime_; }
+        [[nodiscard]] const std::shared_ptr<Input::InputSystem>& InputHandle() const noexcept { return input_; }
         [[nodiscard]] Renderer::D3D11RuntimeRenderer& Renderer() noexcept { return renderer_; }
 
     private:
-        [[nodiscard]] bool LoadContent(const std::filesystem::path& contentPath);
         [[nodiscard]] bool RegisterWindowClass(HINSTANCE instance);
         [[nodiscard]] bool IsOwnerThread() const noexcept;
         void SetError(std::string message);
 
-        Runtime::GameRuntime runtime_;
-        Input::InputSystem input_;
+        std::shared_ptr<Runtime::GameRuntime> runtime_;
+        std::shared_ptr<Input::InputSystem> input_;
         Renderer::D3D11RuntimeRenderer renderer_;
         HINSTANCE instance_ = nullptr;
         std::wstring windowClassName_;
         std::thread::id ownerThread_{};
         HWND window_ = nullptr;
-        std::filesystem::path extractedPackageRoot_;
         std::wstring lastError_;
         bool classRegistered_ = false;
         bool comInitialized_ = false;
-        bool runtimeInitialized_ = false;
-        bool runtimeStarted_ = false;
         bool rendererInitialized_ = false;
         bool initialized_ = false;
         std::atomic_bool running_{false};
