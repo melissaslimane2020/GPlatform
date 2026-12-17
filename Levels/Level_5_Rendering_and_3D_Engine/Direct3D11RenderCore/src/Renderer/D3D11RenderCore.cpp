@@ -1,6 +1,7 @@
 #include "GPlatform/Renderer/D3D11RenderCore.hpp"
 
 #include <iterator>
+#include <algorithm>
 #include <utility>
 
 namespace GPlatform::Renderer
@@ -107,6 +108,7 @@ namespace GPlatform::Renderer
     bool D3D11RenderCore::Resize(const UINT width, const UINT height) noexcept
     {
         if (!m_swapChain || !m_context || m_deviceLost || width == 0 || height == 0) return false;
+        if (!m_gpuLifetime.WaitIdle(5000)) return false;
         m_context->OMSetRenderTargets(0, nullptr, nullptr);
         m_renderTarget.Reset();
         m_depthView.Reset();
@@ -206,12 +208,28 @@ namespace GPlatform::Renderer
         return true;
     }
 
-    void D3D11RenderCore::RegisterDeviceResourceCallbacks(
+    std::uint64_t D3D11RenderCore::RegisterDeviceResourceCallbacks(
         std::function<void()> onLost,
         std::function<bool(ID3D11Device*, std::uint64_t)> onRestored)
     {
-        if (onLost || onRestored)
-            m_resourceCallbacks.push_back({std::move(onLost), std::move(onRestored)});
+        if (!onLost && !onRestored) return 0;
+        const std::uint64_t id = m_nextResourceCallbackId++;
+        m_resourceCallbacks.push_back({id, std::move(onLost), std::move(onRestored)});
+        if (m_deviceLost)
+        {
+            auto& callback = m_resourceCallbacks.back();
+            try { if (callback.onLost) callback.onLost(); }
+            catch (...) {}
+        }
+        return id;
+    }
+
+    void D3D11RenderCore::UnregisterDeviceResourceCallbacks(const std::uint64_t callbackId) noexcept
+    {
+        if (callbackId == 0) return;
+        const auto found = std::remove_if(m_resourceCallbacks.begin(), m_resourceCallbacks.end(),
+            [callbackId](const DeviceResourceCallbacks& callback) { return callback.id == callbackId; });
+        m_resourceCallbacks.erase(found, m_resourceCallbacks.end());
     }
 
     bool D3D11RenderCore::RecoverDevice() noexcept
