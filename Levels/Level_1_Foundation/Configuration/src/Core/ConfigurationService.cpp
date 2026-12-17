@@ -148,6 +148,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
     if (!loaded) return loaded.Error();
 
     ConfigurationSnapshot candidate = std::move(loaded.Value());
+    const unsigned loadedFormatVersion = candidate.format_version;
     unsigned targetVersion{};
     {
         std::lock_guard lock(lifecycle_mutex_);
@@ -158,7 +159,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
     auto valid = validator_.Validate(candidate.values, schema_);
     if (!valid) return valid;
 
-    if (candidate.format_version != loaded.Value().format_version) {
+    if (candidate.format_version != loadedFormatVersion) {
         auto persisted = store_->Save(candidate);
         if (!persisted) return persisted;
     }
