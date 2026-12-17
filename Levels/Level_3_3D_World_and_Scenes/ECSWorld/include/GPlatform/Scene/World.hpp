@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/Events/EventBus.hpp"
+#include "GPlatform/Project/AssetReference.hpp"
 #include <array>
 #include <algorithm>
 #include <atomic>
@@ -31,9 +32,21 @@ namespace GPlatform::Scene
         friend bool operator==(const EntityHandle&, const EntityHandle&) = default;
     };
 
-    struct ModelComponent { std::string assetGuid; };
-    struct MaterialComponent { std::string assetGuid; };
-    struct TextureComponent { std::string assetGuid; };
+    struct ModelComponent
+    {
+        std::string assetGuid;
+        Project::AssetReference assetReference;
+    };
+    struct MaterialComponent
+    {
+        std::string assetGuid;
+        Project::AssetReference assetReference;
+    };
+    struct TextureComponent
+    {
+        std::string assetGuid;
+        Project::AssetReference assetReference;
+    };
 
     // Serialized per-entity audio source settings. sourceId is stable within its
     // owning entity; assetGuid identifies the imported Audio asset independently
@@ -56,6 +69,7 @@ namespace GPlatform::Scene
         float dopplerFactor = 1.0f;
         float priority = 1.0f;
         bool playOnAwake = true;
+        Project::AssetReference assetReference;
     };
 
     struct AudioSourceComponent
