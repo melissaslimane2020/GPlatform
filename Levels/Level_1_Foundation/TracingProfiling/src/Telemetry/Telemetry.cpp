@@ -16,7 +16,7 @@ std::size_t AttributeBytes(const TelemetryAttribute& attribute) {
 }
 }
 TelemetryRecorder::TelemetryRecorder(std::size_t capacity)
-    : capacity_((std::max)(std::size_t{1}, capacity)), events_(capacity_) {}
+    : capacity_((std::min)((std::max)(std::size_t{1}, capacity), std::size_t{8192})), events_(capacity_) {}
 bool TelemetryRecorder::Record(std::string name, std::vector<TelemetryAttribute> attributes) {
     if (name.empty() || name.size() > 256 || attributes.size() > 64) {
         std::lock_guard lock(mutex_); ++rejected_; return false;
