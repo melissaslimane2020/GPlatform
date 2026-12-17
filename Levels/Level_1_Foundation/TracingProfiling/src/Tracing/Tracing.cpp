@@ -28,11 +28,11 @@ std::shared_ptr<Span> Tracer::StartSpan(std::string name, const TraceContext* pa
 bool Tracer::EndSpan(const std::shared_ptr<Span>& span) {
     if (!span) return false;
     std::lock_guard lock(mutex_);
-    if (span->ended) return false;
+    bool expected = false;
+    if (!span->ended->compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return false;
     const auto end = std::chrono::steady_clock::now();
-    if (end < span->start) return false;
+    if (end < span->start) { span->ended->store(false, std::memory_order_release); return false; }
     span->end = end;
-    span->ended = true;
     if (spans_.size() < capacity_) spans_.push_back(*span);
     else { spans_[nextWrite_] = *span; nextWrite_ = (nextWrite_ + 1) % capacity_; ++dropped_; }
     return true;
