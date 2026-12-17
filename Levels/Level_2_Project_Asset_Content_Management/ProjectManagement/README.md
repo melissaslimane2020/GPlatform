@@ -26,7 +26,7 @@ Build orchestration remains registered by the repository's top-level CMake files
 - the project manifest and its `.bak` sidecar;
 - the authoritative `.gplatform-assets` AssetRegistry index.
 
-Before any of these files are modified, the transaction store stages verified pre-images under `.gplatform/transactions/preparing`, hashes them with SHA-256, writes and flushes a PREPARED journal, then atomically promotes that staging directory to `current`. A process interruption while staging cannot leave a half-created active journal.
+Before any of these files are modified, the transaction store assigns a transaction GUID and captures the AssetRegistry project namespace and generation. It stages verified pre-images under `.gplatform/transactions/preparing`, hashes them with SHA-256, writes and flushes a PREPARED journal, then atomically promotes that staging directory to `current`. A process interruption while staging cannot leave a half-created active journal.
 
 After Timeline serialization, AssetRegistry scanning and manifest persistence all succeed, post-images are copied and hashed and the COMMITTED state is flushed. A committed journal is retained as `.gplatform/transactions/last`. If project opening finds an active PREPARED journal, it restores the pre-images before loading the manifest, Timeline or Registry. A committed journal left in the active slot is promoted to the undo slot during recovery.
 
