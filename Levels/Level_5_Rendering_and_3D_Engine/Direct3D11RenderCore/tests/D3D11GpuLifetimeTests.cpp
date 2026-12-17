@@ -164,6 +164,7 @@ namespace
                 ++restoredCalls;
                 return true;
             });
+        assert(callbackToken != 0);
 
         assert(core.ReportDeviceFailure(DXGI_ERROR_DEVICE_REMOVED));
         assert(core.IsDeviceLost());
@@ -183,7 +184,9 @@ namespace
         assert(lostCalls == 2);
         assert(core.RecoverDevice());
         assert(restoredCalls == 2);
+        core.UnregisterDeviceResourceCallbacks(callbackToken);
         core.Shutdown();
+        assert(lostCalls == 2);
         DestroyWindow(window);
         UnregisterClassW(className, GetModuleHandleW(nullptr));
     }
