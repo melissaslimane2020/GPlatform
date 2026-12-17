@@ -346,6 +346,8 @@ namespace GPlatform::Project
                             metadataBytes += profileTagBytes;
                             metadata.metadataTags.emplace_back("ICC.ProfileHex", std::move(encodedProfile));
                             metadata.metadataTags.emplace_back("ICC.ProfileBytes", std::to_string(profileBytes));
+                            metadata.typedMetadataTags.push_back({"ICC", "Profile", "VT_VECTOR|VT_UI1",
+                                std::vector<std::uint8_t>(profile.begin(), profile.end()), {}});
                         }
                     }
                     else if ((SUCCEEDED(profileSizeResult) || profileSizeResult == WINCODEC_ERR_INSUFFICIENTBUFFER) &&
