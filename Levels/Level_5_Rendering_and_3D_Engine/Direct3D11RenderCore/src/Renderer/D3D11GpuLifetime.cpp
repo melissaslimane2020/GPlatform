@@ -44,6 +44,19 @@ namespace GPlatform::Renderer
         catch (...) { return false; }
     }
 
+    bool D3D11GpuLifetime::Retire(std::shared_ptr<void> cpuResource) noexcept
+    {
+        if (!cpuResource || !m_initialized) return false;
+        try
+        {
+            std::lock_guard lock(m_mutex);
+            if (!m_initialized) return false;
+            m_retireCpu.push_back(std::move(cpuResource));
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
     bool D3D11GpuLifetime::CheckThread() const noexcept
     {
         return m_initialized && std::this_thread::get_id() == m_renderThread;
@@ -55,7 +68,7 @@ namespace GPlatform::Renderer
 
         {
             std::lock_guard lock(m_mutex);
-            if (m_work.empty() && m_retire.empty()) return true;
+            if (m_work.empty() && m_retire.empty() && m_retireCpu.empty()) return true;
         }
 
         // Allocate the completion query before taking queued work or retirement
@@ -70,6 +83,7 @@ namespace GPlatform::Renderer
             std::lock_guard lock(m_mutex);
             work.swap(m_work);
             batch.retained.swap(m_retire);
+            batch.retainedCpu.swap(m_retireCpu);
         }
 
         bool workFailed = false;
@@ -153,6 +167,8 @@ namespace GPlatform::Renderer
         std::size_t count = 0;
         for (const auto& batch : m_inFlight) count += batch.retained.size();
         std::lock_guard lock(m_mutex);
+        count += m_retireCpu.size();
+        for (const auto& batch : m_inFlight) count += batch.retainedCpu.size();
         return count + m_retire.size();
     }
 
