@@ -23,6 +23,7 @@ std::shared_ptr<Span> Tracer::StartSpan(std::string name, const TraceContext* pa
     span->context.flags = parent && parent->Valid() ? parent->flags : 0;
     span->name = std::move(name);
     span->start = std::chrono::steady_clock::now();
+    span->threadId = std::this_thread::get_id();
     return span;
 }
 bool Tracer::EndSpan(const std::shared_ptr<Span>& span) {
