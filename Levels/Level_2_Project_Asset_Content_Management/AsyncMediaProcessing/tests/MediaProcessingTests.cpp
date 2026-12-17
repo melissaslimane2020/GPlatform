@@ -485,6 +485,7 @@ int main()
         WriteWave(file);
         persistedAssets.push_back(makeRecord(file, "persist-" + std::to_string(i)));
     }
+    std::uint64_t cancelledPersistedId = 0;
     auto persistenceBackend = std::make_unique<GatedBackend>();
     auto* persistenceGate = persistenceBackend.get();
     GPlatform::Project::MediaProcessingService beforeRestart(std::move(persistenceBackend));
@@ -497,6 +498,7 @@ int main()
         Require(id != 0);
         if (i == 0) persistenceGate->WaitForFirstJob();
     }
+    Require(cancelledPersistedId != 0 && beforeRestart.Cancel(cancelledPersistedId));
     std::thread stopPersistence([&beforeRestart] { beforeRestart.Shutdown(); });
     const auto stoppingDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (beforeRestart.IsRunning() && std::chrono::steady_clock::now() < stoppingDeadline)
@@ -521,6 +523,8 @@ int main()
         Require(restored.priority == original.priority);
         Require(restored.attemptCount == original.attemptCount);
     }
+    GPlatform::Project::MediaProcessingSnapshot cancelledSnapshot{};
+    Require(!afterRestart.GetSnapshot(cancelledPersistedId, cancelledSnapshot));
     const auto restoreDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
     for (;;)
     {
