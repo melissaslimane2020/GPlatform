@@ -10,6 +10,7 @@
 - Bounds WIC metadata enumeration, native PROPVARIANT conversion and string fallback with fixed-size buffers; bounds Media Foundation stream inventory, typed/legacy tag counts, provenance field count, ordinary tag value size, aggregate retained metadata/provenance bytes and binary ICC profile size.
 - Does not execute scripts/macros, invoke a shell, fetch external resources, or write source media.
 - Does not calculate SHA-256; AssetRegistry remains the content-identity owner.
+- Rejects caller budgets above hard ceilings: 4 GiB input, 64 MiB retained metadata, 4096 tags/streams, 8192 provenance fields, 1 MiB per ordinary tag value and 4 MiB ICC profile.
 - Keeps provider implementation behind a private translation unit.
 
 ## Important limitations
