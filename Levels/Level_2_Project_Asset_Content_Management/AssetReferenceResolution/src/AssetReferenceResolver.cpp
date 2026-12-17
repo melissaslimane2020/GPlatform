@@ -15,6 +15,38 @@ namespace GPlatform::Project
 {
     namespace
     {
+        bool SameReference(const AssetReference& left, const AssetReference& right) noexcept
+        {
+            return left.assetGuid == right.assetGuid &&
+                left.expectedType == right.expectedType &&
+                left.lastKnownRelativePath == right.lastKnownRelativePath &&
+                left.contentSha256 == right.contentSha256 &&
+                left.registryNamespace.projectId.value == right.registryNamespace.projectId.value;
+        }
+
+        bool SameReferences(const std::vector<AssetReference>& left,
+            const std::vector<AssetReference>& right) noexcept
+        {
+            if (left.size() != right.size()) return false;
+            for (std::size_t i = 0; i < left.size(); ++i)
+                if (!SameReference(left[i], right[i])) return false;
+            return true;
+        }
+
+        AssetReference MakeReboundReference(const AssetReference& before,
+            const AssetReferenceResolution& resolution)
+        {
+            AssetReference after = before;
+            after.assetGuid = resolution.asset.id;
+            after.lastKnownRelativePath = resolution.asset.relativePath;
+            after.registryNamespace = resolution.registryNamespace;
+            if (const auto digest = NormalizeSha256(resolution.asset.metadata.sha256))
+                after.contentSha256 = *digest;
+            else
+                after.contentSha256.clear();
+            return after;
+        }
+
         bool IsWithin(const std::filesystem::path& candidate,
             const std::filesystem::path& parent) noexcept
         {
@@ -768,6 +800,143 @@ namespace GPlatform::Project
             return true;
         }
         catch (...) { return false; }
+    }
+
+    bool AssetReferenceResolver::BuildRebindPlan(
+        const std::vector<AssetReference>& references, RebindPlan& plan,
+        const ResolutionPolicy& policy, bool allowPartial) const noexcept
+    {
+        try
+        {
+            const auto snapshot = m_registry.CaptureSnapshot();
+            if (!snapshot)
+            {
+                RebindPlan failed{};
+                failed.status = RebindPlanStatus::InvalidSnapshot;
+                plan = std::move(failed);
+                return false;
+            }
+
+            RebindPlan candidate{};
+            candidate.registryGeneration = snapshot->generation;
+            candidate.registryNamespace = snapshot->registryNamespace;
+            candidate.sourceReferences = references;
+            candidate.allowPartial = allowPartial;
+            candidate.preview.reserve(references.size());
+            candidate.entries.reserve(references.size());
+
+            std::size_t unresolved = 0;
+            for (std::size_t i = 0; i < references.size(); ++i)
+            {
+                auto resolution = ResolveAgainstSnapshot(references[i], policy, *snapshot);
+                candidate.preview.push_back(resolution);
+                if (!resolution.IsResolved())
+                {
+                    ++unresolved;
+                    continue;
+                }
+
+                auto updated = MakeReboundReference(references[i], resolution);
+                if (!SameReference(references[i], updated))
+                {
+                    RebindPlanEntry entry{};
+                    entry.referenceIndex = i;
+                    entry.before = references[i];
+                    entry.after = std::move(updated);
+                    entry.resolution = std::move(resolution);
+                    candidate.entries.push_back(std::move(entry));
+                }
+            }
+
+            if (unresolved != 0 && !allowPartial)
+                candidate.status = RebindPlanStatus::UnresolvedReferences;
+            else
+                candidate.status = candidate.entries.empty()
+                    ? RebindPlanStatus::NoChanges : RebindPlanStatus::Ready;
+
+            plan = std::move(candidate);
+            return true;
+        }
+        catch (...)
+        {
+            plan.status = RebindPlanStatus::InvalidSnapshot;
+            return false;
+        }
+    }
+
+    bool AssetReferenceResolver::ApplyRebindPlan(
+        std::vector<AssetReference>& references, RebindPlan& plan) const noexcept
+    {
+        try
+        {
+            if (plan.applied || plan.status == RebindPlanStatus::Applied)
+            {
+                plan.status = RebindPlanStatus::AlreadyApplied;
+                return false;
+            }
+            if (plan.status != RebindPlanStatus::Ready &&
+                plan.status != RebindPlanStatus::NoChanges)
+                return false;
+
+            const auto snapshot = m_registry.CaptureSnapshot();
+            if (!snapshot || snapshot->generation != plan.registryGeneration ||
+                snapshot->registryNamespace != plan.registryNamespace)
+            {
+                plan.status = RebindPlanStatus::StaleRegistry;
+                return false;
+            }
+            if (!SameReferences(references, plan.sourceReferences))
+            {
+                plan.status = RebindPlanStatus::StaleReferences;
+                return false;
+            }
+
+            auto staged = references;
+            for (const auto& entry : plan.entries)
+            {
+                if (entry.referenceIndex >= staged.size() ||
+                    !SameReference(staged[entry.referenceIndex], entry.before))
+                {
+                    plan.status = RebindPlanStatus::StaleReferences;
+                    return false;
+                }
+                staged[entry.referenceIndex] = entry.after;
+            }
+
+            // Prepare the undo image before the no-throw swaps. No caller-visible
+            // reference is changed if any allocation/copy above fails.
+            auto appliedImage = staged;
+            references.swap(staged);
+            plan.appliedReferences.swap(appliedImage);
+            plan.applied = true;
+            plan.status = RebindPlanStatus::Applied;
+            return true;
+        }
+        catch (...)
+        {
+            return false;
+        }
+    }
+
+    bool AssetReferenceResolver::UndoRebindPlan(
+        std::vector<AssetReference>& references, RebindPlan& plan) const noexcept
+    {
+        try
+        {
+            if (!plan.applied || plan.status != RebindPlanStatus::Applied ||
+                !SameReferences(references, plan.appliedReferences))
+                return false;
+
+            auto restored = plan.sourceReferences;
+            references.swap(restored);
+            plan.applied = false;
+            plan.status = RebindPlanStatus::Undone;
+            return true;
+        }
+        catch (...)
+        {
+            return false;
+        }
     }
 
     std::vector<AssetReferenceResolution> AssetReferenceResolver::Validate(
