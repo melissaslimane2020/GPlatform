@@ -105,7 +105,12 @@ int main()
             << " 1 "
             << std::quoted(EncodeFixtureString("legacy")) << ' '
             << std::quoted(EncodeFixtureString(std::string("legacy") + '\n' + "value"))
-            << " 0 6 "
+            << " 1 7 "
+            << "2 " << std::quoted(std::string("Video")) << ' '
+            << std::quoted(std::string("H.265")) << " 1920 1080 30 1 0 0 0 "
+            << "8000000 0 123456789 " << std::quoted(std::string("BT.2020")) << ' '
+            << std::quoted(std::string("PQ")) << ' ' << std::quoted(std::string("BT.2020")) << ' '
+            << std::quoted(std::string("Full")) << " 1 6 "
             << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
             << std::quoted(EncodeFixtureString("title")) << ' '
             << std::quoted(EncodeFixtureString("VT_LPWSTR")) << " 0 "
@@ -149,6 +154,15 @@ int main()
         typedRecord->metadata.metadataTags.size() == 1 &&
         typedRecord->metadata.metadataTags.front().second == "legacy\nvalue",
         "AssetRegistry did not preserve typed alternatives and line-safe legacy tag strings.");
+    Require(typedRecord->metadata.streams.size() == 1 &&
+        typedRecord->metadata.streams.front().streamIndex == 2 &&
+        typedRecord->metadata.streams.front().majorType == "Video" &&
+        typedRecord->metadata.streams.front().duration100ns == 123456789 &&
+        typedRecord->metadata.streams.front().averageBitrate == 8000000 &&
+        typedRecord->metadata.streams.front().colorPrimaries == "BT.2020" &&
+        typedRecord->metadata.streams.front().transferFunction == "PQ" &&
+        typedRecord->metadata.streams.front().hdrTransfer,
+        "AssetRegistry v7 did not round-trip independent stream duration and video properties.");
     const auto& typedValues = typedRecord->metadata.typedMetadataTags;
     Require(std::get<std::string>(typedValues[0].value) == "hello\nworld" &&
         std::get<std::int64_t>(typedValues[1].value) == -7 &&
@@ -203,8 +217,8 @@ int main()
     {
         std::ifstream index(root / L".gplatform-assets", std::ios::binary);
         std::string header;
-        Require(std::getline(index, header) && header == "# GPLATFORM_ASSET_INDEX 6",
-            "A successfully migrated v5 index must be rewritten using v6.");
+        Require(std::getline(index, header) && header == "# GPLATFORM_ASSET_INDEX 7",
+            "A successfully migrated v5 index must be rewritten using v7.");
     }
 
     const auto* indexed = legacyV5Reload.FindByPath(L"Assets/nested/asset.bin");
