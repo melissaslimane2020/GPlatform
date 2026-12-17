@@ -59,9 +59,9 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AsyncMediaProcessing
     ${CMAKE_CURRENT_BINARY_DIR}/AsyncMediaProcessing)
 
-# Level 6 owns the complete project packaging, cooking, export, and integrity workflow.
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/GamePackagingAndCooker
-    ${CMAKE_CURRENT_BINARY_DIR}/GamePackagingAndCooker)
+# Level 2 AssetCooking is the sole owner of project cooking and packaging.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking
+    ${CMAKE_CURRENT_BINARY_DIR}/AssetCooking)
 
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
 
