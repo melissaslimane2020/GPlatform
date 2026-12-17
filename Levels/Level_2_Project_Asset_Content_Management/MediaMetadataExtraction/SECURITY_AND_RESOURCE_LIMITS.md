@@ -17,7 +17,7 @@
 - WIC and Media Foundation reopen the path internally. The held read-only handle prevents ordinary concurrent write/delete opens, but does not provide a general project-root containment policy.
 - Reparse-point detection applies to the opened final path component. A project-root-aware canonical path policy is not part of this API yet.
 - Signature inspection is routing, not full container validation.
-- Provider calls are synchronous. Cancellation is cooperative before/after provider invocation and while applying result limits. A blocked WIC/MF call cannot currently be preempted.
+- Provider calls are synchronous. Cancellation is cooperative before provider invocation, between WIC tag and Media Foundation stream operations, and while applying result limits. A blocked WIC/MF call cannot currently be preempted.
 - maximumDuration reports a provider duration overrun after return; it is not a hard timeout.
 - Stream-count bounds, complete aggregate decoder-internal allocation bounds, source-change race fixtures and hostile-media fuzzing remain outstanding.
 - Sensitive metadata redaction (GPS, personal names, device identifiers) is not implemented.
