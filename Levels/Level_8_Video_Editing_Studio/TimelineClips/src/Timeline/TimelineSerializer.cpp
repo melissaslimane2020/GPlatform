@@ -96,7 +96,10 @@ namespace GPlatform::Timeline
         {
             const bool present = !reference.assetGuid.empty();
             if (!WriteBool(out, present)) return false;
-            if (!present) return true;
+            if (!present)
+                return reference.expectedType == Project::AssetType::Unknown &&
+                    reference.lastKnownRelativePath.empty() && reference.contentSha256.empty() &&
+                    reference.registryNamespace.projectId.value.empty();
             if (reference.assetGuid != legacyAssetId ||
                 static_cast<std::uint8_t>(reference.expectedType) >
                     static_cast<std::uint8_t>(Project::AssetType::Video) ||
