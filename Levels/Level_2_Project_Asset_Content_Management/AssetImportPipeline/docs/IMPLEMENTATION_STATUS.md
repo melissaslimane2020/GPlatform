@@ -1,18 +1,30 @@
 # AssetImportPipeline — Implementation Status
 
 ## Implemented and connected
-- The existing AssetPipeline remains the runtime-facing facade for OBJ, MTL, Assimp interchange, native GPlatform meshes, and WIC image decoding.
-- AssetImport/ImportContracts.hpp defines enforced per-source byte, decoded-image byte, and image-dimension ceilings, stable diagnostic stages/error codes, and typed result storage. The implemented limits cover source bytes, decoded image bytes, image dimensions, OBJ/native/Assimp vertex and index counts, MTL/Assimp material counts, and referenced dependency counts. Aggregate process-wide memory and elapsed-time budgets are not implemented.
-- AssetImport/SecureAssetPathResolver.hpp/.cpp canonicalizes the project root and source files, rejects absolute/UNC/URI and traversal paths for project assets, resolves relative dependencies, follows filesystem links before containment checks, requires regular files, and enforces per-source byte limits.
-- Runtime model, texture, and material entry points resolve canonical project files before opening them. OBJ parsing now records MTL paths without opening them; AssetPipeline resolves MTL paths before parsing and validates each texture reference. Assimp is configured with a custom DefaultIOSystem adapter that routes external file reads through the resolver. OBJ/native/Assimp geometry counts and finite values, MTL/Assimp material counts, and dependency counts are bounded.
 
-## Not yet implemented
-- Existing parser failures have not yet all been migrated to the typed ImportResult diagnostics contract.
-- Aggregate process-wide memory/time budgets, handle-pinned file opening against hostile concurrent path replacement (TOCTOU protection), complete typed diagnostics from every parser, and robust concave-polygon triangulation are not yet implemented.
-- Importer registry, CIR, PBR/scene/skin/animation/morph preservation, dependency graph persistence, content-addressed cache, reimport transactions, JobSystem sessions/cancellation, non-Windows image backends, fuzzing, and benchmarks remain unimplemented.
-- No format support claim is expanded by these contracts.
+- `AssetPipeline` remains the runtime-facing facade for OBJ, MTL, legacy Assimp mesh import, native GPlatform meshes, and WIC image decoding.
+- `ImportContracts.hpp` defines typed results/diagnostics and caller-configurable per-source, decoded-image, geometry, material, dependency, CIR working-set estimate, elapsed-time, scene-node, animation, bone, morph-target and animation-key limits. The CIR memory limit accounts for estimated converted output allocations, not Assimp's own peak memory.
+- `SecureAssetPathResolver` canonicalizes project roots and candidate files, rejects traversal and out-of-root dependencies, follows filesystem links before containment checks, requires regular files, and checks per-source byte limits. Assimp external reads use a resolver-backed IO adapter.
+- OBJ, native mesh and legacy Assimp paths enforce geometry bounds and finite-value validation. OBJ MTL references are deferred until the runtime facade has resolved them securely.
+- OBJ polygon triangulation uses projected, winding-aware ear clipping rather than fan triangulation. The regression fixture checks area preservation for a concave L-shaped polygon.
+- `ImportSession` submits work through `Core::JobGroup`, exposes synchronized progress and result snapshots, and propagates cooperative `std::stop_token` cancellation. The operation callback must poll the token; synchronous importer internals do not yet poll it at fine-grained parser stages.
+- `CIR.hpp/.cpp` defines a canonical in-memory scene document and a real Assimp conversion path. It preserves node hierarchy/local transforms, material PBR factors and texture references, mesh geometry, inverse-bind matrices, the four strongest normalized bone influences per vertex, morph deltas, and animation translation/rotation/scale keys. This CIR path deliberately does not use Assimp pre-transform.
+- `AssetPipeline::ImportCIR` exposes CIR import. `IAssetImporter` and `ImporterRegistry` provide thread-safe registration, extension probing, confidence ordering, capability discovery and dispatch. The built-in Assimp adapter is available through `CreateAssimpCIRImporter`.
+- `ContentHash` computes SHA-256 through Windows CNG. `ContentAddressedStore` stores digest-addressed blobs, flushes a unique temporary file, publishes it using a same-volume rename, and verifies the digest when reading cached content.
 
-## Validation status
-- SecureAssetPathResolverTests.cpp additionally covers importer registration/probing/capability discovery/dispatch and a SHA-256 known-answer vector plus content-addressed blob write/read/hash-check/delete round-trip.
-- The test target is registered in the root CMake test configuration.
-- Build and tests have not been run in this environment. No runtime or platform validation is claimed.
+## Still outstanding / partial
+
+- The SHA-256 store is a blob store, not yet a serialized CIR/artifact cache. Source-to-artifact records, persistent dependency manifests, reverse dependency tracking, smart invalidation and reimport scheduling are not implemented.
+- Atomic publication currently covers one content blob. Atomic multi-artifact/dependency transactions, rollback journals and transaction recovery are not implemented.
+- Secure path canonicalization still has a TOCTOU window between validation and decoder open. File-handle-pinned source reads and Assimp IO streams backed directly by validated OS handles are not implemented.
+- The CIR elapsed-time limit is checked after Assimp parsing and between conversion stages; Assimp's own parse call cannot currently be interrupted. The CIR working-set counter estimates converted output allocations and does not cap Assimp's internal peak memory or every temporary influence allocation.
+- Legacy parser failures are not all surfaced through detailed typed diagnostics. CIR has structured stage diagnostics for key validation/limit failures, but parser diagnostics and byte/line offsets are not yet normalized for every format.
+- The current importer registry probes by extension; content sniffing, importer sandbox isolation, per-format capability refinement, plugin loading/unloading lifecycle and versioned importer settings are not implemented.
+- The WIC decoder remains Windows-specific. Non-Windows image decoder adapters and a platform-neutral decoder backend abstraction are not implemented.
+- ImportSession cancellation is cooperative at the operation boundary; the existing synchronous OBJ/Assimp/WIC decoders are not yet broken into cancellable stages.
+
+## Tests and validation
+
+- The registered test source includes secure path/dependency/symlink checks, source and geometry limits, Assimp external-buffer traversal rejection, concave OBJ triangulation area preservation, JobSystem session completion/cancellation, importer registry probing/dispatch, and a SHA-256 known-answer plus blob round-trip test.
+- These tests are registered but have not been executed in this work session. No build, CTest, runtime, fuzz, benchmark or cross-platform success is claimed.
+- No GitHub Actions/workflows were triggered.
