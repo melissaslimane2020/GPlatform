@@ -4,6 +4,7 @@
 #include <functional>
 #include <iomanip>
 #include <sstream>
+#include <string_view>
 
 namespace GPlatform::Diagnostics {
 namespace {
