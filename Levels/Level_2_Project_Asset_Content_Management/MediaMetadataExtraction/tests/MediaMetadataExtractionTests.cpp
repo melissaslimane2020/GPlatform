@@ -120,6 +120,8 @@ int main()
         result.schemaVersion == MetadataExtractionResult::CurrentSchemaVersion &&
         result.sourceSizeBytes == sizeof(pngBytes) && result.elapsed.count() > 0,
         "typed result must report provider identity, schema, source size and elapsed time");
+    Require(result.metadata.sha256.empty(),
+        "MediaMetadataExtraction must not calculate a SHA-256 value");
     bool foundWidthProvenance = false;
     for (const auto& field : result.fieldProvenance)
         foundWidthProvenance = foundWidthProvenance ||
