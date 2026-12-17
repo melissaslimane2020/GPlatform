@@ -59,6 +59,38 @@ namespace GPlatform::Timeline
             return stream.good();
         }
 
+        bool WriteBool(std::ostream& stream, bool value)
+        {
+            const std::uint8_t raw = value ? 1 : 0;
+            return Write(stream, raw);
+        }
+
+        bool ReadBool(std::istream& stream, bool& value)
+        {
+            std::uint8_t raw = 0;
+            if (!Read(stream, raw) || raw > 1) return false;
+            value = raw != 0;
+            return true;
+        }
+
+        template<class Enum>
+        bool WriteEnum(std::ostream& stream, Enum value)
+        {
+            using Underlying = std::underlying_type_t<Enum>;
+            return Write(stream, static_cast<Underlying>(value));
+        }
+
+        template<class Enum>
+        bool ReadEnum(std::istream& stream, Enum& value, std::uint8_t maximum)
+        {
+            using Underlying = std::underlying_type_t<Enum>;
+            Underlying raw{};
+            if (!Read(stream, raw) || raw > maximum) return false;
+            value = static_cast<Enum>(raw);
+            return true;
+        }
+
+
         bool WriteAssetReference(std::ostream& out, const Project::AssetReference& reference,
             const std::string& legacyAssetId)
         {
@@ -116,38 +148,6 @@ namespace GPlatform::Timeline
                 if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
             return true;
         }
-
-        bool WriteBool(std::ostream& stream, bool value)
-        {
-            const std::uint8_t raw = value ? 1 : 0;
-            return Write(stream, raw);
-        }
-
-        bool ReadBool(std::istream& stream, bool& value)
-        {
-            std::uint8_t raw = 0;
-            if (!Read(stream, raw) || raw > 1) return false;
-            value = raw != 0;
-            return true;
-        }
-
-        template<class Enum>
-        bool WriteEnum(std::ostream& stream, Enum value)
-        {
-            using Underlying = std::underlying_type_t<Enum>;
-            return Write(stream, static_cast<Underlying>(value));
-        }
-
-        template<class Enum>
-        bool ReadEnum(std::istream& stream, Enum& value, std::uint8_t maximum)
-        {
-            using Underlying = std::underlying_type_t<Enum>;
-            Underlying raw{};
-            if (!Read(stream, raw) || raw > maximum) return false;
-            value = static_cast<Enum>(raw);
-            return true;
-        }
-
 
         constexpr std::uint32_t MaxCurvePoints = 64;
         bool WriteCurve(std::ostream& out, const ColorCurve& curve) {
