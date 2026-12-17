@@ -93,6 +93,8 @@ int main()
     error.clear();
     assert(!service.Resolve(root, {model}, graph, [] { return false; }, error));
     assert(error.find("Missing nested dependency") != std::string::npos);
+    assert(graph.size() == 2);
+    assert(graph.at("model-guid").empty()); // Failed resolution did not publish partial edges.
 
     std::filesystem::remove_all(root, ec);
     std::filesystem::create_directories(root / "textures");
@@ -104,6 +106,7 @@ int main()
     std::ofstream(root / "textures/albedo.png").put('\0');
     DependencyExtractorRegistry registry;
     std::vector<AssetDependencyReference> dependencies;
+    error.clear();
     assert(registry.Extract(AssetType::Model, root, root / "model.gltf", dependencies, error));
     assert(error.empty());
     assert(dependencies.size() == 2);
@@ -117,6 +120,37 @@ int main()
     error.clear();
     assert(!registry.Extract(AssetType::Model, root, root / "external.gltf", dependencies, error));
     assert(!error.empty());
+
+    // Malformed JSON and malformed GLB chunk layouts fail closed.
+    {
+        std::ofstream asset(root / "malformed.gltf", std::ios::binary);
+        asset << R"({"buffers":[{"uri":]})";
+    }
+    dependencies.clear();
+    error.clear();
+    assert(!registry.Extract(AssetType::Model, root, root / "malformed.gltf", dependencies, error));
+    assert(!error.empty());
+
+    {
+        std::ofstream asset(root / "bad.glb", std::ios::binary);
+        const char invalidHeader[] = { 'g','l','T','F', 2,0,0,0, 20,0,0,0, 4,0,0,0, 'B','A','D','!' };
+        asset.write(invalidHeader, sizeof(invalidHeader));
+    }
+    dependencies.clear();
+    error.clear();
+    assert(!registry.Extract(AssetType::Model, root, root / "bad.glb", dependencies, error));
+    assert(!error.empty());
+
+    // Malformed URI escapes and encoded separators are rejected.
+    {
+        std::ofstream asset(root / "unsafe.gltf", std::ios::binary);
+        asset << R"({"buffers":[{"uri":"%2e%2e%2foutside.bin"}]})";
+    }
+    dependencies.clear();
+    error.clear();
+    assert(!registry.Extract(AssetType::Model, root, root / "unsafe.gltf", dependencies, error));
+    assert(!error.empty());
+
     assert(!registry.Register(AssetType::Model, {}));
     std::filesystem::remove_all(root, ec);
     return 0;
