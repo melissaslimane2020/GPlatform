@@ -30,20 +30,22 @@ namespace GPlatform::Subsystems::Integrations
         std::shared_ptr<Player::PlayerHost> host,
         PlayerSubsystemOptions options)
     {
-        if (!host || !options.instance || options.contentPath.empty() || !options.id.valid())
+        if (!host || !options.instance || !options.id.valid() || !options.runtimeSubsystemId.valid())
             return Result<void>::Failure(AdapterError(
                 ErrorCode::InvalidArgument,
-                "Player adapter requires an owned host, HINSTANCE, content path and valid subsystem ID.",
+                "Player adapter requires an owned host, HINSTANCE and valid Player/Runtime subsystem IDs.",
                 options.id));
 
         SubsystemDescriptor descriptor;
         descriptor.id = options.id;
         descriptor.version = {1, 0, 0};
-        descriptor.description = "Owns and drives a native GPlatform PlayerHost session.";
+        descriptor.description = "Owns the native player surface and drives the shared GameRuntime.";
+        descriptor.dependencies.push_back(SubsystemDependency{
+            options.runtimeSubsystemId, DependencyKind::Required, std::nullopt, std::nullopt});
 
         descriptor.lifecycle.initialize = [host, options]() -> Result<void>
         {
-            if (!host->Initialize(options.instance, options.showCommand, options.contentPath))
+            if (!host->Initialize(options.instance, options.showCommand))
                 return Result<void>::Failure(AdapterError(
                     ErrorCode::CallbackFailed,
                     host->LastError().empty() ? "PlayerHost initialization failed." :
