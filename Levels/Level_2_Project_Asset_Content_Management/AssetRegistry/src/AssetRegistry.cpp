@@ -32,6 +32,21 @@ namespace GPlatform::Project
         return AssetType::Unknown;
     }
 
+    bool ExtractAssetMetadata(const std::filesystem::path& path, AssetType type, AssetMetadata& metadata)
+    {
+        MediaKind kind = MediaKind::Unknown;
+        if (type == AssetType::Texture) kind = MediaKind::Image;
+        else if (type == AssetType::Audio) kind = MediaKind::Audio;
+        else if (type == AssetType::Video) kind = MediaKind::Video;
+        if (kind == MediaKind::Unknown)
+        {
+            metadata = {};
+            return false;
+        }
+        return ExtractAssetMetadata(path, kind, metadata);
+    }
+
+
     namespace
     {
         constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 5";
