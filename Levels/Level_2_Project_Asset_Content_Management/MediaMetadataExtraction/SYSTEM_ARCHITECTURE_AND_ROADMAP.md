@@ -3,7 +3,7 @@
 **System:** MediaMetadataExtraction  
 **Level:** Level 2 — Project, Asset & Content Management  
 **Canonical location:** `Levels/Level_2_Project_Asset_Content_Management/MediaMetadataExtraction/`  
-**Document status:** Architecture and implementation plan  
+**Document status:** Architecture and implementation plan; implementation status updated 2026-12-17  
 **Assessment baseline:** Repository `main`, inspected on 2026-12-16  
 **Authority:** This document defines the intended architecture and acceptance criteria. It does not claim that planned components already exist.
 
@@ -40,8 +40,6 @@ The 2026-12-16 assessment below remains the historical baseline. The following i
 - Audio/video positive fixtures, malformed-media corpus, fuzzing, benchmarks, install consumer build, and verified format support promotion.
 
 No placeholder providers or empty future source files were added. The format matrix intentionally marks runtime verification as pending.
-
----
 
 ---
 
