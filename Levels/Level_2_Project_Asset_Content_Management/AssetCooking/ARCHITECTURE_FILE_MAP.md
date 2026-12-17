@@ -1,20 +1,25 @@
-# Asset Cooking — Architecture / File Map
+# AssetCooking — Architecture / File Map
 
-| File | Responsibility |
+| Path | Actual responsibility |
 |---|---|
-| `include/GPlatform/Project/AssetCooker.hpp` | Public API: cook options, package cooking, extraction |
-| `src/AssetCooker.cpp` | Package format, file collection, validation, hashing, serialization and extraction |
-| `tools/CookerMain.cpp` | `GPlatformCooker cook` / `extract` CLI |
+| `CMakeLists.txt` | Sole module-owned CMake target wiring, public include export, CLI target and header installation |
+| `include/GPlatform/Project/AssetCooker.hpp` | Public package cook/extract API and explicit inclusion/progress options |
+| `include/GPlatform/Project/ProjectExportService.hpp` | Asynchronous export job, snapshot, dependency and cancellation contract |
+| `src/AssetCooker.cpp` | GPACK archive writer/extractor, path checks, hashing and integrity validation |
+| `src/ProjectExportService.cpp` | Project preflight, scene/Timeline references, dependency resolution, export manifest/report and orchestration |
+| `tools/CookerMain.cpp` | Sole `GPlatformCooker cook|extract` CLI entry point |
+| `docs/ASSET_COOKING_MASTER_PLAN_AR.md` | User-approved architecture and phased implementation plan |
+| `docs/ASSET_COOKING_PROFESSIONAL_ROADMAP.md` | Migrated prior packaging/cooker roadmap |
+| `docs/IMPLEMENTATION_STATUS.md` | Evidence-based implementation/verification status |
 
-All implementation-owned files are under `Levels/Level_2_Project_Asset_Content_Management/AssetCooking`.
+## Build graph
 
-Build integration is referenced by `src/CMakeLists.txt`. External project-manifest, scene, timeline, and Windows cryptography facilities are dependencies, not alternate Asset Cooking implementations.
+`src/CMakeLists.txt` adds this module from the canonical Level 2 path. This module compiles its two implementation files into the existing `GPlatformRuntime` target and defines one `GPlatformCooker` executable. No Level 6 source path is used for AssetCooking.
 
-## GPlatform level architecture and canonical placement
+## Ownership boundaries
 
-- **Dependency direction:** Level 2 may depend on systems in Level 2 and all lower levels (Levels 1 through 1). No level may depend on a higher level.
-- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
-- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
-- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
-- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
-- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+ProjectManagement, AssetRegistry, DependencyExtraction, Scene/Timeline serialization, and cryptographic/platform APIs remain external canonical dependencies. Runtime consumes cooked/package contracts; it does not own or duplicate the cooker implementation.
+
+## Status semantics
+
+“Implemented” means source exists and is wired into the actual target. “Verified” additionally requires the relevant build/test/runtime command to have run and its result observed. Planned contracts and unexecuted tests must remain explicitly marked.
