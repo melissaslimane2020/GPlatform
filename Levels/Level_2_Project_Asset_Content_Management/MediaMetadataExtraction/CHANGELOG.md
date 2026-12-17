@@ -3,6 +3,7 @@
 ## 2026-12-17
 
 - Added schema-2 typed metadata values for strings, signed/unsigned integers, floating-point values, booleans and bounded binary payloads; retained the legacy string-tag view.
+- Added hard ceilings for request limits so metadata and provenance cannot exceed the AssetRegistry v6 persistence contract.
 - Preserved WIC PROPVARIANT types where supported, recorded native VARTYPE identifiers, and retained ICC profiles as bounded typed binary values.
 - Moved field provenance into the shared MediaMetadata contract and attached it to AssetMetadata as well as MetadataExtractionResult.
 - Upgraded AssetRegistry persistence to index format v6 for typed values and provenance, retained v5/v4 readers, and re-extracts legacy records without provenance.
