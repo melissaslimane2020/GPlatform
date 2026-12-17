@@ -34,19 +34,6 @@ namespace GPlatform::Project
         NamespaceMismatch
     };
 
-    // A durable reference stores identity first and recovery hints second.
-    // SHA-256 is optional for legacy references; when present it is mandatory evidence.
-    struct AssetReference
-    {
-        std::string assetGuid;
-        AssetType expectedType = AssetType::Unknown;
-        std::filesystem::path lastKnownRelativePath;
-        std::string contentSha256;
-        // Empty namespace is accepted only for pre-v5 references under the
-        // explicit legacy compatibility policy.
-        RegistryNamespace registryNamespace;
-    };
-
     // Conservative by default: an existing GUID with conflicting evidence is terminal.
     // Recovery is permitted only after the primary GUID is absent, unless an explicit
     // migration caller opts into recovery after an identity conflict.
