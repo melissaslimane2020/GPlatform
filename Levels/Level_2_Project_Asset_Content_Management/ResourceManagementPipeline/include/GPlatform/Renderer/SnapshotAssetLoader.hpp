@@ -27,5 +27,7 @@ namespace GPlatform::Resources
             SnapshotAssetKind kind, std::stop_token cancellation = {},
             const Project::AssetImport::ImportLimits& limits = {},
             const std::string& variant = {});
+        [[nodiscard]] static std::shared_ptr<const SnapshotLoadedAsset> LoadEmbedded(
+            const SnapshotDependencyNode& dependency, std::stop_token cancellation = {});
     };
 }
