@@ -27,3 +27,8 @@
 ## Release qualification required
 
 Run the module tests and full Windows/MSVC build; validate representative positive and malformed media fixtures; test symlink/reparse and file-sharing behavior; add stream/tag exhaustion fixtures; run fuzzing and sanitizer coverage; and record actual resource/latency measurements. Do not mark the provider support matrix verified before these checks pass.
+
+
+## Per-stream duration scan budget
+
+Media Foundation stream duration measurement reads samples independently per stream and stops after at most 1,000,000 `ReadSample` calls per stream. If the cap is reached before end-of-stream, the extraction result is marked truncated and that stream's partial duration is not published. Cancellation is checked between calls. A single synchronous Media Foundation call cannot be forcibly interrupted by this loop-level budget.
