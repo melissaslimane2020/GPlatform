@@ -1,6 +1,9 @@
 #include "GPlatform/Scene/DifferentialSceneSnapshotSystem.hpp"
 
+#include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -142,6 +145,109 @@ namespace
         Require(destination.world.FindEntity(keep) != nullptr,
             "Failed snapshot restore modified the destination scene.");
     }
+
+    void TestDurableStorageSurvivesSystemRecreation()
+    {
+        WorldSerializer serializer = MakeSerializer();
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("GPlatform.DifferentialSnapshots." +
+             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::error_code ignored;
+        std::filesystem::remove_all(directory, ignored);
+
+        Scene source;
+        source.id = "scene-durable-roundtrip";
+        const EntityId entity = source.world.CreateEntity("Persistent Entity", 9001);
+        {
+            DifferentialSceneSnapshotSystem writer(serializer);
+            std::string error;
+            Require(writer.OpenStorage(directory, &error), "Could not open durable snapshot store.");
+            const auto baseline = writer.Capture(source, "disk-baseline");
+            Require(baseline.success, "Could not persist baseline snapshot.");
+            Require(source.world.UpdateComponent<TransformComponent>(entity,
+                [](TransformComponent& value) { value.position[1] = 42.0f; }),
+                "Could not update entity for durable delta.");
+            const auto delta = writer.Capture(source, "disk-delta");
+            Require(delta.success, "Could not persist differential snapshot.");
+            Require(std::filesystem::exists(directory), "Durable storage directory was not created.");
+        }
+
+        // A fresh facade has no in-memory history. Opening the directory must
+        // rebuild the chain from the versioned files alone.
+        DifferentialSceneSnapshotSystem reopened(serializer);
+        std::string error;
+        Require(reopened.OpenStorage(directory, &error),
+            "Could not recover snapshot history after facade recreation.");
+        const auto history = reopened.List(source.id);
+        Require(history.size() == 2 && history[0].id == "disk-baseline" &&
+            history[1].id == "disk-delta",
+            "Recovered durable history has the wrong ordering.");
+
+        Scene destination;
+        destination.id = source.id;
+        Require(reopened.Restore(destination, "disk-delta", &error),
+            "Could not restore a snapshot loaded from durable storage.");
+        const auto* transform = destination.world.GetComponent<TransformComponent>(entity);
+        Require(transform && transform->position[1] == 42.0f,
+            "Durable reopen/restore did not reproduce the saved component state.");
+
+        // A reopened history is intentionally restore-only: the source World's
+        // runtime journal identity/cursor cannot be inferred from disk.
+        const auto rejectedCapture = reopened.Capture(source, "unsafe-append");
+        Require(!rejectedCapture.success,
+            "Capture appended to a reopened history without a verified journal continuation.");
+
+        std::filesystem::remove_all(directory, ignored);
+    }
+
+    void TestDurableStorageRejectsCorruptPayloadWithoutPublishingHistory()
+    {
+        WorldSerializer serializer = MakeSerializer();
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("GPlatform.DifferentialSnapshots.Corrupt." +
+             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::error_code ignored;
+        std::filesystem::remove_all(directory, ignored);
+
+        Scene source;
+        source.id = "scene-corrupt-disk";
+        (void)source.world.CreateEntity("Integrity Entity", 9100);
+        {
+            DifferentialSceneSnapshotSystem writer(serializer);
+            std::string error;
+            Require(writer.OpenStorage(directory, &error), "Could not create corruption-test store.");
+            Require(writer.Capture(source, "corrupt-me").success,
+                "Could not write corruption-test snapshot.");
+        }
+
+        std::filesystem::path snapshotFile;
+        for (const auto& entry : std::filesystem::directory_iterator(directory))
+            if (entry.path().extension() == ".gssnap") snapshotFile = entry.path();
+        Require(!snapshotFile.empty(), "Durable snapshot file was not published.");
+        {
+            std::fstream file(snapshotFile, std::ios::binary | std::ios::in | std::ios::out);
+            Require(static_cast<bool>(file), "Could not open snapshot for corruption injection.");
+            file.seekg(-1, std::ios::end);
+            char byte = 0;
+            file.read(&byte, 1);
+            Require(static_cast<bool>(file), "Could not read snapshot payload byte.");
+            byte ^= 0x5a;
+            file.seekp(-1, std::ios::end);
+            file.write(&byte, 1);
+            file.flush();
+            Require(static_cast<bool>(file), "Could not inject snapshot corruption.");
+        }
+
+        DifferentialSceneSnapshotSystem recovered(serializer);
+        std::string error;
+        Require(!recovered.OpenStorage(directory, &error),
+            "Corrupt durable snapshot was accepted during recovery.");
+        Require(!error.empty(), "Corrupt snapshot recovery did not report a diagnostic.");
+        Require(recovered.List(source.id).empty(),
+            "Failed storage recovery partially published a corrupt history.");
+        std::filesystem::remove_all(directory, ignored);
+    }
+
 }
 
 int main()
@@ -153,6 +259,10 @@ int main()
         TestDeletionDeltaAndLeafRetention();
         std::cout << "PASS deletion delta and snapshot retention\n";
         TestUnknownSnapshotDoesNotReplaceDestination();
+        TestDurableStorageSurvivesSystemRecreation();
+        std::cout << "PASS durable snapshot storage reopen and restore\\n";
+        TestDurableStorageRejectsCorruptPayloadWithoutPublishingHistory();
+        std::cout << "PASS durable snapshot corruption recovery\\n";
         std::cout << "PASS unknown snapshot preserves destination\n";
         return EXIT_SUCCESS;
     }
