@@ -457,7 +457,7 @@ namespace GPlatform::Project
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::string text;
-            if(!ReadTextSecure(projectRoot,path,read,text,error))return false;
+            if(!ReadTextSecure(projectRoot,path,read,cancellation,text,error))return false;
             std::istringstream input(text);
             static const std::set<std::string> mapDirectives{
                 "map_ka","map_kd","map_ks","map_ke","map_ns","map_d","map_bump","bump",
@@ -494,7 +494,7 @@ namespace GPlatform::Project
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::string text;
-            if(!ReadTextSecure(projectRoot,path,read,text,error))return false;
+            if(!ReadTextSecure(projectRoot,path,read,cancellation,text,error))return false;
             std::istringstream input(text);
             std::string line;
             while (std::getline(input, line))
