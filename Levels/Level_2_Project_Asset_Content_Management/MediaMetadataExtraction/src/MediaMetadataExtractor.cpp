@@ -286,7 +286,13 @@ namespace GPlatform::Project
                                                 std::to_string(value.vt), std::move(typedValue), encoded});
                                         }
                                         else
-                                            truncated = true;
+                                        {
+                                            // Unsupported PROPVARIANT kinds retain their safe text view
+                                            // without pretending that the original native type was decoded.
+                                            metadata.typedMetadataTags.push_back({SplitMetadataQuery(key).first,
+                                                SplitMetadataQuery(key).second, std::to_string(value.vt),
+                                                encoded, encoded});
+                                        }
                                     }
                                     else
                                         truncated = true;
