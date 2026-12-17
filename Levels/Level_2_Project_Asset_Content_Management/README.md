@@ -32,7 +32,7 @@ Level 2 is the authoritative home for the nine project/asset/content systems lis
 
 ## Dependency direction and integration rules
 
-1. Level 2 systems may depend on other Level 2 systems only through their documented public contracts, and on lower levels (Levels 1 and below). A Level 2 module must not acquire a dependency on a higher level.
+1. Level 2 systems may depend on Level 1 services and on other Level 2 systems only through their documented public contracts. Dependencies between Level 2 systems must follow the acyclic same-level integration rules below. A Level 2 module must not acquire a dependency on any higher level.
 2. Same-level dependencies must remain acyclic. The intended service direction is:
    - `AssetRegistry` → `MediaMetadataExtraction` (Registry consumes the neutral provider contract; the extractor itself remains Registry-independent).
    - `AssetRegistry` → `AssetReferenceResolution` / `DependencyExtraction` / import and runtime consumers (consumers use registry contracts; ownership does not flow back into Registry).
