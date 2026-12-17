@@ -198,6 +198,22 @@ namespace
         Require(!rejectedCapture.success,
             "Capture appended to a reopened history without a verified journal continuation.");
 
+        Require(reopened.RemoveLeaf(source.id, "disk-delta", &error),
+            "Could not remove a durable leaf snapshot.");
+        DifferentialSceneSnapshotSystem afterLeafRemoval(serializer);
+        Require(afterLeafRemoval.OpenStorage(directory, &error),
+            "Could not reopen storage after durable leaf removal.");
+        const auto retained = afterLeafRemoval.List(source.id);
+        Require(retained.size() == 1 && retained.front().id == "disk-baseline",
+            "Durable leaf removal did not survive reopening.");
+        Require(afterLeafRemoval.ClearHistory(source.id),
+            "Could not clear a durable scene history.");
+        DifferentialSceneSnapshotSystem afterClear(serializer);
+        Require(afterClear.OpenStorage(directory, &error),
+            "Could not reopen storage after durable history clear.");
+        Require(afterClear.List(source.id).empty(),
+            "Durable history clear did not survive reopening.");
+
         std::filesystem::remove_all(directory, ignored);
     }
 
