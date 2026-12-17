@@ -10,6 +10,8 @@
 #include <iomanip>
 #include <iterator>
 #include <sstream>
+#include <mutex>
+#include <shared_mutex>
 #include <unordered_map>
 #include <utility>
 
@@ -148,6 +150,69 @@ namespace GPlatform::Project
         }
     }
 
+    const AssetRecord* AssetRegistrySnapshot::FindById(const std::string& id) const noexcept
+    {
+        const auto found = byId.find(id);
+        return found == byId.end() || found->second >= assets.size() ? nullptr : &assets[found->second];
+    }
+
+    const AssetRecord* AssetRegistrySnapshot::FindByPath(const std::filesystem::path& path) const noexcept
+    {
+        try
+        {
+            const auto found = byPath.find(path.lexically_normal().generic_wstring());
+            return found == byPath.end() || found->second >= assets.size() ? nullptr : &assets[found->second];
+        }
+        catch (...) { return nullptr; }
+    }
+
+    const std::vector<std::size_t>* AssetRegistrySnapshot::FindBySha256(const std::string& digest) const noexcept
+    {
+        const auto found = bySha256.find(digest);
+        return found == bySha256.end() ? nullptr : &found->second;
+    }
+
+    void AssetRegistry::Clear() noexcept
+    {
+        std::unique_lock lock(m_mutex);
+        m_assets.clear();
+        ++m_generation;
+    }
+
+    std::shared_ptr<const AssetRegistrySnapshot> AssetRegistry::CaptureSnapshot() const
+    {
+        auto snapshot = std::make_shared<AssetRegistrySnapshot>();
+        {
+            std::shared_lock lock(m_mutex);
+            snapshot->generation = m_generation;
+            snapshot->assets = m_assets;
+        }
+
+        snapshot->byId.reserve(snapshot->assets.size());
+        snapshot->byPath.reserve(snapshot->assets.size());
+        snapshot->bySha256.reserve(snapshot->assets.size());
+        for (std::size_t i = 0; i < snapshot->assets.size(); ++i)
+        {
+            const auto& asset = snapshot->assets[i];
+            snapshot->byId.emplace(asset.id, i);
+            snapshot->byPath.emplace(asset.relativePath.lexically_normal().generic_wstring(), i);
+
+            if (asset.metadata.sha256.size() == 64)
+            {
+                std::string digest = asset.metadata.sha256;
+                bool valid = true;
+                for (auto& ch : digest)
+                {
+                    const auto value = static_cast<unsigned char>(ch);
+                    if (!std::isxdigit(value)) { valid = false; break; }
+                    ch = static_cast<char>(std::tolower(value));
+                }
+                if (valid) snapshot->bySha256[digest].push_back(i);
+            }
+        }
+        return snapshot;
+    }
+
     bool AssetRegistry::Scan(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory)
     {
         try
@@ -255,7 +320,11 @@ namespace GPlatform::Project
                 std::filesystem::remove(temporary, cleanup);
                 return false;
             }
-            m_assets = std::move(discovered);
+            {
+                std::unique_lock lock(m_mutex);
+                m_assets = std::move(discovered);
+                ++m_generation;
+            }
             return true;
         }
         catch (...) { return false; }
