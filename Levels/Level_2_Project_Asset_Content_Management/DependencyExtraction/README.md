@@ -30,6 +30,7 @@ The resolver uses iterative depth-first traversal. It validates every registered
 | Audio, Video, NativeMesh, Unknown | Unsupported | No extractor is registered. Analysis fails with `UnsupportedFormat`; these types are never reported as dependency-free by default. |
 
 No network resources are fetched. Data URIs are treated as embedded content and do not become project-file edges.
+Reference normalization rejects rooted/drive/UNC paths, parent traversal, raw alternate separators, malformed or encoded path separators, controls, and canonical targets outside the project root. Percent decoding is performed once and URI fragments are removed before local-file resolution.
 
 ## Public result contract
 
