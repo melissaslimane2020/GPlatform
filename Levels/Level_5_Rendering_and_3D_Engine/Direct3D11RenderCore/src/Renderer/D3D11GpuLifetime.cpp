@@ -62,6 +62,7 @@ namespace GPlatform::Renderer
 
     bool D3D11GpuLifetime::CheckThread() const noexcept
     {
+        std::lock_guard lock(m_mutex);
         return m_initialized && std::this_thread::get_id() == m_renderThread;
     }
 
@@ -70,7 +71,10 @@ namespace GPlatform::Renderer
         if (!CheckThread() || !PollCompleted()) return false;
         // Keep at most one submitted batch outstanding so the preallocated event
         // query can be safely reused only after GetData reports completion.
-        if (!m_inFlight.empty()) return true;
+        {
+            std::lock_guard lock(m_mutex);
+            if (!m_inFlight.empty()) return true;
+        }
 
         InFlightBatch batch;
         std::deque<Work> work;
@@ -92,6 +96,7 @@ namespace GPlatform::Renderer
         m_context->End(m_completionQuery.Get());
         try
         {
+            std::lock_guard lock(m_mutex);
             m_inFlight.push_back(std::move(batch));
         }
         catch (...)
@@ -106,6 +111,7 @@ namespace GPlatform::Renderer
 
     bool D3D11GpuLifetime::PollCompleted() noexcept
     {
+        std::lock_guard lock(m_mutex);
         if (m_inFlight.empty()) return true;
         const HRESULT result = m_context->GetData(m_completionQuery.Get(), nullptr, 0, 0);
         if (result == S_FALSE) return true;
@@ -163,16 +169,19 @@ namespace GPlatform::Renderer
         return m_work.size();
     }
 
-    std::size_t D3D11GpuLifetime::InFlightBatchCount() const noexcept { return m_inFlight.size(); }
+    std::size_t D3D11GpuLifetime::InFlightBatchCount() const noexcept
+    {
+        std::lock_guard lock(m_mutex);
+        return m_inFlight.size();
+    }
 
     std::size_t D3D11GpuLifetime::RetainedResourceCount() const noexcept
     {
-        std::size_t count = 0;
-        for (const auto& batch : m_inFlight) count += batch.retained.size();
         std::lock_guard lock(m_mutex);
-        count += m_retireCpu.size();
-        for (const auto& batch : m_inFlight) count += batch.retainedCpu.size();
-        return count + m_retire.size();
+        std::size_t count = m_retireCpu.size() + m_retire.size();
+        for (const auto& batch : m_inFlight)
+            count += batch.retained.size() + batch.retainedCpu.size();
+        return count;
     }
 
     bool D3D11GpuLifetime::IsRenderThread() const noexcept { return CheckThread(); }
