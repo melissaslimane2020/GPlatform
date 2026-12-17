@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cassert>
 #include <cmath>
+#include <limits>
 #include <thread>
 #include <vector>
 
