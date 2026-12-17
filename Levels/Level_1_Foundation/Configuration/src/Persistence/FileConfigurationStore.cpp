@@ -36,6 +36,7 @@ namespace {
 constexpr std::uintmax_t kMaximumConfigurationFileBytes = 16u * 1024u * 1024u;
 constexpr std::string_view kSnapshotHeaderV1 = "GPCS1\n";
 constexpr std::string_view kSnapshotHeader = "GPCS2\n";
+constexpr std::string_view kSnapshotHeaderV3 = "GPCS3\n";
 std::atomic<std::uint64_t> gTemporarySequence{0};
 std::mutex gFileSaveMutex;
 
@@ -163,40 +164,56 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
                                                                const std::string& path) {
     ConfigurationSnapshot snapshot;
     std::string_view payload(data);
+    const bool versionThree = payload.substr(0, kSnapshotHeaderV3.size()) == kSnapshotHeaderV3;
     const bool versionTwo = payload.substr(0, kSnapshotHeader.size()) == kSnapshotHeader;
     const bool versionOne = payload.substr(0, kSnapshotHeaderV1.size()) == kSnapshotHeaderV1;
-    if (versionTwo || versionOne) {
-        const auto headerSize = versionTwo ? kSnapshotHeader.size() : kSnapshotHeaderV1.size();
+    if (versionThree || versionTwo || versionOne) {
+        const auto headerSize = versionThree ? kSnapshotHeaderV3.size() :
+                                (versionTwo ? kSnapshotHeader.size() : kSnapshotHeaderV1.size());
         auto lineStart = headerSize;
         const auto revisionEnd = payload.find('\n', lineStart);
-        if (revisionEnd == std::string_view::npos || revisionEnd == lineStart) {
-            return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Corrupt, "Snapshot revision metadata is malformed", path);
-        }
+        if (revisionEnd == std::string_view::npos || revisionEnd == lineStart)
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Snapshot revision metadata is malformed", path);
         std::uint64_t revision{};
         const auto revisionToken = payload.substr(lineStart, revisionEnd - lineStart);
         const auto revisionParsed = std::from_chars(revisionToken.data(), revisionToken.data() + revisionToken.size(), revision);
-        if (revisionParsed.ec != std::errc{} || revisionParsed.ptr != revisionToken.data() + revisionToken.size()) {
-            return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Corrupt, "Snapshot revision metadata is invalid", path);
-        }
+        if (revisionParsed.ec != std::errc{} || revisionParsed.ptr != revisionToken.data() + revisionToken.size())
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Snapshot revision metadata is invalid", path);
         snapshot.revision = revision;
         lineStart = revisionEnd + 1;
-        if (versionTwo) {
+        if (versionTwo || versionThree) {
             const auto versionEnd = payload.find('\n', lineStart);
-            if (versionEnd == std::string_view::npos || versionEnd == lineStart) {
-                return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                    ConfigurationErrorCode::Corrupt, "Snapshot format version metadata is malformed", path);
-            }
+            if (versionEnd == std::string_view::npos || versionEnd == lineStart)
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Snapshot format version metadata is malformed", path);
             unsigned formatVersion{};
             const auto versionToken = payload.substr(lineStart, versionEnd - lineStart);
             const auto versionParsed = std::from_chars(versionToken.data(), versionToken.data() + versionToken.size(), formatVersion);
-            if (versionParsed.ec != std::errc{} || versionParsed.ptr != versionToken.data() + versionToken.size() || formatVersion == 0) {
-                return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                    ConfigurationErrorCode::Corrupt, "Snapshot format version metadata is invalid", path);
-            }
+            if (versionParsed.ec != std::errc{} || versionParsed.ptr != versionToken.data() + versionToken.size() || formatVersion == 0)
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Snapshot format version metadata is invalid", path);
             snapshot.format_version = formatVersion;
             lineStart = versionEnd + 1;
+        }
+        if (versionThree) {
+            const auto metadataSizeEnd = payload.find('\n', lineStart);
+            if (metadataSizeEnd == std::string_view::npos || metadataSizeEnd == lineStart)
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Snapshot metadata length is malformed", path);
+            std::size_t metadataSize{};
+            const auto sizeToken = payload.substr(lineStart, metadataSizeEnd - lineStart);
+            const auto sizeParsed = std::from_chars(sizeToken.data(), sizeToken.data() + sizeToken.size(), metadataSize);
+            lineStart = metadataSizeEnd + 1;
+            if (sizeParsed.ec != std::errc{} || sizeParsed.ptr != sizeToken.data() + sizeToken.size() ||
+                metadataSize > kMaximumConfigurationFileBytes || metadataSize > payload.size() - lineStart)
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Snapshot metadata length is invalid", path);
+            ConfigurationDeserializer metadataDeserializer;
+            auto metadata = metadataDeserializer.Deserialize(payload.substr(lineStart, metadataSize));
+            if (!metadata) return metadata.Error();
+            for (const auto& [key, value] : metadata.Value()) {
+                const auto* textValue = std::get_if<std::string>(&value.Data());
+                if (!textValue) return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Snapshot metadata value is not a string", path);
+                if (key == "active_profile") snapshot.active_profile = *textValue;
+                else if (key.rfind("source:", 0) == 0) snapshot.value_sources.emplace(key.substr(7), *textValue);
+            }
+            lineStart += metadataSize;
         }
         payload.remove_prefix(lineStart);
     }
@@ -284,7 +301,9 @@ public:
             }
             if (snapshot.revision == current.Value().revision) {
                 if (snapshot.values != current.Value().values ||
-                    snapshot.format_version != current.Value().format_version) {
+                    snapshot.format_version != current.Value().format_version ||
+                    snapshot.active_profile != current.Value().active_profile ||
+                    snapshot.value_sources != current.Value().value_sources) {
                     return ConfigurationResult<void>::Failure(
                         ConfigurationErrorCode::Conflict, "Snapshot revision is already used by different persisted data", path_);
                 }
@@ -296,11 +315,21 @@ public:
         auto encoded = serializer.Serialize(snapshot.values);
         if (!encoded) return encoded.Error();
 
-        std::string data(kSnapshotHeader);
+        ConfigurationValue::Object metadataValues;
+        if (!snapshot.active_profile.empty())
+            metadataValues.emplace("active_profile", ConfigurationValue(snapshot.active_profile));
+        for (const auto& [key, source] : snapshot.value_sources)
+            metadataValues.emplace("source:" + key, ConfigurationValue(source));
+        auto encodedMetadata = serializer.Serialize(metadataValues);
+        if (!encodedMetadata) return encodedMetadata.Error();
+        std::string data(kSnapshotHeaderV3);
         data += std::to_string(snapshot.revision);
         data.push_back('\n');
         data += std::to_string(snapshot.format_version);
         data.push_back('\n');
+        data += std::to_string(encodedMetadata.Value().size());
+        data.push_back('\n');
+        data += encodedMetadata.Value();
         data += encoded.Value();
         if (data.size() > kMaximumConfigurationFileBytes) {
             return ConfigurationResult<void>::Failure(
