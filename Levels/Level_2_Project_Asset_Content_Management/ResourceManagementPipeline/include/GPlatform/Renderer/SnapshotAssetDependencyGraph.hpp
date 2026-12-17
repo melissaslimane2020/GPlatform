@@ -1,6 +1,7 @@
 #pragma once
 
-#include "GPlatform/Renderer/SnapshotAssetLoader.hpp"
+#include "GPlatform/Project/AssetPipeline.hpp"
+#include "GPlatform/Project/AssetImport/SecureAssetPathResolver.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -10,6 +11,8 @@
 
 namespace GPlatform::Resources
 {
+    enum class SnapshotAssetKind : std::uint8_t { Mesh, Material, Texture };
+
     struct SnapshotDependencyNode final
     {
         std::string assetId;
