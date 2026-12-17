@@ -50,13 +50,13 @@ struct ContextToken {
 
 // Context is thread-local. Async systems capture a token before enqueue and
 // install it on the worker for the duration of the task.
-[[nodiscard]] inline TraceContext CurrentTraceContext() {
+inline TraceContext& CurrentTraceContextStorage() {
     static thread_local TraceContext current{};
     return current;
 }
+[[nodiscard]] inline TraceContext CurrentTraceContext() { return CurrentTraceContextStorage(); }
 inline void SetCurrentTraceContext(TraceContext context) {
-    static thread_local TraceContext current{};
-    current = std::move(context);
+    CurrentTraceContextStorage() = std::move(context);
 }
 [[nodiscard]] inline ContextToken CaptureTraceContext() {
     return ContextToken{CurrentTraceContext()};
@@ -91,6 +91,7 @@ private:
     const std::size_t capacity_;
     mutable std::mutex mutex_;
     std::vector<Span> spans_;
+    std::size_t nextWrite_{0};
     std::uint64_t dropped_{0};
 };
 
