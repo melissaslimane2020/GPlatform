@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -40,7 +41,7 @@ struct Span {
     std::string name;
     std::chrono::steady_clock::time_point start{};
     std::chrono::steady_clock::time_point end{};
-    bool ended{false};
+    std::shared_ptr<std::atomic<bool>> ended{std::make_shared<std::atomic<bool>>(false)};
 };
 
 struct ContextToken {
