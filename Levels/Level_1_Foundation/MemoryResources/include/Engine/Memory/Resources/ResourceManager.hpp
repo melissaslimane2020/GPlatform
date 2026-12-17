@@ -6,6 +6,7 @@
 #include "Engine/Memory/Ownership/ResourceRef.hpp"
 
 #include <memory>
+#include <memory_resource>
 #include <limits>
 #include <cstdint>
 #include <mutex>
@@ -15,6 +16,39 @@
 
 namespace Engine {
 
+template<class T>
+class SharedMemoryResourceAllocator final {
+    template<class> friend class SharedMemoryResourceAllocator;
+    std::shared_ptr<std::pmr::memory_resource> resource_;
+
+public:
+    using value_type = T;
+
+    explicit SharedMemoryResourceAllocator(
+        std::shared_ptr<std::pmr::memory_resource> resource) noexcept
+        : resource_(std::move(resource)) {}
+
+    template<class U>
+    SharedMemoryResourceAllocator(
+        const SharedMemoryResourceAllocator<U>& other) noexcept
+        : resource_(other.resource_) {}
+
+    T* allocate(std::size_t count) {
+        if (count > std::numeric_limits<std::size_t>::max() / sizeof(T))
+            throw std::bad_array_new_length();
+        return static_cast<T*>(resource_->allocate(count * sizeof(T), alignof(T)));
+    }
+
+    void deallocate(T* pointer, std::size_t count) noexcept {
+        resource_->deallocate(pointer, count * sizeof(T), alignof(T));
+    }
+
+    template<class U>
+    bool operator==(const SharedMemoryResourceAllocator<U>& other) const noexcept {
+        return resource_.get() == other.resource_.get();
+    }
+};
+
 class ResourceManager final {
     struct Slot {
         std::shared_ptr<void> object;
@@ -22,18 +56,30 @@ class ResourceManager final {
         ResourceGeneration generation{1};
     };
 
+    static std::shared_ptr<std::pmr::memory_resource> default_resource() {
+        static auto resource = std::shared_ptr<std::pmr::memory_resource>(
+            std::pmr::get_default_resource(),
+            [](std::pmr::memory_resource*) noexcept {});
+        return resource;
+    }
+
     const std::uint64_t registry_id_;
     const std::size_t max_resource_count_;
+    std::shared_ptr<std::pmr::memory_resource> memory_resource_owner_;
+    std::pmr::vector<Slot> slots_;
+    std::pmr::vector<std::uint32_t> free_;
     std::size_t live_count_{};
     mutable std::mutex mutex_;
-    std::vector<Slot> slots_;
-    std::vector<std::uint32_t> free_;
 
 public:
     explicit ResourceManager(std::size_t max_resource_count =
-        static_cast<std::size_t>(UINT32_MAX))
+        static_cast<std::size_t>(UINT32_MAX),
+        std::shared_ptr<std::pmr::memory_resource> memory_resource = {})
         : registry_id_(NextResourceRegistryId()),
-          max_resource_count_(max_resource_count) {
+          max_resource_count_(max_resource_count),
+          memory_resource_owner_(memory_resource ? std::move(memory_resource) : default_resource()),
+          slots_(memory_resource_owner_.get()),
+          free_(memory_resource_owner_.get()) {
         if (registry_id_ == 0) {
             throw AllocationError("resource registry identity space exhausted");
         }
@@ -42,8 +88,9 @@ public:
         }
     }
 
-    explicit ResourceManager(const MemoryConfig& config)
-        : ResourceManager(config.max_resource_count) {
+    explicit ResourceManager(const MemoryConfig& config,
+        std::shared_ptr<std::pmr::memory_resource> memory_resource = {})
+        : ResourceManager(config.max_resource_count, std::move(memory_resource)) {
         if (!config.valid()) {
             throw AllocationError("invalid MemoryConfig for ResourceManager");
         }
@@ -55,7 +102,9 @@ public:
 
     template<class T, class... Args>
     ResourceHandle<T> create(Args&&... args) {
-        auto object = std::make_shared<T>(std::forward<Args>(args)...);
+        auto object = std::allocate_shared<T>(
+            SharedMemoryResourceAllocator<T>{memory_resource_owner_},
+            std::forward<Args>(args)...);
         std::lock_guard lock(mutex_);
         if (live_count_ >= max_resource_count_) {
             throw AllocationError("resource registry capacity exhausted");
@@ -86,16 +135,12 @@ public:
     template<class T>
     std::shared_ptr<T> get(ResourceHandle<T> handle) const {
         std::lock_guard lock(mutex_);
-        if (!handle || handle.registry_id != registry_id_ || handle.index >= slots_.size()) {
+        if (!handle || handle.registry_id != registry_id_ || handle.index >= slots_.size())
             return {};
-        }
 
         const auto& slot = slots_[handle.index];
-        if (!slot.object ||
-            slot.generation != handle.generation ||
-            slot.type != std::type_index(typeid(T))) {
-            return {};
-        }
+        if (!slot.object || slot.generation != handle.generation ||
+            slot.type != std::type_index(typeid(T))) return {};
         return std::static_pointer_cast<T>(slot.object);
     }
 
@@ -116,38 +161,24 @@ public:
 
     template<class T>
     bool destroy(ResourceHandle<T> handle) {
-        // Keep the final strong reference outside the critical section so a
-        // user-defined destructor can safely call back into ResourceManager.
         std::shared_ptr<void> retired;
         {
             std::lock_guard lock(mutex_);
-            if (!handle || handle.registry_id != registry_id_ || handle.index >= slots_.size()) {
+            if (!handle || handle.registry_id != registry_id_ || handle.index >= slots_.size())
                 return false;
-            }
 
             auto& slot = slots_[handle.index];
-            if (!slot.object ||
-                slot.generation != handle.generation ||
-                slot.type != std::type_index(typeid(T))) {
-                return false;
-            }
+            if (!slot.object || slot.generation != handle.generation ||
+                slot.type != std::type_index(typeid(T))) return false;
 
             retired = std::move(slot.object);
             slot.type = std::type_index(typeid(void));
             --live_count_;
-            // Never wrap a generation back to an earlier value: a slot reaching
-            // UINT32_MAX is retired permanently to prevent stale-handle ABA reuse.
             if (slot.generation == std::numeric_limits<ResourceGeneration>::max()) {
                 slot.generation = InvalidResourceGeneration;
             } else {
                 ++slot.generation;
-
-                // If vector growth fails, the slot remains safely invalidated but
-                // is not recycled. Do not let allocation failure corrupt the registry.
-                try {
-                    free_.push_back(handle.index);
-                } catch (...) {
-                }
+                try { free_.push_back(handle.index); } catch (...) {}
             }
         }
         return true;
@@ -159,6 +190,10 @@ public:
     }
 
     std::size_t max_resource_count() const noexcept { return max_resource_count_; }
+
+    std::shared_ptr<std::pmr::memory_resource> memory_resource_owner() const noexcept {
+        return memory_resource_owner_;
+    }
 };
 
 } // namespace Engine
