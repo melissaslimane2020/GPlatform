@@ -11,7 +11,7 @@ This directory owns runtime CPU resource residency and coordinates the hand-off 
 - `include/GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp`
 - `src/SnapshotAssetDependencyGraph.cpp`
 
-The cache provides bounded priority work scheduling, worker execution, request deduplication, immutable completion futures, RAII payload leases, per-consumer cancellation, project-epoch invalidation, retryable failures, estimated CPU residency accounting, and safe eviction when the cache is the sole payload owner. A consumer cancellation stops the shared loader only after the final logical request subscription releases it.
+The cache provides bounded priority work scheduling, worker execution, request deduplication, immutable completion futures, RAII payload leases, per-consumer cancellation, project-epoch invalidation, retryable failures, estimated CPU residency accounting, and safe eviction when the cache is the sole payload owner. A consumer cancellation stops the shared loader only after the final logical request subscription releases it. Stop callbacks are invoked after releasing cache/entry locks so callback code may safely re-enter cache APIs.
 
 ## Snapshot-backed loading
 
