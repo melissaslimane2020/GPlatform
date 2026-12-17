@@ -15,6 +15,7 @@
 #include <limits>
 #include <string_view>
 #include <assimp/Importer.hpp>
+#include <nlohmann/json.hpp>
 #include <assimp/DefaultIOSystem.h>
 #include <assimp/IOStream.hpp>
 #include <assimp/ProgressHandler.hpp>
@@ -243,76 +244,110 @@ namespace GPlatform::Project
         {
             std::string bytes;
             if (!ReadTextSecure(projectRoot,path,read,bytes,error)) return false;
-            std::string json;
-            if (path.extension() == L".glb")
+            std::string jsonText;
+            if (Lower(path.extension().string()) == ".glb")
             {
-                if (bytes.size() < 20 || bytes.compare(0, 4, "glTF") != 0)
-                { error = "Invalid GLB header: " + path.string(); return false; }
-                const auto read32 = [&](std::size_t offset) {
-                    return static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset])) |
+                const auto read32 = [&](std::size_t offset, std::uint32_t& value) {
+                    if (offset > bytes.size() || bytes.size() - offset < 4) return false;
+                    value = static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset])) |
                         (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset + 1])) << 8) |
                         (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset + 2])) << 16) |
                         (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[offset + 3])) << 24);
+                    return true;
                 };
-                if (read32(4) != 2 || read32(8) != bytes.size())
-                { error = "Unsupported or truncated GLB container: " + path.string(); return false; }
-                const auto chunkLength = read32(12);
-                if (read32(16) != 0x4e4f534a || chunkLength > bytes.size() - 20)
-                { error = "GLB JSON chunk is invalid: " + path.string(); return false; }
-                json.assign(bytes.data() + 20, chunkLength);
-            }
-            else json = std::move(bytes);
+                std::uint32_t version = 0, declaredLength = 0;
+                if (bytes.size() < 20 || bytes.compare(0, 4, "glTF") != 0 ||
+                    !read32(4, version) || !read32(8, declaredLength) ||
+                    version != 2 || declaredLength != bytes.size())
+                {
+                    error = "Invalid GLB header, version, or declared total length.";
+                    return false;
+                }
 
-            // Scan JSON string tokens and collect values whose immediately preceding
-            // property key is exactly "uri". Escaped quotes and backslashes are decoded.
-            std::size_t i = 0;
-            while (i < json.size())
+                std::size_t offset = 12;
+                bool jsonSeen = false;
+                bool binSeen = false;
+                while (offset < bytes.size())
+                {
+                    if (cancellation.stop_requested()) { error = "GLB dependency scan cancelled"; return false; }
+                    if (bytes.size() - offset < 8) { error = "Truncated GLB chunk header."; return false; }
+                    std::uint32_t chunkLength = 0, chunkType = 0;
+                    if (!read32(offset, chunkLength) || !read32(offset + 4, chunkType))
+                    { error = "Invalid GLB chunk header."; return false; }
+                    offset += 8;
+                    if ((chunkLength & 3U) != 0U || chunkLength > bytes.size() - offset)
+                    { error = "GLB chunk length is unaligned, overflowing, or truncated."; return false; }
+
+                    constexpr std::uint32_t JsonChunk = 0x4e4f534aU;
+                    constexpr std::uint32_t BinChunk = 0x004e4942U;
+                    if (!jsonSeen)
+                    {
+                        if (chunkType != JsonChunk || chunkLength == 0)
+                        { error = "The first GLB chunk must be a non-empty JSON chunk."; return false; }
+                        jsonText.assign(bytes.data() + offset, chunkLength);
+                        jsonSeen = true;
+                    }
+                    else if (chunkType == BinChunk)
+                    {
+                        if (binSeen) { error = "GLB contains more than one BIN chunk."; return false; }
+                        binSeen = true;
+                    }
+                    else
+                    {
+                        error = "GLB contains an unsupported or out-of-order chunk type.";
+                        return false;
+                    }
+                    offset += chunkLength;
+                }
+                if (!jsonSeen || offset != bytes.size())
+                { error = "GLB container does not end on a valid chunk boundary."; return false; }
+            }
+            else
             {
-                if((i&4095U)==0U&&cancellation.stop_requested()){error="glTF dependency scan cancelled";return false;}
-                if (json[i] != '"') { ++i; continue; }
-                ++i; std::string token; bool escaped = false; bool closed = false;
-                while (i < json.size())
+                jsonText = std::move(bytes);
+            }
+
+            if (cancellation.stop_requested()) { error = "glTF dependency scan cancelled"; return false; }
+            const auto document = nlohmann::json::parse(jsonText, nullptr, false, true);
+            if (document.is_discarded() || !document.is_object())
+            {
+                error = "glTF JSON is malformed or its top-level value is not an object.";
+                return false;
+            }
+
+            std::vector<std::string> uris;
+            const auto collectUris = [&](const auto& self, const nlohmann::json& value) -> bool {
+                if (cancellation.stop_requested()) return false;
+                if (value.is_object())
                 {
-                    if((i&4095U)==0U&&cancellation.stop_requested()){error="glTF dependency scan cancelled";return false;}
-                    const char c = json[i++];
-                    if (escaped)
+                    for (auto it = value.begin(); it != value.end(); ++it)
                     {
-                        switch (c) {
-                        case '"': token.push_back('"'); break; case '\\': token.push_back('\\'); break;
-                        case '/': token.push_back('/'); break; case 'n': token.push_back('\n'); break;
-                        case 'r': token.push_back('\r'); break; case 't': token.push_back('\t'); break;
-                        default: token.push_back(c); break;
-                        }
-                        escaped = false;
-                    }
-                    else if (c == '\\') escaped = true;
-                    else if (c == '"') { closed = true; break; }
-                    else token.push_back(c);
-                }
-                if (!closed) { error = "Malformed JSON string in glTF asset: " + path.string(); return false; }
-                std::size_t look = i;
-                while (look < json.size() && std::isspace(static_cast<unsigned char>(json[look]))) ++look;
-                if (look < json.size() && json[look] == ':')
-                {
-                    ++look; while (look < json.size() && std::isspace(static_cast<unsigned char>(json[look]))) ++look;
-                    if (token == "uri" && look < json.size() && json[look] == '"')
-                    {
-                        // The next token is the URI value; decode it in the next scan iteration.
-                        const auto valueStart = look + 1; std::string uri; bool uriEscape = false; bool uriClosed = false;
-                        std::size_t p = valueStart;
-                        while (p < json.size())
+                        if (it.key() == "uri")
                         {
-                            if((p&4095U)==0U&&cancellation.stop_requested()){error="glTF dependency scan cancelled";return false;}
-                            const char ch = json[p++];
-                            if (uriEscape) { uri.push_back(ch); uriEscape = false; }
-                            else if (ch == '\\') uriEscape = true;
-                            else if (ch == '"') { uriClosed = true; break; }
-                            else uri.push_back(ch);
+                            if (!it.value().is_string())
+                            { error = "glTF URI property must contain a JSON string."; return false; }
+                            uris.push_back(it.value().get<std::string>());
                         }
-                        if (!uriClosed || !AddReference(projectRoot, path, uri, output, error)) return false;
-                        i = p;
+                        else if (!self(self, it.value())) return false;
                     }
                 }
+                else if (value.is_array())
+                {
+                    for (const auto& item : value)
+                        if (!self(self, item)) return false;
+                }
+                return true;
+            };
+            if (!collectUris(collectUris, document))
+            {
+                if (error.empty()) error = "glTF dependency scan cancelled";
+                return false;
+            }
+
+            for (const auto& uri : uris)
+            {
+                if (cancellation.stop_requested()) { error = "glTF dependency scan cancelled"; return false; }
+                if (!AddReference(projectRoot, path, uri, output, error)) return false;
             }
             return true;
         }
