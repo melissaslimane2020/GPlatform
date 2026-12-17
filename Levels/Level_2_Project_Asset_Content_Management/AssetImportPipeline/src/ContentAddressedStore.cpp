@@ -17,6 +17,7 @@ namespace GPlatform::Project::AssetImport
 {
 namespace
 {
+    std::atomic<std::uint64_t> g_tempSequence{0};
     ImportDiagnostic Failure(ImportStage stage,ImportError code,const std::filesystem::path& path,std::string message)
     {
         return {DiagnosticSeverity::Error,stage,code,path,std::move(message),0,0};
