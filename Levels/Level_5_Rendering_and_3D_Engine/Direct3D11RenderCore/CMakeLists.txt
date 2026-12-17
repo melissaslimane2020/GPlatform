@@ -1,6 +1,5 @@
 add_library(GPlatformD3D11RenderCore STATIC
     src/Renderer/D3D11RenderCore.cpp
-    src/Renderer/D3D11VideoFramePresenter.cpp
 )
 target_include_directories(GPlatformD3D11RenderCore PUBLIC
     "${PROJECT_SOURCE_DIR}/include"
