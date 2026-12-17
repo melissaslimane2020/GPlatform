@@ -74,7 +74,7 @@ namespace GPlatform::Project
             {
                 if (!embedded.pcData || embedded.mWidth == 0 || embedded.mHeight == 0) return {};
                 const std::uint64_t bytes = static_cast<std::uint64_t>(embedded.mWidth) * embedded.mHeight * 4;
-                if (bytes > 512ULL * 1024ULL * 1024ULL) return {};
+                if (bytes > 256ULL * 1024ULL * 1024ULL) return {};
                 texture->width = embedded.mWidth;
                 texture->height = embedded.mHeight;
                 texture->rgba8.resize(static_cast<std::size_t>(bytes));
@@ -88,7 +88,7 @@ namespace GPlatform::Project
                 return texture;
             }
             if (!embedded.pcData || embedded.mWidth == 0 ||
-                embedded.mWidth > 512U * 1024U * 1024U || embedded.mWidth > (std::numeric_limits<DWORD>::max)())
+                embedded.mWidth > 256U * 1024U * 1024U || embedded.mWidth > (std::numeric_limits<DWORD>::max)())
                 return {};
             using Microsoft::WRL::ComPtr;
             std::vector<BYTE> encoded(embedded.mWidth);
@@ -119,6 +119,39 @@ namespace GPlatform::Project
             return texture;
         }
 #endif
+    }
+
+    AssetImport::ImportResult<std::shared_ptr<MeshAsset>> AssetPipeline::LoadModelWithDiagnostics(
+        const std::string& assetId, const AssetImport::ImportLimits& limits) const
+    {
+        AssetImport::ImportResult<std::shared_ptr<MeshAsset>> result;
+        const auto* record = m_registry.FindById(assetId);
+        if (!record || (record->type != AssetType::Model && record->type != AssetType::NativeMesh))
+        {
+            result.AddDiagnostic({AssetImport::DiagnosticSeverity::Error, AssetImport::ImportStage::Preflight,
+                AssetImport::ImportError::InvalidRequest, {}, "Asset ID is missing or does not identify a model asset.", 0, 0});
+            return result;
+        }
+
+        AssetImport::SecureAssetPathResolver resolver(m_projectRoot);
+        AssetImport::ResolvedAssetFile source;
+        AssetImport::ImportDiagnostic diagnostic;
+        if (!resolver.ResolveProjectFile(record->relativePath, limits, source, diagnostic))
+        {
+            result.AddDiagnostic(std::move(diagnostic));
+            return result;
+        }
+
+        auto mesh = LoadModel(assetId);
+        if (!mesh)
+        {
+            result.AddDiagnostic({AssetImport::DiagnosticSeverity::Error, AssetImport::ImportStage::Parse,
+                AssetImport::ImportError::ImportFailed, source.absolutePath,
+                "The selected model importer failed to produce a valid mesh.", 0, 0});
+            return result;
+        }
+        result.value = std::move(mesh);
+        return result;
     }
 
     std::shared_ptr<MeshAsset> AssetPipeline::LoadModel(const std::string& assetId) const
