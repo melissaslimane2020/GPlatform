@@ -343,9 +343,9 @@ namespace GPlatform::Project
                     assetMetadata = it->second.metadata;
                 else if (assetType == AssetType::Texture || assetType == AssetType::Audio ||
                     assetType == AssetType::Video)
-                    (void)ExtractAssetMetadata(entry.path(), assetType, assetMetadata);
-                // Always hash current bytes; size and timestamp cannot prove content identity.
-                assetMetadata.sha256 = ComputeSha256(entry.path());
+                    const auto mediaKind = assetType == AssetType::Texture ? MediaKind::Image :
+                        assetType == AssetType::Audio ? MediaKind::Audio : MediaKind::Video;
+                    (void)ExtractAssetMetadata(entry.path(), mediaKind, assetMetadata);
 
                 discovered.push_back({it == known.end() ? Core::NewGuid() : it->second.id,
                     relative, assetType, safeSize, timestamp, std::move(assetMetadata)});
