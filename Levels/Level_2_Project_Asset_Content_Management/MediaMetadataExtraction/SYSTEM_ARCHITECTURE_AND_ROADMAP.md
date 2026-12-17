@@ -7,6 +7,42 @@
 **Assessment baseline:** Repository `main`, inspected on 2026-12-16  
 **Authority:** This document defines the intended architecture and acceptance criteria. It does not claim that planned components already exist.
 
+## Implementation status update — 2026-12-17
+
+The 2026-12-16 assessment below remains the historical baseline. The following implementation has since been committed to main. Status is **Implemented, verification pending** until the supported Windows/MSVC build and tests are actually run.
+
+### Implemented in source
+
+- Added the missing module-owned CMake target, public alias, source registration and test registration. GPlatformRuntime links the module target; the extractor source is no longer compiled into Runtime as a second copy. The module target is part of the runtime install/export set.
+- Replaced the extractor's AssetRegistry-owned AssetType dependency with module-owned MediaKind, including AudioVideo for ambiguous containers. Kept the AssetType compatibility overload in AssetRegistry itself.
+- Added MetadataExtractionRequest, MetadataExtractionOptions, MetadataExtractionResult, typed outcomes, diagnostics, schema version, provider identity, elapsed/resource metrics and field-level provenance for currently exposed WIC/MF fields.
+- Added bounded signature routing for the implemented image/audio/video families. Extensions and caller-declared kinds are hints; known mismatches are diagnosed. Unknown signatures are not guessed from extensions.
+- Added a read-only source handle, final-component reparse-point rejection, regular-file checks and an input-byte limit.
+- Bounded WIC tag enumeration and fixed-buffer PROPVARIANT string conversion; bounded ICC retention, Media Foundation stream enumeration, provenance field count, per-value bytes and aggregate returned metadata/provenance bytes.
+- Added cooperative cancellation checks between WIC tag and Media Foundation stream operations. Added deterministic Media Foundation source shutdown. Synchronous provider calls remain non-preemptible.
+- Added structural validation for incomplete frame-rate rationals and one-sided video dimensions; invalid source values are preserved with Invalid field status and the overall result becomes Partial.
+- Kept SHA-256 exclusively in AssetRegistry. The extractor leaves the hash field empty. AssetRegistry uses the typed result and retains a consumer-owned AssetType compatibility adapter.
+- Added module contract/security tests with a valid 1x1 PNG fixture, malformed/truncated and misleading-extension cases, input bounds, cancellation, symlink/reparse-point rejection, directory rejection, provenance and partial-result assertions. Extended the AssetRegistry security test with a WIC extraction fixture, exact SHA-256 assertion and legacy adapter assertion.
+
+### Not yet verified
+
+- No Windows/MSVC configure, compile, CTest, runtime fixture execution, benchmark, fuzz run or sanitizer run is claimed.
+- The embedded PNG fixture's chunk checksums were checked as source data, but this is not a WIC runtime test result.
+
+### Remaining implementation gaps
+
+- Typed PROPVARIANT metadata values, complete EXIF/IPTC/XMP normalization, ICC descriptor data and complete color/orientation/multi-frame metadata.
+- Complete Media Foundation stream index mapping, bitrate, channel layout, per-stream duration, rotation, language, color/HDR and codec profile data.
+- Per-field provenance persistence through AssetRegistry, full diagnostics association on registry records, and provider-version reporting.
+- Project-root canonical path policy, parent reparse/hardlink policy, file-change/hash snapshot consistency, complete decoder-internal allocation limits and true preemptive provider deadlines.
+- Full Windows COM/MF lifecycle and concurrency qualification.
+- PDF/Office and 3D providers, batch integration through Level 1 scheduling, cache, progress, telemetry and broader import/browser consumers.
+- Audio/video positive fixtures, malformed-media corpus, fuzzing, benchmarks, install consumer build, and verified format support promotion.
+
+No placeholder providers or empty future source files were added. The format matrix intentionally marks runtime verification as pending.
+
+---
+
 ---
 
 ## 1. Executive purpose
