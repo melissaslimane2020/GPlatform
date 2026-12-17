@@ -102,8 +102,8 @@ int main()
             << std::quoted(std::string("42")) << ' '
             << std::quoted(std::string("urn:gplatform:test")) << ' '
             << std::quoted(std::string("ratio")) << ' '
-            << std::quoted(std::string("VT_R8")) << " 3 1.5 "
-            << std::quoted(std::string("1.5")) << ' '
+            << std::quoted(std::string("VT_R8")) << " 3 1.2345678901234567 "
+            << std::quoted(std::string("1.2345678901234567")) << ' '
             << std::quoted(std::string("urn:gplatform:test")) << ' '
             << std::quoted(std::string("enabled")) << ' '
             << std::quoted(std::string("VT_BOOL")) << " 4 1 "
@@ -132,7 +132,7 @@ int main()
     Require(std::get<std::string>(typedValues[0].value) == "hello" &&
         std::get<std::int64_t>(typedValues[1].value) == -7 &&
         std::get<std::uint64_t>(typedValues[2].value) == 42 &&
-        std::get<double>(typedValues[3].value) == 1.5 &&
+        std::get<double>(typedValues[3].value) == 1.2345678901234567 &&
         std::get<bool>(typedValues[4].value) &&
         std::get<std::vector<std::uint8_t>>(typedValues[5].value) ==
             std::vector<std::uint8_t>({0x00, 0xff}),
