@@ -298,12 +298,12 @@ namespace GPlatform::Project
                 if (FAILED(reader->GetNativeMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &nativeType)) ||
                     FAILED(MFCreateMediaType(&outputType)) ||
                     FAILED(outputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) ||
-                    FAILED(outputType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32)) ||
-                    FAILED(outputType->SetUINT32(MF_MT_DEFAULT_STRIDE, width * 4U)))
+                    FAILED(outputType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32)) )
                     return false;
                 UINT32 width = 0, height = 0;
                 if (FAILED(MFGetAttributeSize(nativeType.Get(), MF_MT_FRAME_SIZE, &width, &height)) ||
                     !width || !height || width > 16384 || height > 16384 ||
+                    FAILED(outputType->SetUINT32(MF_MT_DEFAULT_STRIDE, width * 4U)) ||
                     FAILED(MFSetAttributeSize(outputType.Get(), MF_MT_FRAME_SIZE, width, height)) ||
                     FAILED(outputType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive)) ||
                     FAILED(reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outputType.Get())))
