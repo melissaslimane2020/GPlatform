@@ -1,11 +1,14 @@
 #include "GPlatform/Project/AssetImport/SecureAssetPathResolver.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
+#include "GPlatform/Project/AssetImport/ImportSession.hpp"
+#include "GPlatform/Core/JobSystem.hpp"
 #include <cassert>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 namespace {
 class TemporaryDirectory final {
 public:
@@ -88,6 +91,35 @@ int main(){
  assert(!resolver.ResolveDependencyFile(root/"Assets"/"Models"/"mesh.obj","../../../outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::PathOutsideProject);
  assert(!AssetPipeline::ImportInterchange(root/"Assets"/"Models"/"escape.gltf",ImportLimits{},root));
+ GPlatform::Core::JobSystem jobs;
+ assert(jobs.Start(2));
+ {
+  ImportSession session(jobs);
+  assert(session.Start([modelPath=root/"Assets"/"Models"/"triangle.obj"](
+   std::stop_token token,const ImportSession::ProgressReporter& progress) {
+    ImportResult<std::shared_ptr<GPlatform::Project::MeshAsset>> result;
+    if(token.stop_requested()) return result;
+    progress(1,1,"OBJ parse");
+    result.value=GPlatform::Project::AssetPipeline::ImportObj(modelPath);
+    return result;
+   }));
+  session.Wait();
+  assert(session.Progress().state==ImportSessionState::Succeeded);
+  assert(session.Result().Succeeded());
+ }
+ {
+  ImportSession session(jobs);
+  assert(session.Start([](std::stop_token token,const ImportSession::ProgressReporter& progress) {
+   ImportResult<std::shared_ptr<GPlatform::Project::MeshAsset>> result;
+   progress(0,1,"Cooperative wait");
+   while(!token.stop_requested()) std::this_thread::yield();
+   return result;
+  }));
+  assert(session.Cancel());
+  session.Wait();
+  assert(session.Progress().state==ImportSessionState::Cancelled);
+ }
+ assert(jobs.Shutdown().completed);
  assert(!resolver.ResolveProjectFile("https://example.invalid/model.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::AbsolutePathRejected);
  std::error_code symlinkError;
