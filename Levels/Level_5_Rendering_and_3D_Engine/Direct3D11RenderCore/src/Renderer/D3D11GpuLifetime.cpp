@@ -62,10 +62,11 @@ namespace GPlatform::Renderer
             retained.swap(m_retire);
         }
 
+        bool workFailed = false;
         for (auto& command : work)
         {
             try { command(m_device.Get(), m_context.Get()); }
-            catch (...) { return false; }
+            catch (...) { workFailed = true; }
         }
 
         if (!work.empty() || !retained.empty())
@@ -73,13 +74,25 @@ namespace GPlatform::Renderer
             D3D11_QUERY_DESC description{};
             description.Query = D3D11_QUERY_EVENT;
             InFlightBatch batch;
-            if (FAILED(m_device->CreateQuery(&description, &batch.completion))) return false;
+            if (FAILED(m_device->CreateQuery(&description, &batch.completion)))
+            {
+                std::lock_guard lock(m_mutex);
+                m_retire.insert(m_retire.end(),
+                    std::make_move_iterator(retained.begin()), std::make_move_iterator(retained.end()));
+                return false;
+            }
             batch.retained = std::move(retained);
             m_context->End(batch.completion.Get());
             try { m_inFlight.push_back(std::move(batch)); }
-            catch (...) { return false; }
+            catch (...)
+            {
+                // Allocation failure must not release objects before the query completes.
+                while (m_context->GetData(batch.completion.Get(), nullptr, 0, 0) == S_FALSE)
+                    Sleep(1);
+                return false;
+            }
         }
-        return PollCompleted();
+        return PollCompleted() && !workFailed;
     }
 
     bool D3D11GpuLifetime::PollCompleted() noexcept
