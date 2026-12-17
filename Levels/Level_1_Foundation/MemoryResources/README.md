@@ -6,8 +6,12 @@ benchmarks, and subsystem documentation.
 
 ## Ownership
 
-- Public API: `include/Engine/Memory`, `include/GPlatform/Scene`, and the
+- Standalone EngineMemory package API: `include/Engine/Memory` and the
   centrally owned audio fixed-block pool at `include/GPlatform/Audio/FixedMemoryPool.hpp`
+- In-tree Scene integration: `include/GPlatform/Scene/WorldResourceOwnership.hpp`;
+  it is deliberately excluded from the standalone EngineMemory install because
+  its dependency `GPlatform/Scene/WorldLifecycleManager.hpp` belongs to the
+  Scene lifecycle layer and is not part of this package's dependency closure.
 - Implementations: `src/Memory`
 - Subsystem integration: `integrations/Subsystems`
 - Tests: `Tests/Unit`, `Tests/Integration`, `Tests/Security`
