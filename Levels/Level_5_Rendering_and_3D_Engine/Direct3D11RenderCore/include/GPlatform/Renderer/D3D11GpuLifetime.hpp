@@ -8,6 +8,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -29,6 +30,7 @@ namespace GPlatform::Renderer
         [[nodiscard]] bool Initialize(ID3D11Device* device, ID3D11DeviceContext* context) noexcept;
         [[nodiscard]] bool Enqueue(Work work) noexcept;
         [[nodiscard]] bool Retire(Microsoft::WRL::ComPtr<IUnknown> resource) noexcept;
+        [[nodiscard]] bool Retire(std::shared_ptr<void> cpuResource) noexcept;
         [[nodiscard]] bool Process() noexcept;
         [[nodiscard]] bool WaitIdle(std::uint32_t timeoutMilliseconds) noexcept;
         void AbandonDevice() noexcept;
@@ -44,6 +46,7 @@ namespace GPlatform::Renderer
         {
             Microsoft::WRL::ComPtr<ID3D11Query> completion;
             std::vector<Microsoft::WRL::ComPtr<IUnknown>> retained;
+            std::vector<std::shared_ptr<void>> retainedCpu;
         };
 
         [[nodiscard]] bool CheckThread() const noexcept;
@@ -55,6 +58,7 @@ namespace GPlatform::Renderer
         mutable std::mutex m_mutex;
         std::deque<Work> m_work;
         std::vector<Microsoft::WRL::ComPtr<IUnknown>> m_retire;
+        std::vector<std::shared_ptr<void>> m_retireCpu;
         std::deque<InFlightBatch> m_inFlight;
         std::atomic_bool m_initialized{false};
     };
