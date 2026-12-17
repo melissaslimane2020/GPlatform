@@ -28,7 +28,9 @@ The extractor reads a fixed 16-byte prefix and recognizes a bounded set of signa
 
 ## Field provenance
 
-The result includes bounded field provenance for the fields currently exposed by WIC and Media Foundation. Each record identifies the field, provider, source namespace/key, raw and normalized string representation, unit, status and optional source stream index. For currently supported scalar fields, raw and normalized values are equal because no separate normalization is applied yet. WIC metadata query values remain string representations; their original PROPVARIANT types are not yet preserved.
+The schema-2 metadata model defines MetadataValue as a closed variant of UTF-8 string, signed 64-bit integer, unsigned 64-bit integer, double, boolean, or bounded binary bytes. MetadataTag retains namespace, key, native PROPVARIANT type name, typed value and safe raw text. WIC query values are converted from their original PROPVARIANT types where supported; other safe values retain a string fallback with the original VARTYPE recorded. ICC profiles are retained as bounded binary typed values as well as the legacy hexadecimal compatibility tag. AssetMetadata keeps metadataTags as a compatibility string view.
+
+MetadataFieldProvenance is now part of the shared MediaMetadata.hpp contract and is copied into AssetMetadata as well as exposed on MetadataExtractionResult. AssetRegistry persists typed tags and provenance in asset-index format v6. The reader remains compatible with v5 and v4 indexes; old records without provenance are re-extracted instead of being treated as schema-current. Raw and normalized scalar values remain equal until a field-specific normalization rule is implemented.
 
 Current validation marks incomplete frame-rate numerator/denominator pairs and video streams with only one nonzero dimension as Invalid, emits a structured diagnostic, preserves the raw reported values, and downgrades the overall result to Partial. A zero/zero rational remains Missing rather than being fabricated.
 
