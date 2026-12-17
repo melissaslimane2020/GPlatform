@@ -41,3 +41,11 @@ ExtractAssetMetadata(path, MediaKind, AssetMetadata&) remains a module-local boo
 ## SHA-256
 
 The AssetMetadata::sha256 field is retained for compatibility with registry persistence. This module leaves it untouched. AssetRegistry computes and assigns the digest.
+
+## Extended media descriptors (schema 2 source contract)
+
+Media Foundation stream records additionally retain provider-reported average bitrate, audio channel mask, video primaries, transfer function, YUV matrix, nominal range, and a PQ/HLG transfer-function HDR indicator. Missing attributes remain zero/empty. These are native media-type attributes, not measured bitrate or proof of HDR mastering metadata. The asset-level bitrate is a convenience maximum across reported streams. Per-stream duration is reserved in the value model but is not populated until a reliable stream-specific duration source is available.
+
+WIC-exposed metadata strings receive field-specific normalized companion tags for recognized orientation, date/time, keyword/subject, title, caption, and description keys. Original tags remain unchanged; normalized companions identify `GPlatform.FieldNormalizer` as their source and preserve the original text in `rawText`. This is intentionally not described as complete EXIF/IPTC/XMP normalization: provider query coverage and namespace-specific list/rational/date semantics still require broader fixtures.
+
+ICC profiles retain their original bounded binary payload and expose parsed header descriptors (device class, color space, connection space, version, rendering intent, declared size). Header parsing validates the ICC signature and declared size; it does not parse the complete tag table or transform pixels.
