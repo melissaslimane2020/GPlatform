@@ -2,3 +2,11 @@ add_library(GPlatformSubsystemAdapters STATIC RuntimeSubsystemAdapter.cpp Player
 target_link_libraries(GPlatformSubsystemAdapters PUBLIC GPlatform::Subsystems GPlatformRuntime GPlatformPlayerHost)
 target_include_directories(GPlatformSubsystemAdapters PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(GPlatformSubsystemAdapters PUBLIC cxx_std_20)
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformSubsystemAdaptersTests tests/SubsystemAdaptersTests.cpp)
+    target_link_libraries(GPlatformSubsystemAdaptersTests PRIVATE GPlatformSubsystemAdapters)
+    target_compile_options(GPlatformSubsystemAdaptersTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SubsystemAdapters COMMAND GPlatformSubsystemAdaptersTests)
+    set_tests_properties(GPlatform.SubsystemAdapters PROPERTIES LABELS "subsystems;adapters;integration" TIMEOUT 60)
+endif()
