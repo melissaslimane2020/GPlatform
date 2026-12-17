@@ -81,9 +81,15 @@ namespace GPlatform::Resources
         if (const auto found = m_entries.find(key); found != m_entries.end())
         {
             const auto& entry = found->second;
-            if (entry->state == ResourceState::Resident) ++m_stats.cacheHits;
-            else ++m_stats.deduplicatedRequests;
-            return ResourceRequest(entry, entry->future, entry->requestId);
+            if (entry->state == ResourceState::Failed || entry->state == ResourceState::Cancelled ||
+                entry->state == ResourceState::Stale || entry->state == ResourceState::Evicted)
+                m_entries.erase(found); // Transient failures are retryable; old request futures remain immutable.
+            else
+            {
+                if (entry->state == ResourceState::Resident) ++m_stats.cacheHits;
+                else ++m_stats.deduplicatedRequests;
+                return ResourceRequest(entry, entry->future, entry->requestId);
+            }
         }
         if (m_queue.size() >= m_config.maxQueuedRequests)
             return {};
@@ -220,8 +226,18 @@ namespace GPlatform::Resources
         if (status.Succeeded()) {
             TrimLocked();
             std::lock_guard entryLock(entry->mutex);
-            if (entry->state == ResourceState::Evicted)
+            if (entry->state == ResourceState::Resident && m_stats.cpuResidentBytes > m_config.cpuBudgetBytes) {
+                m_stats.cpuResidentBytes -= (std::min)(m_stats.cpuResidentBytes, entry->estimatedBytes);
+                entry->payload.reset();
+                entry->state = ResourceState::Failed;
+                entry->error = ResourceError::BudgetExhausted;
+                entry->message = "CPU budget is exhausted by resources that are still leased.";
+                if (m_stats.resident) --m_stats.resident;
+                ++m_stats.failed;
+                status = {entry->state, entry->error, entry->message};
+            } else if (entry->state == ResourceState::Evicted) {
                 status = {ResourceState::Failed, ResourceError::BudgetExhausted, "Resource exceeds the CPU budget and could not be safely retained."};
+            }
         }
         try { entry->promise.set_value(status); } catch (...) {}
     }
