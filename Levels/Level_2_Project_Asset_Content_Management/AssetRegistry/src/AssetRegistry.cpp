@@ -152,7 +152,7 @@ namespace GPlatform::Project
 
         bool DecodeBytes(const std::string& encoded, std::vector<std::uint8_t>& bytes)
         {
-            if ((encoded.size() & 1U) != 0 || encoded.size() > 8U * 1024U * 1024U) return false;
+            if ((encoded.size() & 1U) != 0 || encoded.size() > 128U * 1024U * 1024U) return false;
             const auto digit = [](char value) -> int
             {
                 if (value >= '0' && value <= '9') return value - '0';
