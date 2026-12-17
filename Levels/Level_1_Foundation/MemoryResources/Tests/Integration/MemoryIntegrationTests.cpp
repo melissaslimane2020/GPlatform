@@ -7,6 +7,12 @@
 #include <string>
 #include <vector>
 int main(){
+ Engine::MemoryManager limited(64);
+ auto rejected_pool = limited.create_pool("oversized", 64, 2);
+ assert(!rejected_pool && rejected_pool.code() == Engine::MemoryErrorCode::BudgetExceeded);
+ auto rejected_arena = limited.create_arena("oversized-arena", 128);
+ assert(!rejected_arena && rejected_arena.code() == Engine::MemoryErrorCode::OutOfMemory);
+ assert(limited.resource_snapshot().global_used == 0);
  Engine::MemoryManager manager;
  assert(manager.create_pool("scene-components",64,32));
  std::vector<void*> blocks;
