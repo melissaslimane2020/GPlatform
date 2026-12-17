@@ -24,7 +24,7 @@ The provider may read decoder-internal structures beyond the returned metadata b
 
 ## Media-kind detection
 
-The extractor reads a fixed 16-byte prefix and recognizes a bounded set of signatures. The signature takes precedence over declaredKind. Unknown signatures remain unsupported; extensions are not used as proof.
+The extractor reads a fixed 16-byte prefix and recognizes a bounded set of signatures. The signature takes precedence over declaredKind. AudioVideo represents containers whose streams cannot be classified from the prefix alone; Audio or Video caller hints are accepted as compatible. Unknown signatures remain unsupported; extensions are not used as proof.
 
 ## Field provenance
 
