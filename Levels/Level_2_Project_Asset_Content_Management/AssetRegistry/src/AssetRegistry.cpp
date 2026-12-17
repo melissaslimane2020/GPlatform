@@ -171,6 +171,25 @@ namespace GPlatform::Project
             return true;
         }
 
+        std::string EncodeString(const std::string& value)
+        {
+            return EncodeBytes(std::vector<std::uint8_t>(value.begin(), value.end()));
+        }
+
+        bool DecodeString(std::istringstream& record, std::string& value)
+        {
+            std::string encoded;
+            std::vector<std::uint8_t> bytes;
+            if (!(record >> std::quoted(encoded)) || !DecodeBytes(encoded, bytes)) return false;
+            value.assign(bytes.begin(), bytes.end());
+            return true;
+        }
+
+        void WriteEncodedString(std::ostream& file, const std::string& value)
+        {
+            file << ' ' << std::quoted(EncodeString(value));
+        }
+
         void ReadMetadataTail(std::istringstream& record, AssetMetadata& metadata, bool extended)
         {
             unsigned image = 0, media = 0;
@@ -188,7 +207,11 @@ namespace GPlatform::Project
             for (std::size_t i = 0; i < tagCount; ++i)
             {
                 std::string key, value;
-                if (!(record >> std::quoted(key) >> std::quoted(value))) return;
+                if (extended)
+                {
+                    if (!DecodeString(record, key) || !DecodeString(record, value)) return;
+                }
+                else if (!(record >> std::quoted(key) >> std::quoted(value))) return;
                 metadata.metadataTags.emplace_back(std::move(key), std::move(value));
             }
             std::size_t streamCount = 0;
@@ -209,14 +232,14 @@ namespace GPlatform::Project
             {
                 MetadataTag tag{};
                 unsigned type = 0;
-                if (!(record >> std::quoted(tag.nameSpace) >> std::quoted(tag.key) >>
-                    std::quoted(tag.sourceType) >> type)) return;
+                if (!DecodeString(record, tag.nameSpace) || !DecodeString(record, tag.key) ||
+                    !DecodeString(record, tag.sourceType) || !(record >> type)) return;
                 switch (type)
                 {
                 case 0:
                 {
                     std::string value;
-                    if (!(record >> std::quoted(value))) return;
+                    if (!DecodeString(record, value)) return;
                     tag.value = std::move(value);
                     break;
                 }
@@ -258,7 +281,7 @@ namespace GPlatform::Project
                 }
                 default: return;
                 }
-                if (!(record >> std::quoted(tag.rawText))) return;
+                if (!DecodeString(record, tag.rawText)) return;
                 metadata.typedMetadataTags.push_back(std::move(tag));
             }
 
@@ -268,10 +291,11 @@ namespace GPlatform::Project
             {
                 MetadataFieldProvenance field{};
                 unsigned status = 0, hasStream = 0;
-                if (!(record >> std::quoted(field.fieldName) >> std::quoted(field.providerId)
-                    >> std::quoted(field.sourceNamespace) >> std::quoted(field.sourceKey)
-                    >> std::quoted(field.rawValue) >> std::quoted(field.normalizedValue)
-                    >> std::quoted(field.unit) >> status >> hasStream >> field.sourceStreamIndex) ||
+                if (!DecodeString(record, field.fieldName) || !DecodeString(record, field.providerId) ||
+                    !DecodeString(record, field.sourceNamespace) || !DecodeString(record, field.sourceKey) ||
+                    !DecodeString(record, field.rawValue) || !DecodeString(record, field.normalizedValue) ||
+                    !DecodeString(record, field.unit) ||
+                    !(record >> status >> hasStream >> field.sourceStreamIndex) ||
                     status > static_cast<unsigned>(MetadataFieldStatus::Invalid) || hasStream > 1) return;
                 field.status = static_cast<MetadataFieldStatus>(status);
                 field.hasSourceStreamIndex = hasStream != 0;
@@ -290,7 +314,10 @@ namespace GPlatform::Project
                 << (metadata.mediaMetadataAvailable ? 1 : 0) << ' ' << std::quoted(metadata.sha256)
                 << ' ' << metadata.metadataTags.size();
             for (const auto& [key, value] : metadata.metadataTags)
-                file << ' ' << std::quoted(key) << ' ' << std::quoted(value);
+            {
+                WriteEncodedString(file, key);
+                WriteEncodedString(file, value);
+            }
             file << ' ' << metadata.streams.size();
             for (const auto& stream : metadata.streams)
                 file << ' ' << stream.streamIndex << ' ' << std::quoted(stream.majorType) << ' ' << std::quoted(stream.codec)
@@ -301,13 +328,15 @@ namespace GPlatform::Project
             file << ' ' << metadata.typedMetadataTags.size();
             for (const auto& tag : metadata.typedMetadataTags)
             {
-                file << ' ' << std::quoted(tag.nameSpace) << ' ' << std::quoted(tag.key)
-                    << ' ' << std::quoted(tag.sourceType) << ' ' << tag.value.index() << ' ';
+                WriteEncodedString(file, tag.nameSpace);
+                WriteEncodedString(file, tag.key);
+                WriteEncodedString(file, tag.sourceType);
+                file << ' ' << tag.value.index() << ' ';
                 std::visit([&file](const auto& value)
                 {
                     using T = std::decay_t<decltype(value)>;
                     if constexpr (std::is_same_v<T, std::string>)
-                        file << std::quoted(value);
+                        file << std::quoted(EncodeString(value));
                     else if constexpr (std::is_same_v<T, std::vector<std::uint8_t>>)
                         file << std::quoted(EncodeBytes(value));
                     else if constexpr (std::is_same_v<T, bool>)
@@ -317,15 +346,21 @@ namespace GPlatform::Project
                     else
                         file << value;
                 }, tag.value);
-                file << ' ' << std::quoted(tag.rawText);
+                WriteEncodedString(file, tag.rawText);
             }
             file << ' ' << metadata.fieldProvenance.size();
             for (const auto& field : metadata.fieldProvenance)
-                file << ' ' << std::quoted(field.fieldName) << ' ' << std::quoted(field.providerId)
-                    << ' ' << std::quoted(field.sourceNamespace) << ' ' << std::quoted(field.sourceKey)
-                    << ' ' << std::quoted(field.rawValue) << ' ' << std::quoted(field.normalizedValue)
-                    << ' ' << std::quoted(field.unit) << ' ' << static_cast<unsigned>(field.status)
+            {
+                WriteEncodedString(file, field.fieldName);
+                WriteEncodedString(file, field.providerId);
+                WriteEncodedString(file, field.sourceNamespace);
+                WriteEncodedString(file, field.sourceKey);
+                WriteEncodedString(file, field.rawValue);
+                WriteEncodedString(file, field.normalizedValue);
+                WriteEncodedString(file, field.unit);
+                file << ' ' << static_cast<unsigned>(field.status)
                     << ' ' << (field.hasSourceStreamIndex ? 1 : 0) << ' ' << field.sourceStreamIndex;
+            }
         }
 
     }
