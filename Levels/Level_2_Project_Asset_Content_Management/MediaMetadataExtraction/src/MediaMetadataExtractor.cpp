@@ -48,7 +48,7 @@ namespace GPlatform::Project
         public:
             explicit ReadOnlySourceHandle(const std::filesystem::path& path)
                 : m_handle(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr))
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr))
             {
             }
             ~ReadOnlySourceHandle()
