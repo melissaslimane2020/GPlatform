@@ -4,6 +4,7 @@
 #include <cassert>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <thread>
 
 using namespace GPlatform::Resources;
@@ -28,7 +29,8 @@ int main()
     auto second = cache.Request(key, sizeof(int), loader, ResourcePriority::Critical);
     assert(first.Valid() && second.Valid());
     assert(first.RequestId() == second.RequestId());
-    assert(first.Status().Succeeded());
+    first.CancelConsumer();
+    assert(second.Status().Succeeded());
     assert(second.Status().Succeeded());
     assert(loadCount.load() == 1);
 
@@ -130,6 +132,53 @@ int main()
     for (int attempt = 0; attempt < 1000 && cache.GetStats().staleCompletions == 0; ++attempt)
         std::this_thread::sleep_for(1ms);
     assert(cache.GetStats().staleCompletions == 1);
+
+    // Cancelling one deduplicated consumer must not stop work still needed by
+    // another consumer of the same resource key.
+    std::atomic<bool> sharedLoadStarted{false};
+    std::atomic<bool> releaseSharedLoad{false};
+    const ResourceKey sharedCancelKey{"shared-cancel-resource", 1, 1, 5, ResourceKind::Texture, {}};
+    auto consumerOne = cache.Request(sharedCancelKey, sizeof(int),
+        [&](std::stop_token token) -> std::shared_ptr<const void>
+        {
+            sharedLoadStarted.store(true);
+            while (!releaseSharedLoad.load() && !token.stop_requested())
+                std::this_thread::sleep_for(1ms);
+            if (token.stop_requested()) return {};
+            return std::static_pointer_cast<const void>(std::make_shared<const int>(51));
+        });
+    auto consumerTwo = cache.Request(sharedCancelKey, sizeof(int),
+        [](std::stop_token) -> std::shared_ptr<const void>
+        { return std::static_pointer_cast<const void>(std::make_shared<const int>(52)); });
+    assert(consumerOne.RequestId() == consumerTwo.RequestId());
+    consumerOne.CancelConsumer();
+    for (int attempt = 0; attempt < 1000 && !sharedLoadStarted.load(); ++attempt)
+        std::this_thread::sleep_for(1ms);
+    assert(sharedLoadStarted.load());
+    releaseSharedLoad.store(true);
+    assert(consumerTwo.Status().Succeeded());
+
+    // With no remaining subscribers, cancellation reaches the active loader.
+    std::atomic<bool> soloLoadStarted{false};
+    auto soloConsumer = cache.Request(
+        ResourceKey{"solo-cancel-resource", 1, 1, 5, ResourceKind::Texture, {}}, sizeof(int),
+        [&](std::stop_token token) -> std::shared_ptr<const void>
+        {
+            soloLoadStarted.store(true);
+            while (!token.stop_requested()) std::this_thread::sleep_for(1ms);
+            return {};
+        });
+    for (int attempt = 0; attempt < 1000 && !soloLoadStarted.load(); ++attempt)
+        std::this_thread::sleep_for(1ms);
+    assert(soloLoadStarted.load());
+    soloConsumer.CancelConsumer();
+    std::optional<ResourceStatus> soloStatus;
+    for (int attempt = 0; attempt < 1000 && !soloStatus; ++attempt)
+    {
+        soloStatus = soloConsumer.TryStatus();
+        if (!soloStatus) std::this_thread::sleep_for(1ms);
+    }
+    assert(soloStatus && soloStatus->state == ResourceState::Cancelled);
 
     auto invalid = cache.Request(ResourceKey{}, 0, loader);
     assert(invalid.Valid());
