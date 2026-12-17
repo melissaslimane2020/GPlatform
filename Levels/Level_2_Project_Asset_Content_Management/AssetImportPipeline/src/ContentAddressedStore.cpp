@@ -3,7 +3,11 @@
 #include <Windows.h>
 #include <bcrypt.h>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <limits>
+#include <vector>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -81,7 +85,7 @@ ImportResult<ContentHash> ContentAddressedStore::Put(std::span<const std::byte> 
     std::error_code error; std::filesystem::create_directories(destination.parent_path(),error);
     if(error) { result.AddDiagnostic(Failure(ImportStage::Publish,ImportError::ImportFailed,destination,"Could not create content-addressed shard directory.")); return result; }
     if(std::filesystem::exists(destination,error) && !error) { result.value=*hashed.value; return result; }
-    const auto temp=destination.wstring()+L".tmp."+std::to_wstring(GetCurrentProcessId())+L"."+std::to_wstring(GetTickCount64());
+    const auto temp=destination.wstring()+L".tmp."+std::to_wstring(GetCurrentProcessId())+L"."+std::to_wstring(g_tempSequence.fetch_add(1,std::memory_order_relaxed));
     HANDLE file=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_TEMPORARY,nullptr);
     if(file==INVALID_HANDLE_VALUE) { result.AddDiagnostic(Failure(ImportStage::Publish,ImportError::ImportFailed,destination,"Could not create unique temporary cache blob.")); return result; }
     bool ok=true; std::size_t offset=0;
@@ -93,10 +97,12 @@ ImportResult<ContentHash> ContentAddressedStore::Put(std::span<const std::byte> 
     }
     if(ok) ok=FlushFileBuffers(file)!=FALSE;
     CloseHandle(file);
-    if(ok) ok=MoveFileExW(temp.c_str(),destination.c_str(),MOVEFILE_WRITE_THROUGH|MOVEFILE_REPLACE_EXISTING)!=FALSE;
+    DWORD publishError=ERROR_SUCCESS;
+    if(ok && !MoveFileExW(temp.c_str(),destination.c_str(),MOVEFILE_WRITE_THROUGH|MOVEFILE_REPLACE_EXISTING)) { ok=false; publishError=GetLastError(); }
     if(!ok) {
+        if(publishError==ERROR_SUCCESS) publishError=GetLastError();
         DeleteFileW(temp.c_str());
-        if(GetLastError()==ERROR_ALREADY_EXISTS || GetLastError()==ERROR_FILE_EXISTS) { result.value=*hashed.value; return result; }
+        if(publishError==ERROR_ALREADY_EXISTS || publishError==ERROR_FILE_EXISTS) { result.value=*hashed.value; return result; }
         result.AddDiagnostic(Failure(ImportStage::Publish,ImportError::ImportFailed,destination,"Atomic cache blob publication failed."));
         return result;
     }
