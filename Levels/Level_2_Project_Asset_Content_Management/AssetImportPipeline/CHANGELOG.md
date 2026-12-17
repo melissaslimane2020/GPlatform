@@ -61,3 +61,12 @@
 - Added dependency-change scheduling: changed source/dependency paths resolve invalidated manifests and queue real JobSystem reimports, with active jobs deduplicated per asset.
 - Extended integration coverage for deterministic CIR round trips, corrupted payload rejection, texture and MTL edits, automatic reimport, dependency artifact hash replacement and fresh manifest verification.
 - The new tests are registered but have not been executed; no compile, runtime or CTest success is claimed. No GitHub Actions/workflows were triggered.
+
+## 2026-12-17 — Secure readers, cancellation, watcher and blob GC
+
+- Added manifest-rooted orphan blob collection. It marks artifact hashes from every validated manifest, deletes only unreferenced blob files, serializes collection against blob writes, and aborts without deletion when a manifest cannot be validated.
+- Routed OBJ, MTL and image source reads through pinned SecureAssetFileReader handles. Replaced path-backed Assimp IO streams in both legacy mesh import and CIR import with memory streams populated from securely opened handles, including external interchange dependencies.
+- Added cancellation-aware importer dispatch while retaining the existing importer interface. CIR imports now pass the session stop token to an Assimp progress handler and poll cancellation throughout scene conversion. Cancellation responsiveness during parsing depends on progress callbacks from the selected Assimp format importer.
+- Added independent recursive AssetImportFileWatcher using native Windows filesystem notifications, cache-directory exclusion, event settling, shutdown/restart handling and overflow full-rescan signaling. Integrated it with CIRImportService::StartWatching / StopWatching so file changes invoke actual dependency invalidation and JobSystem reimport.
+- Added integration assertions for live-versus-orphan blob collection and filesystem-watcher-triggered CIR reimport.
+- The new and existing tests are registered but have not been executed in this work session. No build, CTest, runtime, or visual validation is claimed. No GitHub Actions/workflows were triggered.
