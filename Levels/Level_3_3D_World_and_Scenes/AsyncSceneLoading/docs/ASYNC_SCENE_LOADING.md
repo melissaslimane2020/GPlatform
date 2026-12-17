@@ -56,7 +56,7 @@ Do not call `SceneSerializer::Load`, `SceneManager::ActivateLoadedScene`, or GPU
 
 ## Verification
 
-`GPlatform.AsyncSceneLoading` is the dedicated CTest target for worker-thread parsing, owner-thread activation, invalid-file failure, cancellation, request cleanup, shutdown drain, admission closure, and unsaved-replacement policy. `GPlatform.WorldLifecycle` remains a separate SceneManager lifecycle suite. The Windows/MSVC test executable must be built and run on a supported Windows toolchain; no build or runtime result is claimed by these source changes.
+`GPlatform.AsyncSceneLoading` is the dedicated CTest target for worker-thread parsing, owner-thread activation, invalid-file failure, cancellation, request cleanup, shutdown drain, admission closure, repeated cancellation-before-commit checks (48 iterations), concurrent producer rejection after shutdown closure, and unsaved-replacement policy. `GPlatform.WorldLifecycle` remains a separate SceneManager lifecycle suite. The Windows/MSVC test executable must be built and run on a supported Windows toolchain; no build or runtime result is claimed by these source changes.
 
 ## GPlatform level architecture and canonical placement
 
