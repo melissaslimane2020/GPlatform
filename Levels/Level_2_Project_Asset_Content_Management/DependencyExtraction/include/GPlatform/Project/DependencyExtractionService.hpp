@@ -81,7 +81,6 @@ namespace GPlatform::Project
         std::size_t visitedAssets = 0;
         std::size_t uniqueEdges = 0;
         std::size_t referencesExamined = 0;
-        std::uint64_t bytesRead = 0;
         std::chrono::milliseconds elapsed{0};
     };
 
