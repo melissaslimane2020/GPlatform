@@ -210,18 +210,22 @@ namespace GPlatform::Renderer
 
     std::uint64_t D3D11RenderCore::RegisterDeviceResourceCallbacks(
         std::function<void()> onLost,
-        std::function<bool(ID3D11Device*, std::uint64_t)> onRestored)
+        std::function<bool(ID3D11Device*, std::uint64_t)> onRestored) noexcept
     {
         if (!onLost && !onRestored) return 0;
-        const std::uint64_t id = m_nextResourceCallbackId++;
-        m_resourceCallbacks.push_back({id, std::move(onLost), std::move(onRestored)});
-        if (m_deviceLost)
+        try
         {
-            auto& callback = m_resourceCallbacks.back();
-            try { if (callback.onLost) callback.onLost(); }
-            catch (...) {}
+            const std::uint64_t id = m_nextResourceCallbackId++;
+            m_resourceCallbacks.push_back({id, std::move(onLost), std::move(onRestored)});
+            if (m_deviceLost)
+            {
+                auto& callback = m_resourceCallbacks.back();
+                try { if (callback.onLost) callback.onLost(); }
+                catch (...) {}
+            }
+            return id;
         }
-        return id;
+        catch (...) { return 0; }
     }
 
     void D3D11RenderCore::UnregisterDeviceResourceCallbacks(const std::uint64_t callbackId) noexcept
