@@ -244,7 +244,7 @@ int main()
     {
         std::ofstream legacyIndex(legacyRoot / ".gplatform-assets", std::ios::binary | std::ios::trunc);
         Require(static_cast<bool>(legacyIndex));
-        legacyIndex << "# GPLATFORM_ASSET_INDEX 4\\n";
+        legacyIndex << "# GPLATFORM_ASSET_INDEX 4\n";
     }
     AssetRegistry migratedRegistry;
     Require(migratedRegistry.Scan(legacyRoot, "Assets"));
