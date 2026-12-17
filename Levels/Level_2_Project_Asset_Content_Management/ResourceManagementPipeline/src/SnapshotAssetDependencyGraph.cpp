@@ -311,6 +311,47 @@ namespace GPlatform::Resources
                 return true;
             }
         };
+
+        bool PopulateGenericTopology(SnapshotAssetDependencyGraph& graph,
+            const std::size_t maxNodes, const std::size_t maxDepth)
+        {
+            const auto typeName = [](SnapshotAssetKind kind)
+            {
+                switch (kind)
+                {
+                case SnapshotAssetKind::Mesh: return "mesh";
+                case SnapshotAssetKind::Material: return "material";
+                case SnapshotAssetKind::Texture: return "texture";
+                }
+                return "unknown";
+            };
+            std::unordered_set<std::string> identities;
+            graph.genericNodes.clear();
+            graph.genericEdges.clear();
+            graph.genericEdges.reserve(graph.edges.size());
+            for (const auto& edge : graph.edges)
+            {
+                SnapshotGenericDependencyIdentity parent{
+                    typeName(edge.parentKind), edge.parentAssetId, edge.parentVariant};
+                SnapshotGenericDependencyIdentity dependency{
+                    typeName(edge.dependencyKind), edge.dependencyAssetId, edge.dependencyVariant};
+                const auto parentKey = GenericNodeKey(parent);
+                const auto dependencyKey = GenericNodeKey(dependency);
+                if (identities.insert(parentKey).second)
+                    graph.genericNodes.push_back(parent);
+                if (identities.insert(dependencyKey).second)
+                    graph.genericNodes.push_back(dependency);
+                graph.genericEdges.push_back({std::move(parent), std::move(dependency)});
+            }
+            std::string topologyError;
+            if (!SnapshotAssetDependencyGraph::ValidateGenericTopology(graph.genericEdges,
+                {maxNodes, maxDepth}, topologyError))
+            {
+                graph.error = std::move(topologyError);
+                return false;
+            }
+            return true;
+        }
     }
 
     bool SnapshotAssetDependencyGraph::ValidateGenericTopology(
@@ -447,26 +488,8 @@ namespace GPlatform::Resources
             }
         }
 
-        std::vector<SnapshotGenericDependencyEdge> topology;
-        topology.reserve(builder.graph.edges.size());
-        const auto typeName = [](SnapshotAssetKind kind)
-        {
-            switch (kind)
-            {
-            case SnapshotAssetKind::Mesh: return "mesh";
-            case SnapshotAssetKind::Material: return "material";
-            case SnapshotAssetKind::Texture: return "texture";
-            }
-            return "unknown";
-        };
-        for (const auto& edge : builder.graph.edges)
-            topology.push_back({
-                {typeName(edge.parentKind), edge.parentAssetId, edge.parentVariant},
-                {typeName(edge.dependencyKind), edge.dependencyAssetId, edge.dependencyVariant}});
-        std::string topologyError;
-        if (!SnapshotAssetDependencyGraph::ValidateGenericTopology(topology,
-            {static_cast<std::size_t>(limits.maxDependencies) + 1, 64}, topologyError))
-            builder.graph.error = std::move(topologyError);
+        (void)PopulateGenericTopology(builder.graph,
+            static_cast<std::size_t>(limits.maxDependencies) + 1, 64);
 
         return std::move(builder.graph);
     }
@@ -509,28 +532,8 @@ namespace GPlatform::Resources
                 resolvedMaterial.absolutePath, material->diffuseTexture, binding.textureAssetId, materialVariant))
             return std::move(builder.graph);
 
-        std::vector<SnapshotGenericDependencyEdge> topology;
-        topology.reserve(builder.graph.edges.size());
-        for (const auto& edge : builder.graph.edges)
-        {
-            const auto typeName = [](SnapshotAssetKind kind)
-            {
-                switch (kind)
-                {
-                case SnapshotAssetKind::Mesh: return "mesh";
-                case SnapshotAssetKind::Material: return "material";
-                case SnapshotAssetKind::Texture: return "texture";
-                }
-                return "unknown";
-            };
-            topology.push_back({
-                {typeName(edge.parentKind), edge.parentAssetId, edge.parentVariant},
-                {typeName(edge.dependencyKind), edge.dependencyAssetId, edge.dependencyVariant}});
-        }
-        std::string topologyError;
-        if (!SnapshotAssetDependencyGraph::ValidateGenericTopology(topology,
-            {static_cast<std::size_t>(limits.maxDependencies) + 1, 64}, topologyError))
-            builder.graph.error = std::move(topologyError);
+        (void)PopulateGenericTopology(builder.graph,
+            static_cast<std::size_t>(limits.maxDependencies) + 1, 64);
         return std::move(builder.graph);
     }
 }
