@@ -400,8 +400,11 @@ namespace GPlatform::Project
             AssetRegistry registry;
             if (!registry.Scan(root, manifest.assetDirectory))
                 throw std::runtime_error("Asset registry scan failed; dependency graph cannot be trusted");
+            const auto registrySnapshot = registry.CaptureSnapshot();
+            if (!registrySnapshot)
+                throw std::runtime_error("Asset registry snapshot could not be captured");
             std::unordered_map<std::string, const AssetRecord*> byId;
-            for (const auto& asset : registry.GetAssets())
+            for (const auto& asset : registrySnapshot->assets)
             {
                 if (asset.id.empty() || !byId.emplace(asset.id, &asset).second)
                     throw std::runtime_error("Asset registry contains an empty or duplicate asset GUID");
@@ -476,7 +479,7 @@ namespace GPlatform::Project
                 DependencyExtractionService dependencyExtraction;
                 DependencyAnalysisRequest request;
                 request.projectRoot = root;
-                request.assets = registry.GetAssets();
+                request.assets = registrySnapshot->assets;
                 request.rootAssetIds = std::move(dependencyRoots);
                 request.cancellation = stop;
                 const auto analysis = dependencyExtraction.Analyze(request);
