@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,10 @@ namespace GPlatform::Resources
         std::uint64_t estimatedCpuBytes = 0;
         std::uint64_t assetRevision = 0;
         std::string variant;
+        // Non-null only for importer-produced resources embedded in a parent file.
+        // The payload is immutable and captured by the cache worker, not the renderer.
+        std::shared_ptr<const Project::MaterialDefinition> embeddedMaterial;
+        std::shared_ptr<const Project::TextureAsset> embeddedTexture;
     };
 
     struct SnapshotDependencyEdge final
@@ -40,6 +45,27 @@ namespace GPlatform::Resources
         std::string textureAssetId;
     };
 
+    // Generic resource identities allow topology validation for resource kinds
+    // that do not yet have a format-specific importer in SnapshotAssetLoader.
+    struct SnapshotGenericDependencyIdentity final
+    {
+        std::string resourceType;
+        std::string assetId;
+        std::string variant;
+    };
+
+    struct SnapshotGenericDependencyEdge final
+    {
+        SnapshotGenericDependencyIdentity parent;
+        SnapshotGenericDependencyIdentity dependency;
+    };
+
+    struct SnapshotDependencyGraphLimits final
+    {
+        std::size_t maxNodes = 4096;
+        std::size_t maxDepth = 64;
+    };
+
     struct SnapshotAssetDependencyGraph final
     {
         std::vector<SnapshotDependencyNode> nodes;
@@ -51,6 +77,9 @@ namespace GPlatform::Resources
         [[nodiscard]] const SnapshotDependencyNode* Find(
             SnapshotAssetKind kind, const std::string& assetId,
             const std::string& variant = {}) const noexcept;
+        [[nodiscard]] static bool ValidateGenericTopology(
+            const std::vector<SnapshotGenericDependencyEdge>& edges,
+            const SnapshotDependencyGraphLimits& limits, std::string& error);
     };
 
     // Builds registry-backed dependency nodes from importer-discovered source paths.
