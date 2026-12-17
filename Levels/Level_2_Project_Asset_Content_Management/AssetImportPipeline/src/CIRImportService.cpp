@@ -45,7 +45,7 @@ ImportResult<CIRDocument> CIRImportService::ImportAndPublish(
  if(!source){out.diagnostics=source.diagnostics;return out;}
  if(cancelled()){cancelResult(ImportStage::Preflight,"CIR import cancelled after source capture.");return out;}
  progress(1,5,"Discover transitive dependencies");
- const auto dependencies=m_artifacts.DiscoverDependencies(sourceRelativePath,sourceType);
+ const auto dependencies=m_artifacts.DiscoverDependencies(sourceRelativePath,sourceType,{},token);
  if(!dependencies){out.diagnostics=dependencies.diagnostics;return out;}
  if(cancelled()){cancelResult(ImportStage::Preflight,"CIR import cancelled after dependency discovery.");return out;}
  ImportRequest request;request.source=sourceRelativePath;request.projectRoot=m_artifacts.ProjectRoot();
