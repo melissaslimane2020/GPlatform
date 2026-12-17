@@ -17,7 +17,7 @@ int main()
 
     {
         std::ofstream asset(root / "graph.gltf", std::ios::binary);
-        asset << R"({"buffers":[{"uri":"buffer.bin"}]})";
+        asset << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"buffer.bin","byteLength":1}]})";
         std::ofstream(root / "buffer.bin", std::ios::binary).put('x');
     }
     AssetRecord model;
@@ -70,8 +70,8 @@ int main()
 
     // Cycles are reported with an explicit status code, not confused with shared nodes.
     {
-        std::ofstream(root / "a.gltf") << R"({"buffers":[{"uri":"b.gltf"}]})";
-        std::ofstream(root / "b.gltf") << R"({"buffers":[{"uri":"a.gltf"}]})";
+        std::ofstream(root / "a.gltf") << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"b.gltf","byteLength":1}]})";
+        std::ofstream(root / "b.gltf") << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"a.gltf","byteLength":1}]})";
     }
     AssetRecord a{ "a-guid", "a.gltf", AssetType::Model };
     AssetRecord b{ "b-guid", "b.gltf", AssetType::Model };
@@ -84,7 +84,7 @@ int main()
 
     {
         std::ofstream asset(root / "missing.gltf", std::ios::binary);
-        asset << R"({"buffers":[{"uri":"missing.bin"}]})";
+        asset << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"missing.bin","byteLength":1}]})";
     }
     model.relativePath = "missing.gltf";
     graph.clear();
@@ -100,7 +100,7 @@ int main()
     std::filesystem::create_directories(root / "textures");
     {
         std::ofstream asset(root / "model.gltf", std::ios::binary);
-        asset << R"({"buffers":[{"uri":"buffer.bin"}],"images":[{"uri":"textures/albedo.png"}]})";
+        asset << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"buffer.bin","byteLength":1}],"images":[{"uri":"textures/albedo.png"}]})";
     }
     std::ofstream(root / "buffer.bin").put('\0');
     std::ofstream(root / "textures/albedo.png").put('\0');
@@ -114,7 +114,7 @@ int main()
     assert(dependencies[1].relativePath == std::filesystem::path("textures/albedo.png"));
     {
         std::ofstream asset(root / "external.gltf", std::ios::binary);
-        asset << R"({"buffers":[{"uri":"https://example.invalid/remote.bin"}]})";
+        asset << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"https://example.invalid/remote.bin","byteLength":1}]})";
     }
     dependencies.clear();
     error.clear();
@@ -144,7 +144,7 @@ int main()
     // Malformed URI escapes and encoded separators are rejected.
     {
         std::ofstream asset(root / "unsafe.gltf", std::ios::binary);
-        asset << R"({"buffers":[{"uri":"%2e%2e%2foutside.bin"}]})";
+        asset << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"%2e%2e%2foutside.bin","byteLength":1}]})";
     }
     dependencies.clear();
     error.clear();
