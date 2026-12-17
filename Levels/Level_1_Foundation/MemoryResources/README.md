@@ -25,7 +25,13 @@ link against Audio. The standalone audio-only package explicitly installs this
 header into the existing `include/GPlatform/Audio` include location.
 
 The build target `GPlatformLevel1MemoryResources` is the sole implementation
-library. `EngineMemory` and `EngineMemory::EngineMemory` are compatibility
+library. `LinearArena`, `StackArena`, `FrameArena`, `DoubleBufferedArena`,
+and `ThreadLocalArena` accept an injected `IAllocator` for their backing
+storage. The default constructors use a private heap allocator and therefore
+are not charged to a MemoryManager budget. The injected allocator must outlive
+the arena. `MemoryManager::create_pool` reserves the complete pool backing
+size before allocating it; `pool_snapshot` reports capacity, current/peak
+block use, backing bytes, and exhaustion attempts. `EngineMemory` and `EngineMemory::EngineMemory` are compatibility
 aliases to that same target.
 
 ## GPlatform level architecture and canonical placement
