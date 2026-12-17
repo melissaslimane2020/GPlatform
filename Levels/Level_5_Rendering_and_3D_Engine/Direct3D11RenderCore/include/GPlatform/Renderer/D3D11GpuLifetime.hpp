@@ -17,6 +17,7 @@ namespace GPlatform::Renderer
     // Render-thread-owned D3D11 submission and retirement queue.
     // Enqueued work is executed in FIFO order. Retired COM objects are kept alive
     // until an event query placed after the last submitted commands reports completion.
+    // One batch is in flight at a time; this deliberately favors lifetime correctness over queue depth.
     class D3D11GpuLifetime final
     {
     public:
