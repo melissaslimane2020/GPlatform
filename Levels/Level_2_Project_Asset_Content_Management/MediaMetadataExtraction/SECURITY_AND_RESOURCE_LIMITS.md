@@ -7,7 +7,7 @@
 - Rejects non-disk objects, directories and final-component reparse points.
 - Reads source size from the open handle and rejects inputs above maximumInputBytes.
 - Reads only a fixed 16-byte prefix for signature routing.
-- Bounds WIC metadata enumeration and string conversion with fixed-size buffers, Media Foundation stream inventory, provenance field count, ordinary tag value size, aggregate retained metadata/provenance bytes and ICC profile size.
+- Bounds WIC metadata enumeration, native PROPVARIANT conversion and string fallback with fixed-size buffers; bounds Media Foundation stream inventory, typed/legacy tag counts, provenance field count, ordinary tag value size, aggregate retained metadata/provenance bytes and binary ICC profile size.
 - Does not execute scripts/macros, invoke a shell, fetch external resources, or write source media.
 - Does not calculate SHA-256; AssetRegistry remains the content-identity owner.
 - Keeps provider implementation behind a private translation unit.
