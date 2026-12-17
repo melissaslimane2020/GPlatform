@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Project/MediaArtifactCache.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -79,6 +80,7 @@ namespace GPlatform::Project
         std::filesystem::path m_projectRoot;
         std::filesystem::path m_assetRoot;
         std::filesystem::path m_cacheRoot;
+        MediaArtifactCache m_artifactCache;
         std::uint64_t m_nextJobId = 1;
         bool m_accepting = false;
         bool m_stopping = false;
