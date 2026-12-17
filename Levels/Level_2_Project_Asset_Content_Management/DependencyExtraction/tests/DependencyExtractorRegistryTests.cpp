@@ -1,6 +1,7 @@
 #include "GPlatform/Project/DependencyExtractorRegistry.hpp"
 #include "GPlatform/Project/DependencyExtractionService.hpp"
 #include <cassert>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -112,6 +113,29 @@ int main()
     assert(dependencies.size() == 2);
     assert(dependencies[0].relativePath == std::filesystem::path("buffer.bin"));
     assert(dependencies[1].relativePath == std::filesystem::path("textures/albedo.png"));
+
+    // A valid GLB JSON chunk is parsed through the same glTF 2.0 document parser.
+    {
+        std::string json = R"({"asset":{"version":"2.0"},"buffers":[{"uri":"buffer.bin","byteLength":1}]})";
+        while ((json.size() % 4U) != 0U) json.push_back(' ');
+        std::ofstream glb(root / "valid.glb", std::ios::binary);
+        const auto writeU32 = [](std::ofstream& stream, std::uint32_t value) {
+            for (unsigned shift = 0; shift < 32; shift += 8)
+                stream.put(static_cast<char>((value >> shift) & 0xffU));
+        };
+        glb.write("glTF", 4);
+        writeU32(glb, 2);
+        writeU32(glb, static_cast<std::uint32_t>(12U + 8U + json.size()));
+        writeU32(glb, static_cast<std::uint32_t>(json.size()));
+        writeU32(glb, 0x4e4f534aU);
+        glb.write(json.data(), static_cast<std::streamsize>(json.size()));
+    }
+    dependencies.clear();
+    error.clear();
+    assert(registry.Extract(AssetType::Model, root, root / "valid.glb", dependencies, error));
+    assert(dependencies.size() == 1);
+    assert(dependencies.front().relativePath == std::filesystem::path("buffer.bin"));
+
     {
         std::ofstream asset(root / "external.gltf", std::ios::binary);
         asset << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"https://example.invalid/remote.bin","byteLength":1}]})";
