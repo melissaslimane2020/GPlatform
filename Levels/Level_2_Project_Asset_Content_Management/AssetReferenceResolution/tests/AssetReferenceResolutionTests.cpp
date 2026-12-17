@@ -347,6 +347,15 @@ int main()
     Require(stalePlanReferences[0].assetGuid == stalePlanOriginal[0].assetGuid);
     Require(stalePlanReferences[0].registryNamespace == stalePlanOriginal[0].registryNamespace);
 
+    // Any caller-side edit after preview invalidates the complete transaction.
+    std::vector<AssetReference> editedBeforeApply{planCandidate};
+    RebindPlan staleReferencesPlan;
+    Require(resolver.BuildRebindPlan(editedBeforeApply, staleReferencesPlan));
+    editedBeforeApply[0].lastKnownRelativePath = "Assets/caller-edited.bin";
+    Require(!resolver.ApplyRebindPlan(editedBeforeApply, staleReferencesPlan));
+    Require(staleReferencesPlan.status == RebindPlanStatus::StaleReferences);
+    Require(editedBeforeApply[0].lastKnownRelativePath == std::filesystem::path("Assets/caller-edited.bin"));
+
     // Undo refuses to overwrite edits made after a successful transaction.
     std::vector<AssetReference> editedAfterApply{planCandidate};
     RebindPlan guardedUndo;
