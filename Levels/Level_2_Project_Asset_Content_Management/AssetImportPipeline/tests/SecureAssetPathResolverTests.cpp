@@ -219,6 +219,7 @@ int main(){
   assert(cirJobs.Start(2));
   {
    CIRImportService cirService(cirRegistry,cirStore,cirJobs);
+   assert(cirService.IsWatching());
    auto firstSession=cirService.ImportAsset("auto-asset","Assets/Models/auto.obj",GPlatform::Project::AssetType::Model);
    assert(firstSession);
    firstSession->Wait();
