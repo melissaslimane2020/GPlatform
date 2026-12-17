@@ -630,7 +630,7 @@ scratch.rewind(outer);
 هذه القواعد أساسية لتجنب أخطاء الذاكرة:
 
 1. يجب أن يعيش upstream allocator مدة أطول من كل allocator adapter يعتمد عليه.
-2. يجب أن يعيش EngineResourceGovernor مدة أطول من GovernedAllocator والحجوزات المرتبطة به.
+2. يجب أن يعيش EngineResourceGovernor مدة أطول من GovernedAllocator؛ أما Reservation فتحتفظ بحالة المحاسبة المشتركة ويمكنها أن تعيش بعد واجهة Governor.
 3. لا تحرر مؤشراً بمخصص غير الذي أنشأه.
 4. لا تحرر المؤشر مرتين.
 5. لا تستخدم مؤشراً بعد deallocate أو بعد rewind/reset للـ Arena التي خصصته.
@@ -640,7 +640,7 @@ scratch.rewind(outer);
 9. لا تجعل خيطاً يعيد ضبط Arena بينما خيط آخر يقرأ بياناتها.
 10. لا تستخدم Pool pointer بعد إعادته إلى قائمة الكتل الحرة.
 11. لا تفترض أن GuardedAllocator بديل عن أدوات sanitizers أو حدود حماية نظام التشغيل.
-12. لا تعتبر الإعدادات المعرفة في MemoryConfig دليلاً على أن جميع خياراتها مفعّلة ومتصلة.
+12. MemoryConfig يضبط global_budget وdefault_arena_size وmax_resource_count؛ خيارات تتبع التخصيص والتحقق عند التحرير غير موجودة في العقد حتى يتم تنفيذها فعلياً.
 
 ---
 
