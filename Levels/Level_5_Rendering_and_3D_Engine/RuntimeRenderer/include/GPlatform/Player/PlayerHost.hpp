@@ -1,0 +1,61 @@
+#pragma once
+
+#include "GPlatform/Input/InputSystem.hpp"
+#include "GPlatform/Renderer/D3D11RuntimeRenderer.hpp"
+#include "GPlatform/Runtime/GameRuntime.hpp"
+
+#include <Windows.h>
+#include <filesystem>
+#include <string>
+
+namespace GPlatform::Player
+{
+    // Owns the complete standalone Windows player session: COM apartment,
+    // package extraction, runtime, input, native window, renderer and message loop.
+    // Initialize/Run/Shutdown are deliberately split so an embedding host and
+    // lifecycle adapters can control the real player instead of duplicating PlayerMain.
+    class PlayerHost final
+    {
+    public:
+        PlayerHost() = default;
+        ~PlayerHost();
+
+        PlayerHost(const PlayerHost&) = delete;
+        PlayerHost& operator=(const PlayerHost&) = delete;
+
+        [[nodiscard]] bool Initialize(HINSTANCE instance, int showCommand,
+            const std::filesystem::path& contentPath);
+        [[nodiscard]] int Run();
+        void RequestStop() noexcept;
+        void Shutdown() noexcept;
+
+        [[nodiscard]] bool IsInitialized() const noexcept { return initialized_; }
+        [[nodiscard]] bool IsRunning() const noexcept { return running_; }
+        [[nodiscard]] HWND Window() const noexcept { return window_; }
+        [[nodiscard]] const std::wstring& LastError() const noexcept { return lastError_; }
+        [[nodiscard]] Runtime::GameRuntime& Runtime() noexcept { return runtime_; }
+        [[nodiscard]] Input::InputSystem& Input() noexcept { return input_; }
+        [[nodiscard]] Renderer::D3D11RuntimeRenderer& Renderer() noexcept { return renderer_; }
+
+    private:
+        [[nodiscard]] bool LoadContent(const std::filesystem::path& contentPath);
+        [[nodiscard]] bool RegisterWindowClass(HINSTANCE instance);
+        void SetError(std::string message);
+
+        Runtime::GameRuntime runtime_;
+        Input::InputSystem input_;
+        Renderer::D3D11RuntimeRenderer renderer_;
+        HINSTANCE instance_ = nullptr;
+        HWND window_ = nullptr;
+        std::filesystem::path extractedPackageRoot_;
+        std::wstring lastError_;
+        bool classRegistered_ = false;
+        bool comInitialized_ = false;
+        bool runtimeInitialized_ = false;
+        bool runtimeStarted_ = false;
+        bool rendererInitialized_ = false;
+        bool initialized_ = false;
+        bool running_ = false;
+        int showCommand_ = SW_SHOW;
+    };
+}
