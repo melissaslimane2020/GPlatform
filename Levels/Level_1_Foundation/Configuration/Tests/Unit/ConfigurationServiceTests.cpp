@@ -490,7 +490,8 @@ public:
 };
 
 void TestProfileActivationAndResolverLifecycle() {
-    ConfigurationService service;
+    auto store = CreateMemoryConfigurationStore();
+    ConfigurationService service(store);
     ConfigurationProfile first;
     first.name = "desktop";
     first.values.emplace("ui.scale", ConfigurationValue(1.25));
@@ -506,6 +507,26 @@ void TestProfileActivationAndResolverLifecycle() {
     assert(service.ActivateProfile("mobile"));
     assert(!service.Resolve("render.mode").has_value());
     assert(std::get<double>(service.Resolve("ui.scale")->Data()) == 0.9);
+    assert(service.Snapshot().active_profile == "mobile");
+    assert(service.Snapshot().value_sources.at("ui.scale") == "profile:mobile");
+    assert(service.Save());
+
+    ConfigurationService restored(store);
+    ConfigurationProfile restoredDesktop;
+    restoredDesktop.name = "desktop";
+    restoredDesktop.values.emplace("ui.scale", ConfigurationValue(1.25));
+    restoredDesktop.values.emplace("render.mode", ConfigurationValue(std::string("quality")));
+    assert(restored.RegisterProfile(std::move(restoredDesktop)));
+    ConfigurationProfile restoredMobile;
+    restoredMobile.name = "mobile";
+    restoredMobile.values.emplace("ui.scale", ConfigurationValue(0.9));
+    assert(restored.RegisterProfile(std::move(restoredMobile)));
+    assert(restored.Load());
+    assert(restored.Snapshot().active_profile == "mobile");
+    assert(restored.Snapshot().value_sources.at("ui.scale") == "profile:mobile");
+    assert(restored.ActivateProfile("desktop"));
+    assert(!restored.Snapshot().values.contains("ui.scale") == false);
+    assert(restored.Snapshot().active_profile == "desktop");
 
     TestConfigurationProvider machinePolicy({{"security.read_only", ConfigurationValue(true)}});
     service.AddProviderLayer(machinePolicy);
