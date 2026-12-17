@@ -24,6 +24,15 @@ namespace GPlatform::Renderer
         return true;
     }
 
+    void D3D11RenderCore::NotifyDeviceLost() noexcept
+    {
+        for (auto& callback : m_resourceCallbacks)
+        {
+            try { if (callback.onLost) callback.onLost(); }
+            catch (...) { /* Continue notifying other resource owners. */ }
+        }
+    }
+
     bool D3D11RenderCore::CreateDeviceAndSwapChain(const HWND window, const UINT width, const UINT height) noexcept
     {
         DXGI_SWAP_CHAIN_DESC description{};
@@ -108,7 +117,7 @@ namespace GPlatform::Renderer
             {
                 m_deviceLost = true;
                 m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : resizeResult;
-                for (auto& callback : m_resourceCallbacks) if (callback.onLost) callback.onLost();
+                NotifyDeviceLost();
                 m_gpuLifetime.AbandonDevice();
             }
             return false;
@@ -173,8 +182,8 @@ namespace GPlatform::Renderer
             if (FAILED(reason))
             {
                 m_deviceLost = true;
-                m_deviceFailureReason = reason;
-                for (auto& callback : m_resourceCallbacks) if (callback.onLost) callback.onLost();
+                m_deviceFailureReason = FAILED(reason) ? reason : E_FAIL;
+                NotifyDeviceLost();
                 m_gpuLifetime.AbandonDevice();
                 return;
             }
@@ -185,7 +194,7 @@ namespace GPlatform::Renderer
         {
             m_deviceLost = true;
             m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : result;
-            for (auto& callback : m_resourceCallbacks) if (callback.onLost) callback.onLost();
+            NotifyDeviceLost();
             m_gpuLifetime.AbandonDevice();
         }
     }
@@ -201,12 +210,6 @@ namespace GPlatform::Renderer
     bool D3D11RenderCore::RecoverDevice() noexcept
     {
         if (!m_deviceLost || !m_window) return false;
-        for (auto& callback : m_resourceCallbacks)
-        {
-            try { if (callback.onLost) callback.onLost(); }
-            catch (...) { return false; }
-        }
-
         m_gpuLifetime.AbandonDevice();
         if (m_context) m_context->ClearState();
         m_depthState.Reset();
