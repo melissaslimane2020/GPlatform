@@ -473,6 +473,88 @@ namespace GPlatform::Project
         result.metadata.metadataTags = std::move(boundedTags);
         result.metadataBytes = usedBytes;
 
+        auto appendProvenance = [&](std::string field, std::string sourceNamespace,
+            std::string sourceKey, std::string value, std::string unit,
+            MetadataFieldStatus status, bool hasStreamIndex = false,
+            std::uint32_t streamIndex = 0)
+        {
+            if (result.fieldProvenance.size() >= request.options.maximumProvenanceFields)
+            {
+                truncated = true;
+                return;
+            }
+            const std::uint64_t recordBytes = field.size() + sourceNamespace.size() +
+                sourceKey.size() + value.size() * 2ULL + unit.size() + result.providerId.size();
+            const std::uint64_t remaining = request.options.maximumMetadataBytes -
+                std::min(result.metadataBytes, request.options.maximumMetadataBytes);
+            if (recordBytes > remaining)
+            {
+                truncated = true;
+                return;
+            }
+            MetadataFieldProvenance provenance{};
+            provenance.fieldName = std::move(field);
+            provenance.providerId = result.providerId;
+            provenance.sourceNamespace = std::move(sourceNamespace);
+            provenance.sourceKey = std::move(sourceKey);
+            provenance.rawValue = value;
+            provenance.normalizedValue = std::move(value);
+            provenance.unit = std::move(unit);
+            provenance.status = status;
+            provenance.hasSourceStreamIndex = hasStreamIndex;
+            provenance.sourceStreamIndex = streamIndex;
+            result.metadataBytes += recordBytes;
+            result.fieldProvenance.push_back(std::move(provenance));
+        };
+
+        if (result.detectedKind == MediaKind::Image)
+        {
+            appendProvenance("image.width", "IWICBitmapFrameDecode", "GetSize.width",
+                std::to_string(result.metadata.width), "pixels",
+                result.metadata.width ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing);
+            appendProvenance("image.height", "IWICBitmapFrameDecode", "GetSize.height",
+                std::to_string(result.metadata.height), "pixels",
+                result.metadata.height ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing);
+            for (const auto& tag : result.metadata.metadataTags)
+            {
+                if (tag.first == "ICC.ProfileHex") continue;
+                appendProvenance("image.tag", "WIC.MetadataQueryReader", tag.first,
+                    tag.second, "", MetadataFieldStatus::Present);
+            }
+        }
+        else
+        {
+            appendProvenance("media.duration", "IMFSourceReader", "MF_PD_DURATION",
+                std::to_string(result.metadata.duration100ns), "100ns",
+                result.metadata.duration100ns ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing);
+            for (const auto& stream : result.metadata.streams)
+            {
+                const auto index = stream.streamIndex;
+                const auto ns = std::string("IMFMediaType");
+                appendProvenance("stream.codec", ns, "MF_MT_SUBTYPE", stream.codec, "",
+                    stream.codec.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
+                appendProvenance("stream.width", ns, "MF_MT_FRAME_SIZE.width", std::to_string(stream.width), "pixels",
+                    stream.width ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                appendProvenance("stream.height", ns, "MF_MT_FRAME_SIZE.height", std::to_string(stream.height), "pixels",
+                    stream.height ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                appendProvenance("stream.frameRateNumerator", ns, "MF_MT_FRAME_RATE.numerator",
+                    std::to_string(stream.frameRateNumerator), "frames/second numerator",
+                    stream.frameRateNumerator ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                appendProvenance("stream.frameRateDenominator", ns, "MF_MT_FRAME_RATE.denominator",
+                    std::to_string(stream.frameRateDenominator), "frames/second denominator",
+                    stream.frameRateDenominator ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                appendProvenance("stream.sampleRate", ns, "MF_MT_AUDIO_SAMPLES_PER_SECOND",
+                    std::to_string(stream.sampleRate), "Hz",
+                    stream.sampleRate ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                appendProvenance("stream.channels", ns, "MF_MT_AUDIO_NUM_CHANNELS",
+                    std::to_string(stream.channels), "channels",
+                    stream.channels ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                appendProvenance("stream.bitsPerSample", ns, "MF_MT_AUDIO_BITS_PER_SAMPLE",
+                    std::to_string(stream.bitsPerSample), "bits",
+                    stream.bitsPerSample ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+            }
+        }
+
         if (request.options.cancellation.stop_requested())
         {
             result.outcome = MetadataExtractionOutcome::Cancelled;
