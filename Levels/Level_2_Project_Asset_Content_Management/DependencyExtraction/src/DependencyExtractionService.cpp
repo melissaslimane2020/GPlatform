@@ -228,9 +228,16 @@ namespace GPlatform::Project
                         "Dependency extraction was cancelled.", id, entry.relativePath);
                 const auto unsupported = extractionError.find("No pinned-reader dependency extractor") != std::string::npos ||
                     extractionError.find("No dependency extractor registered") != std::string::npos;
-                return MakeDiagnostic(unsupported ? DependencyDiagnosticCode::UnsupportedFormat :
-                    DependencyDiagnosticCode::ExtractorFailure,
-                    extractionError.empty() ? "Dependency extractor failed." : extractionError,
+                const auto unsafe = extractionError.find("Unsafe") != std::string::npos ||
+                    extractionError.find("escapes the project root") != std::string::npos ||
+                    extractionError.find("Encoded path separator") != std::string::npos ||
+                    extractionError.find("Control characters") != std::string::npos ||
+                    extractionError.find("External network dependency") != std::string::npos ||
+                    extractionError.find("percent-encoding") != std::string::npos ||
+                    extractionError.find("Drive-qualified") != std::string::npos;
+                const auto code = unsupported ? DependencyDiagnosticCode::UnsupportedFormat :
+                    (unsafe ? DependencyDiagnosticCode::UnsafeReference : DependencyDiagnosticCode::ExtractorFailure);
+                return MakeDiagnostic(code, extractionError.empty() ? "Dependency extractor failed." : extractionError,
                     id, entry.relativePath);
             }
             if (references.size() > request.options.maxReferencesPerAsset)
