@@ -125,6 +125,26 @@ namespace GPlatform::Project
             return GuidName(subtype);
         }
 
+        MediaKind HintMediaKindFromExtension(const std::filesystem::path& path)
+        {
+            auto extension = path.extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+            if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
+                extension == ".bmp" || extension == ".tif" || extension == ".tiff" ||
+                extension == ".gif" || extension == ".ico" || extension == ".webp")
+                return MediaKind::Image;
+            if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" ||
+                extension == ".flac" || extension == ".aac" || extension == ".m4a" ||
+                extension == ".wma" || extension == ".aiff")
+                return MediaKind::Audio;
+            if (extension == ".mp4" || extension == ".mov" || extension == ".mkv" ||
+                extension == ".avi" || extension == ".wmv" || extension == ".webm" ||
+                extension == ".m4v")
+                return MediaKind::Video;
+            return MediaKind::Unknown;
+        }
+
         MediaKind DetectMediaKindFromSignature(const std::filesystem::path& path)
         {
             std::array<unsigned char, 16> bytes{};
@@ -435,13 +455,18 @@ namespace GPlatform::Project
 
         const MediaKind kind = DetectMediaKindFromSignature(request.sourcePath);
         result.detectedKind = kind;
-        const bool declaredKindCompatible = kind == MediaKind::AudioVideo &&
-            (request.declaredKind == MediaKind::Audio || request.declaredKind == MediaKind::Video);
-        if (kind != MediaKind::Unknown && request.declaredKind != MediaKind::Unknown &&
-            request.declaredKind != kind && !declaredKindCompatible)
+        const MediaKind hintKind = request.declaredKind != MediaKind::Unknown
+            ? request.declaredKind : HintMediaKindFromExtension(request.sourcePath);
+        const bool hintCompatible = kind == MediaKind::AudioVideo &&
+            (hintKind == MediaKind::Audio || hintKind == MediaKind::Video);
+        if (kind != MediaKind::Unknown && hintKind != MediaKind::Unknown &&
+            hintKind != kind && !hintCompatible)
         {
-            addDiagnostic(MetadataDiagnosticCode::DeclaredKindMismatch,
-                "The source signature disagrees with the caller's media-kind hint; the detected kind takes precedence.", false);
+            const auto code = request.declaredKind != MediaKind::Unknown
+                ? MetadataDiagnosticCode::DeclaredKindMismatch
+                : MetadataDiagnosticCode::ExtensionKindMismatch;
+            addDiagnostic(code,
+                "The source signature disagrees with the declared/extension media-kind hint; the detected kind takes precedence.", false);
         }
         if (kind == MediaKind::Unknown)
         {
