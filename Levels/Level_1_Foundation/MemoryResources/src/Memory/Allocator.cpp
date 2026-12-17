@@ -188,7 +188,8 @@ std::size_t PoolAllocator::available() const noexcept {
 
 PoolAllocator::Snapshot PoolAllocator::snapshot() const noexcept {
     std::lock_guard lock(mutex_);
-    return {capacity_, available_, capacity_ - available_, peak_used_,
-            acquire_failures_, block_size_ * capacity_};
+    return {block_size_, capacity_, available_, capacity_ - available_, peak_used_,
+            acquire_failures_, block_size_ * capacity_,
+            block_size_ * (capacity_ - available_), block_size_ * peak_used_};
 }
 } // namespace Engine
