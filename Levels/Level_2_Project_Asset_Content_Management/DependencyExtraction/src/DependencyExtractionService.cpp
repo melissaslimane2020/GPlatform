@@ -388,6 +388,7 @@ namespace GPlatform::Project
         request.cancellation = legacyCancellation.get_token();
         auto result = Analyze(request);
         cancellationPoller.request_stop();
+        cancellationPoller.join();
         if (!result.Succeeded())
         {
             error = result.diagnostics.empty() ? "Dependency analysis failed." : result.diagnostics.front().message;
