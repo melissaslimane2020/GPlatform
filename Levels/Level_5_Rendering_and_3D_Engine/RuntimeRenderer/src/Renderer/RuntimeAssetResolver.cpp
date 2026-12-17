@@ -80,22 +80,23 @@ namespace GPlatform::Renderer
                 }
                 for (auto it = failed.begin(); it != failed.end();)
                     if (referenced.contains(*it)) ++it; else it = failed.erase(it);
+                const char kindPrefix = kind == Resources::SnapshotAssetKind::Mesh ? 'M' :
+                    (kind == Resources::SnapshotAssetKind::Material ? 'A' : 'T');
+                const std::string prefix = std::string(1, kindPrefix) + ':';
+                const auto isUnreferencedKey = [&](const std::string& key)
+                {
+                    if (!key.starts_with(prefix)) return false;
+                    const auto suffix = key.substr(prefix.size());
+                    const auto variantSeparator = suffix.find(':');
+                    const auto assetId = suffix.substr(0, variantSeparator);
+                    return !referenced.contains(assetId);
+                };
                 for (auto it = m_pending.begin(); it != m_pending.end();)
-                {
-                    const auto prefix = RequestKey(kind, "");
-                    if (it->first.starts_with(prefix) &&
-                        !referenced.contains(it->first.substr(prefix.size())))
-                        it = m_pending.erase(it);
+                    if (isUnreferencedKey(it->first)) it = m_pending.erase(it);
                     else ++it;
-                }
                 for (auto it = m_leases.begin(); it != m_leases.end();)
-                {
-                    const auto prefix = RequestKey(kind, "");
-                    if (it->first.starts_with(prefix) &&
-                        !referenced.contains(it->first.substr(prefix.size())))
-                        it = m_leases.erase(it);
+                    if (isUnreferencedKey(it->first)) it = m_leases.erase(it);
                     else ++it;
-                }
             };
             prune(models, m_loadedModels, m_failedModels, Resources::SnapshotAssetKind::Mesh,
                 [&](const std::string& id) { renderer.RemoveModelAsset(id); });
