@@ -343,6 +343,13 @@ namespace GPlatform::Resources
             adjacency[parent].push_back(dependency);
             adjacency.try_emplace(dependency);
         }
+        std::unordered_map<std::string, std::size_t> incoming;
+        for (const auto& node : nodes) incoming.emplace(node, 0);
+        for (const auto& [parent, children] : adjacency)
+        {
+            (void)parent;
+            for (const auto& child : children) ++incoming[child];
+        }
         std::unordered_map<std::string, std::uint8_t> colors;
         std::function<bool(const std::string&, std::size_t)> visit =
             [&](const std::string& node, const std::size_t depth)
@@ -367,6 +374,10 @@ namespace GPlatform::Resources
             color = 2;
             return true;
         };
+        // Start at roots first so depth limits do not depend on hash iteration order.
+        for (const auto& [node, degree] : incoming)
+            if (degree == 0 && colors[node] == 0 && !visit(node, 0)) return false;
+        // A remaining unvisited component has no root and therefore contains a cycle.
         for (const auto& node : nodes)
             if (colors[node] == 0 && !visit(node, 0)) return false;
         return true;
