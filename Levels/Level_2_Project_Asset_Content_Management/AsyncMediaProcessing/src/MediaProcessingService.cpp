@@ -540,7 +540,7 @@ namespace GPlatform::Project
             if (!input || jobId == 0 || !seenJobIds.insert(jobId).second ||
                 idLength == 0 || idLength > 128 || pathLength == 0 ||
                 pathLength > 4096 || priority > static_cast<std::uint8_t>(MediaJobPriority::Critical) ||
-                attempts >= 3 || sequence == 0 ||
+                attempts > 3 || sequence == 0 ||
                 sequence == (std::numeric_limits<std::uint64_t>::max)() || delayMs > 4000) return false;
             std::string assetId(idLength, '\0'), relativeText(pathLength, '\0');
             input.read(assetId.data(), idLength);
@@ -562,11 +562,13 @@ namespace GPlatform::Project
             job->nextAttemptAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(delayMs);
             job->result.jobId = jobId;
             job->result.assetId = std::move(assetId);
-            job->result.state = MediaJobState::Queued;
+            job->result.state = attempts == 3 ? MediaJobState::Failed : MediaJobState::Queued;
             job->result.priority = job->priority;
             job->result.attemptCount = attempts;
+            if (attempts == 3)
+                job->result.error = "Retry limit reached while the previous process was interrupted.";
             if (!m_jobs.emplace(job->result.jobId, job).second) return false;
-            m_queue.push_back(job);
+            if (attempts < 3) m_queue.push_back(job);
             maximumId = (std::max)(maximumId, job->result.jobId);
             m_nextSequence = (std::max)(m_nextSequence, sequence + 1);
         }
