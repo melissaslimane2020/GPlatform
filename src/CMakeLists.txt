@@ -187,6 +187,18 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/ThemeProfilesRepository
     ${CMAKE_CURRENT_BINARY_DIR}/ThemeProfilesRepository)
 
+# Level 5's renderer and player targets are defined only after Runtime exists.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering
+    ${CMAKE_CURRENT_BINARY_DIR}/ModelRendering)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer
+    ${CMAKE_CURRENT_BINARY_DIR}/RuntimeRenderer)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/DependencyGraph/Subsystems/integrations
+    ${CMAKE_CURRENT_BINARY_DIR}/SubsystemAdapters)
+target_link_libraries(GPlatformPlayer PRIVATE GPlatformLevel1Foundation GPlatformSubsystemAdapters)
+if(TARGET GPlatformPlayerHostLifecycleTests)
+    target_link_libraries(GPlatformPlayerHostLifecycleTests PRIVATE GPlatformSubsystemAdapters)
+endif()
+
 # System 86 owns the complete Editor UI implementation in one Level 10 module.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI
     ${CMAKE_CURRENT_BINARY_DIR}/EditorUI)
