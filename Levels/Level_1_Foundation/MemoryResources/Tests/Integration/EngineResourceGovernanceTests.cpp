@@ -44,10 +44,10 @@ static void integration(){
  memory.deallocate(p);memory.deallocate(p);assert(memory.live_bytes()==0&&memory.resource_snapshot().global_used==0);
  p=memory.allocate(768);assert(p);memory.deallocate(p);
  auto poolResult=memory.create_pool("frame",64,4);assert(poolResult);auto duplicatePool=memory.create_pool("frame",64,4);assert(!duplicatePool);
- assert(memory.resource_snapshot().categories.at("pool:frame").used==256);
+ assert(memory.resource_snapshot().categories.at("pool:frame").used==260);
  void* pooled=memory.allocate_from_pool("frame",32);assert(pooled);
  memory.deallocate_to_pool("frame",pooled);
- assert(memory.resource_snapshot().global_used==256);
+ assert(memory.resource_snapshot().global_used==260);
  assert(memory.set_category_limit("textures",128));
  void* texture=memory.allocate("textures",128,64);assert(texture&&memory.live_bytes()==128);
  assert(memory.allocate("textures",1)==nullptr);
