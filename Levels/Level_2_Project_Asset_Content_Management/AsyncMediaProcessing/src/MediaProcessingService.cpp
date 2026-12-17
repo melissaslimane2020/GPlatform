@@ -254,8 +254,10 @@ namespace GPlatform::Project
         std::unique_lock lock(m_mutex);
         if (m_accepting || !m_workers.empty() || !m_backend) return false;
         std::error_code error;
+        const auto previousProjectRoot = m_projectRoot;
         m_projectRoot = std::filesystem::weakly_canonical(projectRoot, error);
         if (error || m_projectRoot.empty()) return false;
+        if (!m_jobs.empty() && !IsWithin(previousProjectRoot, m_projectRoot)) return false;
         m_assetRoot = std::filesystem::weakly_canonical(m_projectRoot / assetDirectory, error);
         if (error || !IsWithin(m_assetRoot, m_projectRoot)) return false;
         m_cacheRoot = m_projectRoot / L".gplatform-media-cache";
