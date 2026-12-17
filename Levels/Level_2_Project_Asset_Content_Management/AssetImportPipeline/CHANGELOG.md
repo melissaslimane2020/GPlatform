@@ -24,3 +24,7 @@
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+- Replaced OBJ triangle-fan splitting with winding-aware ear clipping for concave polygons, including degenerate/collinear handling and a concave-area regression test.
+- Added JobSystem-backed ImportSession with synchronized progress, typed completion results, exception-to-diagnostic conversion, and cooperative stop-token cancellation; registered it in GPlatformRuntime and added completion/cancellation tests.
+- Tests are registered but remain unexecuted; no build or runtime success is claimed.
