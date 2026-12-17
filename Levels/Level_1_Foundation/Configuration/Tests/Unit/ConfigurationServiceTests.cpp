@@ -12,7 +12,10 @@
 #include <string_view>
 #include <thread>
 #include <vector>
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#else
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -516,12 +519,15 @@ void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
 
 class TestConfigurationProvider final : public ConfigurationProvider {
     ConfigurationValue::Object values_;
+    std::string source_;
 public:
-    explicit TestConfigurationProvider(ConfigurationValue::Object values) : values_(std::move(values)) {}
+    explicit TestConfigurationProvider(ConfigurationValue::Object values, std::string source = "test-provider")
+        : values_(std::move(values)), source_(std::move(source)) {}
     std::optional<ConfigurationValue> Get(const std::string& key) const override {
         const auto found = values_.find(key);
         return found == values_.end() ? std::nullopt : std::optional<ConfigurationValue>(found->second);
     }
+    std::string SourceName() const override { return source_; }
 };
 
 void TestProfileActivationAndResolverLifecycle() {
@@ -565,9 +571,22 @@ void TestProfileActivationAndResolverLifecycle() {
     assert(!restored.Snapshot().values.contains("mobile.only"));
     assert(restored.Snapshot().active_profile == "desktop");
 
-    TestConfigurationProvider machinePolicy({{"security.read_only", ConfigurationValue(true)}});
+    TestConfigurationProvider machinePolicy(
+        {{"security.read_only", ConfigurationValue(true)}, {"ui.scale", ConfigurationValue(1.1)}},
+        "machine-policy");
+    TestConfigurationProvider sessionOverrides(
+        {{"ui.scale", ConfigurationValue(1.4)}}, "session-overrides");
     service.AddProviderLayer(machinePolicy);
+    service.AddProviderLayer(sessionOverrides);
     assert(std::get<bool>(service.Resolve("security.read_only")->Data()));
+    const auto providerResolution = service.ResolveWithProvenance("ui.scale");
+    assert(providerResolution);
+    assert(std::get<double>(providerResolution->value.Data()) == 1.4);
+    assert(providerResolution->source == "provider:session-overrides");
+    const auto machineResolution = service.ResolveWithProvenance("security.read_only");
+    assert(machineResolution && machineResolution->source == "provider:machine-policy");
+    const auto snapshotResolution = service.ResolveWithProvenance("render.mode");
+    assert(snapshotResolution && snapshotResolution->source == "snapshot:profile:desktop");
 }
 
 void TestProfileActivationWatcherCanReenterWithoutDeadlock() {
