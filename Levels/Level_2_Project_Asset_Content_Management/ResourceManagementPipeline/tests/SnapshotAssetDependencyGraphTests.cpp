@@ -88,6 +88,57 @@ int main()
         missingTexture, root, *missingTexture->FindById("mesh-id"), mesh);
     assert(!missingGraph.Valid());
 
+    // Importer-produced Interchange materials become independently cacheable
+    // nodes with stable parent-scoped IDs; embedded image bytes become a child node.
+    MeshAsset interchangeMesh;
+    MaterialDefinition embeddedMaterial;
+    embeddedMaterial.name = "EmbeddedPaint";
+    embeddedMaterial.diffuseColor = {0.25f, 0.5f, 0.75f};
+    auto embeddedTexture = std::make_shared<TextureAsset>();
+    embeddedTexture->width = 1;
+    embeddedTexture->height = 1;
+    embeddedTexture->rgba8 = {10, 20, 30, 255};
+    embeddedMaterial.embeddedDiffuseTexture = embeddedTexture;
+    interchangeMesh.materials.push_back(embeddedMaterial);
+    const auto embeddedGraph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
+        snapshot, root, *meshRecord, interchangeMesh);
+    assert(embeddedGraph.Valid());
+    assert(embeddedGraph.nodes.size() == 2);
+    assert(embeddedGraph.edges.size() == 2);
+    const auto* embeddedMaterialNode = embeddedGraph.Find(
+        SnapshotAssetKind::Material, "embedded-material:mesh-id:0", "embedded");
+    const auto* embeddedTextureNode = embeddedGraph.Find(
+        SnapshotAssetKind::Texture, "embedded-texture:mesh-id:0", "embedded");
+    assert(embeddedMaterialNode && embeddedMaterialNode->embeddedMaterial);
+    assert(embeddedTextureNode && embeddedTextureNode->embeddedTexture);
+    assert(embeddedMaterialNode->embeddedMaterial->diffuseTextureAssetId ==
+        "embedded-texture:mesh-id:0");
+    assert(embeddedGraph.materialBindings.size() == 1);
+    assert(embeddedGraph.materialBindings.front().materialAssetId ==
+        "embedded-material:mesh-id:0");
+
+    // Generic topology accepts arbitrary resource families, rejects cycles,
+    // and enforces traversal depth and node-count limits.
+    const SnapshotGenericDependencyIdentity meshNode{"mesh", "mesh-a", {}};
+    const SnapshotGenericDependencyIdentity shaderNode{"shader", "shader-a", "spirv"};
+    const SnapshotGenericDependencyIdentity textureNode{"texture", "texture-a", "rgba8"};
+    std::string topologyError;
+    const std::vector<SnapshotGenericDependencyEdge> acyclicTopology{
+        {meshNode, shaderNode}, {shaderNode, textureNode}};
+    assert(SnapshotAssetDependencyGraph::ValidateGenericTopology(
+        acyclicTopology, {8, 3}, topologyError));
+    const std::vector<SnapshotGenericDependencyEdge> cyclicTopology{
+        {meshNode, shaderNode}, {shaderNode, textureNode}, {textureNode, meshNode}};
+    assert(!SnapshotAssetDependencyGraph::ValidateGenericTopology(
+        cyclicTopology, {8, 8}, topologyError));
+    assert(topologyError.find("cycle") != std::string::npos);
+    assert(!SnapshotAssetDependencyGraph::ValidateGenericTopology(
+        acyclicTopology, {8, 1}, topologyError));
+    assert(topologyError.find("depth") != std::string::npos);
+    assert(!SnapshotAssetDependencyGraph::ValidateGenericTopology(
+        acyclicTopology, {2, 8}, topologyError));
+    assert(topologyError.find("node-count") != std::string::npos);
+
     AssetImport::ImportLimits limited{};
     limited.maxDependencies = 1;
     const auto limitedGraph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
