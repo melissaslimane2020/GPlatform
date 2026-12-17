@@ -105,3 +105,5 @@ install(FILES "${GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR}/GPlatform/Audio/FixedMe
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
 install(FILES "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
+install(FILES "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include/Engine/Memory/IAllocator.hpp"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Engine/Memory")
