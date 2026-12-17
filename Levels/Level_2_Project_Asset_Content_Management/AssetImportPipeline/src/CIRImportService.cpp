@@ -40,11 +40,7 @@ ImportResult<CIRDocument> CIRImportService::ImportAndPublish(
  const auto dependencies=m_artifacts.DiscoverDependencies(sourceRelativePath,sourceType);
  if(!dependencies){out.diagnostics=dependencies.diagnostics;return out;}
  if(cancelled()){cancelResult(ImportStage::Preflight,"CIR import cancelled after dependency discovery.");return out;}
- ImportRequest request;request.source=sourceRelativePath;request.projectRoot=m_artifacts.Load("__root_probe__").value?std::filesystem::path{}:std::filesystem::path{};
- // The importer resolves paths relative to its project root. Dependency store is
- // authoritative for this root; recover it from the source path through a manifest-free
- // root query is deliberately avoided. The service is initialized with the project root below.
- request.projectRoot=m_projectRoot;
+ ImportRequest request;request.source=sourceRelativePath;request.projectRoot=m_artifacts.ProjectRoot();
  const auto matches=m_importers.Probe(request);
  if(matches.empty()){out.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Probe,ImportError::UnsupportedFormat,sourceRelativePath,"No CIR importer accepts this source.",0,0});return out;}
  progress(2,5,"Import source into CIR");
