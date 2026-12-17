@@ -11,5 +11,6 @@
 | Public API semantics and limitations | API_CONTRACT.md |
 | Implemented signature/provider coverage | FORMAT_SUPPORT_MATRIX.md |
 | Resource limits and security boundary | SECURITY_AND_RESOURCE_LIMITS.md |
+| AssetType migration adapter owned by the consumer | ../AssetRegistry/include/GPlatform/Project/AssetRegistry.hpp and ../AssetRegistry/src/AssetRegistry.cpp |
 
 AssetRegistry consumes the neutral public contract and owns asset identity, index persistence and SHA-256. The extractor implementation is compiled only by this module target and linked into GPlatformRuntime.
