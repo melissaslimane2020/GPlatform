@@ -80,6 +80,10 @@ if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
     set(CMAKE_MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
 endif()
 
+if(GPLATFORM_BUILD_TESTS)
+    enable_testing()
+endif()
+
 # The audio library is a first-class target, not a private source file of Runtime.
 add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
 add_subdirectory(Levels/Level_8_Video_Editing_Studio/AudioVideoSynchronization)
