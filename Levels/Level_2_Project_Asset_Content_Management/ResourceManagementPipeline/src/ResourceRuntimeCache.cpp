@@ -1,0 +1,306 @@
+#include "GPlatform/Renderer/ResourceRuntimeCache.hpp"
+
+#include <algorithm>
+#include <exception>
+#include <limits>
+#include <utility>
+
+namespace GPlatform::Resources
+{
+    struct ResourceRequest::Entry
+    {
+        ResourceKey key;
+        ResourceState state = ResourceState::Queued;
+        ResourceError error = ResourceError::None;
+        std::string message;
+        std::uint64_t requestId = 0;
+        std::uint64_t estimatedBytes = 0;
+        std::uint64_t lastUse = 0;
+        std::shared_ptr<const void> payload;
+        std::promise<ResourceStatus> promise;
+        std::shared_future<ResourceStatus> future = promise.get_future().share();
+        bool completed = false;
+    };
+
+    struct ResourceRuntimeCache::WorkItem
+    {
+        ResourcePriority priority = ResourcePriority::Visible;
+        std::uint64_t sequence = 0;
+        std::shared_ptr<ResourceRequest::Entry> entry;
+        Loader loader;
+    };
+
+    struct ResourceRuntimeCache::WorkOrder
+    {
+        bool operator()(const WorkItem& a, const WorkItem& b) const noexcept
+        {
+            if (a.priority != b.priority) return a.priority > b.priority;
+            return a.sequence > b.sequence;
+        }
+    };
+
+    std::size_t ResourceKeyHash::operator()(const ResourceKey& key) const noexcept
+    {
+        std::size_t seed = std::hash<std::string>{}(key.assetId);
+        const auto combine = [&seed](std::size_t value)
+        { seed ^= value + static_cast<std::size_t>(0x9e3779b9U) + (seed << 6U) + (seed >> 2U); };
+        combine(std::hash<std::uint64_t>{}(key.assetRevision));
+        combine(std::hash<std::uint64_t>{}(key.importerVersion));
+        combine(std::hash<std::uint64_t>{}(key.projectEpoch));
+        combine(std::hash<unsigned>{}(static_cast<unsigned>(key.kind)));
+        combine(std::hash<std::string>{}(key.variant));
+        return seed;
+    }
+
+    ResourceStatus ResourceRequest::Status() const
+    {
+        if (!m_status.valid()) return {ResourceState::Failed, ResourceError::InvalidKey, "Invalid resource request."};
+        return m_status.get();
+    }
+
+    ResourceLease ResourceRequest::TryAcquire() const noexcept
+    {
+        const auto entry = m_entry.lock();
+        if (!entry) return {};
+        std::lock_guard lock(entry->mutex);
+        if (entry->state != ResourceState::Resident || !entry->payload) return {};
+        return ResourceLease(entry->payload);
+    }
+
+    ResourceRuntimeCache::ResourceRuntimeCache(ResourceCacheConfig config)
+        : m_config(config)
+    {
+        if (m_config.workerCount == 0) m_config.workerCount = 1;
+        if (m_config.maxQueuedRequests == 0) m_config.maxQueuedRequests = 1;
+        m_stats.cpuBudgetBytes = m_config.cpuBudgetBytes;
+        m_workers.reserve(m_config.workerCount);
+        for (std::size_t i = 0; i < m_config.workerCount; ++i)
+            m_workers.emplace_back([this] { WorkerLoop(); });
+    }
+
+    ResourceRuntimeCache::~ResourceRuntimeCache() { Shutdown(); }
+
+    ResourceRequest ResourceRuntimeCache::Request(ResourceKey key, std::uint64_t estimatedCpuBytes,
+        Loader loader, ResourcePriority priority)
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_stopping)
+            return {};
+        if (!key.IsValid() || key.projectEpoch != m_projectEpoch || !loader)
+            return {};
+        if (const auto found = m_entries.find(key); found != m_entries.end())
+        {
+            const auto& entry = found->second;
+            if (entry->state == ResourceState::Resident) ++m_stats.cacheHits;
+            else ++m_stats.deduplicatedRequests;
+            return ResourceRequest(entry, entry->future, entry->requestId);
+        }
+        if (m_queue.size() >= m_config.maxQueuedRequests)
+            return {};
+
+        auto entry = std::make_shared<ResourceRequest::Entry>();
+        entry->key = std::move(key);
+        entry->requestId = m_nextRequestId++;
+        entry->estimatedBytes = estimatedCpuBytes;
+        entry->lastUse = ++m_sequence;
+        m_entries.emplace(entry->key, entry);
+        m_queue.push(WorkItem{priority, ++m_sequence, entry, std::move(loader)});
+        ++m_stats.queued;
+        m_wake.notify_one();
+        return ResourceRequest(entry, entry->future, entry->requestId);
+    }
+
+    bool ResourceRuntimeCache::SetProjectEpoch(std::uint64_t epoch) noexcept
+    {
+        if (epoch == 0) return false;
+        std::lock_guard lock(m_mutex);
+        if (m_stopping || epoch <= m_projectEpoch) return false;
+        m_projectEpoch = epoch;
+        for (auto& [key, entry] : m_entries)
+        {
+            (void)key;
+            if (entry->state == ResourceState::Resident)
+                m_stats.cpuResidentBytes -= (std::min)(m_stats.cpuResidentBytes, entry->estimatedBytes);
+            if (!entry->completed)
+            {
+                entry->completed = true;
+                entry->state = ResourceState::Stale;
+                entry->error = ResourceError::StaleProject;
+                entry->message = "Project epoch changed before resource publication.";
+                entry->promise.set_value({entry->state, entry->error, entry->message});
+            }
+            else
+            {
+                entry->state = ResourceState::Stale;
+                entry->payload.reset();
+            }
+        }
+        m_entries.clear();
+        m_stats.queued = 0;
+        m_stats.resident = 0;
+        return true;
+    }
+
+    void ResourceRuntimeCache::SetCpuBudget(std::uint64_t bytes) noexcept
+    {
+        std::lock_guard lock(m_mutex);
+        m_config.cpuBudgetBytes = bytes;
+        m_stats.cpuBudgetBytes = bytes;
+        TrimLocked();
+    }
+
+    ResourceCacheStats ResourceRuntimeCache::GetStats() const noexcept
+    {
+        std::lock_guard lock(m_mutex);
+        return m_stats;
+    }
+
+    std::size_t ResourceRuntimeCache::Trim() noexcept
+    {
+        std::lock_guard lock(m_mutex);
+        const auto before = m_stats.evictions;
+        TrimLocked();
+        return static_cast<std::size_t>(m_stats.evictions - before);
+    }
+
+    void ResourceRuntimeCache::TrimLocked() noexcept
+    {
+        while (m_stats.cpuResidentBytes > m_config.cpuBudgetBytes)
+        {
+            auto candidate = m_entries.end();
+            for (auto it = m_entries.begin(); it != m_entries.end(); ++it)
+            {
+                const auto& entry = it->second;
+                if (entry->state != ResourceState::Resident || !entry->payload || entry->payload.use_count() != 1)
+                    continue;
+                if (candidate == m_entries.end() || entry->lastUse < candidate->second->lastUse)
+                    candidate = it;
+            }
+            if (candidate == m_entries.end()) break;
+            auto& entry = candidate->second;
+            m_stats.cpuResidentBytes -= (std::min)(m_stats.cpuResidentBytes, entry->estimatedBytes);
+            entry->payload.reset();
+            entry->state = ResourceState::Evicted;
+            ++m_stats.evictions;
+            m_entries.erase(candidate);
+        }
+    }
+
+    void ResourceRuntimeCache::Complete(const std::shared_ptr<ResourceRequest::Entry>& entry,
+        ResourceStatus status, std::shared_ptr<const void> payload) noexcept
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = m_entries.find(entry->key);
+        if (found == m_entries.end() || found->second != entry ||
+            entry->key.projectEpoch != m_projectEpoch || m_stopping)
+        {
+            ++m_stats.staleCompletions;
+            if (!entry->completed)
+            {
+                entry->completed = true;
+                entry->state = ResourceState::Stale;
+                entry->error = ResourceError::StaleProject;
+                entry->message = "Late resource completion discarded.";
+                try { entry->promise.set_value({entry->state, entry->error, entry->message}); } catch (...) {}
+            }
+            return;
+        }
+
+        entry->completed = true;
+        entry->state = status.state;
+        entry->error = status.error;
+        entry->message = std::move(status.message);
+        if (status.Succeeded() && payload)
+        {
+            entry->payload = std::move(payload);
+            entry->lastUse = ++m_sequence;
+            m_stats.cpuResidentBytes += entry->estimatedBytes;
+            ++m_stats.resident;
+            TrimLocked();
+            if (entry->state == ResourceState::Evicted)
+                status = {ResourceState::Failed, ResourceError::BudgetExhausted, "Resource exceeds the CPU budget and could not be safely retained."};
+        }
+        else
+        {
+            if (status.state == ResourceState::Failed) ++m_stats.failed;
+            entry->payload.reset();
+        }
+        try { entry->promise.set_value(status); } catch (...) {}
+    }
+
+    void ResourceRuntimeCache::WorkerLoop() noexcept
+    {
+        for (;;)
+        {
+            WorkItem item;
+            {
+                std::unique_lock lock(m_mutex);
+                m_wake.wait(lock, [this] { return m_stopping || !m_queue.empty(); });
+                if (m_stopping && m_queue.empty()) return;
+                item = m_queue.top();
+                m_queue.pop();
+                if (m_stats.queued) --m_stats.queued;
+                if (item.entry->key.projectEpoch != m_projectEpoch || item.entry->completed)
+                    continue;
+                item.entry->state = ResourceState::Loading;
+                ++m_stats.loading;
+            }
+
+            ResourceStatus status{ResourceState::Failed, ResourceError::LoaderFailed, "Resource loader failed."};
+            std::shared_ptr<const void> payload;
+            try
+            {
+                if (m_stopSource.stop_requested())
+                    status = {ResourceState::Cancelled, ResourceError::Cancelled, "Resource loading was cancelled during shutdown."};
+                else
+                {
+                    payload = item.loader(m_stopSource.get_token());
+                    if (!payload) status = {ResourceState::Failed, ResourceError::EmptyPayload, "Resource loader returned an empty payload."};
+                    else status = {ResourceState::Resident, ResourceError::None, {}};
+                }
+            }
+            catch (const std::exception& error)
+            { status = {ResourceState::Failed, ResourceError::LoaderFailed, error.what()}; }
+            catch (...)
+            { status = {ResourceState::Failed, ResourceError::LoaderFailed, "Resource loader raised an unknown exception."}; }
+
+            {
+                std::lock_guard lock(m_mutex);
+                if (m_stats.loading) --m_stats.loading;
+            }
+            Complete(item.entry, std::move(status), std::move(payload));
+        }
+    }
+
+    void ResourceRuntimeCache::Shutdown() noexcept
+    {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_stopping) return;
+            m_stopping = true;
+            m_stopSource.request_stop();
+            while (!m_queue.empty())
+            {
+                auto entry = m_queue.top().entry;
+                m_queue.pop();
+                if (!entry->completed)
+                {
+                    entry->completed = true;
+                    entry->state = ResourceState::Cancelled;
+                    entry->error = ResourceError::Cancelled;
+                    entry->message = "Resource request cancelled by cache shutdown.";
+                    try { entry->promise.set_value({entry->state, entry->error, entry->message}); } catch (...) {}
+                }
+            }
+            m_stats.queued = 0;
+        }
+        m_wake.notify_all();
+        for (auto& worker : m_workers)
+            if (worker.joinable()) worker.join();
+        m_workers.clear();
+        std::lock_guard lock(m_mutex);
+        m_entries.clear();
+        m_stats.resident = 0;
+        m_stats.cpuResidentBytes = 0;
+    }
+}
