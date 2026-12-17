@@ -4,16 +4,29 @@ This directory is the canonical ownership boundary for runtime resource residenc
 
 ## Current repository status
 
-At the 2026-12-16 review, this directory contains architecture/documentation files only. The runtime implementation files described below are planned/expected entry points and are **not currently present in this directory**. Do not treat the design description as proof of an integrated runtime implementation.
+The module now contains a real CPU-side runtime residency core in addition to its architecture documents. The core is compiled into `GPlatformRuntime` and has a dedicated test executable when `GPLATFORM_BUILD_TESTS=ON`. The implementation is deliberately a first safe slice: it does not yet claim renderer/GPU integration or full runtime-consumer adoption.
 
-## Intended public entry point
+## Implemented public CPU residency API
 
-- Planned header: `include/GPlatform/Renderer/RuntimeAssetResolver.hpp`
-- Planned implementation: `src/RuntimeAssetResolver.cpp`
-- Intended namespace: `GPlatform::Renderer`
-- Intended main type: `RuntimeAssetResolver`
+- `include/GPlatform/Renderer/ResourceRuntimeCache.hpp`
+- `src/ResourceRuntimeCache.cpp`
+- Namespace: `GPlatform::Resources`
+- Main type: `ResourceRuntimeCache`
 
-The detailed implementation requirements, missing-file inventory, architecture boundaries, testing strategy, and phased roadmap are documented in [RESOURCE_MANAGEMENT_PIPELINE_ARCHITECTURE_AND_ROADMAP.md](RESOURCE_MANAGEMENT_PIPELINE_ARCHITECTURE_AND_ROADMAP.md).
+The cache provides:
+- A stable key containing asset ID, asset revision, importer version, project epoch, resource kind, and variant.
+- Explicit request states and stable error codes.
+- Bounded priority scheduling with worker threads and stop-token-aware loaders.
+- In-flight and resident request deduplication.
+- Shared-future completion and RAII `ResourceLease` ownership without exposing raw lifetime-sensitive pointers.
+- Project-epoch invalidation that prevents late results from being published into a newly opened project.
+- Estimated CPU-residency accounting, configurable budgets, and eviction only when the cache is the sole payload owner.
+- Retry after failed, cancelled, stale, or evicted entries.
+- Runtime counters for queue/load/residency, cache hits, deduplication, eviction, and stale completions.
+
+`ResourceRuntimeCache` is a CPU residency primitive. It is not yet the renderer's GPU resource owner, and the existing Level 5 `RuntimeAssetResolver` has not yet been migrated to this canonical module. The latter remains a synchronous consumer-side resolver and is explicitly a migration target, not evidence of this cache being integrated into frame rendering.
+
+The module is compiled as part of `GPlatformRuntime`. A focused `GPlatformResourceRuntimeCacheTests` target is registered when `GPLATFORM_BUILD_TESTS=ON`.
 
 ## Responsibilities
 
