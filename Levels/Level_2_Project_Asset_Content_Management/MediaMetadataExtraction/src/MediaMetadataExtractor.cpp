@@ -1,5 +1,4 @@
 #include "GPlatform/Project/MediaMetadataExtractor.hpp"
-#include "GPlatform/Project/AssetRegistry.hpp"
 #include <Windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -8,6 +7,9 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <chrono>
+#include <cctype>
+#include <system_error>
 #include <array>
 #include <iterator>
 #include <string>
@@ -218,14 +220,181 @@ namespace GPlatform::Project
 
     // Kept in this translation unit so callers cannot accidentally mark guessed
     // metadata as authoritative. Media Foundation/WIC failures leave fields empty.
-    bool ExtractAssetMetadata(const std::filesystem::path& path, AssetType type, AssetMetadata& metadata)
+    bool ExtractAssetMetadata(const std::filesystem::path& path, MediaKind kind, AssetMetadata& metadata)
     {
         metadata = {};
         ComScope com;
         if (!com.IsUsable()) return false;
-        if (type == AssetType::Texture) ReadImageMetadata(path, metadata);
-        else if (type == AssetType::Audio || type == AssetType::Video)
+        if (kind == MediaKind::Image) ReadImageMetadata(path, metadata);
+        else if (kind == MediaKind::Audio || kind == MediaKind::Video)
             ReadMediaFoundationMetadata(path, metadata);
         return metadata.imageMetadataAvailable || metadata.mediaMetadataAvailable;
+    }
+
+    MetadataExtractionResult ExtractMetadata(const MetadataExtractionRequest& request)
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto started = Clock::now();
+        MetadataExtractionResult result{};
+        result.detectedKind = request.declaredKind;
+
+        auto addDiagnostic = [&result](MetadataDiagnosticCode code, std::string message, bool error)
+        {
+            result.diagnostics.push_back({code, std::move(message), error});
+        };
+        auto finish = [&result, started]()
+        {
+            result.elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - started);
+            return result;
+        };
+
+        if (request.options.cancellation.stop_requested())
+        {
+            result.outcome = MetadataExtractionOutcome::Cancelled;
+            addDiagnostic(MetadataDiagnosticCode::Cancelled, "Extraction was cancelled before opening the source.", true);
+            return finish();
+        }
+        if (request.sourcePath.empty())
+        {
+            result.outcome = MetadataExtractionOutcome::InvalidInput;
+            addDiagnostic(MetadataDiagnosticCode::EmptyPath, "The source path is empty.", true);
+            return finish();
+        }
+
+        std::error_code error;
+        const auto linkStatus = std::filesystem::symlink_status(request.sourcePath, error);
+        if (error || !std::filesystem::exists(linkStatus))
+        {
+            result.outcome = MetadataExtractionOutcome::InvalidInput;
+            addDiagnostic(MetadataDiagnosticCode::MissingFile, "The source does not exist or cannot be inspected.", true);
+            return finish();
+        }
+        if (std::filesystem::is_symlink(linkStatus))
+        {
+            result.outcome = MetadataExtractionOutcome::InvalidInput;
+            addDiagnostic(MetadataDiagnosticCode::SymbolicLinkRejected, "Symbolic-link media sources are rejected by the extraction boundary.", true);
+            return finish();
+        }
+        if (!std::filesystem::is_regular_file(linkStatus))
+        {
+            result.outcome = MetadataExtractionOutcome::InvalidInput;
+            addDiagnostic(MetadataDiagnosticCode::NotRegularFile, "The source is not a regular file.", true);
+            return finish();
+        }
+
+        result.sourceSizeBytes = std::filesystem::file_size(request.sourcePath, error);
+        if (error)
+        {
+            result.outcome = MetadataExtractionOutcome::InvalidInput;
+            addDiagnostic(MetadataDiagnosticCode::MissingFile, "The source size could not be established.", true);
+            return finish();
+        }
+        if (request.options.maximumInputBytes == 0 ||
+            result.sourceSizeBytes > request.options.maximumInputBytes)
+        {
+            result.outcome = MetadataExtractionOutcome::InvalidInput;
+            addDiagnostic(MetadataDiagnosticCode::InputTooLarge, "The source exceeds the configured input-byte limit.", true);
+            return finish();
+        }
+
+        MediaKind kind = request.declaredKind;
+        if (kind == MediaKind::Unknown)
+        {
+            auto extension = request.sourcePath.extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(),
+                [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+            if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
+                extension == ".bmp" || extension == ".tif" || extension == ".tiff" ||
+                extension == ".gif" || extension == ".ico" || extension == ".webp")
+                kind = MediaKind::Image;
+            else if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" ||
+                extension == ".flac" || extension == ".aac" || extension == ".m4a" ||
+                extension == ".wma" || extension == ".aiff")
+                kind = MediaKind::Audio;
+            else if (extension == ".mp4" || extension == ".mov" || extension == ".mkv" ||
+                extension == ".avi" || extension == ".wmv" || extension == ".webm" ||
+                extension == ".m4v")
+                kind = MediaKind::Video;
+        }
+        result.detectedKind = kind;
+        if (kind == MediaKind::Unknown)
+        {
+            result.outcome = MetadataExtractionOutcome::Unsupported;
+            addDiagnostic(MetadataDiagnosticCode::UnsupportedKind, "No image/audio/video provider is registered for this source kind.", false);
+            return finish();
+        }
+
+        result.providerId = kind == MediaKind::Image ? "windows.wic.image" : "windows.media-foundation.audio-video";
+        result.providerVersion = "windows-sdk";
+        if (request.options.cancellation.stop_requested())
+        {
+            result.outcome = MetadataExtractionOutcome::Cancelled;
+            addDiagnostic(MetadataDiagnosticCode::Cancelled, "Extraction was cancelled before provider invocation.", true);
+            return finish();
+        }
+
+        if (!ExtractAssetMetadata(request.sourcePath, kind, result.metadata))
+        {
+            result.outcome = MetadataExtractionOutcome::Failed;
+            addDiagnostic(MetadataDiagnosticCode::ProviderFailure, "The selected Windows provider could not obtain usable metadata.", true);
+            return finish();
+        }
+
+        bool truncated = false;
+        std::uint64_t usedBytes = 0;
+        std::vector<std::pair<std::string, std::string>> boundedTags;
+        boundedTags.reserve(std::min<std::size_t>(result.metadata.metadataTags.size(), request.options.maximumTagCount));
+        for (auto& tag : result.metadata.metadataTags)
+        {
+            if (request.options.cancellation.stop_requested())
+            {
+                result.outcome = MetadataExtractionOutcome::Cancelled;
+                result.metadata.metadataTags = std::move(boundedTags);
+                addDiagnostic(MetadataDiagnosticCode::Cancelled, "Extraction was cancelled while applying metadata limits.", true);
+                return finish();
+            }
+            if (!request.options.retainIccProfile &&
+                (tag.first == "ICC.ProfileHex" || tag.first == "ICC.ProfileBytes"))
+            {
+                truncated = true;
+                continue;
+            }
+            const std::uint64_t tagBytes = static_cast<std::uint64_t>(tag.first.size()) + tag.second.size();
+            if (boundedTags.size() >= request.options.maximumTagCount ||
+                tag.second.size() > request.options.maximumTagValueBytes ||
+                tagBytes > request.options.maximumMetadataBytes -
+                    std::min(usedBytes, request.options.maximumMetadataBytes))
+            {
+                truncated = true;
+                continue;
+            }
+            usedBytes += tagBytes;
+            boundedTags.push_back(std::move(tag));
+        }
+        result.metadata.metadataTags = std::move(boundedTags);
+        result.metadataBytes = usedBytes;
+
+        if (request.options.cancellation.stop_requested())
+        {
+            result.outcome = MetadataExtractionOutcome::Cancelled;
+            addDiagnostic(MetadataDiagnosticCode::Cancelled, "Extraction was cancelled before result publication.", true);
+            return finish();
+        }
+        if (request.options.maximumDuration.count() > 0 &&
+            Clock::now() - started > request.options.maximumDuration)
+        {
+            result.outcome = MetadataExtractionOutcome::TimedOut;
+            addDiagnostic(MetadataDiagnosticCode::ProviderFailure,
+                "Provider execution exceeded the requested duration; the synchronous Windows API call could not be preempted.", true);
+            return finish();
+        }
+        if (truncated)
+        {
+            result.outcome = MetadataExtractionOutcome::Partial;
+            addDiagnostic(MetadataDiagnosticCode::MetadataTruncated, "Metadata was truncated to the configured tag and byte limits.", false);
+        }
+        else
+            result.outcome = MetadataExtractionOutcome::Success;
+        return finish();
     }
 }
