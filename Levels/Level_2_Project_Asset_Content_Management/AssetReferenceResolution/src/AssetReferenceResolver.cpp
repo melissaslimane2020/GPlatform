@@ -818,6 +818,7 @@ namespace GPlatform::Project
             }
 
             RebindPlan candidate{};
+            candidate.registryIdentity = &m_registry;
             candidate.registryGeneration = snapshot->generation;
             candidate.registryNamespace = snapshot->registryNamespace;
             candidate.sourceReferences = references;
@@ -891,7 +892,8 @@ namespace GPlatform::Project
                 return false;
 
             const auto snapshot = m_registry.CaptureSnapshot();
-            if (!snapshot || snapshot->generation != plan.registryGeneration ||
+            if (plan.registryIdentity != &m_registry || !snapshot ||
+                snapshot->generation != plan.registryGeneration ||
                 snapshot->registryNamespace != plan.registryNamespace)
             {
                 plan.status = RebindPlanStatus::StaleRegistry;
