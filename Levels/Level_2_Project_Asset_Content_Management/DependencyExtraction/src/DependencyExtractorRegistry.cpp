@@ -414,6 +414,8 @@ namespace GPlatform::Project
                         {
                             if (!it.value().is_string())
                             { error = "glTF URI property must contain a JSON string."; return false; }
+                            if (uris.size() >= 100000)
+                            { error = "glTF reference count exceeds the hard per-file limit."; return false; }
                             uris.push_back(it.value().get<std::string>());
                         }
                         else if (!self(self, it.value())) return false;
