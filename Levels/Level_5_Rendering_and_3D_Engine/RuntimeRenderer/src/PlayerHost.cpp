@@ -49,7 +49,6 @@ namespace
             return 0;
         case WM_DESTROY:
             if (player) player->RequestStop();
-            PostQuitMessage(0);
             return 0;
         default:
             if (player && !inputMessageForwarded)
