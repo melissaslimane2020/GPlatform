@@ -2,13 +2,16 @@
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/AssetImport/ImportSession.hpp"
 #include "GPlatform/Project/AssetImport/ImporterRegistry.hpp"
+#include "GPlatform/Project/AssetImport/ContentAddressedStore.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 #include <cassert>
 #include <chrono>
+#include <cstring>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <span>
 #include <thread>
 namespace {
 class TemporaryDirectory final {
@@ -92,6 +95,19 @@ int main(){
  assert(!resolver.ResolveDependencyFile(root/"Assets"/"Models"/"mesh.obj","../../../outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::PathOutsideProject);
  assert(!AssetPipeline::ImportInterchange(root/"Assets"/"Models"/"escape.gltf",ImportLimits{},root));
+ std::string shaPayload="abc";
+ const auto shaBytes=std::as_bytes(std::span(shaPayload.data(),shaPayload.size()));
+ const auto sha=ContentHash::Compute(shaBytes);
+ assert(sha && sha.value->Hex()=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+ ContentAddressedStore contentStore(root/"Cache");
+ assert(contentStore.IsReady());
+ const auto storedHash=contentStore.Put(shaBytes);
+ assert(storedHash && *storedHash.value==*sha.value);
+ const auto loadedBlob=contentStore.Get(*storedHash.value,16);
+ assert(loadedBlob && loadedBlob.value->size()==3);
+ assert(std::memcmp(loadedBlob.value->data(),shaPayload.data(),3)==0);
+ assert(contentStore.Contains(*storedHash.value));
+ assert(contentStore.Erase(*storedHash.value));
  ImporterRegistry importerRegistry;
  auto assimpImporter=CreateAssimpCIRImporter();
  assert(importerRegistry.Register(assimpImporter));
