@@ -16,11 +16,13 @@ int main(){
  assert(full_snapshot && full_snapshot->capacity_blocks==32);
  assert(full_snapshot->in_use_blocks==32 && full_snapshot->available_blocks==0);
  assert(full_snapshot->peak_in_use_blocks==32 && full_snapshot->acquire_failures==1);
+ assert(full_snapshot->in_use_bytes==2048 && full_snapshot->peak_in_use_bytes==2048);
  assert(full_snapshot->backing_bytes==2048);
  for(auto* p:blocks)manager.deallocate_to_pool("scene-components",p);
  auto empty_snapshot=manager.pool_snapshot("scene-components");
  assert(empty_snapshot && empty_snapshot->in_use_blocks==0);
  assert(empty_snapshot->available_blocks==32 && empty_snapshot->peak_in_use_blocks==32);
+ assert(empty_snapshot->in_use_bytes==0 && empty_snapshot->peak_in_use_bytes==2048);
  assert(manager.pool("scene-components")->available()==32);
  auto* tracked=manager.allocate(256);assert(tracked&&manager.live_bytes()==256);
  manager.deallocate(tracked);assert(manager.live_allocations()==0);
