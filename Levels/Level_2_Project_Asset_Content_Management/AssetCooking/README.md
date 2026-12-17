@@ -20,7 +20,7 @@ Level 6 is a consumer of runtime-ready package contracts; it does not own cooker
 
 ## Implemented behavior — source-level status
 
-The current implementation is a dependency-aware project archive/package workflow. It supports GPACK versions 1–3 compatibility paths as implemented in the package source, SHA-256 integrity records for the modern format, explicit asset inclusion, progress/cancellation callbacks, staged extraction and project export orchestration.
+The current implementation is a dependency-aware project archive/package workflow. It supports GPACK versions 1–3 compatibility paths as implemented in the package source, SHA-256 integrity records for version 3, explicit asset inclusion, progress/cancellation callbacks, staged extraction and project export orchestration. The version 3 writer now hashes the exact byte stream it writes into the package and back-patches that digest; version 2 entries are written without the version 3 digest field, matching the reader layout. These source changes have not yet been built or tested.
 
 **It is not yet a complete asset compiler pipeline.** Mesh/texture/audio/shader/animation target conversion, CookTarget/CookProfile, deterministic output guarantees, Derived Data Cache, digital signatures/authenticity, package compression, chunk streaming, patching and a runtime package reader are not claimed as implemented.
 
