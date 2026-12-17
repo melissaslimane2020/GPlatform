@@ -29,9 +29,17 @@ namespace GPlatform::Resources
         SnapshotAssetKind dependencyKind = SnapshotAssetKind::Material;
     };
 
+    struct SnapshotMaterialBinding final
+    {
+        std::string materialName;
+        std::string materialAssetId;
+        std::string textureAssetId;
+    };
+
     struct SnapshotAssetDependencyGraph final
     {
         std::vector<SnapshotDependencyNode> nodes;
+        std::vector<SnapshotMaterialBinding> materialBindings;
         std::vector<SnapshotDependencyEdge> edges;
         std::string error;
 
