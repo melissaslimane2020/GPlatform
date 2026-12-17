@@ -79,6 +79,7 @@ namespace GPlatform::Project
         [[nodiscard]] bool PersistPendingJobsLocked();
 
         mutable std::mutex m_mutex;
+        std::mutex m_lifecycleMutex;
         std::condition_variable m_condition;
         std::deque<std::shared_ptr<Job>> m_queue;
         std::unordered_map<std::uint64_t, std::shared_ptr<Job>> m_jobs;
