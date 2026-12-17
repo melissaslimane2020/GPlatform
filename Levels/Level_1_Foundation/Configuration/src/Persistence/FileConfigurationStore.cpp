@@ -2,11 +2,15 @@
 #include "GPlatform/Configuration/ConfigurationSerializer.hpp"
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <utility>
 #include <limits>
+#include <string_view>
+#include <thread>
+#include <utility>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -16,83 +20,235 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace GPlatform::Configuration {
 namespace {
 constexpr std::uintmax_t kMaximumConfigurationFileBytes = 16u * 1024u * 1024u;
+constexpr std::string_view kSnapshotHeader = "GPCS1\n";
+std::atomic<std::uint64_t> gTemporarySequence{0};
+
+std::string UniqueSiblingPath(const std::string& target, std::string_view role) {
+    const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto sequence = gTemporarySequence.fetch_add(1, std::memory_order_relaxed);
+    const auto thread = std::hash<std::thread::id>{}(std::this_thread::get_id());
+    return target + "." + std::string(role) + "." + std::to_string(tick) + "." +
+           std::to_string(thread) + "." + std::to_string(sequence);
+}
+
+bool FlushFileToStorage(const std::filesystem::path& path, std::string& error) {
+#if defined(_WIN32)
+    HANDLE handle = ::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        error = "CreateFileW failed while flushing temporary configuration";
+        return false;
+    }
+    const BOOL ok = ::FlushFileBuffers(handle);
+    const DWORD code = ok ? ERROR_SUCCESS : ::GetLastError();
+    ::CloseHandle(handle);
+    if (!ok) {
+        error = "FlushFileBuffers failed with Win32 error " + std::to_string(code);
+        return false;
+    }
+    return true;
+#else
+    const int fd = ::open(path.c_str(), O_RDONLY);
+    if (fd < 0) {
+        error = "open failed while flushing temporary configuration";
+        return false;
+    }
+    const int result = ::fsync(fd);
+    const int savedErrno = errno;
+    ::close(fd);
+    if (result != 0) {
+        error = "fsync failed with errno " + std::to_string(savedErrno);
+        return false;
+    }
+    return true;
+#endif
+}
+
+bool FlushDirectory(const std::filesystem::path& directory, std::string& error) {
+#if defined(_WIN32)
+    (void)directory;
+    (void)error;
+    // MOVEFILE_WRITE_THROUGH is used for the replacement operation on Windows.
+    return true;
+#else
+    const auto actualDirectory = directory.empty() ? std::filesystem::path(".") : directory;
+    const int fd = ::open(actualDirectory.c_str(), O_RDONLY | O_DIRECTORY);
+    if (fd < 0) {
+        error = "Cannot open configuration directory for fsync";
+        return false;
+    }
+    const int result = ::fsync(fd);
+    const int savedErrno = errno;
+    ::close(fd);
+    if (result != 0) {
+        error = "Directory fsync failed with errno " + std::to_string(savedErrno);
+        return false;
+    }
+    return true;
+#endif
+}
+
+ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& data,
+                                                               const std::string& path) {
+    ConfigurationSnapshot snapshot;
+    std::string_view payload(data);
+    if (payload.substr(0, kSnapshotHeader.size()) == kSnapshotHeader) {
+        const auto revisionStart = kSnapshotHeader.size();
+        const auto revisionEnd = payload.find('\n', revisionStart);
+        if (revisionEnd == std::string_view::npos || revisionEnd == revisionStart) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Corrupt, "Snapshot revision metadata is malformed", path);
+        }
+        std::uint64_t revision{};
+        const auto token = payload.substr(revisionStart, revisionEnd - revisionStart);
+        const auto parsed = std::from_chars(token.data(), token.data() + token.size(), revision);
+        if (parsed.ec != std::errc{} || parsed.ptr != token.data() + token.size()) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Corrupt, "Snapshot revision metadata is invalid", path);
+        }
+        snapshot.revision = revision;
+        payload.remove_prefix(revisionEnd + 1);
+    }
+    ConfigurationDeserializer deserializer;
+    auto values = deserializer.Deserialize(payload);
+    if (!values) return values.Error();
+    snapshot.values = std::move(values.Value());
+    return snapshot;
+}
 
 class FileStore final : public ConfigurationStore {
     std::string path_;
 
-public:
-    explicit FileStore(std::string path) : path_(std::move(path)) {}
-
-    ConfigurationResult<ConfigurationSnapshot> Load() override {
+    ConfigurationResult<ConfigurationSnapshot> ReadOne(const std::string& filePath) {
         std::error_code sizeError;
-        const auto size = std::filesystem::file_size(path_, sizeError);
+        const auto size = std::filesystem::file_size(filePath, sizeError);
         if (sizeError) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Io, "Cannot determine configuration file size: " + sizeError.message(), path_);
+                ConfigurationErrorCode::Io, "Cannot determine configuration file size: " + sizeError.message(), filePath);
         }
         if (size > kMaximumConfigurationFileBytes) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Corrupt, "Configuration file exceeds the 16 MiB limit", path_);
+                ConfigurationErrorCode::Corrupt, "Configuration file exceeds the 16 MiB limit", filePath);
         }
-
-        std::ifstream file(path_, std::ios::binary);
+        std::ifstream file(filePath, std::ios::binary);
         if (!file) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Io, "Cannot open configuration file", path_);
+                ConfigurationErrorCode::Io, "Cannot open configuration file", filePath);
         }
-
         std::string data(static_cast<std::size_t>(size), '\0');
         if (size > 0) {
             file.read(data.data(), static_cast<std::streamsize>(size));
             if (file.gcount() != static_cast<std::streamsize>(size) || file.bad()) {
                 return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                    ConfigurationErrorCode::Io, "Failed or incomplete read of configuration file", path_);
+                    ConfigurationErrorCode::Io, "Failed or incomplete read of configuration file", filePath);
             }
         }
-        char unexpectedByte{};
-        if (file.get(unexpectedByte)) {
+        char extra{};
+        if (file.get(extra)) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Corrupt, "Configuration file changed while being read", path_);
+                ConfigurationErrorCode::Corrupt, "Configuration file changed while being read", filePath);
         }
         if (!file.eof() && file.fail()) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Io, "Failed while checking configuration file boundary", path_);
+                ConfigurationErrorCode::Io, "Failed while checking configuration file boundary", filePath);
         }
+        return ParseSnapshotFile(data, filePath);
+    }
 
-        ConfigurationDeserializer deserializer;
-        auto parsed = deserializer.Deserialize(data);
-        if (!parsed) return parsed.Error();
+public:
+    explicit FileStore(std::string path) : path_(std::move(path)) {}
 
-        ConfigurationSnapshot snapshot;
-        snapshot.values = std::move(parsed.Value());
-        return snapshot;
+    ConfigurationResult<ConfigurationSnapshot> Load() override {
+        auto primary = ReadOne(path_);
+        if (primary) return primary;
+
+        const auto backupPath = path_ + ".bak";
+        auto backup = ReadOne(backupPath);
+        if (backup) return backup;
+        return primary.Error();
     }
 
     ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
         ConfigurationSerializer serializer;
-        auto data = serializer.Serialize(snapshot.values);
-        if (!data) return data.Error();
+        auto encoded = serializer.Serialize(snapshot.values);
+        if (!encoded) return encoded.Error();
 
-        const auto temporaryPath = path_ + ".tmp";
+        std::string data(kSnapshotHeader);
+        data += std::to_string(snapshot.revision);
+        data.push_back('\n');
+        data += encoded.Value();
+        if (data.size() > kMaximumConfigurationFileBytes) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::InvalidArgument, "Serialized snapshot exceeds the 16 MiB limit", path_);
+        }
+
+        const auto temporaryPath = UniqueSiblingPath(path_, "tmp");
+        const auto backupTemporaryPath = UniqueSiblingPath(path_, "bak.tmp");
         {
-            std::ofstream file(temporaryPath, std::ios::binary | std::ios::trunc);
+            std::ofstream file(temporaryPath, std::ios::binary | std::ios::out);
             if (!file) {
                 return ConfigurationResult<void>::Failure(
-                    ConfigurationErrorCode::Io, "Cannot create temporary configuration file", temporaryPath);
+                    ConfigurationErrorCode::Io, "Cannot create unique temporary configuration file", temporaryPath);
             }
-            file.write(data.Value().data(), static_cast<std::streamsize>(data.Value().size()));
+            file.write(data.data(), static_cast<std::streamsize>(data.size()));
             file.flush();
             if (!file) {
                 file.close();
-                std::error_code cleanupError;
-                std::filesystem::remove(temporaryPath, cleanupError);
+                std::error_code ignored;
+                std::filesystem::remove(temporaryPath, ignored);
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Io, "Failed writing temporary configuration file", temporaryPath);
+            }
+        }
+
+        std::string flushError;
+        if (!FlushFileToStorage(temporaryPath, flushError)) {
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, flushError, temporaryPath);
+        }
+
+        // Preserve the last committed primary as a recoverable backup before replacement.
+        std::error_code existsError;
+        const bool primaryExists = std::filesystem::exists(path_, existsError);
+        if (existsError) {
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Io, "Cannot inspect existing configuration: " + existsError.message(), path_);
+        }
+        if (primaryExists) {
+            std::error_code copyError;
+            std::filesystem::copy_file(path_, backupTemporaryPath,
+                                       std::filesystem::copy_options::overwrite_existing, copyError);
+            if (copyError) {
+                std::error_code ignored;
+                std::filesystem::remove(temporaryPath, ignored);
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Io, "Cannot stage previous configuration backup: " + copyError.message(), path_);
+            }
+            if (!FlushFileToStorage(backupTemporaryPath, flushError)) {
+                std::error_code ignored;
+                std::filesystem::remove(temporaryPath, ignored);
+                std::filesystem::remove(backupTemporaryPath, ignored);
+                return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, flushError, backupTemporaryPath);
+            }
+            std::error_code backupRenameError;
+            std::filesystem::rename(backupTemporaryPath, path_ + ".bak", backupRenameError);
+            if (backupRenameError) {
+                std::error_code ignored;
+                std::filesystem::remove(temporaryPath, ignored);
+                std::filesystem::remove(backupTemporaryPath, ignored);
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Io, "Cannot publish configuration backup: " + backupRenameError.message(), path_ + ".bak");
             }
         }
 
@@ -102,23 +258,25 @@ public:
         if (!::MoveFileExW(temporaryFile.c_str(), destinationFile.c_str(),
                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
             const auto error = ::GetLastError();
-            std::error_code cleanupError;
-            std::filesystem::remove(temporaryPath, cleanupError);
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Io,
-                "Atomic configuration replacement failed with Win32 error " + std::to_string(error),
-                path_);
+                "Atomic configuration replacement failed with Win32 error " + std::to_string(error), path_);
         }
 #else
         std::error_code renameError;
         std::filesystem::rename(temporaryPath, path_, renameError);
         if (renameError) {
-            std::error_code cleanupError;
-            std::filesystem::remove(temporaryPath, cleanupError);
-            return ConfigurationResult<void>::Failure(
-                ConfigurationErrorCode::Io, renameError.message(), path_);
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, renameError.message(), path_);
         }
 #endif
+        const auto parent = std::filesystem::path(path_).parent_path();
+        if (!FlushDirectory(parent, flushError)) {
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, flushError, parent.string());
+        }
         return ConfigurationResult<void>::Success();
     }
 };
