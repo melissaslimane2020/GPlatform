@@ -107,7 +107,7 @@ namespace GPlatform::Project
             if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 ||
                 width > 16384 || height > 16384) return {};
             const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
-            if (byteCount > 512ULL * 1024ULL * 1024ULL) return {};
+            if (byteCount > 256ULL * 1024ULL * 1024ULL) return {};
             ComPtr<IWICFormatConverter> converter;
             if (FAILED(factory->CreateFormatConverter(&converter)) ||
                 FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
@@ -387,7 +387,7 @@ namespace GPlatform::Project
         if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 ||
             width > 16384 || height > 16384) return {};
         const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
-        if (byteCount > (512ULL * 1024ULL * 1024ULL)) return {};
+        if (byteCount > (256ULL * 1024ULL * 1024ULL)) return {};
         ComPtr<IWICFormatConverter> converter;
         if (FAILED(factory->CreateFormatConverter(&converter))) return {};
         if (FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
