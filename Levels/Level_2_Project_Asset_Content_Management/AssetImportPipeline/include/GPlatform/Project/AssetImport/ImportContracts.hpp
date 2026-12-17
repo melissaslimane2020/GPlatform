@@ -1,5 +1,4 @@
 #pragma once
-#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -11,12 +10,6 @@ struct ImportLimits {
  std::uintmax_t maxSourceFileBytes = 512ULL * 1024ULL * 1024ULL;
  std::uintmax_t maxDecodedImageBytes = 256ULL * 1024ULL * 1024ULL;
  std::uint32_t maxImageDimension = 16384;
- std::uint64_t maxVertices = 10'000'000;
- std::uint64_t maxIndices = 30'000'000;
- std::uint32_t maxMaterials = 4096;
- std::uint32_t maxDependencies = 16384;
- std::uint32_t maxDependencyDepth = 32;
- std::chrono::milliseconds maxElapsedTime{120000};
 };
 enum class DiagnosticSeverity : std::uint8_t { Info, Warning, Error };
 enum class ImportStage : std::uint8_t { PathResolution, Preflight, Probe, Parse, Decode, Normalize, Validate, Publish };
