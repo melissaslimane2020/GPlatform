@@ -3,6 +3,7 @@
 #include "GPlatform/Project/AssetImport/ImportSession.hpp"
 #include "GPlatform/Project/AssetImport/ImporterRegistry.hpp"
 #include "GPlatform/Project/AssetImport/ContentAddressedStore.hpp"
+#include "GPlatform/Project/AssetImport/DependencyAwareArtifactStore.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 #include <cassert>
 #include <chrono>
@@ -40,6 +41,11 @@ int main(){
   "v 0 0 0\nv 2 0 0\nv 2 1 0\nv 1 1 0\nv 1 2 0\nv 0 2 0\nf 1 2 3 4 5 6\n");
  WriteFile(root/"Assets"/"Models"/"materials.mtl",
   "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
+ WriteFile(root/"Assets"/"Textures"/"albedo.png","texture-v1");
+ WriteFile(root/"Assets"/"Models"/"dependency.obj",
+  "mtllib materials.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+ WriteFile(root/"Assets"/"Models"/"materials.mtl",
+  "newmtl surface\nmap_Kd ../Textures/albedo.png\n");
  WriteFile(root/"Assets"/"Textures"/"albedo map.png","image");
  WriteFile(root.parent_path()/"outside.obj","outside");
  WriteFile(root.parent_path()/"outside.bin",std::string(42,'\0'));
@@ -95,6 +101,41 @@ int main(){
  assert(!resolver.ResolveDependencyFile(root/"Assets"/"Models"/"mesh.obj","../../../outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::PathOutsideProject);
  assert(!AssetPipeline::ImportInterchange(root/"Assets"/"Models"/"escape.gltf",ImportLimits{},root));
+ SecureAssetFileReader secureReader(root);
+ assert(secureReader.IsReady());
+ const auto pinnedRead=secureReader.Read("Assets/Models/triangle.obj");
+ assert(pinnedRead && !pinnedRead.value->empty());
+ const auto pinnedStamp=secureReader.Capture("Assets/Models/triangle.obj");
+ assert(pinnedStamp && pinnedStamp.value->sizeBytes==pinnedRead.value->size());
+ const auto escapedRead=secureReader.Read("../outside.obj");
+ assert(!escapedRead);
+ DependencyAwareArtifactStore dependencyStore(root,root/"ImportCache");
+ assert(dependencyStore.IsReady());
+ const auto transitive=dependencyStore.DiscoverDependencies("Assets/Models/dependency.obj",GPlatform::Project::AssetType::Model);
+ assert(transitive && transitive.value->size()==2);
+ const auto dependencySource=dependencyStore.Capture("Assets/Models/dependency.obj");
+ assert(dependencySource);
+ AssetImportManifest manifest;
+ manifest.assetId="asset-model-001"; manifest.importerId="gplatform.assimp.cir";
+ manifest.source=*dependencySource.value; manifest.dependencies=*transitive.value;
+ std::string artifactA="normalized-scene";
+ std::string artifactB="thumbnail-payload";
+ std::vector<ArtifactPayload> artifactPayloads{
+  {"scene.cir",std::vector<std::byte>(std::as_bytes(std::span(artifactA.data(),artifactA.size())).begin(),
+                                      std::as_bytes(std::span(artifactA.data(),artifactA.size())).end())},
+  {"preview.bin",std::vector<std::byte>(std::as_bytes(std::span(artifactB.data(),artifactB.size())).begin(),
+                                        std::as_bytes(std::span(artifactB.data(),artifactB.size())).end())}};
+ const auto committed=dependencyStore.Commit(manifest,artifactPayloads);
+ assert(committed && committed.value->artifacts.size()==2);
+ assert(dependencyStore.IsFresh("asset-model-001"));
+ const auto cachedScene=dependencyStore.ReadArtifact("asset-model-001","scene.cir");
+ assert(cachedScene && cachedScene.value->size()==artifactA.size());
+ WriteFile(root/"Assets"/"Textures"/"albedo.png","texture-v2");
+ const auto invalidated=dependencyStore.FindInvalidatedDependents("Assets/Textures/albedo.png");
+ assert(invalidated.size()==1 && invalidated.front()=="asset-model-001");
+ assert(!dependencyStore.IsFresh("asset-model-001"));
+ assert(dependencyStore.Invalidate("asset-model-001"));
+ assert(!dependencyStore.Load("asset-model-001"));
  std::string shaPayload="abc";
  const auto shaBytes=std::as_bytes(std::span(shaPayload.data(),shaPayload.size()));
  const auto sha=ContentHash::Compute(shaBytes);
