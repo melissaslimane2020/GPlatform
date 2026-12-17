@@ -7,7 +7,11 @@ namespace GPlatform::Diagnostics::Adapters {
 
 inline void AttachTraceContext(GPlatform::Events::EventContext& event,
     const TraceContext& trace) {
-    if (!trace.Valid()) return;
+    event.traceIdHex.clear();
+    event.spanId.clear();
+    event.parentSpanId.clear();
+    event.traceFlags = 0;
+    if (!trace.Valid() || trace.traceId.value.size() != 32 || trace.spanId.size() != 16) return;
     event.traceIdHex = trace.traceId.value;
     event.spanId = trace.spanId;
     event.parentSpanId = trace.parentSpanId;
@@ -21,6 +25,7 @@ inline void AttachTraceContext(GPlatform::Events::EventContext& event,
     trace.spanId = event.spanId;
     trace.parentSpanId = event.parentSpanId;
     trace.flags = event.traceFlags;
+    if (trace.traceId.value.size() != 32 || trace.spanId.size() != 16) return {};
     return trace;
 }
 
