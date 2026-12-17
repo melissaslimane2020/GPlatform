@@ -35,7 +35,7 @@
 
 - Added the first implemented CPU runtime residency core: typed resource keys/states/errors, bounded priority worker queue, in-flight deduplication, shared-future requests, RAII leases, project-epoch invalidation, retryable failures, CPU budget accounting, and safe eviction of unleased payloads.
 - Integrated the implementation source into `GPlatformRuntime` and registered a focused lifecycle test executable under `GPLATFORM_BUILD_TESTS`.
-- GPU upload/destruction, renderer adoption, dependency graph, per-consumer cancellation, streaming, and cross-platform device-reset handling remain unimplemented.
+- At that initial CPU-cache-only stage, renderer adoption, dependency graph, per-consumer cancellation, streaming, and cross-platform device-reset handling remained unimplemented; later entries below record the dependency and renderer-binding work.
 - The new tests were added but have not been compiled or executed in this implementation pass.
 
 
@@ -49,6 +49,6 @@
 - OBJ/MTL dependencies are independently represented. Interchange material definitions embedded only in FBX/glTF importer output do not yet have independent registry identity; their external indexed textures are separated.
 - No build, CTest, runtime, GPU, sanitizer, or benchmark result is claimed.
 
-- Added one cache variant per named MTL material so multiple materials in a single .mtl file remain distinct and reusable; mesh draw batches bind to the matching material variant.
+- Added one cache variant per named MTL material so multiple materials in a single .mtl file remain distinct and reusable; mesh draw batches bind to the matching material variant. Only material names referenced by the mesh are scheduled, and conflicting duplicate names across MTL libraries fail deterministically.
 - Removed synchronous external texture decoding from renderer material/model setters. The renderer now attaches GPU texture views by the independently loaded texture asset ID as those resources become available.
-- Extended cache tests to prove two parent leases share one dependency load and that eviction occurs only after the final lease is released.
+- Extended cache tests to prove two parent leases share one dependency load, named material variants do not alias, and eviction occurs only after the final lease is released. Dependency graph tests cover shared textures, named material variants, missing indexed dependencies, and dependency-count limits.
