@@ -200,7 +200,9 @@ namespace GPlatform::Project
             std::error_code error;
             const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory(), error);
             if (error || root.empty()) return false;
-            const auto timelineFile = std::filesystem::weakly_canonical(timelinePath, error);
+            const auto timelineCandidate = timelinePath.is_absolute()
+                ? timelinePath : root / timelinePath;
+            const auto timelineFile = std::filesystem::weakly_canonical(timelineCandidate, error);
             if (error || !IsWithinProject(root, timelineFile) ||
                 !std::filesystem::is_regular_file(timelineFile, error) || error) return false;
             const auto assetRoot = std::filesystem::weakly_canonical(
@@ -219,7 +221,9 @@ namespace GPlatform::Project
             for (std::size_t i = 0; i < scenePaths.size(); ++i)
             {
                 if (!scenes[i]) return false;
-                const auto sceneFile = std::filesystem::weakly_canonical(scenePaths[i], error);
+                const auto sceneCandidate = scenePaths[i].is_absolute()
+                    ? scenePaths[i] : root / scenePaths[i];
+                const auto sceneFile = std::filesystem::weakly_canonical(sceneCandidate, error);
                 if (error || !IsWithinProject(root, sceneFile) ||
                     !std::filesystem::is_regular_file(sceneFile, error) || error) return false;
                 const auto relative = sceneFile.lexically_relative(root);
@@ -500,7 +504,9 @@ namespace GPlatform::Project
             std::error_code pathError;
             const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory(), pathError);
             if (pathError || root.empty()) return false;
-            const auto timelineFile = std::filesystem::weakly_canonical(timelinePath, pathError);
+            const auto timelineCandidate = timelinePath.is_absolute()
+                ? timelinePath : root / timelinePath;
+            const auto timelineFile = std::filesystem::weakly_canonical(timelineCandidate, pathError);
             if (pathError || !IsWithinProject(root, timelineFile)) return false;
             std::vector<std::filesystem::path> expectedFiles{
                 timelineFile.lexically_relative(root)};
@@ -511,7 +517,9 @@ namespace GPlatform::Project
             for (std::size_t i = 0; i < scenePaths.size(); ++i)
             {
                 if (!scenes[i]) return false;
-                const auto sceneFile = std::filesystem::weakly_canonical(scenePaths[i], pathError);
+                const auto sceneCandidate = scenePaths[i].is_absolute()
+                    ? scenePaths[i] : root / scenePaths[i];
+                const auto sceneFile = std::filesystem::weakly_canonical(sceneCandidate, pathError);
                 if (pathError || !IsWithinProject(root, sceneFile)) return false;
                 const auto relative = sceneFile.lexically_relative(root);
                 if (relative.empty() ||
