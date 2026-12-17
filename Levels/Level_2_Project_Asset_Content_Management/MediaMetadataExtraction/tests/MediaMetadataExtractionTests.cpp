@@ -141,6 +141,21 @@ int main()
         foundMismatch = foundMismatch || diagnostic.code == MetadataDiagnosticCode::DeclaredKindMismatch;
     Require(foundMismatch, "a mismatching declared kind must be reported");
 
+    const auto wrongExtension = root / "png-disguised-as-video.mp4";
+    std::filesystem::copy_file(png, wrongExtension,
+        std::filesystem::copy_options::overwrite_existing, error);
+    Require(!error, "could not create extension-mismatch fixture");
+    MetadataExtractionRequest extensionMismatch{};
+    extensionMismatch.sourcePath = wrongExtension;
+    result = ExtractMetadata(extensionMismatch);
+    Require(result.detectedKind == MediaKind::Image,
+        "content signature must outrank a misleading media extension");
+    bool foundExtensionMismatch = false;
+    for (const auto& diagnostic : result.diagnostics)
+        foundExtensionMismatch = foundExtensionMismatch ||
+            diagnostic.code == MetadataDiagnosticCode::ExtensionKindMismatch;
+    Require(foundExtensionMismatch, "extension/signature mismatch must be diagnosed");
+
     std::filesystem::remove_all(root, error);
     Require(!error, "test directory must be cleaned up");
     std::cout << "MediaMetadataExtraction contract tests passed\n";
