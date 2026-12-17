@@ -167,7 +167,7 @@ namespace GPlatform::Project
         }
 
 
-        void ReadImageMetadata(const std::filesystem::path& path, AssetMetadata& metadata, std::uint32_t maximumTagCount, std::uint32_t maximumIccProfileBytes, bool& truncated)
+        void ReadImageMetadata(const std::filesystem::path& path, AssetMetadata& metadata, std::uint32_t maximumTagCount, std::uint32_t maximumIccProfileBytes, std::stop_token cancellation, bool& truncated, bool& cancelled)
         {
             ComPtr<IWICImagingFactory> factory;
             if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
@@ -186,6 +186,7 @@ namespace GPlatform::Project
                 IEnumString* enumerator = nullptr;
                 if (SUCCEEDED(queryReader->GetEnumerator(&enumerator)) && enumerator) {
                     for (std::uint32_t count = 0; count < maximumTagCount; ++count) {
+                        if (cancellation.stop_requested()) { cancelled = true; break; }
                         LPOLESTR query = nullptr; ULONG fetched = 0;
                         if (enumerator->Next(1, &query, &fetched) != S_OK || fetched != 1) { if (query) CoTaskMemFree(query); break; }
                         PROPVARIANT value; PropVariantInit(&value);
@@ -211,6 +212,7 @@ namespace GPlatform::Project
                     enumerator->Release();
                 }
             }
+            if (cancelled) return;
             ComPtr<IWICColorContext> colorContext;
             if (SUCCEEDED(factory->CreateColorContext(&colorContext))) {
                 IWICColorContext* contexts[] = { colorContext.Get() }; UINT actual = 0;
@@ -236,8 +238,9 @@ namespace GPlatform::Project
             metadata.imageMetadataAvailable = true;
         }
 
-        void ReadMediaFoundationMetadata(const std::filesystem::path& path, AssetMetadata& metadata, std::uint32_t maximumStreamCount, bool& truncated)
+        void ReadMediaFoundationMetadata(const std::filesystem::path& path, AssetMetadata& metadata, std::uint32_t maximumStreamCount, std::stop_token cancellation, bool& truncated, bool& cancelled)
         {
+            if (cancellation.stop_requested()) { cancelled = true; return; }
             if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_FULL))) return;
             struct Shutdown final { ~Shutdown() { MFShutdown(); } } shutdown;
             ComPtr<IMFSourceReader> reader;
@@ -249,6 +252,11 @@ namespace GPlatform::Project
             ComPtr<IUnknown> sourceObject;
             MF_OBJECT_TYPE objectType = MF_OBJECT_INVALID;
             ComPtr<IMFMediaSource> mediaSource;
+            struct MediaSourceShutdown final
+            {
+                ComPtr<IMFMediaSource>& source;
+                ~MediaSourceShutdown() { if (source) (void)source->Shutdown(); }
+            } mediaSourceShutdown{mediaSource};
             ComPtr<IMFPresentationDescriptor> presentation;
             if (SUCCEEDED(MFCreateSourceResolver(&resolver)) &&
                 SUCCEEDED(resolver->CreateObjectFromURL(path.c_str(), MF_RESOLUTION_MEDIASOURCE, nullptr,
@@ -261,6 +269,7 @@ namespace GPlatform::Project
             if (streamCount > maximumStreamCount) truncated = true;
             const DWORD boundedStreamCount = std::min<DWORD>(streamCount, maximumStreamCount);
             for (DWORD streamIndex = 0; streamIndex < boundedStreamCount; ++streamIndex) {
+                if (cancellation.stop_requested()) { cancelled = true; return; }
                 ComPtr<IMFMediaType> nativeType;
                 const HRESULT streamResult = reader->GetNativeMediaType(streamIndex, 0, &nativeType);
                 if (streamResult == MF_E_INVALIDSTREAMNUMBER) break;
@@ -279,6 +288,7 @@ namespace GPlatform::Project
                 metadata.streams.push_back(std::move(stream));
             }
             if (!metadata.streams.empty()) metadata.mediaMetadataAvailable = true;
+            if (cancellation.stop_requested()) { cancelled = true; return; }
 
             PROPVARIANT duration;
             PropVariantInit(&duration);
@@ -327,15 +337,15 @@ namespace GPlatform::Project
         bool ExtractUsingProviders(const std::filesystem::path& path, MediaKind kind,
             AssetMetadata& metadata, std::uint32_t maximumTagCount,
             std::uint32_t maximumIccProfileBytes, std::uint32_t maximumStreamCount,
-            bool& truncated)
+            std::stop_token cancellation, bool& truncated, bool& cancelled)
         {
             metadata = {};
             ComScope com;
             if (!com.IsUsable()) return false;
             if (kind == MediaKind::Image)
-                ReadImageMetadata(path, metadata, maximumTagCount, maximumIccProfileBytes, truncated);
+                ReadImageMetadata(path, metadata, maximumTagCount, maximumIccProfileBytes, cancellation, truncated, cancelled);
             else if (kind == MediaKind::Audio || kind == MediaKind::Video)
-                ReadMediaFoundationMetadata(path, metadata, maximumStreamCount, truncated);
+                ReadMediaFoundationMetadata(path, metadata, maximumStreamCount, cancellation, truncated, cancelled);
             return metadata.imageMetadataAvailable || metadata.mediaMetadataAvailable;
         }
     }
@@ -345,8 +355,9 @@ namespace GPlatform::Project
     bool ExtractAssetMetadata(const std::filesystem::path& path, MediaKind kind, AssetMetadata& metadata)
     {
         bool truncated = false;
+        bool cancelled = false;
         return ExtractUsingProviders(path, kind, metadata, 4096,
-            4U * 1024U * 1024U, 256, truncated);
+            4U * 1024U * 1024U, 256, std::stop_token{}, truncated, cancelled);
     }
 
     MetadataExtractionResult ExtractMetadata(const MetadataExtractionRequest& request)
@@ -432,10 +443,17 @@ namespace GPlatform::Project
         }
 
         bool truncated = false;
+        bool providerCancelled = false;
         if (!ExtractUsingProviders(request.sourcePath, kind, result.metadata,
             request.options.maximumTagCount, request.options.maximumIccProfileBytes,
-            request.options.maximumStreamCount, truncated))
+            request.options.maximumStreamCount, request.options.cancellation, truncated, providerCancelled))
         {
+            if (providerCancelled || request.options.cancellation.stop_requested())
+            {
+                result.outcome = MetadataExtractionOutcome::Cancelled;
+                addDiagnostic(MetadataDiagnosticCode::Cancelled, "Extraction was cancelled during provider enumeration.", true);
+                return finish();
+            }
             result.outcome = MetadataExtractionOutcome::Failed;
             addDiagnostic(MetadataDiagnosticCode::ProviderFailure, "The selected Windows provider could not obtain usable metadata.", true);
             return finish();
