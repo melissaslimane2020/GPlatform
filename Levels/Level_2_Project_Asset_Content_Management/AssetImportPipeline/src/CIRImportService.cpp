@@ -23,9 +23,9 @@ std::shared_ptr<ImportSession> CIRImportService::ImportAsset(
   m_sessions.erase(existing);
  }
  auto session=std::make_shared<ImportSession>(m_jobs);
- if(!session->StartCIR([this,assetId=std::move(assetId),source,sourceType](
+ if(!session->StartCIR([this,assetIdCopy=assetId,source,sourceType](
     std::stop_token token,const ImportSession::ProgressReporter& progress){
-     return ImportAndPublish(assetId,source,sourceType,token,progress);
+     return ImportAndPublish(assetIdCopy,source,sourceType,token,progress);
  },priority))return{};
  m_sessions.emplace(std::move(assetId),session);
  return session;
