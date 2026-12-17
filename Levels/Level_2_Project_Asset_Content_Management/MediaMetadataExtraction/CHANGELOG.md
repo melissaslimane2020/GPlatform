@@ -4,7 +4,7 @@
 
 - Added bounded per-stream Media Foundation sample scans, measuring each stream's end time independently from sample timestamps and sample durations; incomplete scans do not publish partial durations.
 - Extended the AssetRegistry persistence contract to v7, retaining v4/v5/v6 readers and persisting per-stream bitrate, channel mask, duration, color attributes and HDR transfer classification.
-- Expanded registry persistence coverage with four distinct audio/video stream records and independent durations, codecs, dimensions, bitrates and channel layouts.
+- Expanded registry persistence coverage with four distinct audio/video stream records and independent durations, codecs, dimensions, bitrates and channel layouts. Added a real four-track AVI fixture containing two audio and two video tracks with intentionally different durations and technical properties; Windows Media Foundation execution remains pending.
 
 ## 2026-12-17
 
