@@ -31,135 +31,6 @@ int main()
     const auto root = std::filesystem::temp_directory_path() / L"gplatform-project-persistence-tests";
     std::error_code error;
 
-    // Project-wide discovery and mid-transaction failure injection. The callback
-    // fails only after the second Scene has been written, forcing rollback of the
-    // Timeline and both Scene files as well as the in-memory Timeline references.
-    const auto discoveredRoot = root / L"AutoDiscoveryProject";
-    const auto discoveredManifest = discoveredRoot / L"AutoDiscovery.gproj";
-    ProjectManager discoveredProject;
-    Require(discoveredProject.Create(discoveredManifest, L"Automatic Scene discovery"),
-        "Could not create automatic Scene discovery project.");
-    const auto discoveredAssetPath = discoveredRoot / L"Assets" / L"source.obj";
-    std::filesystem::create_directories(discoveredAssetPath.parent_path(), error);
-    Require(!error, "Could not create automatic discovery asset directory.");
-    std::filesystem::copy_file(assetPath, discoveredAssetPath,
-        std::filesystem::copy_options::overwrite_existing, error);
-    Require(!error, "Could not copy stable asset into automatic discovery project.");
-    AssetRegistry discoveredAssets;
-    Require(discoveredAssets.Scan(discoveredRoot, L"Assets"),
-        "Could not scan automatic discovery project assets.");
-    const auto* discoveredAsset = discoveredAssets.FindByPath(std::filesystem::path(L"Assets/source.obj"));
-    Require(discoveredAsset != nullptr, "Automatic discovery fixture asset was not indexed.");
-    const auto discoveredAssetId = discoveredAssetId;
-
-    const auto discoveredScenesDirectory = discoveredRoot / L"Scenes";
-    const auto discoveredTimelineDirectory = discoveredRoot / L"Timelines";
-    std::filesystem::create_directories(discoveredScenesDirectory, error);
-    Require(!error, "Could not create automatic discovery Scenes directory.");
-    std::filesystem::create_directories(discoveredTimelineDirectory, error);
-    Require(!error, "Could not create automatic discovery Timeline directory.");
-    const auto discoveredSceneAPath = discoveredScenesDirectory / L"A.gscene";
-    const auto discoveredSceneBPath = discoveredScenesDirectory / L"Nested" / L"B.gscene";
-    std::filesystem::create_directories(discoveredSceneBPath.parent_path(), error);
-    Require(!error, "Could not create nested automatic discovery Scene directory.");
-    GPlatform::Scene::Scene discoveredSceneA;
-    const auto discoveredEntityA = discoveredSceneA.world.CreateEntity("Discovered A");
-    discoveredSceneA.world.AddComponent<GPlatform::Scene::ModelComponent>(discoveredEntityA,
-        GPlatform::Scene::ModelComponent{discoveredAssetId});
-    GPlatform::Scene::Scene discoveredSceneB;
-    const auto discoveredEntityB = discoveredSceneB.world.CreateEntity("Discovered B");
-    discoveredSceneB.world.AddComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB,
-        GPlatform::Scene::ModelComponent{discoveredAssetId});
-    Require(GPlatform::Scene::SceneSerializer::Save(discoveredSceneA, discoveredSceneAPath) &&
-        GPlatform::Scene::SceneSerializer::Save(discoveredSceneB, discoveredSceneBPath),
-        "Could not persist automatic discovery Scene fixtures.");
-
-    const auto discoveredTimelinePath = discoveredTimelineDirectory / L"Main.gtimeline";
-    GPlatform::Timeline::TimelineEngine discoveredTimeline;
-    Require(discoveredTimeline.SetDuration(10 * GPlatform::Timeline::TicksPerSecond),
-        "Could not set automatic discovery Timeline duration.");
-    const auto discoveredTrack = discoveredTimeline.AddTrack(
-        GPlatform::Timeline::TrackType::Video, "Discovered media");
-    Require(discoveredTrack.has_value(), "Could not create automatic discovery Timeline track.");
-    const auto discoveredClip = discoveredTimeline.AddClip(*discoveredTrack,
-        "legacy-discovered-guid", 0, 100, 0);
-    Require(discoveredClip.has_value(), "Could not create automatic discovery Timeline clip.");
-    AssetReference discoveredLegacyReference;
-    discoveredLegacyReference.assetGuid = "legacy-discovered-guid";
-    discoveredLegacyReference.expectedType = AssetType::Model;
-    discoveredLegacyReference.lastKnownRelativePath = L"Assets/source.obj";
-    discoveredLegacyReference.contentSha256 = stableAssetSha;
-    Require(discoveredTimeline.SetClipAssetReference(*discoveredClip, discoveredLegacyReference) &&
-        GPlatform::Timeline::TimelineSerializer::Save(discoveredTimeline, discoveredTimelinePath),
-        "Could not persist automatic discovery Timeline fixture.");
-
-    const auto readBytes = [](const std::filesystem::path& file)
-    {
-        std::ifstream input(file, std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(input),
-            std::istreambuf_iterator<char>());
-    };
-    const auto beforeSceneA = readBytes(discoveredSceneAPath);
-    const auto beforeSceneB = readBytes(discoveredSceneBPath);
-    const auto beforeTimeline = readBytes(discoveredTimelinePath);
-    std::size_t savedDocumentCallbacks = 0;
-    const bool injectedRebind = ProjectDocument::RebindAllProjectAssetReferences(
-        discoveredProject, discoveredTimeline, discoveredAssets, discoveredTimelinePath,
-        false, [&](std::size_t documentIndex, const std::filesystem::path&)
-        {
-            ++savedDocumentCallbacks;
-            return documentIndex != 2; // Fail after Timeline, Scene A and Scene B were written.
-        });
-    Require(!injectedRebind && savedDocumentCallbacks == 3,
-        "Injected mid-transaction failure did not occur after the second Scene write.");
-    Require(readBytes(discoveredSceneAPath) == beforeSceneA &&
-        readBytes(discoveredSceneBPath) == beforeSceneB &&
-        readBytes(discoveredTimelinePath) == beforeTimeline,
-        "Mid-transaction rollback did not restore every Scene and Timeline file byte-for-byte.");
-    const auto rolledBackDiscoveredTimeline = discoveredTimeline.Snapshot();
-    Require(rolledBackDiscoveredTimeline.clips.size() == 1 &&
-        rolledBackDiscoveredTimeline.clips.front().assetId == "legacy-discovered-guid" &&
-        rolledBackDiscoveredTimeline.clips.front().assetReference == discoveredLegacyReference,
-        "Mid-transaction rollback did not restore the in-memory Timeline reference.");
-    GPlatform::Scene::Scene rolledBackDiscoveredSceneA;
-    GPlatform::Scene::Scene rolledBackDiscoveredSceneB;
-    Require(GPlatform::Scene::SceneSerializer::Load(rolledBackDiscoveredSceneA, discoveredSceneAPath) &&
-        GPlatform::Scene::SceneSerializer::Load(rolledBackDiscoveredSceneB, discoveredSceneBPath),
-        "Could not reload Scene documents after injected rollback.");
-    const auto* rolledBackModelA = rolledBackDiscoveredSceneA.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityA);
-    const auto* rolledBackModelB = rolledBackDiscoveredSceneB.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB);
-    Require(rolledBackModelA && rolledBackModelA->assetGuid == discoveredAssetId &&
-        rolledBackModelA->assetReference.assetGuid.empty() &&
-        rolledBackModelB && rolledBackModelB->assetGuid == discoveredAssetId &&
-        rolledBackModelB->assetReference.assetGuid.empty(),
-        "Mid-transaction rollback did not restore the original Scene reference representation.");
-
-    Require(ProjectDocument::RebindAllProjectAssetReferences(discoveredProject,
-        discoveredTimeline, discoveredAssets, discoveredTimelinePath),
-        "Automatic project-wide Scene discovery and rebind failed.");
-    GPlatform::Scene::Scene reboundDiscoveredSceneA;
-    GPlatform::Scene::Scene reboundDiscoveredSceneB;
-    Require(GPlatform::Scene::SceneSerializer::Load(reboundDiscoveredSceneA, discoveredSceneAPath) &&
-        GPlatform::Scene::SceneSerializer::Load(reboundDiscoveredSceneB, discoveredSceneBPath),
-        "Could not reload automatically rebound Scene documents.");
-    const auto* discoveredModelA = reboundDiscoveredSceneA.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityA);
-    const auto* discoveredModelB = reboundDiscoveredSceneB.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB);
-    Require(discoveredModelA && discoveredModelA->assetReference.registryNamespace.IsValid() &&
-        discoveredModelB && discoveredModelB->assetReference.registryNamespace.IsValid(),
-        "Automatic discovery did not rebind every nested project Scene.");
-    Require(ProjectDocument::UndoLastProjectAssetRebind(discoveredProject,
-        discoveredTimeline, discoveredAssets, discoveredTimelinePath),
-        "Automatic project-wide Scene discovery Undo failed.");
-    GPlatform::Scene::Scene undoneDiscoveredSceneB;
-    Require(GPlatform::Scene::SceneSerializer::Load(undoneDiscoveredSceneB, discoveredSceneBPath),
-        "Could not reload Scene after automatic discovery Undo.");
-    const auto* undoneDiscoveredModelB = undoneDiscoveredSceneB.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB);
-    Require(undoneDiscoveredModelB && undoneDiscoveredModelB->assetGuid == discoveredAssetId &&
-        undoneDiscoveredModelB->assetReference.assetGuid.empty() &&
-        discoveredTimeline.Snapshot().clips.front().assetReference == discoveredLegacyReference,
-        "Automatic discovery Undo did not restore Scene and Timeline references.");
-
-    std::filesystem::remove_all(root, error);
     std::filesystem::create_directories(root, error);
     Require(!error, "Could not create test directory.");
 
@@ -918,6 +789,135 @@ int main()
         undoneTimelineState.clips.front().assetId == "legacy-model-guid" &&
         undoneTimelineState.clips.front().assetReference.assetGuid == "legacy-model-guid",
         "Post-restart Undo did not restore the original Timeline reference.");
+
+    // Project-wide discovery and mid-transaction failure injection. The callback
+    // fails only after the second Scene has been written, forcing rollback of the
+    // Timeline and both Scene files as well as the in-memory Timeline references.
+    const auto discoveredRoot = root / L"AutoDiscoveryProject";
+    const auto discoveredManifest = discoveredRoot / L"AutoDiscovery.gproj";
+    ProjectManager discoveredProject;
+    Require(discoveredProject.Create(discoveredManifest, L"Automatic Scene discovery"),
+        "Could not create automatic Scene discovery project.");
+    const auto discoveredAssetPath = discoveredRoot / L"Assets" / L"source.obj";
+    std::filesystem::create_directories(discoveredAssetPath.parent_path(), error);
+    Require(!error, "Could not create automatic discovery asset directory.");
+    std::filesystem::copy_file(assetPath, discoveredAssetPath,
+        std::filesystem::copy_options::overwrite_existing, error);
+    Require(!error, "Could not copy stable asset into automatic discovery project.");
+    AssetRegistry discoveredAssets;
+    Require(discoveredAssets.Scan(discoveredRoot, L"Assets"),
+        "Could not scan automatic discovery project assets.");
+    const auto* discoveredAsset = discoveredAssets.FindByPath(std::filesystem::path(L"Assets/source.obj"));
+    Require(discoveredAsset != nullptr, "Automatic discovery fixture asset was not indexed.");
+    const auto discoveredAssetId = discoveredAsset->id;
+
+    const auto discoveredScenesDirectory = discoveredRoot / L"Scenes";
+    const auto discoveredTimelineDirectory = discoveredRoot / L"Timelines";
+    std::filesystem::create_directories(discoveredScenesDirectory, error);
+    Require(!error, "Could not create automatic discovery Scenes directory.");
+    std::filesystem::create_directories(discoveredTimelineDirectory, error);
+    Require(!error, "Could not create automatic discovery Timeline directory.");
+    const auto discoveredSceneAPath = discoveredScenesDirectory / L"A.gscene";
+    const auto discoveredSceneBPath = discoveredScenesDirectory / L"Nested" / L"B.gscene";
+    std::filesystem::create_directories(discoveredSceneBPath.parent_path(), error);
+    Require(!error, "Could not create nested automatic discovery Scene directory.");
+    GPlatform::Scene::Scene discoveredSceneA;
+    const auto discoveredEntityA = discoveredSceneA.world.CreateEntity("Discovered A");
+    discoveredSceneA.world.AddComponent<GPlatform::Scene::ModelComponent>(discoveredEntityA,
+        GPlatform::Scene::ModelComponent{discoveredAssetId});
+    GPlatform::Scene::Scene discoveredSceneB;
+    const auto discoveredEntityB = discoveredSceneB.world.CreateEntity("Discovered B");
+    discoveredSceneB.world.AddComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB,
+        GPlatform::Scene::ModelComponent{discoveredAssetId});
+    Require(GPlatform::Scene::SceneSerializer::Save(discoveredSceneA, discoveredSceneAPath) &&
+        GPlatform::Scene::SceneSerializer::Save(discoveredSceneB, discoveredSceneBPath),
+        "Could not persist automatic discovery Scene fixtures.");
+
+    const auto discoveredTimelinePath = discoveredTimelineDirectory / L"Main.gtimeline";
+    GPlatform::Timeline::TimelineEngine discoveredTimeline;
+    Require(discoveredTimeline.SetDuration(10 * GPlatform::Timeline::TicksPerSecond),
+        "Could not set automatic discovery Timeline duration.");
+    const auto discoveredTrack = discoveredTimeline.AddTrack(
+        GPlatform::Timeline::TrackType::Video, "Discovered media");
+    Require(discoveredTrack.has_value(), "Could not create automatic discovery Timeline track.");
+    const auto discoveredClip = discoveredTimeline.AddClip(*discoveredTrack,
+        "legacy-discovered-guid", 0, 100, 0);
+    Require(discoveredClip.has_value(), "Could not create automatic discovery Timeline clip.");
+    AssetReference discoveredLegacyReference;
+    discoveredLegacyReference.assetGuid = "legacy-discovered-guid";
+    discoveredLegacyReference.expectedType = AssetType::Model;
+    discoveredLegacyReference.lastKnownRelativePath = L"Assets/source.obj";
+    discoveredLegacyReference.contentSha256 = stableAssetSha;
+    Require(discoveredTimeline.SetClipAssetReference(*discoveredClip, discoveredLegacyReference) &&
+        GPlatform::Timeline::TimelineSerializer::Save(discoveredTimeline, discoveredTimelinePath),
+        "Could not persist automatic discovery Timeline fixture.");
+
+    const auto readBytes = [](const std::filesystem::path& file)
+    {
+        std::ifstream input(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input),
+            std::istreambuf_iterator<char>());
+    };
+    const auto beforeSceneA = readBytes(discoveredSceneAPath);
+    const auto beforeSceneB = readBytes(discoveredSceneBPath);
+    const auto beforeTimeline = readBytes(discoveredTimelinePath);
+    std::size_t savedDocumentCallbacks = 0;
+    const bool injectedRebind = ProjectDocument::RebindAllProjectAssetReferences(
+        discoveredProject, discoveredTimeline, discoveredAssets, discoveredTimelinePath,
+        false, [&](std::size_t documentIndex, const std::filesystem::path&)
+        {
+            ++savedDocumentCallbacks;
+            return documentIndex != 2; // Fail after Timeline, Scene A and Scene B were written.
+        });
+    Require(!injectedRebind && savedDocumentCallbacks == 3,
+        "Injected mid-transaction failure did not occur after the second Scene write.");
+    Require(readBytes(discoveredSceneAPath) == beforeSceneA &&
+        readBytes(discoveredSceneBPath) == beforeSceneB &&
+        readBytes(discoveredTimelinePath) == beforeTimeline,
+        "Mid-transaction rollback did not restore every Scene and Timeline file byte-for-byte.");
+    const auto rolledBackDiscoveredTimeline = discoveredTimeline.Snapshot();
+    Require(rolledBackDiscoveredTimeline.clips.size() == 1 &&
+        rolledBackDiscoveredTimeline.clips.front().assetId == "legacy-discovered-guid" &&
+        rolledBackDiscoveredTimeline.clips.front().assetReference == discoveredLegacyReference,
+        "Mid-transaction rollback did not restore the in-memory Timeline reference.");
+    GPlatform::Scene::Scene rolledBackDiscoveredSceneA;
+    GPlatform::Scene::Scene rolledBackDiscoveredSceneB;
+    Require(GPlatform::Scene::SceneSerializer::Load(rolledBackDiscoveredSceneA, discoveredSceneAPath) &&
+        GPlatform::Scene::SceneSerializer::Load(rolledBackDiscoveredSceneB, discoveredSceneBPath),
+        "Could not reload Scene documents after injected rollback.");
+    const auto* rolledBackModelA = rolledBackDiscoveredSceneA.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityA);
+    const auto* rolledBackModelB = rolledBackDiscoveredSceneB.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB);
+    Require(rolledBackModelA && rolledBackModelA->assetGuid == discoveredAssetId &&
+        rolledBackModelA->assetReference.assetGuid.empty() &&
+        rolledBackModelB && rolledBackModelB->assetGuid == discoveredAssetId &&
+        rolledBackModelB->assetReference.assetGuid.empty(),
+        "Mid-transaction rollback did not restore the original Scene reference representation.");
+
+    Require(ProjectDocument::RebindAllProjectAssetReferences(discoveredProject,
+        discoveredTimeline, discoveredAssets, discoveredTimelinePath),
+        "Automatic project-wide Scene discovery and rebind failed.");
+    GPlatform::Scene::Scene reboundDiscoveredSceneA;
+    GPlatform::Scene::Scene reboundDiscoveredSceneB;
+    Require(GPlatform::Scene::SceneSerializer::Load(reboundDiscoveredSceneA, discoveredSceneAPath) &&
+        GPlatform::Scene::SceneSerializer::Load(reboundDiscoveredSceneB, discoveredSceneBPath),
+        "Could not reload automatically rebound Scene documents.");
+    const auto* discoveredModelA = reboundDiscoveredSceneA.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityA);
+    const auto* discoveredModelB = reboundDiscoveredSceneB.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB);
+    Require(discoveredModelA && discoveredModelA->assetReference.registryNamespace.IsValid() &&
+        discoveredModelB && discoveredModelB->assetReference.registryNamespace.IsValid(),
+        "Automatic discovery did not rebind every nested project Scene.");
+    Require(ProjectDocument::UndoLastProjectAssetRebind(discoveredProject,
+        discoveredTimeline, discoveredAssets, discoveredTimelinePath),
+        "Automatic project-wide Scene discovery Undo failed.");
+    GPlatform::Scene::Scene undoneDiscoveredSceneB;
+    Require(GPlatform::Scene::SceneSerializer::Load(undoneDiscoveredSceneB, discoveredSceneBPath),
+        "Could not reload Scene after automatic discovery Undo.");
+    const auto* undoneDiscoveredModelB = undoneDiscoveredSceneB.world.GetComponent<GPlatform::Scene::ModelComponent>(discoveredEntityB);
+    Require(undoneDiscoveredModelB && undoneDiscoveredModelB->assetGuid == discoveredAssetId &&
+        undoneDiscoveredModelB->assetReference.assetGuid.empty() &&
+        discoveredTimeline.Snapshot().clips.front().assetReference == discoveredLegacyReference,
+        "Automatic discovery Undo did not restore Scene and Timeline references.");
+
 
     std::filesystem::remove_all(root, error);
     return 0;
