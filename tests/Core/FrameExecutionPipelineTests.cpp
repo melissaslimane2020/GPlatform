@@ -59,6 +59,33 @@ int main()
     Require(pipeline.GetCurrentPhase() == Runtime::FramePhase::Complete);
     Require(!pipeline.IsExecuting());
 
+    const auto traceSnapshot = pipeline.TraceRecorder().Snapshot();
+    Require(traceSnapshot.size() == 5);
+    const GPlatform::Diagnostics::Span* frameSpan = nullptr;
+    const GPlatform::Diagnostics::Span* inputSpan = nullptr;
+    const GPlatform::Diagnostics::Span* updateSpan = nullptr;
+    const GPlatform::Diagnostics::Span* simulationSpan = nullptr;
+    const GPlatform::Diagnostics::Span* renderSpan = nullptr;
+    for (const auto& span : traceSnapshot)
+    {
+        Require(span.IsEnded());
+        Require(span.end >= span.start);
+        if (span.name == "Runtime.Frame") frameSpan = &span;
+        else if (span.name == "Runtime.Input") inputSpan = &span;
+        else if (span.name == "Runtime.Update") updateSpan = &span;
+        else if (span.name == "Runtime.Simulation") simulationSpan = &span;
+        else if (span.name == "Runtime.Render") renderSpan = &span;
+    }
+    Require(frameSpan && inputSpan && updateSpan && simulationSpan && renderSpan);
+    Require(inputSpan->context.traceId.value == frameSpan->context.traceId.value);
+    Require(updateSpan->context.traceId.value == frameSpan->context.traceId.value);
+    Require(simulationSpan->context.traceId.value == frameSpan->context.traceId.value);
+    Require(renderSpan->context.traceId.value == frameSpan->context.traceId.value);
+    Require(inputSpan->context.parentSpanId == frameSpan->context.spanId);
+    Require(updateSpan->context.parentSpanId == frameSpan->context.spanId);
+    Require(simulationSpan->context.parentSpanId == frameSpan->context.spanId);
+    Require(renderSpan->context.parentSpanId == simulationSpan->context.spanId);
+
     // Input cancellation prevents update, simulation and rendering.
     order.clear();
     const auto cancelled = pipeline.Execute(1.0 / 60.0, world, scheduler, input,
