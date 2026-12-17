@@ -49,6 +49,13 @@ namespace GPlatform::Project
             const auto timelineRelative = timelineFile.lexically_relative(root);
             const auto manifestRelative = manifestFile.lexically_relative(root);
             const auto previousTimelineReference = manifest->startTimeline;
+
+            // Establish the authoritative Registry identity before opening the
+            // transaction. The second scan below is part of the journaled write.
+            if (!assets.Scan(root, manifest->assetDirectory)) return false;
+            const auto registrySnapshot = assets.CaptureSnapshot();
+            if (!registrySnapshot || !registrySnapshot->registryNamespace.IsValid()) return false;
+
             const std::vector<std::filesystem::path> transactionFiles{
                 timelineRelative,
                 WithBackupSuffix(timelineRelative),
@@ -59,7 +66,9 @@ namespace GPlatform::Project
 
             // The durable PREPARED journal and verified pre-images are committed
             // before any project-owned file is modified.
-            if (!ProjectFileTransactionStore::Begin(root, transactionFiles)) return false;
+            if (!ProjectFileTransactionStore::Begin(root, transactionFiles,
+                registrySnapshot->registryNamespace.projectId.value,
+                registrySnapshot->generation)) return false;
 
             const auto rollback = [&]() noexcept
             {
