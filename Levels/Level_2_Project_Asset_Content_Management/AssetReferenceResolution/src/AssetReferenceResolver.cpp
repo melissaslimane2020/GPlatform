@@ -394,9 +394,9 @@ namespace GPlatform::Project
     {
         AssetReferenceResolution result{};
         result.registryGeneration = snapshot.generation;
-        result.registryNamespace = snapshot.registryNamespace;
         try
         {
+            result.registryNamespace = snapshot.registryNamespace;
             if (!m_contextValid)
             {
                 result.status = AssetReferenceStatus::InvalidRegistryContext;
