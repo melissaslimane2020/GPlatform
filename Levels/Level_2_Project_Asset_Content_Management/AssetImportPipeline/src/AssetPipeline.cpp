@@ -114,7 +114,7 @@ namespace GPlatform::Project
             std::vector<std::size_t> remaining(vertices.size());
             for(std::size_t i=0;i<remaining.size();++i) remaining[i]=i;
             triangles.reserve(vertices.size()-2);
-            std::size_t stalled=0;
+            std::size_t stalled=0, removedCollinear=0;
             while(remaining.size()>3) {
                 bool clipped=false;
                 for(std::size_t i=0;i<remaining.size();++i) {
@@ -141,7 +141,7 @@ namespace GPlatform::Project
                         const auto a=remaining[(i+remaining.size()-1)%remaining.size()];
                         const auto b=remaining[i], d=remaining[(i+1)%remaining.size()];
                         if(std::abs(Cross2D(projected[a],projected[b],projected[d]))<=epsilon) {
-                            remaining.erase(remaining.begin()+static_cast<std::ptrdiff_t>(i)); removed=true; break;
+                            remaining.erase(remaining.begin()+static_cast<std::ptrdiff_t>(i)); ++removedCollinear; removed=true; break;
                         }
                     }
                     if(!removed || ++stalled>vertices.size()) { triangles.clear(); return false; }
@@ -151,7 +151,7 @@ namespace GPlatform::Project
                 triangles.clear(); return false;
             }
             triangles.push_back({remaining[0],remaining[1],remaining[2]});
-            return triangles.size()==vertices.size()-2 || triangles.size()+1==vertices.size()-2;
+            return triangles.size()==vertices.size()-removedCollinear-2;
         }
 
         bool ResolveIndex(const int objIndex, const std::size_t count, std::size_t& resolved) noexcept
