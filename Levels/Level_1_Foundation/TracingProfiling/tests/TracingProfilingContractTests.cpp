@@ -4,6 +4,8 @@
 #include "Engine/Diagnostics/Trace.hpp"
 #include "GPlatform/Diagnostics/Adapters/JobSystemTraceAdapter.hpp"
 #include "GPlatform/Diagnostics/Adapters/EventBusTraceAdapter.hpp"
+#include "GPlatform/Diagnostics/Adapters/MemoryMetricsAdapter.hpp"
+#include "Engine/Memory/MemoryManager.hpp"
 #include "GPlatform/Events/EventBus.hpp"
 #include "GPlatform/Diagnostics/Tracing/TraceId.hpp"
 #include "GPlatform/Diagnostics/Tracing/TraceContext.hpp"
@@ -236,5 +238,23 @@ int main() {
     assert(deliveredContext.spanId == publishedContext.spanId);
     eventBus.Shutdown(true);
     (void)eventSubscription;
+
+    Engine::MemoryManager memoryManager(1024 * 1024);
+    assert(memoryManager.set_category_limit("diagnostics-test", 4096));
+    void* allocation = memoryManager.allocate("diagnostics-test", 128);
+    assert(allocation != nullptr);
+    MetricRegistry memoryRegistry;
+    Adapters::MemoryMetricsAdapter memoryMetrics(memoryRegistry);
+    assert(memoryMetrics.Valid());
+    assert(memoryMetrics.Refresh(memoryManager));
+    auto liveBytes = memoryRegistry.GetOrCreateGauge(
+        {"gplatform.memory.global.used_bytes", "Live governed bytes", "bytes"});
+    auto reservationCount = memoryRegistry.GetOrCreateCounter(
+        {"gplatform.memory.reservations", "Successful resource reservations", "count"});
+    assert(liveBytes && liveBytes->Value() >= 128.0);
+    assert(reservationCount && reservationCount->Value() == 1);
+    memoryManager.deallocate(allocation);
+    assert(memoryMetrics.Refresh(memoryManager));
+    assert(liveBytes->Value() == 0.0);
     return 0;
 }
