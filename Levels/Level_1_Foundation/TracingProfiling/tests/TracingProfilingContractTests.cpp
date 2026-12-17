@@ -1,4 +1,5 @@
 #include "GPlatform/Diagnostics/Diagnostics.hpp"
+#include "GPlatform/Diagnostics/Export/ChromeTraceExporter.hpp"
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 #include "GPlatform/Diagnostics/Telemetry/Telemetry.hpp"
 #include "Engine/Diagnostics/Trace.hpp"
@@ -201,6 +202,23 @@ int main() {
     assert(registry.Size() == 3);
     assert(!registry.GetOrCreateCounter({"gplatform.extra", "", "count"}));
     assert(!registry.GetOrCreateGauge({"gplatform.jobs.completed", "", "count"}));
+    auto escapedSpan = tracer.StartSpan("canonical\\"trace\\nspan");
+    assert(tracer.EndSpan(escapedSpan));
+    ChromeTraceExporter canonicalExporter;
+    std::string canonicalJson;
+    std::string exportError;
+    assert(canonicalExporter.Export(tracer.Snapshot(), canonicalJson, exportError));
+    assert(exportError.empty());
+    assert(canonicalJson.find("\\"traceEvents\\"") != std::string::npos);
+    assert(canonicalJson.find("\\\\\"") != std::string::npos);
+    assert(canonicalJson.find("\\\\n") != std::string::npos);
+    auto activeSpan = tracer.StartSpan("still-active");
+    const std::vector<Span> activeSnapshot{*activeSpan};
+    assert(!canonicalExporter.Export(activeSnapshot, canonicalJson, exportError));
+    assert(canonicalJson.empty());
+    assert(!exportError.empty());
+    assert(tracer.EndSpan(activeSpan));
+
 
     GPlatform::Core::JobSystem jobs;
     assert(jobs.Start(1));
