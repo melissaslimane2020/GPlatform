@@ -546,7 +546,7 @@ namespace GPlatform::Project
             input.read(assetId.data(), idLength);
             input.read(relativeText.data(), pathLength);
             if (!input || !IsSafeAssetId(assetId) ||
-                relativeText.find('\\0') != std::string::npos) return false;
+                relativeText.find('\0') != std::string::npos) return false;
             const std::filesystem::path relative = std::filesystem::u8path(relativeText);
             if (relative.empty() || relative.is_absolute() || relative.has_root_name()) return false;
             for (const auto& component : relative)
