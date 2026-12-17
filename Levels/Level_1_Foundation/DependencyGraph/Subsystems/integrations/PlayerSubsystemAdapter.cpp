@@ -30,10 +30,12 @@ namespace GPlatform::Subsystems::Integrations
         std::shared_ptr<Player::PlayerHost> host,
         PlayerSubsystemOptions options)
     {
-        if (!host || !options.instance || !options.id.valid() || !options.runtimeSubsystemId.valid())
+        if (!host || !options.instance || !options.runtime || !options.input ||
+            host->RuntimeHandle() != options.runtime || host->InputHandle() != options.input ||
+            !options.id.valid() || !options.runtimeSubsystemId.valid())
             return Result<void>::Failure(AdapterError(
                 ErrorCode::InvalidArgument,
-                "Player adapter requires an owned host, HINSTANCE and valid Player/Runtime subsystem IDs.",
+                "Player adapter requires the host's exact shared Runtime/Input services, HINSTANCE and valid subsystem IDs.",
                 options.id));
 
         SubsystemDescriptor descriptor;
