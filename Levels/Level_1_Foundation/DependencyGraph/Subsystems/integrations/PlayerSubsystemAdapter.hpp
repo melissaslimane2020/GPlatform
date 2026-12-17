@@ -11,6 +11,8 @@ namespace GPlatform::Subsystems::Integrations
     {
         HINSTANCE instance = nullptr;
         int showCommand = SW_SHOW;
+        std::shared_ptr<Runtime::GameRuntime> runtime;
+        std::shared_ptr<Input::InputSystem> input;
         SubsystemId runtimeSubsystemId{"game.runtime"};
         SubsystemId id{"player.host"};
     };
