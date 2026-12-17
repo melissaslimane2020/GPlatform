@@ -94,10 +94,38 @@ namespace
 
         // Processing places D3D11_QUERY_EVENT after all previously submitted work.
         assert(queue.Process());
+        if (queue.InFlightBatchCount() != 0)
+            assert(queue.RetainedResourceCount() == 2);
         assert(queue.WaitIdle(5000));
         assert(cpuDestroyed);
         assert(queue.RetainedResourceCount() == 0);
         queue.Shutdown();
+    }
+
+    void TestShutdownDrainsPendingCpuRetirement()
+    {
+        ComPtr<ID3D11Device> device;
+        ComPtr<ID3D11DeviceContext> context;
+        D3D_FEATURE_LEVEL selected{};
+        constexpr D3D_FEATURE_LEVEL levels[]{D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1,
+            D3D_FEATURE_LEVEL_10_0};
+        assert(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, static_cast<UINT>(std::size(levels)),
+            D3D11_SDK_VERSION, &device, &selected, &context)));
+
+        D3D11GpuLifetime queue;
+        assert(queue.Initialize(device.Get(), context.Get()));
+        bool destroyed = false;
+        auto payload = std::shared_ptr<int>(new int(7), [&](int* value)
+        {
+            destroyed = true;
+            delete value;
+        });
+        assert(queue.Retire(std::static_pointer_cast<void>(payload)));
+        payload.reset();
+        assert(!destroyed);
+        queue.Shutdown();
+        assert(destroyed);
     }
 
     void TestDeviceLossAndResourceRecreation()
@@ -138,6 +166,12 @@ namespace
         assert(!core.IsDeviceLost());
         assert(core.DeviceGeneration() > oldGeneration);
         assert(restoredCalls == 1);
+
+        assert(core.ReportDeviceFailure(DXGI_ERROR_DEVICE_RESET));
+        assert(core.IsDeviceLost());
+        assert(lostCalls == 2);
+        assert(core.RecoverDevice());
+        assert(restoredCalls == 2);
         core.Shutdown();
         DestroyWindow(window);
         UnregisterClassW(className, GetModuleHandleW(nullptr));
@@ -148,6 +182,7 @@ int main()
 {
     TestSubmissionOrderingAndRenderThread();
     TestDeferredComReleaseWaitsForEventQuery();
+    TestShutdownDrainsPendingCpuRetirement();
     TestDeviceLossAndResourceRecreation();
     return 0;
 }
