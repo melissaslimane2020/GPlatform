@@ -59,14 +59,31 @@ int main()
     Require(resolved.registryGeneration == initialGeneration);
     Require(resolved.status == AssetReferenceStatus::ResolvedByGuid);
     Require(resolved.IsResolved() && resolved.asset.id == original.id);
+    Require(resolved.provenance.path == AssetResolutionPath::Guid);
+    Require(resolved.provenance.registryGeneration == initialGeneration);
+    Require(resolved.provenance.registryNamespace == initialSnapshot->registryNamespace);
+    Require(resolved.provenance.requestedGuid == direct.assetGuid);
+    Require(resolved.provenance.matchedGuid == original.id);
+    Require(resolved.provenance.matchedRelativePath == original.relativePath.generic_string());
+    Require(resolved.provenance.requestedSha256 == original.metadata.sha256);
+    Require(resolved.diagnostics.size() == 1);
+    Require(resolved.diagnostics.front().code == AssetResolutionDiagnosticCode::ResolvedByGuid);
+    Require(resolved.diagnostics.front().severity == AssetResolutionDiagnosticSeverity::Info);
+    Require(!resolved.diagnostics.front().recoveryAction.empty());
 
     AssetReference foreignProject = direct;
     foreignProject.registryNamespace.projectId.value = "00000000-0000-4000-8000-000000000001";
-    Require(resolver.Resolve(foreignProject).status == AssetReferenceStatus::NamespaceMismatch);
+    const auto foreignResult = resolver.Resolve(foreignProject);
+    Require(foreignResult.status == AssetReferenceStatus::NamespaceMismatch);
+    Require(foreignResult.diagnostics.size() == 1);
+    Require(foreignResult.diagnostics.front().code == AssetResolutionDiagnosticCode::ProjectNamespaceMismatch);
+    Require(foreignResult.provenance.registryNamespace == initialSnapshot->registryNamespace);
 
     AssetReference legacyReference = direct;
     legacyReference.registryNamespace = {};
-    Require(resolver.Resolve(legacyReference).IsResolved());
+    const auto legacyPathResult = resolver.Resolve(legacyReference);
+    Require(legacyPathResult.IsResolved());
+    Require(legacyPathResult.provenance.path == AssetResolutionPath::Guid);
     ResolutionPolicy rejectLegacyNamespace{};
     rejectLegacyNamespace.allowLegacyNamespace = false;
     Require(resolver.Resolve(legacyReference, rejectLegacyNamespace).status ==
@@ -124,7 +141,9 @@ int main()
     Require(resolver.Resolve(uppercaseDigest).status == AssetReferenceStatus::ResolvedByGuid);
     AssetReference malformedDigest = direct;
     malformedDigest.contentSha256 = "not-a-sha256";
-    Require(resolver.Resolve(malformedDigest).status == AssetReferenceStatus::HashMalformed);
+    const auto malformedResult = resolver.Resolve(malformedDigest);
+    Require(malformedResult.status == AssetReferenceStatus::HashMalformed);
+    Require(malformedResult.diagnostics.front().code == AssetResolutionDiagnosticCode::InvalidContentHash);
 
     AssetReference guidTypeConflict = direct;
     guidTypeConflict.expectedType = AssetType::Texture;
@@ -169,6 +188,10 @@ int main()
     AssetReference stale{original.id, original.type, original.relativePath, original.metadata.sha256};
     resolved = resolver.Resolve(stale);
     Require(resolved.status == AssetReferenceStatus::RecoveredByContent);
+    Require(resolved.provenance.path == AssetResolutionPath::ContentSha256);
+    Require(resolved.provenance.requestedGuid == stale.assetGuid);
+    Require(resolved.provenance.matchedGuid == resolved.asset.id);
+    Require(resolved.diagnostics.front().code == AssetResolutionDiagnosticCode::RecoveredByContent);
     Require(resolved.asset.relativePath == std::filesystem::path("Assets/infantry.bin"));
     Require(resolver.ResolveAndRebind(stale));
     Require(stale.assetGuid == resolved.asset.id);
@@ -183,6 +206,10 @@ int main()
     resolved = resolver.Resolve(ambiguous);
     Require(resolved.status == AssetReferenceStatus::Ambiguous);
     Require(resolved.candidateCount == 2);
+    Require(resolved.provenance.candidateCount == 2);
+    Require(resolved.provenance.path == AssetResolutionPath::None);
+    Require(resolved.diagnostics.front().code == AssetResolutionDiagnosticCode::MultipleContentCandidates);
+    Require(resolved.diagnostics.front().recoveryAction.find("do not automatically rebind") != std::string::npos);
     const auto unchangedGuid = ambiguous.assetGuid;
     Require(!resolver.ResolveAndRebind(ambiguous));
     Require(ambiguous.assetGuid == unchangedGuid);
@@ -214,6 +241,9 @@ int main()
     Require(batchResults[0].IsResolved());
     Require(batchResults[1].status == AssetReferenceStatus::Ambiguous);
     Require(batchResults[2].status == AssetReferenceStatus::UnsafePath);
+    Require(batchResults[0].diagnostics.size() == 1);
+    Require(batchResults[1].diagnostics.front().code == AssetResolutionDiagnosticCode::MultipleContentCandidates);
+    Require(batchResults[2].diagnostics.front().code == AssetResolutionDiagnosticCode::UnsafeReferencePath);
 
     // Batch progress is reported after each completed reference, and cancellation
     // preserves completed results while explicitly marking the unprocessed tail.
@@ -234,6 +264,8 @@ int main()
     Require(cancelledResults[1].status == AssetReferenceStatus::Cancelled);
     Require(cancelledResults[2].status == AssetReferenceStatus::Cancelled);
     Require(cancelledResults[1].registryGeneration == batchResults[1].registryGeneration);
+    Require(cancelledResults[1].provenance.registryGeneration == batchResults[1].registryGeneration);
+    Require(cancelledResults[1].diagnostics.front().code == AssetResolutionDiagnosticCode::OperationCancelled);
 
     // A v4 project index is upgraded in place without discarding its legacy
     // records; the generated ProjectId is then stable across subsequent scans.
