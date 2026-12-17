@@ -3,7 +3,7 @@
 #include "GPlatform/Core/ResourceManager.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
-#include "GPlatform/Project/AssetImport/ImportContracts.hpp""
+#include "GPlatform/Project/AssetImport/ImportContracts.hpp"
 
 #include <array>
 #include <cstdint>
