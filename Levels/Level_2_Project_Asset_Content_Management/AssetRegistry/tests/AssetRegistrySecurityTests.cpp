@@ -106,8 +106,8 @@ int main()
             << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
             << std::quoted(EncodeFixtureString("title")) << ' '
             << std::quoted(EncodeFixtureString("VT_LPWSTR")) << " 0 "
-            << std::quoted(EncodeFixtureString("hello")) << ' '
-            << std::quoted(EncodeFixtureString("hello")) << ' '
+            << std::quoted(EncodeFixtureString(std::string("hello") + '\n' + "world")) << ' '
+            << std::quoted(EncodeFixtureString(std::string("hello") + '\n' + "world")) << ' '
             << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
             << std::quoted(EncodeFixtureString("signed")) << ' '
             << std::quoted(EncodeFixtureString("VT_I8")) << " 1 -7 "
@@ -145,7 +145,7 @@ int main()
     Require(typedRecord && typedRecord->metadata.typedMetadataTags.size() == 6,
         "AssetRegistry did not preserve every typed metadata alternative.");
     const auto& typedValues = typedRecord->metadata.typedMetadataTags;
-    Require(std::get<std::string>(typedValues[0].value) == "hello" &&
+    Require(std::get<std::string>(typedValues[0].value) == "hello\nworld" &&
         std::get<std::int64_t>(typedValues[1].value) == -7 &&
         std::get<std::uint64_t>(typedValues[2].value) == 42 &&
         std::get<double>(typedValues[3].value) == 1.2345678901234567 &&
