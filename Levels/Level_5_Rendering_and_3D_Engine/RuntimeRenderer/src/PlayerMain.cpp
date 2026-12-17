@@ -1,13 +1,24 @@
-#include "GPlatform/Player/PlayerHost.hpp"
+#include "GPlatform/Subsystems/Subsystems.hpp"
+#include "PlayerSubsystemAdapter.hpp"
 
 #include <shellapi.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 
 namespace
 {
     constexpr wchar_t PlayerTitle[] = L"GPlatform Player";
+
+    void ShowPlayerError(const std::shared_ptr<GPlatform::Player::PlayerHost>& player)
+    {
+        const std::wstring message = player && !player->LastError().empty()
+            ? player->LastError()
+            : L"The player could not be initialized.";
+        MessageBoxW(player ? player->Window() : nullptr, message.c_str(), PlayerTitle, MB_OK | MB_ICONERROR);
+    }
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
@@ -26,20 +37,56 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     const std::filesystem::path contentPath(arguments[1]);
     LocalFree(arguments);
 
-    GPlatform::Player::PlayerHost player;
-    if (!player.Initialize(instance, showCommand, contentPath) || !player.Start())
+    using namespace GPlatform;
+    using namespace GPlatform::Subsystems;
+    using namespace GPlatform::Subsystems::Integrations;
+
+    auto player = std::make_shared<Player::PlayerHost>();
+    SubsystemRegistry registry;
+    PlayerSubsystemOptions options;
+    options.instance = instance;
+    options.showCommand = showCommand;
+    options.contentPath = contentPath;
+
+    if (!PlayerSubsystemAdapter::Register(registry, player, std::move(options)))
     {
-        const std::wstring message = player.LastError().empty()
-            ? L"The player could not be initialized."
-            : player.LastError();
-        MessageBoxW(nullptr, message.c_str(), PlayerTitle, MB_OK | MB_ICONERROR);
-        player.Shutdown();
+        ShowPlayerError(player);
         return EXIT_FAILURE;
     }
 
-    const int result = player.Run();
-    if (result != EXIT_SUCCESS && !player.LastError().empty())
-        MessageBoxW(player.Window(), player.LastError().c_str(), PlayerTitle, MB_OK | MB_ICONERROR);
-    player.Shutdown();
-    return result;
+    LifecycleOrchestrator lifecycle{registry};
+    if (!lifecycle.Initialize("windows"))
+    {
+        ShowPlayerError(player);
+        player->Shutdown();
+        return EXIT_FAILURE;
+    }
+    if (!lifecycle.Start())
+    {
+        ShowPlayerError(player);
+        (void)lifecycle.Shutdown();
+        return EXIT_FAILURE;
+    }
+
+    auto previousFrame = std::chrono::steady_clock::now();
+    bool frameFailed = false;
+    while (player->IsRunning())
+    {
+        const auto now = std::chrono::steady_clock::now();
+        const double delta = std::chrono::duration<double>(now - previousFrame).count();
+        previousFrame = now;
+
+        const auto frame = PlayerSubsystemAdapter::PumpFrame(*player, delta);
+        if (!frame)
+        {
+            frameFailed = !player->LastError().empty();
+            break;
+        }
+        if (player->IsRunning()) Sleep(1);
+    }
+
+    if (frameFailed) ShowPlayerError(player);
+    (void)lifecycle.Stop();
+    (void)lifecycle.Shutdown();
+    return frameFailed ? EXIT_FAILURE : EXIT_SUCCESS;
 }
