@@ -213,6 +213,8 @@ int main() {
     const auto jobContext = jobFuture.get();
     assert(jobContext.traceId.value == submittedContext.traceId.value);
     assert(jobContext.spanId == submittedContext.spanId);
+    const auto cleanWorkerContext = jobs.Submit([] { return CurrentTraceContext(); }).get();
+    assert(!cleanWorkerContext.Valid());
     const auto shutdownReport = jobs.Shutdown();
     assert(shutdownReport.completed);
 
