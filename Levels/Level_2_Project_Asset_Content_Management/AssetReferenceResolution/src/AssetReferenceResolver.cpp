@@ -874,6 +874,21 @@ namespace GPlatform::Project
             if (plan.status != RebindPlanStatus::Ready &&
                 plan.status != RebindPlanStatus::NoChanges)
                 return false;
+            if (plan.preview.size() != plan.sourceReferences.size() ||
+                (plan.status == RebindPlanStatus::Ready && plan.entries.empty()) ||
+                (plan.status == RebindPlanStatus::NoChanges && !plan.entries.empty()))
+                return false;
+
+            std::size_t unresolved = 0;
+            for (const auto& preview : plan.preview)
+            {
+                if (preview.registryGeneration != plan.registryGeneration ||
+                    preview.registryNamespace != plan.registryNamespace)
+                    return false;
+                if (!preview.IsResolved()) ++unresolved;
+            }
+            if (unresolved != 0 && !plan.allowPartial)
+                return false;
 
             const auto snapshot = m_registry.CaptureSnapshot();
             if (!snapshot || snapshot->generation != plan.registryGeneration ||
@@ -889,15 +904,29 @@ namespace GPlatform::Project
             }
 
             auto staged = references;
+            std::size_t previousIndex = 0;
+            bool firstEntry = true;
             for (const auto& entry : plan.entries)
             {
                 if (entry.referenceIndex >= staged.size() ||
-                    !SameReference(staged[entry.referenceIndex], entry.before))
+                    (!firstEntry && entry.referenceIndex <= previousIndex) ||
+                    !SameReference(entry.before, plan.sourceReferences[entry.referenceIndex]) ||
+                    !SameReference(staged[entry.referenceIndex], entry.before) ||
+                    !entry.resolution.IsResolved() ||
+                    entry.resolution.registryGeneration != plan.registryGeneration ||
+                    entry.resolution.registryNamespace != plan.registryNamespace ||
+                    !plan.preview[entry.referenceIndex].IsResolved() ||
+                    plan.preview[entry.referenceIndex].asset.id != entry.resolution.asset.id)
                 {
                     plan.status = RebindPlanStatus::StaleReferences;
                     return false;
                 }
+                const auto expectedAfter = MakeReboundReference(entry.before, entry.resolution);
+                if (!SameReference(expectedAfter, entry.after))
+                    return false;
                 staged[entry.referenceIndex] = entry.after;
+                previousIndex = entry.referenceIndex;
+                firstEntry = false;
             }
 
             // Prepare the undo image before the no-throw swaps. No caller-visible
