@@ -1,6 +1,7 @@
 #include "GPlatform/Project/AssetImport/SecureAssetPathResolver.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/AssetImport/ImportSession.hpp"
+#include "GPlatform/Project/AssetImport/ImporterRegistry.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 #include <cassert>
 #include <chrono>
@@ -91,6 +92,18 @@ int main(){
  assert(!resolver.ResolveDependencyFile(root/"Assets"/"Models"/"mesh.obj","../../../outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::PathOutsideProject);
  assert(!AssetPipeline::ImportInterchange(root/"Assets"/"Models"/"escape.gltf",ImportLimits{},root));
+ ImporterRegistry importerRegistry;
+ auto assimpImporter=CreateAssimpCIRImporter();
+ assert(importerRegistry.Register(assimpImporter));
+ assert(!importerRegistry.Register(assimpImporter));
+ ImportRequest probeRequest; probeRequest.source="Assets/Models/escape.gltf"; probeRequest.projectRoot=root;
+ const auto probeMatches=importerRegistry.Probe(probeRequest);
+ assert(!probeMatches.empty() && probeMatches.front().importerId=="gplatform.assimp.cir");
+ assert(importerRegistry.DiscoverCapabilities().size()==1);
+ const auto rejectedCIR=importerRegistry.ImportBest(probeRequest);
+ assert(!rejectedCIR.Succeeded());
+ assert(importerRegistry.Unregister("gplatform.assimp.cir"));
+ assert(importerRegistry.Size()==0);
  GPlatform::Core::JobSystem jobs;
  assert(jobs.Start(2));
  {
