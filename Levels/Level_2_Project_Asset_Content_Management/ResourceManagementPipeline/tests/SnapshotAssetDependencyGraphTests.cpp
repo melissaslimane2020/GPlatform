@@ -158,6 +158,53 @@ int main()
         acyclicTopology, {2, 8}, topologyError));
     assert(topologyError.find("node-count") != std::string::npos);
 
+    // Recursive discovery is resource-family agnostic. A shared texture is
+    // expanded once even when two different material nodes reference it.
+    const SnapshotGenericDependencyIdentity genericRoot{"mesh", "generic-root", {}};
+    const SnapshotGenericDependencyIdentity genericMaterialA{"material", "generic-material-a", {}};
+    const SnapshotGenericDependencyIdentity genericMaterialB{"material", "generic-material-b", {}};
+    const SnapshotGenericDependencyIdentity genericTexture{"texture", "generic-texture", "rgba8"};
+    const SnapshotGenericDependencyIdentity genericShader{"shader", "generic-shader", "dxil"};
+    const SnapshotGenericDependencyIdentity genericAudio{"audio", "generic-audio", "stream"};
+    const auto genericDiscoverer = [&](const SnapshotGenericDependencyIdentity& parent,
+        std::vector<SnapshotGenericDependencyIdentity>& dependencies, std::string&)
+    {
+        if (parent.assetId == "generic-root")
+            dependencies = {genericMaterialA, genericMaterialB};
+        else if (parent.assetId == "generic-material-a" || parent.assetId == "generic-material-b")
+            dependencies = {genericTexture};
+        else if (parent.assetId == "generic-texture")
+            dependencies = {genericShader};
+        else if (parent.assetId == "generic-shader")
+            dependencies = {genericAudio};
+        return true;
+    };
+    const auto genericGraph = SnapshotGenericDependencyGraphBuilder::Build(
+        genericRoot, genericDiscoverer, {8, 4});
+    assert(genericGraph.Valid());
+    assert(genericGraph.nodes.size() == 6);
+    assert(genericGraph.edges.size() == 6);
+
+    const auto cyclicDiscoverer = [&](const SnapshotGenericDependencyIdentity& parent,
+        std::vector<SnapshotGenericDependencyIdentity>& dependencies, std::string&)
+    {
+        if (parent.assetId == "generic-audio") dependencies = {genericRoot};
+        else return genericDiscoverer(parent, dependencies, *static_cast<std::string*>(nullptr));
+        return true;
+    };
+    const auto cyclicGenericGraph = SnapshotGenericDependencyGraphBuilder::Build(
+        genericRoot, cyclicDiscoverer, {8, 8});
+    assert(!cyclicGenericGraph.Valid());
+    assert(cyclicGenericGraph.error.find("cycle") != std::string::npos);
+    const auto deepGenericGraph = SnapshotGenericDependencyGraphBuilder::Build(
+        genericRoot, genericDiscoverer, {8, 3});
+    assert(!deepGenericGraph.Valid());
+    assert(deepGenericGraph.error.find("depth") != std::string::npos);
+    const auto largeGenericGraph = SnapshotGenericDependencyGraphBuilder::Build(
+        genericRoot, genericDiscoverer, {5, 8});
+    assert(!largeGenericGraph.Valid());
+    assert(largeGenericGraph.error.find("node-count") != std::string::npos);
+
     AssetImport::ImportLimits limited{};
     limited.maxDependencies = 1;
     const auto limitedGraph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
