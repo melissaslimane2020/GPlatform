@@ -449,7 +449,12 @@ namespace GPlatform::Project
         temporary = m_persistencePath;
         temporary += ".tmp";
         std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-        if (!output) return false;
+        if (!output)
+        {
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+            return false;
+        }
         constexpr char magic[8] = { 'G','P','M','J','O','B','0','2' };
         output.write(magic, sizeof(magic));
         output.write(reinterpret_cast<const char*>(&m_nextJobId), sizeof(m_nextJobId));
