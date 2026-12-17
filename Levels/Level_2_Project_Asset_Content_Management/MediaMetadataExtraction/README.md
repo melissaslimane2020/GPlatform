@@ -1,30 +1,45 @@
 # Media Metadata Extraction
 
-## نظام استخراج بيانات الوسائط
+MediaMetadataExtraction is the authoritative Level 2 owner of the media metadata contract and the Windows WIC / Media Foundation extraction implementation.
 
-This is the single authoritative owner of GPlatform media metadata models and extraction implementation.
+## Implemented behavior
 
-### Responsibilities
-- Extract image dimensions and decoder-exposed image metadata through Windows Imaging Component (WIC).
-- Extract audio/video duration, stream inventory, codecs, dimensions, frame-rate rational values, sample rate, channel count and sample precision through Media Foundation when exposed by the decoder.
-- Preserve metadata tags and available ICC profile information for images.
-- Represent unavailable values as zero/empty and never invent values when a decoder does not report them.
-- Expose a shared metadata contract to Asset Registry and other consumers without owning asset identity or library file operations.
+- ExtractMetadata accepts a typed request and returns a value-owned result with outcome, detected kind, provider identity, schema version, diagnostics, source size, retained metadata size and elapsed time.
+- Content kind is selected from bounded file-signature inspection. The caller's MediaKind is a hint; a mismatch is diagnosed and does not override the signature.
+- The input boundary rejects empty/missing sources, non-regular files, reparse-point sources and inputs above the configured byte budget.
+- A restrictive read-only Windows file handle is held during provider execution to prevent concurrent writes/deletion while WIC or Media Foundation reopens the source.
+- WIC extracts first-frame dimensions, bounded metadata query strings and a bounded ICC profile.
+- Media Foundation extracts presentation duration, stream inventory and decoder-exposed audio/video properties.
+- Result tag count, per-value bytes, aggregate metadata bytes and ICC profile bytes are bounded before publication.
+- Cancellation is observed before provider invocation, during result limiting and before publication. WIC/MF calls are synchronous and cannot currently be preempted while inside the Windows API.
+- Duration overrun is detected after a synchronous provider returns. It is not a hard provider interruption.
+- SHA-256 remains owned and computed by AssetRegistry. The extractor never invents or overwrites it.
+- The old bool adapter remains available to existing callers, now taking the module-owned MediaKind.
 
-### Layout
-- `include/GPlatform/Project/MediaMetadata.hpp`: shared metadata value types.
-- `include/GPlatform/Project/MediaMetadataExtractor.hpp`: extraction API.
-- `src/MediaMetadataExtractor.cpp`: WIC and Media Foundation extraction implementation.
-- `CMakeLists.txt`: registers the implementation and public include directory with GPlatformRuntime.
+## Public contract
 
-### Ownership boundary
-Asset Registry owns asset identity, indexing, persistence and metadata association. It consumes the public metadata contract and calls this module's extraction API. Media Library owns project file operations and asynchronous thumbnails/waveform processing. Neither module may contain a second metadata extraction implementation or duplicate the metadata value types.
+- include/GPlatform/Project/MediaMetadata.hpp: metadata value types.
+- include/GPlatform/Project/MediaMetadataExtractor.hpp: neutral media kind, request/options, typed outcomes, diagnostics and result.
+- src/MediaMetadataExtractor.cpp: signature detection, input policy, WIC and Media Foundation providers.
+- CMakeLists.txt: module-owned static target, alias and optional tests.
+- tests/MediaMetadataExtractionTests.cpp: contract, signature, WIC fixture and input-boundary tests.
 
-## GPlatform level architecture and canonical placement
+## Build integration
 
-- **Dependency direction:** Level 2 may depend on systems in Level 2 and all lower levels (Levels 1 through 1). No level may depend on a higher level.
-- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
-- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
-- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
-- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
-- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+The module exports GPlatform::MediaMetadataExtraction. GPlatformRuntime links that target; the extractor source is not compiled a second time into the runtime. The module target is included in the runtime install/export set.
+
+## Ownership boundaries
+
+AssetRegistry owns asset identity, persistence, indexing and SHA-256. It maps its AssetType to this module's neutral MediaKind, requests metadata, and stores the returned AssetMetadata. This module does not include AssetRegistry headers or own asset IDs, registry persistence, project scans, thumbnails, waveforms or UI.
+
+## Explicit limitations
+
+- Only Windows WIC and Media Foundation providers are implemented.
+- Signature detection recognizes a bounded initial set of image/audio/video signatures. It is not a complete container parser and does not prove that a file is well-formed.
+- WIC currently reads the first frame. Full multi-frame inventory, typed EXIF/IPTC/XMP, orientation normalization and complete color metadata remain incomplete.
+- Media Foundation currently reports the properties present in the implementation; bitrate, channel layout, per-stream duration, color/HDR, rotation and language are not yet complete.
+- Provenance is provider-level in the result. Full per-field raw/normalized provenance and typed tag values remain outstanding.
+- Provider calls are synchronous. Cancellation and duration limits cannot interrupt a blocked WIC/MF call.
+- Format fixture tests are source code only until run on the supported Windows/MSVC toolchain.
+
+See API_CONTRACT.md, FORMAT_SUPPORT_MATRIX.md and SECURITY_AND_RESOURCE_LIMITS.md.
