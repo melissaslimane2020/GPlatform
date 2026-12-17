@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <memory_resource>
+#include <new>
 #include <limits>
 #include <cstdint>
 #include <mutex>
