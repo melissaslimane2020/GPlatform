@@ -1,4 +1,5 @@
 #include "GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp"
+#include "GPlatform/Renderer/SnapshotAssetLoader.hpp"
 
 #include <cassert>
 #include <filesystem>
@@ -116,6 +117,20 @@ int main()
     assert(embeddedGraph.materialBindings.size() == 1);
     assert(embeddedGraph.materialBindings.front().materialAssetId ==
         "embedded-material:mesh-id:0");
+    const auto loadedEmbeddedMaterial = SnapshotAssetLoader::LoadEmbedded(*embeddedMaterialNode);
+    const auto loadedEmbeddedTexture = SnapshotAssetLoader::LoadEmbedded(*embeddedTextureNode);
+    assert(loadedEmbeddedMaterial && loadedEmbeddedTexture);
+    const auto* materialPayload = std::get_if<
+        std::shared_ptr<const MaterialDefinition>>(&loadedEmbeddedMaterial->value);
+    const auto* texturePayload = std::get_if<
+        std::shared_ptr<const TextureAsset>>(&loadedEmbeddedTexture->value);
+    assert(materialPayload && *materialPayload);
+    assert(texturePayload && *texturePayload);
+    assert((*materialPayload)->diffuseTextureAssetId == "embedded-texture:mesh-id:0");
+    std::stop_source embeddedCancellation;
+    embeddedCancellation.request_stop();
+    assert(!SnapshotAssetLoader::LoadEmbedded(*embeddedMaterialNode,
+        embeddedCancellation.get_token()));
 
     // Generic topology accepts arbitrary resource families, rejects cycles,
     // and enforces traversal depth and node-count limits.
