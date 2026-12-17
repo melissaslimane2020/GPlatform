@@ -157,6 +157,37 @@ namespace GPlatform::Project
                 !isSafeRelativePath(startTimelinePath))
                 return false;
 
+            // Validate canonical filesystem identity, not only lexical path shape.
+            // A symlink/junction is acceptable only when its resolved target stays
+            // inside this project; missing or non-regular startup documents reject
+            // the candidate without changing the currently active manager state.
+            const auto canonicalRoot = std::filesystem::canonical(root);
+            const auto resolveContained = [&](const std::filesystem::path& relative,
+                std::filesystem::path& resolved)
+            {
+                std::error_code pathError;
+                resolved = std::filesystem::canonical(canonicalRoot / relative, pathError);
+                if (pathError || resolved == canonicalRoot) return false;
+                const auto relation = resolved.lexically_relative(canonicalRoot);
+                return !relation.empty() && !relation.is_absolute() &&
+                    *relation.begin() != L"..";
+            };
+            std::filesystem::path resolvedAssets, resolvedScene, resolvedTimeline;
+            if (!resolveContained(assetDirectoryPath, resolvedAssets) ||
+                !std::filesystem::is_directory(resolvedAssets) ||
+                !resolveContained(startScenePath, resolvedScene) ||
+                !std::filesystem::is_regular_file(resolvedScene) ||
+                !resolveContained(startTimelinePath, resolvedTimeline) ||
+                !std::filesystem::is_regular_file(resolvedTimeline))
+                return false;
+
+            Scene::Scene verifiedScene;
+            Timeline::TimelineEngine verifiedTimeline;
+            if (!Scene::SceneSerializer::Load(verifiedScene, resolvedScene) ||
+                verifiedScene.id.empty() ||
+                !Timeline::TimelineSerializer::Load(verifiedTimeline, resolvedTimeline))
+                return false;
+
             m_manifest = std::move(manifest);
             m_manifestPath = manifestPath;
             return true;
