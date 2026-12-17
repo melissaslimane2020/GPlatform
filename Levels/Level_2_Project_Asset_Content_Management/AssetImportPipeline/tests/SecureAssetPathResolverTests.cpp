@@ -4,6 +4,7 @@
 #include "GPlatform/Project/AssetImport/ImporterRegistry.hpp"
 #include "GPlatform/Project/AssetImport/ContentAddressedStore.hpp"
 #include "GPlatform/Project/AssetImport/DependencyAwareArtifactStore.hpp"
+#include "GPlatform/Project/AssetImport/ImageDecoder.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 #include <cassert>
 #include <chrono>
@@ -101,6 +102,16 @@ int main(){
  assert(!resolver.ResolveDependencyFile(root/"Assets"/"Models"/"mesh.obj","../../../outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::PathOutsideProject);
  assert(!AssetPipeline::ImportInterchange(root/"Assets"/"Models"/"escape.gltf",ImportLimits{},root));
+ ImageDecoderRegistry imageDecoders;
+ assert(imageDecoders.DiscoverCapabilities().size()==1);
+ std::string ppm="P6\n1 1\n255\n";
+ ppm.push_back(static_cast<char>(255)); ppm.push_back('\0'); ppm.push_back('\0');
+ const auto ppmBytes=std::as_bytes(std::span(ppm.data(),ppm.size()));
+ const auto decodedPpm=imageDecoders.Decode(ppmBytes);
+ assert(decodedPpm && decodedPpm.value->width==1 && decodedPpm.value->height==1);
+ assert(decodedPpm.value->rgba8.size()==4 && decodedPpm.value->rgba8[0]==255 && decodedPpm.value->rgba8[3]==255);
+ ImageDecodeLimits tinyImageBudget; tinyImageBudget.maxDimension=0;
+ assert(!imageDecoders.Decode(ppmBytes,tinyImageBudget));
  SecureAssetFileReader secureReader(root);
  assert(secureReader.IsReady());
  const auto pinnedRead=secureReader.Read("Assets/Models/triangle.obj");
