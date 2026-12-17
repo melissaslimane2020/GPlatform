@@ -124,7 +124,7 @@ bool CIRImportService::StartWatching(){
  const auto cacheRoot=m_artifacts.CacheRoot().lexically_normal();
  const auto cacheRelative=cacheRoot.lexically_relative(projectRoot);
  if(!cacheRelative.empty()&&!cacheRelative.is_absolute()&&cacheRelative!=std::filesystem::path(".")&&
-    *cacheRelative.begin()!=L"..") excluded.push_back(cacheRoot);
+    cacheRelative.begin()->native()!=L"..") excluded.push_back(cacheRoot);
  auto watcher=std::make_unique<AssetImportFileWatcher>(
   projectRoot,
   [this](const std::filesystem::path& changed){(void)ScheduleReimportsForChangedDependency(changed);},
