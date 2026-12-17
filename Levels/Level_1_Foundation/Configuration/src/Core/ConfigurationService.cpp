@@ -165,6 +165,10 @@ ConfigurationResult<void> ConfigurationService::Load() {
         targetVersion = current_format_version_;
         migrations = migrations_;
     }
+    if (candidate.format_version > targetVersion) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Unsupported, "Persisted configuration format is newer than this service supports");
+    }
     auto migrated = migrations.Migrate(candidate.format_version, targetVersion, candidate);
     if (!migrated) return migrated;
     auto valid = validator_.Validate(candidate.values, schema_);
