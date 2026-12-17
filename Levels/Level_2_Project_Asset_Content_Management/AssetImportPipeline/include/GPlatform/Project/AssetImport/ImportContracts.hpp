@@ -14,6 +14,13 @@ struct ImportLimits {
  std::uint64_t maxIndices = 30'000'000;
  std::uint32_t maxMaterials = 4096;
  std::uint32_t maxDependencies = 16384;
+ std::uint64_t maxTotalWorkingBytes = 1024ULL * 1024ULL * 1024ULL;
+ std::uint64_t maxImportDurationMilliseconds = 120000;
+ std::uint32_t maxSceneNodes = 1000000;
+ std::uint32_t maxAnimations = 4096;
+ std::uint32_t maxBonesPerMesh = 65536;
+ std::uint32_t maxMorphTargetsPerMesh = 4096;
+ std::uint64_t maxAnimationKeys = 5000000;
 };
 enum class DiagnosticSeverity : std::uint8_t { Info, Warning, Error };
 enum class ImportStage : std::uint8_t { PathResolution, Preflight, Probe, Parse, Decode, Normalize, Validate, Publish };
