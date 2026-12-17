@@ -64,7 +64,7 @@ bool AssetImportFileWatcher::Start()
     if(m_root.empty() || !m_callback) return false;
     HANDLE directory=CreateFileW(m_root.c_str(),FILE_LIST_DIRECTORY,
         FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS,nullptr);
+        FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OVERLAPPED,nullptr);
     if(directory==INVALID_HANDLE_VALUE) return false;
     m_directoryHandle=directory;
     m_running.store(true,std::memory_order_release);
@@ -84,10 +84,8 @@ void AssetImportFileWatcher::Stop() noexcept
         if(!m_running.exchange(false,std::memory_order_acq_rel)) {
             if(m_thread.joinable()) worker=std::move(m_thread);
         } else {
-            if(m_thread.joinable()) {
-                (void)CancelSynchronousIo(static_cast<HANDLE>(m_thread.native_handle()));
-                worker=std::move(m_thread);
-            }
+            if(m_directoryHandle) (void)CancelIoEx(static_cast<HANDLE>(m_directoryHandle),nullptr);
+            if(m_thread.joinable()) worker=std::move(m_thread);
         }
     }
     if(worker.joinable()) {
@@ -112,17 +110,32 @@ void AssetImportFileWatcher::Run() noexcept
 {
     alignas(FILE_NOTIFY_INFORMATION) std::array<std::byte,64U*1024U> buffer{};
     const HANDLE directory=static_cast<HANDLE>(m_directoryHandle);
+    HANDLE event=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+    if(!event) { m_running.store(false,std::memory_order_release); return; }
+    OVERLAPPED overlapped{};
+    overlapped.hEvent=event;
     while(m_running.load(std::memory_order_acquire)) {
+        ResetEvent(event);
+        overlapped.Offset=0;
+        overlapped.OffsetHigh=0;
         DWORD bytes=0;
-        const BOOL ok=ReadDirectoryChangesW(directory,buffer.data(),static_cast<DWORD>(buffer.size()),TRUE,
+        const BOOL immediate=ReadDirectoryChangesW(directory,buffer.data(),static_cast<DWORD>(buffer.size()),TRUE,
             FILE_NOTIFY_CHANGE_FILE_NAME|FILE_NOTIFY_CHANGE_DIR_NAME|FILE_NOTIFY_CHANGE_LAST_WRITE|
-            FILE_NOTIFY_CHANGE_SIZE|FILE_NOTIFY_CHANGE_CREATION,&bytes,nullptr,nullptr);
-        if(!ok) {
-            const DWORD error=GetLastError();
-            if(!m_running.load(std::memory_order_acquire) || error==ERROR_OPERATION_ABORTED) break;
-            if(error==ERROR_NOTIFY_ENUM_DIR) {
-                // Overflow means individual names were lost. An empty path is a
-                // full-rescan signal for the owner rather than a fabricated filename.
+            FILE_NOTIFY_CHANGE_SIZE|FILE_NOTIFY_CHANGE_CREATION,&bytes,&overlapped,nullptr);
+        DWORD completionError=ERROR_SUCCESS;
+        if(!immediate) {
+            completionError=GetLastError();
+            if(completionError==ERROR_IO_PENDING) {
+                const DWORD wait=WaitForSingleObject(event,INFINITE);
+                if(wait!=WAIT_OBJECT_0) break;
+                if(!GetOverlappedResult(directory,&overlapped,&bytes,FALSE))
+                    completionError=GetLastError();
+                else completionError=ERROR_SUCCESS;
+            }
+        }
+        if(completionError!=ERROR_SUCCESS) {
+            if(!m_running.load(std::memory_order_acquire) || completionError==ERROR_OPERATION_ABORTED) break;
+            if(completionError==ERROR_NOTIFY_ENUM_DIR) {
                 try { m_callback({}); } catch(...) {}
                 continue;
             }
@@ -156,6 +169,7 @@ void AssetImportFileWatcher::Run() noexcept
             try { m_callback(std::filesystem::path(path)); } catch(...) {}
         }
     }
+    CloseHandle(event);
     m_running.store(false,std::memory_order_release);
 }
 }
