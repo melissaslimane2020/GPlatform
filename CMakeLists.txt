@@ -278,6 +278,20 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.SceneInstancing COMMAND GPlatformSceneInstancingTests)
     set_tests_properties(GPlatform.SceneInstancing PROPERTIES LABELS "scene;instancing;integration" TIMEOUT 60)
 
+    add_test(NAME GPlatform.MemoryPackageInstall
+        COMMAND ${CMAKE_COMMAND}
+            -DGPLATFORM_SOURCE_DIR=${PROJECT_SOURCE_DIR}
+            -DGPLATFORM_BINARY_DIR=${PROJECT_BINARY_DIR}
+            -DGPLATFORM_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}/MemoryPackageInstall
+            -DGPLATFORM_GENERATOR=${CMAKE_GENERATOR}
+            -DGPLATFORM_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}
+            -DGPLATFORM_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
+            -DGPLATFORM_CONFIG=$<CONFIG>
+            -P ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/Tests/PackageInstall/RunPackageInstallTest.cmake
+    )
+    set_tests_properties(GPlatform.MemoryPackageInstall PROPERTIES
+        LABELS "memory;package;install;integration" TIMEOUT 180)
+
     add_executable(GPlatformEngineResourceGovernanceTests
         Levels/Level_1_Foundation/MemoryResources/Tests/Integration/EngineResourceGovernanceTests.cpp
     )
