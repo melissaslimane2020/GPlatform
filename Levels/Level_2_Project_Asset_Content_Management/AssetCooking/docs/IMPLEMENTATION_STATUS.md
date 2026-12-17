@@ -11,6 +11,8 @@
 - [x] The canonical implementation files already present under Level 2 are the only source paths registered by the module.
 - [x] The former Level 6 implementation and nested Level 2 duplicate module paths have been removed after a complete recursive Git tree inventory showed those paths and their files; repository search found no additional source references.
 - [x] The former Level 6 roadmap was moved into this module's `docs/` before its old location was removed.
+- [x] A module-owned CTest executable now exercises GPACK v1/v2 extraction, payload round-trip, traversal rejection and refusal to overwrite an existing destination.
+- [x] GPACK v3 cooking now hashes the exact bytes streamed into the package and back-patches the digest; v2 no longer writes a digest field that its reader does not consume.
 
 ## Existing functional capabilities (source inspection)
 
@@ -32,7 +34,7 @@
 - No package signature/trust-store authenticity implementation is present; SHA-256 is integrity, not publisher identity.
 - No compression/chunk streaming/delta patch pipeline is claimed.
 - No independent runtime package reader is established by this change.
-- No AssetCooking build, CTest, fuzz, benchmark or runtime validation was run as part of the ownership migration.
+- The new AssetCooking CTest target and the GPACK writer changes have not been built or executed. No fuzzing, benchmark or runtime validation has been run.
 
 ## Next implementation gates
 
