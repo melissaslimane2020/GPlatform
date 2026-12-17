@@ -650,17 +650,13 @@ int main()
     Require(!ProjectRecoveryService::HasRecovery(root),
         "Scene recovery snapshot was not discarded after the test.");
 
-    // Full vertical slice: legacy GUID-only Scene and Timeline references are
+    // Full vertical slice: a GUID-only Scene reference and a stale, path-backed Timeline reference are
     // rebound through one RebindPlan, committed as a multi-document transaction,
     // reopened in a fresh object graph, then undone from the durable journal.
     Require(assets.Scan(root, L"Assets"), "Could not refresh Registry before durable rebind test.");
     GPlatform::Scene::Scene rebindScene;
     const auto rebindEntity = rebindScene.world.CreateEntity("Rebind model");
     GPlatform::Scene::ModelComponent rebindModel{"legacy-model-guid"};
-    rebindModel.assetReference.assetGuid = "legacy-model-guid";
-    rebindModel.assetReference.expectedType = AssetType::Model;
-    rebindModel.assetReference.lastKnownRelativePath = L"Assets/source.obj";
-    rebindModel.assetReference.contentSha256 = stableAssetSha;
     rebindScene.world.AddComponent<GPlatform::Scene::ModelComponent>(rebindEntity, rebindModel);
     const auto rebindScenePath = root / L"Scenes" / L"Rebind.gscene";
     Require(GPlatform::Scene::SceneSerializer::Save(rebindScene, rebindScenePath),
@@ -726,9 +722,9 @@ int main()
         {rebindScenePath}, timelinePath),
         "Durable asset rebind Undo failed after application restart.");
     const auto* undoneModel = rebindRestartedScene.world.GetComponent<GPlatform::Scene::ModelComponent>(rebindEntity);
-    Require(undoneModel && undoneModel->assetGuid == "legacy-model-guid" &&
-        undoneModel->assetReference.assetGuid == "legacy-model-guid",
-        "Post-restart Undo did not restore the original Scene reference.");
+    Require(undoneModel && undoneModel->assetGuid == stableAssetId &&
+        undoneModel->assetReference.assetGuid.empty(),
+        "Post-restart Undo did not restore the original GUID-only Scene representation.");
     const auto undoneTimelineState = rebindRestartedTimeline.Snapshot();
     Require(undoneTimelineState.clips.size() == 1 &&
         undoneTimelineState.clips.front().assetId == "legacy-model-guid" &&
