@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <type_traits>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -45,6 +46,7 @@ struct Span {
     std::string name;
     std::chrono::steady_clock::time_point start{};
     std::chrono::steady_clock::time_point end{};
+    std::thread::id threadId{};
     [[nodiscard]] bool IsEnded() const noexcept {
         return ended_->load(std::memory_order_acquire);
     }
