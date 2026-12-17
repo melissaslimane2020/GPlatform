@@ -96,16 +96,101 @@ MemorySafetyStats GuardedAllocator::stats()const noexcept{std::lock_guard l(mute
 void GuardedAllocator::set_quarantine_limit(std::size_t n)noexcept{std::lock_guard l(mutex_);quarantine_limit_=n;while(!quarantine_.empty()&&quarantine_bytes_>quarantine_limit_)release_oldest();stats_.quarantined_allocations=quarantine_.size();stats_.quarantined_bytes=quarantine_bytes_;}
 void GuardedAllocator::drain_quarantine()noexcept{std::lock_guard l(mutex_);while(!quarantine_.empty())release_oldest();stats_.quarantined_allocations=0;stats_.quarantined_bytes=0;}
 
-PoolAllocator::PoolAllocator(std::size_t n,std::size_t count){
- constexpr auto alignment=alignof(std::max_align_t);
- block_size_=std::max(n,sizeof(Node));
- if(block_size_>std::numeric_limits<std::size_t>::max()-(alignment-1))throw std::bad_alloc();
- block_size_=(block_size_+alignment-1)&~(alignment-1);
- if(count&&block_size_>std::numeric_limits<std::size_t>::max()/count)throw std::bad_alloc();
- capacity_=count;available_=count;in_use_.assign(count,0);
- if(!count)return;
- storage_=static_cast<std::byte*>(::operator new(block_size_*count,std::align_val_t(alignment)));
- for(std::size_t i=0;i<count;++i){auto node=reinterpret_cast<Node*>(storage_+i*block_size_);node->next=free_;free_=node;}
+PoolAllocator::PoolAllocator(std::size_t block_size, std::size_t blocks)
+    : upstream_(&owned_allocator_) {
+    initialize(block_size, blocks);
+}
+
+PoolAllocator::PoolAllocator(std::size_t block_size, std::size_t blocks,
+                             IAllocator& upstream)
+    : upstream_(&upstream) {
+    initialize(block_size, blocks);
+}
+
+void PoolAllocator::initialize(std::size_t block_size, std::size_t blocks) {
+    constexpr auto alignment = alignof(std::max_align_t);
+    block_size_ = std::max(block_size, sizeof(Node));
+    if (block_size_ > std::numeric_limits<std::size_t>::max() - (alignment - 1))
+        throw std::bad_alloc();
+    block_size_ = (block_size_ + alignment - 1) & ~(alignment - 1);
+    if (blocks && block_size_ > std::numeric_limits<std::size_t>::max() / blocks)
+        throw std::bad_alloc();
+
+    capacity_ = blocks;
+    available_ = blocks;
+    in_use_.assign(blocks, 0);
+    if (!blocks) return;
+
+    const auto bytes = block_size_ * blocks;
+    storage_ = static_cast<std::byte*>(upstream_->allocate(bytes, alignment));
+    if (!storage_) throw std::bad_alloc();
+
+    for (std::size_t i = 0; i < blocks; ++i) {
+        auto* node = reinterpret_cast<Node*>(storage_ + i * block_size_);
+        node->next = free_;
+        free_ = node;
+    }
+}
+
+PoolAllocator::~PoolAllocator() {
+    if (storage_) {
+        upstream_->deallocate(storage_, block_size_ * capacity_,
+                              alignof(std::max_align_t));
+    }
+}
+
+void* PoolAllocator::allocate(std::size_t bytes, std::size_t alignment) {
+    if (!bytes || !alignment || bytes > block_size_ ||
+        alignment > alignof(std::max_align_t) ||
+        (alignment & (alignment - 1))) return nullptr;
+
+    std::lock_guard lock(mutex_);
+    if (!free_) {
+        if (acquire_failures_ != std::numeric_limits<std::uint64_t>::max())
+            ++acquire_failures_;
+        return nullptr;
+    }
+
+    auto* node = free_;
+    free_ = node->next;
+    const auto index =
+        (reinterpret_cast<std::byte*>(node) - storage_) / block_size_;
+    in_use_[index] = 1;
+    --available_;
+    const auto used = capacity_ - available_;
+    if (used > peak_used_) peak_used_ = used;
+    return node;
+}
+
+void PoolAllocator::deallocate(void* pointer, std::size_t, std::size_t) noexcept {
+    if (!pointer || !storage_) return;
+    const auto base = reinterpret_cast<std::uintptr_t>(storage_);
+    const auto value = reinterpret_cast<std::uintptr_t>(pointer);
+    const auto bytes = block_size_ * capacity_;
+    if (base > std::numeric_limits<std::uintptr_t>::max() - bytes ||
+        value < base || value >= base + bytes ||
+        (value - base) % block_size_) return;
+
+    std::lock_guard lock(mutex_);
+    const auto index = (value - base) / block_size_;
+    if (!in_use_[index]) return;
+    in_use_[index] = 0;
+    auto* node = static_cast<Node*>(pointer);
+    node->next = free_;
+    free_ = node;
+    ++available_;
+}
+
+std::size_t PoolAllocator::available() const noexcept {
+    std::lock_guard lock(mutex_);
+    return available_;
+}
+
+PoolAllocator::Snapshot PoolAllocator::snapshot() const noexcept {
+    std::lock_guard lock(mutex_);
+    return {capacity_, available_, capacity_ - available_, peak_used_,
+            acquire_failures_, block_size_ * capacity_};
+}
 }
 PoolAllocator::~PoolAllocator(){if(storage_)::operator delete(storage_,std::align_val_t(alignof(std::max_align_t)));}
 void* PoolAllocator::allocate(std::size_t n,std::size_t a){if(!n||!a||n>block_size_||a>alignof(std::max_align_t)||(a&(a-1)))return nullptr;std::lock_guard l(mutex_);if(!free_)return nullptr;auto p=free_;free_=p->next;auto index=(reinterpret_cast<std::byte*>(p)-storage_)/block_size_;in_use_[index]=1;--available_;return p;}
