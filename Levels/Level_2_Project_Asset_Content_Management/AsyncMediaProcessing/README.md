@@ -54,6 +54,6 @@ Media Library owns project-scoped file operations only. Asset Registry owns asse
 
 ### Expanded regression coverage
 
-The integration executable now includes deterministic priority ordering with an injected gated backend, transient failure/retry verification, restart recovery with stable job IDs, multi-worker queue pressure and cancellation, traversal rejection, malformed audio/video container handling, corrupt-journal fail-closed behavior, and the generated-AVI/WIC thumbnail check.
+The integration executable now includes deterministic priority ordering with an injected gated backend, transient failure/retry verification, restart recovery with stable job IDs, multi-worker queue pressure with concurrent producers and cancellation, traversal/symlink rejection, malformed audio/video container handling, corrupt-journal fail-closed behavior, and the generated-AVI/WIC thumbnail check.
 
 **Verification status:** Build = `NOT_RUN`; CTest = `NOT_RUN`; Runtime = `NOT_RUN`. The expanded tests are source-registered but have not been executed on Windows.
