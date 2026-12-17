@@ -5,10 +5,18 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 namespace Engine {
 class MemoryManager {
+public:
+ struct PoolSnapshot {
+  std::string name;
+  std::size_t backing_bytes{},capacity_blocks{},available_blocks{},in_use_blocks{},peak_in_use_blocks{};
+  std::uint64_t acquire_failures{};
+ };
+private:
  struct PoolEntry { EngineResourceGovernor::Reservation reservation; std::unique_ptr<PoolAllocator> allocator; };
  HeapAllocator heap_;
  EngineResourceGovernor governor_;
@@ -39,6 +47,7 @@ public:
  EngineResourceGovernor::Snapshot resource_snapshot()const{return governor_.snapshot();}
  Result<void> create_pool(std::string name,std::size_t block_size,std::size_t blocks);
  PoolAllocator* pool(std::string_view name)noexcept;
+ std::optional<PoolSnapshot> pool_snapshot(std::string_view name)const;
  void* allocate_from_pool(std::string_view name,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t))noexcept;
  void deallocate_to_pool(std::string_view name,void* p)noexcept;
  std::size_t live_allocations()const;
