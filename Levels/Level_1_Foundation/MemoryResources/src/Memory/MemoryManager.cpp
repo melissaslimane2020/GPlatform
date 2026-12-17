@@ -5,8 +5,14 @@
 #include <stdexcept>
 namespace Engine {
 MemoryManager::MemoryManager(std::size_t limit)
- :governor_(limit),governed_(heap_,governor_,"general"),tracked_(governed_){
- if(!governor_.set_category_limit("general",limit))throw std::logic_error("Failed to initialize general memory quota");
+ :MemoryManager(MemoryConfig{limit}){}
+
+MemoryManager::MemoryManager(const MemoryConfig& config)
+ :governor_(config.global_budget),governed_(heap_,governor_,"general"),
+  tracked_(governed_),default_arena_size_(config.default_arena_size){
+ if(!config.valid())throw std::invalid_argument("MemoryConfig exceeds the ResourceHandle index capacity");
+ if(!governor_.set_category_limit("general",config.global_budget))
+  throw std::logic_error("Failed to initialize general memory quota");
 }
 MemoryManager::~MemoryManager(){
  std::lock_guard l(categorized_mutex_);
