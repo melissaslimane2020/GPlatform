@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -158,6 +161,82 @@ namespace
             if (pixels[i] != 0 || pixels[i + 1] != 0 || pixels[i + 2] != 0) return true;
         return false;
     }
+
+    class RetryBackend final : public GPlatform::Project::IMediaProcessingBackend
+    {
+    public:
+        RetryBackend() : m_inner(GPlatform::Project::CreateDefaultMediaProcessingBackend()) {}
+        bool ComputeSha256(const fs::path& source, const std::atomic_bool& cancelled,
+            std::string& digest, const std::function<void(unsigned)>& progress) override
+        {
+            if (m_calls.fetch_add(1) < 2) return false;
+            return m_inner->ComputeSha256(source, cancelled, digest, progress);
+        }
+        bool WriteImageThumbnail(const fs::path& s, const fs::path& d, const std::atomic_bool& c) override
+        { return m_inner->WriteImageThumbnail(s, d, c); }
+        bool BuildAudioWaveform(const fs::path& s, const fs::path& d, const std::atomic_bool& c,
+            std::uint64_t duration, std::vector<float>& p, std::vector<float>& rms) override
+        { return m_inner->BuildAudioWaveform(s, d, c, duration, p, rms); }
+        bool WriteVideoThumbnail(const fs::path& s, const fs::path& d, const std::atomic_bool& c) override
+        { return m_inner->WriteVideoThumbnail(s, d, c); }
+        bool PublishAtomically(const fs::path& s, const fs::path& d) override
+        { return m_inner->PublishAtomically(s, d); }
+    private:
+        std::unique_ptr<GPlatform::Project::IMediaProcessingBackend> m_inner;
+        std::atomic<unsigned> m_calls{0};
+    };
+
+    class GatedBackend final : public GPlatform::Project::IMediaProcessingBackend
+    {
+    public:
+        GatedBackend() : m_inner(GPlatform::Project::CreateDefaultMediaProcessingBackend()) {}
+        bool ComputeSha256(const fs::path& source, const std::atomic_bool& cancelled,
+            std::string& digest, const std::function<void(unsigned)>& progress) override
+        {
+            {
+                std::unique_lock lock(m_mutex);
+                m_order.push_back(source.filename().string());
+                if (!m_entered)
+                {
+                    m_entered = true;
+                    m_condition.notify_all();
+                    m_condition.wait(lock, [this] { return m_released; });
+                }
+            }
+            return m_inner->ComputeSha256(source, cancelled, digest, progress);
+        }
+        void WaitForFirstJob()
+        {
+            std::unique_lock lock(m_mutex);
+            Require(m_condition.wait_for(lock, std::chrono::seconds(5), [this] { return m_entered; }));
+        }
+        void Release()
+        {
+            std::scoped_lock lock(m_mutex);
+            m_released = true;
+            m_condition.notify_all();
+        }
+        std::vector<std::string> Order() const
+        {
+            std::scoped_lock lock(m_mutex);
+            return m_order;
+        }
+        bool WriteImageThumbnail(const fs::path& s, const fs::path& d, const std::atomic_bool& c) override
+        { return m_inner->WriteImageThumbnail(s, d, c); }
+        bool BuildAudioWaveform(const fs::path& s, const fs::path& d, const std::atomic_bool& c,
+            std::uint64_t duration, std::vector<float>& p, std::vector<float>& rms) override
+        { return m_inner->BuildAudioWaveform(s, d, c, duration, p, rms); }
+        bool WriteVideoThumbnail(const fs::path& s, const fs::path& d, const std::atomic_bool& c) override
+        { return m_inner->WriteVideoThumbnail(s, d, c); }
+        bool PublishAtomically(const fs::path& s, const fs::path& d) override
+        { return m_inner->PublishAtomically(s, d); }
+    private:
+        std::unique_ptr<GPlatform::Project::IMediaProcessingBackend> m_inner;
+        mutable std::mutex m_mutex;
+        std::condition_variable m_condition;
+        bool m_entered = false, m_released = false;
+        std::vector<std::string> m_order;
+    };
 
     void WriteWave(const std::filesystem::path& path, std::int16_t amplitude = 16384)
     {
