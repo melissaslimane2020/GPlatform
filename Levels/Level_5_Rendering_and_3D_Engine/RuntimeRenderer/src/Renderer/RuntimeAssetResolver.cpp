@@ -145,11 +145,11 @@ namespace GPlatform::Renderer
                         const auto root = snapshot.projectRoot;
                         const auto estimatedBytes = static_cast<std::uint64_t>(record->sizeBytes);
                         auto request = m_cache.Request(std::move(key), estimatedBytes,
-                            [immutableRegistry, root, assetId, kind, variant](std::stop_token stop)
+                            [immutableRegistry, root, assetId, kind](std::stop_token stop)
                                 -> std::shared_ptr<const void>
                             {
                                 return Resources::SnapshotAssetLoader::Load(
-                                    immutableRegistry, root, assetId, kind, stop, {}, variant);
+                                    immutableRegistry, root, assetId, kind, stop);
                             });
                         pending = m_pending.emplace(keyText, std::move(request)).first;
                     }
@@ -237,11 +237,11 @@ namespace GPlatform::Renderer
                         const auto kind = dependency.kind;
                         const auto variant = dependency.variant;
                         auto request = m_cache.Request(std::move(key), dependency.estimatedCpuBytes,
-                            [immutableRegistry, root, assetId, kind](std::stop_token stop)
+                            [immutableRegistry, root, assetId, kind, variant](std::stop_token stop)
                                 -> std::shared_ptr<const void>
                             {
                                 return Resources::SnapshotAssetLoader::Load(
-                                    immutableRegistry, root, assetId, kind, stop);
+                                    immutableRegistry, root, assetId, kind, stop, {}, variant);
                             });
                         pending = m_dependencyPending.emplace(dependencyKey, std::move(request)).first;
                     }
