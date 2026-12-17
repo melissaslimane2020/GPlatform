@@ -6,6 +6,7 @@ namespace GPlatform::Project::AssetImport {
 CIRImportService::CIRImportService(ImporterRegistry&i,DependencyAwareArtifactStore&a,Core::JobSystem&j)
  :m_importers(i),m_artifacts(a),m_jobs(j){}
 CIRImportService::~CIRImportService(){
+ StopWatching();
  std::vector<std::shared_ptr<ImportSession>> sessions;
  {std::scoped_lock lock(m_mutex);for(const auto&[id,session]:m_sessions){(void)id;sessions.push_back(session);}}
  for(auto&s:sessions)if(s)(void)s->Cancel();
@@ -99,5 +100,21 @@ std::size_t CIRImportService::ActiveSessionCount()const{
   if(!entry.second)return false;const auto state=entry.second->Progress().state;
   return state==ImportSessionState::Created||state==ImportSessionState::Running;
  }));
+}
+bool CIRImportService::StartWatching(){
+ std::scoped_lock lock(m_mutex);
+ if(m_watcher&&m_watcher->IsRunning())return true;
+ auto watcher=std::make_unique<AssetImportFileWatcher>(
+  m_artifacts.ProjectRoot(),
+  [this](const std::filesystem::path& changed){(void)ScheduleReimportsForChangedDependency(changed);},
+  std::vector<std::filesystem::path>{m_artifacts.CacheRoot()});
+ if(!watcher->Start())return false;
+ m_watcher=std::move(watcher);
+ return true;
+}
+void CIRImportService::StopWatching()noexcept{
+ std::unique_ptr<AssetImportFileWatcher> watcher;
+ {std::scoped_lock lock(m_mutex);watcher=std::move(m_watcher);}
+ if(watcher)watcher->Stop();
 }
 }
