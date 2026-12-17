@@ -502,6 +502,65 @@ void TestAbruptProcessTerminationAtEverySaveBoundaryRecoversCommittedSnapshot() 
 }
 #endif
 
+#if defined(_WIN32)
+void TestWindowsAbruptProcessTerminationAtEverySaveBoundary(const std::string& executablePath) {
+    const std::vector<ConfigurationSaveStage> stages{
+        ConfigurationSaveStage::TemporaryCreated,
+        ConfigurationSaveStage::TemporaryWritten,
+        ConfigurationSaveStage::TemporaryFlushed,
+        ConfigurationSaveStage::BackupCopied,
+        ConfigurationSaveStage::BackupFlushed,
+        ConfigurationSaveStage::BackupPublished,
+        ConfigurationSaveStage::BackupDirectoryFlushed,
+        ConfigurationSaveStage::PrimaryReplaced,
+        ConfigurationSaveStage::PrimaryDirectoryFlushed
+    };
+    std::size_t index = 0;
+    for (const auto stage : stages) {
+        const auto filePath = std::filesystem::temp_directory_path() /
+            ("gplatform_configuration_windows_crash_" + std::to_string(index++) + ".gpc");
+        std::error_code cleanupError;
+        std::filesystem::remove(filePath, cleanupError);
+        std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+        std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+        auto initialStore = CreateFileConfigurationStore(filePath.string());
+        ConfigurationSnapshot initial;
+        initial.revision = 1;
+        initial.values.emplace("generation", ConfigurationValue(std::int64_t{1}));
+        assert(initialStore->Save(initial));
+
+        std::string command = "\"" + executablePath + "\" --configuration-crash-child \"" +
+                              filePath.string() + "\" " + std::to_string(static_cast<int>(stage));
+        STARTUPINFOA startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        const BOOL created = ::CreateProcessA(nullptr, command.data(), nullptr, nullptr, FALSE,
+                                               CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
+        assert(created != FALSE);
+        ::CloseHandle(process.hThread);
+        assert(::WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0);
+        DWORD exitCode = 0;
+        assert(::GetExitCodeProcess(process.hProcess, &exitCode) != FALSE);
+        ::CloseHandle(process.hProcess);
+        assert(exitCode == 77);
+
+        auto recoveryStore = CreateFileConfigurationStore(filePath.string());
+        const auto recovered = recoveryStore->Load();
+        assert(recovered);
+        const bool replacementWasPublished =
+            stage == ConfigurationSaveStage::PrimaryReplaced ||
+            stage == ConfigurationSaveStage::PrimaryDirectoryFlushed;
+        assert(recovered.Value().revision == (replacementWasPublished ? 2u : 1u));
+        assert(std::get<std::int64_t>(recovered.Value().values.at("generation").Data()) ==
+               (replacementWasPublished ? 2 : 1));
+
+        std::filesystem::remove(filePath, cleanupError);
+        std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+        std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+    }
+}
+#endif
+
 void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
     const auto missingParent = std::filesystem::temp_directory_path() /
                                "gplatform_configuration_missing_parent" / "settings.gpc";
@@ -585,7 +644,7 @@ void TestProfileActivationAndResolverLifecycle() {
     assert(providerResolution->source == "provider:session-overrides");
     const auto machineResolution = service.ResolveWithProvenance("security.read_only");
     assert(machineResolution && machineResolution->source == "provider:machine-policy");
-    const auto snapshotResolution = service.ResolveWithProvenance("render.mode");
+    const auto snapshotResolution = restored.ResolveWithProvenance("render.mode");
     assert(snapshotResolution && snapshotResolution->source == "snapshot:profile:desktop");
 }
 
@@ -653,7 +712,23 @@ void TestNonFiniteNumbersCannotBeSerialized() {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+#if defined(_WIN32)
+    if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
+        const std::filesystem::path filePath(argv[2]);
+        const auto targetStage = static_cast<ConfigurationSaveStage>(std::stoi(argv[3]));
+        auto crashingStore = CreateFileConfigurationStore(filePath.string(),
+            [targetStage](ConfigurationSaveStage current) {
+                if (current == targetStage) ::ExitProcess(77);
+                return false;
+            });
+        ConfigurationSnapshot replacement;
+        replacement.revision = 2;
+        replacement.values.emplace("generation", ConfigurationValue(std::int64_t{2}));
+        const auto saved = crashingStore->Save(replacement);
+        return saved ? 0 : 78;
+    }
+#endif
     TestPathAndValidation();
     TestTransactionAndSnapshot();
     TestStaleTransactionsAreRejectedWithoutPublishing();
@@ -667,6 +742,11 @@ int main() {
 #if !defined(_WIN32)
     TestConcurrentProcessSavesRemainReadable();
     TestAbruptProcessTerminationAtEverySaveBoundaryRecoversCommittedSnapshot();
+#else
+    char executablePath[MAX_PATH]{};
+    const DWORD executableLength = ::GetModuleFileNameA(nullptr, executablePath, MAX_PATH);
+    assert(executableLength > 0 && executableLength < MAX_PATH);
+    TestWindowsAbruptProcessTerminationAtEverySaveBoundary(executablePath);
 #endif
     TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
     TestFileStoreRejectsStaleAndConflictingWriters();
