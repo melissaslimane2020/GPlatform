@@ -14,6 +14,7 @@
 #include <limits>
 #include <system_error>
 #include <utility>
+#include <unordered_set>
 
 namespace GPlatform::Project
 {
@@ -307,6 +308,9 @@ namespace GPlatform::Project
         if (error || !IsWithin(source, m_assetRoot) ||
             !std::filesystem::is_regular_file(source, error) || error) return 0;
 
+        if (m_nextJobId == 0 || m_nextJobId == (std::numeric_limits<std::uint64_t>::max)() ||
+            m_nextSequence == 0 || m_nextSequence == (std::numeric_limits<std::uint64_t>::max)()) return 0;
+
         for (const auto& [existingId, existing] : m_jobs)
             if (existing->result.assetId == asset.id &&
                 (existing->result.state == MediaJobState::Queued ||
@@ -508,6 +512,7 @@ namespace GPlatform::Project
         if (!input || std::memcmp(magic, expected, sizeof(expected)) != 0 ||
             nextId == 0 || count > 1024) return false;
         std::uint64_t maximumId = 0;
+        std::unordered_set<std::uint64_t> seenJobIds;
         for (std::uint32_t i = 0; i < count; ++i)
         {
             std::uint64_t jobId = 0;
@@ -522,7 +527,8 @@ namespace GPlatform::Project
             input.read(reinterpret_cast<char*>(&attempts), sizeof(attempts));
             input.read(reinterpret_cast<char*>(&sequence), sizeof(sequence));
             input.read(reinterpret_cast<char*>(&delayMs), sizeof(delayMs));
-            if (!input || jobId == 0 || idLength == 0 || idLength > 128 || pathLength == 0 ||
+            if (!input || jobId == 0 || !seenJobIds.insert(jobId).second ||
+                idLength == 0 || idLength > 128 || pathLength == 0 ||
                 pathLength > 4096 || priority > static_cast<std::uint8_t>(MediaJobPriority::Critical) ||
                 attempts >= 3 || sequence == 0 || delayMs > 4000) return false;
             std::string assetId(idLength, '\0'), relativeText(pathLength, '\0');
