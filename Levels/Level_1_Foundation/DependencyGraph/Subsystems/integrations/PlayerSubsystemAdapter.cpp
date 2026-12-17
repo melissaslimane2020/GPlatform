@@ -80,7 +80,7 @@ namespace GPlatform::Subsystems::Integrations
             return Result<void>::Failure(AdapterError(
                 ErrorCode::CallbackFailed,
                 host.LastError().empty() ? "PlayerHost did not advance a frame." :
-                    std::string(host.LastError().begin(), host.LastError().end()),
+                    ToUtf8(host.LastError()),
                 SubsystemId{"player.host"}));
         return Result<void>::Success();
     }
