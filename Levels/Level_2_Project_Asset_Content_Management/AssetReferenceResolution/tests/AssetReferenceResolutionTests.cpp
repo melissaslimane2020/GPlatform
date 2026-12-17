@@ -59,6 +59,8 @@ int main()
     AssetReference guidContentConflict = direct;
     guidContentConflict.contentSha256 = std::string(64, '0');
     Require(resolver.Resolve(guidContentConflict).status == AssetReferenceStatus::ContentMismatch);
+    AssetReference pathWrongType{"deleted-guid", AssetType::Texture, original.relativePath, {}};
+    Require(resolver.Resolve(pathWrongType).status == AssetReferenceStatus::TypeMismatch);
 
     // A moved/renamed asset receives a new path identity on scan. Its verified
     // digest safely recovers the stale reference without relying on its filename.
@@ -89,9 +91,6 @@ int main()
     resolved = resolver.Resolve(wrongType);
     Require(resolved.status == AssetReferenceStatus::TypeMismatch);
 
-    // Path identity also reports a type conflict instead of disguising it as missing.
-    AssetReference pathWrongType{"deleted-guid", AssetType::Texture, original.relativePath, {}};
-    Require(resolver.Resolve(pathWrongType).status == AssetReferenceStatus::TypeMismatch);
 
     // A caller can disable both recovery channels for strict identity-only checks.
     ResolutionPolicy strictPolicy{};
