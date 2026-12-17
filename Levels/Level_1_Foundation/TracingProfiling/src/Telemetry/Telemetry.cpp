@@ -38,7 +38,7 @@ bool TelemetryRecorder::Record(std::string name, std::vector<TelemetryAttribute>
     std::lock_guard lock(mutex_);
     const auto index = (head_ + size_) % capacity_;
     TelemetryEvent event{nextSequence_++, std::chrono::system_clock::now(),
-        std::chrono::steady_clock::now(), std::move(name), std::move(attributes)};
+        std::move(name), std::move(attributes), std::chrono::steady_clock::now()};
     if (size_ == capacity_) { events_[head_] = std::move(event); head_ = (head_ + 1) % capacity_; ++dropped_; }
     else { events_[index] = std::move(event); ++size_; }
     return true;
