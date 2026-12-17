@@ -239,7 +239,12 @@ namespace GPlatform::Project
                 AssetType expectedType, std::function<bool()> validator,
                 std::function<bool(const AssetReference&)> binding) -> bool
             {
-                if (legacyGuid.empty()) return true;
+                if (legacyGuid.empty())
+                    return reference.assetGuid.empty() &&
+                        reference.expectedType == AssetType::Unknown &&
+                        reference.lastKnownRelativePath.empty() &&
+                        reference.contentSha256.empty() &&
+                        reference.registryNamespace.projectId.value.empty();
                 if (reference.assetGuid.empty())
                 {
                     reference.assetGuid = legacyGuid;
