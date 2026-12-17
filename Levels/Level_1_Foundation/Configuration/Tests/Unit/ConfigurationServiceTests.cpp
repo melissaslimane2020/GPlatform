@@ -149,6 +149,7 @@ void TestFileStoreCanReplaceExistingConfiguration() {
 
     ConfigurationSnapshot second;
     second.revision = 2;
+    second.format_version = 2;
     second.values.emplace("generation", ConfigurationValue(std::int64_t{2}));
     second.values.emplace("nested", ConfigurationValue(ConfigurationValue::Array{true, 3.5, "value"}));
     assert(store->Save(second));
@@ -157,6 +158,12 @@ void TestFileStoreCanReplaceExistingConfiguration() {
     assert(loaded);
     assert(loaded.Value().values == second.values);
     assert(loaded.Value().revision == 2);
+    assert(loaded.Value().format_version == 2);
+    ConfigurationRecovery recovery;
+    const auto directRecovery = recovery.Recover(filePath.string(), filePath.string() + ".bak");
+    assert(directRecovery);
+    assert(directRecovery.Value().revision == 2);
+    assert(directRecovery.Value().format_version == 2);
     {
         std::ofstream corrupt(filePath, std::ios::binary | std::ios::trunc);
         corrupt << "truncated snapshot";
@@ -164,6 +171,10 @@ void TestFileStoreCanReplaceExistingConfiguration() {
     const auto recovered = store->Load();
     assert(recovered);
     assert(recovered.Value().revision == 1);
+    assert(recovered.Value().format_version == 1);
+    const auto backupRecovery = recovery.Recover(filePath.string(), filePath.string() + ".bak");
+    assert(backupRecovery);
+    assert(backupRecovery.Value().revision == 1);
     assert(recovered.Value().values.at("generation") == ConfigurationValue(std::int64_t{1}));
     std::filesystem::remove(filePath, cleanupError);
     std::filesystem::remove(filePath.string() + ".bak", cleanupError);
