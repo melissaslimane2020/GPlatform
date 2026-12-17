@@ -399,6 +399,37 @@ namespace GPlatform::Project
             if (!output) { peaks.clear(); rms.clear(); return false; }
             return true;
         }
+        bool ReadWaveform(const std::filesystem::path& path,
+            std::vector<float>& peaks, std::vector<float>& rms)
+        {
+            std::ifstream input(path, std::ios::binary);
+            if (!input) return false;
+            constexpr char expected[] = "GPLATFORM_WAVEFORM_2";
+            char magic[sizeof(expected)]{};
+            input.read(magic, sizeof(magic));
+            std::uint32_t sampleRate = 0, count = 0;
+            std::uint16_t channels = 0;
+            std::uint64_t duration = 0;
+            if (!input || std::memcmp(magic, expected, sizeof(expected)) != 0 ||
+                !ReadValue(input, sampleRate) || !ReadValue(input, channels) ||
+                !ReadValue(input, duration) || !ReadValue(input, count) ||
+                sampleRate == 0 || channels == 0 || channels > 32 || duration == 0 ||
+                count != 512) return false;
+            std::vector<float> loadedPeaks(count), loadedRms(count);
+            input.read(reinterpret_cast<char*>(loadedPeaks.data()),
+                static_cast<std::streamsize>(loadedPeaks.size() * sizeof(float)));
+            input.read(reinterpret_cast<char*>(loadedRms.data()),
+                static_cast<std::streamsize>(loadedRms.size() * sizeof(float)));
+            if (!input || input.peek() != std::char_traits<char>::eof()) return false;
+            for (const float value : loadedPeaks)
+                if (!std::isfinite(value) || value < 0.0f || value > 1.0f) return false;
+            for (const float value : loadedRms)
+                if (!std::isfinite(value) || value < 0.0f || value > 1.0f) return false;
+            peaks = std::move(loadedPeaks);
+            rms = std::move(loadedRms);
+            return true;
+        }
+
     }
 
     struct MediaProcessingService::Job
@@ -424,8 +455,7 @@ namespace GPlatform::Project
         m_assetRoot = std::filesystem::weakly_canonical(m_projectRoot / assetDirectory, error);
         if (error || !IsWithin(m_assetRoot, m_projectRoot)) return false;
         m_cacheRoot = m_projectRoot / L".gplatform-media-cache";
-        std::filesystem::create_directories(m_cacheRoot, error);
-        if (error) return false;
+        if (!m_artifactCache.Start(m_cacheRoot)) return false;
 
         const auto hardware = static_cast<std::size_t>(std::thread::hardware_concurrency());
         const auto requested = workerCount == 0 ? (hardware > 1 ? hardware - 1 : 1) : workerCount;
@@ -579,6 +609,7 @@ namespace GPlatform::Project
         m_workers.clear();
         m_queue.clear();
         m_stopping = false;
+        m_artifactCache.Shutdown();
     }
 
     void MediaProcessingService::WorkerLoop() noexcept
@@ -657,8 +688,9 @@ namespace GPlatform::Project
             // The source digest and pipeline version isolate outputs from asset-ID reuse.
             // Bump this version whenever decoder settings or artifact algorithms change.
             constexpr auto pipelineVersion = "pipeline-v1";
-            const auto artifactDirectory = m_cacheRoot / digest / pipelineVersion /
+            const auto cacheKey = digest + "-" + pipelineVersion + "-" +
                 std::to_string(static_cast<unsigned>(type));
+            const auto artifactDirectory = m_cacheRoot / cacheKey;
             std::error_code error;
             std::filesystem::create_directories(artifactDirectory, error);
             if (error) throw std::runtime_error("Cannot create media cache directory: " + error.message());
@@ -666,37 +698,59 @@ namespace GPlatform::Project
             if (type == AssetType::Texture)
             {
                 const auto thumbnail = artifactDirectory / L"thumbnail.png";
-                auto temporary = thumbnail;
-                temporary += ".tmp-" + std::to_string(job->result.jobId);
-                if (WritePngThumbnail(job->sourcePath, temporary, job->cancelled) &&
-                    !job->cancelled.load(std::memory_order_relaxed) &&
-                    PublishAtomically(temporary, thumbnail))
-                    thumbnailPath = thumbnail;
+                if (m_artifactCache.Lookup(cacheKey, "thumbnail.png", thumbnailPath))
+                {
+                    // Cache hit: reuse the previously validated immutable thumbnail.
+                }
                 else
                 {
-                    std::filesystem::remove(temporary, error);
-                    if (!job->cancelled.load())
-                        warnings.emplace_back("Image thumbnail decoding or atomic PNG publication failed.");
+                    auto temporary = thumbnail;
+                    temporary += ".tmp-" + std::to_string(job->result.jobId);
+                    if (WritePngThumbnail(job->sourcePath, temporary, job->cancelled) &&
+                        !job->cancelled.load(std::memory_order_relaxed) &&
+                        PublishAtomically(temporary, thumbnail))
+                    {
+                        thumbnailPath = thumbnail;
+                        (void)m_artifactCache.Register(cacheKey, "thumbnail.png");
+                    }
+                    else
+                    {
+                        std::filesystem::remove(temporary, error);
+                        if (!job->cancelled.load())
+                            warnings.emplace_back("Image thumbnail decoding or atomic PNG publication failed.");
+                    }
                 }
             }
             else if (type == AssetType::Audio)
             {
                 const auto waveform = artifactDirectory / L"waveform.bin";
-                auto temporary = waveform;
-                temporary += ".tmp-" + std::to_string(job->result.jobId);
-                const bool generated = BuildWaveform(job->sourcePath, temporary, job->cancelled,
-                    waveformPeaks, waveformRms) ||
-                    (!job->cancelled.load(std::memory_order_relaxed) &&
-                     BuildDecodedWaveform(job->sourcePath, temporary, job->cancelled,
-                        metadata.duration100ns, waveformPeaks, waveformRms));
-                if (generated && !job->cancelled.load(std::memory_order_relaxed) &&
-                    PublishAtomically(temporary, waveform))
-                    waveformPath = waveform;
+                if (m_artifactCache.Lookup(cacheKey, "waveform.bin", waveformPath) &&
+                    ReadWaveform(waveformPath, waveformPeaks, waveformRms))
+                {
+                    // Cache hit: restore the waveform data as well as its artifact path.
+                }
                 else
                 {
-                    std::filesystem::remove(temporary, error);
-                    if (!job->cancelled.load())
-                        warnings.emplace_back("Waveform generation or atomic publication failed: PCM WAV parsing and Media Foundation audio decoding both failed.");
+                    waveformPath.clear();
+                    auto temporary = waveform;
+                    temporary += ".tmp-" + std::to_string(job->result.jobId);
+                    const bool generated = BuildWaveform(job->sourcePath, temporary, job->cancelled,
+                        waveformPeaks, waveformRms) ||
+                        (!job->cancelled.load(std::memory_order_relaxed) &&
+                         BuildDecodedWaveform(job->sourcePath, temporary, job->cancelled,
+                            metadata.duration100ns, waveformPeaks, waveformRms));
+                    if (generated && !job->cancelled.load(std::memory_order_relaxed) &&
+                        PublishAtomically(temporary, waveform))
+                    {
+                        waveformPath = waveform;
+                        (void)m_artifactCache.Register(cacheKey, "waveform.bin");
+                    }
+                    else
+                    {
+                        std::filesystem::remove(temporary, error);
+                        if (!job->cancelled.load())
+                            warnings.emplace_back("Waveform generation or atomic publication failed: PCM WAV parsing and Media Foundation audio decoding both failed.");
+                    }
                 }
             }
             else if (type == AssetType::Video)
@@ -704,6 +758,7 @@ namespace GPlatform::Project
 
             if (job->cancelled.load(std::memory_order_relaxed))
             { finishCancelled(); return; }
+            (void)m_artifactCache.EnforceQuota();
             progress(99);
             std::scoped_lock lock(m_mutex);
             job->result.metadata = std::move(metadata);
