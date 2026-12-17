@@ -60,6 +60,13 @@ namespace GPlatform::Project
             {
                 return m_handle != INVALID_HANDLE_VALUE;
             }
+            [[nodiscard]] bool IsReparsePoint() const noexcept
+            {
+                if (!IsOpen()) return false;
+                FILE_ATTRIBUTE_TAG_INFO info{};
+                return GetFileInformationByHandleEx(m_handle, FileAttributeTagInfo,
+                    &info, sizeof(info)) && (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            }
             [[nodiscard]] bool IsRegularFile() const noexcept
             {
                 if (!IsOpen() || GetFileType(m_handle) != FILE_TYPE_DISK) return false;
@@ -398,11 +405,18 @@ namespace GPlatform::Project
                 "The source could not be opened read-only without concurrent write/delete sharing.", true);
             return finish();
         }
-        if (!sourceHandle.IsRegularFile())
+        if (sourceHandle.IsReparsePoint())
         {
             result.outcome = MetadataExtractionOutcome::InvalidInput;
             addDiagnostic(MetadataDiagnosticCode::SymbolicLinkRejected,
-                "Directories, device objects and reparse-point sources are rejected.", true);
+                "Reparse-point media sources are rejected.", true);
+            return finish();
+        }
+        if (!sourceHandle.IsRegularFile())
+        {
+            result.outcome = MetadataExtractionOutcome::InvalidInput;
+            addDiagnostic(MetadataDiagnosticCode::NotRegularFile,
+                "Directories and non-disk source objects are rejected.", true);
             return finish();
         }
         if (!sourceHandle.GetSize(result.sourceSizeBytes))
