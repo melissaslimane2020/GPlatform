@@ -85,6 +85,51 @@ int main()
         manager.IsOpen() && manager.GetManifestPath() == activeBeforeRejectedCreate,
         "Rejected project creation damaged existing data or changed the active session.");
 
+    // Strict manifest parsing rejects duplicate and unknown keys without
+    // mutating the output object.
+    const auto malformedManifestPath = root / L"Malformed.gproj";
+    {
+        std::ofstream malformed(malformedManifestPath, std::ios::binary | std::ios::trunc);
+        malformed << "GPLATFORM_PROJECT 2\\n"
+            << "id " << std::quoted(manager.GetManifest()->id) << "\\n"
+            << "name " << std::quoted(std::string("Malformed")) << "\\n"
+            << "name " << std::quoted(std::string("Duplicate")) << "\\n"
+            << "start_scene " << std::quoted(std::string("Scenes/Main.gscene")) << "\\n"
+            << "asset_directory " << std::quoted(std::string("Assets")) << "\\n"
+            << "start_timeline " << std::quoted(std::string("Timelines/Cut.gtimeline")) << "\\n";
+        Require(static_cast<bool>(malformed), "Could not write duplicate-key manifest fixture.");
+    }
+    ProjectManifest unchangedManifest;
+    unchangedManifest.id = "unchanged";
+    Require(!ProjectManifest::Load(malformedManifestPath, unchangedManifest) &&
+        unchangedManifest.id == "unchanged",
+        "Manifest loader accepted duplicate keys or modified output on failure.");
+
+    const auto unknownManifestPath = root / L"UnknownField.gproj";
+    {
+        std::ofstream unknown(unknownManifestPath, std::ios::binary | std::ios::trunc);
+        unknown << "GPLATFORM_PROJECT 2\\n"
+            << "id " << std::quoted(manager.GetManifest()->id) << "\\n"
+            << "name " << std::quoted(std::string("Unknown field")) << "\\n"
+            << "start_scene " << std::quoted(std::string("Scenes/Main.gscene")) << "\\n"
+            << "asset_directory " << std::quoted(std::string("Assets")) << "\\n"
+            << "start_timeline " << std::quoted(std::string("Timelines/Cut.gtimeline")) << "\\n"
+            << "unrecognized " << std::quoted(std::string("must reject")) << "\\n";
+        Require(static_cast<bool>(unknown), "Could not write unknown-field manifest fixture.");
+    }
+    Require(!ProjectManifest::Load(unknownManifestPath, unchangedManifest),
+        "Manifest loader accepted an unknown schema field.");
+
+    const auto missingStartupManifestPath = root / L"MissingStartup.gproj";
+    auto missingStartupManifest = *manager.GetManifest();
+    missingStartupManifest.startScene = L"Scenes/DoesNotExist.gscene";
+    Require(missingStartupManifest.Save(missingStartupManifestPath),
+        "Could not write missing-startup Scene manifest fixture.");
+    const auto activeBeforeMissingStartupOpen = manager.GetManifestPath();
+    Require(!manager.Open(missingStartupManifestPath) &&
+        manager.GetManifestPath() == activeBeforeMissingStartupOpen,
+        "Open accepted a missing startup Scene or replaced the active project.");
+
     // The manager now validates startup Timeline existence and parsing at Open.
     // Materialize the selected startup Timeline before reopening this manifest.
     GPlatform::Timeline::TimelineEngine selectedStartupTimeline;
