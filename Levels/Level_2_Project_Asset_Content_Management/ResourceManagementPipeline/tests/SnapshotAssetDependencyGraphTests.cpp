@@ -186,11 +186,14 @@ int main()
     assert(genericGraph.edges.size() == 6);
 
     const auto cyclicDiscoverer = [&](const SnapshotGenericDependencyIdentity& parent,
-        std::vector<SnapshotGenericDependencyIdentity>& dependencies, std::string&)
+        std::vector<SnapshotGenericDependencyIdentity>& dependencies, std::string& error)
     {
-        if (parent.assetId == "generic-audio") dependencies = {genericRoot};
-        else return genericDiscoverer(parent, dependencies, *static_cast<std::string*>(nullptr));
-        return true;
+        if (parent.assetId == "generic-audio")
+        {
+            dependencies = {genericRoot};
+            return true;
+        }
+        return genericDiscoverer(parent, dependencies, error);
     };
     const auto cyclicGenericGraph = SnapshotGenericDependencyGraphBuilder::Build(
         genericRoot, cyclicDiscoverer, {8, 8});
