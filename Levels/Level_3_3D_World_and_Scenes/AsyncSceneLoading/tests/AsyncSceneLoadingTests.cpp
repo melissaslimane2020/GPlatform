@@ -121,6 +121,112 @@ namespace
         (void)jobs.Shutdown();
         std::filesystem::remove(path, ignored);
     }
+
+    void TestShutdownDrainClosesAdmissionAndReleasesCandidates()
+    {
+        using namespace GPlatform::Core;
+        const auto path = std::filesystem::temp_directory_path() / "GPlatform.AsyncSceneLoader.Drain.gscene";
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+
+        SceneManager source;
+        (void)source.NewScene(L"Drain Fixture");
+        Require(source.SaveCurrentSceneAs(path), "Could not create shutdown-drain fixture.");
+
+        JobSystem jobs;
+        Require(jobs.Start(1), "Could not start worker pool for shutdown-drain test.");
+        {
+            AsyncSceneLoader loader(jobs);
+            const auto requestId = loader.Request(path);
+            loader.BeginShutdown();
+
+            bool rejected = false;
+            try { (void)loader.Request(path); }
+            catch (const std::logic_error&) { rejected = true; }
+            Require(rejected, "Loader accepted a request after shutdown admission closed.");
+            Require(loader.WaitForDrain(std::chrono::seconds(5)),
+                "Loader did not drain its worker before the deadline.");
+            Require(loader.IsDrained(), "Loader reports outstanding work after a successful drain.");
+
+            AsyncSceneLoadStatus status;
+            Require(loader.GetStatus(requestId, status), "Drained request record disappeared.");
+            Require(status.state == AsyncSceneLoadState::Cancelled ||
+                status.state == AsyncSceneLoadState::Failed,
+                "Uncommitted work did not reach a terminal state during shutdown.");
+            Require(loader.Forget(requestId),
+                "Drained terminal request could not be released.");
+        }
+        (void)jobs.Shutdown();
+        std::filesystem::remove(path, ignored);
+    }
+
+    void TestUnsavedSceneReplacementRequiresExplicitAuthorization()
+    {
+        using namespace GPlatform::Core;
+        const auto path = std::filesystem::temp_directory_path() / "GPlatform.AsyncSceneLoader.Unsaved.gscene";
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+
+        SceneManager source;
+        auto& sourceScene = source.NewScene(L"Replacement Fixture");
+        const auto sourceId = sourceScene.id;
+        Require(source.SaveCurrentSceneAs(path), "Could not create replacement-policy fixture.");
+
+        JobSystem jobs;
+        Require(jobs.Start(1), "Could not start worker pool for replacement-policy test.");
+        {
+            AsyncSceneLoader loader(jobs);
+            SceneManager destination;
+            auto& oldScene = destination.NewScene(L"Unsaved Work");
+            const auto oldId = oldScene.id;
+            (void)oldScene.world.CreateEntity("Unsaved entity");
+            Require(destination.HasUnsavedChanges(), "Fixture scene did not become dirty.");
+            const auto oldGeneration = destination.GetGeneration();
+
+            auto waitUntilReady = [&](std::uint64_t requestId)
+            {
+                AsyncSceneLoadStatus status;
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                while (std::chrono::steady_clock::now() < deadline)
+                {
+                    Require(loader.GetStatus(requestId, status), "Replacement request status disappeared.");
+                    if (status.state == AsyncSceneLoadState::ReadyToCommit ||
+                        status.state == AsyncSceneLoadState::Failed)
+                        return status.state;
+                    std::this_thread::yield();
+                }
+                throw std::runtime_error("Replacement request did not finish worker preparation.");
+            };
+
+            const auto guardedRequest = loader.Request(path);
+            Require(waitUntilReady(guardedRequest) == AsyncSceneLoadState::ReadyToCommit,
+                "Replacement candidate did not become ready.");
+            Require(loader.Pump(destination) == 0,
+                "Default replacement policy unexpectedly discarded unsaved work.");
+            AsyncSceneLoadStatus status;
+            Require(loader.GetStatus(guardedRequest, status) &&
+                status.state == AsyncSceneLoadState::Failed && !status.error.empty(),
+                "Unsaved-scene rejection did not produce a diagnostic.");
+            Require(destination.GetCurrentScene() && destination.GetCurrentScene()->id == oldId &&
+                destination.GetGeneration() == oldGeneration,
+                "Rejected replacement modified the live scene or generation.");
+            Require(loader.Forget(guardedRequest), "Rejected replacement request could not be released.");
+
+            const auto authorizedRequest = loader.Request(path);
+            Require(waitUntilReady(authorizedRequest) == AsyncSceneLoadState::ReadyToCommit,
+                "Authorized replacement candidate did not become ready.");
+            Require(loader.Pump(destination, 1, AsyncSceneReplacementPolicy::AllowDiscard) == 1,
+                "Explicit discard authorization did not permit scene activation.");
+            Require(destination.GetCurrentScene() &&
+                destination.GetCurrentScene()->id == sourceId &&
+                !destination.HasUnsavedChanges(),
+                "Authorized replacement did not activate the prepared scene cleanly.");
+            Require(loader.Forget(authorizedRequest),
+                "Successfully activated replacement request could not be released.");
+        }
+        (void)jobs.Shutdown();
+        std::filesystem::remove(path, ignored);
+    }
 }
 
 int main()
@@ -128,6 +234,8 @@ int main()
     try
     {
         TestAsynchronousSceneLoadKeepsLiveSceneUntilOwnerThreadCommit();
+        TestShutdownDrainClosesAdmissionAndReleasesCandidates();
+        TestUnsavedSceneReplacementRequiresExplicitAuthorization();
         std::cout << "PASS asynchronous scene loading, owner-thread commit, failure and cancellation\n";
         return EXIT_SUCCESS;
     }
