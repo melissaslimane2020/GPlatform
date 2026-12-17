@@ -29,6 +29,9 @@ if(GPLATFORM_AUDIO_ONLY_BUILD)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
         DESTINATION include/GPlatform/Audio)
     install(FILES
+        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include/Engine/Memory/IAllocator.hpp"
+        DESTINATION include/Engine/Memory)
+    install(FILES
         "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp"
         "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include/GPlatform/Audio/FixedMemoryPool.hpp"
         DESTINATION include/GPlatform/Audio)
