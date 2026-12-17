@@ -101,14 +101,20 @@ ConfigurationResult<void> ConfigurationService::RegisterProfile(ConfigurationPro
 }
 
 ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::string& name) {
-    std::lock_guard lifecycleLock(lifecycle_mutex_);
-    const auto* selected = profiles_.Find(name);
-    if (!selected) {
-        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::NotFound,
-                                                    "Configuration profile was not found: " + name);
+    std::lock_guard activationLock(profile_activation_mutex_);
+    ConfigurationValue::Object values;
+    std::vector<std::string> previousKeys;
+    {
+        std::lock_guard lifecycleLock(lifecycle_mutex_);
+        const auto* selected = profiles_.Find(name);
+        if (!selected) {
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::NotFound,
+                                                        "Configuration profile was not found: " + name);
+        }
+        values = selected->values;
+        previousKeys = active_profile_keys_;
     }
-    const auto values = selected->values;
-    const auto previousKeys = active_profile_keys_;
+
     auto transaction = BeginTransaction();
     for (const auto& key : previousKeys) transaction.Set(key, ConfigurationValue{});
     std::vector<std::string> newKeys;
@@ -119,8 +125,11 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
     }
     auto committed = Commit(transaction);
     if (!committed) return committed;
-    active_profile_ = name;
-    active_profile_keys_ = std::move(newKeys);
+    {
+        std::lock_guard lifecycleLock(lifecycle_mutex_);
+        active_profile_ = name;
+        active_profile_keys_ = std::move(newKeys);
+    }
     return {};
 }
 
@@ -150,12 +159,14 @@ ConfigurationResult<void> ConfigurationService::Load() {
     ConfigurationSnapshot candidate = std::move(loaded.Value());
     const unsigned loadedFormatVersion = candidate.format_version;
     unsigned targetVersion{};
+    ConfigurationMigration migrations;
     {
         std::lock_guard lock(lifecycle_mutex_);
         targetVersion = current_format_version_;
-        auto migrated = migrations_.Migrate(candidate.format_version, targetVersion, candidate);
-        if (!migrated) return migrated;
+        migrations = migrations_;
     }
+    auto migrated = migrations.Migrate(candidate.format_version, targetVersion, candidate);
+    if (!migrated) return migrated;
     auto valid = validator_.Validate(candidate.values, schema_);
     if (!valid) return valid;
 
