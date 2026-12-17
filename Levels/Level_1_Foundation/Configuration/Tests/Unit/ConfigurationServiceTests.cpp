@@ -557,6 +557,12 @@ void TestWindowsAbruptProcessTerminationAtEverySaveBoundary(const std::string& e
         std::filesystem::remove(filePath, cleanupError);
         std::filesystem::remove(filePath.string() + ".bak", cleanupError);
         std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+        const auto prefix = filePath.filename().string();
+        for (const auto& entry : std::filesystem::directory_iterator(filePath.parent_path())) {
+            const auto name = entry.path().filename().string();
+            if (name.rfind(prefix + ".tmp.", 0) == 0 || name.rfind(prefix + ".bak.tmp.", 0) == 0)
+                std::filesystem::remove(entry.path(), cleanupError);
+        }
     }
 }
 #endif
