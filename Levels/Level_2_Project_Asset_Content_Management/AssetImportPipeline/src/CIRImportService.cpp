@@ -123,7 +123,10 @@ bool CIRImportService::StartWatching(){
  const auto projectRoot=m_artifacts.ProjectRoot().lexically_normal();
  const auto cacheRoot=m_artifacts.CacheRoot().lexically_normal();
  const auto cacheRelative=cacheRoot.lexically_relative(projectRoot);
- if(!cacheRelative.empty()&&!cacheRelative.is_absolute()&&cacheRelative!=std::filesystem::path(".")&&
+ if(cacheRelative==std::filesystem::path(".")) {
+  excluded.push_back(cacheRoot/"manifests");
+  excluded.push_back(cacheRoot/"blobs");
+ } else if(!cacheRelative.empty()&&!cacheRelative.is_absolute()&&
     cacheRelative.begin()->native()!=L"..") excluded.push_back(cacheRoot);
  auto watcher=std::make_unique<AssetImportFileWatcher>(
   projectRoot,
