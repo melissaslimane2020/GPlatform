@@ -5,6 +5,7 @@
 #include "GPlatform/Runtime/GameRuntime.hpp"
 
 #include <Windows.h>
+#include <atomic>
 #include <filesystem>
 #include <string>
 
@@ -30,7 +31,7 @@ namespace GPlatform::Player
         void Shutdown() noexcept;
 
         [[nodiscard]] bool IsInitialized() const noexcept { return initialized_; }
-        [[nodiscard]] bool IsRunning() const noexcept { return running_; }
+        [[nodiscard]] bool IsRunning() const noexcept { return running_.load(std::memory_order_acquire); }
         [[nodiscard]] HWND Window() const noexcept { return window_; }
         [[nodiscard]] const std::wstring& LastError() const noexcept { return lastError_; }
         [[nodiscard]] Runtime::GameRuntime& Runtime() noexcept { return runtime_; }
@@ -55,7 +56,7 @@ namespace GPlatform::Player
         bool runtimeStarted_ = false;
         bool rendererInitialized_ = false;
         bool initialized_ = false;
-        bool running_ = false;
+        std::atomic_bool running_{false};
         int showCommand_ = SW_SHOW;
     };
 }
