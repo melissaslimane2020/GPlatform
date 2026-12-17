@@ -1,12 +1,104 @@
 #pragma once
 
-#include "GPlatform/Project/AssetRegistry.hpp"
+#include "GPlatform/Project/MediaMetadata.hpp"
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <stop_token>
+#include <string>
+#include <vector>
 
 namespace GPlatform::Project
 {
-    // Extract only properties exposed by the selected platform decoder.
-    // Returns false when decoding fails or no relevant metadata is available.
+    // Neutral media kind. This module deliberately does not include or depend
+    // on AssetRegistry's AssetType.
+    enum class MediaKind : std::uint8_t
+    {
+        Unknown,
+        Image,
+        Audio,
+        Video
+    };
+
+    enum class MetadataExtractionOutcome : std::uint8_t
+    {
+        Success,
+        Partial,
+        Unsupported,
+        InvalidInput,
+        Cancelled,
+        TimedOut,
+        Failed
+    };
+
+    enum class MetadataDiagnosticCode : std::uint8_t
+    {
+        None,
+        EmptyPath,
+        MissingFile,
+        NotRegularFile,
+        SymbolicLinkRejected,
+        InputTooLarge,
+        UnsupportedKind,
+        ProviderUnavailable,
+        NoMetadataAvailable,
+        MetadataTruncated,
+        Cancelled,
+        ProviderFailure
+    };
+
+    struct MetadataDiagnostic
+    {
+        MetadataDiagnosticCode code = MetadataDiagnosticCode::None;
+        std::string message;
+        bool isError = false;
+    };
+
+    struct MetadataExtractionOptions
+    {
+        std::uint64_t maximumInputBytes = 512ULL * 1024ULL * 1024ULL;
+        std::uint64_t maximumMetadataBytes = 8ULL * 1024ULL * 1024ULL;
+        std::uint32_t maximumTagCount = 4096;
+        std::uint32_t maximumTagValueBytes = 16384;
+        std::uint32_t maximumIccProfileBytes = 4U * 1024U * 1024U;
+        std::chrono::milliseconds maximumDuration{30000};
+        bool retainIccProfile = true;
+        std::stop_token cancellation;
+    };
+
+    struct MetadataExtractionRequest
+    {
+        std::filesystem::path sourcePath;
+        MediaKind declaredKind = MediaKind::Unknown; // Hint only; provider still validates content.
+        MetadataExtractionOptions options;
+    };
+
+    struct MetadataExtractionResult
+    {
+        static constexpr std::uint32_t CurrentSchemaVersion = 1;
+
+        MetadataExtractionOutcome outcome = MetadataExtractionOutcome::Failed;
+        std::uint32_t schemaVersion = CurrentSchemaVersion;
+        std::string providerId;
+        std::string providerVersion;
+        MediaKind detectedKind = MediaKind::Unknown;
+        AssetMetadata metadata;
+        std::vector<MetadataDiagnostic> diagnostics;
+        std::uint64_t sourceSizeBytes = 0;
+        std::uint64_t metadataBytes = 0;
+        std::chrono::nanoseconds elapsed{};
+        
+        [[nodiscard]] bool HasUsableMetadata() const noexcept
+        {
+            return metadata.imageMetadataAvailable || metadata.mediaMetadataAvailable;
+        }
+    };
+
+    // Typed, bounded entry point. The provider never computes or overwrites SHA-256.
+    [[nodiscard]] MetadataExtractionResult ExtractMetadata(
+        const MetadataExtractionRequest& request);
+
+    // Compatibility adapter for existing AssetRegistry callers.
     [[nodiscard]] bool ExtractAssetMetadata(const std::filesystem::path& path,
-        AssetType type, AssetMetadata& metadata);
+        MediaKind kind, AssetMetadata& metadata);
 }
