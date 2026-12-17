@@ -106,6 +106,10 @@ int main(){
  assert(!resolver.ResolveDependencyFile(root/"Assets"/"Models"/"mesh.obj","../../../outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::PathOutsideProject);
  assert(!AssetPipeline::ImportInterchange(root/"Assets"/"Models"/"escape.gltf",ImportLimits{},root));
+ std::stop_source preCancelled; preCancelled.request_stop();
+ assert(!AssetPipeline::ImportInterchange(root/"Assets"/"Models"/"triangle.obj",ImportLimits{},root,preCancelled.get_token()));
+ const auto cancelledCIR=CIRInterchangeImporter::ImportAssimp("Assets/Models/triangle.obj",root,ImportLimits{},preCancelled.get_token());
+ assert(!cancelledCIR);
  ImageDecoderRegistry imageDecoders;
  assert(imageDecoders.DiscoverCapabilities().size()==1);
  std::string ppm="P6\n1 1\n255\n";
