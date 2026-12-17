@@ -103,7 +103,7 @@ namespace GPlatform::Renderer
 
     bool D3D11RenderCore::Resize(const UINT width, const UINT height) noexcept
     {
-        if (!m_swapChain || !m_context || width == 0 || height == 0) return false;
+        if (!m_swapChain || !m_context || m_deviceLost || width == 0 || height == 0) return false;
         m_context->OMSetRenderTargets(0, nullptr, nullptr);
         m_renderTarget.Reset();
         m_depthView.Reset();
@@ -147,7 +147,7 @@ namespace GPlatform::Renderer
         const D3D11_SUBRESOURCE_DATA* initialData,
         Microsoft::WRL::ComPtr<ID3D11Buffer>* output) const noexcept
     {
-        if (!output || !m_device) return false;
+        if (!output || !m_device || m_deviceLost) return false;
         output->Reset();
         return SUCCEEDED(m_device->CreateBuffer(&description, initialData, output->ReleaseAndGetAddressOf()));
     }
@@ -262,6 +262,7 @@ namespace GPlatform::Renderer
 
     void D3D11RenderCore::Shutdown() noexcept
     {
+        if (m_device) NotifyDeviceLost();
         m_gpuLifetime.Shutdown();
         if (m_context) m_context->ClearState();
         m_depthState.Reset();
