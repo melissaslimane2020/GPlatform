@@ -4,11 +4,11 @@
 namespace GPlatform::Renderer
 {
     std::string RuntimeAssetResolver::RequestKey(
-        Resources::SnapshotAssetKind kind, const std::string& assetId)
+        Resources::SnapshotAssetKind kind, const std::string& assetId, const std::string& variant)
     {
         const char prefix = kind == Resources::SnapshotAssetKind::Mesh ? 'M' :
             (kind == Resources::SnapshotAssetKind::Material ? 'A' : 'T');
-        return std::string(1, prefix) + ':' + assetId;
+        return std::string(1, prefix) + ':' + assetId + ':' + variant;
     }
 
     bool RuntimeAssetResolver::Synchronize(Runtime::GameRuntime& runtime,
@@ -145,11 +145,11 @@ namespace GPlatform::Renderer
                         const auto root = snapshot.projectRoot;
                         const auto estimatedBytes = static_cast<std::uint64_t>(record->sizeBytes);
                         auto request = m_cache.Request(std::move(key), estimatedBytes,
-                            [immutableRegistry, root, assetId, kind](std::stop_token stop)
+                            [immutableRegistry, root, assetId, kind, variant](std::stop_token stop)
                                 -> std::shared_ptr<const void>
                             {
                                 return Resources::SnapshotAssetLoader::Load(
-                                    immutableRegistry, root, assetId, kind, stop);
+                                    immutableRegistry, root, assetId, kind, stop, {}, variant);
                             });
                         pending = m_pending.emplace(keyText, std::move(request)).first;
                     }
@@ -211,7 +211,7 @@ namespace GPlatform::Renderer
                 auto& parentLeases = m_dependencyLeases[parentKey];
                 for (const auto& dependency : graph.nodes)
                 {
-                    const auto dependencyKey = RequestKey(dependency.kind, dependency.assetId);
+                    const auto dependencyKey = RequestKey(dependency.kind, dependency.assetId, dependency.variant);
                     activeDependencyKeys.insert(dependencyKey);
                     if (parentLeases.contains(dependencyKey)) continue;
                     if (m_dependencyFailed.contains(dependencyKey))
@@ -230,10 +230,12 @@ namespace GPlatform::Renderer
                         key.projectEpoch = m_projectEpoch;
                         key.kind = dependency.kind == Resources::SnapshotAssetKind::Material
                             ? Resources::ResourceKind::Material : Resources::ResourceKind::Texture;
+                        key.variant = dependency.variant;
                         const auto immutableRegistry = snapshot.registry;
                         const auto root = snapshot.projectRoot;
                         const auto assetId = dependency.assetId;
                         const auto kind = dependency.kind;
+                        const auto variant = dependency.variant;
                         auto request = m_cache.Request(std::move(key), dependency.estimatedCpuBytes,
                             [immutableRegistry, root, assetId, kind](std::stop_token stop)
                                 -> std::shared_ptr<const void>
@@ -266,7 +268,9 @@ namespace GPlatform::Renderer
                         if (dependency.kind == Resources::SnapshotAssetKind::Material)
                         {
                             const auto* value = std::get_if<std::shared_ptr<const Project::MaterialDefinition>>(&payload->value);
-                            published = value && *value && renderer.SetMaterialAsset(dependency.assetId, *value);
+                            const auto materialKey = dependency.variant.empty() ? dependency.assetId
+                                : dependency.assetId + '#' + dependency.variant;
+                            published = value && *value && renderer.SetMaterialAsset(materialKey, *value);
                         }
                         else if (dependency.kind == Resources::SnapshotAssetKind::Texture)
                         {
@@ -315,7 +319,7 @@ namespace GPlatform::Renderer
                 const auto& dependency = it->second;
                 const bool directlyReferenced =
                     dependency.kind == Resources::SnapshotAssetKind::Material
-                        ? materials.contains(dependency.assetId)
+                        ? (dependency.variant.empty() && materials.contains(dependency.assetId))
                         : textures.contains(dependency.assetId);
                 if (activeDependencyKeys.contains(it->first) || directlyReferenced)
                 {
@@ -323,7 +327,8 @@ namespace GPlatform::Renderer
                     continue;
                 }
                 if (dependency.kind == Resources::SnapshotAssetKind::Material)
-                    renderer.RemoveMaterialAsset(dependency.assetId);
+                    renderer.RemoveMaterialAsset(dependency.variant.empty() ? dependency.assetId
+                        : dependency.assetId + '#' + dependency.variant);
                 else if (dependency.kind == Resources::SnapshotAssetKind::Texture)
                     renderer.RemoveTextureAsset(dependency.assetId);
                 it = m_dependencyPublished.erase(it);
