@@ -7,6 +7,9 @@
 #include <fstream>
 #include <stdexcept>
 #include <thread>
+#include <vector>
+#include <wincodec.h>
+#include <wrl/client.h>
 
 namespace
 {
@@ -19,6 +22,138 @@ namespace
     void Write(std::ofstream& output, T value)
     {
         output.write(reinterpret_cast<const char*>(&value), sizeof(value));
+    }
+
+    void AppendU16(std::vector<unsigned char>& bytes, std::uint16_t value)
+    {
+        bytes.push_back(static_cast<unsigned char>(value & 0xff));
+        bytes.push_back(static_cast<unsigned char>((value >> 8) & 0xff));
+    }
+
+    void AppendU32(std::vector<unsigned char>& bytes, std::uint32_t value)
+    {
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            bytes.push_back(static_cast<unsigned char>((value >> shift) & 0xff));
+    }
+
+    void AppendFourCC(std::vector<unsigned char>& bytes, const char (&value)[5])
+    {
+        bytes.insert(bytes.end(), value, value + 4);
+    }
+
+    std::size_t BeginList(std::vector<unsigned char>& bytes, const char (&kind)[5])
+    {
+        AppendFourCC(bytes, "LIST");
+        const auto sizeOffset = bytes.size();
+        AppendU32(bytes, 0);
+        AppendFourCC(bytes, kind);
+        return sizeOffset;
+    }
+
+    void EndChunk(std::vector<unsigned char>& bytes, std::size_t sizeOffset)
+    {
+        const auto size = static_cast<std::uint32_t>(bytes.size() - sizeOffset - 4);
+        for (unsigned i = 0; i < 4; ++i)
+            bytes[sizeOffset + i] = static_cast<unsigned char>((size >> (i * 8)) & 0xff);
+    }
+
+    void AppendChunk(std::vector<unsigned char>& bytes, const char (&id)[5],
+        const std::vector<unsigned char>& payload)
+    {
+        AppendFourCC(bytes, id);
+        AppendU32(bytes, static_cast<std::uint32_t>(payload.size()));
+        bytes.insert(bytes.end(), payload.begin(), payload.end());
+        if (payload.size() & 1U) bytes.push_back(0);
+    }
+
+    void WriteUncompressedAvi(const std::filesystem::path& path)
+    {
+        constexpr std::uint32_t width = 32, height = 24, frameCount = 2;
+        constexpr std::uint32_t stride = (width * 3U + 3U) & ~3U;
+        constexpr std::uint32_t imageBytes = stride * height;
+        std::vector<unsigned char> bytes;
+        AppendFourCC(bytes, "RIFF");
+        AppendU32(bytes, 0);
+        AppendFourCC(bytes, "AVI ");
+
+        const auto hdrl = BeginList(bytes, "hdrl");
+        std::vector<unsigned char> avih;
+        AppendU32(avih, 33333); AppendU32(avih, 0); AppendU32(avih, 0);
+        AppendU32(avih, 0); AppendU32(avih, frameCount); AppendU32(avih, 0);
+        AppendU32(avih, 1); AppendU32(avih, imageBytes); AppendU32(avih, width);
+        AppendU32(avih, height);
+        for (unsigned i = 0; i < 4; ++i) AppendU32(avih, 0);
+        AppendChunk(bytes, "avih", avih);
+
+        const auto strl = BeginList(bytes, "strl");
+        std::vector<unsigned char> strh;
+        AppendFourCC(strh, "vids"); AppendFourCC(strh, "DIB ");
+        AppendU32(strh, 0); AppendU16(strh, 0); AppendU16(strh, 0);
+        AppendU32(strh, 0); AppendU32(strh, 1); AppendU32(strh, 30);
+        AppendU32(strh, 0); AppendU32(strh, frameCount); AppendU32(strh, imageBytes);
+        AppendU32(strh, 0xffffffffU); AppendU32(strh, 0);
+        AppendU16(strh, 0); AppendU16(strh, 0);
+        AppendU16(strh, static_cast<std::uint16_t>(width));
+        AppendU16(strh, static_cast<std::uint16_t>(height));
+        AppendChunk(bytes, "strh", strh);
+
+        std::vector<unsigned char> strf;
+        AppendU32(strf, 40); AppendU32(strf, width); AppendU32(strf, height);
+        AppendU16(strf, 1); AppendU16(strf, 24); AppendU32(strf, 0);
+        AppendU32(strf, imageBytes); AppendU32(strf, 0); AppendU32(strf, 0);
+        AppendU32(strf, 0); AppendU32(strf, 0);
+        AppendChunk(bytes, "strf", strf);
+        EndChunk(bytes, strl);
+        EndChunk(bytes, hdrl);
+
+        const auto movi = BeginList(bytes, "movi");
+        for (std::uint32_t frame = 0; frame < frameCount; ++frame)
+        {
+            std::vector<unsigned char> pixels(imageBytes, 0);
+            for (std::uint32_t y = 0; y < height; ++y)
+                for (std::uint32_t x = 0; x < width; ++x)
+                {
+                    const auto offset = static_cast<std::size_t>(y * stride + x * 3U);
+                    pixels[offset] = static_cast<unsigned char>(frame ? 20 : 230);
+                    pixels[offset + 1] = static_cast<unsigned char>((x * 7U) & 0xffU);
+                    pixels[offset + 2] = static_cast<unsigned char>((y * 9U) & 0xffU);
+                }
+            AppendChunk(bytes, "00db", pixels);
+        }
+        EndChunk(bytes, movi);
+        const auto riffSize = static_cast<std::uint32_t>(bytes.size() - 8);
+        for (unsigned i = 0; i < 4; ++i)
+            bytes[4 + i] = static_cast<unsigned char>((riffSize >> (i * 8)) & 0xff);
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        Require(static_cast<bool>(output));
+        output.write(reinterpret_cast<const char*>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()));
+        Require(static_cast<bool>(output));
+    }
+
+    bool IsDecodablePng(const std::filesystem::path& path)
+    {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const bool uninitialize = SUCCEEDED(com);
+        if (FAILED(com) && com != RPC_E_CHANGED_MODE) return false;
+        struct Cleanup { bool active; ~Cleanup() { if (active) CoUninitialize(); } } cleanup{uninitialize};
+        using Microsoft::WRL::ComPtr;
+        ComPtr<IWICImagingFactory> factory;
+        ComPtr<IWICBitmapDecoder> decoder;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&factory))) ||
+            FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+                WICDecodeMetadataCacheOnLoad, &decoder)) ||
+            FAILED(decoder->GetFrame(0, &frame))) return false;
+        UINT width = 0, height = 0;
+        if (FAILED(frame->GetSize(&width, &height)) || !width || !height ||
+            width > 512 || height > 512) return false;
+        const UINT stride = width * 4U;
+        std::vector<BYTE> pixels(static_cast<std::size_t>(stride) * height);
+        if (FAILED(frame->CopyPixels(nullptr, stride, static_cast<UINT>(pixels.size()), pixels.data())))
+            return false;
+        return std::any_of(pixels.begin(), pixels.end(), [](BYTE value) { return value != 0; });
     }
 
     void WriteWave(const std::filesystem::path& path, std::int16_t amplitude = 16384)
@@ -156,6 +291,31 @@ int main()
     Require(fs::exists(newArtifact));
     Require(quotaCache.GetStatistics().evictions >= 1);
     quotaCache.Shutdown();
+
+    // A real uncompressed AVI is synthesized in the test, decoded by Media Foundation,
+    // and the published thumbnail is reopened by WIC to prove it is a valid PNG.
+    const auto avi = root / L"Assets" / L"fixture.avi";
+    WriteUncompressedAvi(avi);
+    GPlatform::Project::AssetRecord videoAsset{};
+    videoAsset.id = "media-processing-video-test";
+    videoAsset.relativePath = fs::path(L"Assets") / L"fixture.avi";
+    videoAsset.type = GPlatform::Project::AssetType::Video;
+    videoAsset.sizeBytes = fs::file_size(avi);
+    const auto videoJobId = service.Enqueue(videoAsset);
+    Require(videoJobId != 0);
+    const auto videoDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    do
+    {
+        Require(service.GetSnapshot(videoJobId, snapshot));
+        if (snapshot.state == GPlatform::Project::MediaJobState::Completed ||
+            snapshot.state == GPlatform::Project::MediaJobState::Failed ||
+            snapshot.state == GPlatform::Project::MediaJobState::Cancelled) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    } while (std::chrono::steady_clock::now() < videoDeadline);
+    Require(snapshot.state == GPlatform::Project::MediaJobState::Completed);
+    Require(!snapshot.thumbnailPath.empty() && fs::is_regular_file(snapshot.thumbnailPath));
+    Require(IsDecodablePng(snapshot.thumbnailPath));
+    Require(snapshot.warnings.empty());
 
     service.Shutdown();
     fs::remove_all(root, error);
