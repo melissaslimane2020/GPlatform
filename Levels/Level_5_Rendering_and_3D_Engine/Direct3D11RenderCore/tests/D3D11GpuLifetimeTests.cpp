@@ -119,7 +119,7 @@ namespace
         const std::uint64_t oldGeneration = core.DeviceGeneration();
         int lostCalls = 0;
         int restoredCalls = 0;
-        core.RegisterDeviceResourceCallbacks(
+        const auto callbackToken = core.RegisterDeviceResourceCallbacks(
             [&] { ++lostCalls; },
             [&](ID3D11Device* restoredDevice, std::uint64_t generation)
             {
