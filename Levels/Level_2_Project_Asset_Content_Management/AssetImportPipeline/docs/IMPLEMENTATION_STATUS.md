@@ -27,7 +27,7 @@
 - Legacy parser failures are not all surfaced through detailed typed diagnostics. CIR has structured stage diagnostics for key validation/limit failures, but parser diagnostics and byte/line offsets are not yet normalized for every format.
 - The current importer registry probes by extension; content sniffing, importer sandbox isolation, per-format capability refinement, plugin loading/unloading lifecycle and versioned importer settings are not implemented.
 - `IImageDecoder` / `ImageDecoderRegistry` and a portable STB adapter are implemented and used by AssetPipeline for file and compressed embedded textures. The adapter supports PNG/JPEG/BMP/TGA/GIF/PSD/HDR/PIC/PNM and emits bounded RGBA8. The overall GPlatformRuntime CMake still has Windows/MSVC-only requirements outside this module; a full non-Windows engine build is not available from the current project configuration.
-- Fine-grained cancellation inside every individual OBJ/MTL/STB parser loop is not yet exposed; CIR Assimp parsing now supports progress-callback cancellation where provided by Assimp.
+- Fine-grained cancellation inside every individual OBJ/MTL/STB parser loop is not yet exposed; dependency text scans and both legacy/CIR Assimp parsing now poll stop tokens or Assimp progress callbacks where provided.
 
 ## Tests and validation
 
