@@ -273,6 +273,7 @@ namespace GPlatform::Project
                 ++i; std::string token; bool escaped = false; bool closed = false;
                 while (i < json.size())
                 {
+                    if((i&4095U)==0U&&cancellation.stop_requested()){error="glTF dependency scan cancelled";return false;}
                     const char c = json[i++];
                     if (escaped)
                     {
@@ -301,6 +302,7 @@ namespace GPlatform::Project
                         std::size_t p = valueStart;
                         while (p < json.size())
                         {
+                            if((p&4095U)==0U&&cancellation.stop_requested()){error="glTF dependency scan cancelled";return false;}
                             const char ch = json[p++];
                             if (uriEscape) { uri.push_back(ch); uriEscape = false; }
                             else if (ch == '\\') uriEscape = true;
