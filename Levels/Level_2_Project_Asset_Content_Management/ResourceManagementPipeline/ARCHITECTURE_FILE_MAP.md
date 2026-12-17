@@ -2,18 +2,31 @@
 
 Authoritative directory: `Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/`
 
-| File | Responsibility | Status at 2026-12-16 |
+| File | Responsibility | Status |
 |---|---|---|
-| `README.md` | Module purpose, ownership boundaries, current status | Present |
+| `README.md` | Module purpose, implemented behavior, ownership boundaries and limitations | Updated |
 | `ARCHITECTURE_FILE_MAP.md` | Canonical file map | Present |
-| `CHANGELOG.md` | Module history | Present |
-| `RESOURCE_MANAGEMENT_PIPELINE_ARCHITECTURE_AND_ROADMAP.md` | Audit, target architecture, missing implementation, testing and delivery roadmap | Present |
-| `include/GPlatform/Renderer/ResourceRuntimeCache.hpp` | CPU residency request, key, state, lease, error and cache API | Implemented; GPU integration pending |
-| `src/ResourceRuntimeCache.cpp` | Bounded priority worker scheduler, request deduplication, epoch invalidation and CPU budget eviction | Implemented; not yet adopted by Level 5 runtime renderer |
-| `../src/CMakeLists.txt` | Integrates cache source into `GPlatformRuntime` and registers focused tests | Updated |
-| `tests/ResourceRuntimeCacheTests.cpp` | Deduplication, lease lifetime, project epoch and shutdown tests | Added; execution unverified |
+| `CHANGELOG.md` | Module history | Updated |
+| `RESOURCE_MANAGEMENT_PIPELINE_ARCHITECTURE_AND_ROADMAP.md` | Audit, target architecture, implementation status and remaining roadmap | Updated |
+| `include/GPlatform/Renderer/ResourceRuntimeCache.hpp` | CPU residency keys, requests, states, leases, errors and cache API | Implemented; execution unverified |
+| `src/ResourceRuntimeCache.cpp` | Bounded priority workers, deduplication, epoch invalidation and CPU budget eviction | Implemented; execution unverified |
+| `include/GPlatform/Renderer/SnapshotAssetLoader.hpp` | Immutable-snapshot loader contract and typed CPU payload | Implemented; execution unverified |
+| `src/SnapshotAssetLoader.cpp` | Snapshot-only source resolution, model/material/texture import and model dependency loading | Implemented; execution unverified |
+| `tests/ResourceRuntimeCacheTests.cpp` | Cache deduplication, lease lifetime, epoch and shutdown tests | Added; not run |
+| `../src/CMakeLists.txt` | Compiles cache and snapshot loader into `GPlatformRuntime`; registers cache tests | Updated |
+| `../../../../Level_5_Rendering_and_3D_Engine/RuntimeRenderer/include/GPlatform/Renderer/RuntimeAssetResolver.hpp` | Runtime resolver state and async request/lease ownership | Migrated |
+| `../../../../Level_5_Rendering_and_3D_Engine/RuntimeRenderer/src/Renderer/RuntimeAssetResolver.cpp` | Snapshot capture, non-blocking polling, and renderer publication | Migrated; compile/runtime unverified |
+| `../../../../../../include/GPlatform/Runtime/GameRuntime.hpp` | Caller-thread capture of root, registry snapshot and asset revision | Updated |
 
 The Asset Registry, Asset Import Pipeline, Asset Reference Resolution, Async Media Processing, and Asset Cooking modules remain separate upstream services with their own authoritative directories. They are dependencies, not alternate runtime residency managers.
+
+## Verified design boundaries and remaining work
+
+- Workers receive a retained immutable `AssetRegistrySnapshot` and copied project root, never a live `GameRuntime`, `AssetRegistry`, or `ResourceManager` reference.
+- Frame synchronization submits requests and polls only non-blocking completion APIs; it does not invoke synchronous `GameRuntime::Load*Asset` methods.
+- Resolver-held `ResourceLease` values preserve cache residency while renderer resources remain referenced.
+- GPU upload/destruction queues, explicit render-thread dispatch, fences/device-reset recovery, general dependency graph, per-consumer cancellation, measured allocation accounting, and streaming remain unimplemented.
+- No Configure, Build, CTest, runtime, GPU, sanitizer, or benchmark execution is claimed.
 
 ## Architecture and placement rules
 
