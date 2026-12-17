@@ -79,6 +79,47 @@ namespace
         return true;
     }
 
+    bool IsValidAssetReference(const GPlatform::Project::AssetReference& reference,
+        const std::string& legacyGuid)
+    {
+        using namespace GPlatform::Project;
+        if (reference.assetGuid.empty()) return true;
+        if (reference.assetGuid != legacyGuid ||
+            static_cast<std::uint8_t>(reference.expectedType) > static_cast<std::uint8_t>(AssetType::Video))
+            return false;
+        if (!reference.registryNamespace.projectId.value.empty() &&
+            !reference.registryNamespace.IsValid()) return false;
+        if (!reference.lastKnownRelativePath.empty())
+        {
+            const auto& path = reference.lastKnownRelativePath;
+            if (path.is_absolute() || path.has_root_name() || path.has_root_directory()) return false;
+            for (const auto& part : path)
+                if (part == L"." || part == L"..") return false;
+        }
+        if (!reference.contentSha256.empty())
+        {
+            if (reference.contentSha256.size() != 64) return false;
+            for (const unsigned char ch : reference.contentSha256)
+                if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+        }
+        return true;
+    }
+
+    bool WriteAssetReference(std::ostream& file, GPlatform::Scene::EntityId entity,
+        const char* kind, const std::string& sourceId,
+        const GPlatform::Project::AssetReference& reference, const std::string& legacyGuid)
+    {
+        if (!IsValidAssetReference(reference, legacyGuid)) return false;
+        if (reference.assetGuid.empty()) return true;
+        file << "ASSET_REFERENCE " << entity << ' ' << kind << ' '
+             << std::quoted(sourceId) << ' ' << std::quoted(reference.assetGuid) << ' '
+             << static_cast<unsigned>(reference.expectedType) << ' '
+             << std::quoted(reference.lastKnownRelativePath.generic_string()) << ' '
+             << std::quoted(reference.contentSha256) << ' '
+             << std::quoted(reference.registryNamespace.projectId.value) << '\n';
+        return file.good();
+    }
+
     bool IsValidAudioSource(const GPlatform::Scene::AudioSourceSettings& source)
     {
         if (source.sourceId.empty() || source.assetGuid.empty() || source.bus.empty()) return false;
@@ -138,6 +179,16 @@ namespace GPlatform::Scene
                                  << source.spatialBlend << '\n';
                         }
                     }
+                    if (const auto* model = scene.world.GetComponent<ModelComponent>(entity.id))
+                        if (!WriteAssetReference(file, entity.id, "MODEL", {}, model->assetReference, model->assetGuid)) return false;
+                    if (const auto* material = scene.world.GetComponent<MaterialComponent>(entity.id))
+                        if (!WriteAssetReference(file, entity.id, "MATERIAL", {}, material->assetReference, material->assetGuid)) return false;
+                    if (const auto* texture = scene.world.GetComponent<TextureComponent>(entity.id))
+                        if (!WriteAssetReference(file, entity.id, "TEXTURE", {}, texture->assetReference, texture->assetGuid)) return false;
+                    if (const auto* audio = scene.world.GetComponent<AudioSourceComponent>(entity.id))
+                        for (const auto& source : audio->sources)
+                            if (!WriteAssetReference(file, entity.id, "AUDIO", source.sourceId,
+                                source.assetReference, source.assetGuid)) return false;
                     if (const auto* transform = scene.world.GetComponent<TransformComponent>(entity.id))
                     {
                         file << "TRANSFORM " << entity.id;
@@ -205,6 +256,7 @@ namespace GPlatform::Scene
             std::vector<std::pair<EntityId, EntityId>> parentRecords;
             std::unordered_set<EntityId> parentedEntities;
             std::unordered_set<std::string> audioSourceKeys;
+            std::unordered_set<std::string> assetReferenceKeys;
             std::string line;
             std::getline(file, line);
             SceneSchemaMigrationRegistry::Records records;
@@ -298,6 +350,59 @@ namespace GPlatform::Scene
                     auto* component = candidate.world.GetComponent<AudioSourceComponent>(id);
                     if (!component) component = &candidate.world.AddComponent<AudioSourceComponent>(id);
                     component->sources.push_back(std::move(source));
+                }
+                else if (command == "ASSET_REFERENCE")
+                {
+                    EntityId id = 0;
+                    std::string kind, sourceId, guid, relativePath, digest, projectId;
+                    unsigned rawType = 0;
+                    if (!(row >> id >> kind >> std::quoted(sourceId) >> std::quoted(guid) >>
+                        rawType >> std::quoted(relativePath) >> std::quoted(digest) >>
+                        std::quoted(projectId)) || guid.empty() ||
+                        rawType > static_cast<unsigned>(Project::AssetType::Video) ||
+                        !candidate.world.FindEntity(id)) return false;
+                    row >> std::ws;
+                    if (!row.eof()) return false;
+                    const std::string key = std::to_string(id) + ":" + kind + ":" + sourceId;
+                    if (!assetReferenceKeys.insert(key).second) return false;
+                    Project::AssetReference reference;
+                    reference.assetGuid = guid;
+                    reference.expectedType = static_cast<Project::AssetType>(rawType);
+                    reference.lastKnownRelativePath = std::filesystem::u8path(relativePath);
+                    reference.contentSha256 = std::move(digest);
+                    reference.registryNamespace.projectId.value = std::move(projectId);
+                    if (!IsValidAssetReference(reference, guid)) return false;
+                    if (kind == "MODEL")
+                    {
+                        if (!sourceId.empty()) return false;
+                        auto* component = candidate.world.GetComponent<ModelComponent>(id);
+                        if (!component || component->assetGuid != guid) return false;
+                        component->assetReference = std::move(reference);
+                    }
+                    else if (kind == "MATERIAL")
+                    {
+                        if (!sourceId.empty()) return false;
+                        auto* component = candidate.world.GetComponent<MaterialComponent>(id);
+                        if (!component || component->assetGuid != guid) return false;
+                        component->assetReference = std::move(reference);
+                    }
+                    else if (kind == "TEXTURE")
+                    {
+                        if (!sourceId.empty()) return false;
+                        auto* component = candidate.world.GetComponent<TextureComponent>(id);
+                        if (!component || component->assetGuid != guid) return false;
+                        component->assetReference = std::move(reference);
+                    }
+                    else if (kind == "AUDIO")
+                    {
+                        auto* component = candidate.world.GetComponent<AudioSourceComponent>(id);
+                        if (!component) return false;
+                        const auto source = std::find_if(component->sources.begin(), component->sources.end(),
+                            [&](const AudioSourceSettings& value) { return value.sourceId == sourceId; });
+                        if (source == component->sources.end() || source->assetGuid != guid) return false;
+                        source->assetReference = std::move(reference);
+                    }
+                    else return false;
                 }
                 else if (command == "TRANSFORM")
                 {
