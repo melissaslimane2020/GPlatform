@@ -54,6 +54,21 @@ int main()
     assert(next.Status().Succeeded());
     assert(*next.TryAcquire().As<int>() == 84);
 
+    ResourceKey retryKey{"retry-guid", 1, 1, 2, ResourceKind::Texture, "rgba8"};
+    auto failed = cache.Request(retryKey, 0,
+        [](std::stop_token) -> std::shared_ptr<const void> { return {}; });
+    assert(failed.Valid());
+    assert(failed.Status().error == ResourceError::EmptyPayload);
+    auto retried = cache.Request(retryKey, sizeof(int),
+        [](std::stop_token) -> std::shared_ptr<const void>
+        { return std::static_pointer_cast<const void>(std::make_shared<const int>(9)); });
+    assert(retried.Valid() && retried.RequestId() != failed.RequestId());
+    assert(retried.Status().Succeeded());
+
+    auto invalid = cache.Request(ResourceKey{}, 0, loader);
+    assert(invalid.Valid());
+    assert(invalid.Status().error == ResourceError::InvalidKey);
+
     cache.Shutdown();
     cache.Shutdown();
     assert(cache.GetStats().resident == 0);
