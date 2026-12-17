@@ -2,6 +2,7 @@
 
 #include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
 #include "GPlatform/Renderer/ResourceRuntimeCache.hpp"
+#include "GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp"
 #include "GPlatform/Renderer/SnapshotAssetLoader.hpp"
 #include "GPlatform/Runtime/GameRuntime.hpp"
 
@@ -35,6 +36,11 @@ namespace GPlatform::Renderer
         bool m_hasSnapshot = false;
         std::unordered_map<std::string, Resources::ResourceRequest> m_pending;
         std::unordered_map<std::string, Resources::ResourceLease> m_leases;
+        std::unordered_map<std::string, Resources::SnapshotAssetDependencyGraph> m_modelDependencies;
+        std::unordered_map<std::string, Resources::ResourceRequest> m_dependencyPending;
+        std::unordered_map<std::string, std::unordered_map<std::string, Resources::ResourceLease>> m_dependencyLeases;
+        std::unordered_map<std::string, Resources::SnapshotDependencyNode> m_dependencyPublished;
+        std::unordered_set<std::string> m_dependencyFailed;
         std::unordered_set<std::string> m_loadedModels, m_failedModels;
         std::unordered_set<std::string> m_loadedMaterials, m_failedMaterials;
         std::unordered_set<std::string> m_loadedTextures, m_failedTextures;
