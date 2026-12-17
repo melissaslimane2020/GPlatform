@@ -64,6 +64,7 @@ namespace GPlatform::Resources
 
     ResourceLease ResourceRequest::TryAcquire() const noexcept
     {
+        if (!m_consumerToken) return {};
         const auto entry = m_entry.lock();
         if (!entry) return {};
         std::lock_guard lock(entry->mutex);
