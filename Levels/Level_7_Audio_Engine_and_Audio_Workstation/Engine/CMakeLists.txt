@@ -5,7 +5,7 @@ include(GNUInstallDirs)
 find_path(GPLATFORM_MINIAUDIO_INCLUDE_DIR NAMES miniaudio.h REQUIRED)
 
 set(GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR
-    "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include")
+    "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include")
 
 add_library(GPlatformAudio STATIC
     "${GPLATFORM_AUDIO_VOICE_MANAGEMENT_SOURCE}"
@@ -100,6 +100,8 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
 endif()
 
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
+install(FILES "${GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR}/GPlatform/Audio/FixedMemoryPool.hpp"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
 install(FILES "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
