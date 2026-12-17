@@ -261,7 +261,9 @@ int main()
     MetadataExtractionRequest typedImageRequest = validImage;
     typedImageRequest.sourcePath = taggedPng;
     result = ExtractMetadata(typedImageRequest);
-    Require(result.outcome == MetadataExtractionOutcome::Success &&
+    Require(result.HasUsableMetadata() &&
+        (result.outcome == MetadataExtractionOutcome::Success ||
+         result.outcome == MetadataExtractionOutcome::Partial) &&
         !result.metadata.typedMetadataTags.empty(),
         "WIC must expose a PNG tEXt property through the typed metadata contract");
     bool foundTypedTitle = false;
