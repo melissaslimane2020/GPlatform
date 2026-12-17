@@ -26,6 +26,7 @@ public:
  [[nodiscard]] std::size_t ActiveSessionCount() const;
  // Starts/stops recursive project watching; cache files are excluded automatically.
  [[nodiscard]] bool StartWatching();
+ [[nodiscard]] bool IsWatching() const;
  void StopWatching() noexcept;
 private:
  [[nodiscard]] ImportResult<CIRDocument> ImportAndPublish(
