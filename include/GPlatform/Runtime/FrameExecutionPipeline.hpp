@@ -4,6 +4,7 @@
 #include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
 #include "GPlatform/Runtime/FixedTimestepLoop.hpp"
 #include "GPlatform/Runtime/RuntimeDiagnostics.hpp"
+#include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -81,21 +82,28 @@ namespace GPlatform::Runtime
 
             try
             {
+                Diagnostics::SpanScope frameTrace(m_tracer, "Runtime.Frame");
                 auto phaseStarted = std::chrono::steady_clock::now();
                 m_currentPhase = FramePhase::Input;
-                input.SetActiveContext(Input::InputContext::Game);
-                if (!std::invoke(std::forward<ProcessInput>(processInput), input))
                 {
-                    m_currentPhase = FramePhase::Idle;
-                    result.frameIndex = m_frameCount;
-                    result.error = "Frame cancelled by the input phase.";
-                    return result;
+                    Diagnostics::SpanScope inputTrace(m_tracer, "Runtime.Input");
+                    input.SetActiveContext(Input::InputContext::Game);
+                    if (!std::invoke(std::forward<ProcessInput>(processInput), input))
+                    {
+                        m_currentPhase = FramePhase::Idle;
+                        result.frameIndex = m_frameCount;
+                        result.error = "Frame cancelled by the input phase.";
+                        return result;
+                    }
                 }
 
                 m_diagnostics.RecordPhase("Input", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - phaseStarted).count());
                 phaseStarted = std::chrono::steady_clock::now();
                 m_currentPhase = FramePhase::Update;
-                std::invoke(std::forward<Update>(update), acceptedDelta);
+                {
+                    Diagnostics::SpanScope updateTrace(m_tracer, "Runtime.Update");
+                    std::invoke(std::forward<Update>(update), acceptedDelta);
+                }
 
                 m_diagnostics.RecordPhase("Update", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - phaseStarted).count());
                 if ((taskCoordinator == nullptr) != (jobSystem == nullptr))
@@ -105,21 +113,30 @@ namespace GPlatform::Runtime
                 {
                     phaseStarted = std::chrono::steady_clock::now();
                     m_currentPhase = FramePhase::ParallelTasks;
-                    result.parallelTasks = taskCoordinator->Execute(*jobSystem);
+                    {
+                        Diagnostics::SpanScope tasksTrace(m_tracer, "Runtime.ParallelTasks");
+                        result.parallelTasks = taskCoordinator->Execute(*jobSystem);
+                    }
                     m_diagnostics.RecordPhase("ParallelTasks", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - phaseStarted).count());
                 }
 
                 phaseStarted = std::chrono::steady_clock::now();
                 m_currentPhase = FramePhase::Simulation;
-                result.timing = m_fixedLoop.Advance(safeDelta, world, scheduler, input,
-                    [this, &render](double interpolationAlpha)
-                    {
-                        const auto renderStarted = std::chrono::steady_clock::now();
-                        m_currentPhase = FramePhase::Render;
-                        std::invoke(std::forward<Render>(render), interpolationAlpha);
-                        m_diagnostics.RecordPhase("Render", std::chrono::duration<double, std::milli>(
-                            std::chrono::steady_clock::now() - renderStarted).count());
-                    });
+                {
+                    Diagnostics::SpanScope simulationTrace(m_tracer, "Runtime.Simulation");
+                    result.timing = m_fixedLoop.Advance(safeDelta, world, scheduler, input,
+                        [this, &render](double interpolationAlpha)
+                        {
+                            const auto renderStarted = std::chrono::steady_clock::now();
+                            m_currentPhase = FramePhase::Render;
+                            {
+                                Diagnostics::SpanScope renderTrace(m_tracer, "Runtime.Render");
+                                std::invoke(std::forward<Render>(render), interpolationAlpha);
+                            }
+                            m_diagnostics.RecordPhase("Render", std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - renderStarted).count());
+                        });
+                }
 
                 m_diagnostics.RecordPhase("SimulationAndRender", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - phaseStarted).count());
                 ++m_frameCount;
@@ -149,6 +166,8 @@ namespace GPlatform::Runtime
         [[nodiscard]] FramePhase GetCurrentPhase() const noexcept { return m_currentPhase; }
         [[nodiscard]] RuntimeDiagnostics& Diagnostics() noexcept { return m_diagnostics; }
         [[nodiscard]] const RuntimeDiagnostics& Diagnostics() const noexcept { return m_diagnostics; }
+        [[nodiscard]] Diagnostics::Tracer& TraceRecorder() noexcept { return m_tracer; }
+        [[nodiscard]] const Diagnostics::Tracer& TraceRecorder() const noexcept { return m_tracer; }
         [[nodiscard]] std::uint64_t GetFrameCount() const noexcept { return m_frameCount; }
         [[nodiscard]] bool IsExecuting() const noexcept { return m_executing; }
         [[nodiscard]] double GetAccumulatorSeconds() const noexcept
@@ -171,5 +190,6 @@ namespace GPlatform::Runtime
         FramePhase m_currentPhase = FramePhase::Idle;
         bool m_executing = false;
         RuntimeDiagnostics m_diagnostics;
+        Diagnostics::Tracer m_tracer{8192};
     };
 }
