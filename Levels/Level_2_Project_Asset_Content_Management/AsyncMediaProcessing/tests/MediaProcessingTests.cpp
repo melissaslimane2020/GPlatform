@@ -21,7 +21,7 @@ namespace
         output.write(reinterpret_cast<const char*>(&value), sizeof(value));
     }
 
-    void WriteWave(const std::filesystem::path& path)
+    void WriteWave(const std::filesystem::path& path, std::int16_t amplitude = 16384)
     {
         constexpr std::uint16_t channels = 1;
         constexpr std::uint32_t sampleRate = 8000;
@@ -44,7 +44,7 @@ namespace
         Write(output, dataBytes);
         for (std::uint32_t frame = 0; frame < frames; ++frame)
         {
-            const auto sample = static_cast<std::int16_t>((frame / 40) % 2 == 0 ? 16384 : -16384);
+            const auto sample = static_cast<std::int16_t>((frame / 40) % 2 == 0 ? amplitude : -amplitude);
             Write(output, sample);
         }
         Require(static_cast<bool>(output));
@@ -96,6 +96,30 @@ int main()
     Require(reference.assetId == asset.id);
     Require(reference.sourcePath == fs::weakly_canonical(wav));
     Require(reference.waveformPath == snapshot.waveformPath);
+    Require(snapshot.waveformPath.parent_path().parent_path().parent_path().filename().string() ==
+        snapshot.metadata.sha256);
+
+    // Reusing the same Asset Registry ID after changing source bytes must not reuse stale output.
+    const auto firstDigest = snapshot.metadata.sha256;
+    const auto firstWaveform = snapshot.waveformPath;
+    WriteWave(wav, 8192);
+    const auto secondJobId = service.Enqueue(asset);
+    Require(secondJobId != 0 && secondJobId != jobId);
+    const auto secondDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    do
+    {
+        Require(service.GetSnapshot(secondJobId, snapshot));
+        if (snapshot.state == GPlatform::Project::MediaJobState::Completed ||
+            snapshot.state == GPlatform::Project::MediaJobState::Failed ||
+            snapshot.state == GPlatform::Project::MediaJobState::Cancelled) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    } while (std::chrono::steady_clock::now() < secondDeadline);
+    Require(snapshot.state == GPlatform::Project::MediaJobState::Completed);
+    Require(snapshot.metadata.sha256 != firstDigest);
+    Require(snapshot.waveformPath != firstWaveform);
+    Require(fs::is_regular_file(snapshot.waveformPath));
+    Require(snapshot.waveformPath.parent_path().parent_path().parent_path().filename().string() ==
+        snapshot.metadata.sha256);
 
     service.Shutdown();
     fs::remove_all(root, error);
