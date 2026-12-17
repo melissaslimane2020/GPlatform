@@ -28,7 +28,16 @@ std::vector<SubsystemError> RollbackManager::Rollback(const SubsystemRegistry&r,
  }
  return failures;
 }
-void ShutdownCoordinator::Shutdown(const SubsystemRegistry&r,const std::vector<SubsystemId>&o,std::map<SubsystemId,LifecycleState>&s)noexcept{for(auto&i:o)if(auto d=r.Find(i)){try{if(d->lifecycle.stop)d->lifecycle.stop();}catch(...){}try{d->lifecycle.shutdown();}catch(...){}s[i]=LifecycleState::Stopped;}}
+std::vector<SubsystemError> ShutdownCoordinator::Shutdown(const SubsystemRegistry&r,const std::vector<SubsystemId>&order,std::map<SubsystemId,LifecycleState>&states){
+ std::vector<SubsystemError> failures;
+ for(const auto&id:order)if(auto descriptor=r.Find(id)){
+  bool failed=false;
+  try{if(descriptor->lifecycle.stop)descriptor->lifecycle.stop();}catch(const std::exception&e){failures.push_back(err(ErrorCode::CallbackFailed,std::string("Shutdown stop failed: ")+e.what(),id));failed=true;}catch(...){failures.push_back(err(ErrorCode::CallbackFailed,"Shutdown stop callback threw",id));failed=true;}
+  try{descriptor->lifecycle.shutdown();}catch(const std::exception&e){failures.push_back(err(ErrorCode::CallbackFailed,std::string("Shutdown cleanup failed: ")+e.what(),id));failed=true;}catch(...){failures.push_back(err(ErrorCode::CallbackFailed,"Shutdown cleanup callback threw",id));failed=true;}
+  states[id]=failed?LifecycleState::Failed:LifecycleState::Stopped;
+ }
+ return failures;
+}
 Result<void>SubsystemRecovery::Quarantine(const SubsystemId&i,std::map<SubsystemId,LifecycleState>&s){auto f=s.find(i);if(f==s.end())return Result<void>::Failure(err(ErrorCode::NotFound,"Unknown subsystem",i));f->second=LifecycleState::Quarantined;return Result<void>::Success();}Result<void>SubsystemRecovery::Reset(const SubsystemId&i,std::map<SubsystemId,LifecycleState>&s){auto f=s.find(i);if(f==s.end())return Result<void>::Failure(err(ErrorCode::NotFound,"Unknown subsystem",i));if(f->second!=LifecycleState::Failed&&f->second!=LifecycleState::Quarantined)return Result<void>::Failure(err(ErrorCode::InvalidState,"Subsystem is not recoverable",i));f->second=LifecycleState::Registered;return Result<void>::Success();}
 void LifecycleOrchestrator::ChangeState(const SubsystemId&i,LifecycleState n){
  auto old=states_[i];if(old==n)return;states_[i]=n;
