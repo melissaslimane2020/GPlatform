@@ -94,7 +94,7 @@ int main()
     // a typed unsigned tag and its provenance must survive two registry reloads.
     {
         std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
-        index << "# GPLATFORM_ASSET_INDEX 6\n"
+        index << "# GPLATFORM_ASSET_INDEX 7\n"
             << std::quoted(registry.CaptureSnapshot()->registryNamespace.projectId.value) << '\n';
         index << std::quoted(std::string("Assets/nested/one-pixel.png")) << ' '
             << std::quoted(indexedImage->id) << ' '
