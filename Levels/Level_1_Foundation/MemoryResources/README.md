@@ -25,7 +25,8 @@ link against Audio. The standalone audio-only package explicitly installs this
 header into the existing `include/GPlatform/Audio` include location.
 
 The build target `GPlatformLevel1MemoryResources` is the sole implementation
-library. `LinearArena`, `StackArena`, `FrameArena`, `DoubleBufferedArena`,
+library. The public memory API uses `MemoryResult`/`MemoryErrorCode` owned by
+Level 1; it does not import the higher-level EngineRuntime error contract. `LinearArena`, `StackArena`, `FrameArena`, `DoubleBufferedArena`,
 and `ThreadLocalArena` accept an injected `IAllocator` for their backing
 storage. The default constructors use a private heap allocator and therefore
 are not charged to a MemoryManager budget. `MemoryManager::create_arena` owns
