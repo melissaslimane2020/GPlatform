@@ -52,6 +52,7 @@ namespace GPlatform::Project
         std::size_t maxEdges = 500000;
         std::size_t maxDepth = 4096;
         std::size_t maxReferencesPerAsset = 100000;
+        std::size_t maxTotalReferences = 1000000;
         std::chrono::milliseconds maxDuration{30000};
     };
 
