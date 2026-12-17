@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <cstddef>
 #include <string>
@@ -64,6 +65,32 @@ namespace GPlatform::Resources
     {
         std::size_t maxNodes = 4096;
         std::size_t maxDepth = 64;
+    };
+
+    struct SnapshotGenericDependencyGraph final
+    {
+        SnapshotGenericDependencyIdentity root;
+        std::vector<SnapshotGenericDependencyIdentity> nodes;
+        std::vector<SnapshotGenericDependencyEdge> edges;
+        std::string error;
+        [[nodiscard]] bool Valid() const noexcept { return error.empty(); }
+    };
+
+    using SnapshotGenericDependencyDiscoverer = std::function<bool(
+        const SnapshotGenericDependencyIdentity& parent,
+        std::vector<SnapshotGenericDependencyIdentity>& dependencies,
+        std::string& error)>;
+
+    class SnapshotGenericDependencyGraphBuilder final
+    {
+    public:
+        // Recursively expands arbitrary resource families through a caller-supplied
+        // source adapter. The builder owns traversal, deduplication, cycle detection,
+        // and depth/node limits; adapters own only dependency discovery.
+        [[nodiscard]] static SnapshotGenericDependencyGraph Build(
+            SnapshotGenericDependencyIdentity root,
+            const SnapshotGenericDependencyDiscoverer& discoverer,
+            const SnapshotDependencyGraphLimits& limits = {});
     };
 
     struct SnapshotAssetDependencyGraph final
