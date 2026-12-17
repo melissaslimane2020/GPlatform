@@ -3,8 +3,10 @@
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Timeline/TimelineEngine.hpp"
+#include "GPlatform/Scene/Scene.hpp"
 
 #include <filesystem>
+#include <vector>
 
 namespace GPlatform::Project
 {
@@ -26,5 +28,22 @@ namespace GPlatform::Project
         // durable journal, then reloads the restored manifest, Timeline and registry.
         [[nodiscard]] static bool UndoLastSave(ProjectManager& project,
             Timeline::TimelineEngine& timeline, AssetRegistry& assets) noexcept;
+
+        // Rebinds every durable reference owned by the supplied scenes and Timeline,
+        // then commits all affected documents through the project's durable journal.
+        [[nodiscard]] static bool RebindAssetReferences(ProjectManager& project,
+            Timeline::TimelineEngine& timeline, AssetRegistry& assets,
+            const std::vector<Scene::Scene*>& scenes,
+            const std::vector<std::filesystem::path>& scenePaths,
+            const std::filesystem::path& timelinePath,
+            bool allowPartial = false) noexcept;
+
+        // Restores the most recent durable asset-rebind transaction and reloads
+        // the affected scene and Timeline documents, including after restart.
+        [[nodiscard]] static bool UndoLastAssetRebind(ProjectManager& project,
+            Timeline::TimelineEngine& timeline, AssetRegistry& assets,
+            const std::vector<Scene::Scene*>& scenes,
+            const std::vector<std::filesystem::path>& scenePaths,
+            const std::filesystem::path& timelinePath) noexcept;
     };
 }
