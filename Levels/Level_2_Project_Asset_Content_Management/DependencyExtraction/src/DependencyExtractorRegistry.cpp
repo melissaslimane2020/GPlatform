@@ -223,7 +223,8 @@ namespace GPlatform::Project
             std::error_code ec;
             const auto canonicalRoot = std::filesystem::weakly_canonical(projectRoot, ec);
             if (ec) { error = "Could not canonicalize project root"; return false; }
-            const auto canonicalTarget = std::filesystem::weakly_canonical(owner.parent_path() / relative, ec);
+            const auto ownerAbsolute=owner.is_absolute()?owner:(canonicalRoot/owner);
+            const auto canonicalTarget = std::filesystem::weakly_canonical(ownerAbsolute.parent_path() / relative, ec);
             if (ec) { error = "Could not resolve dependency '" + value + "': " + ec.message(); return false; }
             const auto projectRelative = canonicalTarget.lexically_relative(canonicalRoot);
             if (projectRelative.empty() || projectRelative.is_absolute() ||
@@ -235,10 +236,11 @@ namespace GPlatform::Project
         }
 
         bool ExtractGltf(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
+            const DependencyExtractorRegistry::FileReadCallback& read,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::string bytes;
-            if (!ReadText(path, bytes, error)) return false;
+            if (!ReadTextSecure(projectRoot,path,read,bytes,error)) return false;
             std::string json;
             if (path.extension() == L".glb")
             {
@@ -311,10 +313,12 @@ namespace GPlatform::Project
         }
 
         bool ExtractObj(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
+            const DependencyExtractorRegistry::FileReadCallback& read,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
-            std::ifstream input(path);
-            if (!input) { error = "Could not open OBJ model: " + path.string(); return false; }
+            std::string text;
+            if(!ReadTextSecure(projectRoot,path,read,text,error))return false;
+            std::istringstream input(text);
             std::string line;
             while (std::getline(input, line))
             {
@@ -340,10 +344,12 @@ namespace GPlatform::Project
         }
 
         bool ExtractMtl(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
+            const DependencyExtractorRegistry::FileReadCallback& read,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
-            std::ifstream input(path);
-            if (!input) { error = "Could not open MTL material: " + path.string(); return false; }
+            std::string text;
+            if(!ReadTextSecure(projectRoot,path,read,text,error))return false;
+            std::istringstream input(text);
             static const std::set<std::string> mapDirectives{
                 "map_ka","map_kd","map_ks","map_ke","map_ns","map_d","map_bump","bump",
                 "disp","decal","norm","refl","map_pr","map_pm","map_ao"
@@ -374,10 +380,12 @@ namespace GPlatform::Project
         }
 
         bool ExtractShader(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
+            const DependencyExtractorRegistry::FileReadCallback& read,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
-            std::ifstream input(path);
-            if (!input) { error = "Could not open shader asset: " + path.string(); return false; }
+            std::string text;
+            if(!ReadTextSecure(projectRoot,path,read,text,error))return false;
+            std::istringstream input(text);
             std::string line;
             while (std::getline(input, line))
             {
@@ -391,53 +399,54 @@ namespace GPlatform::Project
             return true;
         }
 
-        bool ExtractFbx(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
-            std::vector<AssetDependencyReference>& output, std::string& error)
+        bool ExtractFbx(const std::filesystem::path& projectRoot,const std::filesystem::path& path,
+            const DependencyExtractorRegistry::FileReadCallback& read,
+            std::vector<AssetDependencyReference>& output,std::string& error)
         {
+            const auto sourceRelative=path.is_absolute()?path.lexically_relative(projectRoot):path.lexically_normal();
+            std::vector<std::byte> sourceBytes;
+            if(!read(sourceRelative,sourceBytes,error)||sourceBytes.empty())return false;
             Assimp::Importer importer;
-            const aiScene* scene = importer.ReadFile(path.string(), aiProcess_ValidateDataStructure);
-            if (!scene || (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) != 0)
-            {
-                error = "Assimp FBX import failed: " + importer.GetErrorString();
-                return false;
+            importer.SetIOHandler(new SecureDependencyIOSystem(projectRoot,sourceRelative,read));
+            auto hint=path.extension().string();
+            if(!hint.empty()&&hint.front()=='.')hint.erase(hint.begin());
+            const aiScene* scene=importer.ReadFileFromMemory(sourceBytes.data(),sourceBytes.size(),
+                aiProcess_ValidateDataStructure,hint.c_str());
+            if(!scene||(scene->mFlags&AI_SCENE_FLAGS_INCOMPLETE)!=0) {
+                error="Assimp FBX import failed: "+std::string(importer.GetErrorString());return false;
             }
-            const aiTextureType types[] = { aiTextureType_DIFFUSE, aiTextureType_SPECULAR,
-                aiTextureType_AMBIENT, aiTextureType_EMISSIVE, aiTextureType_HEIGHT,
-                aiTextureType_NORMALS, aiTextureType_SHININESS, aiTextureType_OPACITY,
-                aiTextureType_DISPLACEMENT, aiTextureType_LIGHTMAP, aiTextureType_REFLECTION };
+            const aiTextureType types[]={aiTextureType_DIFFUSE,aiTextureType_SPECULAR,aiTextureType_AMBIENT,
+                aiTextureType_EMISSIVE,aiTextureType_HEIGHT,aiTextureType_NORMALS,aiTextureType_SHININESS,
+                aiTextureType_OPACITY,aiTextureType_DISPLACEMENT,aiTextureType_LIGHTMAP,aiTextureType_REFLECTION};
             std::set<std::wstring> unique;
-            for (unsigned int m = 0; m < scene->mNumMaterials; ++m)
-            {
-                const aiMaterial* material = scene->mMaterials[m];
-                if (!material) { error = "FBX contains a null material"; return false; }
-                for (const auto type : types)
-                    for (unsigned int n = 0; n < material->GetTextureCount(type); ++n)
-                    {
-                        aiString texture;
-                        if (material->GetTexture(type, n, &texture) != AI_SUCCESS)
-                        { error = "Assimp failed to read an FBX material texture"; return false; }
-                        const std::string value = texture.C_Str();
-                        if (value.empty()) continue;
-                        if (value.front() == '*')
-                        {
-                            unsigned int index = 0;
-                            const auto parsed = std::from_chars(value.data() + 1, value.data() + value.size(), index);
-                            if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() ||
-                                index >= scene->mNumTextures || !scene->mTextures[index])
-                            { error = "FBX references an invalid embedded texture: " + value; return false; }
-                            // Embedded texture payload remains inside the packaged FBX file.
-                            continue;
-                        }
-                        std::vector<AssetDependencyReference> refs;
-                        if (!AddReference(projectRoot, path, value, refs, error)) return false;
-                        if (!refs.empty() && unique.insert(refs.front().relativePath.generic_wstring()).second)
-                            output.push_back(std::move(refs.front()));
+            for(unsigned m=0;m<scene->mNumMaterials;++m) {
+                const aiMaterial* material=scene->mMaterials[m];
+                if(!material){error="FBX contains a null material";return false;}
+                for(const auto type:types)for(unsigned n=0;n<material->GetTextureCount(type);++n) {
+                    aiString texture;
+                    if(material->GetTexture(type,n,&texture)!=AI_SUCCESS) {
+                        error="Assimp failed to read an FBX material texture";return false;
                     }
+                    const std::string value=texture.C_Str();
+                    if(value.empty())continue;
+                    if(value.front()=='*') {
+                        unsigned index=0;
+                        const auto parsed=std::from_chars(value.data()+1,value.data()+value.size(),index);
+                        if(parsed.ec!=std::errc{}||parsed.ptr!=value.data()+value.size()||
+                           index>=scene->mNumTextures||!scene->mTextures[index]) {
+                            error="FBX references an invalid embedded texture: "+value;return false;
+                        }
+                        continue;
+                    }
+                    std::vector<AssetDependencyReference> refs;
+                    if(!AddReference(projectRoot,sourceRelative,value,refs,error))return false;
+                    if(!refs.empty()&&unique.insert(refs.front().relativePath.generic_wstring()).second)
+                        output.push_back(std::move(refs.front()));
+                }
             }
             return true;
         }
-
-        bool NoDependencies(const std::filesystem::path&, const std::filesystem::path&, std::vector<AssetDependencyReference>&, std::string&)
+        bool NoDependencies(const std::filesystem::path&, const std::filesystem::path&, const DependencyExtractorRegistry::FileReadCallback&, std::vector<AssetDependencyReference>&, std::string&)
         { return true; }
     }
 
