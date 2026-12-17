@@ -20,7 +20,7 @@ The following implementation has now been added on `main`:
 - Mesh draw batches carry material-variant and texture asset IDs. Renderer setters now bind independently uploaded texture views and do not invoke the texture importer synchronously from `SetMaterialAsset` or external-texture handling in `UploadModel`.
 - `GameRuntime::CaptureAssetSnapshot()` captures the root path, registry snapshot, and runtime asset revision on the caller thread.
 - Level 5 `RuntimeAssetResolver` now submits cache requests and polls only non-blocking `TryStatus()` / `TryAcquire()` during synchronization. It publishes ready CPU payloads to the renderer through existing setters and does not call the synchronous `GameRuntime::Load*Asset` methods in the frame path.
-- The Level 2 runtime target compiles `SnapshotAssetLoader.cpp`.
+- The Level 2 runtime target compiles `SnapshotAssetLoader.cpp` and `SnapshotAssetDependencyGraph.cpp`, and registers focused cache and dependency graph tests.
 
 ### Remaining gaps and verification boundary
 
@@ -29,7 +29,6 @@ The following implementation has now been added on `main`:
 - OBJ/MTL material variants and indexed diffuse textures have independent nodes and parent leases. Interchange material definitions embedded only inside FBX/glTF import results still lack standalone registry identity; external indexed textures are separated.
 - Per-consumer cancellation is not implemented; dropping a pending resolver reference does not cancel shared cache work.
 - The renderer still performs GPU object creation through its existing setter calls on the caller/render thread. A bounded GPU upload/destruction queue, fence-based retirement, and device-reset recovery remain unimplemented.
-- Per-consumer cancellation is not implemented; removing a pending resolver reference does not cancel shared cache work.
 - CPU memory accounting remains estimate-based, not allocator-measured. GPU budgeting, streaming, diagnostics UI, and performance benchmarks remain future work.
 - Source files, CMake wiring, and focused dependency graph tests have been added, but no Configure, Build, CTest, runtime, GPU, sanitizer, or benchmark execution is claimed for this revision.
 
@@ -39,7 +38,7 @@ The Resource Management Pipeline must be the runtime layer that turns project as
 
 At the initial review revision, this directory contained only documentation. That assessment is historical and has been superseded by the implementation status update above. The module now contains the CPU residency cache and immutable-snapshot loader. The Level 5 runtime consumer has also been migrated to non-blocking cache requests, while renderer GPU lifetime remains owned by Level 5.
 
-**Current assessment:** asynchronous CPU loading and snapshot-based runtime adoption now exist in source and build wiring. Compilation and execution are still unverified; GPU upload orchestration, device recovery, generalized dependency ownership, and other roadmap items remain open.
+**Current assessment:** asynchronous CPU loading, snapshot-backed dependency discovery, variant-aware material/texture residency, and parent-scoped dependency leases now exist in source and build wiring. Compilation and execution are still unverified; embedded Interchange material identity, per-consumer cancellation, GPU upload orchestration, device recovery, and other roadmap items remain open.
 
 ## 2. What this system owns
 
@@ -345,6 +344,6 @@ Do not jump to streaming or optimization before the lifecycle, ownership, and re
 
 ## 12. Final verdict
 
-The module has a clear intended responsibility in the Level 2 architecture, and its README describes a useful first slice: scene-reference discovery, GUID resolution, residency reuse, release of unreferenced resources, revision invalidation, and failed-load tracking. However, the reviewed folder currently contains documentation only, and its named header/source entry points are absent from the directory listing.
+The module now contains an implemented CPU residency cache, immutable-snapshot loader, variant-aware Mesh -> Material -> Texture dependency graph, and parent-scoped leases. Level 5 consumes these resources through non-blocking resolver polling, while the renderer binds independent GPU texture views by asset ID. The initial 2026-12-16 documentation-only assessment is historical and has been superseded by the source implementation and CMake integration.
 
 The next implementation priorities are to promote embedded Interchange materials into stable independently addressable resources, add per-consumer cancellation without cancelling shared work, introduce a bounded GPU upload/destruction queue with fence-safe retirement, and verify the new CPU dependency lifecycle with the registered tests. Build, CTest, and runtime behavior remain unverified until those checks are run.
