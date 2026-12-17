@@ -440,10 +440,13 @@ namespace GPlatform::Project
         m_artifactCache.Shutdown();
     }
 
-    bool MediaProcessingService::PersistPendingJobsLocked()
+    bool MediaProcessingService::PersistPendingJobsLocked() noexcept
     {
+        std::filesystem::path temporary;
+        try
+        {
         if (m_persistencePath.empty() || !m_backend) return false;
-        auto temporary = m_persistencePath;
+        temporary = m_persistencePath;
         temporary += ".tmp";
         std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
         if (!output) return false;
@@ -499,6 +502,13 @@ namespace GPlatform::Project
             return false;
         }
         return true;
+        }
+        catch (...)
+        {
+            std::error_code ignored;
+            if (!temporary.empty()) std::filesystem::remove(temporary, ignored);
+            return false;
+        }
     }
 
     bool MediaProcessingService::LoadPendingJobsLocked()
