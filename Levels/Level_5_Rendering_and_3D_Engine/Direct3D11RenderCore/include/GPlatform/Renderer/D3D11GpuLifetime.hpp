@@ -44,7 +44,6 @@ namespace GPlatform::Renderer
     private:
         struct InFlightBatch
         {
-            Microsoft::WRL::ComPtr<ID3D11Query> completion;
             std::vector<Microsoft::WRL::ComPtr<IUnknown>> retained;
             std::vector<std::shared_ptr<void>> retainedCpu;
         };
@@ -54,6 +53,7 @@ namespace GPlatform::Renderer
 
         Microsoft::WRL::ComPtr<ID3D11Device> m_device;
         Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
+        Microsoft::WRL::ComPtr<ID3D11Query> m_completionQuery;
         std::thread::id m_renderThread{};
         mutable std::mutex m_mutex;
         std::deque<Work> m_work;
