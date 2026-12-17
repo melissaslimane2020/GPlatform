@@ -8,14 +8,14 @@ Authoritative directory: `Levels/Level_2_Project_Asset_Content_Management/Resour
 | `ARCHITECTURE_FILE_MAP.md` | Canonical file map | Present |
 | `CHANGELOG.md` | Module history | Updated |
 | `RESOURCE_MANAGEMENT_PIPELINE_ARCHITECTURE_AND_ROADMAP.md` | Audit, target architecture, implementation status and remaining roadmap | Updated |
-| `include/GPlatform/Renderer/ResourceRuntimeCache.hpp` | CPU residency keys, requests, states, leases, errors and cache API | Implemented; execution unverified |
-| `src/ResourceRuntimeCache.cpp` | Bounded priority workers, deduplication, epoch invalidation and CPU budget eviction | Implemented; execution unverified |
+| `include/GPlatform/Renderer/ResourceRuntimeCache.hpp` | CPU residency keys, requests, states, leases, per-consumer cancellation, errors and cache API | Implemented; execution unverified |
+| `src/ResourceRuntimeCache.cpp` | Bounded priority workers, deduplication, independent consumer cancellation, epoch invalidation and CPU budget eviction | Implemented; execution unverified |
 | `include/GPlatform/Renderer/SnapshotAssetLoader.hpp` | Immutable-snapshot loader contract and typed CPU payload | Implemented; execution unverified |
 | `src/SnapshotAssetLoader.cpp` | Snapshot-only source resolution, asynchronous model/material/texture import, and worker-side dependency graph discovery | Implemented; execution unverified |
-| `include/GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp` | Typed dependency nodes, edges, named MTL material variants, and snapshot graph-builder contract | Implemented; execution unverified |
-| `src/SnapshotAssetDependencyGraph.cpp` | Sandbox-checked registry matching, named MTL material/texture discovery, deduplication, and graph limits | Implemented; execution unverified |
-| `tests/ResourceRuntimeCacheTests.cpp` | Cache deduplication, named variant separation, shared dependency leases, eviction, epoch and shutdown tests | Added; not run |
-| `tests/SnapshotAssetDependencyGraphTests.cpp` | Shared texture deduplication, named material variants, material/texture edges, missing dependency and count-limit tests | Added; not run |
+| `include/GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp` | Typed dependency nodes, embedded Interchange payloads, generic resource identities, edges, cycle/depth validation and snapshot graph-builder contract | Implemented; execution unverified |
+| `src/SnapshotAssetDependencyGraph.cpp` | Sandbox-checked registry matching, named MTL variants, embedded material/texture extraction, deduplication, and generic graph cycle/depth/node limits | Implemented; execution unverified |
+| `tests/ResourceRuntimeCacheTests.cpp` | Cache deduplication, named variant separation, shared dependency leases, per-consumer cancellation, eviction, epoch and shutdown tests | Added; not run |
+| `tests/SnapshotAssetDependencyGraphTests.cpp` | Shared texture deduplication, named material variants, embedded Interchange payloads, generic cycles/depth/node limits, missing dependency and count-limit tests | Added; not run |
 | `../src/CMakeLists.txt` | Compiles cache, snapshot loader, and dependency graph into `GPlatformRuntime`; registers cache and dependency graph tests | Updated |
 | `../../../../Level_5_Rendering_and_3D_Engine/RuntimeRenderer/include/GPlatform/Renderer/RuntimeAssetResolver.hpp` | Runtime resolver state and async request/lease ownership | Migrated |
 | `../../../../Level_5_Rendering_and_3D_Engine/RuntimeRenderer/src/Renderer/RuntimeAssetResolver.cpp` | Snapshot capture, non-blocking polling, and renderer publication | Migrated; compile/runtime unverified |
@@ -28,7 +28,7 @@ The Asset Registry, Asset Import Pipeline, Asset Reference Resolution, Async Med
 - Workers receive a retained immutable `AssetRegistrySnapshot` and copied project root, never a live `GameRuntime`, `AssetRegistry`, or `ResourceManager` reference.
 - Frame synchronization submits requests and polls only non-blocking completion APIs; it does not invoke synchronous `GameRuntime::Load*Asset` methods.
 - Resolver-held `ResourceLease` values preserve cache residency while renderer resources remain referenced.
-- GPU upload/destruction queues, explicit render-thread dispatch, fences/device-reset recovery, embedded Interchange material extraction into registry-addressable standalone assets, per-consumer cancellation, measured allocation accounting, and streaming remain unimplemented. Renderer material and texture GPU uploads still occur through the existing render-thread setter calls; a bounded GPU upload/destruction queue and fence-based retirement are not implemented.
+- GPU upload/destruction queues, explicit render-thread dispatch, fences/device-reset recovery, automatic discovery/load adapters for resource families beyond Mesh/Material/Texture, measured allocation accounting, and streaming remain unimplemented. Embedded Interchange materials are independent runtime nodes, not persistent registry records. Renderer material and texture GPU uploads still occur through the existing render-thread setter calls; a bounded GPU upload/destruction queue and fence-based retirement are not implemented.
 - No Configure, Build, CTest, runtime, GPU, sanitizer, or benchmark execution is claimed.
 
 ## Architecture and placement rules
