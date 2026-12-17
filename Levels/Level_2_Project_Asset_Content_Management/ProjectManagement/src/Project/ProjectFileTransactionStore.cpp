@@ -219,6 +219,10 @@ namespace GPlatform::Project
             if (relativeParent.empty() || relativeParent.is_absolute() ||
                 *relativeParent.begin() == L"..") return false;
             target = canonicalParent / relative.filename();
+            const auto targetStatus = std::filesystem::symlink_status(target, error);
+            if (error && error != std::errc::no_such_file_or_directory) return false;
+            if (!error && std::filesystem::is_symlink(targetStatus)) return false;
+            error.clear();
             return true;
         }
 
@@ -373,7 +377,10 @@ namespace GPlatform::Project
                 !CaptureAfter(projectRoot, directory, journal)) return false;
             journal.state = JournalState::Committed;
             if (!AtomicWriteJournal(directory, journal)) return false;
-            return PromoteCommitted(projectRoot);
+            // Once COMMITTED is durably written, the transaction is successful.
+            // Promotion only moves the durable undo record and can be retried at startup.
+            (void)PromoteCommitted(projectRoot);
+            return true;
         }
         catch (...) { return false; }
     }
@@ -383,8 +390,23 @@ namespace GPlatform::Project
         try
         {
             if (projectRoot.empty()) return false;
-            const auto directory = CurrentPath(projectRoot);
+            const auto last = LastPath(projectRoot);
             std::error_code error;
+            if (std::filesystem::exists(last, error))
+            {
+                if (error) return false;
+                Journal lastJournal;
+                if (!ReadJournal(last, lastJournal)) return false;
+                if (lastJournal.state == JournalState::Undoing)
+                {
+                    if (!RestoreBefore(projectRoot, last, lastJournal)) return false;
+                    lastJournal.state = JournalState::Undone;
+                    if (!AtomicWriteJournal(last, lastJournal)) return false;
+                }
+            }
+
+            const auto directory = CurrentPath(projectRoot);
+            error.clear();
             if (!std::filesystem::exists(directory, error)) return !error;
             if (error) return false;
             Journal journal;
