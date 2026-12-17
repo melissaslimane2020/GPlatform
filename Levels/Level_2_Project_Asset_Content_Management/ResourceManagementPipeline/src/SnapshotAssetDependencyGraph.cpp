@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <queue>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -394,14 +395,8 @@ namespace GPlatform::Resources
             for (const auto& child : children) ++incoming[child];
         }
         std::unordered_map<std::string, std::uint8_t> colors;
-        std::function<bool(const std::string&, std::size_t)> visit =
-            [&](const std::string& node, const std::size_t depth)
+        std::function<bool(const std::string&)> visit = [&](const std::string& node)
         {
-            if (depth > limits.maxDepth)
-            {
-                error = "Dependency graph exceeds the configured maximum traversal depth.";
-                return false;
-            }
             auto& color = colors[node];
             if (color == 1)
             {
@@ -413,16 +408,41 @@ namespace GPlatform::Resources
             const auto found = adjacency.find(node);
             if (found != adjacency.end())
                 for (const auto& child : found->second)
-                    if (!visit(child, depth + 1)) return false;
+                    if (!visit(child)) return false;
             color = 2;
             return true;
         };
-        // Start at roots first so depth limits do not depend on hash iteration order.
-        for (const auto& [node, degree] : incoming)
-            if (degree == 0 && colors[node] == 0 && !visit(node, 0)) return false;
-        // A remaining unvisited component has no root and therefore contains a cycle.
         for (const auto& node : nodes)
-            if (colors[node] == 0 && !visit(node, 0)) return false;
+            if (colors[node] == 0 && !visit(node)) return false;
+
+        // Kahn traversal computes the longest path, not merely the first DFS path,
+        // so a shared node reached by both short and long paths cannot hide a depth violation.
+        std::queue<std::string> ready;
+        std::unordered_map<std::string, std::size_t> longestDepth;
+        for (const auto& [node, degree] : incoming)
+        {
+            longestDepth.emplace(node, 0);
+            if (degree == 0) ready.push(node);
+        }
+        while (!ready.empty())
+        {
+            auto node = std::move(ready.front());
+            ready.pop();
+            const auto found = adjacency.find(node);
+            if (found == adjacency.end()) continue;
+            for (const auto& child : found->second)
+            {
+                const auto childDepth = longestDepth[node] + 1;
+                if (childDepth > limits.maxDepth)
+                {
+                    error = "Dependency graph exceeds the configured maximum traversal depth.";
+                    return false;
+                }
+                longestDepth[child] = (std::max)(longestDepth[child], childDepth);
+                auto& degree = incoming[child];
+                if (degree > 0 && --degree == 0) ready.push(child);
+            }
+        }
         return true;
     }
 
