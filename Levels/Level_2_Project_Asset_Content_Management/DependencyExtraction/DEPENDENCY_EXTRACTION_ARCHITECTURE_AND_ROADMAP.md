@@ -9,6 +9,22 @@
 **Baseline reviewed:** `main`, 2026-12-16  
 **Status:** Architecture assessment; recommendations below are target requirements, not claims that they are already implemented.
 
+## 0. Implementation delta after the baseline review (2026-12-17)
+
+The following concrete implementation changes have since been committed to `main`. This section supersedes baseline statements below only where explicitly stated.
+
+- Added `DependencyAnalysisRequest`, `DependencyAnalysisResult` (schema version 1), explicit root asset IDs, structured diagnostic codes, provenance-bearing edges, deterministic result ordering, and measured traversal metrics.
+- Replaced recursive resolution with iterative depth-first traversal. Asset IDs, canonical on-disk paths, duplicate canonical paths, root IDs, project-root containment, cycles, and configurable asset/edge/depth/per-asset-reference/total-reference/time budgets are checked.
+- Analysis graph publication is transactional. Failed or cancelled analysis returns no graph/edge/reachable-asset projection. The legacy `Resolve` adapter also commits to its caller graph only after success and retains its old scene/timeline key convention solely for compatibility.
+- Cancellation now flows through the legacy callback adapter into the stop-token parser contract. Extractor reference output is transactional.
+- glTF parsing now uses nlohmann-json, added as a vcpkg dependency. glTF 2.0 asset metadata and relevant buffers/images structure are checked. GLB validates the header, declared length, chunk boundaries/alignment, JSON-first ordering, optional single BIN chunk, and rejects unsupported/duplicate/out-of-order chunks.
+- Registered asset paths are checked against the canonical project root and must resolve to regular files. Duplicate canonical paths are rejected. Reference URI decoding rejects malformed escapes, encoded separators, controls, rooted/drive-qualified paths, network references, and canonical escapes.
+- Unknown, Audio, Video, and NativeMesh formats are no longer silently treated as dependency-free. Texture alone retains an explicit no-nested-reference extractor under the current contract.
+- Moved the executable test target and CTest registration into this module's own CMakeLists. Added tests for explicit roots, provenance, duplicate paths, unsupported formats, cycles, transactional failure, malformed JSON/GLB, unsafe URIs, valid GLB, and cancellation.
+
+**Verification limitation:** these source changes and test registrations have not been compiled or executed on Windows in this change. They are implemented in source but remain build/runtime unverified. The glTF parser validates the dependency-relevant subset described in the module support matrix, not the complete Khronos glTF schema. OBJ, MTL, FBX, and shader support remain partial. Cache, parallelism, incremental analysis, audit mode, full schema validation, fuzzing, and benchmark baselines remain unimplemented.
+
+
 ---
 
 ## 1. Executive definition
