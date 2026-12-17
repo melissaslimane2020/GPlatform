@@ -442,6 +442,12 @@ namespace GPlatform::Project
                 }
             }
 
+            // An interrupted PREPARED staging phase never touched project files.
+            // It is safe to discard its incomplete, unpublished directory.
+            error.clear();
+            std::filesystem::remove_all(PreparingPath(projectRoot), error);
+            if (error) return false;
+
             const auto directory = CurrentPath(projectRoot);
             error.clear();
             if (!std::filesystem::exists(directory, error)) return !error;
