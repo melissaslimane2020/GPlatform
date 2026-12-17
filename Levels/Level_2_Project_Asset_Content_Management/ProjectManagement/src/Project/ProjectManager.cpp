@@ -206,7 +206,23 @@ namespace GPlatform::Project
 
     bool ProjectManager::Save() const
     {
-        return m_manifest && m_manifest->Save(m_manifestPath);
+        try
+        {
+            if (!m_manifest || m_manifestPath.empty()) return false;
+            std::error_code error;
+            const auto canonicalRoot = std::filesystem::canonical(
+                m_manifestPath.parent_path(), error);
+            if (error || canonicalRoot.empty()) return false;
+            const auto canonicalParent = std::filesystem::canonical(
+                m_manifestPath.parent_path(), error);
+            if (error || canonicalParent != canonicalRoot) return false;
+            const auto status = std::filesystem::symlink_status(m_manifestPath, error);
+            if (error && error != std::errc::no_such_file_or_directory) return false;
+            if (!error && (std::filesystem::is_symlink(status) ||
+                !std::filesystem::is_regular_file(status))) return false;
+            return m_manifest->Save(m_manifestPath);
+        }
+        catch (...) { return false; }
     }
 
     bool ProjectManager::SetStartTimeline(const std::filesystem::path& relativePath)
@@ -214,10 +230,10 @@ namespace GPlatform::Project
         if (!m_manifest || relativePath.empty() || relativePath.is_absolute() ||
             relativePath.has_root_name() || relativePath.has_root_directory())
             return false;
+        for (const auto& component : relativePath)
+            if (component == L".." || component == L".") return false;
         const auto normalized = relativePath.lexically_normal();
         if (normalized.empty() || normalized == L".") return false;
-        for (const auto& component : normalized)
-            if (component == L".." || component == L".") return false;
         m_manifest->startTimeline = normalized.wstring();
         return true;
     }
