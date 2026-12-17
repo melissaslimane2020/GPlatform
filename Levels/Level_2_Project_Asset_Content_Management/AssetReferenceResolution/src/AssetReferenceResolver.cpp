@@ -1,6 +1,7 @@
 #include "GPlatform/Project/AssetReferenceResolver.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <system_error>
 
 namespace GPlatform::Project
@@ -27,50 +28,99 @@ namespace GPlatform::Project
                 if (part == "..") return false;
             return true;
         }
+
+        enum class AssetPathState { Safe, Missing, Unsafe, IoError };
+
+        AssetPathState ClassifyAssetPath(const std::filesystem::path& relativePath,
+            const std::filesystem::path& projectRoot,
+            const std::filesystem::path& assetRoot) noexcept
+        {
+            try
+            {
+                if (!IsSafeRelative(relativePath)) return AssetPathState::Unsafe;
+                std::error_code error;
+                const auto candidate = std::filesystem::canonical(projectRoot / relativePath, error);
+                if (error)
+                    return error == std::errc::no_such_file_or_directory
+                        ? AssetPathState::Missing : AssetPathState::IoError;
+                if (!IsWithin(candidate, assetRoot)) return AssetPathState::Unsafe;
+                const auto status = std::filesystem::status(candidate, error);
+                if (error) return AssetPathState::IoError;
+                return std::filesystem::is_regular_file(status)
+                    ? AssetPathState::Safe : AssetPathState::Missing;
+            }
+            catch (...) { return AssetPathState::IoError; }
+        }
+    }
+
+    std::optional<std::string> NormalizeSha256(std::string_view value) noexcept
+    {
+        try
+        {
+            if (value.size() != 64) return std::nullopt;
+            std::string normalized;
+            normalized.reserve(value.size());
+            for (const unsigned char ch : value)
+            {
+                if (!std::isxdigit(ch)) return std::nullopt;
+                normalized.push_back(static_cast<char>(std::tolower(ch)));
+            }
+            return normalized;
+        }
+        catch (...) { return std::nullopt; }
     }
 
     AssetReferenceResolver::AssetReferenceResolver(const AssetRegistry& registry,
         std::filesystem::path projectRoot, std::filesystem::path assetDirectory)
-        : m_registry(registry),
-          m_projectRoot(std::filesystem::absolute(std::move(projectRoot)).lexically_normal()),
-          m_assetRoot((m_projectRoot / std::move(assetDirectory)).lexically_normal())
+        : m_registry(registry)
     {
+        try
+        {
+            if (!IsSafeRelative(assetDirectory)) return;
+            std::error_code error;
+            const auto absoluteRoot = std::filesystem::absolute(std::move(projectRoot), error);
+            if (error) return;
+            m_projectRoot = std::filesystem::canonical(absoluteRoot, error);
+            if (error || !std::filesystem::is_directory(m_projectRoot, error) || error) return;
+
+            m_assetRoot = std::filesystem::canonical(m_projectRoot / assetDirectory, error);
+            if (error || !std::filesystem::is_directory(m_assetRoot, error) || error) return;
+            if (!IsWithin(m_assetRoot, m_projectRoot)) return;
+            m_contextValid = true;
+        }
+        catch (...) { m_contextValid = false; }
     }
 
     bool AssetReferenceResolver::IsSafeExistingAssetPath(
         const std::filesystem::path& relativePath) const noexcept
     {
-        try
-        {
-            if (!IsSafeRelative(relativePath)) return false;
-            std::error_code error;
-            const auto root = std::filesystem::weakly_canonical(m_assetRoot, error);
-            if (error) return false;
-            const auto candidate = std::filesystem::weakly_canonical(
-                m_projectRoot / relativePath, error);
-            if (error || !IsWithin(candidate, root)) return false;
-            return std::filesystem::is_regular_file(candidate, error) && !error;
-        }
-        catch (...) { return false; }
-    }
-
-    bool AssetReferenceResolver::Matches(const AssetRecord& asset,
-        const AssetReference& reference) const noexcept
-    {
-        if (reference.expectedType != AssetType::Unknown &&
-            asset.type != reference.expectedType) return false;
-        if (!reference.contentSha256.empty() &&
-            (asset.metadata.sha256.empty() ||
-             asset.metadata.sha256 != reference.contentSha256)) return false;
-        return IsSafeExistingAssetPath(asset.relativePath);
+        return m_contextValid &&
+            ClassifyAssetPath(relativePath, m_projectRoot, m_assetRoot) == AssetPathState::Safe;
     }
 
     AssetReferenceResolution AssetReferenceResolver::Resolve(
-        const AssetReference& reference) const noexcept
+        const AssetReference& reference, const ResolutionPolicy& policy) const noexcept
     {
         AssetReferenceResolution result{};
         try
         {
+            if (!m_contextValid)
+            {
+                result.status = AssetReferenceStatus::InvalidRegistryContext;
+                return result;
+            }
+
+            std::optional<std::string> digest;
+            if (!reference.contentSha256.empty())
+            {
+                digest = NormalizeSha256(reference.contentSha256);
+                if (!digest)
+                {
+                    result.status = AssetReferenceStatus::HashMalformed;
+                    return result;
+                }
+            }
+
             if (!reference.lastKnownRelativePath.empty() &&
                 !IsSafeRelative(reference.lastKnownRelativePath))
             {
@@ -78,45 +128,118 @@ namespace GPlatform::Project
                 return result;
             }
 
-            bool identityMismatch = false;
+            bool guidMissing = reference.assetGuid.empty();
+            bool guidConflict = false;
             if (!reference.assetGuid.empty())
             {
                 if (const auto* byGuid = m_registry.FindById(reference.assetGuid))
                 {
-                    if (Matches(*byGuid, reference))
+                    if (reference.expectedType != AssetType::Unknown &&
+                        byGuid->type != reference.expectedType)
                     {
-                        result.status = AssetReferenceStatus::ResolvedByGuid;
-                        result.asset = *byGuid;
+                        result.status = AssetReferenceStatus::TypeMismatch;
                         result.candidateCount = 1;
                         return result;
                     }
-                    identityMismatch = true;
+                    if (digest)
+                    {
+                        const auto indexedDigest = NormalizeSha256(byGuid->metadata.sha256);
+                        if (!indexedDigest)
+                        {
+                            result.status = AssetReferenceStatus::HashUnavailable;
+                            result.candidateCount = 1;
+                            return result;
+                        }
+                        if (*indexedDigest != *digest)
+                        {
+                            result.status = AssetReferenceStatus::ContentMismatch;
+                            result.candidateCount = 1;
+                            return result;
+                        }
+                    }
+
+                    const auto pathState = ClassifyAssetPath(byGuid->relativePath, m_projectRoot, m_assetRoot);
+                    if (pathState != AssetPathState::Safe)
+                    {
+                        result.status = pathState == AssetPathState::Unsafe ? AssetReferenceStatus::UnsafePath :
+                            (pathState == AssetPathState::Missing ? AssetReferenceStatus::Missing : AssetReferenceStatus::IoError);
+                        return result;
+                    }
+                    result.status = AssetReferenceStatus::ResolvedByGuid;
+                    result.asset = *byGuid;
+                    result.candidateCount = 1;
+                    return result;
                 }
+                guidMissing = true;
             }
 
-            if (!reference.lastKnownRelativePath.empty())
+            // An extant GUID with conflicting evidence is never silently replaced.
+            if (guidConflict && !policy.allowRecoveryAfterGuidConflict)
+            {
+                result.status = AssetReferenceStatus::ContentMismatch;
+                return result;
+            }
+
+            if (policy.allowLegacyPath && !reference.lastKnownRelativePath.empty())
             {
                 if (const auto* byPath = m_registry.FindByPath(reference.lastKnownRelativePath))
                 {
-                    if (Matches(*byPath, reference))
+                    if (reference.expectedType != AssetType::Unknown &&
+                        byPath->type != reference.expectedType)
                     {
-                        result.status = AssetReferenceStatus::ResolvedByPath;
-                        result.asset = *byPath;
+                        result.status = AssetReferenceStatus::TypeMismatch;
                         result.candidateCount = 1;
                         return result;
                     }
-                    identityMismatch = true;
+                    if (digest)
+                    {
+                        const auto indexedDigest = NormalizeSha256(byPath->metadata.sha256);
+                        if (!indexedDigest)
+                        {
+                            result.status = AssetReferenceStatus::HashUnavailable;
+                            result.candidateCount = 1;
+                            return result;
+                        }
+                        if (*indexedDigest != *digest)
+                        {
+                            result.status = AssetReferenceStatus::ContentMismatch;
+                            result.candidateCount = 1;
+                            return result;
+                        }
+                    }
+                    const auto pathState = ClassifyAssetPath(byPath->relativePath, m_projectRoot, m_assetRoot);
+                    if (pathState != AssetPathState::Safe)
+                    {
+                        result.status = pathState == AssetPathState::Unsafe ? AssetReferenceStatus::UnsafePath :
+                            (pathState == AssetPathState::Missing ? AssetReferenceStatus::Missing : AssetReferenceStatus::IoError);
+                        return result;
+                    }
+                    result.status = AssetReferenceStatus::ResolvedByPath;
+                    result.asset = *byPath;
+                    result.candidateCount = 1;
+                    return result;
                 }
             }
 
-            if (!reference.contentSha256.empty())
+            if (policy.allowContentRecovery && digest)
             {
+                bool typeMismatch = false;
+                bool unsafeCandidate = false;
+                bool ioFailure = false;
                 for (const auto& candidate : m_registry.GetAssets())
                 {
-                    if (candidate.metadata.sha256 != reference.contentSha256) continue;
+                    const auto candidateDigest = NormalizeSha256(candidate.metadata.sha256);
+                    if (!candidateDigest || *candidateDigest != *digest) continue;
                     if (reference.expectedType != AssetType::Unknown &&
-                        candidate.type != reference.expectedType) continue;
-                    if (!IsSafeExistingAssetPath(candidate.relativePath)) continue;
+                        candidate.type != reference.expectedType)
+                    {
+                        typeMismatch = true;
+                        continue;
+                    }
+                    const auto pathState = ClassifyAssetPath(candidate.relativePath, m_projectRoot, m_assetRoot);
+                    if (pathState == AssetPathState::Unsafe) { unsafeCandidate = true; continue; }
+                    if (pathState == AssetPathState::IoError) { ioFailure = true; continue; }
+                    if (pathState != AssetPathState::Safe) continue;
                     ++result.candidateCount;
                     if (result.candidateCount == 1) result.asset = candidate;
                 }
@@ -130,25 +253,38 @@ namespace GPlatform::Project
                     result.status = AssetReferenceStatus::Ambiguous;
                     return result;
                 }
+                if (typeMismatch)
+                {
+                    result.status = AssetReferenceStatus::TypeMismatch;
+                    return result;
+                }
+                if (unsafeCandidate)
+                {
+                    result.status = AssetReferenceStatus::UnsafePath;
+                    return result;
+                }
+                if (ioFailure)
+                {
+                    result.status = AssetReferenceStatus::IoError;
+                    return result;
+                }
             }
 
-            result.status = identityMismatch
-                ? AssetReferenceStatus::ContentMismatch
-                : AssetReferenceStatus::Missing;
+            result.status = AssetReferenceStatus::Missing;
             return result;
         }
         catch (...)
         {
-            result.status = AssetReferenceStatus::Missing;
+            result.status = AssetReferenceStatus::IoError;
             result.candidateCount = 0;
             return result;
         }
     }
 
     bool AssetReferenceResolver::ResolveAndRebind(AssetReference& reference,
-        AssetReferenceResolution* resolution) const noexcept
+        AssetReferenceResolution* resolution, const ResolutionPolicy& policy) const noexcept
     {
-        const auto resolved = Resolve(reference);
+        const auto resolved = Resolve(reference, policy);
         if (resolution) *resolution = resolved;
         if (!resolved.IsResolved()) return false;
 
@@ -156,18 +292,22 @@ namespace GPlatform::Project
         updated.assetGuid = resolved.asset.id;
         updated.lastKnownRelativePath = resolved.asset.relativePath;
         if (!resolved.asset.metadata.sha256.empty())
-            updated.contentSha256 = resolved.asset.metadata.sha256;
+        {
+            const auto digest = NormalizeSha256(resolved.asset.metadata.sha256);
+            if (!digest) return false;
+            updated.contentSha256 = *digest;
+        }
         reference = std::move(updated);
         return true;
     }
 
     std::vector<AssetReferenceResolution> AssetReferenceResolver::Validate(
-        const std::vector<AssetReference>& references) const
+        const std::vector<AssetReference>& references, const ResolutionPolicy& policy) const
     {
         std::vector<AssetReferenceResolution> results;
         results.reserve(references.size());
         for (const auto& reference : references)
-            results.push_back(Resolve(reference));
+            results.push_back(Resolve(reference, policy));
         return results;
     }
 }
