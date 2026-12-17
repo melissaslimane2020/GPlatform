@@ -21,17 +21,25 @@ int main()
 
     {
         SubsystemRegistry registry;
-        auto host = std::make_shared<Player::PlayerHost>();
-        PlayerSubsystemOptions options;
-        options.instance = GetModuleHandleW(nullptr);
-        options.contentPath = std::filesystem::path{"invalid-project.gscene"};
-        assert(PlayerSubsystemAdapter::Register(registry, host, options));
+        auto runtime = std::make_shared<Runtime::GameRuntime>();
+        auto input = std::make_shared<Input::InputSystem>();
+        auto host = std::make_shared<Player::PlayerHost>(runtime, input);
+
+        RuntimeSubsystemOptions runtimeOptions;
+        runtimeOptions.contentPath = std::filesystem::path{"missing-player-runtime-scene.gscene"};
+        assert(RuntimeSubsystemAdapter::Register(registry, runtime, input, runtimeOptions));
+
+        PlayerSubsystemOptions playerOptions;
+        playerOptions.instance = GetModuleHandleW(nullptr);
+        playerOptions.runtimeSubsystemId = runtimeOptions.id;
+        assert(PlayerSubsystemAdapter::Register(registry, host, playerOptions));
+
         LifecycleOrchestrator lifecycle{registry};
         const auto initialized = lifecycle.Initialize("windows");
         assert(!initialized);
         assert(!host->IsInitialized());
         assert(host->Window() == nullptr);
-        assert(!host->LastError().empty());
+        assert(runtime->GetState() == Runtime::GameRuntimeState::Uninitialized);
     }
 
     {
