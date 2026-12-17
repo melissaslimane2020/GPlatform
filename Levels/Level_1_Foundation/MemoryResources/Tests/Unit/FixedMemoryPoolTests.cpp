@@ -1,4 +1,5 @@
 #include "GPlatform/Audio/FixedMemoryPool.hpp"
+#include "Engine/Memory/Allocator.hpp"
 
 #include <array>
 #include <atomic>
@@ -63,6 +64,22 @@ int main() {
         assert(pool.UsedBlocks() == FixedMemoryPool::MaxBlocks);
         for (void* block : blocks) assert(pool.Release(block));
         assert(pool.Reset());
+    }
+
+    // Backing storage can be charged to a caller-owned budget without
+    // introducing allocation or fallback into TryAcquire/Release.
+    {
+        Engine::HeapAllocator heap;
+        Engine::BudgetAllocator budget(heap, 512);
+        FixedMemoryPool pool;
+        assert(pool.Initialize(33, 4, 64, budget));
+        assert(budget.live_bytes() == 256);
+        void* block = pool.TryAcquire();
+        assert(block != nullptr);
+        assert(!pool.Reset()); // Checked-out block prevents reclamation.
+        assert(pool.Release(block));
+        assert(pool.Reset());
+        assert(budget.live_bytes() == 0);
     }
 
     // Concurrent clients repeatedly acquire and release real pool blocks.
