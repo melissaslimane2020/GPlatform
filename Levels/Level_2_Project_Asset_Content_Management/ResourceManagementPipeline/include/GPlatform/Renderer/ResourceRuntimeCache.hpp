@@ -127,8 +127,17 @@ namespace GPlatform::Resources
         void Shutdown() noexcept;
 
     private:
-        struct WorkItem;
-        struct WorkOrder;
+        struct WorkItem
+        {
+            ResourcePriority priority = ResourcePriority::Visible;
+            std::uint64_t sequence = 0;
+            std::shared_ptr<ResourceRequest::Entry> entry;
+            Loader loader;
+        };
+        struct WorkOrder
+        {
+            bool operator()(const WorkItem& a, const WorkItem& b) const noexcept;
+        };
         void WorkerLoop() noexcept;
         void Complete(const std::shared_ptr<ResourceRequest::Entry>& entry,
             ResourceStatus status, std::shared_ptr<const void> payload = {}) noexcept;
