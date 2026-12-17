@@ -1,5 +1,6 @@
 #include "CookerSubsystemAdapter.hpp"
 
+#include <exception>
 #include <system_error>
 #include <utility>
 
@@ -43,9 +44,11 @@ namespace GPlatform::Subsystems::Integrations
             return false;
         }
         if (!options_.id.valid() || options_.manifestPath.empty() ||
-            options_.packagePath.empty() || options_.manifestPath == options_.packagePath)
+            options_.packagePath.empty() || options_.manifestPath == options_.packagePath ||
+            options_.manifestPath.extension() != L".gproj" ||
+            options_.packagePath.extension() != L".gpack")
         {
-            error_ = "Cooker job requires a valid subsystem ID and distinct manifest/package paths.";
+            error_ = "Cooker job requires a valid subsystem ID, a .gproj manifest and a distinct .gpack output path.";
             return false;
         }
 
