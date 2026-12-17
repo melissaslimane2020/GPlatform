@@ -351,7 +351,12 @@ namespace GPlatform::Player
 
     void PlayerHost::Shutdown() noexcept
     {
-        running_ = false;
+        if (ownerThread_ != std::thread::id{} && !IsOwnerThread())
+        {
+            SetError("PlayerHost::Shutdown must run on the window-owning thread.");
+            return;
+        }
+        running_.store(false, std::memory_order_release);
         if (rendererInitialized_)
         {
             renderer_.Shutdown();
