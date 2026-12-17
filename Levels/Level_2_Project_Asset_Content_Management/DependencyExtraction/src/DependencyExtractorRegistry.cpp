@@ -11,6 +11,7 @@
 #include <charconv>
 #include <system_error>
 #include <cstring>
+#include <cwctype>
 #include <limits>
 #include <string_view>
 #include <assimp/Importer.hpp>
@@ -48,7 +49,8 @@ namespace GPlatform::Project
             }
             std::vector<std::byte> bytes;
             if(!read(relative,bytes,error))return false;
-            text.assign(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+            if(bytes.empty()) text.clear();
+            else text.assign(reinterpret_cast<const char*>(bytes.data()),bytes.size());
             return true;
         }
 
