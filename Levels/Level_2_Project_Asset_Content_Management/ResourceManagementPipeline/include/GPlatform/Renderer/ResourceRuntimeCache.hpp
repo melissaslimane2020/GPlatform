@@ -79,15 +79,21 @@ namespace GPlatform::Resources
         [[nodiscard]] std::optional<ResourceStatus> TryStatus() const;
         [[nodiscard]] ResourceStatus Status() const;
         [[nodiscard]] ResourceLease TryAcquire() const noexcept;
+        // Releases only this logical consumer. Shared cache work continues while
+        // another independently returned request still subscribes to the entry.
+        void CancelConsumer() noexcept { m_consumerToken.reset(); }
         [[nodiscard]] std::uint64_t RequestId() const noexcept { return m_requestId; }
     private:
         friend class ResourceRuntimeCache;
         struct Entry;
         ResourceRequest(std::weak_ptr<Entry> entry, std::shared_future<ResourceStatus> status,
-            std::uint64_t requestId) : m_entry(std::move(entry)), m_status(std::move(status)), m_requestId(requestId) {}
+            std::uint64_t requestId, std::shared_ptr<void> consumerToken)
+            : m_entry(std::move(entry)), m_status(std::move(status)),
+              m_requestId(requestId), m_consumerToken(std::move(consumerToken)) {}
         std::weak_ptr<Entry> m_entry;
         std::shared_future<ResourceStatus> m_status;
         std::uint64_t m_requestId = 0;
+        std::shared_ptr<void> m_consumerToken;
     };
 
     struct ResourceCacheConfig
