@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Engine/Memory/Allocator.hpp"
+#include "Engine/Memory/IAllocator.hpp"
 
 #include <atomic>
 #include <cstddef>
