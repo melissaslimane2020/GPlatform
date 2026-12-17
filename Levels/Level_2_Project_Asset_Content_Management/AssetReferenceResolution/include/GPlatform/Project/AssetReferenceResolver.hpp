@@ -90,6 +90,64 @@ namespace GPlatform::Project
         friend class AssetReferenceResolver;
     };
 
+    enum class AssetResolutionPath : std::uint8_t
+    {
+        None,
+        Guid,
+        LegacyPath,
+        ContentSha256,
+        Rejected
+    };
+
+    enum class AssetResolutionDiagnosticCode : std::uint16_t
+    {
+        ResolvedByGuid,
+        ResolvedByLegacyPath,
+        RecoveredByContent,
+        ReferenceMissing,
+        MultipleContentCandidates,
+        ExpectedTypeMismatch,
+        ContentIdentityMismatch,
+        UnsafeReferencePath,
+        InvalidContentHash,
+        RegistryContentHashUnavailable,
+        InvalidRegistryContext,
+        RegistryIoFailure,
+        OperationCancelled,
+        ProjectNamespaceMismatch
+    };
+
+    enum class AssetResolutionDiagnosticSeverity : std::uint8_t
+    {
+        Info,
+        Warning,
+        Error
+    };
+
+    struct AssetResolutionDiagnostic
+    {
+        AssetResolutionDiagnosticCode code = AssetResolutionDiagnosticCode::ReferenceMissing;
+        AssetResolutionDiagnosticSeverity severity = AssetResolutionDiagnosticSeverity::Error;
+        std::string message;
+        std::string recoveryAction;
+    };
+
+    // Captures the exact snapshot and evidence considered by one resolution decision.
+    // Digests are normalized lowercase SHA-256 strings when available.
+    struct AssetResolutionProvenance
+    {
+        AssetResolutionPath path = AssetResolutionPath::None;
+        std::uint64_t registryGeneration = 0;
+        RegistryNamespace registryNamespace;
+        std::string requestedGuid;
+        std::string requestedRelativePath;
+        std::string requestedSha256;
+        std::string matchedGuid;
+        std::string matchedRelativePath;
+        std::string matchedSha256;
+        std::size_t candidateCount = 0;
+    };
+
     struct AssetReferenceResolution
     {
         AssetReferenceStatus status = AssetReferenceStatus::Missing;
