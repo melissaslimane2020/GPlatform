@@ -25,6 +25,8 @@ int main()
 
         assert(!host.Start());
         assert(host.Run() == EXIT_FAILURE);
+        assert(!host.PumpFrame(1.0 / 60.0));
+        assert(!host.PumpFrame(-1.0));
         host.Stop();
         host.RequestStop();
         assert(!host.IsRunning());
