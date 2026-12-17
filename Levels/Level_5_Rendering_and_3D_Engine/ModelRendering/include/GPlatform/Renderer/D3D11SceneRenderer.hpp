@@ -33,7 +33,7 @@ namespace GPlatform::Renderer
   struct GPUModelResource
   {
    Microsoft::WRL::ComPtr<ID3D11Buffer> vertexBuffer,indexBuffer;
-   struct Batch { UINT firstIndex=0,indexCount=0; float diffuse[4]{1,1,1,1}; Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> texture; };
+   struct Batch { UINT firstIndex=0,indexCount=0; float diffuse[4]{1,1,1,1}; std::string materialAssetId,textureAssetId; Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> texture; };
    UINT indexCount=0;
    std::vector<Batch> batches;
   };
@@ -51,6 +51,7 @@ namespace GPlatform::Renderer
   UINT m_previewIndexCount=0,m_gridVertexCount=0;
   std::unordered_map<std::string,GPUModelResource> m_gpuModels;
   std::unordered_map<std::string,GPUModelResource::Batch> m_gpuMaterials;
+  std::unordered_map<std::string,std::string> m_materialTextureAssetIds;
   std::unordered_map<std::string,Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_gpuTextureAssets;
  };
 }
