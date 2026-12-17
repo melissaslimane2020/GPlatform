@@ -587,7 +587,7 @@ namespace GPlatform::Project
         {
             const std::lock_guard<std::recursive_mutex> lock(ProjectDocumentMutex());
             if (!project.IsOpen() || timelinePath.empty() || scenes.size() != scenePaths.size() ||
-                scenes.size() > 63) return false;
+                scenes.size() > 4095) return false;
             const auto* manifest = project.GetManifest();
             if (!manifest) return false;
             std::error_code pathError;
