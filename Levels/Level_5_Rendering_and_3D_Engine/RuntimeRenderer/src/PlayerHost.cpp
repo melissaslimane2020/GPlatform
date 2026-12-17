@@ -1,8 +1,5 @@
 #include "GPlatform/Player/PlayerHost.hpp"
 
-#include "GPlatform/Project/AssetCooker.hpp"
-#include "GPlatform/Project/ProjectExportService.hpp"
-
 #include <objbase.h>
 
 #include <chrono>
@@ -10,7 +7,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
-#include <system_error>
 
 namespace
 {
@@ -82,6 +78,12 @@ namespace
 
 namespace GPlatform::Player
 {
+    PlayerHost::PlayerHost(std::shared_ptr<Runtime::GameRuntime> runtime,
+        std::shared_ptr<Input::InputSystem> input)
+        : runtime_(std::move(runtime)), input_(std::move(input))
+    {
+    }
+
     PlayerHost::~PlayerHost()
     {
         Shutdown();
@@ -90,52 +92,6 @@ namespace GPlatform::Player
     void PlayerHost::SetError(std::string message)
     {
         lastError_.assign(message.begin(), message.end());
-    }
-
-    bool PlayerHost::LoadContent(const std::filesystem::path& requestedPath)
-    {
-        try
-        {
-        std::filesystem::path contentPath = requestedPath;
-        if (contentPath.extension() == L".gpack")
-        {
-            extractedPackageRoot_ = std::filesystem::temp_directory_path() /
-                (L"GPlatformPlayer-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                    std::to_wstring(GetTickCount64()));
-            std::string packageError;
-            if (!Project::AssetCooker::ExtractPackage(contentPath, extractedPackageRoot_, &packageError))
-            {
-                SetError(packageError.empty() ? "The selected project package could not be extracted." : packageError);
-                return false;
-            }
-
-            std::string manifestError;
-            if (!Project::ProjectExportService::VerifyEmbeddedManifest(extractedPackageRoot_, &manifestError))
-            {
-                SetError(manifestError.empty() ? "The embedded export manifest could not be verified." : manifestError);
-                return false;
-            }
-            contentPath = extractedPackageRoot_ / L"Project.gproj";
-        }
-
-        if (!LoadGame(runtime_, contentPath))
-        {
-            const auto runtimeError = runtime_.GetLastError();
-            SetError(runtimeError.empty() ? "The selected project or scene could not be loaded." : runtimeError);
-            return false;
-        }
-        return true;
-        }
-        catch (const std::exception& error)
-        {
-            SetError(error.what());
-            return false;
-        }
-        catch (...)
-        {
-            SetError("Unexpected exception while preparing player content.");
-            return false;
-        }
     }
 
     bool PlayerHost::RegisterWindowClass(HINSTANCE instance)
@@ -159,74 +115,69 @@ namespace GPlatform::Player
         return true;
     }
 
-    bool PlayerHost::Initialize(HINSTANCE instance, int showCommand,
-        const std::filesystem::path& contentPath)
+    bool PlayerHost::Initialize(HINSTANCE instance, int showCommand)
     {
         if (initialized_) { SetError("PlayerHost is already initialized."); return false; }
-        if (!instance || contentPath.empty())
+        if (!instance || !runtime_ || !input_)
         {
-            SetError("PlayerHost requires a module instance and a content path.");
+            SetError("PlayerHost requires a module instance and shared Runtime/Input services.");
+            return false;
+        }
+        if (runtime_->GetState() != Runtime::GameRuntimeState::SceneLoaded)
+        {
+            SetError("PlayerHost requires a loaded Runtime scene before window initialization.");
             return false;
         }
         try
         {
-        instance_ = instance;
-        ownerThread_ = std::this_thread::get_id();
-        showCommand_ = showCommand;
-        lastError_.clear();
+            instance_ = instance;
+            ownerThread_ = std::this_thread::get_id();
+            showCommand_ = showCommand;
+            lastError_.clear();
 
-        const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        if (FAILED(comResult))
-        {
-            SetError("COM apartment initialization failed.");
-            return false;
-        }
-        comInitialized_ = true;
+            const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            if (FAILED(comResult))
+            {
+                SetError("COM apartment initialization failed.");
+                return false;
+            }
+            comInitialized_ = true;
 
-        if (!runtime_.Initialize({}, Core::ConfigurationProfile::Player))
-        {
-            SetError(runtime_.GetLastError().empty() ? "Runtime initialization failed." : runtime_.GetLastError());
-            Shutdown();
-            return false;
-        }
-        runtimeInitialized_ = true;
+            if (!RegisterGameInput(*input_))
+            {
+                SetError("Player input bindings could not be registered.");
+                Shutdown();
+                return false;
+            }
 
-        if (!LoadContent(contentPath) || !RegisterGameInput(input_))
-        {
-            if (lastError_.empty())
-                SetError(runtime_.GetLastError().empty() ? "Player content or input initialization failed." : runtime_.GetLastError());
-            Shutdown();
-            return false;
-        }
-        renderer_.SetVSync(runtime_.Config().GetBool("renderer.vsync", true));
+            if (!RegisterWindowClass(instance_))
+            {
+                Shutdown();
+                return false;
+            }
 
-        if (!RegisterWindowClass(instance_))
-        {
-            Shutdown();
-            return false;
-        }
+            window_ = CreateWindowExW(0, windowClassName_.c_str(), PlayerTitle, WS_OVERLAPPEDWINDOW,
+                CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720, nullptr, nullptr, instance_, this);
+            if (!window_)
+            {
+                SetError("CreateWindowExW failed for the player window.");
+                Shutdown();
+                return false;
+            }
+            if (!renderer_.Initialize(window_))
+            {
+                SetError("D3D11 runtime renderer initialization failed.");
+                Shutdown();
+                return false;
+            }
+            rendererInitialized_ = true;
+            renderer_.SetVSync(runtime_->Config().GetBool("renderer.vsync", true));
 
-        window_ = CreateWindowExW(0, windowClassName_.c_str(), PlayerTitle, WS_OVERLAPPEDWINDOW,
-            CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720, nullptr, nullptr, instance_, this);
-        if (!window_)
-        {
-            SetError("CreateWindowExW failed for the player window.");
-            Shutdown();
-            return false;
-        }
-        if (!renderer_.Initialize(window_))
-        {
-            SetError("D3D11 runtime renderer initialization failed.");
-            Shutdown();
-            return false;
-        }
-        rendererInitialized_ = true;
-
-        ShowWindow(window_, showCommand_);
-        UpdateWindow(window_);
-        initialized_ = true;
-        running_ = false;
-        return true;
+            ShowWindow(window_, showCommand_);
+            UpdateWindow(window_);
+            initialized_ = true;
+            running_.store(false, std::memory_order_release);
+            return true;
         }
         catch (const std::exception& error)
         {
@@ -249,17 +200,11 @@ namespace GPlatform::Player
             SetError("PlayerHost::Start must run on the window-owning thread.");
             return false;
         }
-        if (!initialized_ || runtimeStarted_)
+        if (!initialized_ || !runtime_ || !runtime_->IsPlaying() || running_)
         {
-            SetError("PlayerHost must be initialized and stopped before Start.");
+            SetError("PlayerHost requires initialized graphics and a running shared GameRuntime.");
             return false;
         }
-        if (!runtime_.Start(input_))
-        {
-            SetError(runtime_.GetLastError().empty() ? "Player runtime could not start." : runtime_.GetLastError());
-            return false;
-        }
-        runtimeStarted_ = true;
         running_.store(true, std::memory_order_release);
         lastError_.clear();
         return true;
@@ -269,11 +214,6 @@ namespace GPlatform::Player
     {
         if (!IsOwnerThread()) return;
         running_.store(false, std::memory_order_release);
-        if (runtimeStarted_)
-        {
-            runtime_.Stop();
-            runtimeStarted_ = false;
-        }
     }
 
     bool PlayerHost::IsOwnerThread() const noexcept
@@ -288,7 +228,7 @@ namespace GPlatform::Player
             SetError("PlayerHost::PumpFrame must run on the window-owning thread.");
             return false;
         }
-        if (!initialized_ || !runtimeStarted_ || !running_.load(std::memory_order_acquire))
+        if (!initialized_ || !runtime_ || !runtime_->IsPlaying() || !running_.load(std::memory_order_acquire))
             return false;
         if (!std::isfinite(frameDeltaSeconds) || frameDeltaSeconds < 0.0)
         {
@@ -310,11 +250,11 @@ namespace GPlatform::Player
         }
         if (!running_.load(std::memory_order_acquire)) return false;
 
-        const auto frame = runtime_.TickFrame(frameDeltaSeconds,
+        const auto frame = runtime_->TickFrame(frameDeltaSeconds,
             [](Input::InputSystem&) { return true; },
             [&](double)
             {
-                renderer_.Render(runtime_.GetRuntimeScene(), &runtime_);
+                renderer_.Render(runtime_->GetRuntimeScene(), runtime_.get());
             });
         if (!frame.completed)
         {
@@ -371,18 +311,6 @@ namespace GPlatform::Player
         {
             UnregisterClassW(windowClassName_.c_str(), instance_);
             classRegistered_ = false;
-        }
-        Stop();
-        if (runtimeInitialized_)
-        {
-            runtime_.Shutdown();
-            runtimeInitialized_ = false;
-        }
-        if (!extractedPackageRoot_.empty())
-        {
-            std::error_code cleanupError;
-            std::filesystem::remove_all(extractedPackageRoot_, cleanupError);
-            extractedPackageRoot_.clear();
         }
         if (comInitialized_)
         {
