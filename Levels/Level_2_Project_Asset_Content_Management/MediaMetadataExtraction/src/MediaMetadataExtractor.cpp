@@ -594,8 +594,7 @@ namespace GPlatform::Project
                 truncated = true;
                 return;
             }
-            if (status == MetadataFieldStatus::Missing || status == MetadataFieldStatus::Unsupported ||
-                status == MetadataFieldStatus::Redacted) value.clear();
+            if (status == MetadataFieldStatus::Missing) value.clear();
             const std::uint64_t recordBytes = field.size() + sourceNamespace.size() +
                 sourceKey.size() + value.size() * 2ULL + unit.size() + result.providerId.size();
             const std::uint64_t remaining = request.options.maximumMetadataBytes -
