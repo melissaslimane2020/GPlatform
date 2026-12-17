@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
@@ -73,7 +74,7 @@ namespace GPlatform::Project
                       std::filesystem::path projectRoot)
             : m_registry(registry), m_resources(resources), m_projectRoot(std::move(projectRoot)) {}
 
-        [[nodiscard]] std::shared_ptr<MeshAsset> LoadModel(const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
+        [[nodiscard]] std::shared_ptr<MeshAsset> LoadModel(const std::string& assetId, const AssetImport::ImportLimits& limits = {}, std::stop_token cancellation = {}) const;
         [[nodiscard]] AssetImport::ImportResult<std::shared_ptr<MeshAsset>> LoadModelWithDiagnostics(
             const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
         [[nodiscard]] std::shared_ptr<TextureAsset> LoadTexture(const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
@@ -82,7 +83,7 @@ namespace GPlatform::Project
         [[nodiscard]] std::shared_ptr<MaterialDefinition> LoadMaterialById(const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
 
         [[nodiscard]] static std::shared_ptr<MeshAsset> ImportObj(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
-        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {}, const std::filesystem::path& projectRoot = {});
+        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {}, const std::filesystem::path& projectRoot = {}, std::stop_token cancellation = {});
         [[nodiscard]] static AssetImport::ImportResult<AssetImport::CIRDocument> ImportCIR(
             const std::filesystem::path& relativePath, const std::filesystem::path& projectRoot,
             const AssetImport::ImportLimits& limits = {});
