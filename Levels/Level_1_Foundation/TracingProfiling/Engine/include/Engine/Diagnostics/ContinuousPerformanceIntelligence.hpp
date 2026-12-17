@@ -15,6 +15,7 @@ struct PerformancePolicy {
     std::size_t minimum_current_samples{5};
     std::size_t current_window_capacity{31};
     std::size_t history_capacity{4096};
+    std::size_t maximum_baselines{1024};
     double regression_threshold{0.05};
     double noise_multiplier{3.0};
 };
