@@ -26,6 +26,10 @@ The provider may read decoder-internal structures beyond the returned metadata b
 
 The extractor reads a fixed 16-byte prefix and recognizes a bounded set of signatures. The signature takes precedence over declaredKind. Unknown signatures remain unsupported; extensions are not used as proof.
 
+## Field provenance
+
+The result includes bounded field provenance for the fields currently exposed by WIC and Media Foundation. Each record identifies the field, provider, source namespace/key, raw and normalized string representation, unit, status and optional source stream index. For currently supported scalar fields, raw and normalized values are equal because no separate normalization is applied yet. WIC metadata query values remain string representations; their original PROPVARIANT types are not yet preserved.
+
 ## Compatibility
 
 ExtractAssetMetadata(path, MediaKind, AssetMetadata&) remains a bool adapter. The old AssetRegistry AssetType is deliberately not part of this module's public headers.
