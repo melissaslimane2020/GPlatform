@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <cstdint>
 #include <functional>
 #include <string_view>
 #include <unordered_map>
@@ -70,6 +72,8 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
     if(!resolver.ResolveProjectFile(source,limits,resolved,diagnostic)) {
         result.AddDiagnostic(std::move(diagnostic)); return result;
     }
+    const auto importStarted=std::chrono::steady_clock::now();
+    const auto timeExceeded=[&]() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-importStarted).count() > static_cast<std::int64_t>(limits.maxImportDurationMilliseconds); };
     Assimp::Importer importer;
     importer.SetIOHandler(new CIRSandboxIO(resolver.ProjectRoot(),resolved.absolutePath,limits));
     const aiScene* scene=importer.ReadFile(resolved.absolutePath.string(),
@@ -77,6 +81,10 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
     if(!scene || !scene->mRootNode) {
         result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Parse,ImportError::ImportFailed,
             resolved.absolutePath,importer.GetErrorString(),0,0}); return result;
+    }
+    if(timeExceeded()) {
+        result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
+            resolved.absolutePath,"CIR import exceeded the configured time budget after Assimp parsing.",0,0}); return result;
     }
     if(scene->mNumMaterials>limits.maxMaterials || scene->mNumMeshes>limits.maxDependencies) {
         result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
@@ -110,9 +118,14 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
         document.materials.push_back(std::move(m));
     }
 
-    std::uint64_t totalVertices=0,totalIndices=0;
+    std::uint64_t totalVertices=0,totalIndices=0,estimatedWorkingBytes=0;
+    const auto reserveWorkingBytes=[&](std::uint64_t bytes) {
+        if(estimatedWorkingBytes>limits.maxTotalWorkingBytes || bytes>limits.maxTotalWorkingBytes-estimatedWorkingBytes) return false;
+        estimatedWorkingBytes+=bytes; return true;
+    };
     document.meshes.reserve(scene->mNumMeshes);
     for(unsigned mi=0;mi<scene->mNumMeshes;++mi) {
+        if(timeExceeded()) { result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,resolved.absolutePath,"CIR import time budget exceeded while converting meshes.",mi,0}); return result; }
         const aiMesh* src=scene->mMeshes[mi];
         if(!src) { document.meshes.emplace_back(); continue; }
         if(src->mNumVertices>limits.maxVertices-totalVertices) {
@@ -120,6 +133,15 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
                 resolved.absolutePath,"CIR aggregate vertex budget exceeded.",mi,0}); return result;
         }
         totalVertices+=src->mNumVertices;
+        const std::uint64_t vertexBytes=static_cast<std::uint64_t>(src->mNumVertices)*sizeof(CIRVertex);
+        if(!reserveWorkingBytes(vertexBytes)) {
+            result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
+                resolved.absolutePath,"CIR aggregate working-memory budget exceeded by mesh vertices.",mi,0}); return result;
+        }
+        if(src->mNumBones>limits.maxBonesPerMesh || src->mNumAnimMeshes>limits.maxMorphTargetsPerMesh) {
+            result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
+                resolved.absolutePath,"CIR per-mesh bone or morph-target budget exceeded.",mi,0}); return result;
+        }
         CIRMesh mesh; mesh.name=src->mName.length?src->mName.C_Str():"Mesh_"+std::to_string(mi);
         mesh.materialIndex=src->mMaterialIndex;
         if(mesh.materialIndex>=document.materials.size()) mesh.materialIndex=0;
@@ -149,8 +171,16 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
                     result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ImportFailed,
                         resolved.absolutePath,"CIR face index is outside its mesh vertex array.",fi,0}); return result;
                 }
+                if(!reserveWorkingBytes(sizeof(std::uint32_t))) {
+                    result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
+                        resolved.absolutePath,"CIR aggregate working-memory budget exceeded by index data.",fi,0}); return result;
+                }
                 mesh.indices.push_back(face.mIndices[k]); ++totalIndices;
             }
+        }
+        if(!reserveWorkingBytes(static_cast<std::uint64_t>(src->mNumBones)*sizeof(CIRBone))) {
+            result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
+                resolved.absolutePath,"CIR aggregate working-memory budget exceeded by skin data.",mi,0}); return result;
         }
         for(unsigned bi=0;bi<src->mNumBones;++bi) {
             const aiBone* bone=src->mBones[bi]; if(!bone) continue;
@@ -172,6 +202,7 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
             if(sum>0) for(float& w:v.weights) w/=sum;
         }
         for(unsigned ai=0;ai<src->mNumAnimMeshes;++ai) {
+            if(timeExceeded()) { result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,resolved.absolutePath,"CIR import time budget exceeded while converting morph targets.",ai,0}); return result; }
             const aiAnimMesh* morph=src->mAnimMeshes[ai]; if(!morph) continue;
             CIRMorphTarget target; target.name=morph->mName.C_Str(); target.initialWeight=morph->mWeight;
             if(morph->HasPositions()) {
@@ -189,31 +220,56 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
                 for(unsigned vi=0;vi<src->mNumVertices;++vi)
                     target.tangentDeltas[vi]=Delta(morph->mTangents[vi],src->mTangents[vi]);
             }
+            const std::uint64_t morphBytes=static_cast<std::uint64_t>(target.positionDeltas.size()+target.normalDeltas.size()+target.tangentDeltas.size())*sizeof(CIRVec3);
+            if(!reserveWorkingBytes(morphBytes)) {
+                result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
+                    resolved.absolutePath,"CIR aggregate working-memory budget exceeded by morph targets.",ai,0}); return result;
+            }
             mesh.morphTargets.push_back(std::move(target));
         }
         document.meshes.push_back(std::move(mesh));
     }
 
-    std::function<void(const aiNode*,std::int32_t)> visit=[&](const aiNode* node,std::int32_t parent) {
-        if(!node) return;
+    std::vector<std::pair<const aiNode*,std::int32_t>> nodeStack{{scene->mRootNode,-1}};
+    while(!nodeStack.empty()) {
+        if(timeExceeded() || document.nodes.size()>=limits.maxSceneNodes) {
+            result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
+                resolved.absolutePath,"CIR scene-node or time budget exceeded.",document.nodes.size(),0}); return result;
+        }
+        const auto [node,parent]=nodeStack.back(); nodeStack.pop_back();
         CIRSceneNode out; out.name=node->mName.C_Str(); out.parent=parent; out.localTransform=Convert(node->mTransformation);
         const auto index=static_cast<std::uint32_t>(document.nodes.size());
         for(unsigned i=0;i<node->mNumMeshes;++i)
             if(node->mMeshes[i]<document.meshes.size()) out.meshIndices.push_back(node->mMeshes[i]);
         document.nodes.push_back(std::move(out));
         if(parent>=0) document.nodes[static_cast<std::size_t>(parent)].children.push_back(index);
-        for(unsigned i=0;i<node->mNumChildren;++i) visit(node->mChildren[i],static_cast<std::int32_t>(index));
-    };
-    visit(scene->mRootNode,-1);
+        if(!reserveWorkingBytes(sizeof(CIRSceneNode))) {
+            result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
+                resolved.absolutePath,"CIR aggregate working-memory budget exceeded by scene nodes.",index,0}); return result;
+        }
+        for(unsigned i=node->mNumChildren;i>0;--i)
+            nodeStack.push_back({node->mChildren[i-1],static_cast<std::int32_t>(index)});
+    }
 
+    if(scene->mNumAnimations>limits.maxAnimations) { result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,resolved.absolutePath,"CIR animation count exceeds configured limits.",0,0}); return result; }
     document.animations.reserve(scene->mNumAnimations);
+    std::uint64_t animationKeys=0;
     for(unsigned ai=0;ai<scene->mNumAnimations;++ai) {
+        if(timeExceeded()) { result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,resolved.absolutePath,"CIR import time budget exceeded while converting animations.",ai,0}); return result; }
         const aiAnimation* src=scene->mAnimations[ai]; if(!src) continue;
         CIRAnimation animation; animation.name=src->mName.C_Str();
         animation.durationTicks=src->mDuration; animation.ticksPerSecond=src->mTicksPerSecond;
         for(unsigned ci=0;ci<src->mNumChannels;++ci) {
             const aiNodeAnim* channel=src->mChannels[ci]; if(!channel) continue;
             CIRAnimationChannel out; out.nodeName=channel->mNodeName.C_Str();
+            animationKeys+=static_cast<std::uint64_t>(channel->mNumPositionKeys)+channel->mNumScalingKeys+channel->mNumRotationKeys;
+            const std::uint64_t channelBytes=static_cast<std::uint64_t>(channel->mNumPositionKeys)*sizeof(CIRVectorKey)+
+                static_cast<std::uint64_t>(channel->mNumScalingKeys)*sizeof(CIRVectorKey)+
+                static_cast<std::uint64_t>(channel->mNumRotationKeys)*sizeof(CIRRotationKey);
+            if(animationKeys>limits.maxAnimationKeys || !reserveWorkingBytes(channelBytes)) {
+                result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
+                    resolved.absolutePath,"CIR animation-key or aggregate memory budget exceeded.",ci,0}); return result;
+            }
             for(unsigned k=0;k<channel->mNumPositionKeys;++k) out.translations.push_back({channel->mPositionKeys[k].mTime,Convert(channel->mPositionKeys[k].mValue)});
             for(unsigned k=0;k<channel->mNumScalingKeys;++k) out.scales.push_back({channel->mScalingKeys[k].mTime,Convert(channel->mScalingKeys[k].mValue)});
             for(unsigned k=0;k<channel->mNumRotationKeys;++k) out.rotations.push_back({channel->mRotationKeys[k].mTime,Convert(channel->mRotationKeys[k].mValue)});
