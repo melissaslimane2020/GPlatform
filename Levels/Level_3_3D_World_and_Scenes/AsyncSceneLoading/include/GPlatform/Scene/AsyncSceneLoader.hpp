@@ -306,16 +306,6 @@ namespace GPlatform::Scene
                     continue;
                 }
 
-                if (replacementPolicy == AsyncSceneReplacementPolicy::RejectIfUnsaved &&
-                    (manager.HasUnsavedChanges() || manager.HasEditorSandbox()))
-                {
-                    SetError(*request,
-                        "Scene replacement rejected: the active scene has unsaved changes or an editor sandbox. "
-                        "Resolve them explicitly or pass AllowDiscard.");
-                    request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
-                    continue;
-                }
-
                 {
                     std::scoped_lock commitLock(request->commitMutex);
                     if (result.cancelled || request->cancelRequested.load(std::memory_order_acquire))
@@ -327,6 +317,15 @@ namespace GPlatform::Scene
                     {
                         SetError(*request, result.error.empty()
                             ? "Scene loading produced no candidate." : result.error);
+                        request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
+                        continue;
+                    }
+                    if (replacementPolicy == AsyncSceneReplacementPolicy::RejectIfUnsaved &&
+                        (manager.HasUnsavedChanges() || manager.HasEditorSandbox()))
+                    {
+                        SetError(*request,
+                            "Scene replacement rejected: the active scene has unsaved changes or an editor sandbox. "
+                            "Resolve them explicitly or pass AllowDiscard.");
                         request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
                         continue;
                     }
