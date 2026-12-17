@@ -518,6 +518,20 @@ namespace GPlatform::Project
                 }
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_YUV_MATRIX, &value))) stream.yuvMatrix = std::to_string(value);
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, &value))) stream.nominalRange = std::to_string(value);
+
+                // Duration belongs to the stream, not necessarily to the media source.
+                // Query by the actual stream identifier obtained from the descriptor.
+                PROPVARIANT streamDuration;
+                PropVariantInit(&streamDuration);
+                if (SUCCEEDED(reader->GetPresentationAttribute(streamIndex, MF_PD_DURATION, &streamDuration)))
+                {
+                    if (streamDuration.vt == VT_UI8)
+                        stream.duration100ns = streamDuration.uhVal.QuadPart;
+                    else if (streamDuration.vt == VT_I8 && streamDuration.hVal.QuadPart >= 0)
+                        stream.duration100ns = static_cast<std::uint64_t>(streamDuration.hVal.QuadPart);
+                }
+                PropVariantClear(&streamDuration);
+
                 metadata.averageBitrate = std::max(metadata.averageBitrate, stream.averageBitrate);
                 metadata.audioChannelMask |= stream.channelMask;
                 metadata.streams.push_back(std::move(stream));
@@ -853,6 +867,15 @@ namespace GPlatform::Project
                 const auto ns = std::string("IMFMediaType");
                 appendProvenance("stream.codec", ns, "MF_MT_SUBTYPE", stream.codec, "",
                     stream.codec.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
+                appendProvenance("stream.duration", "IMFSourceReader", "MF_PD_DURATION",
+                    std::to_string(stream.duration100ns), "100ns",
+                    stream.duration100ns ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                appendProvenance("stream.averageBitrate", ns, "MF_MT_AVG_BITRATE",
+                    std::to_string(stream.averageBitrate), "bits/s",
+                    stream.averageBitrate ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                appendProvenance("stream.channelMask", ns, "MF_MT_AUDIO_CHANNEL_MASK",
+                    std::to_string(stream.channelMask), "speaker-mask",
+                    stream.channelMask ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
                 const bool invalidVideoDimensions = stream.majorType == "Video" &&
                     ((stream.width == 0) != (stream.height == 0));
                 const bool invalidFrameRate = (stream.frameRateNumerator == 0) !=
