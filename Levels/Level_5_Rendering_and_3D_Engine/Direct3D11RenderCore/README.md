@@ -35,3 +35,23 @@ This module owns D3D11 device/render-core lifecycle, swap-chain and frame-presen
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+
+## Implemented GPU lifetime and device-recovery contract
+
+The D3D11 core now owns a render-thread submission/retirement queue:
+
+- Producers may enqueue upload or resource commands from worker threads. Commands execute FIFO on the render thread through the immediate context.
+- Each submitted batch ends with a reusable `D3D11_QUERY_EVENT`. The next batch is not submitted until `GetData` reports completion, so the event query is never reused while pending.
+- GPU COM references and caller-supplied `shared_ptr<void>` CPU payloads remain retained by the in-flight batch until the event query completes.
+- Healthy shutdown drains pending work and fences. Device-loss abandonment drops obsolete device-bound work and references because that device can no longer execute it.
+- `Present` and `ResizeBuffers` classify removed/reset/hung device results. `DeviceFailureReason()` exposes the removed reason when available.
+- `RecoverDevice()` recreates the D3D11 device, swap chain, back-buffer and depth resources, increments the device generation, and invokes registered resource-owner callbacks. Owners must release old-generation objects in `onLost` and rebuild from their authoritative CPU/asset source in `onRestored`. The core cannot infer or reload arbitrary higher-level asset data by itself.
+
+### Queue usage
+
+Call `core.GpuLifetime().Enqueue(...)` from producer threads for operations that must execute on the render thread. Call `Retire(ComPtr<IUnknown>)` for a GPU object and `Retire(shared_ptr<void>)` for CPU-side payloads after their final submitted use. The render loop calls `Present`, which processes the queue and polls the event query. `Process` and `WaitIdle` are render-thread-only.
+
+### Verification status
+
+`GPlatformD3D11GpuLifetimeTests` is registered when `GPLATFORM_BUILD_TESTS=ON`. It covers worker-thread submission ordering, render-thread execution, CPU/GPU retention through an event-query fence, wrong-thread rejection, injected device-loss transition, and WARP device recreation callbacks. These tests have been added but have **not** been built or run in this change. Injected device loss validates the recovery state machine; it is not a substitute for physical driver-removal testing on hardware.
