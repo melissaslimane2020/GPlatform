@@ -650,14 +650,43 @@ int main()
     Require(!ProjectRecoveryService::HasRecovery(root),
         "Scene recovery snapshot was not discarded after the test.");
 
-    // Full vertical slice: a GUID-only Scene reference and a stale, path-backed Timeline reference are
-    // rebound through one RebindPlan, committed as a multi-document transaction,
-    // reopened in a fresh object graph, then undone from the durable journal.
+    // Full vertical slice: GUID-only Model/Material/Texture/Audio Scene references
+    // and a stale, path-backed Timeline reference are rebound through one RebindPlan,
+    // committed as a multi-document transaction, reopened, then undone from disk.
+    const auto rebindTexturePath = root / L"Assets" / L"rebind.png";
+    const auto rebindAudioPath = root / L"Assets" / L"rebind.wav";
+    {
+        std::ofstream texture(rebindTexturePath, std::ios::binary | std::ios::trunc);
+        texture << "rebind texture payload";
+        Require(static_cast<bool>(texture), "Could not create rebind texture fixture.");
+        std::ofstream audio(rebindAudioPath, std::ios::binary | std::ios::trunc);
+        audio << "rebind audio payload";
+        Require(static_cast<bool>(audio), "Could not create rebind audio fixture.");
+    }
     Require(assets.Scan(root, L"Assets"), "Could not refresh Registry before durable rebind test.");
+    const auto rebindSnapshot = assets.CaptureSnapshot();
+    Require(rebindSnapshot != nullptr, "Could not capture Registry for Scene component fixtures.");
+    const auto* rebindMaterialRecord = rebindSnapshot->FindByPath(L"Assets/soldier.mtl");
+    const auto* rebindTextureRecord = rebindSnapshot->FindByPath(L"Assets/rebind.png");
+    const auto* rebindAudioRecord = rebindSnapshot->FindByPath(L"Assets/rebind.wav");
+    Require(rebindMaterialRecord && rebindTextureRecord && rebindAudioRecord,
+        "Could not find Material, Texture and Audio fixtures in AssetRegistry.");
+
     GPlatform::Scene::Scene rebindScene;
     const auto rebindEntity = rebindScene.world.CreateEntity("Rebind model");
     GPlatform::Scene::ModelComponent rebindModel{stableAssetId};
+    GPlatform::Scene::MaterialComponent rebindMaterial{rebindMaterialRecord->id};
+    GPlatform::Scene::TextureComponent rebindTexture{rebindTextureRecord->id};
+    GPlatform::Scene::AudioSourceSettings rebindAudioSource;
+    rebindAudioSource.sourceId = "rebind-audio-source";
+    rebindAudioSource.displayName = "Rebind audio";
+    rebindAudioSource.assetGuid = rebindAudioRecord->id;
+    GPlatform::Scene::AudioSourceComponent rebindAudio;
+    rebindAudio.sources.push_back(rebindAudioSource);
     rebindScene.world.AddComponent<GPlatform::Scene::ModelComponent>(rebindEntity, rebindModel);
+    rebindScene.world.AddComponent<GPlatform::Scene::MaterialComponent>(rebindEntity, rebindMaterial);
+    rebindScene.world.AddComponent<GPlatform::Scene::TextureComponent>(rebindEntity, rebindTexture);
+    rebindScene.world.AddComponent<GPlatform::Scene::AudioSourceComponent>(rebindEntity, rebindAudio);
     const auto rebindScenePath = root / L"Scenes" / L"Rebind.gscene";
     Require(GPlatform::Scene::SceneSerializer::Save(rebindScene, rebindScenePath),
         "Could not persist the legacy Scene reference fixture.");
@@ -689,6 +718,17 @@ int main()
         reboundModel->assetReference.registryNamespace.IsValid() &&
         reboundModel->assetReference.lastKnownRelativePath == std::filesystem::path(L"Assets/source.obj"),
         "Scene component did not receive the resolved durable asset identity.");
+    const auto* reboundMaterial = rebindScene.world.GetComponent<GPlatform::Scene::MaterialComponent>(rebindEntity);
+    const auto* reboundTexture = rebindScene.world.GetComponent<GPlatform::Scene::TextureComponent>(rebindEntity);
+    const auto* reboundAudio = rebindScene.world.GetComponent<GPlatform::Scene::AudioSourceComponent>(rebindEntity);
+    Require(reboundMaterial && reboundMaterial->assetReference.assetGuid == rebindMaterialRecord->id &&
+        reboundMaterial->assetReference.expectedType == AssetType::Material &&
+        reboundTexture && reboundTexture->assetReference.assetGuid == rebindTextureRecord->id &&
+        reboundTexture->assetReference.expectedType == AssetType::Texture &&
+        reboundAudio && reboundAudio->sources.size() == 1 &&
+        reboundAudio->sources.front().assetReference.assetGuid == rebindAudioRecord->id &&
+        reboundAudio->sources.front().assetReference.expectedType == AssetType::Audio,
+        "Material, Texture or Audio Scene components did not receive durable references.");
     const auto reboundTimelineState = rebindTimeline.Snapshot();
     Require(reboundTimelineState.clips.size() == 1 &&
         reboundTimelineState.clips.front().assetId == stableAssetId &&
@@ -709,6 +749,14 @@ int main()
     Require(reloadedModel && reloadedModel->assetReference.assetGuid == stableAssetId &&
         reloadedModel->assetReference.registryNamespace.IsValid(),
         "Scene serializer did not retain full AssetReference metadata.");
+    const auto* reloadedMaterial = rebindRestartedScene.world.GetComponent<GPlatform::Scene::MaterialComponent>(rebindEntity);
+    const auto* reloadedTexture = rebindRestartedScene.world.GetComponent<GPlatform::Scene::TextureComponent>(rebindEntity);
+    const auto* reloadedAudio = rebindRestartedScene.world.GetComponent<GPlatform::Scene::AudioSourceComponent>(rebindEntity);
+    Require(reloadedMaterial && reloadedMaterial->assetReference.registryNamespace.IsValid() &&
+        reloadedTexture && reloadedTexture->assetReference.registryNamespace.IsValid() &&
+        reloadedAudio && reloadedAudio->sources.size() == 1 &&
+        reloadedAudio->sources.front().assetReference.registryNamespace.IsValid(),
+        "Scene serializer did not retain Material, Texture and Audio AssetReference metadata.");
     Require(rebindRestartedTimeline.Snapshot().clips.size() == 1 &&
         rebindRestartedTimeline.Snapshot().clips.front().assetReference.assetGuid == stableAssetId,
         "Timeline serializer did not retain full AssetReference metadata.");
@@ -725,6 +773,17 @@ int main()
     Require(undoneModel && undoneModel->assetGuid == stableAssetId &&
         undoneModel->assetReference.assetGuid.empty(),
         "Post-restart Undo did not restore the original GUID-only Scene representation.");
+    const auto* undoneMaterial = rebindRestartedScene.world.GetComponent<GPlatform::Scene::MaterialComponent>(rebindEntity);
+    const auto* undoneTexture = rebindRestartedScene.world.GetComponent<GPlatform::Scene::TextureComponent>(rebindEntity);
+    const auto* undoneAudio = rebindRestartedScene.world.GetComponent<GPlatform::Scene::AudioSourceComponent>(rebindEntity);
+    Require(undoneMaterial && undoneMaterial->assetGuid == rebindMaterialRecord->id &&
+        undoneMaterial->assetReference.assetGuid.empty() &&
+        undoneTexture && undoneTexture->assetGuid == rebindTextureRecord->id &&
+        undoneTexture->assetReference.assetGuid.empty() &&
+        undoneAudio && undoneAudio->sources.size() == 1 &&
+        undoneAudio->sources.front().assetGuid == rebindAudioRecord->id &&
+        undoneAudio->sources.front().assetReference.assetGuid.empty(),
+        "Post-restart Undo did not restore GUID-only Material, Texture and Audio references.");
     const auto undoneTimelineState = rebindRestartedTimeline.Snapshot();
     Require(undoneTimelineState.clips.size() == 1 &&
         undoneTimelineState.clips.front().assetId == "legacy-model-guid" &&
