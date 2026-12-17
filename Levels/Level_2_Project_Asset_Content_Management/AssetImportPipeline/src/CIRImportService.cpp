@@ -52,7 +52,7 @@ ImportResult<CIRDocument> CIRImportService::ImportAndPublish(
  const auto matches=m_importers.Probe(request);
  if(matches.empty()){out.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Probe,ImportError::UnsupportedFormat,sourceRelativePath,"No CIR importer accepts this source.",0,0});return out;}
  progress(2,5,"Import source into CIR");
- auto imported=m_importers.ImportBest(request);
+ auto imported=m_importers.ImportBest(request,token);
  if(!imported){out.diagnostics=std::move(imported.diagnostics);return out;}
  if(cancelled()){cancelResult(ImportStage::Normalize,"CIR conversion cancelled before serialization.");return out;}
  imported.value->sourcePath=sourceRelativePath.lexically_normal();
