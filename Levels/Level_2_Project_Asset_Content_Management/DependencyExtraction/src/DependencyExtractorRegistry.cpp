@@ -39,15 +39,6 @@ namespace GPlatform::Project
             return value.substr(first, last - first + 1);
         }
 
-        bool ReadText(const std::filesystem::path& path, std::string& text, std::string& error)
-        {
-            std::ifstream input(path, std::ios::binary);
-            if (!input) { error = "Could not open dependency-bearing asset: " + path.string(); return false; }
-            text.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-            if (input.bad()) { error = "Could not read dependency-bearing asset: " + path.string(); return false; }
-            return true;
-        }
-
         bool ReadTextSecure(const std::filesystem::path& projectRoot,const std::filesystem::path& assetPath,
             const DependencyExtractorRegistry::FileReadCallback& read,std::string& text,std::string& error)
         {
