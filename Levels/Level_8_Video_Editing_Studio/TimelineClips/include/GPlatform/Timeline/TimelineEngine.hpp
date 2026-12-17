@@ -1449,6 +1449,10 @@ namespace GPlatform::Timeline
                     for (const auto& part : reference.lastKnownRelativePath)
                         if (part == L"." || part == L"..") return false;
                 }
+                else if (clip.assetReference.expectedType != Project::AssetType::Unknown ||
+                    !clip.assetReference.lastKnownRelativePath.empty() ||
+                    !clip.assetReference.contentSha256.empty() ||
+                    !clip.assetReference.registryNamespace.projectId.value.empty()) return false;
 
                 std::unordered_set<std::uint8_t> properties;
                 for (const auto& lane : clip.automation)
