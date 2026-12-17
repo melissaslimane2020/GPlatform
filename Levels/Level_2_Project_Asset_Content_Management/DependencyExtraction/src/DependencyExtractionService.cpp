@@ -216,6 +216,9 @@ namespace GPlatform::Project
                 if (timedOut.load(std::memory_order_relaxed))
                     return MakeDiagnostic(DependencyDiagnosticCode::ResourceLimitExceeded,
                         "Dependency extraction exceeded the configured time budget.", id, entry.relativePath);
+                if (combinedCancellation.stop_requested())
+                    return MakeDiagnostic(DependencyDiagnosticCode::Cancelled,
+                        "Dependency extraction was cancelled.", id, entry.relativePath);
                 const auto unsupported = extractionError.find("No pinned-reader dependency extractor") != std::string::npos ||
                     extractionError.find("No dependency extractor registered") != std::string::npos;
                 return MakeDiagnostic(unsupported ? DependencyDiagnosticCode::UnsupportedFormat :
@@ -341,7 +344,24 @@ namespace GPlatform::Project
         request.projectRoot = projectRoot;
         request.assets = assets;
         request.rootAssetIds = std::move(roots);
+        std::stop_source legacyCancellation;
+        std::jthread cancellationPoller([&](std::stop_token stop) {
+            while (!stop.stop_requested())
+            {
+                if (cancelled)
+                {
+                    try
+                    {
+                        if (cancelled()) { legacyCancellation.request_stop(); return; }
+                    }
+                    catch (...) { legacyCancellation.request_stop(); return; }
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        });
+        request.cancellation = legacyCancellation.get_token();
         auto result = Analyze(request);
+        cancellationPoller.request_stop();
         if (!result.Succeeded())
         {
             error = result.diagnostics.empty() ? "Dependency analysis failed." : result.diagnostics.front().message;
