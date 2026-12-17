@@ -2,12 +2,14 @@
 
 #include "GPlatform/Project/AssetRegistry.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 #include <vector>
 
 namespace GPlatform::Project
@@ -51,6 +53,28 @@ namespace GPlatform::Project
 
     [[nodiscard]] std::optional<std::string> NormalizeSha256(std::string_view value) noexcept;
 
+    // Move-only pinned Windows file handle. Reads are performed from the same
+    // validated object that was opened by OpenResolvedAsset(), never by reopening a path.
+    class SecureAssetHandle final
+    {
+    public:
+        SecureAssetHandle() noexcept = default;
+        ~SecureAssetHandle();
+        SecureAssetHandle(const SecureAssetHandle&) = delete;
+        SecureAssetHandle& operator=(const SecureAssetHandle&) = delete;
+        SecureAssetHandle(SecureAssetHandle&& other) noexcept;
+        SecureAssetHandle& operator=(SecureAssetHandle&& other) noexcept;
+
+        [[nodiscard]] bool IsOpen() const noexcept { return m_handle != nullptr; }
+        [[nodiscard]] bool ReadAll(std::vector<std::byte>& output,
+            std::size_t maximumBytes) const noexcept;
+
+    private:
+        explicit SecureAssetHandle(void* handle) noexcept : m_handle(handle) {}
+        void* m_handle = nullptr;
+        friend class AssetReferenceResolver;
+    };
+
     struct AssetReferenceResolution
     {
         AssetReferenceStatus status = AssetReferenceStatus::Missing;
@@ -77,6 +101,10 @@ namespace GPlatform::Project
             std::filesystem::path assetDirectory);
 
         [[nodiscard]] bool IsContextValid() const noexcept { return m_contextValid; }
+
+        [[nodiscard]] bool OpenResolvedAsset(const AssetReference& reference,
+            SecureAssetHandle& output, AssetReferenceResolution* resolution = nullptr,
+            const ResolutionPolicy& policy = {}) const noexcept;
 
         [[nodiscard]] AssetReferenceResolution Resolve(const AssetReference& reference,
             const ResolutionPolicy& policy = {}) const noexcept;
