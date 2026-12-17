@@ -2,12 +2,24 @@
 
 #include <iomanip>
 #include <sstream>
+#include <random>
 #include <thread>
 
 namespace GPlatform::Diagnostics {
 TraceId TraceId::Generate() {
     static std::atomic<std::uint64_t> sequence{1};
-    const auto ticks = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    static const std::uint64_t processSalt = [] {
+        try {
+            std::random_device random;
+            return (static_cast<std::uint64_t>(random()) << 32) ^
+                static_cast<std::uint64_t>(random());
+        } catch (...) {
+            return static_cast<std::uint64_t>(
+                std::chrono::high_resolution_clock::now().time_since_epoch().count());
+        }
+    }();
+    const auto ticks = static_cast<std::uint64_t>(
+        std::chrono::steady_clock::now().time_since_epoch().count()) ^ processSalt;
     const auto serial = sequence.fetch_add(1, std::memory_order_relaxed);
     const auto thread = static_cast<std::uint64_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
     std::ostringstream out;
