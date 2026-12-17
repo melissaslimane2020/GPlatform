@@ -273,8 +273,12 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
             for (auto& batch : model.batches)
                 if (batch.materialAssetId == guid)
                 {
-                    batch.materialAssetId.clear();
-                    batch.diffuse[0] = batch.diffuse[1] = batch.diffuse[2] = batch.diffuse[3] = 1.0f;
+                    {
+                        batch.materialAssetId.clear();
+                        batch.diffuse[0] = batch.diffuse[1] = batch.diffuse[2] = batch.diffuse[3] = 1.0f;
+                        const auto texture = m_gpuTextureAssets.find(batch.textureAssetId);
+                        batch.texture = texture == m_gpuTextureAssets.end() ? nullptr : texture->second;
+                    }
                 }
         }
     }
@@ -282,11 +286,6 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
     void D3D11SceneRenderer::RemoveTextureAsset(const std::string& guid) noexcept
     {
         m_gpuTextureAssets.erase(guid);
-        for (auto& [materialId, textureId] : m_materialTextureAssetIds)
-        {
-            (void)materialId;
-            (void)textureId;
-        }
         for (auto& [materialId, material] : m_gpuMaterials)
         {
             const auto textureId = m_materialTextureAssetIds.find(materialId);
@@ -395,7 +394,9 @@ bool D3D11SceneRenderer::UploadModel(const Project::MeshAsset& mesh, GPUModelRes
                     [&](const Project::MaterialDefinition& value) { return value.name == range.materialName; });
                 if (material != mesh.materials.end())
                 {
-                    batch.materialAssetId = material->materialAssetId;
+                    batch.materialAssetId = material->materialAssetId.empty() ? std::string{} :
+                        (material->materialAssetVariant.empty() ? material->materialAssetId
+                            : material->materialAssetId + '#' + material->materialAssetVariant);
                     batch.textureAssetId = material->diffuseTextureAssetId;
                     batch.diffuse[0] = material->diffuseColor[0];
                     batch.diffuse[1] = material->diffuseColor[1];
