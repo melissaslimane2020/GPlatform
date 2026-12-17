@@ -124,8 +124,13 @@ namespace GPlatform::Resources
         {
             const auto& entry = found->second;
             ResourceState state;
-            { std::lock_guard entryLock(entry->mutex); state = entry->state; }
-            if (state == ResourceState::Failed || state == ResourceState::Cancelled ||
+            bool abandoned = false;
+            {
+                std::lock_guard entryLock(entry->mutex);
+                state = entry->state;
+                abandoned = entry->consumerStop.stop_requested() && state != ResourceState::Resident;
+            }
+            if (abandoned || state == ResourceState::Failed || state == ResourceState::Cancelled ||
                 state == ResourceState::Stale || state == ResourceState::Evicted)
                 m_entries.erase(found); // Transient failures are retryable; old request futures remain immutable.
             else
@@ -247,9 +252,11 @@ namespace GPlatform::Resources
             if (!entry->completed)
             {
                 entry->completed = true;
-                entry->state = m_stopping ? ResourceState::Cancelled : ResourceState::Stale;
-                entry->error = m_stopping ? ResourceError::Cancelled : ResourceError::StaleProject;
-                entry->message = m_stopping ? "Resource load cancelled by shutdown." : "Late resource completion discarded.";
+                const bool cancelled = m_stopping || entry->consumerStop.stop_requested();
+                entry->state = cancelled ? ResourceState::Cancelled : ResourceState::Stale;
+                entry->error = cancelled ? ResourceError::Cancelled : ResourceError::StaleProject;
+                entry->message = cancelled ? "Resource load cancelled after its final consumer released it."
+                    : "Late resource completion discarded.";
                 try { entry->promise.set_value({entry->state, entry->error, entry->message}); } catch (...) {}
             }
             return;
