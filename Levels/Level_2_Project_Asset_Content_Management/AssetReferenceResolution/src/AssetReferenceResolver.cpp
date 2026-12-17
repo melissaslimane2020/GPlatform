@@ -39,6 +39,8 @@ namespace GPlatform::Project
         bool IsFinalHandlePathWithin(const std::filesystem::path& root,
             std::wstring finalPath) noexcept
         {
+            try
+            {
             if (finalPath.rfind(L"\\\\?\\UNC\\", 0) == 0)
                 finalPath = L"\\\\" + finalPath.substr(8);
             else if (finalPath.rfind(L"\\\\?\\", 0) == 0)
@@ -60,6 +62,8 @@ namespace GPlatform::Project
         bool HasNoReparseComponents(const std::filesystem::path& projectRoot,
             const std::filesystem::path& relativePath) noexcept
         {
+            try
+            {
             HANDLE current = CreateFileW(projectRoot.c_str(), FILE_READ_ATTRIBUTES,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                 FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -94,6 +98,8 @@ namespace GPlatform::Project
                 if (!safe) return false;
             }
             return true;
+            }
+            catch (...) { return false; }
         }
 
         std::optional<std::string> HashOpenHandle(HANDLE handle) noexcept
