@@ -2,9 +2,15 @@
 #include "PlayerSubsystemAdapter.hpp"
 #include "RuntimeSubsystemAdapter.hpp"
 
+#include "GPlatform/Project/ProjectManifest.hpp"
+#include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/SceneSerializer.hpp"
+
 #include <cassert>
+#include <chrono>
 #include <filesystem>
 #include <memory>
+#include <thread>
 
 int main()
 {
@@ -53,6 +59,47 @@ int main()
         const auto snapshot = job->Snapshot();
         assert(snapshot.state == CookerJobState::Failed);
         assert(!snapshot.error.empty());
+    }
+
+
+    {
+        const auto root = std::filesystem::temp_directory_path() /
+            (L"GPlatformCookerAdapter-" + std::to_wstring(GetCurrentProcessId()));
+        const auto manifestPath = root / L"Project.gproj";
+        const auto packagePath = root / L"Project.gpack";
+        const auto extractedPath = root / L"Extracted";
+        std::error_code cleanupError;
+        std::filesystem::remove_all(root, cleanupError);
+        std::filesystem::create_directories(root / L"Assets");
+        std::filesystem::create_directories(root / L"Scenes");
+
+        Project::ProjectManifest manifest;
+        manifest.id = "subsystem-adapter-cooker-test";
+        manifest.name = L"Subsystem Adapter Cooker Test";
+        assert(manifest.Save(manifestPath));
+        Scene::Scene scene;
+        assert(Scene::SceneSerializer::Save(scene, root / L"Scenes" / L"Main.gscene"));
+
+        auto job = std::make_shared<CookerJob>(CookerJobOptions{manifestPath, packagePath});
+        assert(job->Initialize());
+        assert(job->Snapshot().state == CookerJobState::Ready);
+        assert(job->Start());
+
+        for (int attempt = 0; attempt < 1000; ++attempt)
+        {
+            const auto snapshot = job->Snapshot();
+            if (snapshot.state != CookerJobState::Running) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+
+        const auto completed = job->Snapshot();
+        assert(completed.state == CookerJobState::Succeeded);
+        assert(std::filesystem::is_regular_file(packagePath));
+        assert(Project::AssetCooker::ExtractPackage(packagePath, extractedPath));
+        assert(std::filesystem::is_regular_file(extractedPath / L"Project.gproj"));
+        job->Shutdown();
+        assert(job->Snapshot().state == CookerJobState::Shutdown);
+        std::filesystem::remove_all(root, cleanupError);
     }
 
     return 0;
