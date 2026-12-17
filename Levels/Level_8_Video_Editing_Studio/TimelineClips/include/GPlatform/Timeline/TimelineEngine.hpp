@@ -71,6 +71,13 @@ namespace GPlatform::Timeline
         RadialWipe, PushLeft, PushRight, SlideLeft, SlideRight,
         ZoomIn, ZoomOut, BlurDissolve, LumaFade
     };
+    struct ClipAssetReferenceUpdate
+    {
+        std::string clipId;
+        std::string assetId;
+        Project::AssetReference reference;
+    };
+
     struct Clip
     {
         std::string id;
@@ -1114,14 +1121,17 @@ namespace GPlatform::Timeline
         // assetId remains the legacy/runtime GUID field and is kept synchronized.
         // Atomically update a batch of clip references as one undoable Timeline edit.
         [[nodiscard]] bool SetClipAssetReferences(
-            const std::vector<std::pair<std::string, Project::AssetReference>>& references,
+            const std::vector<ClipAssetReferenceUpdate>& references,
             std::optional<std::uint64_t> expectedRevision = std::nullopt)
         {
             if (references.empty()) return !expectedRevision || Revision() == *expectedRevision;
             std::unordered_set<std::string> ids;
-            for (const auto& [clipId, reference] : references)
+            for (const auto& update : references)
             {
-                if (clipId.empty() || !ids.insert(clipId).second ||
+                const auto& reference = update.reference;
+                if (update.clipId.empty() || update.assetId.empty() || update.assetId.size() > 1024 ||
+                    !ids.insert(update.clipId).second ||
+                    (!reference.assetGuid.empty() && reference.assetGuid != update.assetId) ||
                     static_cast<std::uint8_t>(reference.expectedType) >
                         static_cast<std::uint8_t>(Project::AssetType::Video) ||
                     (!reference.registryNamespace.projectId.value.empty() &&
@@ -1151,18 +1161,18 @@ namespace GPlatform::Timeline
             return Mutate([&](TimelineState& state)
             {
                 if (expectedRevision && m_revision != *expectedRevision) return false;
-                for (const auto& [clipId, reference] : references)
+                for (const auto& update : references)
                 {
                     const auto found = std::find_if(state.clips.begin(), state.clips.end(),
-                        [&](const Clip& clip) { return clip.id == clipId; });
+                        [&](const Clip& clip) { return clip.id == update.clipId; });
                     if (found == state.clips.end()) return false;
                 }
-                for (const auto& [clipId, reference] : references)
+                for (const auto& update : references)
                 {
                     const auto found = std::find_if(state.clips.begin(), state.clips.end(),
-                        [&](const Clip& clip) { return clip.id == clipId; });
-                    if (!reference.assetGuid.empty()) found->assetId = reference.assetGuid;
-                    found->assetReference = reference;
+                        [&](const Clip& clip) { return clip.id == update.clipId; });
+                    found->assetId = update.assetId;
+                    found->assetReference = update.reference;
                 }
                 return true;
             });
