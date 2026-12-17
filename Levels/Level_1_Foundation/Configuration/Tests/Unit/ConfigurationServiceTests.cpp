@@ -283,6 +283,71 @@ void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
     assert(!std::filesystem::exists(missingParent));
 }
 
+
+class TestConfigurationProvider final : public ConfigurationProvider {
+    ConfigurationValue::Object values_;
+public:
+    explicit TestConfigurationProvider(ConfigurationValue::Object values) : values_(std::move(values)) {}
+    std::optional<ConfigurationValue> Get(const std::string& key) const override {
+        const auto found = values_.find(key);
+        return found == values_.end() ? std::nullopt : std::optional<ConfigurationValue>(found->second);
+    }
+};
+
+void TestProfileActivationAndResolverLifecycle() {
+    ConfigurationService service;
+    ConfigurationProfile first;
+    first.name = "desktop";
+    first.values.emplace("ui.scale", ConfigurationValue(1.25));
+    first.values.emplace("render.mode", ConfigurationValue(std::string("quality")));
+    assert(service.RegisterProfile(std::move(first)));
+
+    ConfigurationProfile second;
+    second.name = "mobile";
+    second.values.emplace("ui.scale", ConfigurationValue(0.9));
+    assert(service.RegisterProfile(std::move(second)));
+    assert(service.ActivateProfile("desktop"));
+    assert(service.Resolve("render.mode").has_value());
+    assert(service.ActivateProfile("mobile"));
+    assert(!service.Resolve("render.mode").has_value());
+    assert(std::get<double>(service.Resolve("ui.scale")->Data()) == 0.9);
+
+    TestConfigurationProvider machinePolicy({{"security.read_only", ConfigurationValue(true)}});
+    service.AddProviderLayer(machinePolicy);
+    assert(std::get<bool>(service.Resolve("security.read_only")->Data()));
+}
+
+void TestLoadRunsAndPersistsRegisteredMigrations() {
+    auto store = CreateMemoryConfigurationStore();
+    ConfigurationSnapshot oldSnapshot;
+    oldSnapshot.revision = 4;
+    oldSnapshot.format_version = 1;
+    oldSnapshot.values.emplace("old.setting", ConfigurationValue(std::int64_t{7}));
+    assert(store->Save(oldSnapshot));
+
+    ConfigurationService service(store);
+    assert(service.SetCurrentFormatVersion(2));
+    assert(service.RegisterMigration(1, [](ConfigurationSnapshot& snapshot) {
+        const auto found = snapshot.values.find("old.setting");
+        if (found != snapshot.values.end()) {
+            snapshot.values.insert_or_assign("new.setting", found->second);
+            snapshot.values.erase(found);
+        }
+        return ConfigurationResult<void>::Success();
+    }));
+    assert(service.Load());
+
+    const auto migrated = service.Snapshot();
+    assert(migrated.format_version == 2);
+    assert(migrated.values.find("old.setting") == migrated.values.end());
+    assert(std::get<std::int64_t>(migrated.values.at("new.setting").Data()) == 7);
+
+    const auto persisted = store->Load();
+    assert(persisted);
+    assert(persisted.Value().format_version == 2);
+    assert(persisted.Value().values == migrated.values);
+}
+
 void TestNonFiniteNumbersCannotBeSerialized() {
     ConfigurationValue::Object values;
     values.emplace("not-a-number", ConfigurationValue(std::numeric_limits<double>::quiet_NaN()));
@@ -305,6 +370,8 @@ int main() {
     TestConcurrentProcessSavesRemainReadable();
 #endif
     TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
+    TestProfileActivationAndResolverLifecycle();
+    TestLoadRunsAndPersistsRegisteredMigrations();
     TestNonFiniteNumbersCannotBeSerialized();
     return 0;
 }
