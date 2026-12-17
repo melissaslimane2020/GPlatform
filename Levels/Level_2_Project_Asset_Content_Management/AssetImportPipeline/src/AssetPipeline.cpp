@@ -4,6 +4,7 @@
 
 #if GPLATFORM_HAS_ASSIMP
 #include <assimp/Importer.hpp>
+#include <assimp/DefaultIOSystem.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #endif
@@ -20,6 +21,7 @@
 #include <limits>
 #include <sstream>
 #include <system_error>
+#include <string_view>
 #include <utility>
 
 namespace GPlatform::Project
@@ -75,6 +77,50 @@ namespace GPlatform::Project
         }
 
 #if GPLATFORM_HAS_ASSIMP
+        class SandboxedAssimpIOSystem final : public Assimp::DefaultIOSystem
+        {
+        public:
+            SandboxedAssimpIOSystem(std::filesystem::path projectRoot,
+                std::filesystem::path sourcePath, AssetImport::ImportLimits limits)
+                : m_resolver(std::move(projectRoot)), m_sourcePath(std::move(sourcePath)), m_limits(limits) {}
+
+            bool Exists(const char* file) const override
+            {
+                AssetImport::ResolvedAssetFile resolved;
+                if (!Resolve(file, resolved)) return false;
+                const auto nativePath = resolved.absolutePath.string();
+                return Assimp::DefaultIOSystem::Exists(nativePath.c_str());
+            }
+
+            Assimp::IOStream* Open(const char* file, const char* mode = "rb") override
+            {
+                if (!mode || std::string_view(mode).find_first_of("wa+") != std::string_view::npos)
+                    return nullptr;
+                AssetImport::ResolvedAssetFile resolved;
+                if (!Resolve(file, resolved)) return nullptr;
+                const auto nativePath = resolved.absolutePath.string();
+                return Assimp::DefaultIOSystem::Open(nativePath.c_str(), mode);
+            }
+
+        private:
+            bool Resolve(const char* file, AssetImport::ResolvedAssetFile& resolved) const
+            {
+                if (!file || !*file) return false;
+                const auto requested = std::filesystem::u8path(file);
+                AssetImport::ImportDiagnostic diagnostic;
+                if (requested.is_absolute() || requested.has_root_name() || requested.has_root_directory())
+                {
+                    const auto relative = requested.lexically_relative(m_resolver.ProjectRoot());
+                    return m_resolver.ResolveProjectFile(relative, m_limits, resolved, diagnostic);
+                }
+                return m_resolver.ResolveDependencyFile(m_sourcePath, requested, m_limits, resolved, diagnostic);
+            }
+
+            AssetImport::SecureAssetPathResolver m_resolver;
+            std::filesystem::path m_sourcePath;
+            AssetImport::ImportLimits m_limits;
+        };
+
         std::shared_ptr<TextureAsset> DecodeEmbeddedTexture(const aiTexture& embedded, const AssetImport::ImportLimits& limits)
         {
             auto texture = std::make_shared<TextureAsset>();
@@ -179,7 +225,7 @@ namespace GPlatform::Project
             auto extension = path.extension().wstring();
             std::transform(extension.begin(), extension.end(), extension.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
             auto mesh = record->type == AssetType::NativeMesh ? ImportNativeMesh(path, importLimits)
-                : (extension == L".obj" ? ImportObj(path, importLimits) : ImportInterchange(path, importLimits));
+                : (extension == L".obj" ? ImportObj(path, importLimits) : ImportInterchange(path, importLimits, pathResolver.ProjectRoot()));
             if (!mesh) return std::shared_ptr<MeshAsset>{};
             std::uint32_t dependencyCount = 0;
             for (const auto& libraryPath : mesh->materialLibraryPaths)
@@ -286,12 +332,20 @@ namespace GPlatform::Project
         return result->vertices.empty() || result->indices.empty() ? std::shared_ptr<MeshAsset>{} : result;
     }
 
-    std::shared_ptr<MeshAsset> AssetPipeline::ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
+    std::shared_ptr<MeshAsset> AssetPipeline::ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits, const std::filesystem::path& projectRoot)
     {
 #if GPLATFORM_HAS_ASSIMP
         if (!IsSourceWithinLimit(path, limits)) return {};
+        const auto absoluteSource = std::filesystem::absolute(path);
+        const auto sandboxRoot = projectRoot.empty() ? absoluteSource.parent_path() : projectRoot;
+        AssetImport::SecureAssetPathResolver resolver(sandboxRoot);
+        const auto relativeSource = absoluteSource.lexically_relative(resolver.ProjectRoot());
+        AssetImport::ResolvedAssetFile resolvedSource;
+        AssetImport::ImportDiagnostic pathDiagnostic;
+        if (!resolver.ResolveProjectFile(relativeSource, limits, resolvedSource, pathDiagnostic)) return {};
         Assimp::Importer importer;
-        const aiScene* scene = importer.ReadFile(path.string(),
+        importer.SetIOHandler(new SandboxedAssimpIOSystem(resolver.ProjectRoot(), resolvedSource.absolutePath, limits));
+        const aiScene* scene = importer.ReadFile(resolvedSource.absolutePath.string(),
             aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_JoinIdenticalVertices |
             aiProcess_ImproveCacheLocality | aiProcess_SortByPType | aiProcess_ValidateDataStructure |
             aiProcess_PreTransformVertices);
