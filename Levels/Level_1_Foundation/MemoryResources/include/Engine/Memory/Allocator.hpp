@@ -69,12 +69,15 @@ class PoolAllocator final : public IAllocator {
 
 public:
     struct Snapshot {
+        std::size_t block_size{};
         std::size_t capacity_blocks{};
         std::size_t available_blocks{};
         std::size_t in_use_blocks{};
         std::size_t peak_in_use_blocks{};
         std::uint64_t acquire_failures{};
         std::size_t backing_bytes{};
+        std::size_t in_use_bytes{};
+        std::size_t peak_in_use_bytes{};
     };
 
     PoolAllocator(std::size_t block_size, std::size_t blocks);
