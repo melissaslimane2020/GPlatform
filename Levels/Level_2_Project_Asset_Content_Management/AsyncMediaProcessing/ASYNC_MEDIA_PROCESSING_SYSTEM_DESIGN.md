@@ -690,8 +690,8 @@ docs/FAILURE_AND_RECOVERY.md
 ## 23. الحالة الرسمية بعد هذا التدقيق
 
 - **Implemented (source-visible):** bounded in-memory queue، worker threads، job snapshots، progress percentage، cooperative cancellation، orderly shutdown، SHA-256 عبر BCrypt، image thumbnail عبر WIC، audio waveform عبر WAV parser/Media Foundation، وربط metadata/asset identity عبر العقود المشتركة.
-- **Partial:** image/audio format coverage، cache behavior، resource limits، cancellation cleanup، error diagnostics، lifecycle robustness. أُضيف نشر ذري لمخرجات PNG وwaveform ومساحة تخزين مشتقة من SHA-256 + pipeline version + asset type؛ لكن lookup/reuse وeviction/quota وإثبات crash recovery ما زالت غير منفذة.
-- **Not implemented in the reviewed path:** video frame thumbnail generation، persistent job storage/recovery، priority scheduler، retry/backoff/dead-letter handling، cache manager كامل، generic cross-platform decoder abstraction.
+- **Partial:** image/audio format coverage، resource limits، cancellation cleanup، error diagnostics، lifecycle robustness. أضيف MediaArtifactCache وربط فعلي مع مساري Texture/Audio: lookup للمشتقات، إعادة استخدام PNG وwaveform، تحديث وقت الوصول، وإخلاء LRU حسب حد البايتات وعدد الملفات. التخزين مبني على SHA-256 + pipeline version + asset type. لا يزال cache manifest/checksum verification وper-project policy المتقدمة غير منفذين.
+- **Not implemented in the reviewed path:** video frame thumbnail generation، persistent job storage/recovery، priority scheduler، retry/backoff/dead-letter handling، generic cross-platform decoder abstraction، video pipeline، persistence/retry/priority، cache manifest/checksum verification.
 - **Not verified in this review:** build result، CTest discovery/execution، runtime behavior على Windows، وأي دعم Linux/macOS/Android.
 - **Production status:** `NOT_PRODUCTION_READY` حتى تُغلق مخاطر P0/P1 وتُثبت الاختبارات على المنصات المعلنة.
 
@@ -715,3 +715,19 @@ docs/FAILURE_AND_RECOVERY.md
 **حدود هذه الدفعة:** مساحة التخزين content-derived، لكنها ليست بعد Cache Manager كاملًا؛ لا يوجد حتى الآن lookup/reuse للنتائج السابقة أو eviction/quota أو manifest موحد. كما أن backend لا يزال Windows-only، وVideo thumbnail وpersistence وretry/priority غير منفذة.
 
 **نتائج التحقق:** Build = `NOT_RUN`; CTest = `NOT_RUN`; Runtime = `NOT_RUN`. لا يوجد ادعاء بأن الاختبار اجتاز التنفيذ.
+
+
+---
+
+## 25. تنفيذ فعلي — Cache lookup/reuse/quotas
+
+- MediaArtifactCache أصبح جزءًا من GPlatformRuntime ويُستخدم من MediaProcessingService.
+- مفتاح التخزين مشتق من SHA-256 للمصدر وإصدار pipeline ونوع الأصل.
+- الصور: cache hit يعيد استخدام PNG الموجود بدل فك الصورة مجددًا.
+- الصوت: cache hit يتحقق من ترويسة waveform وأبعادها وقيم Peak/RMS ثم يعيد تحميل العينات إلى نتيجة المهمة؛ لا يكتفي بإرجاع المسار.
+- Register يحدّث وقت الوصول، وEnforceQuota يزيل الأقدم وصولًا حتى يتحقق حد البايتات وحد عدد الملفات.
+- الاختبار يغطي إعادة استخدام waveform لنفس المحتوى وتغيير المصدر مع نفس Asset ID، واختبار إخلاء LRU بميزانية صغيرة.
+
+**حدود متبقية:** لا يوجد manifest دائم مستقل، ولا checksum لكل artifact عند lookup، ولا استعادة cache statistics بعد إعادة التشغيل. اختبار eviction الحالي يغطي مسار quota صغيرًا ولا يمثل benchmark أداء.
+
+**التحقق:** Build = NOT_RUN; CTest = NOT_RUN; Runtime = NOT_RUN.
