@@ -24,6 +24,7 @@ add_library(GPlatformRuntime STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/CIR.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/CIRBinarySerializer.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/CIRImportService.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/AssetImportFileWatcher.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/ImporterRegistry.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/ContentAddressedStore.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/DependencyAwareArtifactStore.cpp
