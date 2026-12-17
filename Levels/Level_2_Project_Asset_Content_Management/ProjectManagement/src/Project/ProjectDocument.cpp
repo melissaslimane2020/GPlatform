@@ -1,11 +1,15 @@
 #include "GPlatform/Project/ProjectDocument.hpp"
 #include "GPlatform/Project/ProjectFileTransactionStore.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
+#include "GPlatform/Project/AssetReferenceResolver.hpp"
+#include "GPlatform/Scene/SceneSerializer.hpp"
 
-#include <system_error>
+#include <algorithm>
+#include <functional>
 #include <mutex>
+#include <system_error>
+#include <unordered_set>
 #include <utility>
-#include <vector>
 #include <vector>
 
 namespace
@@ -155,6 +159,267 @@ namespace GPlatform::Project
             project = std::move(candidateProject);
             assets = std::move(candidateAssets);
             loadedTimelinePath = candidateTimelinePath;
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+
+    bool ProjectDocument::RebindAssetReferences(ProjectManager& project,
+        Timeline::TimelineEngine& timeline, AssetRegistry& assets,
+        const std::vector<Scene::Scene*>& scenes,
+        const std::vector<std::filesystem::path>& scenePaths,
+        const std::filesystem::path& timelinePath, bool allowPartial) noexcept
+    {
+        try
+        {
+            const std::lock_guard<std::recursive_mutex> lock(ProjectDocumentMutex());
+            if (!project.IsOpen() || timelinePath.empty() || scenes.size() != scenePaths.size() ||
+                scenes.size() > 63) return false;
+            const auto* manifest = project.GetManifest();
+            if (!manifest) return false;
+
+            std::error_code error;
+            const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory(), error);
+            if (error || root.empty()) return false;
+            const auto timelineFile = std::filesystem::weakly_canonical(timelinePath, error);
+            if (error || !IsWithinProject(root, timelineFile)) return false;
+            const auto assetRoot = std::filesystem::weakly_canonical(
+                root / manifest->assetDirectory, error);
+            if (error || !IsWithinProject(root, assetRoot)) return false;
+
+            if (!assets.Scan(root, manifest->assetDirectory)) return false;
+            const auto snapshot = assets.CaptureSnapshot();
+            if (!snapshot || !snapshot->registryNamespace.IsValid()) return false;
+
+            std::vector<std::filesystem::path> transactionFiles;
+            transactionFiles.reserve(scenePaths.size() + 1);
+            transactionFiles.push_back(timelineFile.lexically_relative(root));
+            std::unordered_set<std::wstring> uniquePaths;
+            uniquePaths.insert(transactionFiles.front().lexically_normal().generic_wstring());
+            for (std::size_t i = 0; i < scenePaths.size(); ++i)
+            {
+                if (!scenes[i]) return false;
+                const auto sceneFile = std::filesystem::weakly_canonical(scenePaths[i], error);
+                if (error || !IsWithinProject(root, sceneFile)) return false;
+                const auto relative = sceneFile.lexically_relative(root);
+                if (relative.empty() || !uniquePaths.insert(relative.lexically_normal().generic_wstring()).second)
+                    return false;
+                transactionFiles.push_back(relative);
+            }
+
+            std::vector<AssetReference> references;
+            std::vector<std::function<void(const AssetReference&)>> sceneBindings;
+            std::vector<std::size_t> timelineReferenceIndices;
+            std::vector<std::string> timelineClipIds;
+            auto appendReference = [&](AssetReference reference, const std::string& legacyGuid,
+                AssetType expectedType, std::function<void(const AssetReference&)> binding) -> bool
+            {
+                if (legacyGuid.empty()) return true;
+                if (reference.assetGuid.empty())
+                {
+                    reference.assetGuid = legacyGuid;
+                    reference.expectedType = expectedType;
+                }
+                else if (reference.assetGuid != legacyGuid) return false;
+                if (reference.expectedType == AssetType::Unknown)
+                    reference.expectedType = expectedType;
+                references.push_back(std::move(reference));
+                sceneBindings.push_back(std::move(binding));
+                return true;
+            };
+
+            for (auto* scene : scenes)
+            {
+                for (const auto& entity : scene->world.GetEntities())
+                {
+                    if (auto* component = scene->world.GetComponent<Scene::ModelComponent>(entity.id))
+                    {
+                        const auto id = entity.id;
+                        if (!appendReference(component->assetReference, component->assetGuid, AssetType::Model,
+                            [scene, id](const AssetReference& value)
+                            {
+                                if (auto* target = scene->world.GetComponent<Scene::ModelComponent>(id))
+                                { target->assetGuid = value.assetGuid; target->assetReference = value; }
+                            })) return false;
+                    }
+                    if (auto* component = scene->world.GetComponent<Scene::MaterialComponent>(entity.id))
+                    {
+                        const auto id = entity.id;
+                        if (!appendReference(component->assetReference, component->assetGuid, AssetType::Material,
+                            [scene, id](const AssetReference& value)
+                            {
+                                if (auto* target = scene->world.GetComponent<Scene::MaterialComponent>(id))
+                                { target->assetGuid = value.assetGuid; target->assetReference = value; }
+                            })) return false;
+                    }
+                    if (auto* component = scene->world.GetComponent<Scene::TextureComponent>(entity.id))
+                    {
+                        const auto id = entity.id;
+                        if (!appendReference(component->assetReference, component->assetGuid, AssetType::Texture,
+                            [scene, id](const AssetReference& value)
+                            {
+                                if (auto* target = scene->world.GetComponent<Scene::TextureComponent>(id))
+                                { target->assetGuid = value.assetGuid; target->assetReference = value; }
+                            })) return false;
+                    }
+                    if (auto* audio = scene->world.GetComponent<Scene::AudioSourceComponent>(entity.id))
+                    {
+                        const auto id = entity.id;
+                        for (const auto& source : audio->sources)
+                        {
+                            const auto sourceId = source.sourceId;
+                            if (!appendReference(source.assetReference, source.assetGuid, AssetType::Audio,
+                                [scene, id, sourceId](const AssetReference& value)
+                                {
+                                    auto* target = scene->world.GetComponent<Scene::AudioSourceComponent>(id);
+                                    if (!target) return;
+                                    const auto found = std::find_if(target->sources.begin(), target->sources.end(),
+                                        [&](const Scene::AudioSourceSettings& item) { return item.sourceId == sourceId; });
+                                    if (found != target->sources.end())
+                                    { found->assetGuid = value.assetGuid; found->assetReference = value; }
+                                })) return false;
+                        }
+                    }
+                }
+            }
+
+            auto timelineState = timeline.Snapshot();
+            for (const auto& clip : timelineState.clips)
+            {
+                AssetType expected = AssetType::Unknown;
+                const auto track = std::find_if(timelineState.tracks.begin(), timelineState.tracks.end(),
+                    [&](const Timeline::Track& value) { return value.id == clip.trackId; });
+                if (track != timelineState.tracks.end())
+                {
+                    if (track->type == Timeline::TrackType::Audio) expected = AssetType::Audio;
+                    else if (track->type == Timeline::TrackType::Video) expected = AssetType::Video;
+                    else if (track->type == Timeline::TrackType::Image) expected = AssetType::Texture;
+                }
+                AssetReference reference = clip.assetReference;
+                if (reference.assetGuid.empty())
+                {
+                    reference.assetGuid = clip.assetId;
+                    reference.expectedType = expected;
+                }
+                else if (reference.assetGuid != clip.assetId) return false;
+                if (reference.expectedType == AssetType::Unknown) reference.expectedType = expected;
+                references.push_back(std::move(reference));
+                sceneBindings.emplace_back();
+                timelineReferenceIndices.push_back(references.size() - 1);
+                timelineClipIds.push_back(clip.id);
+            }
+
+            AssetReferenceResolver resolver(assets, root, manifest->assetDirectory);
+            if (!resolver.IsContextValid()) return false;
+            RebindPlan plan;
+            if (!resolver.BuildRebindPlan(references, plan, ResolutionPolicy{}, allowPartial) ||
+                (plan.status != RebindPlanStatus::Ready &&
+                    plan.status != RebindPlanStatus::NoChanges)) return false;
+            if (plan.status == RebindPlanStatus::NoChanges) return true;
+
+            if (!ProjectFileTransactionStore::Begin(root, transactionFiles,
+                snapshot->registryNamespace.projectId.value, snapshot->generation)) return false;
+
+            const std::vector<AssetReference> originalReferences = references;
+            std::vector<std::pair<std::string, AssetReference>> originalTimelineReferences;
+            originalTimelineReferences.reserve(timelineReferenceIndices.size());
+            for (std::size_t i = 0; i < timelineReferenceIndices.size(); ++i)
+                originalTimelineReferences.emplace_back(timelineClipIds[i],
+                    originalReferences[timelineReferenceIndices[i]]);
+            std::vector<bool> originalDirty;
+            originalDirty.reserve(scenes.size());
+            for (const auto* scene : scenes) originalDirty.push_back(scene->dirty);
+
+            auto rollback = [&]() noexcept
+            {
+                if (plan.applied) (void)resolver.UndoRebindPlan(references, plan);
+                for (std::size_t i = 0; i < references.size(); ++i)
+                    if (sceneBindings[i]) sceneBindings[i](references[i]);
+                (void)timeline.SetClipAssetReferences(originalTimelineReferences);
+                for (std::size_t i = 0; i < scenes.size(); ++i) scenes[i]->dirty = originalDirty[i];
+                return ProjectFileTransactionStore::Recover(root);
+            };
+
+            if (!resolver.ApplyRebindPlan(references, plan))
+            {
+                (void)ProjectFileTransactionStore::Recover(root);
+                return false;
+            }
+            for (std::size_t i = 0; i < references.size(); ++i)
+                if (sceneBindings[i]) sceneBindings[i](references[i]);
+
+            std::vector<std::pair<std::string, AssetReference>> updatedTimelineReferences;
+            updatedTimelineReferences.reserve(timelineReferenceIndices.size());
+            for (std::size_t i = 0; i < timelineReferenceIndices.size(); ++i)
+                updatedTimelineReferences.emplace_back(timelineClipIds[i],
+                    references[timelineReferenceIndices[i]]);
+            if (!timeline.SetClipAssetReferences(updatedTimelineReferences))
+            {
+                (void)rollback();
+                return false;
+            }
+
+            if (!Timeline::TimelineSerializer::Save(timeline, timelineFile))
+            {
+                (void)rollback();
+                return false;
+            }
+            for (std::size_t i = 0; i < scenes.size(); ++i)
+            {
+                const auto sceneFile = std::filesystem::weakly_canonical(scenePaths[i]);
+                if (!Scene::SceneSerializer::Save(*scenes[i], sceneFile))
+                {
+                    (void)rollback();
+                    return false;
+                }
+            }
+            if (!ProjectFileTransactionStore::Commit(root))
+            {
+                (void)rollback();
+                return false;
+            }
+            for (auto* scene : scenes) scene->dirty = false;
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectDocument::UndoLastAssetRebind(ProjectManager& project,
+        Timeline::TimelineEngine& timeline, AssetRegistry& assets,
+        const std::vector<Scene::Scene*>& scenes,
+        const std::vector<std::filesystem::path>& scenePaths,
+        const std::filesystem::path& timelinePath) noexcept
+    {
+        try
+        {
+            const std::lock_guard<std::recursive_mutex> lock(ProjectDocumentMutex());
+            if (!project.IsOpen() || timelinePath.empty() || scenes.size() != scenePaths.size())
+                return false;
+            const auto* manifest = project.GetManifest();
+            if (!manifest) return false;
+            const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory());
+            if (!ProjectFileTransactionStore::Recover(root) ||
+                !ProjectFileTransactionStore::UndoLast(root)) return false;
+
+            Timeline::TimelineEngine candidateTimeline;
+            if (!Timeline::TimelineSerializer::Load(candidateTimeline, timelinePath)) return false;
+            std::vector<Scene::Scene> candidateScenes;
+            candidateScenes.reserve(scenes.size());
+            for (std::size_t i = 0; i < scenes.size(); ++i)
+            {
+                if (!scenes[i]) return false;
+                Scene::Scene candidate;
+                if (!Scene::SceneSerializer::Load(candidate, scenePaths[i])) return false;
+                candidateScenes.push_back(std::move(candidate));
+            }
+            AssetRegistry candidateAssets;
+            if (!candidateAssets.Scan(root, manifest->assetDirectory)) return false;
+
+            if (!timeline.ReplaceState(candidateTimeline.Snapshot())) return false;
+            for (std::size_t i = 0; i < scenes.size(); ++i)
+                *scenes[i] = std::move(candidateScenes[i]);
+            assets = std::move(candidateAssets);
             return true;
         }
         catch (...) { return false; }
