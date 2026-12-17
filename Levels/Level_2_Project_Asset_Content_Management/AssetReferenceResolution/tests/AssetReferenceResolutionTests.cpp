@@ -1,6 +1,7 @@
 #include "GPlatform/Project/AssetReferenceResolver.hpp"
 
-#include <algorithm>\n#include <cstdlib>
+#include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
