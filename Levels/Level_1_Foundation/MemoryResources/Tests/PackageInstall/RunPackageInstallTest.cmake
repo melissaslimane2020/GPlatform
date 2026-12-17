@@ -18,6 +18,9 @@ execute_process(COMMAND ${_install_command} RESULT_VARIABLE _install_result)
 if(NOT _install_result EQUAL 0)
     message(FATAL_ERROR "EngineMemory component installation failed: ${_install_result}")
 endif()
+if(EXISTS "${_install_prefix}/include/GPlatform/Scene/WorldResourceOwnership.hpp")
+    message(FATAL_ERROR "Scene lifecycle integration leaked into the standalone EngineMemory package")
+endif()
 
 set(_configure_command
     "${CMAKE_COMMAND}" -S
