@@ -14,7 +14,7 @@ int main(){
  const auto current=rows;
  if(!r.Migrate(rows,8,8,&error)||rows!=current)return EXIT_FAILURE;
  SceneSchemaMigrationRegistry::Records v8References{
-  "ENTITY 9 1 \\"Durable references remain opaque until their typed records are read\\""
+  "ENTITY 9 1 \"Durable references remain opaque until their typed records are read\""
  };
  const auto v8Before=v8References;
  if(!r.Migrate(v8References,8,9,&error)||v8References!=v8Before)return EXIT_FAILURE;
