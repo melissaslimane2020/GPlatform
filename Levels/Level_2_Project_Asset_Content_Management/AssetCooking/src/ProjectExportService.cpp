@@ -466,12 +466,27 @@ namespace GPlatform::Project
                 }
             }
 
-            DependencyExtractionService dependencyExtraction;
-            std::string extractionError;
-            if (!dependencyExtraction.Resolve(root, registry.GetAssets(), graph, cancelled, extractionError))
-                throw std::runtime_error(extractionError.empty()
-                    ? "Dependency extraction or resolution failed"
-                    : extractionError);
+            std::vector<std::string> dependencyRoots;
+            for (const auto& [owner, dependencies] : graph)
+                if (owner.starts_with("scene:") || owner.starts_with("timeline:"))
+                    dependencyRoots.insert(dependencyRoots.end(), dependencies.begin(), dependencies.end());
+
+            if (!dependencyRoots.empty())
+            {
+                DependencyExtractionService dependencyExtraction;
+                DependencyAnalysisRequest request;
+                request.projectRoot = root;
+                request.assets = registry.GetAssets();
+                request.rootAssetIds = std::move(dependencyRoots);
+                request.cancellation = stop;
+                const auto analysis = dependencyExtraction.Analyze(request);
+                if (!analysis.Succeeded())
+                    throw std::runtime_error(analysis.diagnostics.empty()
+                        ? "Dependency extraction or resolution failed"
+                        : analysis.diagnostics.front().message);
+                for (const auto& [assetId, dependencies] : analysis.graph)
+                    graph[assetId] = dependencies;
+            }
             if (cancelled()) throw std::runtime_error("Export cancelled");
 
             ProjectExportSnapshot local;
