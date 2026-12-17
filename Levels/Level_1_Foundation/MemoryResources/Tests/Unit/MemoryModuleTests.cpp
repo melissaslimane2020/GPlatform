@@ -18,6 +18,40 @@ int main(){
  void* p=budget.allocate(64,64); assert(p); assert(reinterpret_cast<std::uintptr_t>(p)%64==0);
  assert(!budget.allocate(65)); budget.deallocate(p); assert(budget.live_bytes()==0);
 
+ // Arena backing storage can be charged to a caller-owned allocator.
+ Engine::HeapAllocator arena_heap;
+ Engine::BudgetAllocator arena_budget(arena_heap, 1024);
+ {
+     Engine::LinearArena governed_linear(128, arena_budget);
+     assert(arena_budget.live_bytes() == 128);
+     assert(governed_linear.allocate(32, 16));
+ }
+ assert(arena_budget.live_bytes() == 0);
+ {
+     Engine::StackArena governed_stack(96, arena_budget);
+     assert(arena_budget.live_bytes() == 96);
+     assert(governed_stack.allocate(32, 16));
+ }
+ assert(arena_budget.live_bytes() == 0);
+ {
+     Engine::FrameArena governed_frame(64, arena_budget);
+     assert(arena_budget.live_bytes() == 64);
+     assert(governed_frame.allocate(16, 16));
+ }
+ assert(arena_budget.live_bytes() == 0);
+ {
+     Engine::DoubleBufferedArena governed_double(32, arena_budget);
+     assert(arena_budget.live_bytes() == 64);
+     assert(governed_double.allocate(16, 16));
+ }
+ assert(arena_budget.live_bytes() == 0);
+ {
+     Engine::ThreadLocalArena governed_thread(48, arena_budget);
+     assert(arena_budget.live_bytes() == 48);
+     assert(governed_thread.allocate(16, 16));
+ }
+ assert(arena_budget.live_bytes() == 0);
+
  Engine::LinearArena linear(256);
  void* linear_aligned=linear.allocate(32,64);
  assert(linear_aligned && reinterpret_cast<std::uintptr_t>(linear_aligned)%64==0);
