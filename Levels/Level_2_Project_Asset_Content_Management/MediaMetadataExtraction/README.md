@@ -11,7 +11,7 @@ MediaMetadataExtraction is the authoritative Level 2 owner of the media metadata
 - WIC extracts first-frame dimensions, bounded metadata query strings and a bounded ICC profile.
 - Media Foundation extracts presentation duration, stream inventory and decoder-exposed audio/video properties.
 - WIC metadata string conversion and retention are bounded during provider enumeration; stream count, provenance field count, per-value bytes, aggregate retained metadata/provenance bytes and ICC profile bytes are also bounded before publication. The typed result includes per-field source provider, source namespace/key, stream index, raw/normalized string values, units and field status for the currently exposed fields.
-- Cancellation is observed before provider invocation, during result limiting and before publication. WIC/MF calls are synchronous and cannot currently be preempted while inside the Windows API.
+- Cancellation is observed before provider invocation, during WIC tag/Media Foundation stream enumeration, while applying result limits and before publication. Individual WIC/MF calls are synchronous and cannot currently be preempted while inside the Windows API.
 - Duration overrun is detected after a synchronous provider returns. It is not a hard provider interruption.
 - SHA-256 remains owned and computed by AssetRegistry. The extractor never invents or overwrites it.
 - The module bool adapter takes the neutral MediaKind. AssetRegistry retains a separate AssetType overload as a migration adapter, so the core extraction header stays independent of AssetRegistry.
