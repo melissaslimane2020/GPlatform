@@ -123,7 +123,7 @@ int main()
     Require(initialSnapshot->assets.size() == 1);
     Require(rescannedSnapshot->FindBySha256(original.metadata.sha256) != nullptr);
     AssetReference conflictingIdentity{original.id, AssetType::Unknown,
-        "Assets/does-not-exist.bin", {}};
+        original.relativePath, {}};
     const auto alternate = std::find_if(registry.GetAssets().begin(), registry.GetAssets().end(),
         [](const AssetRecord& asset) { return asset.relativePath.filename() == "alternate.bin"; });
     Require(alternate != registry.GetAssets().end());
