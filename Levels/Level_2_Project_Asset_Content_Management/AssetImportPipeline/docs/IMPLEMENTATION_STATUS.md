@@ -12,15 +12,19 @@
 - `AssetPipeline::ImportCIR` exposes CIR import. `IAssetImporter` and `ImporterRegistry` provide thread-safe registration, extension probing, confidence ordering, capability discovery and dispatch. The built-in Assimp adapter is available through `CreateAssimpCIRImporter`.
 - `ContentHash` computes SHA-256 through Windows CNG. `ContentAddressedStore` stores digest-addressed blobs, flushes a unique temporary file, publishes it using a same-volume rename, and verifies the digest when reading cached content.
 
+- `DependencyAwareArtifactStore` now uses the existing Level 2 DependencyExtractorRegistry to recursively discover transitive dependencies. It captures their SHA-256 digests with the new handle-pinned reader, stores source/importer-version/dependency/artifact manifests, checks cache freshness, and reports invalidated dependents.
+- Multi-artifact publication is atomic at the manifest level: content blobs are immutable and staged first, inputs are revalidated, then a single manifest is atomically replaced as the commit/visibility point. A failed transaction can leave unreferenced blobs; cache garbage collection is not implemented.
+- `SecureAssetFileReader` opens a project-relative file using CreateFileW, verifies the final path on that same handle against the project root, and reads/hashes bytes through that handle. It is used by dependency capture, manifest freshness and transaction input validation.
+
 ## Still outstanding / partial
 
-- The SHA-256 store is a blob store, not yet a serialized CIR/artifact cache. Source-to-artifact records, persistent dependency manifests, reverse dependency tracking, smart invalidation and reimport scheduling are not implemented.
+- The SHA-256 store remains a generic blob layer; DependencyAwareArtifactStore now adds serialized source/dependency/artifact manifests and reverse invalidation reporting. Automatic reimport scheduling/JobSystem dispatch and orphan-blob garbage collection remain outstanding.
 - Atomic publication currently covers one content blob. Atomic multi-artifact/dependency transactions, rollback journals and transaction recovery are not implemented.
-- Secure path canonicalization still has a TOCTOU window between validation and decoder open. File-handle-pinned source reads and Assimp IO streams backed directly by validated OS handles are not implemented.
+- The new secure reader closes TOCTOU for its own read/capture operations and is used for dependency hashing and cache validation. The legacy OBJ/native/Assimp import entry points and Assimp external IO adapter still open files by path after resolver checks; handle-backed parser/Assimp streams and complete TOCTOU elimination across every importer remain outstanding.
 - The CIR elapsed-time limit is checked after Assimp parsing and between conversion stages; Assimp's own parse call cannot currently be interrupted. The CIR working-set counter estimates converted output allocations and does not cap Assimp's internal peak memory or every temporary influence allocation.
 - Legacy parser failures are not all surfaced through detailed typed diagnostics. CIR has structured stage diagnostics for key validation/limit failures, but parser diagnostics and byte/line offsets are not yet normalized for every format.
 - The current importer registry probes by extension; content sniffing, importer sandbox isolation, per-format capability refinement, plugin loading/unloading lifecycle and versioned importer settings are not implemented.
-- The WIC decoder remains Windows-specific. Non-Windows image decoder adapters and a platform-neutral decoder backend abstraction are not implemented.
+- `IImageDecoder` / `ImageDecoderRegistry` and a portable STB adapter are implemented and used by AssetPipeline for file and compressed embedded textures. The adapter supports PNG/JPEG/BMP/TGA/GIF/PSD/HDR/PIC/PNM and emits bounded RGBA8. The overall GPlatformRuntime CMake still has Windows/MSVC-only requirements outside this module; a full non-Windows engine build is not available from the current project configuration.
 - ImportSession cancellation is cooperative at the operation boundary; the existing synchronous OBJ/Assimp/WIC decoders are not yet broken into cancellable stages.
 
 ## Tests and validation
