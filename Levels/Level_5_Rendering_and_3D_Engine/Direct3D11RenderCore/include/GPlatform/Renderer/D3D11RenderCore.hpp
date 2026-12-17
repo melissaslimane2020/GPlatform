@@ -27,7 +27,7 @@ namespace GPlatform::Renderer
         [[nodiscard]] bool RecoverDevice() noexcept;
         [[nodiscard]] bool ReportDeviceFailure(HRESULT reason) noexcept;
         [[nodiscard]] std::uint64_t RegisterDeviceResourceCallbacks(std::function<void()> onLost,
-            std::function<bool(ID3D11Device*, std::uint64_t)> onRestored);
+            std::function<bool(ID3D11Device*, std::uint64_t)> onRestored) noexcept;
         void UnregisterDeviceResourceCallbacks(std::uint64_t callbackId) noexcept;
         [[nodiscard]] D3D11GpuLifetime& GpuLifetime() noexcept { return m_gpuLifetime; }
         [[nodiscard]] bool IsDeviceLost() const noexcept { return m_deviceLost; }
