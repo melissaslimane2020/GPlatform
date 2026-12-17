@@ -108,6 +108,7 @@ int main()
     const auto* rootAsset = assets.FindByPath(std::filesystem::path(L"Assets/source.obj"));
     Require(rootAsset != nullptr, "Root model asset was not indexed.");
     const auto stableAssetId = rootAsset->id;
+    const auto stableAssetSha = rootAsset->metadata.sha256;
     DependencyExtractorRegistry extractorRegistry;
     std::vector<AssetDependencyReference> extractedReferences;
     std::string extractionError;
@@ -648,6 +649,87 @@ int main()
     ProjectRecoveryService::DiscardScene(root);
     Require(!ProjectRecoveryService::HasRecovery(root),
         "Scene recovery snapshot was not discarded after the test.");
+
+    // Full vertical slice: legacy GUID-only Scene and Timeline references are
+    // rebound through one RebindPlan, committed as a multi-document transaction,
+    // reopened in a fresh object graph, then undone from the durable journal.
+    Require(assets.Scan(root, L"Assets"), "Could not refresh Registry before durable rebind test.");
+    GPlatform::Scene::Scene rebindScene;
+    const auto rebindEntity = rebindScene.world.CreateEntity("Rebind model");
+    GPlatform::Scene::ModelComponent rebindModel{"legacy-model-guid"};
+    rebindModel.assetReference.assetGuid = "legacy-model-guid";
+    rebindModel.assetReference.expectedType = AssetType::Model;
+    rebindModel.assetReference.lastKnownRelativePath = L"Assets/source.obj";
+    rebindModel.assetReference.contentSha256 = stableAssetSha;
+    rebindScene.world.AddComponent<GPlatform::Scene::ModelComponent>(rebindEntity, rebindModel);
+    const auto rebindScenePath = root / L"Scenes" / L"Rebind.gscene";
+    Require(GPlatform::Scene::SceneSerializer::Save(rebindScene, rebindScenePath),
+        "Could not persist the legacy Scene reference fixture.");
+
+    GPlatform::Timeline::TimelineEngine rebindTimeline;
+    Require(rebindTimeline.SetDuration(10 * GPlatform::Timeline::TicksPerSecond),
+        "Could not set durable rebind Timeline duration.");
+    const auto rebindTrack = rebindTimeline.AddTrack(
+        GPlatform::Timeline::TrackType::Video, "Rebind video");
+    Require(rebindTrack.has_value(), "Could not create durable rebind Timeline track.");
+    const auto rebindClip = rebindTimeline.AddClip(*rebindTrack, "legacy-model-guid",
+        0, 100, 0);
+    Require(rebindClip.has_value(), "Could not create durable rebind Timeline clip.");
+    AssetReference timelineLegacyReference;
+    timelineLegacyReference.assetGuid = "legacy-model-guid";
+    timelineLegacyReference.expectedType = AssetType::Model;
+    timelineLegacyReference.lastKnownRelativePath = L"Assets/source.obj";
+    timelineLegacyReference.contentSha256 = stableAssetSha;
+    Require(rebindTimeline.SetClipAssetReference(*rebindClip, timelineLegacyReference),
+        "Could not attach durable AssetReference to Timeline clip.");
+    Require(GPlatform::Timeline::TimelineSerializer::Save(rebindTimeline, timelinePath),
+        "Could not persist Timeline reference fixture.");
+
+    Require(ProjectDocument::RebindAssetReferences(manager, rebindTimeline, assets,
+        {&rebindScene}, {rebindScenePath}, timelinePath),
+        "ProjectDocument did not commit the Scene and Timeline RebindPlan.");
+    const auto* reboundModel = rebindScene.world.GetComponent<GPlatform::Scene::ModelComponent>(rebindEntity);
+    Require(reboundModel && reboundModel->assetGuid == stableAssetId &&
+        reboundModel->assetReference.registryNamespace.IsValid() &&
+        reboundModel->assetReference.lastKnownRelativePath == std::filesystem::path(L"Assets/source.obj"),
+        "Scene component did not receive the resolved durable asset identity.");
+    const auto reboundTimelineState = rebindTimeline.Snapshot();
+    Require(reboundTimelineState.clips.size() == 1 &&
+        reboundTimelineState.clips.front().assetId == stableAssetId &&
+        reboundTimelineState.clips.front().assetReference.registryNamespace.IsValid(),
+        "Timeline clip did not receive the resolved durable asset identity.");
+
+    ProjectManager rebindRestartedProject;
+    GPlatform::Timeline::TimelineEngine rebindRestartedTimeline;
+    AssetRegistry rebindRestartedAssets;
+    std::filesystem::path rebindLoadedTimeline;
+    Require(ProjectDocument::Load(rebindRestartedProject, rebindRestartedTimeline,
+        rebindRestartedAssets, manifestPath, rebindLoadedTimeline),
+        "Could not reopen project after durable Scene/Timeline rebind.");
+    GPlatform::Scene::Scene rebindRestartedScene;
+    Require(GPlatform::Scene::SceneSerializer::Load(rebindRestartedScene, rebindScenePath),
+        "Could not reload Scene asset reference after restart.");
+    const auto* reloadedModel = rebindRestartedScene.world.GetComponent<GPlatform::Scene::ModelComponent>(rebindEntity);
+    Require(reloadedModel && reloadedModel->assetReference.assetGuid == stableAssetId &&
+        reloadedModel->assetReference.registryNamespace.IsValid(),
+        "Scene serializer did not retain full AssetReference metadata.");
+    Require(rebindRestartedTimeline.Snapshot().clips.size() == 1 &&
+        rebindRestartedTimeline.Snapshot().clips.front().assetReference.assetGuid == stableAssetId,
+        "Timeline serializer did not retain full AssetReference metadata.");
+
+    Require(ProjectDocument::UndoLastAssetRebind(rebindRestartedProject,
+        rebindRestartedTimeline, rebindRestartedAssets, {&rebindRestartedScene},
+        {rebindScenePath}, timelinePath),
+        "Durable asset rebind Undo failed after application restart.");
+    const auto* undoneModel = rebindRestartedScene.world.GetComponent<GPlatform::Scene::ModelComponent>(rebindEntity);
+    Require(undoneModel && undoneModel->assetGuid == "legacy-model-guid" &&
+        undoneModel->assetReference.assetGuid == "legacy-model-guid",
+        "Post-restart Undo did not restore the original Scene reference.");
+    const auto undoneTimelineState = rebindRestartedTimeline.Snapshot();
+    Require(undoneTimelineState.clips.size() == 1 &&
+        undoneTimelineState.clips.front().assetId == "legacy-model-guid" &&
+        undoneTimelineState.clips.front().assetReference.assetGuid == "legacy-model-guid",
+        "Post-restart Undo did not restore the original Timeline reference.");
 
     std::filesystem::remove_all(root, error);
     return 0;
