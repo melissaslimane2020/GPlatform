@@ -3,7 +3,6 @@
 #include "GPlatform/Player/PlayerHost.hpp"
 #include "GPlatform/Subsystems/Subsystems.hpp"
 
-#include <filesystem>
 #include <memory>
 
 namespace GPlatform::Subsystems::Integrations
@@ -12,7 +11,7 @@ namespace GPlatform::Subsystems::Integrations
     {
         HINSTANCE instance = nullptr;
         int showCommand = SW_SHOW;
-        std::filesystem::path contentPath;
+        SubsystemId runtimeSubsystemId{"game.runtime"};
         SubsystemId id{"player.host"};
     };
 
