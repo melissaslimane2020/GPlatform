@@ -8,6 +8,7 @@
 #include "GPlatform/Project/AssetImport/CIRImportService.hpp"
 #include "GPlatform/Project/AssetImport/ImageDecoder.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cstring>
