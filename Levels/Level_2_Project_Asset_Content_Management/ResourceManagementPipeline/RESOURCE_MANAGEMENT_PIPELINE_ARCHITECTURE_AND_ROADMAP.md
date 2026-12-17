@@ -10,14 +10,23 @@
 
 ## Implementation status update — 2026-12-17
 
-The first implementation slice has been added after this audit:
-- `ResourceRuntimeCache` now implements CPU-side request deduplication, bounded priority scheduling, typed lifecycle/error states, request futures, leases, project-epoch invalidation, retryable failures, estimated CPU budgeting, and safe cache eviction.
-- It is compiled into `GPlatformRuntime`; focused lifecycle tests are registered in `src/CMakeLists.txt`.
-- The implementation is **not yet integrated into the Level 5 frame renderer**. The existing `RuntimeAssetResolver` remains a synchronous Level 5 consumer path. Moving its loading work to workers requires an immutable/snapshot-safe loader boundary: current `GameRuntime::LoadModelAsset/LoadMaterialAsset/LoadTextureAsset` methods access mutable runtime-owned registry/project state and must not be called concurrently with project replacement without additional synchronization.
-- GPU upload/destruction queues, render-thread dispatch, GPU fences/device-reset recovery, dependency graph, per-consumer cancellation, streaming, actual CPU allocation measurement, and full renderer adoption remain **planned/unverified**.
-- The new test source is present, but no compile or test execution is claimed for this revision.
+The following implementation has now been added on `main`:
 
-This update supersedes the claim below that the module contains documentation only; the rest of the architecture assessment remains a target checklist, not proof of implementation.
+- `ResourceRuntimeCache` implements bounded worker scheduling, in-flight/resident deduplication, request futures, leases, project-epoch invalidation, retryable failures, estimated CPU budgeting, and safe cache eviction.
+- `SnapshotAssetLoader` consumes an immutable `AssetRegistrySnapshot` and copied project root. It does not access mutable `GameRuntime`, `AssetRegistry`, or `ResourceManager` state from workers.
+- Snapshot loading uses the existing `SecureAssetPathResolver` and `AssetPipeline` static import functions for native meshes, OBJ, interchange models, MTL material libraries, diffuse textures, materials, and textures.
+- `GameRuntime::CaptureAssetSnapshot()` captures the root path, registry snapshot, and runtime asset revision on the caller thread.
+- Level 5 `RuntimeAssetResolver` now submits cache requests and polls only non-blocking `TryStatus()` / `TryAcquire()` during synchronization. It publishes ready CPU payloads to the renderer through existing setters and does not call the synchronous `GameRuntime::Load*Asset` methods in the frame path.
+- The Level 2 runtime target compiles `SnapshotAssetLoader.cpp`.
+
+### Remaining gaps and verification boundary
+
+- The renderer's existing setter methods remain the GPU integration boundary. This change does not introduce an explicit GPU upload/destruction queue, render-thread command queue, upload budget, fences, or device-reset recovery.
+- The snapshot is safe to retain after capture, but `GameRuntime` itself remains owner-thread-affine and is not generally thread-safe.
+- Model dependency loading currently resolves material-library and diffuse-texture dependencies. A general dependency graph and independently counted dependency leases remain unimplemented.
+- Per-consumer cancellation is not implemented; removing a pending resolver reference does not cancel shared cache work.
+- CPU memory accounting remains estimate-based, not allocator-measured. GPU budgeting, streaming, diagnostics UI, and performance benchmarks remain future work.
+- Source files and CMake wiring have been updated, but no Configure, Build, CTest, runtime, GPU, sanitizer, or benchmark execution is claimed for this revision.
 
 ## 1. Executive assessment
 
