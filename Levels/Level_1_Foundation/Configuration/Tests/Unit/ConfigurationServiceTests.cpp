@@ -49,6 +49,7 @@ void TestTransactionAndSnapshot() {
     const auto value = snapshot.values.find("audio.volume");
     assert(value != snapshot.values.end());
     assert(std::get<double>(value->second.Data()) == 0.75);
+    assert(snapshot.value_sources.at("audio.volume") == "runtime");
 }
 
 void TestStaleTransactionsAreRejectedWithoutPublishing() {
