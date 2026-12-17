@@ -260,9 +260,24 @@ namespace GPlatform::Renderer
                         const auto kind = dependency.kind;
                         const auto variant = dependency.variant;
                         auto request = m_cache.Request(std::move(key), dependency.estimatedCpuBytes,
-                            [immutableRegistry, root, assetId, kind, variant](std::stop_token stop)
+                            [immutableRegistry, root, assetId, kind, variant, dependency](std::stop_token stop)
                                 -> std::shared_ptr<const void>
                             {
+                                if (stop.stop_requested()) return {};
+                                if (dependency.embeddedMaterial)
+                                {
+                                    auto loaded = std::make_shared<Resources::SnapshotLoadedAsset>();
+                                    loaded->kind = Resources::SnapshotAssetKind::Material;
+                                    loaded->value = dependency.embeddedMaterial;
+                                    return std::static_pointer_cast<const void>(std::move(loaded));
+                                }
+                                if (dependency.embeddedTexture)
+                                {
+                                    auto loaded = std::make_shared<Resources::SnapshotLoadedAsset>();
+                                    loaded->kind = Resources::SnapshotAssetKind::Texture;
+                                    loaded->value = dependency.embeddedTexture;
+                                    return std::static_pointer_cast<const void>(std::move(loaded));
+                                }
                                 return Resources::SnapshotAssetLoader::Load(
                                     immutableRegistry, root, assetId, kind, stop, {}, variant);
                             });
