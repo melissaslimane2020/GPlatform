@@ -1,6 +1,7 @@
 #include "GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -14,6 +15,13 @@ namespace GPlatform::Resources
             const char prefix = kind == SnapshotAssetKind::Mesh ? 'M' :
                 (kind == SnapshotAssetKind::Material ? 'A' : 'T');
             return std::string(1, prefix) + ':' + id + ':' + variant;
+        }
+
+        std::string GenericNodeKey(const SnapshotGenericDependencyIdentity& identity)
+        {
+            return std::to_string(identity.resourceType.size()) + "#" + identity.resourceType +
+                std::to_string(identity.assetId.size()) + "#" + identity.assetId +
+                std::to_string(identity.variant.size()) + "#" + identity.variant;
         }
 
         bool ResolveIndexedDependency(
@@ -107,11 +115,99 @@ namespace GPlatform::Resources
                 const Project::AssetRecord& dependency, SnapshotAssetKind dependencyKind,
                 const std::string& parentVariant = {}, const std::string& dependencyVariant = {})
             {
-                const auto edgeKey = NodeKey(parentKind, parent.id, parentVariant) + "->" +
-                    NodeKey(dependencyKind, dependency.id, dependencyVariant);
+                AddEdge(parent.id, parentKind, dependency.id, dependencyKind,
+                    parentVariant, dependencyVariant);
+            }
+
+            void AddEdge(const std::string& parentId, SnapshotAssetKind parentKind,
+                const std::string& dependencyId, SnapshotAssetKind dependencyKind,
+                const std::string& parentVariant = {}, const std::string& dependencyVariant = {})
+            {
+                const auto edgeKey = NodeKey(parentKind, parentId, parentVariant) + "->" +
+                    NodeKey(dependencyKind, dependencyId, dependencyVariant);
                 if (edgeKeys.insert(edgeKey).second)
-                    graph.edges.push_back({parent.id, parentKind, parentVariant,
-                        dependency.id, dependencyKind, dependencyVariant});
+                    graph.edges.push_back({parentId, parentKind, parentVariant,
+                        dependencyId, dependencyKind, dependencyVariant});
+            }
+
+            bool AddEmbeddedMaterial(const Project::AssetRecord& meshRecord,
+                const std::filesystem::path& meshPath, const Project::MaterialDefinition& source,
+                const std::size_t materialIndex)
+            {
+                if (source.name.empty())
+                {
+                    graph.error = "An embedded Interchange material has no stable source name.";
+                    return false;
+                }
+                if (std::any_of(graph.materialBindings.begin(), graph.materialBindings.end(),
+                    [&](const SnapshotMaterialBinding& value) { return value.materialName == source.name; }))
+                {
+                    graph.error = "Embedded Interchange material names must be unique within a mesh.";
+                    return false;
+                }
+
+                const auto materialId = "embedded-material:" + meshRecord.id + ":" +
+                    std::to_string(materialIndex);
+                auto material = std::make_shared<Project::MaterialDefinition>(source);
+                material->materialAssetId = materialId;
+                material->materialAssetVariant = "embedded";
+                material->sourcePath = meshPath;
+                material->embeddedDiffuseTexture.reset();
+                material->diffuseTextureAssetId.clear();
+                SnapshotDependencyNode materialNode{materialId, SnapshotAssetKind::Material,
+                    static_cast<std::uint64_t>(sizeof(Project::MaterialDefinition) + source.name.size()),
+                    snapshot->generation, "embedded"};
+                materialNode.embeddedMaterial = std::move(material);
+                graph.nodes.push_back(std::move(materialNode));
+                if (++dependencyCount > limits.maxDependencies)
+                {
+                    graph.error = "Dependency graph exceeds the configured dependency-count limit.";
+                    return false;
+                }
+                nodeIndices.emplace(NodeKey(SnapshotAssetKind::Material, materialId, "embedded"),
+                    graph.nodes.size() - 1);
+                AddEdge(meshRecord.id, SnapshotAssetKind::Mesh, materialId,
+                    SnapshotAssetKind::Material, {}, "embedded");
+
+                auto& binding = BindingFor(source.name);
+                binding.materialAssetId = materialId;
+                binding.materialVariant = "embedded";
+
+                if (source.embeddedDiffuseTexture)
+                {
+                    const auto textureId = "embedded-texture:" + meshRecord.id + ":" +
+                        std::to_string(materialIndex);
+                    SnapshotDependencyNode textureNode{textureId, SnapshotAssetKind::Texture,
+                        static_cast<std::uint64_t>(source.embeddedDiffuseTexture->rgba8.size()),
+                        snapshot->generation, "embedded"};
+                    textureNode.embeddedTexture = source.embeddedDiffuseTexture;
+                    graph.nodes.push_back(std::move(textureNode));
+                    if (++dependencyCount > limits.maxDependencies)
+                    {
+                        graph.error = "Dependency graph exceeds the configured dependency-count limit.";
+                        return false;
+                    }
+                    nodeIndices.emplace(NodeKey(SnapshotAssetKind::Texture, textureId, "embedded"),
+                        graph.nodes.size() - 1);
+                    AddEdge(materialId, SnapshotAssetKind::Material, textureId,
+                        SnapshotAssetKind::Texture, "embedded", "embedded");
+                    binding.textureAssetId = textureId;
+                    auto copy = std::make_shared<Project::MaterialDefinition>(
+                        *graph.nodes[graph.nodes.size() - 2].embeddedMaterial);
+                    copy->diffuseTextureAssetId = textureId;
+                    graph.nodes[graph.nodes.size() - 2].embeddedMaterial = std::move(copy);
+                }
+                else if (!source.diffuseTexture.empty())
+                {
+                    if (!AddTexture(meshRecord, SnapshotAssetKind::Mesh, meshPath,
+                        source.diffuseTexture, binding.textureAssetId))
+                        return false;
+                    auto copy = std::make_shared<Project::MaterialDefinition>(
+                        *graph.nodes[graph.nodes.size() - 1].embeddedMaterial);
+                    copy->diffuseTextureAssetId = binding.textureAssetId;
+                    graph.nodes[graph.nodes.size() - 1].embeddedMaterial = std::move(copy);
+                }
+                return true;
             }
 
             bool AddTexture(const Project::AssetRecord& parent, SnapshotAssetKind parentKind,
@@ -214,6 +310,67 @@ namespace GPlatform::Resources
         };
     }
 
+    bool SnapshotAssetDependencyGraph::ValidateGenericTopology(
+        const std::vector<SnapshotGenericDependencyEdge>& edges,
+        const SnapshotDependencyGraphLimits& limits, std::string& error)
+    {
+        error.clear();
+        if (limits.maxNodes == 0 || limits.maxDepth == 0)
+        {
+            error = "Dependency graph limits must allow at least one node and one edge level.";
+            return false;
+        }
+        std::unordered_map<std::string, std::vector<std::string>> adjacency;
+        std::unordered_set<std::string> nodes;
+        for (const auto& edge : edges)
+        {
+            if (edge.parent.resourceType.empty() || edge.parent.assetId.empty() ||
+                edge.dependency.resourceType.empty() || edge.dependency.assetId.empty())
+            {
+                error = "Dependency graph contains an identity with an empty type or asset ID.";
+                return false;
+            }
+            const auto parent = GenericNodeKey(edge.parent);
+            const auto dependency = GenericNodeKey(edge.dependency);
+            nodes.insert(parent);
+            nodes.insert(dependency);
+            if (nodes.size() > limits.maxNodes)
+            {
+                error = "Dependency graph exceeds the configured node-count limit.";
+                return false;
+            }
+            adjacency[parent].push_back(dependency);
+            adjacency.try_emplace(dependency);
+        }
+        std::unordered_map<std::string, std::uint8_t> colors;
+        std::function<bool(const std::string&, std::size_t)> visit =
+            [&](const std::string& node, const std::size_t depth)
+        {
+            if (depth > limits.maxDepth)
+            {
+                error = "Dependency graph exceeds the configured maximum traversal depth.";
+                return false;
+            }
+            auto& color = colors[node];
+            if (color == 1)
+            {
+                error = "Dependency graph contains a cycle.";
+                return false;
+            }
+            if (color == 2) return true;
+            color = 1;
+            const auto found = adjacency.find(node);
+            if (found != adjacency.end())
+                for (const auto& child : found->second)
+                    if (!visit(child, depth + 1)) return false;
+            color = 2;
+            return true;
+        };
+        for (const auto& node : nodes)
+            if (colors[node] == 0 && !visit(node, 0)) return false;
+        return true;
+    }
+
     const SnapshotDependencyNode* SnapshotAssetDependencyGraph::Find(
         SnapshotAssetKind kind, const std::string& assetId, const std::string& variant) const noexcept
     {
@@ -250,9 +407,16 @@ namespace GPlatform::Resources
             if (!builder.AddMaterialLibrary(meshRecord, mesh, resolvedMesh.absolutePath, libraryPath))
                 return std::move(builder.graph);
 
-        for (const auto& material : mesh.materials)
-            if (!builder.AddMaterialSource(meshRecord, resolvedMesh.absolutePath, material))
-                return std::move(builder.graph);
+        for (std::size_t materialIndex = 0; materialIndex < mesh.materials.size(); ++materialIndex)
+        {
+            const auto& material = mesh.materials[materialIndex];
+            const bool embeddedInterchangeMaterial = material.sourcePath.empty() &&
+                mesh.materialLibraryPaths.empty();
+            const bool added = embeddedInterchangeMaterial
+                ? builder.AddEmbeddedMaterial(meshRecord, resolvedMesh.absolutePath, material, materialIndex)
+                : builder.AddMaterialSource(meshRecord, resolvedMesh.absolutePath, material);
+            if (!added) return std::move(builder.graph);
+        }
 
         if (!mesh.materialLibraryPaths.empty())
         {
@@ -268,6 +432,27 @@ namespace GPlatform::Resources
                 }
             }
         }
+
+        std::vector<SnapshotGenericDependencyEdge> topology;
+        topology.reserve(builder.graph.edges.size());
+        const auto typeName = [](SnapshotAssetKind kind)
+        {
+            switch (kind)
+            {
+            case SnapshotAssetKind::Mesh: return "mesh";
+            case SnapshotAssetKind::Material: return "material";
+            case SnapshotAssetKind::Texture: return "texture";
+            }
+            return "unknown";
+        };
+        for (const auto& edge : builder.graph.edges)
+            topology.push_back({
+                {typeName(edge.parentKind), edge.parentAssetId, edge.parentVariant},
+                {typeName(edge.dependencyKind), edge.dependencyAssetId, edge.dependencyVariant}});
+        std::string topologyError;
+        if (!SnapshotAssetDependencyGraph::ValidateGenericTopology(topology,
+            {static_cast<std::size_t>(limits.maxDependencies) + 1, 64}, topologyError))
+            builder.graph.error = std::move(topologyError);
 
         return std::move(builder.graph);
     }
