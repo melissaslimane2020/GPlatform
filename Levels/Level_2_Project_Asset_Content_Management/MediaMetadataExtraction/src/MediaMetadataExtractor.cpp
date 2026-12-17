@@ -104,10 +104,12 @@ namespace GPlatform::Project
         std::string WideToUtf8(const wchar_t* value)
         {
             if (!value) return {};
-            const int required = WideCharToMultiByte(CP_UTF8, 0, value, -1, nullptr, 0, nullptr, nullptr);
+            const int required = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1, nullptr, 0, nullptr, nullptr);
             if (required <= 1) return {};
             std::string result(static_cast<std::size_t>(required), '\0');
-            WideCharToMultiByte(CP_UTF8, 0, value, -1, result.data(), required, nullptr, nullptr);
+            if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value, -1,
+                result.data(), required, nullptr, nullptr) != required)
+                return {};
             result.pop_back();
             return result;
         }
