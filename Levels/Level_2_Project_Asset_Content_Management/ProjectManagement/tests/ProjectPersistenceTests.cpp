@@ -33,6 +33,8 @@ int main()
     const auto root = std::filesystem::temp_directory_path() / L"gplatform-project-persistence-tests";
     std::error_code error;
 
+    std::filesystem::remove_all(root, error);
+    Require(!error, "Could not clear stale project persistence test data.");
     std::filesystem::create_directories(root, error);
     Require(!error, "Could not create test directory.");
 
