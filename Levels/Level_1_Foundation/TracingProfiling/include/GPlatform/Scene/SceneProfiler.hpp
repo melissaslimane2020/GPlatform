@@ -30,7 +30,8 @@ namespace GPlatform::Scene
         std::size_t materialReferenceCount = 0;
         std::size_t textureReferenceCount = 0;
         std::size_t audioSourceCount = 0;
-        std::uint64_t estimatedCpuBytes = 0;
+        std::uint64_t estimatedSceneOwnedCpuBytes = 0;
+        std::uint64_t estimatedCpuBytes = 0; // compatibility alias for older scene tooling
         bool overBudget = false;
     };
 
@@ -60,7 +61,7 @@ namespace GPlatform::Scene
         explicit SceneProfiler(std::size_t historyCapacity = 240,
             double frameBudgetMilliseconds = 16.666667)
             : m_capacity((std::max)(std::size_t{1}, historyCapacity)),
-              m_frameBudget((std::max)(0.1, frameBudgetMilliseconds)) {}
+              m_frameBudget((std::max)(0.1, frameBudgetMilliseconds)) { m_durationScratch.reserve(m_capacity); }
 
         void SetFrameBudget(double milliseconds) noexcept
         {
@@ -124,20 +125,26 @@ namespace GPlatform::Scene
                 (sample.textureReferenceCount * sizeof(TextureComponent)));
 
             std::scoped_lock lock(m_mutex);
+            sample.estimatedSceneOwnedCpuBytes = sample.estimatedCpuBytes;
             auto& history = m_history[scene.id];
             sample.frameIndex = history.empty() ? 1 : history.back().frameIndex + 1;
             sample.overBudget = frameMilliseconds > m_frameBudget;
             history.push_back(sample);
             while (history.size() > m_capacity) history.pop_front();
 
-            std::vector<double> durations;
-            durations.reserve(history.size());
-            for (const auto& item : history) durations.push_back(item.frameMilliseconds);
-            sample.averageFrameMilliseconds = std::accumulate(durations.begin(), durations.end(), 0.0) /
-                static_cast<double>(durations.size());
-            std::sort(durations.begin(), durations.end());
-            const auto p95 = static_cast<std::size_t>(std::ceil(0.95 * durations.size())) - 1;
-            sample.p95FrameMilliseconds = durations[(std::min)(p95, durations.size() - 1)];
+            m_durationScratch.clear();
+            double durationSum = 0.0;
+            for (const auto& item : history)
+            {
+                m_durationScratch.push_back(item.frameMilliseconds);
+                durationSum += item.frameMilliseconds;
+            }
+            sample.averageFrameMilliseconds = durationSum / static_cast<double>(m_durationScratch.size());
+            const auto p95 = static_cast<std::size_t>(std::ceil(0.95 * m_durationScratch.size())) - 1;
+            auto percentile = m_durationScratch.begin() + static_cast<std::ptrdiff_t>(
+                (std::min)(p95, m_durationScratch.size() - 1));
+            std::nth_element(m_durationScratch.begin(), percentile, m_durationScratch.end());
+            sample.p95FrameMilliseconds = *percentile;
             sample.framesPerSecond = frameMilliseconds > 0.0 ? 1000.0 / frameMilliseconds : 0.0;
             history.back() = sample;
 
@@ -195,6 +202,7 @@ namespace GPlatform::Scene
         mutable std::mutex m_mutex;
         double m_frameBudget;
         std::map<std::string, std::deque<SceneProfileSample>> m_history;
+        std::vector<double> m_durationScratch;
         struct PhaseMetric
         {
             double first = 0.0;
