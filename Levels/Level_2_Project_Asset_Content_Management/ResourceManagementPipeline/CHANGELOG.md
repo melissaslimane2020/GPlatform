@@ -48,3 +48,7 @@
 - Added focused dependency graph test source and CTest registration for shared texture edges, missing registry dependencies, and dependency-count limits. Tests have not been compiled or run.
 - OBJ/MTL dependencies are independently represented. Interchange material definitions embedded only in FBX/glTF importer output do not yet have independent registry identity; their external indexed textures are separated.
 - No build, CTest, runtime, GPU, sanitizer, or benchmark result is claimed.
+
+- Added one cache variant per named MTL material so multiple materials in a single .mtl file remain distinct and reusable; mesh draw batches bind to the matching material variant.
+- Removed synchronous external texture decoding from renderer material/model setters. The renderer now attaches GPU texture views by the independently loaded texture asset ID as those resources become available.
+- Extended cache tests to prove two parent leases share one dependency load and that eviction occurs only after the final lease is released.
