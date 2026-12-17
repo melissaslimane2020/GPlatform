@@ -66,6 +66,15 @@ int main()
     Require(static_cast<bool>(pinnedRenameError));
     pinnedAsset = SecureAssetHandle{};
 
+    // A file modified after Registry scan cannot pass secure-open verification,
+    // even when the stale registry metadata and reference still agree with each other.
+    Write(root / "Assets" / "soldier.bin", "tampered-after-registry-scan");
+    SecureAssetHandle rejectedTamperedAsset;
+    Require(!resolver.OpenResolvedAsset(direct, rejectedTamperedAsset, &openResolution));
+    Require(openResolution.status == AssetReferenceStatus::ContentMismatch);
+    Require(!rejectedTamperedAsset.IsOpen());
+    Write(root / "Assets" / "soldier.bin", "stable-asset-payload");
+
     // If the platform grants symlink creation, an indexed link to outside the asset
     // root must still fail resolution after canonical target validation.
     Write(root / "outside.bin", "outside-payload");
