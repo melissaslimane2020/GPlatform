@@ -47,3 +47,10 @@ All Asset Registry source, public API, module documentation, and future registry
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+
+## Immutable query snapshots
+
+`CaptureSnapshot()` returns a generation-stamped immutable copy of the current records with indexes for GUID, normalized relative path, and verified SHA-256. Snapshot-owned records and indexes remain valid for the lifetime of the returned shared pointer, including while a later successful `Scan()` publishes a newer generation.
+
+Concurrent systems should capture one snapshot per operation/batch and retain it throughout that operation. The legacy `GetAssets()`, `FindById()`, and `FindByPath()` reference/pointer APIs are retained for compatibility and must not be retained across concurrent `Scan()` or `Clear()`; they do not provide snapshot lifetime guarantees.
