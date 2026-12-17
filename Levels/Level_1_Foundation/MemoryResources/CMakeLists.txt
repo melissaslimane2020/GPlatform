@@ -44,7 +44,11 @@ install(TARGETS GPlatformLevel1MemoryResources EXPORT EngineMemoryTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+# WorldResourceOwnership is an in-tree Scene lifecycle integration. It depends
+# on WorldLifecycleManager owned outside the standalone EngineMemory package,
+# so do not export a header whose dependency closure is absent from this package.
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    PATTERN "GPlatform/Scene/WorldResourceOwnership.hpp" EXCLUDE)
 install(FILES ../../../Engine/include/Engine/Core/Error.hpp
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Engine/Core)
 install(EXPORT EngineMemoryTargets
@@ -62,24 +66,44 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformMemoryModuleTests Tests/Unit/MemoryModuleTests.cpp)
     target_link_libraries(GPlatformMemoryModuleTests PRIVATE GPlatformLevel1MemoryResources)
     target_compile_features(GPlatformMemoryModuleTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformMemoryModuleTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(GPlatformMemoryModuleTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
     add_test(NAME GPlatform.MemoryModule COMMAND GPlatformMemoryModuleTests)
     set_tests_properties(GPlatform.MemoryModule PROPERTIES LABELS "memory;unit;lifetime;concurrency")
 
     add_executable(GPlatformBudgetAllocatorTests Tests/Unit/BudgetAllocatorTests.cpp)
     target_link_libraries(GPlatformBudgetAllocatorTests PRIVATE GPlatformLevel1MemoryResources)
     target_compile_features(GPlatformBudgetAllocatorTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformBudgetAllocatorTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(GPlatformBudgetAllocatorTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
     add_test(NAME GPlatform.BudgetAllocator COMMAND GPlatformBudgetAllocatorTests)
     set_tests_properties(GPlatform.BudgetAllocator PROPERTIES LABELS "memory;allocator;unit;concurrency")
 
     add_executable(GPlatformMemoryIntegrationTests Tests/Integration/MemoryIntegrationTests.cpp)
     target_link_libraries(GPlatformMemoryIntegrationTests PRIVATE GPlatformLevel1MemoryResources)
     target_compile_features(GPlatformMemoryIntegrationTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformMemoryIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(GPlatformMemoryIntegrationTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
     add_test(NAME GPlatform.MemoryIntegration COMMAND GPlatformMemoryIntegrationTests)
     set_tests_properties(GPlatform.MemoryIntegration PROPERTIES LABELS "memory;integration;pmr;pool")
 
     add_executable(GPlatformMemorySafetyTests Tests/Security/MemorySafetyTests.cpp)
     target_link_libraries(GPlatformMemorySafetyTests PRIVATE GPlatformLevel1MemoryResources)
     target_compile_features(GPlatformMemorySafetyTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformMemorySafetyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(GPlatformMemorySafetyTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
     add_test(NAME GPlatform.MemorySafety COMMAND GPlatformMemorySafetyTests)
     set_tests_properties(GPlatform.MemorySafety PROPERTIES LABELS "memory;security;guarded")
 
