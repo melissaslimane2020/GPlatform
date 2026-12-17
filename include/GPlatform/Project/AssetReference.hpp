@@ -55,5 +55,7 @@ namespace GPlatform::Project
         std::filesystem::path lastKnownRelativePath;
         std::string contentSha256;
         RegistryNamespace registryNamespace;
+
+        friend bool operator==(const AssetReference&, const AssetReference&) = default;
     };
 }
