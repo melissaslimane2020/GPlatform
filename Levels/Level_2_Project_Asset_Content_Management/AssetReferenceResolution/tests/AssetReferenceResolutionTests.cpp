@@ -35,10 +35,30 @@ int main()
     const auto original = registry.GetAssets().front();
 
     AssetReferenceResolver resolver(registry, root, "Assets");
+    Require(resolver.IsContextValid());
+    AssetReferenceResolver invalidResolver(registry, root / "missing-project", "Assets");
+    Require(!invalidResolver.IsContextValid());
+    Require(invalidResolver.Resolve({}).status == AssetReferenceStatus::InvalidRegistryContext);
+
     AssetReference direct{original.id, original.type, original.relativePath, original.metadata.sha256};
     auto resolved = resolver.Resolve(direct);
     Require(resolved.status == AssetReferenceStatus::ResolvedByGuid);
     Require(resolved.IsResolved() && resolved.asset.id == original.id);
+
+    auto uppercaseDigest = direct;
+    for (auto& ch : uppercaseDigest.contentSha256)
+        if (ch >= 'a' && ch <= 'f') ch = static_cast<char>(ch - 'a' + 'A');
+    Require(resolver.Resolve(uppercaseDigest).status == AssetReferenceStatus::ResolvedByGuid);
+    AssetReference malformedDigest = direct;
+    malformedDigest.contentSha256 = "not-a-sha256";
+    Require(resolver.Resolve(malformedDigest).status == AssetReferenceStatus::HashMalformed);
+
+    AssetReference guidTypeConflict = direct;
+    guidTypeConflict.expectedType = AssetType::Texture;
+    Require(resolver.Resolve(guidTypeConflict).status == AssetReferenceStatus::TypeMismatch);
+    AssetReference guidContentConflict = direct;
+    guidContentConflict.contentSha256 = std::string(64, '0');
+    Require(resolver.Resolve(guidContentConflict).status == AssetReferenceStatus::ContentMismatch);
 
     // A moved/renamed asset receives a new path identity on scan. Its verified
     // digest safely recovers the stale reference without relying on its filename.
@@ -67,7 +87,17 @@ int main()
     // A known digest cannot be rebound to an asset of the wrong declared type.
     AssetReference wrongType{"missing", AssetType::Texture, {}, original.metadata.sha256};
     resolved = resolver.Resolve(wrongType);
-    Require(resolved.status == AssetReferenceStatus::Missing);
+    Require(resolved.status == AssetReferenceStatus::TypeMismatch);
+
+    // Path identity also reports a type conflict instead of disguising it as missing.
+    AssetReference pathWrongType{"deleted-guid", AssetType::Texture, original.relativePath, {}};
+    Require(resolver.Resolve(pathWrongType).status == AssetReferenceStatus::TypeMismatch);
+
+    // A caller can disable both recovery channels for strict identity-only checks.
+    ResolutionPolicy strictPolicy{};
+    strictPolicy.allowLegacyPath = false;
+    strictPolicy.allowContentRecovery = false;
+    Require(resolver.Resolve(ambiguous, strictPolicy).status == AssetReferenceStatus::Missing);
 
     // Traversal and absolute paths are rejected before registry lookup.
     AssetReference unsafe{"", AssetType::Unknown, "../outside.bin", {}};
