@@ -279,6 +279,10 @@ ImportResult<std::vector<DependencyFileStamp>> DependencyAwareArtifactStore::Dis
         result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::InvalidRequest,sourceRelativePath,"Dependency discovery requires a ready store and a source path."));
         return result;
     }
+    if(cancellation.stop_requested()) {
+        result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::ImportFailed,sourceRelativePath,"Dependency discovery cancelled before traversal."));
+        return result;
+    }
     struct Pending { std::filesystem::path path; AssetType type; };
     std::vector<Pending> queue{{sourceRelativePath.lexically_normal(),sourceType}};
     std::unordered_set<std::wstring> visited;
