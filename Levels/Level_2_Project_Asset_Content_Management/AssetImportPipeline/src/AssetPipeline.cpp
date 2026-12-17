@@ -173,7 +173,7 @@ namespace GPlatform::Project
         if (!pathResolver.ResolveProjectFile(record->relativePath, importLimits, resolvedSource, pathDiagnostic))
             return {};
         const auto absolutePath = resolvedSource.absolutePath;
-        return m_resources.Load<MeshAsset>(absolutePath, [this, record, pathResolver, importLimits, absolutePath](const std::filesystem::path& path)
+        auto loadedMesh = m_resources.Load<MeshAsset>(absolutePath, [this, record, pathResolver, importLimits, absolutePath](const std::filesystem::path& path)
         {
             auto extension = path.extension().wstring();
             std::transform(extension.begin(), extension.end(), extension.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
@@ -222,6 +222,16 @@ namespace GPlatform::Project
             }
             return mesh;
         });
+        if (!loadedMesh) return {};
+        for (const auto& material : loadedMesh->materials)
+        {
+            const auto& embedded = material.embeddedDiffuseTexture;
+            if (embedded && (embedded->width > importLimits.maxImageDimension ||
+                embedded->height > importLimits.maxImageDimension ||
+                embedded->rgba8.size() > importLimits.maxDecodedImageBytes))
+                return {};
+        }
+        return loadedMesh;
     }
 
     std::shared_ptr<MeshAsset> AssetPipeline::ImportNativeMesh(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
@@ -357,10 +367,15 @@ namespace GPlatform::Project
         AssetImport::ImportDiagnostic pathDiagnostic;
         if (!pathResolver.ResolveProjectFile(record->relativePath, importLimits, resolvedSource, pathDiagnostic))
             return {};
-        return m_resources.Load<TextureAsset>(resolvedSource.absolutePath, [importLimits](const std::filesystem::path& path)
+        auto texture = m_resources.Load<TextureAsset>(resolvedSource.absolutePath, [importLimits](const std::filesystem::path& path)
         {
             return ImportTexture(path, importLimits);
         });
+        if (!texture || texture->width > importLimits.maxImageDimension ||
+            texture->height > importLimits.maxImageDimension ||
+            texture->rgba8.size() > importLimits.maxDecodedImageBytes)
+            return {};
+        return texture;
     }
 
     std::shared_ptr<MaterialDefinition> AssetPipeline::LoadMaterialById(const std::string& assetId, const AssetImport::ImportLimits& limits) const
