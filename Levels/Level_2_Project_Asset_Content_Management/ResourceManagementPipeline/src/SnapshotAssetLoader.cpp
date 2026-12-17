@@ -67,23 +67,8 @@ namespace GPlatform::Resources
                     if (found != library->materials.end()) material = *found;
                 }
             }
-            for (auto& material : mesh->materials)
-            {
-                if (cancellation.stop_requested()) return {};
-                if (material.diffuseTexture.empty()) continue;
-                if (++dependencyCount > limits.maxDependencies) return {};
-                const auto materialSource = material.sourcePath.empty()
-                    ? resolved.absolutePath : material.sourcePath;
-                auto textureReference = material.diffuseTexture;
-                if (textureReference.is_absolute())
-                    textureReference = textureReference.lexically_relative(materialSource.parent_path());
-                Project::AssetImport::ResolvedAssetFile textureFile;
-                if (!resolver.ResolveDependencyFile(materialSource, textureReference,
-                    limits, textureFile, diagnostic)) return {};
-                auto texture = Project::AssetPipeline::ImportTexture(textureFile.absolutePath, limits);
-                if (!texture || cancellation.stop_requested()) return {};
-                material.embeddedDiffuseTexture = std::move(texture);
-            }
+            // Diffuse textures are intentionally not decoded as part of the mesh.
+            // SnapshotAssetDependencyGraphBuilder resolves them into independent cache entries.
             mesh->sourcePath = resolved.absolutePath;
             result->value = std::shared_ptr<const Project::MeshAsset>(std::move(mesh));
             break;
