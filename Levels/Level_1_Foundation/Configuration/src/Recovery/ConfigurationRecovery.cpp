@@ -8,6 +8,7 @@
 #include <iterator>
 #include <string>
 #include <variant>
+#include <utility>
 #include <string_view>
 
 namespace GPlatform::Configuration {
