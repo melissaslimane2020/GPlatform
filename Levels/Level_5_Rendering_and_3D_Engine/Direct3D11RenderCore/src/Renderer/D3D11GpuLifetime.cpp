@@ -11,6 +11,9 @@ namespace GPlatform::Renderer
     bool D3D11GpuLifetime::Initialize(ID3D11Device* device, ID3D11DeviceContext* context) noexcept
     {
         if (!device || !context || m_initialized) return false;
+        D3D11_QUERY_DESC queryDescription{};
+        queryDescription.Query = D3D11_QUERY_EVENT;
+        if (FAILED(device->CreateQuery(&queryDescription, &m_completionQuery))) return false;
         m_device = device;
         m_context = context;
         m_renderThread = std::this_thread::get_id();
@@ -65,22 +68,15 @@ namespace GPlatform::Renderer
     bool D3D11GpuLifetime::Process() noexcept
     {
         if (!CheckThread() || !PollCompleted()) return false;
+        // Keep at most one submitted batch outstanding so the preallocated event
+        // query can be safely reused only after GetData reports completion.
+        if (!m_inFlight.empty()) return true;
 
-        {
-            std::lock_guard lock(m_mutex);
-            if (m_work.empty() && m_retire.empty() && m_retireCpu.empty()) return true;
-        }
-
-        // Allocate the completion query before taking queued work or retirement
-        // references. If query creation fails, all work and CPU references remain queued.
-        D3D11_QUERY_DESC description{};
-        description.Query = D3D11_QUERY_EVENT;
         InFlightBatch batch;
-        if (FAILED(m_device->CreateQuery(&description, &batch.completion))) return false;
-
         std::deque<Work> work;
         {
             std::lock_guard lock(m_mutex);
+            if (m_work.empty() && m_retire.empty() && m_retireCpu.empty()) return true;
             work.swap(m_work);
             batch.retained.swap(m_retire);
             batch.retainedCpu.swap(m_retireCpu);
@@ -93,17 +89,15 @@ namespace GPlatform::Renderer
             catch (...) { workFailed = true; }
         }
 
-        // End is ordered after every immediate-context command executed above.
-        m_context->End(batch.completion.Get());
+        m_context->End(m_completionQuery.Get());
         try
         {
             m_inFlight.push_back(std::move(batch));
         }
         catch (...)
         {
-            // Do not release the batch's resources on an allocation failure.
-            // Wait for its already-issued event query before the local batch dies.
-            while (m_context->GetData(batch.completion.Get(), nullptr, 0, 0) == S_FALSE)
+            // Keep all CPU/GPU references alive until the event query completes.
+            while (m_context->GetData(m_completionQuery.Get(), nullptr, 0, 0) == S_FALSE)
                 Sleep(1);
             return false;
         }
@@ -112,13 +106,11 @@ namespace GPlatform::Renderer
 
     bool D3D11GpuLifetime::PollCompleted() noexcept
     {
-        while (!m_inFlight.empty())
-        {
-            const HRESULT result = m_context->GetData(m_inFlight.front().completion.Get(), nullptr, 0, 0);
-            if (result == S_FALSE) break;
-            if (FAILED(result)) return false;
-            m_inFlight.pop_front();
-        }
+        if (m_inFlight.empty()) return true;
+        const HRESULT result = m_context->GetData(m_completionQuery.Get(), nullptr, 0, 0);
+        if (result == S_FALSE) return true;
+        if (FAILED(result)) return false;
+        m_inFlight.pop_front();
         return true;
     }
 
@@ -143,6 +135,7 @@ namespace GPlatform::Renderer
         m_retire.clear();
         m_retireCpu.clear();
         m_inFlight.clear();
+        m_completionQuery.Reset();
         m_context.Reset();
         m_device.Reset();
         m_initialized = false;
