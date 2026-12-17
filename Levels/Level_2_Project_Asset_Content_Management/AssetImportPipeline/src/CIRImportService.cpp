@@ -84,7 +84,13 @@ ImportResult<CIRDocument> CIRImportService::ImportAndPublish(
 std::vector<std::string> CIRImportService::ScheduleReimportsForChangedDependency(
  const std::filesystem::path&changedRelativePath,Core::JobPriority priority){
  std::vector<std::string> scheduled;
- const auto affected=m_artifacts.FindInvalidatedDependents(changedRelativePath);
+ auto scanPath=changedRelativePath;
+ if(!changedRelativePath.empty()) {
+  std::error_code fileError;
+  if(!std::filesystem::is_regular_file(m_artifacts.ProjectRoot()/changedRelativePath,fileError)||fileError)
+   scanPath.clear(); // directory changes, deletions and renames require a full manifest freshness scan
+ }
+ const auto affected=m_artifacts.FindInvalidatedDependents(scanPath);
  for(const auto&id:affected){
   const auto manifest=m_artifacts.Load(id);if(!manifest)continue;
   const auto type=DetectAssetType(manifest.value->source.relativePath);
