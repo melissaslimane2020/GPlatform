@@ -3,7 +3,7 @@
 | Layer | Files | Responsibility |
 |---|---|---|
 | Build | `CMakeLists.txt`, `cmake/*` | Static target, installable package, and Level 1-owned unit/integration/safety test registration |
-| Core | `include/Engine/Memory/MemoryTypes.hpp`, `MemoryConfig.hpp`, `MemoryErrors.hpp` | Shared contracts |
+| Core | `include/Engine/Memory/MemoryTypes.hpp`, `MemoryConfig.hpp`, `MemoryErrors.hpp`, `IAllocator.hpp` | Shared contracts and Level 1-owned operation results |
 | Allocation | `include/Engine/Memory/Allocator.hpp`, `src/Memory/Allocator.cpp` | Heap, tracking, budget, governed, guarded and pool allocators |
 | Fixed audio pool | `include/GPlatform/Audio/FixedMemoryPool.hpp` | Header-only, bounded fixed-block allocator used by Audio |
 | Manager | `include/Engine/Memory/MemoryManager.hpp`, `src/Memory/MemoryManager.cpp` | Category quotas and pools |
