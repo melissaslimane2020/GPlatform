@@ -55,8 +55,10 @@ namespace GPlatform::Project
     class AssetRegistry final
     {
     public:
-        void Clear() noexcept;
+        void Clear();
         [[nodiscard]] bool Scan(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory);
+        // Legacy view: not safe to retain across Scan/Clear. Concurrent consumers must
+        // capture one immutable snapshot and retain it for the full operation.
         [[nodiscard]] const std::vector<AssetRecord>& GetAssets() const noexcept { return m_assets; }
         [[nodiscard]] std::shared_ptr<const AssetRegistrySnapshot> CaptureSnapshot() const;
         [[nodiscard]] const AssetRecord* FindById(const std::string& id) const noexcept;
