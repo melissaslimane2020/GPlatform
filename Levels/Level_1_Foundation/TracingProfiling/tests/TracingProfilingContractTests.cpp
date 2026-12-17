@@ -92,9 +92,24 @@ int main() {
     assert(frame.totalMs == 30.0);
     assert(frame.minMs == 10.0);
     assert(frame.maxMs == 20.0);
+    assert(frame.p50Ms == 10.0);
+    assert(frame.p90Ms == 20.0);
+    assert(frame.p95Ms == 20.0);
+    assert(frame.p99Ms == 20.0);
     assert(profile.entries.at("scope").calls == 1);
     profiler.Reset();
     assert(profiler.Snapshot().entries.empty());
+    Profiler boundedProfiler(1, 2);
+    boundedProfiler.Record("bounded", 1.0);
+    boundedProfiler.Record("bounded", 2.0);
+    boundedProfiler.Record("bounded", 3.0);
+    boundedProfiler.Record("second-name", 4.0);
+    const auto boundedProfile = boundedProfiler.Snapshot();
+    assert(boundedProfile.entries.size() == 1);
+    assert(boundedProfile.entries.at("bounded").p50Ms == 2.0);
+    assert(boundedProfile.entries.at("bounded").p99Ms == 3.0);
+    assert(boundedProfile.droppedSamples == 1);
+    assert(boundedProfile.droppedEntries == 1);
 
     const auto token = CaptureTraceContext();
     std::atomic<bool> propagated{false};
