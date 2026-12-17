@@ -216,6 +216,7 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
         mesh.vertices.resize(src->mNumVertices);
         std::vector<std::vector<std::pair<std::uint32_t,float>>> influences(src->mNumVertices);
         for(unsigned vi=0;vi<src->mNumVertices;++vi) {
+            if((vi&1023U)==0U && cancellation.stop_requested()) { result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Normalize,ImportError::ImportFailed,resolved.absolutePath,"CIR vertex conversion cancelled.",vi,0}); return result; }
             auto& v=mesh.vertices[vi];
             if(src->HasPositions()) {
                 if(!Finite(src->mVertices[vi])) {
@@ -229,6 +230,7 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
             if(src->HasTextureCoords(0)) v.uv0={src->mTextureCoords[0][vi].x,src->mTextureCoords[0][vi].y};
         }
         for(unsigned fi=0;fi<src->mNumFaces;++fi) {
+            if((fi&1023U)==0U && cancellation.stop_requested()) { result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Normalize,ImportError::ImportFailed,resolved.absolutePath,"CIR face conversion cancelled.",fi,0}); return result; }
             const auto& face=src->mFaces[fi]; if(face.mNumIndices!=3) continue;
             if(totalIndices>limits.maxIndices || limits.maxIndices-totalIndices<3) {
                 result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
@@ -251,16 +253,19 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
                 resolved.absolutePath,"CIR aggregate working-memory budget exceeded by skin data.",mi,0}); return result;
         }
         for(unsigned bi=0;bi<src->mNumBones;++bi) {
+            if(cancellation.stop_requested()) { result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Normalize,ImportError::ImportFailed,resolved.absolutePath,"CIR bone conversion cancelled.",bi,0}); return result; }
             const aiBone* bone=src->mBones[bi]; if(!bone) continue;
             const std::uint32_t boneIndex=static_cast<std::uint32_t>(mesh.bones.size());
             mesh.bones.push_back({bone->mName.C_Str(),Convert(bone->mOffsetMatrix)});
             for(unsigned wi=0;wi<bone->mNumWeights;++wi) {
+                if((wi&4095U)==0U && cancellation.stop_requested()) { result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Normalize,ImportError::ImportFailed,resolved.absolutePath,"CIR skin-weight conversion cancelled.",wi,0}); return result; }
                 const auto& weight=bone->mWeights[wi];
                 if(weight.mVertexId>=influences.size() || !std::isfinite(weight.mWeight) || weight.mWeight<=0) continue;
                 influences[weight.mVertexId].push_back({boneIndex,weight.mWeight});
             }
         }
         for(std::size_t vi=0;vi<mesh.vertices.size();++vi) {
+            if((vi&1023U)==0U && cancellation.stop_requested()) { result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Normalize,ImportError::ImportFailed,resolved.absolutePath,"CIR influence normalization cancelled.",vi,0}); return result; }
             auto& list=influences[vi];
             std::sort(list.begin(),list.end(),[](const auto& a,const auto& b){return a.second>b.second;});
             auto& v=mesh.vertices[vi]; float sum=0;
