@@ -11,7 +11,7 @@
 - [x] The canonical implementation files already present under Level 2 are the only source paths registered by the module.
 - [x] The former Level 6 implementation and nested Level 2 duplicate module paths have been removed after a complete recursive Git tree inventory showed those paths and their files; repository search found no additional source references.
 - [x] The former Level 6 roadmap was moved into this module's `docs/` before its old location was removed.
-- [x] A module-owned CTest executable now exercises GPACK v1/v2 extraction, payload round-trip, traversal rejection and refusal to overwrite an existing destination.
+- [x] A module-owned CTest executable now exercises GPACK v1/v2/v3 extraction, payload round-trip, valid v3 SHA-256 verification, corrupted v3 digest rejection, traversal rejection and refusal to overwrite an existing destination.
 - [x] GPACK v3 cooking now hashes the exact bytes streamed into the package and back-patches the digest; v2 no longer writes a digest field that its reader does not consume.
 
 ## Existing functional capabilities (source inspection)
