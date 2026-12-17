@@ -51,15 +51,25 @@ namespace GPlatform::Renderer
 
     bool D3D11GpuLifetime::Process() noexcept
     {
-        if (!CheckThread()) return false;
-        if (!PollCompleted()) return false;
+        if (!CheckThread() || !PollCompleted()) return false;
+
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_work.empty() && m_retire.empty()) return true;
+        }
+
+        // Allocate the completion query before taking queued work or retirement
+        // references. If query creation fails, all work and CPU references remain queued.
+        D3D11_QUERY_DESC description{};
+        description.Query = D3D11_QUERY_EVENT;
+        InFlightBatch batch;
+        if (FAILED(m_device->CreateQuery(&description, &batch.completion))) return false;
 
         std::deque<Work> work;
-        std::vector<Microsoft::WRL::ComPtr<IUnknown>> retained;
         {
             std::lock_guard lock(m_mutex);
             work.swap(m_work);
-            retained.swap(m_retire);
+            batch.retained.swap(m_retire);
         }
 
         bool workFailed = false;
@@ -69,28 +79,19 @@ namespace GPlatform::Renderer
             catch (...) { workFailed = true; }
         }
 
-        if (!work.empty() || !retained.empty())
+        // End is ordered after every immediate-context command executed above.
+        m_context->End(batch.completion.Get());
+        try
         {
-            D3D11_QUERY_DESC description{};
-            description.Query = D3D11_QUERY_EVENT;
-            InFlightBatch batch;
-            if (FAILED(m_device->CreateQuery(&description, &batch.completion)))
-            {
-                std::lock_guard lock(m_mutex);
-                m_retire.insert(m_retire.end(),
-                    std::make_move_iterator(retained.begin()), std::make_move_iterator(retained.end()));
-                return false;
-            }
-            batch.retained = std::move(retained);
-            m_context->End(batch.completion.Get());
-            try { m_inFlight.push_back(std::move(batch)); }
-            catch (...)
-            {
-                // Allocation failure must not release objects before the query completes.
-                while (m_context->GetData(batch.completion.Get(), nullptr, 0, 0) == S_FALSE)
-                    Sleep(1);
-                return false;
-            }
+            m_inFlight.push_back(std::move(batch));
+        }
+        catch (...)
+        {
+            // Do not release the batch's resources on an allocation failure.
+            // Wait for its already-issued event query before the local batch dies.
+            while (m_context->GetData(batch.completion.Get(), nullptr, 0, 0) == S_FALSE)
+                Sleep(1);
+            return false;
         }
         return PollCompleted() && !workFailed;
     }
