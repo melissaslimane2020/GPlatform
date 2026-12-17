@@ -25,6 +25,7 @@ namespace GPlatform::Renderer
         [[nodiscard]] bool BeginFrame(const float clearColor[4]) noexcept;
         void Present(bool vsync) noexcept;
         [[nodiscard]] bool RecoverDevice() noexcept;
+        [[nodiscard]] bool ReportDeviceFailure(HRESULT reason) noexcept;
         void RegisterDeviceResourceCallbacks(std::function<void()> onLost,
             std::function<bool(ID3D11Device*, std::uint64_t)> onRestored);
         [[nodiscard]] D3D11GpuLifetime& GpuLifetime() noexcept { return m_gpuLifetime; }
