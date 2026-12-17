@@ -42,9 +42,10 @@ This module owns D3D11 device/render-core lifecycle, swap-chain and frame-presen
 The D3D11 core now owns a render-thread submission/retirement queue:
 
 - Producers may enqueue upload or resource commands from worker threads. Commands execute FIFO on the render thread through the immediate context.
-- Each submitted batch ends with a reusable `D3D11_QUERY_EVENT`. The next batch is not submitted until `GetData` reports completion, so the event query is never reused while pending.
+- Each submitted batch ends with a reusable `D3D11_QUERY_EVENT`. At most one batch is in flight; the next batch is not submitted until `GetData` reports completion, so the event query is never reused while pending. This conservative policy prioritizes provable lifetime ordering over queue depth.
 - GPU COM references and caller-supplied `shared_ptr<void>` CPU payloads remain retained by the in-flight batch until the event query completes.
-- Healthy shutdown drains pending work and fences. Device-loss abandonment drops obsolete device-bound work and references because that device can no longer execute it.
+- Resize waits for the queue to become idle before releasing size-dependent render targets. Healthy shutdown drains pending work and fences before notifying resource owners to release their objects. Device-loss abandonment drops obsolete device-bound work and references because that device can no longer execute it.
+- The runtime video presenter now defers old frame textures/views and presenter pipeline objects through the same queue, and registers loss/recreation callbacks so its GPU objects are rebuilt after a successful device recovery.
 - `Present` and `ResizeBuffers` classify removed/reset/hung device results. `DeviceFailureReason()` exposes the removed reason when available.
 - `RecoverDevice()` recreates the D3D11 device, swap chain, back-buffer and depth resources, increments the device generation, and invokes registered resource-owner callbacks. Owners must release old-generation objects in `onLost` and rebuild from their authoritative CPU/asset source in `onRestored`. The core cannot infer or reload arbitrary higher-level asset data by itself.
 
