@@ -2,6 +2,7 @@
 
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Project/MediaArtifactCache.hpp"
+#include "GPlatform/Project/IMediaProcessingBackend.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -50,7 +51,7 @@ namespace GPlatform::Project
     class MediaProcessingService final
     {
     public:
-        MediaProcessingService() = default;
+        explicit MediaProcessingService(std::unique_ptr<IMediaProcessingBackend> backend = {});
         ~MediaProcessingService();
 
         MediaProcessingService(const MediaProcessingService&) = delete;
@@ -81,6 +82,7 @@ namespace GPlatform::Project
         std::filesystem::path m_assetRoot;
         std::filesystem::path m_cacheRoot;
         MediaArtifactCache m_artifactCache;
+        std::unique_ptr<IMediaProcessingBackend> m_backend;
         std::uint64_t m_nextJobId = 1;
         bool m_accepting = false;
         bool m_stopping = false;
