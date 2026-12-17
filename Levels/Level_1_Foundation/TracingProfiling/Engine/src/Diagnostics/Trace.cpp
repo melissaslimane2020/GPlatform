@@ -29,19 +29,36 @@ std::string EscapeJson(std::string_view value) {
 }
 }
 
+TraceRecorder::TraceRecorder(std::size_t capacity)
+    : capacity_((std::max)(std::size_t{1}, capacity)) { spans_.reserve(capacity_); }
+
 void TraceRecorder::add(std::string name, std::uint64_t begin, std::uint64_t end, std::thread::id thread) {
     std::lock_guard lock(mutex_);
-    spans_.push_back({std::move(name), begin, end, thread});
+    TraceSpan span{std::move(name), begin, end, thread};
+    if (spans_.size() < capacity_) spans_.push_back(std::move(span));
+    else { spans_[nextWrite_] = std::move(span); nextWrite_ = (nextWrite_ + 1) % capacity_; ++dropped_; }
 }
 
 std::vector<TraceSpan> TraceRecorder::snapshot() const {
     std::lock_guard lock(mutex_);
-    return spans_;
+    if (spans_.size() < capacity_ || nextWrite_ == 0) return spans_;
+    std::vector<TraceSpan> ordered;
+    ordered.reserve(spans_.size());
+    ordered.insert(ordered.end(), spans_.begin() + static_cast<std::ptrdiff_t>(nextWrite_), spans_.end());
+    ordered.insert(ordered.end(), spans_.begin(), spans_.begin() + static_cast<std::ptrdiff_t>(nextWrite_));
+    return ordered;
 }
 
 void TraceRecorder::clear() {
     std::lock_guard lock(mutex_);
     spans_.clear();
+    nextWrite_ = 0;
+    dropped_ = 0;
+}
+
+std::uint64_t TraceRecorder::dropped() const {
+    std::lock_guard lock(mutex_);
+    return dropped_;
 }
 
 std::string TraceRecorder::to_chrome_trace_json() const {
