@@ -102,7 +102,9 @@ namespace GPlatform::Timeline
                     static_cast<std::uint8_t>(Project::AssetType::Video) ||
                 (!reference.registryNamespace.projectId.value.empty() &&
                     !reference.registryNamespace.IsValid())) return false;
-            const auto relative = reference.lastKnownRelativePath.generic_string();
+            const auto encodedPath = reference.lastKnownRelativePath.generic_u8string();
+            const std::string relative(reinterpret_cast<const char*>(encodedPath.data()),
+                encodedPath.size());
             const auto& path = reference.lastKnownRelativePath;
             if (!path.empty())
             {
