@@ -501,6 +501,7 @@ void TestProfileActivationAndResolverLifecycle() {
     ConfigurationProfile second;
     second.name = "mobile";
     second.values.emplace("ui.scale", ConfigurationValue(0.9));
+    second.values.emplace("mobile.only", ConfigurationValue(true));
     assert(service.RegisterProfile(std::move(second)));
     assert(service.ActivateProfile("desktop"));
     assert(service.Resolve("render.mode").has_value());
@@ -520,12 +521,13 @@ void TestProfileActivationAndResolverLifecycle() {
     ConfigurationProfile restoredMobile;
     restoredMobile.name = "mobile";
     restoredMobile.values.emplace("ui.scale", ConfigurationValue(0.9));
+    restoredMobile.values.emplace("mobile.only", ConfigurationValue(true));
     assert(restored.RegisterProfile(std::move(restoredMobile)));
     assert(restored.Load());
     assert(restored.Snapshot().active_profile == "mobile");
     assert(restored.Snapshot().value_sources.at("ui.scale") == "profile:mobile");
     assert(restored.ActivateProfile("desktop"));
-    assert(!restored.Snapshot().values.contains("ui.scale") == false);
+    assert(!restored.Snapshot().values.contains("mobile.only"));
     assert(restored.Snapshot().active_profile == "desktop");
 
     TestConfigurationProvider machinePolicy({{"security.read_only", ConfigurationValue(true)}});
