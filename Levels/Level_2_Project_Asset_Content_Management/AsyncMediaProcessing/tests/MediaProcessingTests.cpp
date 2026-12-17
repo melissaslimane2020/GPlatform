@@ -460,6 +460,7 @@ int main()
     WriteWave(retryWave);
     GPlatform::Project::MediaProcessingService retryService(std::make_unique<RetryBackend>());
     Require(retryService.Start(retryRoot, fs::path(L"Assets"), 1));
+    const auto retryStarted = std::chrono::steady_clock::now();
     const auto retryId = retryService.Enqueue(makeRecord(retryWave, "retry-asset"));
     Require(retryId != 0);
     const auto retryDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -472,6 +473,7 @@ int main()
     } while (std::chrono::steady_clock::now() < retryDeadline);
     Require(snapshot.state == GPlatform::Project::MediaJobState::Completed);
     Require(snapshot.attemptCount == 3);
+    Require(std::chrono::steady_clock::now() - retryStarted >= std::chrono::milliseconds(700));
     retryService.Shutdown();
 
     // Persistence: graceful shutdown preserves queued work, and a fresh service restores
