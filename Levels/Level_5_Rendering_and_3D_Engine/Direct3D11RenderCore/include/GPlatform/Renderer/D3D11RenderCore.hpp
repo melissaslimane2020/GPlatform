@@ -69,6 +69,7 @@ namespace GPlatform::Renderer
         UINT m_height = 1;
         HWND m_window = nullptr;
         bool m_deviceLost = false;
+        bool m_resourcesNotifiedLost = false;
         HRESULT m_deviceFailureReason = S_OK;
         std::uint64_t m_deviceGeneration = 0;
         D3D11GpuLifetime m_gpuLifetime;
