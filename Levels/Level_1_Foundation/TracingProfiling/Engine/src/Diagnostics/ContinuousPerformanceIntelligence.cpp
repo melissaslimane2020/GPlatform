@@ -21,8 +21,13 @@ std::uint64_t ContinuousPerformanceIntelligence::now_ns() noexcept {
 }
 ContinuousPerformanceIntelligence::ContinuousPerformanceIntelligence(PerformancePolicy p):policy_(p) {
     if(policy_.minimum_current_samples==0) policy_.minimum_current_samples=1;
+    policy_.minimum_current_samples=(std::min)(policy_.minimum_current_samples,std::size_t{65536});
     if(policy_.current_window_capacity<policy_.minimum_current_samples) policy_.current_window_capacity=policy_.minimum_current_samples;
-    if(policy_.history_capacity==0) policy_.history_capacity=1;\n    policy_.history_capacity=(std::min)(policy_.history_capacity,std::size_t{1000000});\n    if(policy_.maximum_baselines==0) policy_.maximum_baselines=1;\n    policy_.maximum_baselines=(std::min)(policy_.maximum_baselines,std::size_t{4096});\n    policy_.current_window_capacity=(std::min)(policy_.current_window_capacity,std::size_t{65536});
+    if(policy_.history_capacity==0) policy_.history_capacity=1;
+    policy_.history_capacity=(std::min)(policy_.history_capacity,std::size_t{1000000});
+    if(policy_.maximum_baselines==0) policy_.maximum_baselines=1;
+    policy_.maximum_baselines=(std::min)(policy_.maximum_baselines,std::size_t{4096});
+    policy_.current_window_capacity=(std::min)(policy_.current_window_capacity,std::size_t{65536});
     if(!std::isfinite(policy_.regression_threshold)||policy_.regression_threshold<0) policy_.regression_threshold=0.05;
     if(!std::isfinite(policy_.noise_multiplier)||policy_.noise_multiplier<0) policy_.noise_multiplier=3.0;
 }
@@ -78,8 +83,10 @@ std::string ContinuousPerformanceIntelligence::export_csv() const {
         return escaped;
     };
     std::ostringstream out;
-    out << "# schema_version=1\n";
-    out << "metric,environment,status,baseline_median,current_median,baseline_mad,change_ratio,current_samples,timestamp_ns\n";
+    out << "# schema_version=1
+";
+    out << "metric,environment,status,baseline_median,current_median,baseline_mad,change_ratio,current_samples,timestamp_ns
+";
     for (const auto& assessment : rows) {
         out << csv(assessment.metric) << ',' << csv(assessment.environment) << ','
             << (assessment.status == PerformanceStatus::Regression ? "regression" :
@@ -89,7 +96,8 @@ std::string ContinuousPerformanceIntelligence::export_csv() const {
             << ',' << assessment.baseline_mad
             << ',' << assessment.change_ratio
             << ',' << assessment.current_samples
-            << ',' << assessment.timestamp_ns << '\n';
+            << ',' << assessment.timestamp_ns << '
+';
     }
     return out.str();
 }
