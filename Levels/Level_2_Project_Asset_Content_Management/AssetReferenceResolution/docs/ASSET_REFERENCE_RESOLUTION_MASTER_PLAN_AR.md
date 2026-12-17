@@ -6,6 +6,32 @@
 **نطاق المراجعة:** ملفات الوحدة، AssetRegistry، تسجيل البناء والاختبار في CMake، وحدود التكامل مع DependencyExtraction.  
 **الحالة:** وثيقة تخطيط؛ لا تعني أن التحسينات المقترحة قد نُفذت.
 
+**تحديث التنفيذ:** هذه الوثيقة بدأت كخطة تدقيق، لكن نُفّذت بالفعل أجزاء من المرحلتين 0 و1 وجزء من المرحلة 2. حالة التنفيذ التالية هي المرجع الأحدث عند وجود تعارض مع ملاحظات التدقيق التاريخية أدناه.
+
+### المنفّذ فعلياً في المصدر
+
+- تصحيح حالات `TypeMismatch` و`ContentMismatch` و`Missing`، وإضافة `HashMalformed` و`HashUnavailable` و`InvalidRegistryContext` و`IoError` مع إبقاء القيم الرقمية للحالات القديمة بترتيبها.
+- إضافة `ResolutionPolicy`؛ GUID الموجود هو المرجع الحاكم افتراضياً، ولا يسمح بتجاوز تعارضه إلا عند تفعيل سياسة ترحيل صريحة.
+- التحقق من SHA-256 (64 خانة hex) وتطبيعه إلى lowercase.
+- التحقق من وجود جذري المشروع والأصول، وتثبيت مساريهما canonical والتحقق من الاحتواء.
+- إضافة `AssetRegistrySnapshot` immutable مع generation وفهارس GUID/path/SHA-256. عمليات Validate الدفعي تستخدم snapshot واحداً بدلاً من مسح جميع الأصول لكل مرجع.
+- إضافة `OpenResolvedAsset()` و`SecureAssetHandle`: فحص مكونات المسار ورفض reparse points، فتح الملف بمقبض Windows، التحقق من المسار النهائي من المقبض نفسه، وحساب SHA-256 من المقبض المفتوح قبل تسليمه. `ReadAll()` يقرأ من المقبض نفسه مع حد أقصى للحجم.
+- إضافة اختبارات مصدرية للحالات الدقيقة، السياسات، snapshots، القراءة عبر المقبض، منع rename أثناء بقاء المقبض مفتوحاً، كشف تعديل الملف بعد Scan، ومحاولة symlink escape (تُنفذ فقط إذا سمحت صلاحيات Windows بإنشاء symlink).
+
+### ما لا يزال غير منفّذ
+
+- `ProjectId/RegistryNamespace` وترحيل schema للمراجع القديمة.
+- diagnostics غنية تشمل provenance وremediation وملخصات المرشحين.
+- ضمان thread-safety لكل واجهات Registry القديمة التي تعيد references/pointers؛ على المستهلكين المتزامنين استخدام `CaptureSnapshot()`.
+- `RebindPlan` وtransaction حفظ متعددة المستندات وjournal/undo عبر ProjectManagement.
+- ربط AssetCooking وContentBrowser وResourceManagement بعقد موحد لاستخدام secure handle.
+- cancellation/progress لدفعات Validate، واختبارات stress/performance/fuzz.
+- التحقق الفعلي من build وCTest؛ لم يتم تشغيلهما في هذه الدفعة.
+
+**حد أمني:** `Resolve()` وحدها تعيد نتيجة preflight تتضمن مساراً؛ المستهلك الذي سيقرأ bytes يجب أن يستخدم `OpenResolvedAsset()` ويحتفظ بـ`SecureAssetHandle`. إعادة فتح `AssetRecord::relativePath` بعد Resolve تلغي ضمان المقبض.
+
+---
+
 ---
 
 ## 1. الملخص التنفيذي
