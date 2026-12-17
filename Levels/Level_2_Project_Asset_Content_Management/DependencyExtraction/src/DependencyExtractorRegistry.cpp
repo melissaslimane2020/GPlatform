@@ -467,7 +467,7 @@ namespace GPlatform::Project
 
     DependencyExtractorRegistry::DependencyExtractorRegistry()
     {
-        RegisterSecure(AssetType::Model,[](const auto& root,const auto& path,const auto& read,auto& out,auto& error) {
+        RegisterSecure(AssetType::Model,[](const auto& root,const auto& path,const auto& read,std::stop_token cancellation,auto& out,auto& error) {
             const auto ext=Lower(path.extension().string());
             if(ext==".obj")return ExtractObj(root,path,read,cancellation,out,error);
             if(ext==".gltf"||ext==".glb")return ExtractGltf(root,path,read,cancellation,out,error);
@@ -485,7 +485,9 @@ namespace GPlatform::Project
         if(!extractor)return false;
         const auto found=std::find_if(m_extractors.begin(),m_extractors.end(),
             [&](const auto& item){return item.first==type;});
-        if(found!=m_extractors.end())return false;
+        const auto secureFound=std::find_if(m_secureExtractors.begin(),m_secureExtractors.end(),
+            [&](const auto& item){return item.first==type;});
+        if(found!=m_extractors.end()||secureFound!=m_secureExtractors.end())return false;
         m_extractors.emplace_back(type,std::move(extractor));
         return true;
     }
@@ -495,14 +497,16 @@ namespace GPlatform::Project
         if(!extractor)return false;
         const auto found=std::find_if(m_secureExtractors.begin(),m_secureExtractors.end(),
             [&](const auto& item){return item.first==type;});
-        if(found!=m_secureExtractors.end())return false;
+        const auto legacyFound=std::find_if(m_extractors.begin(),m_extractors.end(),
+            [&](const auto& item){return item.first==type;});
+        if(found!=m_secureExtractors.end()||legacyFound!=m_extractors.end())return false;
         m_secureExtractors.emplace_back(type,std::move(extractor));
         return true;
     }
 
     bool DependencyExtractorRegistry::ExtractSecure(AssetType type,const std::filesystem::path& projectRoot,
         const std::filesystem::path& assetPath,const FileReadCallback& read,
-        std::vector<AssetDependencyReference>& dependencies,std::string& error) const
+        std::vector<AssetDependencyReference>& dependencies,std::string& error,std::stop_token cancellation) const
     {
         const auto found=std::find_if(m_secureExtractors.begin(),m_secureExtractors.end(),
             [&](const auto& item){return item.first==type;});
