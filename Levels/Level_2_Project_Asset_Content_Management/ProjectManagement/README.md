@@ -44,7 +44,7 @@ Scene schema v9 writes typed `ASSET_REFERENCE` records containing GUID, expected
 
 `ProjectDocument::UndoLastAssetRebind()` requires the exact Timeline and Scene file set that participated in the last transaction. It restores the durable pre-images only when their committed post-image hashes still match, then reloads the restored documents. This supports Undo after application restart and prevents accidentally undoing an unrelated ProjectDocument transaction.
 
-The operation currently accepts at most 63 existing Scene documents plus one existing Timeline document per transaction, matching the transaction store's 64-file bound. Requiring existing regular files ensures post-restart Undo can reload every restored document. Scene paths and the Timeline path must be project-relative after canonicalization. AssetRegistry remains the only owner of the asset index; this workflow stores references in their owning Scene/Timeline documents and does not create a parallel asset database.
+The operation currently accepts at most 63 existing Scene documents plus one existing Timeline document per transaction, matching the transaction store's 64-file bound. Requiring existing regular files ensures post-restart Undo can reload every restored document. Scene and Timeline paths may be supplied as project-relative or absolute paths; their canonical targets must remain inside the project root. AssetRegistry remains the only owner of the asset index; this workflow stores references in their owning Scene/Timeline documents and does not create a parallel asset database.
 
 ## GPlatform level architecture and canonical placement
 
