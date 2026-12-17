@@ -65,6 +65,36 @@ int main()
     assert(retried.Valid() && retried.RequestId() != failed.RequestId());
     assert(retried.Status().Succeeded());
 
+    // Two parent resources share one independently cached dependency. Each parent
+    // owns a lease, so releasing either parent cannot make the child evictable.
+    assert(cache.SetProjectEpoch(3));
+    std::atomic<unsigned> dependencyLoads{0};
+    ResourceKey sharedTexture{"shared-texture-guid", 4, 1, 3, ResourceKind::Texture, "rgba8"};
+    const auto textureLoader = [&dependencyLoads](std::stop_token) -> std::shared_ptr<const void>
+    {
+        ++dependencyLoads;
+        return std::static_pointer_cast<const void>(std::make_shared<const int>(17));
+    };
+    auto parentOneDependency = cache.Request(sharedTexture, sizeof(int), textureLoader);
+    auto parentTwoDependency = cache.Request(sharedTexture, sizeof(int), textureLoader);
+    assert(parentOneDependency.Valid() && parentTwoDependency.Valid());
+    assert(parentOneDependency.RequestId() == parentTwoDependency.RequestId());
+    assert(parentOneDependency.Status().Succeeded() && parentTwoDependency.Status().Succeeded());
+    assert(dependencyLoads.load() == 1);
+    auto parentOneLease = parentOneDependency.TryAcquire();
+    auto parentTwoLease = parentTwoDependency.TryAcquire();
+    assert(parentOneLease && parentTwoLease);
+
+    cache.SetCpuBudget(0);
+    (void)cache.Trim();
+    assert(cache.GetStats().resident == 1);
+    parentOneLease = {};
+    (void)cache.Trim();
+    assert(cache.GetStats().resident == 1);
+    parentTwoLease = {};
+    (void)cache.Trim();
+    assert(cache.GetStats().resident == 0);
+
     auto invalid = cache.Request(ResourceKey{}, 0, loader);
     assert(invalid.Valid());
     assert(invalid.Status().error == ResourceError::InvalidKey);
