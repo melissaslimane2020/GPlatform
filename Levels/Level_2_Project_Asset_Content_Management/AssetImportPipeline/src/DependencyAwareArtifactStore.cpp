@@ -470,6 +470,41 @@ ImportResult<std::vector<std::byte>> DependencyAwareArtifactStore::ReadArtifact(
     return result;
 }
 
+ImportResult<BlobCollectionReport> DependencyAwareArtifactStore::CollectGarbage()
+{
+    std::scoped_lock lock(m_mutex);
+    ImportResult<BlobCollectionReport> result;
+    if(!m_ready) {
+        result.AddDiagnostic(Error(ImportStage::Publish,ImportError::ImportFailed,m_cacheRoot,
+            "Blob collection requires a ready artifact store."));
+        return result;
+    }
+    std::vector<ContentHash> retained;
+    std::error_code error;
+    const auto manifestRoot=m_cacheRoot/"manifests";
+    for(std::filesystem::directory_iterator it(manifestRoot,error),end;!error&&it!=end;it.increment(error)) {
+        const auto status=it->symlink_status(error);
+        if(error) break;
+        if(std::filesystem::is_symlink(status)||!std::filesystem::is_regular_file(status)||
+           it->path().extension()!=L".manifest") continue;
+        const auto manifest=ReadManifest(it->path());
+        // A corrupt manifest may still contain the only reference to a live blob.
+        // Abort the entire sweep rather than risk deleting data we cannot account for.
+        if(!manifest) {
+            result.AddDiagnostic(Error(ImportStage::Validate,ImportError::InvalidSourceData,it->path(),
+                "Garbage collection aborted: a committed manifest could not be validated."));
+            return result;
+        }
+        for(const auto& artifact:manifest.value->artifacts) retained.push_back(artifact.hash);
+    }
+    if(error) {
+        result.AddDiagnostic(Error(ImportStage::Validate,ImportError::ImportFailed,manifestRoot,
+            "Garbage collection aborted because the manifest directory could not be enumerated."));
+        return result;
+    }
+    return m_blobs.CollectGarbage(retained);
+}
+
 bool DependencyAwareArtifactStore::Invalidate(const std::string& assetId)
 {
     if(assetId.empty()) return false;
