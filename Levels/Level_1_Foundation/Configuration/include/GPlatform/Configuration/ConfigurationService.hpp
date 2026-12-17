@@ -1,5 +1,8 @@
 #pragma once
 #include "ConfigurationContext.hpp"
+#include "ConfigurationMigration.hpp"
+#include "ConfigurationProfileManager.hpp"
+#include "ConfigurationResolver.hpp"
 #include "ConfigurationDiagnostics.hpp"
 #include "ConfigurationSchema.hpp"
 #include "ConfigurationSnapshot.hpp"
@@ -10,6 +13,9 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
+#include <functional>
+#include <vector>
 namespace GPlatform::Configuration {
 class ConfigurationService {
     mutable std::mutex mutex_;
@@ -19,6 +25,13 @@ class ConfigurationService {
     std::shared_ptr<ConfigurationStore> store_;
     ConfigurationWatcher watcher_;
     ConfigurationDiagnostics diagnostics_;
+    ConfigurationMigration migrations_;
+    ConfigurationProfileManager profiles_;
+    ConfigurationResolver resolver_;
+    std::mutex lifecycle_mutex_;
+    std::string active_profile_;
+    std::vector<std::string> active_profile_keys_;
+    unsigned current_format_version_{1};
 
 public:
     explicit ConfigurationService(std::shared_ptr<ConfigurationStore> store = {});
@@ -28,6 +41,13 @@ public:
     ConfigurationTransaction BeginTransaction() const;
     ConfigurationResult<void> Commit(ConfigurationTransaction&);
     ConfigurationResult<void> Load();
+    ConfigurationResult<void> RegisterMigration(unsigned from_version,
+        std::function<ConfigurationResult<void>(ConfigurationSnapshot&)> migration);
+    ConfigurationResult<void> SetCurrentFormatVersion(unsigned version);
+    ConfigurationResult<void> RegisterProfile(ConfigurationProfile profile);
+    ConfigurationResult<void> ActivateProfile(const std::string& name);
+    void AddProviderLayer(const ConfigurationProvider& provider);
+    std::optional<ConfigurationValue> Resolve(const std::string& key) const;
     ConfigurationResult<void> Save();
     ConfigurationSnapshot Snapshot() const;
     ConfigurationWatcher& Watcher() noexcept { return watcher_; }
