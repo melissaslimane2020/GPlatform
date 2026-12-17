@@ -32,6 +32,24 @@ namespace
         static std::recursive_mutex mutex;
         return mutex;
     }
+
+    template<class Action>
+    class ScopeExit final
+    {
+    public:
+        explicit ScopeExit(Action action) : m_action(std::move(action)) {}
+        ScopeExit(const ScopeExit&) = delete;
+        ScopeExit& operator=(const ScopeExit&) = delete;
+        ~ScopeExit() noexcept
+        {
+            if (!m_active) return;
+            try { m_action(); } catch (...) {}
+        }
+        void Release() noexcept { m_active = false; }
+    private:
+        Action m_action;
+        bool m_active = true;
+    };
 }
 
 namespace GPlatform::Project
@@ -318,9 +336,6 @@ namespace GPlatform::Project
                     plan.status != RebindPlanStatus::NoChanges)) return false;
             if (plan.status == RebindPlanStatus::NoChanges) return true;
 
-            if (!ProjectFileTransactionStore::Begin(root, transactionFiles,
-                plan.registryNamespace.projectId.value, plan.registryGeneration)) return false;
-
             const std::vector<AssetReference> originalReferences = references;
             std::vector<std::pair<std::string, AssetReference>> originalTimelineReferences;
             originalTimelineReferences.reserve(timelineReferenceIndices.size());
@@ -331,21 +346,34 @@ namespace GPlatform::Project
             originalDirty.reserve(scenes.size());
             for (const auto* scene : scenes) originalDirty.push_back(scene->dirty);
 
+            if (!ProjectFileTransactionStore::Begin(root, transactionFiles,
+                plan.registryNamespace.projectId.value, plan.registryGeneration)) return false;
+
             auto rollback = [&]() noexcept
             {
-                if (plan.applied) (void)resolver.UndoRebindPlan(references, plan);
-                for (std::size_t i = 0; i < references.size(); ++i)
-                    if (sceneBindings[i]) sceneBindings[i](references[i]);
-                (void)timeline.SetClipAssetReferences(originalTimelineReferences);
+                if (plan.applied)
+                {
+                    (void)resolver.UndoRebindPlan(references, plan);
+                    for (std::size_t i = 0; i < references.size(); ++i)
+                    {
+                        if (!sceneBindings[i]) continue;
+                        try { sceneBindings[i](references[i]); } catch (...) {}
+                    }
+                    try { (void)timeline.SetClipAssetReferences(originalTimelineReferences); }
+                    catch (...) {}
+                }
                 for (std::size_t i = 0; i < scenes.size(); ++i) scenes[i]->dirty = originalDirty[i];
                 return ProjectFileTransactionStore::Recover(root);
             };
-
-            if (!resolver.ApplyRebindPlan(references, plan))
+            ScopeExit rollbackGuard(rollback);
+            auto fail = [&]() noexcept
             {
-                (void)ProjectFileTransactionStore::Recover(root);
+                (void)rollback();
+                rollbackGuard.Release();
                 return false;
-            }
+            };
+
+            if (!resolver.ApplyRebindPlan(references, plan)) return fail();
             for (std::size_t i = 0; i < references.size(); ++i)
                 if (sceneBindings[i]) sceneBindings[i](references[i]);
 
@@ -354,32 +382,18 @@ namespace GPlatform::Project
             for (std::size_t i = 0; i < timelineReferenceIndices.size(); ++i)
                 updatedTimelineReferences.emplace_back(timelineClipIds[i],
                     references[timelineReferenceIndices[i]]);
-            if (!timeline.SetClipAssetReferences(updatedTimelineReferences))
-            {
-                (void)rollback();
-                return false;
-            }
+            if (!timeline.SetClipAssetReferences(updatedTimelineReferences)) return fail();
 
-            if (!Timeline::TimelineSerializer::Save(timeline, timelineFile))
-            {
-                (void)rollback();
-                return false;
-            }
+            if (!Timeline::TimelineSerializer::Save(timeline, timelineFile)) return fail();
             for (std::size_t i = 0; i < scenes.size(); ++i)
             {
                 const auto sceneFile = std::filesystem::weakly_canonical(scenePaths[i]);
-                if (!Scene::SceneSerializer::Save(*scenes[i], sceneFile))
-                {
-                    (void)rollback();
-                    return false;
-                }
+                if (!Scene::SceneSerializer::Save(*scenes[i], sceneFile)) return fail();
             }
-            if (!ProjectFileTransactionStore::Commit(root))
-            {
-                (void)rollback();
-                return false;
-            }
+            if (!ProjectFileTransactionStore::Commit(root)) return fail();
+
             for (auto* scene : scenes) scene->dirty = false;
+            rollbackGuard.Release();
             return true;
         }
         catch (...) { return false; }
