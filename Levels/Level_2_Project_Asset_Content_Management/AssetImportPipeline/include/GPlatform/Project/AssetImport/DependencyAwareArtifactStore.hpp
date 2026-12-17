@@ -64,6 +64,7 @@ namespace GPlatform::Project::AssetImport
         DependencyAwareArtifactStore(std::filesystem::path projectRoot,std::filesystem::path cacheRoot);
         [[nodiscard]] bool IsReady() const noexcept;
         [[nodiscard]] const std::filesystem::path& ProjectRoot() const noexcept { return m_reader.ProjectRoot(); }
+        [[nodiscard]] const std::filesystem::path& CacheRoot() const noexcept { return m_cacheRoot; }
         [[nodiscard]] ImportResult<std::vector<std::byte>> ReadSource(
             const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<DependencyFileStamp> Capture(
@@ -83,6 +84,8 @@ namespace GPlatform::Project::AssetImport
             const std::string& assetId,const std::string& logicalName,
             std::uint64_t maxBytes=512ULL*1024ULL*1024ULL) const;
         [[nodiscard]] bool Invalidate(const std::string& assetId);
+        // Fail-closed collection: if any manifest is unreadable, no blob is deleted.
+        [[nodiscard]] ImportResult<BlobCollectionReport> CollectGarbage();
     private:
         [[nodiscard]] std::filesystem::path ManifestPath(const std::string& assetId) const;
         [[nodiscard]] bool WriteManifestAtomically(const std::filesystem::path& path,
