@@ -111,7 +111,7 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization)
 file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
-    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformRuntime GPlatformD3D11RenderCore GPlatformModelRendering GPlatformD3D11RuntimeRenderer GPlatform GPlatformPlayer GPlatformCooker)
+    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformRuntime GPlatformD3D11RenderCore GPlatformModelRendering GPlatformD3D11RuntimeRenderer GPlatformPlayerHost GPlatform GPlatformPlayer GPlatformCooker)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             get_target_property(target_type ${target} TYPE)
