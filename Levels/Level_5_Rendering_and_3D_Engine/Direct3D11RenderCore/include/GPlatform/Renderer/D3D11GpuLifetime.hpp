@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 
 #include <cstddef>
+#include <atomic>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -55,6 +56,6 @@ namespace GPlatform::Renderer
         std::deque<Work> m_work;
         std::vector<Microsoft::WRL::ComPtr<IUnknown>> m_retire;
         std::deque<InFlightBatch> m_inFlight;
-        bool m_initialized = false;
+        std::atomic_bool m_initialized{false};
     };
 }
