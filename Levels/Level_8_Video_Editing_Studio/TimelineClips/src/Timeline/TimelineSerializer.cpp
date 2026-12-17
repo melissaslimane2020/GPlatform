@@ -14,7 +14,7 @@ namespace GPlatform::Timeline
     namespace
     {
         constexpr std::array<char, 8> Magic{'G','P','L','T','L','N','0','1'};
-        constexpr std::uint32_t Version = 4;
+        constexpr std::uint32_t Version = 5;
         constexpr std::uint32_t MaxTracks = 256;
         constexpr std::uint32_t MaxClips = 100000;
         constexpr std::uint32_t MaxTransitions = 100000;
@@ -57,6 +57,64 @@ namespace GPlatform::Timeline
             value.resize(size);
             if (size != 0) stream.read(value.data(), static_cast<std::streamsize>(size));
             return stream.good();
+        }
+
+        bool WriteAssetReference(std::ostream& out, const Project::AssetReference& reference,
+            const std::string& legacyAssetId)
+        {
+            const bool present = !reference.assetGuid.empty();
+            if (!WriteBool(out, present)) return false;
+            if (!present) return true;
+            if (reference.assetGuid != legacyAssetId ||
+                static_cast<std::uint8_t>(reference.expectedType) >
+                    static_cast<std::uint8_t>(Project::AssetType::Video) ||
+                (!reference.registryNamespace.projectId.value.empty() &&
+                    !reference.registryNamespace.IsValid())) return false;
+            const auto relative = reference.lastKnownRelativePath.generic_string();
+            const auto& path = reference.lastKnownRelativePath;
+            if (!path.empty())
+            {
+                if (path.is_absolute() || path.has_root_name() || path.has_root_directory()) return false;
+                for (const auto& part : path)
+                    if (part == L"." || part == L"..") return false;
+            }
+            if (!reference.contentSha256.empty())
+            {
+                if (reference.contentSha256.size() != 64) return false;
+                for (const unsigned char ch : reference.contentSha256)
+                    if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+            }
+            return WriteString(out, reference.assetGuid) &&
+                WriteEnum(out, reference.expectedType) &&
+                WriteString(out, relative) &&
+                WriteString(out, reference.contentSha256) &&
+                WriteString(out, reference.registryNamespace.projectId.value);
+        }
+
+        bool ReadAssetReference(std::istream& in, Project::AssetReference& reference,
+            const std::string& legacyAssetId)
+        {
+            bool present = false;
+            if (!ReadBool(in, present)) return false;
+            if (!present) return true;
+            std::string relative, projectId;
+            if (!ReadString(in, reference.assetGuid) || reference.assetGuid.empty() ||
+                reference.assetGuid != legacyAssetId ||
+                !ReadEnum(in, reference.expectedType, static_cast<std::uint8_t>(Project::AssetType::Video)) ||
+                !ReadString(in, relative) || !ReadString(in, reference.contentSha256) ||
+                !ReadString(in, projectId)) return false;
+            reference.lastKnownRelativePath = std::filesystem::u8path(relative);
+            reference.registryNamespace.projectId.value = std::move(projectId);
+            const auto& path = reference.lastKnownRelativePath;
+            if ((!reference.registryNamespace.projectId.value.empty() &&
+                    !reference.registryNamespace.IsValid()) ||
+                (!reference.contentSha256.empty() && reference.contentSha256.size() != 64) ||
+                path.is_absolute() || path.has_root_name() || path.has_root_directory()) return false;
+            for (const auto& part : path)
+                if (part == L"." || part == L"..") return false;
+            for (const unsigned char ch : reference.contentSha256)
+                if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+            return true;
         }
 
         bool WriteBool(std::ostream& stream, bool value)
@@ -194,7 +252,8 @@ namespace GPlatform::Timeline
                     !WriteString(out, c.id) || !WriteString(out, c.assetId) ||
                     !WriteString(out, c.trackId) || !Write(out, c.sourceIn) ||
                     !Write(out, c.sourceOut) || !Write(out, c.timelineStart) ||
-                    !Write(out, c.playbackRate) || !WriteBool(out, c.enabled))
+                    !Write(out, c.playbackRate) || !WriteBool(out, c.enabled) ||
+                    !WriteAssetReference(out, c.assetReference, c.assetId))
                     return false;
                 const auto laneCount = static_cast<std::uint32_t>(c.automation.size());
                 if (!Write(out, laneCount)) return false;
@@ -257,6 +316,7 @@ namespace GPlatform::Timeline
                     !ReadString(in, c.trackId) || !Read(in, c.sourceIn) ||
                     !Read(in, c.sourceOut) || !Read(in, c.timelineStart) ||
                     !Read(in, c.playbackRate) || !ReadBool(in, c.enabled)) return false;
+                if (version >= 5 && !ReadAssetReference(in, c.assetReference, c.assetId)) return false;
                 std::uint32_t laneCount = 0;
                 if (!Read(in, laneCount) || laneCount > MaxLanesPerClip) return false;
                 c.automation.resize(laneCount);
