@@ -67,8 +67,14 @@ namespace GPlatform::Resources
                     if (found != library->materials.end()) material = *found;
                 }
             }
-            // Diffuse textures are intentionally not decoded as part of the mesh.
-            // SnapshotAssetDependencyGraphBuilder resolves them into independent cache entries.
+            // Discover registry-backed material and texture dependencies on the worker.
+            // The graph is carried with the immutable payload for non-blocking publication.
+            auto dependencyGraph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
+                snapshot, resolver.ProjectRoot(), *record, *mesh, limits);
+            if (!dependencyGraph.Valid() || cancellation.stop_requested()) return {};
+            result->dependencies = std::move(dependencyGraph);
+
+            // Diffuse textures are not decoded as part of the mesh payload.
             mesh->sourcePath = resolved.absolutePath;
             result->value = std::shared_ptr<const Project::MeshAsset>(std::move(mesh));
             break;
@@ -79,6 +85,10 @@ namespace GPlatform::Resources
             auto material = Project::AssetPipeline::ImportMtl(resolved.absolutePath);
             if (!material || cancellation.stop_requested()) return {};
             material->sourcePath = resolved.absolutePath;
+            auto dependencyGraph = SnapshotAssetDependencyGraphBuilder::BuildMaterial(
+                snapshot, resolver.ProjectRoot(), *record, limits);
+            if (!dependencyGraph.Valid() || cancellation.stop_requested()) return {};
+            result->dependencies = std::move(dependencyGraph);
             result->value = std::shared_ptr<const Project::MaterialDefinition>(std::move(material));
             break;
         }
