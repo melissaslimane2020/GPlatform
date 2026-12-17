@@ -19,3 +19,21 @@ endif()
 if(MSVC)
     target_compile_options(GPlatformDependencyExtraction PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
 endif()
+
+
+# The module owns and registers its executable verification suite.
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformDependencyExtractionTests
+        tests/DependencyExtractorRegistryTests.cpp
+    )
+    target_link_libraries(GPlatformDependencyExtractionTests PRIVATE GPlatformDependencyExtraction)
+    target_compile_definitions(GPlatformDependencyExtractionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    if(MSVC)
+        target_compile_options(GPlatformDependencyExtractionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.DependencyExtraction COMMAND GPlatformDependencyExtractionTests)
+    set_tests_properties(GPlatform.DependencyExtraction PROPERTIES
+        LABELS "assets;dependencies;format;security;integration"
+        TIMEOUT 60
+    )
+endif()
