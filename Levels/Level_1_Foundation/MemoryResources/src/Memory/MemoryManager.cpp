@@ -39,6 +39,36 @@ Result<void> MemoryManager::create_pool(std::string name,std::size_t block,std::
  pools_.emplace(std::move(name),PoolEntry{std::move(reservation),std::move(p)});
  return Result<void>::success();
 }
+Result<void> MemoryManager::create_arena(std::string name, std::size_t bytes) {
+ if (name.empty())
+  return Result<void>::failure(ErrorCode::InvalidArgument, "Arena name must not be empty");
+ if (bytes == 0) bytes = default_arena_size_;
+ if (bytes == 0)
+  return Result<void>::failure(ErrorCode::InvalidArgument, "Arena capacity must be non-zero");
+ {
+  std::lock_guard lock(mutex_);
+  if (arenas_.contains(name))
+   return Result<void>::failure(ErrorCode::AlreadyExists, "Arena already exists", name);
+ }
+ std::unique_ptr<LinearArena> created;
+ try {
+  created = std::make_unique<LinearArena>(bytes, tracked_);
+ } catch (const std::exception& error) {
+  return Result<void>::failure(ErrorCode::Internal, error.what(), name);
+ }
+ std::lock_guard lock(mutex_);
+ if (arenas_.contains(name))
+  return Result<void>::failure(ErrorCode::AlreadyExists, "Arena already exists", name);
+ arenas_.emplace(std::move(name), std::move(created));
+ return Result<void>::success();
+}
+
+LinearArena* MemoryManager::arena(std::string_view name) noexcept {
+ std::lock_guard lock(mutex_);
+ auto it = arenas_.find(name);
+ return it == arenas_.end() ? nullptr : it->second.get();
+}
+
 void* MemoryManager::allocate(std::string_view category,std::size_t bytes,std::size_t alignment){
  if(category.empty()||category=="general"||!bytes)return nullptr;
  auto reservation=governor_.try_reserve(category,bytes);if(!reservation)return nullptr;
