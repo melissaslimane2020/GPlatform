@@ -99,6 +99,9 @@ int main()
     Require(snapshot.waveformPath.parent_path().parent_path().filename() == L".gplatform-media-cache");
     Require(snapshot.waveformPath.parent_path().filename().string().find(snapshot.metadata.sha256) == 0);
 
+    const auto firstDigest = snapshot.metadata.sha256;
+    const auto firstWaveform = snapshot.waveformPath;
+
     // A second job with identical bytes reuses the same validated waveform artifact.
     const auto cachedJobId = service.Enqueue(asset);
     Require(cachedJobId != 0 && cachedJobId != jobId);
@@ -115,8 +118,6 @@ int main()
     Require(snapshot.waveformPath == firstWaveform);
 
     // Reusing the same Asset Registry ID after changing source bytes must not reuse stale output.
-    const auto firstDigest = snapshot.metadata.sha256;
-    const auto firstWaveform = snapshot.waveformPath;
     WriteWave(wav, 8192);
     const auto secondJobId = service.Enqueue(asset);
     Require(secondJobId != 0 && secondJobId != jobId);
