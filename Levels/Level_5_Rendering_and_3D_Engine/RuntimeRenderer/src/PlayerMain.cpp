@@ -63,6 +63,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     PlayerSubsystemOptions playerOptions;
     playerOptions.instance = instance;
     playerOptions.showCommand = showCommand;
+    playerOptions.runtime = runtime;
+    playerOptions.input = input;
     playerOptions.runtimeSubsystemId = runtimeOptions.id;
     if (!PlayerSubsystemAdapter::Register(registry, player, std::move(playerOptions)))
     {
