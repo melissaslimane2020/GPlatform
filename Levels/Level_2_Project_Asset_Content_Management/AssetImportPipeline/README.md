@@ -12,7 +12,7 @@ The Asset Import Pipeline is the single authoritative implementation for convert
 ## Responsibilities
 
 - Load registered model, native mesh, material, and texture assets through the shared resource manager.
-- Import Wavefront OBJ geometry, including position/texture-coordinate/normal indices and material ranges.
+- Import Wavefront OBJ geometry, including position/texture-coordinate/normal indices and material ranges. Concave face polygons are triangulated with projected ear clipping rather than triangle-fan splitting.
 - Parse Wavefront MTL material libraries, diffuse color, opacity/transparency, and diffuse texture references.
 - Decode image files to RGBA8 using Windows Imaging Component (WIC).
 - Import interchange formats supported by Assimp, including FBX, glTF, and GLB when enabled by the installed Assimp build.
@@ -36,7 +36,7 @@ The Asset Import Pipeline is the single authoritative implementation for convert
 - LoadModelWithDiagnostics returns a typed ImportResult with stable diagnostic stage/error codes instead of requiring callers to infer every failure from a null pointer. LoadModel, LoadTexture, LoadMaterial, and the OBJ/Assimp/native/image readers accept the same ImportLimits contract.
 - The low-level static format readers remain decoder primitives; untrusted project content should enter through the AssetPipeline facade.
 
-These controls reduce path traversal and oversized-source exposure. They do not yet pin opened file handles against a hostile concurrent filesystem replacement, provide aggregate working-set/time budgets, or prevent every possible time-of-check/time-of-use race.
+`AssetImport/ImportSession.hpp/.cpp` also provides a real JobSystem-backed session: queued work is submitted through `Core::JobGroup`, exposes synchronized progress snapshots and typed results, and propagates cooperative cancellation through `std::stop_token`. Import operations must poll the supplied token at their own stage boundaries for prompt cancellation.\n\nOBJ polygon triangulation uses Newell-normal projection and ear clipping, preserves polygon winding, tests candidate ears against remaining vertices, removes collinear ring vertices, and rejects degenerate rings instead of silently producing fan triangles.\n\nThese controls reduce path traversal and oversized-source exposure. They do not yet pin opened file handles against a hostile concurrent filesystem replacement, provide aggregate working-set/time budgets, or prevent every possible time-of-check/time-of-use race. The JobSystem session is an execution/progress/cancellation primitive; the existing synchronous importers are not yet fully decomposed into cancellable stages.
 
 ## Shared dependencies
 
