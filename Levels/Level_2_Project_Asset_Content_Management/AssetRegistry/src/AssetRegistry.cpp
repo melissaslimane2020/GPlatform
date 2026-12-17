@@ -172,7 +172,7 @@ namespace GPlatform::Project
         return found == bySha256.end() ? nullptr : &found->second;
     }
 
-    void AssetRegistry::Clear() noexcept
+    void AssetRegistry::Clear()
     {
         std::unique_lock lock(m_mutex);
         m_assets.clear();
