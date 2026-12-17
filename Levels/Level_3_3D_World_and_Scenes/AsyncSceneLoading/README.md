@@ -13,7 +13,9 @@ No asynchronous scene-loader implementation, dedicated tests, or dedicated archi
 3. The active scene remains usable while the candidate is loading or validation fails.
 4. `AsyncSceneLoader::Pump(sceneManager)` is called by the engine/editor thread that owns the SceneManager. It polls completed work without blocking and activates only a fully validated candidate.
 5. Failed or cancelled requests never replace the active scene. Cancellation is cooperative and serialized against the final activation step.
-6. Renderer/GPU resource creation remains on the renderer's owning thread after activation.
+6. BeginShutdown() closes admission; WaitForDrain(timeout) waits for submitted workers and consumes their futures. The JobSystem must remain alive until draining succeeds.
+7. Pump() rejects replacement of a dirty scene or an active editor sandbox by default. The caller must resolve that state or explicitly pass AsyncSceneReplacementPolicy::AllowDiscard.
+8. Renderer/GPU resource creation remains on the renderer's owning thread after activation.
 
 ## Layout
 
