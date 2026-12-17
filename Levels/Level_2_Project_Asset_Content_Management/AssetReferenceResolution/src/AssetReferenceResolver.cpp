@@ -615,6 +615,13 @@ namespace GPlatform::Project
     std::vector<AssetReferenceResolution> AssetReferenceResolver::Validate(
         const std::vector<AssetReference>& references, const ResolutionPolicy& policy) const
     {
+        return Validate(references, policy, BatchValidationOptions{});
+    }
+
+    std::vector<AssetReferenceResolution> AssetReferenceResolver::Validate(
+        const std::vector<AssetReference>& references, const ResolutionPolicy& policy,
+        const BatchValidationOptions& options) const
+    {
         std::vector<AssetReferenceResolution> results;
         results.reserve(references.size());
         const auto snapshot = m_registry.CaptureSnapshot();
@@ -624,8 +631,28 @@ namespace GPlatform::Project
             for (auto& result : results) result.status = AssetReferenceStatus::IoError;
             return results;
         }
+
+        const auto total = references.size();
+        std::size_t completed = 0;
         for (const auto& reference : references)
+        {
+            if (options.cancellationFlag &&
+                options.cancellationFlag->load(std::memory_order_acquire))
+            {
+                while (results.size() < total)
+                {
+                    AssetReferenceResolution cancelled{};
+                    cancelled.status = AssetReferenceStatus::Cancelled;
+                    cancelled.registryGeneration = snapshot->generation;
+                    results.push_back(std::move(cancelled));
+                }
+                break;
+            }
+
             results.push_back(ResolveAgainstSnapshot(reference, policy, *snapshot));
+            ++completed;
+            if (options.progress) options.progress(completed, total);
+        }
         return results;
     }
 }
