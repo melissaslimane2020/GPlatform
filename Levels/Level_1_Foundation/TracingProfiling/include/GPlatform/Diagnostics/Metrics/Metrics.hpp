@@ -123,7 +123,7 @@ public:
     }
 
 private:
-    const std::vector<double> upperBounds_;
+    std::vector<double> upperBounds_;
     mutable std::mutex mutex_;
     std::vector<std::uint64_t> bucketCounts_;
     std::uint64_t count_{0};
