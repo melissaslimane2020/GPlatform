@@ -290,12 +290,17 @@ namespace GPlatform::Project
                 std::isalpha(static_cast<unsigned char>(decoded[0])) && decoded[1] == ':')
             { error = "Drive-qualified dependency paths are not permitted."; return false; }
 
+            if (decoded.find('\\\\') != std::string::npos)
+            { error = "Alternate backslash separators are not permitted in dependency URIs."; return false; }
             std::filesystem::path relative;
             try { relative = std::filesystem::u8path(decoded); }
             catch (const std::exception&)
             { error = "Dependency URI is not valid UTF-8."; return false; }
             if (relative.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
             { error = "Unsafe absolute dependency reference: " + value; return false; }
+            for (const auto& component : relative)
+                if (component == "..")
+                { error = "Parent traversal is not permitted in dependency URIs: " + value; return false; }
             std::error_code ec;
             const auto canonicalRoot = std::filesystem::canonical(projectRoot, ec);
             if (ec) { error = "Could not canonicalize project root"; return false; }
