@@ -85,6 +85,16 @@ int main()
     auto parentTwoLease = parentTwoDependency.TryAcquire();
     assert(parentOneLease && parentTwoLease);
 
+    ResourceKey firstMaterialVariant{"shared-mtl-guid", 4, 1, 3, ResourceKind::Material, "First"};
+    ResourceKey secondMaterialVariant{"shared-mtl-guid", 4, 1, 3, ResourceKind::Material, "Second"};
+    const auto materialLoader = [](std::stop_token) -> std::shared_ptr<const void>
+    { return std::static_pointer_cast<const void>(std::make_shared<const int>(23)); };
+    auto firstVariantRequest = cache.Request(firstMaterialVariant, sizeof(int), materialLoader);
+    auto secondVariantRequest = cache.Request(secondMaterialVariant, sizeof(int), materialLoader);
+    assert(firstVariantRequest.Valid() && secondVariantRequest.Valid());
+    assert(firstVariantRequest.RequestId() != secondVariantRequest.RequestId());
+    assert(firstVariantRequest.Status().Succeeded() && secondVariantRequest.Status().Succeeded());
+
     cache.SetCpuBudget(0);
     (void)cache.Trim();
     assert(cache.GetStats().resident == 1);
