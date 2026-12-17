@@ -1,6 +1,15 @@
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 #include "GPlatform/Diagnostics/Telemetry/Telemetry.hpp"
 #include "Engine/Diagnostics/Trace.hpp"
+#include "GPlatform/Diagnostics/Tracing/TraceId.hpp"
+#include "GPlatform/Diagnostics/Tracing/TraceContext.hpp"
+#include "GPlatform/Diagnostics/Tracing/Span.hpp"
+#include "GPlatform/Diagnostics/Tracing/SpanScope.hpp"
+#include "GPlatform/Diagnostics/Tracing/Tracer.hpp"
+#include "GPlatform/Diagnostics/Tracing/TraceExporter.hpp"
+#include "GPlatform/Diagnostics/Profiling/Profiler.hpp"
+#include "GPlatform/Diagnostics/Profiling/ProfileScope.hpp"
+#include "GPlatform/Diagnostics/Profiling/ProfileSnapshot.hpp"
 
 #include <atomic>
 #include <cassert>
@@ -57,6 +66,15 @@ int main() {
     for (auto& thread : finishers) thread.join();
     assert(successfulEnds.load() == 1);
     assert(concurrent.Snapshot().size() == 1);
+
+    Tracer otherRecorder(4);
+    auto crossRecorderSpan = concurrent.StartSpan("cross-recorder");
+    std::atomic<unsigned> crossRecorderEnds{0};
+    std::thread firstEnd([&] { if (concurrent.EndSpan(crossRecorderSpan)) ++crossRecorderEnds; });
+    std::thread secondEnd([&] { if (otherRecorder.EndSpan(crossRecorderSpan)) ++crossRecorderEnds; });
+    firstEnd.join();
+    secondEnd.join();
+    assert(crossRecorderEnds.load() == 1);
 
     Profiler profiler;
     profiler.Record("frame", 10.0);
