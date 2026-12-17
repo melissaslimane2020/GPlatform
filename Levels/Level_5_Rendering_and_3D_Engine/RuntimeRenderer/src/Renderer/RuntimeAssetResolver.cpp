@@ -39,6 +39,11 @@ namespace GPlatform::Renderer
                 renderer.ClearModelAssets();
                 m_pending.clear();
                 m_leases.clear();
+                m_modelDependencies.clear();
+                m_dependencyPending.clear();
+                m_dependencyLeases.clear();
+                m_dependencyPublished.clear();
+                m_dependencyFailed.clear();
                 m_loadedModels.clear(); m_failedModels.clear();
                 m_loadedMaterials.clear(); m_failedMaterials.clear();
                 m_loadedTextures.clear(); m_failedTextures.clear();
@@ -97,6 +102,13 @@ namespace GPlatform::Renderer
                 [&](const std::string& id) { renderer.RemoveMaterialAsset(id); });
             prune(textures, m_loadedTextures, m_failedTextures, Resources::SnapshotAssetKind::Texture,
                 [&](const std::string& id) { renderer.RemoveTextureAsset(id); });
+
+            for (auto it = m_modelDependencies.begin(); it != m_modelDependencies.end();)
+            {
+                if (models.contains(it->first)) { ++it; continue; }
+                m_dependencyLeases.erase(it->first);
+                it = m_modelDependencies.erase(it);
+            }
 
             bool allResolved = true;
             const auto synchronizeKind = [&](const auto& referenced, auto& loaded, auto& failed,
@@ -169,8 +181,129 @@ namespace GPlatform::Renderer
                 [&](const std::string& id, const Resources::SnapshotLoadedAsset& asset)
                 {
                     const auto* value = std::get_if<std::shared_ptr<const Project::MeshAsset>>(&asset.value);
-                    return value && *value && renderer.SetModelAsset(id, *value);
+                    if (!value || !*value) return false;
+                    const auto* record = snapshot.registry->FindById(id);
+                    if (!record) return false;
+                    auto graph = Resources::SnapshotAssetDependencyGraphBuilder::BuildMesh(
+                        snapshot.registry, snapshot.projectRoot, *record, **value);
+                    if (!graph.Valid()) return false;
+                    m_modelDependencies.insert_or_assign(id, std::move(graph));
+                    return renderer.SetModelAsset(id, *value);
                 });
+
+            std::unordered_set<std::string> activeDependencyKeys;
+            for (const auto& modelId : models)
+            {
+                const auto graphIt = m_modelDependencies.find(modelId);
+                if (graphIt == m_modelDependencies.end()) continue;
+                auto& parentLeases = m_dependencyLeases[modelId];
+                for (const auto& dependency : graphIt->second.nodes)
+                {
+                    const auto dependencyKey = RequestKey(dependency.kind, dependency.assetId);
+                    activeDependencyKeys.insert(dependencyKey);
+                    if (parentLeases.contains(dependencyKey)) continue;
+                    if (m_dependencyFailed.contains(dependencyKey))
+                    {
+                        allResolved = false;
+                        continue;
+                    }
+
+                    auto pending = m_dependencyPending.find(dependencyKey);
+                    if (pending == m_dependencyPending.end())
+                    {
+                        Resources::ResourceKey key;
+                        key.assetId = dependency.assetId;
+                        key.assetRevision = dependency.assetRevision;
+                        key.importerVersion = 1;
+                        key.projectEpoch = m_projectEpoch;
+                        key.kind = dependency.kind == Resources::SnapshotAssetKind::Material
+                            ? Resources::ResourceKind::Material : Resources::ResourceKind::Texture;
+                        const auto immutableRegistry = snapshot.registry;
+                        const auto root = snapshot.projectRoot;
+                        const auto assetId = dependency.assetId;
+                        const auto kind = dependency.kind;
+                        auto request = m_cache.Request(std::move(key), dependency.estimatedCpuBytes,
+                            [immutableRegistry, root, assetId, kind](std::stop_token stop)
+                                -> std::shared_ptr<const void>
+                            {
+                                return Resources::SnapshotAssetLoader::Load(
+                                    immutableRegistry, root, assetId, kind, stop);
+                            });
+                        pending = m_dependencyPending.emplace(dependencyKey, std::move(request)).first;
+                    }
+
+                    const auto status = pending->second.TryStatus();
+                    if (!status)
+                    {
+                        allResolved = false;
+                        continue;
+                    }
+                    if (!status->Succeeded())
+                    {
+                        m_dependencyFailed.insert(dependencyKey);
+                        m_dependencyPending.erase(pending);
+                        allResolved = false;
+                        continue;
+                    }
+
+                    const auto lease = pending->second.TryAcquire();
+                    const auto payload = lease.As<Resources::SnapshotLoadedAsset>();
+                    bool published = payload && static_cast<bool>(lease);
+                    if (published && !m_dependencyPublished.contains(dependencyKey))
+                    {
+                        if (dependency.kind == Resources::SnapshotAssetKind::Material)
+                        {
+                            const auto* value = std::get_if<std::shared_ptr<const Project::MaterialDefinition>>(&payload->value);
+                            published = value && *value && renderer.SetMaterialAsset(dependency.assetId, *value);
+                        }
+                        else if (dependency.kind == Resources::SnapshotAssetKind::Texture)
+                        {
+                            const auto* value = std::get_if<std::shared_ptr<const Project::TextureAsset>>(&payload->value);
+                            published = value && *value && renderer.SetTextureAsset(dependency.assetId, *value);
+                        }
+                        else published = false;
+
+                        if (published)
+                            m_dependencyPublished.emplace(dependencyKey, dependency);
+                    }
+                    if (published)
+                        parentLeases.emplace(dependencyKey, lease);
+                    else
+                    {
+                        m_dependencyFailed.insert(dependencyKey);
+                        allResolved = false;
+                    }
+                    m_dependencyPending.erase(pending);
+                }
+            }
+
+            for (auto it = m_dependencyPending.begin(); it != m_dependencyPending.end();)
+                if (!activeDependencyKeys.contains(it->first)) it = m_dependencyPending.erase(it);
+                else ++it;
+
+            for (auto it = m_dependencyFailed.begin(); it != m_dependencyFailed.end();)
+                if (!activeDependencyKeys.contains(*it)) it = m_dependencyFailed.erase(it);
+                else ++it;
+
+            for (auto it = m_dependencyPublished.begin(); it != m_dependencyPublished.end();)
+            {
+                const auto& dependency = it->second;
+                const bool directlyReferenced =
+                    dependency.kind == Resources::SnapshotAssetKind::Material
+                        ? materials.contains(dependency.assetId)
+                        : textures.contains(dependency.assetId);
+                if (activeDependencyKeys.contains(it->first) || directlyReferenced)
+                {
+                    ++it;
+                    continue;
+                }
+                if (dependency.kind == Resources::SnapshotAssetKind::Material)
+                    renderer.RemoveMaterialAsset(dependency.assetId);
+                else if (dependency.kind == Resources::SnapshotAssetKind::Texture)
+                    renderer.RemoveTextureAsset(dependency.assetId);
+                it = m_dependencyPublished.erase(it);
+            }
+
             synchronizeKind(materials, m_loadedMaterials, m_failedMaterials,
                 Resources::SnapshotAssetKind::Material, Resources::ResourceKind::Material,
                 [&](const std::string& id, const Resources::SnapshotLoadedAsset& asset)
@@ -198,6 +331,11 @@ namespace GPlatform::Renderer
         renderer.ClearModelAssets();
         m_pending.clear();
         m_leases.clear();
+        m_modelDependencies.clear();
+        m_dependencyPending.clear();
+        m_dependencyLeases.clear();
+        m_dependencyPublished.clear();
+        m_dependencyFailed.clear();
         m_loadedModels.clear(); m_failedModels.clear();
         m_loadedMaterials.clear(); m_failedMaterials.clear();
         m_loadedTextures.clear(); m_failedTextures.clear();
