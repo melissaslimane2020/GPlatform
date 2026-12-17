@@ -13,7 +13,7 @@
 - Added SecureAssetPathResolver with canonical-root containment, traversal/absolute/URI rejection, symlink-aware dependency containment, regular-file checks, and per-source size enforcement.
 - Connected sandbox resolution to runtime model, texture, material, MTL, and referenced texture loading paths.
 - Added LoadModelWithDiagnostics and caller-configurable source-byte, decoded-image-byte, image-dimension, vertex, index, material, and dependency-count budgets; cached texture and embedded-image data are revalidated against requested limits. OBJ/native/Assimp paths reject non-finite geometry values and invalid native mesh face indices.
-- Added a registered security test target covering valid project sources, traversal, absolute/URI paths, dependency containment, symlink escapes when supported by the host, missing files, invalid roots, and file-size limits.
+- Removed unchecked MTL file reads from OBJ parsing; the runtime facade now resolves MTL and texture dependencies before parsing/opening them. Added an Assimp custom IOSystem adapter to sandbox external interchange buffers and images. Added a glTF external-buffer traversal regression fixture and OBJ/MTL budget assertions to the registered test target.
 - Build and tests have not been executed; this commit records source implementation and test registration, not verified runtime behavior.
 
 ## GPlatform level architecture and canonical placement
