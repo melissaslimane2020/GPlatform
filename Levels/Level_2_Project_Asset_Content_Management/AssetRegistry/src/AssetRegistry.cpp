@@ -51,7 +51,7 @@ namespace GPlatform::Project
 
     namespace
     {
-        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 6";
+        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 7";
 
         std::wstring PathFromUtf8(const std::string& value)
         {
@@ -190,7 +190,7 @@ namespace GPlatform::Project
             file << ' ' << std::quoted(EncodeString(value));
         }
 
-        void ReadMetadataTail(std::istringstream& record, AssetMetadata& metadata, bool extended)
+        void ReadMetadataTail(std::istringstream& record, AssetMetadata& metadata, bool extended, bool streamExtended)
         {
             unsigned image = 0, media = 0;
             record >> metadata.duration100ns >> metadata.width >> metadata.height
@@ -222,6 +222,15 @@ namespace GPlatform::Project
                 if (!(record >> stream.streamIndex >> std::quoted(stream.majorType) >> std::quoted(stream.codec)
                     >> stream.width >> stream.height >> stream.frameRateNumerator >> stream.frameRateDenominator
                     >> stream.sampleRate >> stream.channels >> stream.bitsPerSample)) return;
+                if (streamExtended)
+                {
+                    unsigned hdr = 0;
+                    if (!(record >> stream.averageBitrate >> stream.channelMask >> stream.duration100ns
+                        >> std::quoted(stream.colorPrimaries) >> std::quoted(stream.transferFunction)
+                        >> std::quoted(stream.yuvMatrix) >> std::quoted(stream.nominalRange) >> hdr) || hdr > 1)
+                        return;
+                    stream.hdrTransfer = hdr != 0;
+                }
                 metadata.streams.push_back(std::move(stream));
             }
             if (!extended) return;
@@ -323,7 +332,10 @@ namespace GPlatform::Project
                 file << ' ' << stream.streamIndex << ' ' << std::quoted(stream.majorType) << ' ' << std::quoted(stream.codec)
                     << ' ' << stream.width << ' ' << stream.height << ' ' << stream.frameRateNumerator
                     << ' ' << stream.frameRateDenominator << ' ' << stream.sampleRate << ' ' << stream.channels
-                    << ' ' << stream.bitsPerSample;
+                    << ' ' << stream.bitsPerSample << ' ' << stream.averageBitrate << ' ' << stream.channelMask
+                    << ' ' << stream.duration100ns << ' ' << std::quoted(stream.colorPrimaries)
+                    << ' ' << std::quoted(stream.transferFunction) << ' ' << std::quoted(stream.yuvMatrix)
+                    << ' ' << std::quoted(stream.nominalRange) << ' ' << (stream.hdrTransfer ? 1 : 0);
 
             file << ' ' << metadata.typedMetadataTags.size();
             for (const auto& tag : metadata.typedMetadataTags)
@@ -456,10 +468,12 @@ namespace GPlatform::Project
                 std::string recordLine;
                 if (!std::getline(file, recordLine)) return false;
 
-                const std::string previousHeader = "# GPLATFORM_ASSET_INDEX 5";
+                const std::string previousHeader = "# GPLATFORM_ASSET_INDEX 6";
                 const std::string legacyHeader = "# GPLATFORM_ASSET_INDEX 4";
-                const bool extendedMetadata = recordLine == IndexHeader;
-                if (extendedMetadata || recordLine == previousHeader)
+                const std::string intermediateHeader = "# GPLATFORM_ASSET_INDEX 5";
+                const bool streamExtended = recordLine == IndexHeader;
+                const bool extendedMetadata = streamExtended || recordLine == previousHeader;
+                if (extendedMetadata || recordLine == intermediateHeader)
                 {
                     if (!std::getline(file, recordLine)) return false;
                     std::istringstream identity(recordLine);
@@ -487,14 +501,14 @@ namespace GPlatform::Project
                     if (record >> storedType >> metadata.sizeBytes >> metadata.modifiedTime) {
                         metadata.type = storedType <= static_cast<unsigned>(AssetType::Video)
                             ? static_cast<AssetType>(storedType) : AssetType::Unknown;
-                        ReadMetadataTail(record, metadata.metadata, extendedMetadata);
+                        ReadMetadataTail(record, metadata.metadata, extendedMetadata, streamExtended);
                     }
                     known.insert_or_assign(storedPath.lexically_normal().generic_wstring(), std::move(metadata));
                 }
             }
 
             // A v4 index predates project identity. Assign one exactly once and
-            // persist it in the current v6 index; future scans reuse the persisted value.
+            // persist it in the current v7 index; future scans reuse the persisted value.
             if (!registryNamespace.IsValid())
                 registryNamespace.projectId.value = Core::NewGuid();
             if (!registryNamespace.IsValid()) return false;
