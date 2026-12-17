@@ -287,89 +287,73 @@ namespace GPlatform::Project
         SecureAssetHandle& output, AssetReferenceResolution* resolution,
         const ResolutionPolicy& policy) const noexcept
     {
-        auto resolved = Resolve(reference, policy);
-        if (!resolved.IsResolved())
+        HANDLE handle = INVALID_HANDLE_VALUE;
+        try
         {
-            if (resolution) *resolution = resolved;
-            return false;
-        }
+            auto resolved = Resolve(reference, policy);
+            const auto fail = [&](AssetReferenceStatus status)
+            {
+                if (handle != INVALID_HANDLE_VALUE)
+                {
+                    CloseHandle(handle);
+                    handle = INVALID_HANDLE_VALUE;
+                }
+                resolved.status = status;
+                if (resolution) *resolution = resolved;
+                return false;
+            };
 
-        const auto expectedDigest = NormalizeSha256(resolved.asset.metadata.sha256);
-        if (!expectedDigest)
-        {
-            resolved.status = AssetReferenceStatus::HashUnavailable;
-            if (resolution) *resolution = resolved;
-            return false;
-        }
+            if (!resolved.IsResolved())
+            {
+                if (resolution) *resolution = resolved;
+                return false;
+            }
 
-        if (!HasNoReparseComponents(m_projectRoot, resolved.asset.relativePath))
-        {
-            resolved.status = AssetReferenceStatus::UnsafePath;
-            if (resolution) *resolution = resolved;
-            return false;
-        }
+            const auto expectedDigest = NormalizeSha256(resolved.asset.metadata.sha256);
+            if (!expectedDigest) return fail(AssetReferenceStatus::HashUnavailable);
+            if (!HasNoReparseComponents(m_projectRoot, resolved.asset.relativePath))
+                return fail(AssetReferenceStatus::UnsafePath);
 
-        const auto absolutePath = m_projectRoot / resolved.asset.relativePath;
-        HANDLE handle = CreateFileW(absolutePath.c_str(), GENERIC_READ, FILE_SHARE_READ,
-            nullptr, OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN,
-            nullptr);
-        if (handle == INVALID_HANDLE_VALUE)
-        {
-            resolved.status = AssetReferenceStatus::IoError;
-            if (resolution) *resolution = resolved;
-            return false;
-        }
+            const auto absolutePath = m_projectRoot / resolved.asset.relativePath;
+            handle = CreateFileW(absolutePath.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                nullptr, OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN,
+                nullptr);
+            if (handle == INVALID_HANDLE_VALUE)
+                return fail(AssetReferenceStatus::IoError);
 
-        FILE_ATTRIBUTE_TAG_INFO attributes{};
-        if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &attributes, sizeof(attributes)) ||
-            (attributes.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 ||
-            GetFileType(handle) != FILE_TYPE_DISK)
-        {
-            CloseHandle(handle);
-            resolved.status = AssetReferenceStatus::UnsafePath;
-            if (resolution) *resolution = resolved;
-            return false;
-        }
+            FILE_ATTRIBUTE_TAG_INFO attributes{};
+            if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &attributes, sizeof(attributes)) ||
+                (attributes.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 ||
+                GetFileType(handle) != FILE_TYPE_DISK)
+                return fail(AssetReferenceStatus::UnsafePath);
 
-        std::wstring finalPath(32768, L'\\0');
-        const DWORD finalLength = GetFinalPathNameByHandleW(handle, finalPath.data(),
-            static_cast<DWORD>(finalPath.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
-        if (finalLength == 0 || finalLength >= finalPath.size())
-        {
-            CloseHandle(handle);
-            resolved.status = AssetReferenceStatus::IoError;
-            if (resolution) *resolution = resolved;
-            return false;
-        }
-        finalPath.resize(finalLength);
-        if (!IsFinalHandlePathWithin(m_assetRoot, std::move(finalPath)))
-        {
-            CloseHandle(handle);
-            resolved.status = AssetReferenceStatus::UnsafePath;
-            if (resolution) *resolution = resolved;
-            return false;
-        }
+            std::wstring finalPath(32768, L'\\0');
+            const DWORD finalLength = GetFinalPathNameByHandleW(handle, finalPath.data(),
+                static_cast<DWORD>(finalPath.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+            if (finalLength == 0 || finalLength >= finalPath.size())
+                return fail(AssetReferenceStatus::IoError);
+            finalPath.resize(finalLength);
+            if (!IsFinalHandlePathWithin(m_assetRoot, std::move(finalPath)))
+                return fail(AssetReferenceStatus::UnsafePath);
 
-        const auto actualDigest = HashOpenHandle(handle);
-        if (!actualDigest)
-        {
-            CloseHandle(handle);
-            resolved.status = AssetReferenceStatus::IoError;
-            if (resolution) *resolution = resolved;
-            return false;
-        }
-        if (*actualDigest != *expectedDigest)
-        {
-            CloseHandle(handle);
-            resolved.status = AssetReferenceStatus::ContentMismatch;
-            if (resolution) *resolution = resolved;
-            return false;
-        }
+            const auto actualDigest = HashOpenHandle(handle);
+            if (!actualDigest) return fail(AssetReferenceStatus::IoError);
+            if (*actualDigest != *expectedDigest)
+                return fail(AssetReferenceStatus::ContentMismatch);
 
-        output = SecureAssetHandle(handle);
-        if (resolution) *resolution = resolved;
-        return true;
+            // Copy the result before transferring handle ownership; if the caller's
+            // result object throws during assignment, the local handle is still closed.
+            if (resolution) *resolution = resolved;
+            output = SecureAssetHandle(handle);
+            handle = INVALID_HANDLE_VALUE;
+            return true;
+        }
+        catch (...)
+        {
+            if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+            return false;
+        }
     }
 
     AssetReferenceResolution AssetReferenceResolver::Resolve(
@@ -587,21 +571,25 @@ namespace GPlatform::Project
     bool AssetReferenceResolver::ResolveAndRebind(AssetReference& reference,
         AssetReferenceResolution* resolution, const ResolutionPolicy& policy) const noexcept
     {
-        const auto resolved = Resolve(reference, policy);
-        if (resolution) *resolution = resolved;
-        if (!resolved.IsResolved()) return false;
-
-        AssetReference updated = reference;
-        updated.assetGuid = resolved.asset.id;
-        updated.lastKnownRelativePath = resolved.asset.relativePath;
-        if (!resolved.asset.metadata.sha256.empty())
+        try
         {
-            const auto digest = NormalizeSha256(resolved.asset.metadata.sha256);
-            if (!digest) return false;
-            updated.contentSha256 = *digest;
+            const auto resolved = Resolve(reference, policy);
+            if (resolution) *resolution = resolved;
+            if (!resolved.IsResolved()) return false;
+
+            AssetReference updated = reference;
+            updated.assetGuid = resolved.asset.id;
+            updated.lastKnownRelativePath = resolved.asset.relativePath;
+            if (!resolved.asset.metadata.sha256.empty())
+            {
+                const auto digest = NormalizeSha256(resolved.asset.metadata.sha256);
+                if (!digest) return false;
+                updated.contentSha256 = *digest;
+            }
+            reference = std::move(updated);
+            return true;
         }
-        reference = std::move(updated);
-        return true;
+        catch (...) { return false; }
     }
 
     std::vector<AssetReferenceResolution> AssetReferenceResolver::Validate(
