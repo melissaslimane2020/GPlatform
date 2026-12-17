@@ -40,6 +40,7 @@ namespace GPlatform::Project
         SymbolicLinkRejected,
         InputTooLarge,
         UnsupportedKind,
+        DeclaredKindMismatch,
         ProviderUnavailable,
         NoMetadataAvailable,
         MetadataTruncated,
