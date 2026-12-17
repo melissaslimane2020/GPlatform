@@ -42,6 +42,18 @@ namespace GPlatform::Resources
         return seed;
     }
 
+    bool ResourceRequest::IsReady() const noexcept
+    {
+        return m_status.valid() &&
+            m_status.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    }
+
+    std::optional<ResourceStatus> ResourceRequest::TryStatus() const
+    {
+        if (!IsReady()) return std::nullopt;
+        return m_status.get();
+    }
+
     ResourceStatus ResourceRequest::Status() const
     {
         if (!m_status.valid()) return {ResourceState::Failed, ResourceError::InvalidKey, "Invalid resource request."};
