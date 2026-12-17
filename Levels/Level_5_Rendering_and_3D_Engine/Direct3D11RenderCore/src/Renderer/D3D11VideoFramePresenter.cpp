@@ -8,9 +8,33 @@
 #include <iterator>
 #include <utility>
 #include <limits>
+#include <utility>
 
 namespace GPlatform::Renderer
 {
+    namespace
+    {
+        template<typename T>
+        void RetireObject(D3D11GpuLifetime& queue, Microsoft::WRL::ComPtr<T>& object,
+            const bool deferUntilFence) noexcept
+        {
+            if (!object) return;
+            if (deferUntilFence)
+            {
+                Microsoft::WRL::ComPtr<IUnknown> unknown;
+                if (SUCCEEDED(object.As(&unknown))) (void)queue.Retire(std::move(unknown));
+            }
+            object.Reset();
+        }
+    }
+
+    D3D11VideoFramePresenter::~D3D11VideoFramePresenter()
+    {
+        Shutdown();
+        if (m_deviceCallbackToken != 0)
+            m_core.UnregisterDeviceResourceCallbacks(m_deviceCallbackToken);
+    }
+
     bool D3D11VideoFramePresenter::Initialize() noexcept
     {
         if (m_initialized) return true;
@@ -77,6 +101,20 @@ namespace GPlatform::Renderer
         sampler.MaxLOD = D3D11_FLOAT32_MAX;
         if (FAILED(device->CreateSamplerState(&sampler, &m_sampler))) return false;
         m_initialized = true;
+        if (m_deviceCallbackToken == 0)
+        {
+            m_deviceCallbackToken = m_core.RegisterDeviceResourceCallbacks(
+                [this]
+                {
+                    ReleaseGpuObjects(false);
+                    m_initialized = false;
+                    m_width = m_height = 0;
+                },
+                [this](ID3D11Device*, std::uint64_t)
+                {
+                    return Initialize();
+                });
+        }
         return true;
     }
 
@@ -98,6 +136,8 @@ namespace GPlatform::Renderer
         if (FAILED(m_core.Device()->CreateTexture2D(&texture, nullptr, &candidate)) ||
             FAILED(m_core.Device()->CreateShaderResourceView(candidate.Get(), nullptr, &view)))
             return false;
+        RetireObject(m_core.GpuLifetime(), m_shaderView, true);
+        RetireObject(m_core.GpuLifetime(), m_frameTexture, true);
         m_frameTexture = std::move(candidate);
         m_shaderView = std::move(view);
         m_width = width;
@@ -148,21 +188,26 @@ namespace GPlatform::Renderer
         return true;
     }
 
+    void D3D11VideoFramePresenter::ReleaseGpuObjects(const bool deferUntilFence) noexcept
+    {
+        RetireObject(m_core.GpuLifetime(), m_shaderView, deferUntilFence);
+        RetireObject(m_core.GpuLifetime(), m_frameTexture, deferUntilFence);
+        RetireObject(m_core.GpuLifetime(), m_sampler, deferUntilFence);
+        RetireObject(m_core.GpuLifetime(), m_vertexBuffer, deferUntilFence);
+        RetireObject(m_core.GpuLifetime(), m_inputLayout, deferUntilFence);
+        RetireObject(m_core.GpuLifetime(), m_pixelShader, deferUntilFence);
+        RetireObject(m_core.GpuLifetime(), m_vertexShader, deferUntilFence);
+    }
+
     void D3D11VideoFramePresenter::Shutdown() noexcept
     {
-        if (m_core.Context())
+        if (m_core.Context() && !m_core.IsDeviceLost())
         {
             ID3D11ShaderResourceView* nullView = nullptr;
             m_core.Context()->PSSetShaderResources(0, 1, &nullView);
         }
         m_rowScratch.clear();
-        m_shaderView.Reset();
-        m_frameTexture.Reset();
-        m_sampler.Reset();
-        m_vertexBuffer.Reset();
-        m_inputLayout.Reset();
-        m_pixelShader.Reset();
-        m_vertexShader.Reset();
+        ReleaseGpuObjects(!m_core.IsDeviceLost());
         m_width = m_height = 0;
         m_initialized = false;
     }
