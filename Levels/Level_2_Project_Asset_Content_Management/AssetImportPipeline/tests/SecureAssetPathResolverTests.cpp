@@ -1,4 +1,5 @@
 #include "GPlatform/Project/AssetImport/SecureAssetPathResolver.hpp"
+#include "GPlatform/Project/AssetPipeline.hpp"
 #include <cassert>
 #include <chrono>
 #include <filesystem>
@@ -25,12 +26,27 @@ int main(){
  using namespace GPlatform::Project::AssetImport;
  TemporaryDirectory temp; const auto root=temp.Path();
  WriteFile(root/"Assets"/"Models"/"mesh.obj","v 0 0 0\n");
+ WriteFile(root/"Assets"/"Models"/"triangle.obj",
+  "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+ WriteFile(root/"Assets"/"Models"/"materials.mtl",
+  "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
  WriteFile(root/"Assets"/"Textures"/"albedo map.png","image");
  WriteFile(root.parent_path()/"outside.obj","outside");
  SecureAssetPathResolver resolver(root); assert(resolver.IsReady());
  ImportLimits limits; ResolvedAssetFile resolved; ImportDiagnostic diagnostic;
  assert(resolver.ResolveProjectFile("Assets/Models/mesh.obj",limits,resolved,diagnostic));
  assert(resolved.sizeBytes==8); assert(resolved.absolutePath.filename()=="mesh.obj");
+ auto triangle=AssetPipeline::ImportObj(root/"Assets"/"Models"/"triangle.obj");
+ assert(triangle && triangle->vertices.size()==3 && triangle->indices.size()==3);
+ ImportLimits geometryLimits;
+ geometryLimits.maxVertices=2;
+ assert(!AssetPipeline::ImportObj(root/"Assets"/"Models"/"triangle.obj",geometryLimits));
+ geometryLimits=ImportLimits{};
+ geometryLimits.maxIndices=2;
+ assert(!AssetPipeline::ImportObj(root/"Assets"/"Models"/"triangle.obj",geometryLimits));
+ ImportLimits materialLimits;
+ materialLimits.maxMaterials=1;
+ assert(!AssetPipeline::ImportMtlLibrary(root/"Assets"/"Models"/"materials.mtl",materialLimits));
  assert(!resolver.ResolveProjectFile("../outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::PathTraversalRejected);
  assert(!resolver.ResolveProjectFile(root.parent_path()/"outside.obj",limits,resolved,diagnostic));
