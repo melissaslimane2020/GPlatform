@@ -38,6 +38,7 @@ namespace GPlatform::Renderer
                 }
                 renderer.ClearModelAssets();
                 m_pending.clear();
+                m_leases.clear();
                 m_loadedModels.clear(); m_failedModels.clear();
                 m_loadedMaterials.clear(); m_failedMaterials.clear();
                 m_loadedTextures.clear(); m_failedTextures.clear();
@@ -79,6 +80,14 @@ namespace GPlatform::Renderer
                     if (it->first.starts_with(prefix) &&
                         !referenced.contains(it->first.substr(prefix.size())))
                         it = m_pending.erase(it);
+                    else ++it;
+                }
+                for (auto it = m_leases.begin(); it != m_leases.end();)
+                {
+                    const auto prefix = RequestKey(kind, "");
+                    if (it->first.starts_with(prefix) &&
+                        !referenced.contains(it->first.substr(prefix.size())))
+                        it = m_leases.erase(it);
                     else ++it;
                 }
             };
@@ -146,7 +155,11 @@ namespace GPlatform::Renderer
                         failed.insert(assetId);
                         allResolved = false;
                     }
-                    else loaded.insert(assetId);
+                    else
+                    {
+                        m_leases[keyText] = lease;
+                        loaded.insert(assetId);
+                    }
                     m_pending.erase(pending);
                 }
             };
@@ -184,6 +197,7 @@ namespace GPlatform::Renderer
     {
         renderer.ClearModelAssets();
         m_pending.clear();
+        m_leases.clear();
         m_loadedModels.clear(); m_failedModels.clear();
         m_loadedMaterials.clear(); m_failedMaterials.clear();
         m_loadedTextures.clear(); m_failedTextures.clear();
