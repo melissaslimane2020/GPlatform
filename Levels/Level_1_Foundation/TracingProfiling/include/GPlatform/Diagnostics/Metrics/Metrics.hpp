@@ -138,10 +138,10 @@ public:
         : maximumMetrics_((std::max)(std::size_t{1}, maximumMetrics)) {}
 
     [[nodiscard]] std::shared_ptr<Counter> GetOrCreateCounter(MetricDescriptor descriptor) {
-        return GetOrCreate<Counter>(std::move(descriptor), {});
+        return GetOrCreate<Counter>(std::move(descriptor));
     }
     [[nodiscard]] std::shared_ptr<Gauge> GetOrCreateGauge(MetricDescriptor descriptor) {
-        return GetOrCreate<Gauge>(std::move(descriptor), {});
+        return GetOrCreate<Gauge>(std::move(descriptor));
     }
     [[nodiscard]] std::shared_ptr<Histogram> GetOrCreateHistogram(
         MetricDescriptor descriptor, std::vector<double> bounds) {
