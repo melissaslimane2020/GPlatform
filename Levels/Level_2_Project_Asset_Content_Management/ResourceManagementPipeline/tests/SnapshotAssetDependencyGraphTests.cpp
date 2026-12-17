@@ -59,9 +59,10 @@ int main()
     const auto graph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
         snapshot, root, *meshRecord, mesh);
     assert(graph.Valid());
-    assert(graph.nodes.size() == 2);
-    assert(graph.edges.size() == 2);
-    assert(graph.Find(SnapshotAssetKind::Material, "material-id"));
+    assert(graph.nodes.size() == 3);
+    assert(graph.edges.size() == 4);
+    assert(graph.Find(SnapshotAssetKind::Material, "material-id", "First"));
+    assert(graph.Find(SnapshotAssetKind::Material, "material-id", "Second"));
     assert(graph.Find(SnapshotAssetKind::Texture, "texture-id"));
 
     const auto* materialRecord = snapshot->FindById("material-id");
