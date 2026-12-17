@@ -282,6 +282,15 @@ int main()
              std::get<std::string>(tag.value) == "Typed metadata sample");
     Require(foundTypedTitle,
         "WIC must preserve the PNG tEXt value as a typed string metadata tag");
+    bool foundTypedTitleProvenance = false;
+    for (const auto& field : result.metadata.fieldProvenance)
+        foundTypedTitleProvenance = foundTypedTitleProvenance ||
+            (field.fieldName == "image.tag" &&
+             field.sourceKey.find("Title") != std::string::npos &&
+             field.rawValue == "Typed metadata sample" &&
+             field.providerId == "windows.wic.image");
+    Require(foundTypedTitleProvenance,
+        "typed WIC tag values must retain their source namespace/key provenance");
     MetadataExtractionRequest boundedTypedImage = typedImageRequest;
     boundedTypedImage.options.maximumMetadataBytes = 1;
     result = ExtractMetadata(boundedTypedImage);
