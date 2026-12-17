@@ -311,6 +311,8 @@ namespace GPlatform::Project
                     std::error_code error;
                     std::filesystem::remove(target, error);
                     if (error) return false;
+                    const bool stillExists = std::filesystem::exists(target, error);
+                    if (error || stillExists) return false;
                     continue;
                 }
                 const auto backup = directory / L"before" / (std::to_wstring(i) + L".bin");
@@ -324,6 +326,7 @@ namespace GPlatform::Project
                     DeleteFileW(staged.c_str());
                     return false;
                 }
+                if (Sha256(target) != entry.beforeHash) return false;
             }
             return true;
         }
