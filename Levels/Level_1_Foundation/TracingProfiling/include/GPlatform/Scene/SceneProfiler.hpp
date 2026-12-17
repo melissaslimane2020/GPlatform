@@ -134,13 +134,15 @@ namespace GPlatform::Scene
             while (history.size() > m_capacity) history.pop_front();
 
             m_durationScratch.clear();
-            double durationSum = 0.0;
+            double durationMean = 0.0;
+            std::size_t durationCount = 0;
             for (const auto& item : history)
             {
                 m_durationScratch.push_back(item.frameMilliseconds);
-                durationSum += item.frameMilliseconds;
+                ++durationCount;
+                durationMean += (item.frameMilliseconds - durationMean) / static_cast<double>(durationCount);
             }
-            sample.averageFrameMilliseconds = durationSum / static_cast<double>(m_durationScratch.size());
+            sample.averageFrameMilliseconds = durationMean;
             const auto p95 = static_cast<std::size_t>(std::ceil(0.95 * m_durationScratch.size())) - 1;
             auto percentile = m_durationScratch.begin() + static_cast<std::ptrdiff_t>(
                 (std::min)(p95, m_durationScratch.size() - 1));
