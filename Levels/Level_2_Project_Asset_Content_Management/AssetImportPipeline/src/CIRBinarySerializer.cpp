@@ -70,6 +70,12 @@ ImportResult<std::vector<std::byte>> CIRBinarySerializer::Serialize(const CIRDoc
 }
 ImportResult<CIRDocument> CIRBinarySerializer::Deserialize(std::span<const std::byte>b,const ImportLimits&l){
  ImportResult<CIRDocument> out;if(b.size()<sizeof(Magic)||b.size()>l.maxTotalWorkingBytes||!std::equal(std::begin(Magic),std::end(Magic),b.begin())){out.AddDiagnostic(error(ImportError::InvalidSourceData,"CIR header is invalid or payload exceeds limits."));return out;}
+ const auto schemaOffset=sizeof(Magic);
+ const std::uint32_t encodedSchema=std::to_integer<std::uint32_t>(b[schemaOffset])|
+  (std::to_integer<std::uint32_t>(b[schemaOffset+1])<<8)|
+  (std::to_integer<std::uint32_t>(b[schemaOffset+2])<<16)|
+  (std::to_integer<std::uint32_t>(b[schemaOffset+3])<<24);
+ if(encodedSchema!=CurrentSchemaVersion){out.AddDiagnostic(error(ImportError::InvalidSourceData,"CIR schema version is unsupported."));return out;}
  Reader r{b.subspan(sizeof(Magic)),0,true,l.maxTotalWorkingBytes,0};auto d=readDocument(r);std::string why;if(!r.ok||r.p!=r.b.size()||!validate(d,l,why)){out.AddDiagnostic(error(ImportError::InvalidSourceData,r.ok?(why.empty()?"CIR payload contains trailing bytes.":why.c_str()):"CIR payload is truncated or contains oversized fields."));return out;}out.value=std::move(d);return out;
 }
 }
