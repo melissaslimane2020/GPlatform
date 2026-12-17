@@ -1,4 +1,5 @@
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
+#include "GPlatform/Diagnostics/Telemetry/Telemetry.hpp"
 
 #include <atomic>
 #include <cassert>
@@ -88,5 +89,21 @@ int main() {
     }
     assert(propagated.load(std::memory_order_acquire));
     assert(!token.Valid());
+
+    TelemetryRecorder telemetry(2);
+    assert(telemetry.Record("event.one", {{"count", std::int64_t{1}}}));
+    assert(telemetry.Record("event.two", {{"ok", true}}));
+    assert(telemetry.Record("event.three", {{"label", std::string("three")}}));
+    const auto telemetrySnapshot = telemetry.Snapshot();
+    assert(telemetrySnapshot.events.size() == 2);
+    assert(telemetrySnapshot.events.front().name == "event.two");
+    assert(telemetrySnapshot.dropped == 1);
+    assert(telemetrySnapshot.events.front().monotonicTimestamp.time_since_epoch().count() > 0);
+    assert(!telemetry.Record("bad", {{"not-finite", std::numeric_limits<double>::infinity()}}));
+    assert(telemetry.Snapshot().rejected == 1);
+    assert(!telemetry.Record("large", {{"payload", std::string(17000, 'x')}}));
+    assert(telemetry.Snapshot().oversized == 1);
+    assert(telemetry.Drain().size() == 2);
+    assert(telemetry.Snapshot().events.empty());
     return 0;
 }
