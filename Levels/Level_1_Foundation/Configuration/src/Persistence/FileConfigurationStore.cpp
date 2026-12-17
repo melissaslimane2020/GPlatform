@@ -3,6 +3,11 @@
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
 
 #include <atomic>
+#include <charconv>
+#include <cerrno>
+#include <functional>
+#include <mutex>
+#include <system_error>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -126,6 +131,7 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
 
 class FileStore final : public ConfigurationStore {
     std::string path_;
+    std::mutex saveMutex_;
 
     ConfigurationResult<ConfigurationSnapshot> ReadOne(const std::string& filePath) {
         std::error_code sizeError;
@@ -177,6 +183,7 @@ public:
     }
 
     ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
+        std::lock_guard<std::mutex> saveLock(saveMutex_);
         ConfigurationSerializer serializer;
         auto encoded = serializer.Serialize(snapshot.values);
         if (!encoded) return encoded.Error();
@@ -241,6 +248,19 @@ public:
                 std::filesystem::remove(backupTemporaryPath, ignored);
                 return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, flushError, backupTemporaryPath);
             }
+#if defined(_WIN32)
+            if (!::MoveFileExW(std::filesystem::path(backupTemporaryPath).c_str(),
+                               std::filesystem::path(path_ + ".bak").c_str(),
+                               MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                const auto error = ::GetLastError();
+                std::error_code ignored;
+                std::filesystem::remove(temporaryPath, ignored);
+                std::filesystem::remove(backupTemporaryPath, ignored);
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Io,
+                    "Cannot publish configuration backup; Win32 error " + std::to_string(error), path_ + ".bak");
+            }
+#else
             std::error_code backupRenameError;
             std::filesystem::rename(backupTemporaryPath, path_ + ".bak", backupRenameError);
             if (backupRenameError) {
@@ -250,6 +270,7 @@ public:
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Io, "Cannot publish configuration backup: " + backupRenameError.message(), path_ + ".bak");
             }
+#endif
         }
 
 #if defined(_WIN32)
