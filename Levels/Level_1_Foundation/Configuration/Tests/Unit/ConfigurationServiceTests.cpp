@@ -269,6 +269,38 @@ void TestConcurrentProcessSavesRemainReadable() {
 }
 #endif
 
+
+void TestBackupPublicationFailurePreservesPrimarySnapshot() {
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "gplatform_configuration_backup_failure_test.gpc";
+    const auto backupPath = std::filesystem::path(filePath.string() + ".bak");
+    std::error_code cleanupError;
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove_all(backupPath, cleanupError);
+
+    auto store = CreateFileConfigurationStore(filePath.string());
+    ConfigurationSnapshot original;
+    original.revision = 21;
+    original.values.emplace("stable", ConfigurationValue(std::string("original")));
+    assert(store->Save(original));
+
+    std::filesystem::create_directory(backupPath);
+    ConfigurationSnapshot replacement;
+    replacement.revision = 22;
+    replacement.values.emplace("stable", ConfigurationValue(std::string("replacement")));
+    const auto failed = store->Save(replacement);
+    assert(!failed);
+
+    const auto stillOriginal = store->Load();
+    assert(stillOriginal);
+    assert(stillOriginal.Value().revision == 21);
+    assert(std::get<std::string>(stillOriginal.Value().values.at("stable").Data()) == "original");
+
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove_all(backupPath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+}
+
 void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
     const auto missingParent = std::filesystem::temp_directory_path() /
                                "gplatform_configuration_missing_parent" / "settings.gpc";
@@ -370,6 +402,7 @@ int main() {
     TestConcurrentProcessSavesRemainReadable();
 #endif
     TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
+    TestBackupPublicationFailurePreservesPrimarySnapshot();
     TestProfileActivationAndResolverLifecycle();
     TestLoadRunsAndPersistsRegisteredMigrations();
     TestNonFiniteNumbersCannotBeSerialized();
