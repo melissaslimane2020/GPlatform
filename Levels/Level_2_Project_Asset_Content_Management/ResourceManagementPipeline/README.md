@@ -34,6 +34,7 @@ It no longer calls `GameRuntime::LoadModelAsset`, `LoadMaterialAsset`, or `LoadT
 
 - The snapshot is captured on the runtime owner/caller thread. `GameRuntime` itself is not made generally thread-safe by this API.
 - The cache's CPU budget uses importer/source-size estimates, not measured allocator usage.
+- The current typed graph covers Mesh -> named MTL Material variant -> Texture, plus direct Mesh -> Texture edges. It is not yet a general recursive graph for skeletons, animations, shaders, or arbitrary plugin resource types; general cycle detection is therefore still future work.
 - Registry-backed OBJ/MTL material and diffuse-texture dependencies are independent cache entries with parent-scoped leases. Interchange materials that exist only inside an imported FBX/glTF scene remain part of that mesh payload because the registry has no independent asset identity for those embedded material definitions; their external textures are still separated when indexed.
 - Per-consumer cancellation is not implemented. Dropping a resolver's pending handle does not cancel shared work.
 - GPU upload/destruction queues, explicit render-thread command dispatch, GPU fences, device-reset recovery, streaming, and GPU memory budgeting are not implemented by this change. Existing renderer setter calls remain responsible for their own GPU work.
