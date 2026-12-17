@@ -194,15 +194,12 @@ namespace GPlatform::Project
                         }
                         PropVariantClear(&value); CoTaskMemFree(query);
                     }
-                    if (maximumTagCount > 0)
+                    LPOLESTR extraQuery = nullptr;
+                    ULONG extraFetched = 0;
+                    if (enumerator->Next(1, &extraQuery, &extraFetched) == S_OK && extraFetched == 1)
                     {
-                        LPOLESTR extraQuery = nullptr;
-                        ULONG extraFetched = 0;
-                        if (enumerator->Next(1, &extraQuery, &extraFetched) == S_OK && extraFetched == 1)
-                        {
-                            truncated = true;
-                            CoTaskMemFree(extraQuery);
-                        }
+                        truncated = true;
+                        CoTaskMemFree(extraQuery);
                     }
                     enumerator->Release();
                 }
@@ -213,6 +210,9 @@ namespace GPlatform::Project
                 if (SUCCEEDED(frame->GetColorContexts(1, contexts, &actual)) && actual == 1) {
                     UINT profileBytes = 0;
                     const HRESULT profileSizeResult = colorContext->GetProfileBytes(&profileBytes, nullptr);
+                    if ((SUCCEEDED(profileSizeResult) || profileSizeResult == WINCODEC_ERR_INSUFFICIENTBUFFER) &&
+                        profileBytes > maximumIccProfileBytes)
+                        truncated = true;
                     if ((SUCCEEDED(profileSizeResult) || profileSizeResult == WINCODEC_ERR_INSUFFICIENTBUFFER) &&
                         profileBytes > 0 && profileBytes <= maximumIccProfileBytes) {
                         std::vector<BYTE> profile(profileBytes);
