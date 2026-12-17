@@ -17,6 +17,8 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <fstream>
+#include <system_error>
 #include <vector>
 
 namespace GPlatform::Project
