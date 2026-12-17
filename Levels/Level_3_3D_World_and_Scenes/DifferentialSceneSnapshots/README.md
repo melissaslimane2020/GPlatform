@@ -10,6 +10,7 @@ This directory is the only authoritative home of GPlatform's Differential Scene 
 - Capture subsequent changes as entity-granular deltas using the world's change journal.
 - Represent entity deletions as tombstones and coalesce repeated changes through the incremental serializer.
 - Maintain immutable, ordered snapshot chains with parent IDs, source cursors, payload sizes, and integrity checksums.
+- Optionally publish each captured delta as a versioned `.gssnap` file and rebuild linear histories by scanning a storage directory on reopen.
 - Reconstruct any retained snapshot by replaying its baseline and subsequent deltas into a staging World.
 - Validate checksums, cursor continuity, chain ancestry, and reconstructed hierarchy before replacing the destination scene.
 - Preserve the live destination scene when reconstruction fails.
@@ -20,6 +21,7 @@ This directory is the only authoritative home of GPlatform's Differential Scene 
 - `include/GPlatform/Scene/DifferentialSceneSnapshotSystem.hpp`: public API and snapshot-chain implementation.
 - `tests/DifferentialSceneSnapshotSystemTests.cpp`: baseline, differential capture, replay, deletion, retention, and failure-isolation tests.
 - `docs/DIFFERENTIAL_SCENE_SNAPSHOTS.md`: behavioral contract, codec requirements, limits, and example.
+- `docs/SNAPSHOT_FILE_FORMAT.md`: version-1 durable envelope, bounds, publication, and recovery contract.
 
 ## Dependencies and boundaries
 
@@ -27,7 +29,9 @@ This module consumes the public APIs of Scene Manager, World Persistence, ECS Wo
 
 ## Persistence boundary
 
-The current implementation stores snapshot chains in memory. It does not claim durable disk storage or cryptographic authentication. Persistent component types must be registered with the supplied `WorldSerializer`, and component mutations must be recorded by World APIs or explicitly marked changed.
+The default constructor remains in-memory. Call `OpenStorage(directory, &error)` to enable durable file publication and recover existing histories. With storage open, every successful `Capture` writes and flushes a temporary file, then publishes it by same-directory rename before the in-memory history advances. Reopening scans and verifies every committed `.gssnap` file; abandoned `.tmp` files are discarded. The current format is version 1, uses explicit little-endian fields, limits payloads to 256 MiB and stable IDs to 60 UTF-8 bytes, and retains FNV-1a only as a non-cryptographic corruption check.
+
+This is a first durable-storage slice, not yet a crash-proof database: the implementation does not issue platform-specific file/directory fsync or FlushFileBuffers calls, has no multi-process writer lock or separate catalog transaction log, and has no schema fingerprint/migration registry. A reopened history is restore-only because a new process cannot safely infer continuation of the source World's runtime journal identity/cursor. Linear history only is supported; branch creation, checkpoints, retention quotas, compression, SHA-256/BLAKE3, and authenticated integrity remain unimplemented. Persistent component types must be registered with the supplied `WorldSerializer`, and component mutations must be recorded by World APIs or explicitly marked changed.
 
 ## Verification
 
