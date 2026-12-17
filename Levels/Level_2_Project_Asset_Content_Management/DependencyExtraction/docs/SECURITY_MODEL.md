@@ -16,7 +16,7 @@ Project asset files, registry paths, references embedded in imported assets, and
 - glTF JSON parsing rejects malformed JSON and validates the glTF 2.0 asset version and relevant buffers/images shapes.
 - GLB parsing validates header, declared length, chunk bounds/alignment, ordering, and supported chunk types.
 - Traversal is iterative and bounded by asset, edge, depth, per-asset reference, total reference, and elapsed-time budgets.
-- Cancellation is propagated to cooperative extractors.
+- Cancellation is propagated through secure file-read loops, glTF JSON parser callbacks, line-based scanners, and Assimp progress callbacks; third-party interruption still depends on callback cadence.
 - Failed/cancelled analysis results do not expose partial graph edges.
 - Extractor output is also transactional: a failing callback cannot publish its partial reference vector.
 
