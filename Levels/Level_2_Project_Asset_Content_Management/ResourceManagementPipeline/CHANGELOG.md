@@ -19,3 +19,11 @@
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+
+## 2026-12-17
+
+- Added the first implemented CPU runtime residency core: typed resource keys/states/errors, bounded priority worker queue, in-flight deduplication, shared-future requests, RAII leases, project-epoch invalidation, retryable failures, CPU budget accounting, and safe eviction of unleased payloads.
+- Integrated the implementation source into `GPlatformRuntime` and registered a focused lifecycle test executable under `GPLATFORM_BUILD_TESTS`.
+- GPU upload/destruction, renderer adoption, dependency graph, per-consumer cancellation, streaming, and cross-platform device-reset handling remain unimplemented.
+- The new tests were added but have not been compiled or executed in this implementation pass.
