@@ -5,3 +5,18 @@ target_sources(GPlatformRuntime PRIVATE
 target_include_directories(GPlatformRuntime PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
+
+
+# The regression test is linked to the real runtime implementation and is discoverable by CTest.
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformMediaProcessingTests
+        tests/MediaProcessingTests.cpp
+    )
+    target_link_libraries(GPlatformMediaProcessingTests PRIVATE GPlatformRuntime)
+    target_compile_options(GPlatformMediaProcessingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.AsyncMediaProcessing COMMAND GPlatformMediaProcessingTests)
+    set_tests_properties(GPlatform.AsyncMediaProcessing PROPERTIES
+        LABELS "media;processing;integration"
+        TIMEOUT 30
+    )
+endif()
