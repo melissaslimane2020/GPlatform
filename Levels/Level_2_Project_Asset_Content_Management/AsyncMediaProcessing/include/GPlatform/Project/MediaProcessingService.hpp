@@ -76,7 +76,7 @@ namespace GPlatform::Project
         void WorkerLoop() noexcept;
         void Process(const std::shared_ptr<Job>& job) noexcept;
         [[nodiscard]] bool LoadPendingJobsLocked();
-        [[nodiscard]] bool PersistPendingJobsLocked();
+        [[nodiscard]] bool PersistPendingJobsLocked() noexcept;
 
         mutable std::mutex m_mutex;
         std::mutex m_lifecycleMutex;
