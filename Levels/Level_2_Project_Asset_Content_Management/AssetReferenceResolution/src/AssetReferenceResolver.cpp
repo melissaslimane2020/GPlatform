@@ -56,6 +56,45 @@ namespace GPlatform::Project
             return finalText[rootText.size()] == L'\\' || finalText[rootText.size()] == L'/';
         }
 
+        bool HasNoReparseComponents(const std::filesystem::path& projectRoot,
+            const std::filesystem::path& relativePath) noexcept
+        {
+            HANDLE current = CreateFileW(projectRoot.c_str(), FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            if (current == INVALID_HANDLE_VALUE) return false;
+
+            FILE_ATTRIBUTE_TAG_INFO info{};
+            bool safe = GetFileInformationByHandleEx(current, FileAttributeTagInfo, &info, sizeof(info)) &&
+                (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 &&
+                (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            CloseHandle(current);
+            if (!safe) return false;
+
+            auto prefix = projectRoot;
+            for (auto it = relativePath.begin(); it != relativePath.end(); ++it)
+            {
+                prefix /= *it;
+                const bool finalComponent = std::next(it) == relativePath.end();
+                const DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT |
+                    (finalComponent ? 0 : FILE_FLAG_BACKUP_SEMANTICS);
+                HANDLE component = CreateFileW(prefix.c_str(), FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                    OPEN_EXISTING, flags, nullptr);
+                if (component == INVALID_HANDLE_VALUE) return false;
+                info = {};
+                safe = GetFileInformationByHandleEx(component, FileAttributeTagInfo, &info, sizeof(info)) &&
+                    (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
+                if (!finalComponent)
+                    safe = safe && (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                else
+                    safe = safe && (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+                CloseHandle(component);
+                if (!safe) return false;
+            }
+            return true;
+        }
+
         std::optional<std::string> HashOpenHandle(HANDLE handle) noexcept
         {
             BCRYPT_ALG_HANDLE algorithm = nullptr;
@@ -250,6 +289,13 @@ namespace GPlatform::Project
         if (!expectedDigest)
         {
             resolved.status = AssetReferenceStatus::HashUnavailable;
+            if (resolution) *resolution = resolved;
+            return false;
+        }
+
+        if (!HasNoReparseComponents(m_projectRoot, resolved.asset.relativePath))
+        {
+            resolved.status = AssetReferenceStatus::UnsafePath;
             if (resolution) *resolution = resolved;
             return false;
         }
