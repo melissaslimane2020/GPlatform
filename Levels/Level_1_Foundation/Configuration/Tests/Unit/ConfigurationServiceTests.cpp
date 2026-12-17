@@ -43,7 +43,7 @@ void TestTransactionAndSnapshot() {
 void TestNestedLosslessSerializationRoundTrip() {
     ConfigurationValue::Object nested;
     nested.emplace("empty", ConfigurationValue::Array{});
-    nested.emplace("unicode-or-utf8", ConfigurationValue(std::string(u8"مرحبا")));
+    nested.emplace("unicode-or-utf8", ConfigurationValue(std::string("مرحبا")));
     nested.emplace("text", ConfigurationValue(std::string("line 1\nline=2\\tail")));
     nested.emplace("precise", ConfigurationValue(1.2345678901234567));
     nested.emplace("minimum-integer", ConfigurationValue(std::numeric_limits<std::int64_t>::min()));
