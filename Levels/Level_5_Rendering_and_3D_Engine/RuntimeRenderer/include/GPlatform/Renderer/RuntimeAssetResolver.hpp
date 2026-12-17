@@ -26,7 +26,7 @@ namespace GPlatform::Renderer
 
     private:
         [[nodiscard]] static std::string RequestKey(Resources::SnapshotAssetKind kind,
-            const std::string& assetId);
+            const std::string& assetId, const std::string& variant = {});
 
         Resources::ResourceRuntimeCache m_cache;
         std::filesystem::path m_projectRoot;
