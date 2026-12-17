@@ -32,15 +32,9 @@ The following implementation has now been added on `main`:
 
 The Resource Management Pipeline must be the runtime layer that turns project asset identities and imported/cooked asset data into safely owned, efficiently resident CPU and GPU resources. It is not another asset browser, registry, importer, reference resolver, or cooker.
 
-The current directory contains only these three documentation files:
+At the initial review revision, this directory contained only documentation. That assessment is historical and has been superseded by the implementation status update above. The module now contains the CPU residency cache and immutable-snapshot loader. The Level 5 runtime consumer has also been migrated to non-blocking cache requests, while renderer GPU lifetime remains owned by Level 5.
 
-- `README.md`
-- `ARCHITECTURE_FILE_MAP.md`
-- `CHANGELOG.md`
-
-No implementation source, public C++ header, module build definition, or tests were present in the directory listing at review time. The current README names a public entry point at `include/GPlatform/Renderer/RuntimeAssetResolver.hpp` and an implementation at `src/RuntimeAssetResolver.cpp`, but neither path is currently present in this directory. Therefore the described resolver behavior must be treated as a documented target/claim requiring source verification, not as verified implementation.
-
-**Assessment:** documentation/ownership shell exists; the dedicated runtime resource-management implementation is not present in this module at the reviewed revision. This is a material implementation gap, not a minor documentation issue.
+**Current assessment:** asynchronous CPU loading and snapshot-based runtime adoption now exist in source and build wiring. Compilation and execution are still unverified; GPU upload orchestration, device recovery, generalized dependency ownership, and other roadmap items remain open.
 
 ## 2. What this system owns
 
