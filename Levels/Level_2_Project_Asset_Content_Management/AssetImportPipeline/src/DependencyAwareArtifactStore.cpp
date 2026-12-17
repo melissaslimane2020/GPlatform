@@ -20,6 +20,13 @@ namespace
 {
     std::atomic<std::uint64_t> g_manifestSequence{0};
 
+    std::filesystem::path AbsoluteCacheRoot(std::filesystem::path path)
+    {
+        std::error_code error;
+        auto absolute=std::filesystem::absolute(path,error);
+        return error?path:absolute.lexically_normal();
+    }
+
     class CacheMutationLock final
     {
     public:
@@ -254,7 +261,7 @@ ImportResult<DependencyFileStamp> SecureAssetFileReader::Capture(
 }
 
 DependencyAwareArtifactStore::DependencyAwareArtifactStore(std::filesystem::path projectRoot,std::filesystem::path cacheRoot)
-    :m_cacheRoot(std::move(cacheRoot)),m_reader(std::move(projectRoot)),m_blobs(m_cacheRoot/"blobs")
+    :m_cacheRoot(AbsoluteCacheRoot(std::move(cacheRoot))),m_reader(std::move(projectRoot)),m_blobs(m_cacheRoot/"blobs")
 {
     std::error_code error; std::filesystem::create_directories(m_cacheRoot/"manifests",error);
     m_ready=m_reader.IsReady()&&m_blobs.IsReady()&&!error;
