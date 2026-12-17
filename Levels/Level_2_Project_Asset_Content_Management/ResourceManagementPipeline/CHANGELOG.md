@@ -52,3 +52,13 @@
 - Added one cache variant per named MTL material so multiple materials in a single .mtl file remain distinct and reusable; mesh draw batches bind to the matching material variant. Only material names referenced by the mesh are scheduled, and conflicting duplicate names across MTL libraries fail deterministically.
 - Removed synchronous external texture decoding from renderer material/model setters. The renderer now attaches GPU texture views by the independently loaded texture asset ID as those resources become available.
 - Extended cache tests to prove two parent leases share one dependency load, named material variants do not alias, and eviction occurs only after the final lease is released. Dependency graph tests cover shared textures, named material variants, missing indexed dependencies, and dependency-count limits.
+
+## 2026-12-17 — Generic dependency topology and embedded Interchange resources
+
+- Added generic dependency identities and topology validation independent of concrete resource type. The validator detects cycles, enforces maximum traversal depth and node count, and is applied to built Mesh and Material graphs.
+- Split Assimp-imported FBX/glTF materials into independent runtime Material dependency nodes with deterministic parent-scoped IDs. Embedded images become independent Texture nodes; their immutable payloads are loaded through SnapshotAssetLoader::LoadEmbedded.
+- Removed embedded texture ownership from the parent Mesh material records after dependency extraction, avoiding duplicate retention through the Mesh payload.
+- Assigned deterministic fallback names to unnamed Assimp materials and made malformed/un-decodable embedded textures fail Interchange import rather than silently disappear.
+- Added per-consumer request subscriptions to ResourceRuntimeCache. Cancelling one consumer leaves deduplicated work running while another subscriber remains; the final cancellation requests stop on the shared loader.
+- Added tests for embedded dependency extraction/loading, arbitrary resource-family cycle/depth/node limits, independent consumer cancellation, shared-consumer continuation, and stale completion after project epoch changes. Existing shared-lease and final-lease eviction tests remain in place.
+- GPU upload/destruction queues, fences, and device-reset recovery remain unimplemented. No Configure, Build, CTest, runtime, GPU, sanitizer, or benchmark execution is claimed.
