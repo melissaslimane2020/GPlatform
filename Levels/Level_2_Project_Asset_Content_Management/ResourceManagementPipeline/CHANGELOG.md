@@ -37,3 +37,14 @@
 - Integrated the implementation source into `GPlatformRuntime` and registered a focused lifecycle test executable under `GPLATFORM_BUILD_TESTS`.
 - GPU upload/destruction, renderer adoption, dependency graph, per-consumer cancellation, streaming, and cross-platform device-reset handling remain unimplemented.
 - The new tests were added but have not been compiled or executed in this implementation pass.
+
+
+## 2026-12-17 — Snapshot dependency graph and parent leases
+
+- Added SnapshotAssetDependencyGraphBuilder to discover registry-backed OBJ/MTL Material and diffuse Texture dependencies from immutable snapshots, resolving every dependency through the project sandbox and rejecting missing or wrongly typed registry entries.
+- Added worker-side graph discovery to SnapshotAssetLoader; frame synchronization consumes completed graph data and does not parse material libraries or inspect dependency files synchronously.
+- Removed external diffuse-texture decoding from mesh payload loading. Material and texture dependencies are requested as independent cache entries and deduplicated with direct scene requests and across parent meshes.
+- Added parent-scoped dependency lease sets. Releasing one parent drops only its own dependency leases; shared dependencies remain resident while another parent or direct scene consumer retains a lease.
+- Added focused dependency graph test source and CTest registration for shared texture edges, missing registry dependencies, and dependency-count limits. Tests have not been compiled or run.
+- OBJ/MTL dependencies are independently represented. Interchange material definitions embedded only in FBX/glTF importer output do not yet have independent registry identity; their external indexed textures are separated.
+- No build, CTest, runtime, GPU, sanitizer, or benchmark result is claimed.
