@@ -2,6 +2,7 @@
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -28,6 +29,8 @@ int main(){
  WriteFile(root/"Assets"/"Models"/"mesh.obj","v 0 0 0\n");
  WriteFile(root/"Assets"/"Models"/"triangle.obj",
   "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+ WriteFile(root/"Assets"/"Models"/"concave.obj",
+  "v 0 0 0\nv 2 0 0\nv 2 1 0\nv 1 1 0\nv 1 2 0\nv 0 2 0\nf 1 2 3 4 5 6\n");
  WriteFile(root/"Assets"/"Models"/"materials.mtl",
   "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
  WriteFile(root/"Assets"/"Textures"/"albedo map.png","image");
@@ -55,6 +58,16 @@ int main(){
  assert(resolved.sizeBytes==8); assert(resolved.absolutePath.filename()=="mesh.obj");
  auto triangle=AssetPipeline::ImportObj(root/"Assets"/"Models"/"triangle.obj");
  assert(triangle && triangle->vertices.size()==3 && triangle->indices.size()==3);
+ auto concave=AssetPipeline::ImportObj(root/"Assets"/"Models"/"concave.obj");
+ assert(concave && concave->indices.size()==12);
+ double triangulatedArea=0.0;
+ for(std::size_t i=0;i<concave->indices.size();i+=3) {
+  const auto& a=concave->vertices[concave->indices[i]].position;
+  const auto& b=concave->vertices[concave->indices[i+1]].position;
+  const auto& d=concave->vertices[concave->indices[i+2]].position;
+  triangulatedArea+=std::abs((b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0]))*0.5;
+ }
+ assert(std::abs(triangulatedArea-3.0)<1.0e-6);
  ImportLimits geometryLimits;
  geometryLimits.maxVertices=2;
  assert(!AssetPipeline::ImportObj(root/"Assets"/"Models"/"triangle.obj",geometryLimits));
