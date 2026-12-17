@@ -4,6 +4,7 @@
 #include <cctype>
 #include <mutex>
 #include <utility>
+#include <stop_token>
 
 namespace GPlatform::Project::AssetImport
 {
@@ -31,7 +32,11 @@ namespace
         }
         ImportResult<CIRDocument> Import(const ImportRequest& request) const override
         {
-            return CIRInterchangeImporter::ImportAssimp(request.source,request.projectRoot,request.limits);
+            return Import(request,{});
+        }
+        ImportResult<CIRDocument> Import(const ImportRequest& request,std::stop_token token) const override
+        {
+            return CIRInterchangeImporter::ImportAssimp(request.source,request.projectRoot,request.limits,token);
         }
     };
 }
@@ -79,6 +84,17 @@ std::vector<ImporterCapability> ImporterRegistry::DiscoverCapabilities() const
 
 ImportResult<CIRDocument> ImporterRegistry::ImportBest(const ImportRequest& request) const
 {
+    return ImportBest(request,{});
+}
+
+ImportResult<CIRDocument> ImporterRegistry::ImportBest(const ImportRequest& request,std::stop_token token) const
+{
+    if(token.stop_requested()) {
+        ImportResult<CIRDocument> result;
+        result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Preflight,ImportError::ImportFailed,
+            request.source,"Import cancelled before importer selection.",0,0});
+        return result;
+    }
     const auto matches=Probe(request);
     if(matches.empty()) {
         ImportResult<CIRDocument> result;
@@ -99,7 +115,7 @@ ImportResult<CIRDocument> ImporterRegistry::ImportBest(const ImportRequest& requ
             request.source,"Selected importer was unregistered before dispatch.",0,0});
         return result;
     }
-    return selected->Import(request);
+    return selected->Import(request,token);
 }
 
 std::size_t ImporterRegistry::Size() const noexcept
