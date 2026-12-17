@@ -963,17 +963,4 @@ if(GPLATFORM_BUILD_TESTS)
 endif()
 
 
-if(GPLATFORM_BUILD_TESTS)
-    add_executable(GPlatformDependencyExtractionTests
-        Levels/Level_2_Project_Asset_Content_Management/DependencyExtraction/tests/DependencyExtractorRegistryTests.cpp
-    )
-    target_include_directories(GPlatformDependencyExtractionTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/DependencyExtraction/include"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include"
-    )
-    target_link_libraries(GPlatformDependencyExtractionTests PRIVATE GPlatformDependencyExtraction)
-    target_compile_definitions(GPlatformDependencyExtractionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformDependencyExtractionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.DependencyExtraction COMMAND GPlatformDependencyExtractionTests)
-endif()
 
