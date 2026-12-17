@@ -57,27 +57,6 @@ namespace GPlatform::Project
         bool isError = false;
     };
 
-    enum class MetadataFieldStatus : std::uint8_t
-    {
-        Present,
-        Missing,
-        Invalid
-    };
-
-    struct MetadataFieldProvenance
-    {
-        std::string fieldName;
-        std::string providerId;
-        std::string sourceNamespace;
-        std::string sourceKey;
-        std::string rawValue;
-        std::string normalizedValue;
-        std::string unit;
-        MetadataFieldStatus status = MetadataFieldStatus::Missing;
-        std::uint32_t sourceStreamIndex = 0;
-        bool hasSourceStreamIndex = false;
-    };
-
     struct MetadataExtractionOptions
     {
         std::uint64_t maximumInputBytes = 512ULL * 1024ULL * 1024ULL;
