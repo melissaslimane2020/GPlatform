@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <stop_token>
 #include <vector>
 
 namespace GPlatform::Project::AssetImport
@@ -88,6 +89,6 @@ namespace GPlatform::Project::AssetImport
         [[nodiscard]] static ImportResult<CIRDocument> ImportAssimp(
             const std::filesystem::path& source,
             const std::filesystem::path& projectRoot,
-            const ImportLimits& limits = {});
+            const ImportLimits& limits = {}, std::stop_token cancellation = {});
     };
 }
