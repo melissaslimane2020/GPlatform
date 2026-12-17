@@ -68,6 +68,74 @@ namespace
         Bytes riff; FourCC(riff, "RIFF"); U32(riff, static_cast<std::uint32_t>(avi.size()));
         riff.insert(riff.end(), avi.begin(), avi.end()); return riff;
     }
+    Bytes MakeMultiStreamAvi()
+    {
+        Bytes mainHeader;
+        U32(mainHeader, 1000000); U32(mainHeader, 176400); U32(mainHeader, 0);
+        U32(mainHeader, 0x10); U32(mainHeader, 2); U32(mainHeader, 0);
+        U32(mainHeader, 4); U32(mainHeader, 35280);
+        U32(mainHeader, 2); U32(mainHeader, 2);
+        for (int i = 0; i < 4; ++i) U32(mainHeader, 0);
+
+        auto makeVideoList = [](std::uint32_t width, std::uint32_t height, std::uint32_t frames)
+        {
+            Bytes strh; FourCC(strh, "vids"); FourCC(strh, "DIB ");
+            U32(strh, 0); U16(strh, 0); U16(strh, 0); U32(strh, 0);
+            U32(strh, 1); U32(strh, 1); U32(strh, 0); U32(strh, frames);
+            const auto stride = ((width * 3U + 3U) / 4U) * 4U;
+            U32(strh, stride * height); U32(strh, 0xffffffff); U32(strh, 0);
+            U16(strh, 0); U16(strh, 0); U16(strh, static_cast<std::uint16_t>(width));
+            U16(strh, static_cast<std::uint16_t>(height));
+            Bytes strf; U32(strf, 40); U32(strf, width); U32(strf, height);
+            U16(strf, 1); U16(strf, 24); U32(strf, 0); U32(strf, stride * height);
+            U32(strf, 0); U32(strf, 0); U32(strf, 0); U32(strf, 0);
+            Bytes stream; Chunk(stream, "strh", strh); Chunk(stream, "strf", strf);
+            return stream;
+        };
+        auto makeAudioList = [](std::uint16_t channels, std::uint32_t sampleRate,
+            std::uint16_t bits, std::uint32_t dataBytes)
+        {
+            const auto blockAlign = static_cast<std::uint16_t>(channels * (bits / 8U));
+            const auto averageBytes = sampleRate * blockAlign;
+            const auto sampleFrames = dataBytes / blockAlign;
+            Bytes strh; FourCC(strh, "auds"); FourCC(strh, "\0\0\0\0");
+            U32(strh, 0); U16(strh, 0); U16(strh, 0); U32(strh, 0);
+            U32(strh, blockAlign); U32(strh, averageBytes); U32(strh, 0); U32(strh, sampleFrames);
+            U32(strh, dataBytes); U32(strh, 0xffffffff); U32(strh, blockAlign);
+            for (int i = 0; i < 4; ++i) U16(strh, 0);
+            Bytes strf; U16(strf, 1); U16(strf, channels); U32(strf, sampleRate);
+            U32(strf, averageBytes); U16(strf, blockAlign); U16(strf, bits); U16(strf, 0);
+            Bytes stream; Chunk(stream, "strh", strh); Chunk(stream, "strf", strf);
+            return stream;
+        };
+
+        Bytes headers; Chunk(headers, "avih", mainHeader);
+        List(headers, "strl", makeVideoList(1, 1, 1));
+        List(headers, "strl", makeVideoList(2, 2, 2));
+        List(headers, "strl", makeAudioList(1, 8000, 16, 1600));
+        List(headers, "strl", makeAudioList(2, 44100, 16, 35280));
+
+        Bytes movie, index;
+        std::uint32_t offset = 4; // Offsets in idx1 are relative to the movi list type.
+        auto addIndexedChunk = [&](const char* id, const Bytes& payload, bool keyFrame)
+        {
+            FourCC(index, id); U32(index, keyFrame ? 0x10 : 0);
+            U32(index, offset); U32(index, static_cast<std::uint32_t>(payload.size()));
+            Chunk(movie, id, payload);
+            offset += 8U + static_cast<std::uint32_t>(payload.size() + (payload.size() & 1U));
+        };
+        addIndexedChunk("00db", Bytes{0, 0, 0, 0}, true);
+        addIndexedChunk("01db", Bytes(16, 0), true);
+        addIndexedChunk("01db", Bytes(16, 0), true);
+        addIndexedChunk("02wb", Bytes(1600, 0), false);
+        addIndexedChunk("03wb", Bytes(35280, 0), false);
+
+        Bytes avi; FourCC(avi, "AVI "); List(avi, "hdrl", headers); List(avi, "movi", movie);
+        Chunk(avi, "idx1", index);
+        Bytes riff; FourCC(riff, "RIFF"); U32(riff, static_cast<std::uint32_t>(avi.size()));
+        riff.insert(riff.end(), avi.begin(), avi.end()); return riff;
+    }
+
     void WriteBytes(const std::filesystem::path& path, const Bytes& bytes)
     {
         std::ofstream file(path, std::ios::binary);
@@ -192,6 +260,40 @@ int main()
              field.status == MetadataFieldStatus::Present);
     Require(foundVideoStreamProvenance,
         "Media Foundation stream field provenance must reference the actual stream identifier");
+
+    // A real RIFF/AVI container fixture with two video and two audio streams.
+    // The tracks deliberately differ in dimensions, sample rate, channel count
+    // and duration so accidental cross-stream property assignment is observable.
+    const auto multiAviPath = root / "four-stream.avi";
+    WriteBytes(multiAviPath, MakeMultiStreamAvi());
+    MetadataExtractionRequest multiVideoRequest{};
+    multiVideoRequest.sourcePath = multiAviPath;
+    multiVideoRequest.declaredKind = MediaKind::Video;
+    result = ExtractMetadata(multiVideoRequest);
+    Require(result.detectedKind == MediaKind::Video &&
+        result.outcome == MetadataExtractionOutcome::Success &&
+        result.metadata.streams.size() == 4,
+        "Media Foundation must enumerate all four tracks in the multi-stream AVI fixture.");
+    bool foundShortMonoAudio = false, foundLongStereoAudio = false;
+    bool foundSmallVideo = false, foundLargeVideo = false;
+    for (const auto& stream : result.metadata.streams)
+    {
+        if (stream.majorType == "Audio" && stream.sampleRate == 8000 &&
+            stream.channels == 1 && stream.duration100ns == 1000000)
+            foundShortMonoAudio = true;
+        if (stream.majorType == "Audio" && stream.sampleRate == 44100 &&
+            stream.channels == 2 && stream.duration100ns == 2000000)
+            foundLongStereoAudio = true;
+        if (stream.majorType == "Video" && stream.width == 1 &&
+            stream.height == 1 && stream.duration100ns == 10000000)
+            foundSmallVideo = true;
+        if (stream.majorType == "Video" && stream.width == 2 &&
+            stream.height == 2 && stream.duration100ns == 20000000)
+            foundLargeVideo = true;
+    }
+    Require(foundShortMonoAudio && foundLongStereoAudio &&
+        foundSmallVideo && foundLargeVideo,
+        "Multi-stream AVI properties or per-track durations were mixed between audio/video tracks.");
 
     MetadataExtractionRequest unsupported{};
     unsupported.sourcePath = unknown;
