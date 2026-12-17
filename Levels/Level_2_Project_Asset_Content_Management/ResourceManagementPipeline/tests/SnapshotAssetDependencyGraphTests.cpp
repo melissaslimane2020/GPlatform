@@ -208,6 +208,29 @@ int main()
     assert(!largeGenericGraph.Valid());
     assert(largeGenericGraph.error.find("node-count") != std::string::npos);
 
+    // A shared node reached through a longer second path must still enforce
+    // the longest root-to-leaf depth, even if that node was expanded earlier.
+    const SnapshotGenericDependencyIdentity depthRoot{"mesh", "depth-root", {}};
+    const SnapshotGenericDependencyIdentity shortParent{"material", "short-parent", {}};
+    const SnapshotGenericDependencyIdentity longParent{"material", "long-parent", {}};
+    const SnapshotGenericDependencyIdentity longMiddle{"shader", "long-middle", {}};
+    const SnapshotGenericDependencyIdentity sharedNode{"texture", "depth-shared", {}};
+    const SnapshotGenericDependencyIdentity leafNode{"audio", "depth-leaf", {}};
+    const auto sharedDepthDiscoverer = [&](const SnapshotGenericDependencyIdentity& parent,
+        std::vector<SnapshotGenericDependencyIdentity>& dependencies, std::string&)
+    {
+        if (parent.assetId == "depth-root") dependencies = {shortParent, longParent};
+        else if (parent.assetId == "short-parent") dependencies = {sharedNode};
+        else if (parent.assetId == "long-parent") dependencies = {longMiddle};
+        else if (parent.assetId == "long-middle") dependencies = {sharedNode};
+        else if (parent.assetId == "depth-shared") dependencies = {leafNode};
+        return true;
+    };
+    const auto sharedDepthGraph = SnapshotGenericDependencyGraphBuilder::Build(
+        depthRoot, sharedDepthDiscoverer, {8, 3});
+    assert(!sharedDepthGraph.Valid());
+    assert(sharedDepthGraph.error.find("depth") != std::string::npos);
+
     AssetImport::ImportLimits limited{};
     limited.maxDependencies = 1;
     const auto limitedGraph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
