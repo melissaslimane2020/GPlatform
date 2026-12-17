@@ -89,6 +89,21 @@ std::vector<std::string> CIRImportService::ScheduleReimportsForChangedDependency
   const auto manifest=m_artifacts.Load(id);if(!manifest)continue;
   const auto type=DetectAssetType(manifest.value->source.relativePath);
   if(type==AssetType::Unknown)continue;
+  // If another file event arrives while this asset is importing, stop the
+  // stale generation and wait before queuing a fresh import against current bytes.
+  std::shared_ptr<ImportSession> active;
+  {
+   std::scoped_lock lock(m_mutex);
+   const auto found=m_sessions.find(id);
+   if(found!=m_sessions.end()&&found->second) {
+    const auto state=found->second->Progress().state;
+    if(state==ImportSessionState::Created||state==ImportSessionState::Running)active=found->second;
+   }
+  }
+  if(active) {
+   (void)active->Cancel();
+   try { active->Wait(); } catch(...) {}
+  }
   auto session=ImportAsset(id,manifest.value->source.relativePath,type,priority);
   if(session)scheduled.push_back(id);
  }
