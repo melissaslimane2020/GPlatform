@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cctype>
+#include <optional>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -168,6 +169,7 @@ namespace GPlatform::Project
             std::vector<AssetDependencyReference> references;
         };
         std::vector<Frame> stack;
+        std::size_t uniqueEdgeCount = 0;
         stack.reserve((std::min)(request.options.maxDepth, roots.size() + 64));
 
         const auto pushAsset = [&](const std::string& id, std::size_t depth,
@@ -251,7 +253,7 @@ namespace GPlatform::Project
                 const auto& targetId = targetAsset.record->id;
                 auto& outgoing = candidateGraph[frame.id];
                 const bool inserted = outgoing.insert(targetId).second;
-                if (inserted && outgoing.size() + candidateEdges.size() > request.options.maxEdges)
+                if (inserted && ++uniqueEdgeCount > request.options.maxEdges)
                     return fail(MakeDiagnostic(DependencyDiagnosticCode::ResourceLimitExceeded,
                         "Dependency edge count exceeds the configured maximum.",
                         frame.id, index[frame.assetIndex].relativePath));
