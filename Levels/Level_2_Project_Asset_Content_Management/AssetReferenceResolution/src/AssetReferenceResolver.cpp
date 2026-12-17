@@ -394,11 +394,32 @@ namespace GPlatform::Project
     {
         AssetReferenceResolution result{};
         result.registryGeneration = snapshot.generation;
+        result.registryNamespace = snapshot.registryNamespace;
         try
         {
             if (!m_contextValid)
             {
                 result.status = AssetReferenceStatus::InvalidRegistryContext;
+                return result;
+            }
+
+            if (!snapshot.registryNamespace.IsValid())
+            {
+                result.status = AssetReferenceStatus::InvalidRegistryContext;
+                return result;
+            }
+            if (reference.registryNamespace.IsValid())
+            {
+                if (reference.registryNamespace != snapshot.registryNamespace)
+                {
+                    result.status = AssetReferenceStatus::NamespaceMismatch;
+                    return result;
+                }
+            }
+            else if (!reference.registryNamespace.projectId.value.empty() ||
+                !policy.allowLegacyNamespace)
+            {
+                result.status = AssetReferenceStatus::NamespaceMismatch;
                 return result;
             }
 
@@ -600,6 +621,7 @@ namespace GPlatform::Project
             AssetReference updated = reference;
             updated.assetGuid = resolved.asset.id;
             updated.lastKnownRelativePath = resolved.asset.relativePath;
+            updated.registryNamespace = resolved.registryNamespace;
             if (!resolved.asset.metadata.sha256.empty())
             {
                 const auto digest = NormalizeSha256(resolved.asset.metadata.sha256);
