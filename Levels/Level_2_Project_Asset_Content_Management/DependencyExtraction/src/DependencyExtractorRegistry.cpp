@@ -165,8 +165,10 @@ namespace GPlatform::Project
             if(!requested||!*requested)return false;
             const auto text=std::string(requested);
             if(text.find("://")!=std::string::npos||text.starts_with("data:"))return false;
+            if(text.find('\\\\')!=std::string::npos)return false;
             const auto path=std::filesystem::u8path(text);
             if(path.is_absolute()||path.has_root_name()||path.has_root_directory())return false;
+            for(const auto& component:path)if(component==L"..")return false;
             std::error_code ec;
             const auto canonicalRoot=std::filesystem::weakly_canonical(root,ec);
             if(ec)return false;
