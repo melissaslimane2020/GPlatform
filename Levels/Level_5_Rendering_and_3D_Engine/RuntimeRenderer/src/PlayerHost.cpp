@@ -68,12 +68,7 @@ namespace
             input.BindAction(InputContext::Game, "MoveDown", {InputDevice::Keyboard, VK_CONTROL});
     }
 
-    bool LoadGame(GPlatform::Runtime::GameRuntime& runtime, const std::filesystem::path& path)
-    {
-        if (path.extension() == L".gproj") return runtime.LoadProject(path);
-        if (path.extension() == L".gscene") return runtime.LoadScene(path);
-        return false;
-    }
+
 }
 
 namespace GPlatform::Player
@@ -139,6 +134,8 @@ namespace GPlatform::Player
             if (FAILED(comResult))
             {
                 SetError("COM apartment initialization failed.");
+                ownerThread_ = {};
+                instance_ = nullptr;
                 return false;
             }
             comInitialized_ = true;
@@ -267,7 +264,7 @@ namespace GPlatform::Player
 
     int PlayerHost::Run()
     {
-        if (!IsOwnerThread() || !initialized_ || !runtimeStarted_ ||
+        if (!IsOwnerThread() || !initialized_ || !runtime_ || !runtime_->IsPlaying() ||
             !running_.load(std::memory_order_acquire))
             return EXIT_FAILURE;
 
