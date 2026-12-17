@@ -198,7 +198,7 @@ namespace GPlatform::Project
         }
 
 
-        void ReadImageMetadata(const std::filesystem::path& path, AssetMetadata& metadata, std::uint32_t maximumTagCount, std::uint32_t maximumIccProfileBytes, std::uint64_t maximumMetadataBytes, std::stop_token cancellation, bool& truncated, bool& cancelled)
+        void ReadImageMetadata(const std::filesystem::path& path, AssetMetadata& metadata, std::uint32_t maximumTagCount, std::uint32_t maximumTagValueBytes, std::uint32_t maximumIccProfileBytes, std::uint64_t maximumMetadataBytes, std::stop_token cancellation, bool& truncated, bool& cancelled)
         {
             ComPtr<IWICImagingFactory> factory;
             if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
@@ -238,7 +238,7 @@ namespace GPlatform::Project
                                 const std::uint64_t tagBytes = static_cast<std::uint64_t>(key.size()) + encoded.size();
                                 const std::uint64_t remaining = maximumMetadataBytes -
                                     std::min(metadataBytes, maximumMetadataBytes);
-                                if (!key.empty() && !encoded.empty() && encoded.size() <= 16384 &&
+                                if (!key.empty() && !encoded.empty() && encoded.size() <= maximumTagValueBytes &&
                                     tagBytes <= remaining) {
                                     metadataBytes += tagBytes;
                                     metadata.metadataTags.emplace_back(key, encoded);
@@ -397,7 +397,7 @@ namespace GPlatform::Project
         }
 
         bool ExtractUsingProviders(const std::filesystem::path& path, MediaKind kind,
-            AssetMetadata& metadata, std::uint32_t maximumTagCount,
+            AssetMetadata& metadata, std::uint32_t maximumTagCount, std::uint32_t maximumTagValueBytes,
             std::uint32_t maximumIccProfileBytes, std::uint64_t maximumMetadataBytes, std::uint32_t maximumStreamCount,
             std::stop_token cancellation, bool& truncated, bool& cancelled)
         {
@@ -405,7 +405,7 @@ namespace GPlatform::Project
             ComScope com;
             if (!com.IsUsable()) return false;
             if (kind == MediaKind::Image)
-                ReadImageMetadata(path, metadata, maximumTagCount, maximumIccProfileBytes, maximumMetadataBytes, cancellation, truncated, cancelled);
+                ReadImageMetadata(path, metadata, maximumTagCount, maximumTagValueBytes, maximumIccProfileBytes, maximumMetadataBytes, cancellation, truncated, cancelled);
             else if (kind == MediaKind::Audio || kind == MediaKind::Video || kind == MediaKind::AudioVideo)
                 ReadMediaFoundationMetadata(path, metadata, maximumStreamCount, cancellation, truncated, cancelled);
             return metadata.imageMetadataAvailable || metadata.mediaMetadataAvailable;
@@ -418,7 +418,7 @@ namespace GPlatform::Project
     {
         bool truncated = false;
         bool cancelled = false;
-        return ExtractUsingProviders(path, kind, metadata, 4096,
+        return ExtractUsingProviders(path, kind, metadata, 4096, 16384,
             4U * 1024U * 1024U, 8ULL * 1024ULL * 1024ULL, 256, std::stop_token{}, truncated, cancelled);
     }
 
@@ -521,8 +521,9 @@ namespace GPlatform::Project
         bool truncated = false;
         bool providerCancelled = false;
         if (!ExtractUsingProviders(request.sourcePath, kind, result.metadata,
-            request.options.maximumTagCount, request.options.maximumIccProfileBytes,
-            request.options.maximumMetadataBytes, request.options.maximumStreamCount,
+            request.options.maximumTagCount, request.options.maximumTagValueBytes,
+            request.options.maximumIccProfileBytes, request.options.maximumMetadataBytes,
+            request.options.maximumStreamCount,
             request.options.cancellation, truncated, providerCancelled))
         {
             if (providerCancelled || request.options.cancellation.stop_requested())
