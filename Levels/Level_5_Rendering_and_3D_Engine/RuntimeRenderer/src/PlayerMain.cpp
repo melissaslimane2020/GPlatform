@@ -27,7 +27,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     LocalFree(arguments);
 
     GPlatform::Player::PlayerHost player;
-    if (!player.Initialize(instance, showCommand, contentPath))
+    if (!player.Initialize(instance, showCommand, contentPath) || !player.Start())
     {
         const std::wstring message = player.LastError().empty()
             ? L"The player could not be initialized."
