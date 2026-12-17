@@ -33,6 +33,8 @@ namespace GPlatform::Project
         float opacity = 1.0f;
         std::filesystem::path diffuseTexture;
         std::shared_ptr<TextureAsset> embeddedDiffuseTexture;
+        std::string materialAssetId;
+        std::string diffuseTextureAssetId;
         std::filesystem::path sourcePath;
     };
 
