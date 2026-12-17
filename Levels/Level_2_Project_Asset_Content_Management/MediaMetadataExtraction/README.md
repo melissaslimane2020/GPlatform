@@ -8,7 +8,7 @@ MediaMetadataExtraction is the authoritative Level 2 owner of the media metadata
 - Content kind is selected from bounded file-signature inspection. The caller's MediaKind is a hint; a mismatch is diagnosed and does not override the signature. Ambiguous containers use AudioVideo rather than a guessed stream kind.
 - The input boundary rejects empty/missing sources, non-regular files, reparse-point sources and inputs above the configured byte budget.
 - A restrictive read-only Windows file handle is held during provider execution to prevent concurrent writes/deletion while WIC or Media Foundation reopens the source.
-- WIC extracts first-frame dimensions, bounded metadata query strings and a bounded ICC profile.
+- WIC extracts first-frame dimensions, bounded metadata query values with native PROPVARIANT types where supported, a compatibility string view, and a bounded ICC profile retained as typed binary data.
 - Media Foundation extracts presentation duration, stream inventory and decoder-exposed audio/video properties.
 - WIC preserves supported PROPVARIANT values as typed strings, signed/unsigned integers, floating-point values and booleans; unsupported safe values retain a string fallback with their native VARTYPE recorded. ICC profiles are also retained as bounded binary values. Legacy string tags remain available for compatibility.
 - MetadataFieldProvenance is part of AssetMetadata and MetadataExtractionResult. AssetRegistry persists typed values and field provenance in index format v6, reads v5/v4 indexes, and re-extracts old records that lack provenance. Typed values, raw text, provenance count and aggregate bytes are bounded before publication.
@@ -20,7 +20,7 @@ MediaMetadataExtraction is the authoritative Level 2 owner of the media metadata
 
 ## Public contract
 
-- include/GPlatform/Project/MediaMetadata.hpp: metadata value types.
+- include/GPlatform/Project/MediaMetadata.hpp: typed metadata values, namespaced tags, stream descriptors and persistable field provenance.
 - include/GPlatform/Project/MediaMetadataExtractor.hpp: neutral media kind, request/options, typed outcomes, diagnostics and result.
 - src/MediaMetadataExtractor.cpp: signature detection, input policy, WIC and Media Foundation providers.
 - CMakeLists.txt: module-owned static target, alias and optional tests.
