@@ -173,41 +173,41 @@ namespace GPlatform::Resources
     bool ResourceRuntimeCache::SetProjectEpoch(std::uint64_t epoch) noexcept
     {
         if (epoch == 0) return false;
-        std::vector<std::shared_ptr<ResourceRequest::Entry>> stopEntries;
+        decltype(m_entries) staleEntries;
         {
             std::lock_guard lock(m_mutex);
             if (m_stopping || epoch <= m_projectEpoch) return false;
             m_projectEpoch = epoch;
-            stopEntries.reserve(m_entries.size());
-            for (auto& [key, entry] : m_entries)
+            staleEntries.swap(m_entries);
+            for (auto& [key, entry] : staleEntries)
             {
                 (void)key;
+                std::lock_guard entryLock(entry->mutex);
+                entry->abandoned = true;
+                if (entry->state == ResourceState::Resident)
+                    m_stats.cpuResidentBytes -= (std::min)(m_stats.cpuResidentBytes, entry->estimatedBytes);
+                if (!entry->completed)
                 {
-                    std::lock_guard entryLock(entry->mutex);
-                    entry->abandoned = true;
-                    if (entry->state == ResourceState::Resident)
-                        m_stats.cpuResidentBytes -= (std::min)(m_stats.cpuResidentBytes, entry->estimatedBytes);
-                    if (!entry->completed)
-                    {
-                        entry->completed = true;
-                        entry->state = ResourceState::Stale;
-                        entry->error = ResourceError::StaleProject;
-                        entry->message = "Project epoch changed before resource publication.";
-                        entry->promise.set_value({entry->state, entry->error, entry->message});
-                    }
-                    else
-                    {
-                        entry->state = ResourceState::Stale;
-                        entry->payload.reset();
-                    }
+                    entry->completed = true;
+                    entry->state = ResourceState::Stale;
+                    entry->error = ResourceError::StaleProject;
+                    entry->message = "Project epoch changed before resource publication.";
+                    entry->promise.set_value({entry->state, entry->error, entry->message});
                 }
-                stopEntries.push_back(entry);
+                else
+                {
+                    entry->state = ResourceState::Stale;
+                    entry->payload.reset();
+                }
             }
-            m_entries.clear();
             m_stats.queued = 0;
             m_stats.resident = 0;
         }
-        for (const auto& entry : stopEntries) entry->consumerStop.request_stop();
+        for (const auto& [key, entry] : staleEntries)
+        {
+            (void)key;
+            entry->consumerStop.request_stop();
+        }
         return true;
     }
 
@@ -387,21 +387,18 @@ namespace GPlatform::Resources
 
     void ResourceRuntimeCache::Shutdown() noexcept
     {
-        std::vector<std::shared_ptr<ResourceRequest::Entry>> stopEntries;
+        decltype(m_entries) stoppingEntries;
         {
             std::lock_guard lock(m_mutex);
             if (m_stopping) return;
             m_stopping = true;
             m_stopSource.request_stop();
-            stopEntries.reserve(m_entries.size());
-            for (auto& [key, entry] : m_entries)
+            stoppingEntries.swap(m_entries);
+            for (auto& [key, entry] : stoppingEntries)
             {
                 (void)key;
-                {
-                    std::lock_guard entryLock(entry->mutex);
-                    entry->abandoned = true;
-                }
-                stopEntries.push_back(entry);
+                std::lock_guard entryLock(entry->mutex);
+                entry->abandoned = true;
             }
             while (!m_queue.empty())
             {
@@ -419,7 +416,11 @@ namespace GPlatform::Resources
             }
             m_stats.queued = 0;
         }
-        for (const auto& entry : stopEntries) entry->consumerStop.request_stop();
+        for (const auto& [key, entry] : stoppingEntries)
+        {
+            (void)key;
+            entry->consumerStop.request_stop();
+        }
         m_wake.notify_all();
         for (auto& worker : m_workers)
             if (worker.joinable()) worker.join();
