@@ -401,23 +401,14 @@ namespace GPlatform::Project
             if (m_workers.empty()) { m_accepting = false; m_stopping = false; return; }
             m_accepting = false;
             m_stopping = true;
-            for (auto& [id, job] : m_jobs)
-            {
-                (void)id;
-                if (job->result.state == MediaJobState::Queued ||
-                    job->result.state == MediaJobState::Running)
-                    job->cancelled.store(true, std::memory_order_relaxed);
-                if (job->result.state == MediaJobState::Queued)
-                {
-                    job->result.state = MediaJobState::Cancelled;
-                    job->result.error = "Cancelled during service shutdown.";
-                }
-            }
+            // Shutdown is a pause, not a user cancellation: preserve queued jobs for restart.
+            // In-flight work is allowed to finish; the worker loop stops before taking another job.
             (void)PersistPendingJobsLocked();
         }
         m_condition.notify_all();
         for (auto& worker : m_workers) if (worker.joinable()) worker.join();
         std::scoped_lock lock(m_mutex);
+        (void)PersistPendingJobsLocked();
         m_workers.clear();
         m_queue.clear();
         m_stopping = false;
@@ -557,6 +548,7 @@ namespace GPlatform::Project
                 std::unique_lock lock(m_mutex);
                 for (;;)
                 {
+                    if (m_stopping) return;
                     const auto now = std::chrono::steady_clock::now();
                     auto selected = m_queue.end();
                     auto nextDue = std::chrono::steady_clock::time_point::max();
@@ -590,7 +582,6 @@ namespace GPlatform::Project
                         (void)PersistPendingJobsLocked();
                         break;
                     }
-                    if (m_stopping) return;
                     if (nextDue == std::chrono::steady_clock::time_point::max())
                         m_condition.wait(lock, [this] { return m_stopping || !m_queue.empty(); });
                     else
