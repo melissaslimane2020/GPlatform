@@ -79,7 +79,13 @@ namespace
         description.BindFlags = D3D11_BIND_VERTEX_BUFFER;
         ComPtr<ID3D11Buffer> buffer;
         assert(SUCCEEDED(device->CreateBuffer(&description, nullptr, &buffer)));
-        auto cpuPayload = std::make_shared<std::array<std::uint32_t, 64>>();
+        bool cpuDestroyed = false;
+        auto cpuPayload = std::shared_ptr<std::array<std::uint32_t, 64>>(
+            new std::array<std::uint32_t, 64>(), [&](std::array<std::uint32_t, 64>* value)
+            {
+                cpuDestroyed = true;
+                delete value;
+            });
         cpuPayload->fill(42);
         // This update is submitted to the immediate context before the retirement fence.
         context->UpdateSubresource(buffer.Get(), 0, nullptr, cpuPayload->data(), 0, 0);
@@ -87,12 +93,7 @@ namespace
         assert(SUCCEEDED(buffer.As(&retained)));
         buffer.Reset();
         assert(queue.Retire(std::move(retained)));
-        bool cpuDestroyed = false;
-        auto trackedCpuPayload = std::shared_ptr<void>(cpuPayload, [&](void* value)
-        {
-            cpuDestroyed = true;
-            delete static_cast<std::array<std::uint32_t, 64>*>(value);
-        });
+        std::shared_ptr<void> trackedCpuPayload = cpuPayload;
         cpuPayload.reset();
         assert(queue.Retire(std::move(trackedCpuPayload)));
         cpuPayload.reset();
