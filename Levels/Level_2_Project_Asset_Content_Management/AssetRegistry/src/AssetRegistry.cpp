@@ -34,7 +34,7 @@ namespace GPlatform::Project
 
     namespace
     {
-        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 4";
+        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 5";
 
         std::wstring PathFromUtf8(const std::string& value)
         {
@@ -185,6 +185,7 @@ namespace GPlatform::Project
         {
             std::shared_lock lock(m_mutex);
             snapshot->generation = m_generation;
+            snapshot->registryNamespace = m_registryNamespace;
             snapshot->assets = m_assets;
         }
 
@@ -221,9 +222,32 @@ namespace GPlatform::Project
             std::filesystem::create_directories(root);
             const auto database = projectRoot / L".gplatform-assets";
             std::unordered_map<std::wstring, KnownAsset> known;
+            RegistryNamespace registryNamespace{};
+            std::error_code databaseError;
+            const bool databaseExists = std::filesystem::exists(database, databaseError);
+            if (databaseError) return false;
+            if (databaseExists)
             {
                 std::ifstream file(database, std::ios::binary);
+                if (!file) return false;
                 std::string recordLine;
+                if (!std::getline(file, recordLine)) return false;
+
+                const std::string legacyHeader = "# GPLATFORM_ASSET_INDEX 4";
+                if (recordLine == IndexHeader)
+                {
+                    if (!std::getline(file, recordLine)) return false;
+                    std::istringstream identity(recordLine);
+                    if (!(identity >> std::quoted(registryNamespace.projectId.value)) ||
+                        !registryNamespace.IsValid()) return false;
+                }
+                else if (recordLine != legacyHeader)
+                {
+                    // Unknown or damaged index headers must never silently generate a
+                    // new identity and orphan references belonging to this project.
+                    return false;
+                }
+
                 while (std::getline(file, recordLine))
                 {
                     if (recordLine.empty() || recordLine[0] == '#') continue;
@@ -241,6 +265,12 @@ namespace GPlatform::Project
                     known.insert_or_assign(PathFromUtf8(path), std::move(metadata));
                 }
             }
+
+            // A v4 index predates project identity. Assign one exactly once and
+            // persist it in v5 below; future scans reuse the persisted value.
+            if (!registryNamespace.IsValid())
+                registryNamespace.projectId.value = Core::NewGuid();
+            if (!registryNamespace.IsValid()) return false;
 
             std::vector<AssetRecord> discovered;
             for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
@@ -281,7 +311,8 @@ namespace GPlatform::Project
             {
                 std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
                 if (!file) return false;
-                file << IndexHeader << '\n';
+                file << IndexHeader << '\n'
+                    << std::quoted(registryNamespace.projectId.value) << '\n';
                 std::unordered_map<std::wstring, bool> writtenPaths;
                 for (const auto& asset : discovered)
                 {
@@ -323,6 +354,7 @@ namespace GPlatform::Project
             {
                 std::unique_lock lock(m_mutex);
                 m_assets = std::move(discovered);
+                m_registryNamespace = registryNamespace;
                 ++m_generation;
             }
             return true;
