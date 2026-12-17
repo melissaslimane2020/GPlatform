@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Memory/MemoryErrors.hpp"
+#include "Engine/Memory/MemoryConfig.hpp"
 #include "Engine/Memory/Ownership/ResourceHandle.hpp"
 #include "Engine/Memory/Ownership/ResourceRef.hpp"
 
@@ -22,14 +23,29 @@ class ResourceManager final {
     };
 
     const std::uint64_t registry_id_;
+    const std::size_t max_resource_count_;
+    std::size_t live_count_{};
     mutable std::mutex mutex_;
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> free_;
 
 public:
-    ResourceManager() : registry_id_(NextResourceRegistryId()) {
+    explicit ResourceManager(std::size_t max_resource_count =
+        static_cast<std::size_t>(UINT32_MAX))
+        : registry_id_(NextResourceRegistryId()),
+          max_resource_count_(max_resource_count) {
         if (registry_id_ == 0) {
             throw AllocationError("resource registry identity space exhausted");
+        }
+        if (max_resource_count_ > static_cast<std::size_t>(UINT32_MAX)) {
+            throw AllocationError("maximum resource count exceeds handle index capacity");
+        }
+    }
+
+    explicit ResourceManager(const MemoryConfig& config)
+        : ResourceManager(config.max_resource_count) {
+        if (!config.valid()) {
+            throw AllocationError("invalid MemoryConfig for ResourceManager");
         }
     }
 
@@ -41,6 +57,9 @@ public:
     ResourceHandle<T> create(Args&&... args) {
         auto object = std::make_shared<T>(std::forward<Args>(args)...);
         std::lock_guard lock(mutex_);
+        if (live_count_ >= max_resource_count_) {
+            throw AllocationError("resource registry capacity exhausted");
+        }
 
         std::uint32_t index;
         if (free_.empty()) {
@@ -57,6 +76,7 @@ public:
         auto& slot = slots_[index];
         slot.object = std::move(object);
         slot.type = std::type_index(typeid(T));
+        ++live_count_;
         if (slot.generation == InvalidResourceGeneration) {
             slot.generation = 1;
         }
@@ -114,6 +134,7 @@ public:
 
             retired = std::move(slot.object);
             slot.type = std::type_index(typeid(void));
+            --live_count_;
             // Never wrap a generation back to an earlier value: a slot reaching
             // UINT32_MAX is retired permanently to prevent stale-handle ABA reuse.
             if (slot.generation == std::numeric_limits<ResourceGeneration>::max()) {
@@ -134,14 +155,10 @@ public:
 
     std::size_t live_count() const noexcept {
         std::lock_guard lock(mutex_);
-        std::size_t count = 0;
-        for (const auto& slot : slots_) {
-            if (slot.object) {
-                ++count;
-            }
-        }
-        return count;
+        return live_count_;
     }
+
+    std::size_t max_resource_count() const noexcept { return max_resource_count_; }
 };
 
 } // namespace Engine
