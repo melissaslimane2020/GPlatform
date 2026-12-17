@@ -30,11 +30,16 @@ class ConfigurationService {
     ConfigurationResolver resolver_;
     mutable std::mutex lifecycle_mutex_;
     std::mutex profile_activation_mutex_;
+    std::mutex profile_event_mutex_;
+    std::vector<ConfigurationChangedEvent> pending_profile_events_;
+    bool dispatching_profile_events_{false};
     std::string active_profile_;
     std::vector<std::string> active_profile_keys_;
     unsigned current_format_version_{1};
     ConfigurationResult<void> CommitInternal(
         ConfigurationTransaction&, std::vector<ConfigurationChangedEvent>* deferredEvents);
+    bool QueueProfileEvents(std::vector<ConfigurationChangedEvent> events);
+    void DrainProfileEvents();
 
 public:
     explicit ConfigurationService(std::shared_ptr<ConfigurationStore> store = {});
