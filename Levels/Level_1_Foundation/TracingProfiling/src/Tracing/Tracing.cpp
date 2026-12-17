@@ -1,10 +1,99 @@
-
-#include <sstream>
-#include <iomanip>
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
+
+#include <iomanip>
+#include <sstream>
+#include <thread>
+
 namespace GPlatform::Diagnostics {
-TraceId TraceId::Generate(){static std::atomic<std::uint64_t>n{1};const auto a=static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());const auto b=n.fetch_add(1,std::memory_order_relaxed);std::ostringstream o;o<<std::hex<<std::setfill(static_cast<char>(48))<<std::setw(16)<<a<<std::setw(16)<<b;return{o.str()};}
-std::shared_ptr<Span>Tracer::StartSpan(std::string name,const TraceContext*p){auto s=std::make_shared<Span>();s->context.traceId=p&&!p->traceId.Empty()?p->traceId:TraceId::Generate();s->context.parentSpanId=p?p->spanId:"";s->context.spanId=TraceId::Generate().value.substr(16,16);s->name=std::move(name);s->start=std::chrono::steady_clock::now();return s;}
-void Tracer::EndSpan(const std::shared_ptr<Span>&s){if(!s||s->ended)return;s->end=std::chrono::steady_clock::now();s->ended=true;std::lock_guard l(mutex_);if(spans_.size()>=capacity_)spans_.erase(spans_.begin());spans_.push_back(*s);}
-std::vector<Span>Tracer::Snapshot()const{std::lock_guard l(mutex_);return spans_;}void Tracer::Clear(){std::lock_guard l(mutex_);spans_.clear();}
+
+TraceId TraceId::Generate() {
+    static std::atomic<std::uint64_t> sequence{1};
+    const auto ticks = static_cast<std::uint64_t>(
+        std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto serial = sequence.fetch_add(1, std::memory_order_relaxed);
+    const auto thread = static_cast<std::uint64_t>(
+        std::hash<std::thread::id>{}(std::this_thread::get_id()));
+    std::ostringstream out;
+    out << std::hex << std::setfill('0')
+        << std::setw(16) << (ticks ^ thread)
+        << std::setw(16) << serial;
+    return TraceId{out.str()};
 }
+
+Tracer::Tracer(std::size_t capacity)
+    : capacity_(std::max<std::size_t>(1, capacity)) {
+    spans_.reserve(capacity_);
+}
+
+std::shared_ptr<Span> Tracer::StartSpan(std::string name, const TraceContext* parent) {
+    auto span = std::make_shared<Span>();
+    span->context.traceId = parent && !parent->traceId.Empty()
+        ? parent->traceId : TraceId::Generate();
+    span->context.parentSpanId = parent ? parent->spanId : SpanId{};
+    span->context.spanId = TraceId::Generate().value.substr(16);
+    span->context.flags = parent ? parent->flags : 0;
+    span->name = std::move(name);
+    span->start = std::chrono::steady_clock::now();
+    return span;
+}
+
+bool Tracer::EndSpan(const std::shared_ptr<Span>& span) {
+    if (!span) return false;
+    std::lock_guard lock(mutex_);
+    if (span->ended) return false;
+    const auto end = std::chrono::steady_clock::now();
+    if (end < span->start) return false;
+    span->end = end;
+    span->ended = true;
+
+    if (spans_.size() < capacity_) {
+        spans_.push_back(*span);
+    } else {
+        spans_[nextWrite_] = *span;
+        nextWrite_ = (nextWrite_ + 1) % capacity_;
+        ++dropped_;
+    }
+    return true;
+}
+
+std::vector<Span> Tracer::Snapshot() const {
+    std::lock_guard lock(mutex_);
+    if (spans_.size() < capacity_ || nextWrite_ == 0) return spans_;
+    std::vector<Span> ordered;
+    ordered.reserve(spans_.size());
+    ordered.insert(ordered.end(), spans_.begin() + static_cast<std::ptrdiff_t>(nextWrite_), spans_.end());
+    ordered.insert(ordered.end(), spans_.begin(), spans_.begin() + static_cast<std::ptrdiff_t>(nextWrite_));
+    return ordered;
+}
+
+void Tracer::Clear() {
+    std::lock_guard lock(mutex_);
+    spans_.clear();
+    nextWrite_ = 0;
+    dropped_ = 0;
+}
+
+std::uint64_t Tracer::DroppedSpans() const noexcept {
+    std::lock_guard lock(mutex_);
+    return dropped_;
+}
+
+SpanScope::SpanScope(Tracer& tracer, std::string name)
+    : tracer_(&tracer), previous_(CurrentTraceContext()) {
+    const auto parent = previous_.Valid() ? &previous_ : nullptr;
+    span_ = tracer_->StartSpan(std::move(name), parent);
+    SetCurrentTraceContext(span_->context);
+}
+
+SpanScope::SpanScope(Tracer& tracer, std::string name, const TraceContext& parent)
+    : tracer_(&tracer), previous_(CurrentTraceContext()) {
+    span_ = tracer_->StartSpan(std::move(name), &parent);
+    SetCurrentTraceContext(span_->context);
+}
+
+SpanScope::~SpanScope() {
+    if (tracer_ && span_) (void)tracer_->EndSpan(span_);
+    SetCurrentTraceContext(std::move(previous_));
+}
+
+} // namespace GPlatform::Diagnostics
