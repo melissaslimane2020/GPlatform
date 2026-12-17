@@ -32,6 +32,23 @@ int main(){
   "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
  WriteFile(root/"Assets"/"Textures"/"albedo map.png","image");
  WriteFile(root.parent_path()/"outside.obj","outside");
+ WriteFile(root.parent_path()/"outside.bin",std::string(42,'\\0'));
+ WriteFile(root/"Assets"/"Models"/"escape.gltf",R"json({
+  "asset":{"version":"2.0"},
+  "buffers":[{"uri":"../../../outside.bin","byteLength":42}],
+  "bufferViews":[
+   {"buffer":0,"byteOffset":0,"byteLength":36,"target":34962},
+   {"buffer":0,"byteOffset":36,"byteLength":6,"target":34963}
+  ],
+  "accessors":[
+   {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+   {"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}
+  ],
+  "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+  "nodes":[{"mesh":0}],
+  "scenes":[{"nodes":[0]}],
+  "scene":0
+ })json");
  SecureAssetPathResolver resolver(root); assert(resolver.IsReady());
  ImportLimits limits; ResolvedAssetFile resolved; ImportDiagnostic diagnostic;
  assert(resolver.ResolveProjectFile("Assets/Models/mesh.obj",limits,resolved,diagnostic));
@@ -57,6 +74,7 @@ int main(){
  assert(resolved.absolutePath.filename()=="albedo map.png");
  assert(!resolver.ResolveDependencyFile(root/"Assets"/"Models"/"mesh.obj","../../../outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::PathOutsideProject);
+ assert(!AssetPipeline::ImportInterchange(root/"Assets"/"Models"/"escape.gltf",ImportLimits{},root));
  assert(!resolver.ResolveProjectFile("https://example.invalid/model.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::AbsolutePathRejected);
  std::error_code symlinkError;
