@@ -696,3 +696,22 @@ docs/FAILURE_AND_RECOVERY.md
 - **Production status:** `NOT_PRODUCTION_READY` حتى تُغلق مخاطر P0/P1 وتُثبت الاختبارات على المنصات المعلنة.
 
 هذه الحالة تصف مراجعة المصدر فقط، ولا تدعي تشغيل build أو tests أو runtime.
+
+
+---
+
+## 24. تنفيذ فعلي لاحق للتدقيق — Atomic Artifact Publication
+
+هذه الدفعة تنفذ جزءًا محددًا من مخاطر P0 دون الادعاء بإغلاق بقية النظام:
+
+- مخرجات PNG وwaveform تُكتب أولًا إلى ملف مؤقت مميز برقم المهمة.
+- لا يصبح الملف مرئيًا عبر المسار النهائي إلا بعد نجاح المعالجة والإلغاء، ثم يُنشر عبر `MoveFileExW` مع `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` على نفس وحدة التخزين.
+- عند فشل المعالجة أو الإلغاء أو النشر، يُحذف الملف المؤقت ولا يُعاد مساره باعتباره Artifact مكتملًا.
+- مساحة تخزين المشتقات أصبحت مشتقة من SHA-256 للمصدر + `pipeline-v1` + نوع الأصل. إعادة استخدام Asset ID بعد تغيير بايتات المصدر تنتج مسار مشتق مختلفًا.
+- عند تغيير خوارزمية المشتقات أو إعداداتها الثابتة يجب رفع pipeline version قبل نشر إصدار جديد.
+- أُضيف اختبار انحدار يعيد كتابة WAV مع الاحتفاظ بنفس Asset ID ويتحقق من اختلاف SHA-256 ومسار waveform ومن وجود الملف المنشور.
+- أُضيف ربط فعلي للاختبار مع CTest عبر `GPLATFORM_BUILD_TESTS` في CMake الخاص بالنظام.
+
+**حدود هذه الدفعة:** مساحة التخزين content-derived، لكنها ليست بعد Cache Manager كاملًا؛ لا يوجد حتى الآن lookup/reuse للنتائج السابقة أو eviction/quota أو manifest موحد. كما أن backend لا يزال Windows-only، وVideo thumbnail وpersistence وretry/priority غير منفذة.
+
+**نتائج التحقق:** Build = `NOT_RUN`; CTest = `NOT_RUN`; Runtime = `NOT_RUN`. لا يوجد ادعاء بأن الاختبار اجتاز التنفيذ.
