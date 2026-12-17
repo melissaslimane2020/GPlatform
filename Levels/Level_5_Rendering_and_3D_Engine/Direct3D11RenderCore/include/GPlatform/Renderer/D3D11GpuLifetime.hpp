@@ -29,6 +29,8 @@ namespace GPlatform::Renderer
         D3D11GpuLifetime& operator=(const D3D11GpuLifetime&) = delete;
 
         [[nodiscard]] bool Initialize(ID3D11Device* device, ID3D11DeviceContext* context) noexcept;
+        // Enqueue/Retire are multi-producer safe. Process, WaitIdle, Shutdown and
+        // AbandonDevice must be called by the device's render thread.
         [[nodiscard]] bool Enqueue(Work work) noexcept;
         [[nodiscard]] bool Retire(Microsoft::WRL::ComPtr<IUnknown> resource) noexcept;
         [[nodiscard]] bool Retire(std::shared_ptr<void> cpuResource) noexcept;
