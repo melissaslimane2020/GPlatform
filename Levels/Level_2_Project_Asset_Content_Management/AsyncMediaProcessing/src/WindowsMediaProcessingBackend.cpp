@@ -311,7 +311,23 @@ namespace GPlatform::Project
                     FAILED(MFSetAttributeSize(outputType.Get(), MF_MT_FRAME_SIZE, width, height)) ||
                     FAILED(outputType->SetUINT32(MF_MT_DEFAULT_STRIDE, width * 4U)) ||
                     FAILED(outputType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive)) ||
-                    FAILED(reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outputType.Get())))
+                    FAILED(outputType->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE)))
+                    return false;
+                UINT32 frameRateNumerator = 0, frameRateDenominator = 0;
+                if (SUCCEEDED(MFGetAttributeRatio(nativeType.Get(), MF_MT_FRAME_RATE,
+                    &frameRateNumerator, &frameRateDenominator)) &&
+                    frameRateNumerator && frameRateDenominator)
+                    (void)MFSetAttributeRatio(outputType.Get(), MF_MT_FRAME_RATE,
+                        frameRateNumerator, frameRateDenominator);
+                UINT32 aspectNumerator = 0, aspectDenominator = 0;
+                if (SUCCEEDED(MFGetAttributeRatio(nativeType.Get(), MF_MT_PIXEL_ASPECT_RATIO,
+                    &aspectNumerator, &aspectDenominator)) &&
+                    aspectNumerator && aspectDenominator)
+                    (void)MFSetAttributeRatio(outputType.Get(), MF_MT_PIXEL_ASPECT_RATIO,
+                        aspectNumerator, aspectDenominator);
+                else
+                    (void)MFSetAttributeRatio(outputType.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+                if (FAILED(reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outputType.Get())))
                     return false;
 
                 ComPtr<IMFMediaType> currentType;
