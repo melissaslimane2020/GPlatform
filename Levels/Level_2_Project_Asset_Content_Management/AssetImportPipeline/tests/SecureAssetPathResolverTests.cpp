@@ -191,6 +191,17 @@ int main(){
  assert(gcReport && gcReport.value->removed==1 && gcReport.value->bytesFreed==orphanBytes.size());
  assert(gcStore.ReadArtifact("gc-live-asset","scene.cir"));
  assert(!gcBlobWriter.Get(*orphanHash.value));
+ std::string protectedOrphanBytes="must-survive-invalid-manifest";
+ const auto protectedOrphanSpan=std::as_bytes(std::span(protectedOrphanBytes.data(),protectedOrphanBytes.size()));
+ const auto protectedOrphan=gcBlobWriter.Put(protectedOrphanSpan);
+ assert(protectedOrphan);
+ const std::string gcAssetId="gc-live-asset";
+ const auto gcIdBytes=std::as_bytes(std::span(gcAssetId.data(),gcAssetId.size()));
+ const auto gcIdHash=ContentHash::Compute(gcIdBytes);
+ assert(gcIdHash);
+ WriteFile(root/"GarbageCollectionCache"/"manifests"/(gcIdHash.value->Hex()+".manifest"),"corrupt-manifest");
+ assert(!gcStore.CollectGarbage());
+ assert(gcBlobWriter.Get(*protectedOrphan.value));
 
  ImporterRegistry importerRegistry;
  auto assimpImporter=CreateAssimpCIRImporter();
@@ -292,6 +303,7 @@ int main(){
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
    }
    cirService.StopWatching();
+   assert(!cirService.IsWatching());
    assert(watcherPublished);
   }
   assert(cirJobs.Shutdown().completed);
