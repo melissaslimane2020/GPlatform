@@ -69,7 +69,7 @@ ImportResult<std::vector<std::byte>> CIRBinarySerializer::Serialize(const CIRDoc
  Writer w;w.b.insert(w.b.end(),std::begin(Magic),std::end(Magic));writeDocument(w,d);if(w.b.size()>l.maxTotalWorkingBytes){out.AddDiagnostic(error(ImportError::ResourceLimitExceeded,"Serialized CIR exceeds the configured byte budget."));return out;}out.value=std::move(w.b);return out;
 }
 ImportResult<CIRDocument> CIRBinarySerializer::Deserialize(std::span<const std::byte>b,const ImportLimits&l){
- ImportResult<CIRDocument> out;if(b.size()<sizeof(Magic)||b.size()>l.maxTotalWorkingBytes||!std::equal(std::begin(Magic),std::end(Magic),b.begin())){out.AddDiagnostic(error(ImportError::InvalidSourceData,"CIR header is invalid or payload exceeds limits."));return out;}
+ ImportResult<CIRDocument> out;if(b.size()<sizeof(Magic)+sizeof(std::uint32_t)||b.size()>l.maxTotalWorkingBytes||!std::equal(std::begin(Magic),std::end(Magic),b.begin())){out.AddDiagnostic(error(ImportError::InvalidSourceData,"CIR header is invalid or payload exceeds limits."));return out;}
  const auto schemaOffset=sizeof(Magic);
  const std::uint32_t encodedSchema=std::to_integer<std::uint32_t>(b[schemaOffset])|
   (std::to_integer<std::uint32_t>(b[schemaOffset+1])<<8)|
