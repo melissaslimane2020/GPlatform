@@ -7,20 +7,27 @@ CIRImportService::CIRImportService(ImporterRegistry&i,DependencyAwareArtifactSto
  :m_importers(i),m_artifacts(a),m_jobs(j){}
 CIRImportService::~CIRImportService(){
  std::vector<std::shared_ptr<ImportSession>> sessions;
- {std::scoped_lock lock(m_mutex);sessions=m_sessions;}
+ {std::scoped_lock lock(m_mutex);for(const auto&[id,session]:m_sessions){(void)id;sessions.push_back(session);}}
  for(auto&s:sessions)if(s)(void)s->Cancel();
  for(auto&s:sessions)if(s){try{s->Wait();}catch(...){}}
 }
 std::shared_ptr<ImportSession> CIRImportService::ImportAsset(
  std::string assetId,std::filesystem::path sourceRelativePath,AssetType sourceType,Core::JobPriority priority){
  if(assetId.empty()||sourceRelativePath.empty()||!m_artifacts.IsReady())return{};
- auto session=std::make_shared<ImportSession>(m_jobs);
  const auto source=sourceRelativePath.lexically_normal();
+ std::scoped_lock sessionLock(m_mutex);
+ const auto existing=m_sessions.find(assetId);
+ if(existing!=m_sessions.end()){
+  const auto state=existing->second->Progress().state;
+  if(state==ImportSessionState::Created||state==ImportSessionState::Running)return existing->second;
+  m_sessions.erase(existing);
+ }
+ auto session=std::make_shared<ImportSession>(m_jobs);
  if(!session->StartCIR([this,assetId=std::move(assetId),source,sourceType](
     std::stop_token token,const ImportSession::ProgressReporter& progress){
      return ImportAndPublish(assetId,source,sourceType,token,progress);
  },priority))return{};
- {std::scoped_lock lock(m_mutex);m_sessions.push_back(session);}
+ m_sessions.emplace(std::move(assetId),session);
  return session;
 }
 ImportResult<CIRDocument> CIRImportService::ImportAndPublish(
@@ -77,8 +84,8 @@ std::vector<std::string> CIRImportService::ScheduleReimportsForChangedDependency
 }
 std::size_t CIRImportService::ActiveSessionCount()const{
  std::scoped_lock lock(m_mutex);
- return static_cast<std::size_t>(std::count_if(m_sessions.begin(),m_sessions.end(),[](const auto&s){
-  if(!s)return false;const auto state=s->Progress().state;
+ return static_cast<std::size_t>(std::count_if(m_sessions.begin(),m_sessions.end(),[](const auto&entry){
+  if(!entry.second)return false;const auto state=entry.second->Progress().state;
   return state==ImportSessionState::Created||state==ImportSessionState::Running;
  }));
 }
