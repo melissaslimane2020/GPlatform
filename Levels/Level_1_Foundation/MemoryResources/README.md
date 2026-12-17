@@ -28,7 +28,11 @@ The build target `GPlatformLevel1MemoryResources` is the sole implementation
 library. `LinearArena`, `StackArena`, `FrameArena`, `DoubleBufferedArena`,
 and `ThreadLocalArena` accept an injected `IAllocator` for their backing
 storage. The default constructors use a private heap allocator and therefore
-are not charged to a MemoryManager budget. The injected allocator must outlive
+are not charged to a MemoryManager budget. `MemoryManager::create_arena` owns
+its arenas and creates their backing storage through the manager’s tracked,
+governed allocator, using `MemoryConfig::default_arena_size` when no explicit
+capacity is supplied. These arenas are destroyed before the manager’s allocator
+and governor. The injected allocator must outlive
 the arena. `MemoryManager::create_pool` reserves the complete pool backing
 size before allocating it; `pool_snapshot` reports capacity, current/peak
 block use, backing bytes, and exhaustion attempts. `EngineMemory` and `EngineMemory::EngineMemory` are compatibility
