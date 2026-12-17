@@ -27,7 +27,9 @@ namespace
             SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(player));
         }
 
-        if (player && (message == WM_KILLFOCUS || message == WM_ACTIVATEAPP))
+        const bool inputMessageForwarded = player &&
+            (message == WM_KILLFOCUS || message == WM_ACTIVATEAPP);
+        if (inputMessageForwarded)
             player->Input().ProcessWin32Message(message, wParam, lParam);
         if (player && message == WM_ACTIVATEAPP)
             (void)player->Runtime().Audio().SetInterruptionActive(
@@ -53,7 +55,8 @@ namespace
             PostQuitMessage(0);
             return 0;
         default:
-            if (player) player->Input().ProcessWin32Message(message, wParam, lParam);
+            if (player && !inputMessageForwarded)
+                player->Input().ProcessWin32Message(message, wParam, lParam);
             return DefWindowProcW(window, message, wParam, lParam);
         }
     }
