@@ -67,7 +67,7 @@ namespace GPlatform::Project
 
     // Resolves references against the current registry contents. Path validation here
     // is a preflight only; consumers requiring TOCTOU resistance must use the secure-open
-    // contract added by the platform adapter before reading the asset.
+    // secure-open API is integrated; a later path reopen is not protected against TOCTOU replacement.
     class AssetReferenceResolver final
     {
     public:
