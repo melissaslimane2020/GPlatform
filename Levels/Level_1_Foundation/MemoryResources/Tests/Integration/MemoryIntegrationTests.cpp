@@ -23,7 +23,7 @@ int main(){
  assert(full_snapshot->in_use_blocks==32 && full_snapshot->available_blocks==0);
  assert(full_snapshot->peak_in_use_blocks==32 && full_snapshot->acquire_failures==1);
  assert(full_snapshot->in_use_bytes==2048 && full_snapshot->peak_in_use_bytes==2048);
- assert(full_snapshot->backing_bytes==2048);
+ assert(full_snapshot->backing_bytes==2080 && full_snapshot->metadata_bytes==32);
  for(auto* p:blocks)manager.deallocate_to_pool("scene-components",p);
  auto empty_snapshot=manager.pool_snapshot("scene-components");
  assert(empty_snapshot && empty_snapshot->in_use_blocks==0);
