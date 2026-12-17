@@ -1,6 +1,7 @@
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/AssetImport/SecureAssetPathResolver.hpp"
 #include "GPlatform/Project/AssetImport/ImageDecoder.hpp"
+#include "GPlatform/Project/AssetImport/DependencyAwareArtifactStore.hpp"
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 
 #if GPLATFORM_HAS_ASSIMP
@@ -8,6 +9,7 @@
 #include <assimp/DefaultIOSystem.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
+#include <assimp/IOStream.hpp>
 #endif
 
 
@@ -22,6 +24,7 @@
 #include <system_error>
 #include <string_view>
 #include <utility>
+#include <cstring>
 
 namespace GPlatform::Project
 {
@@ -175,48 +178,70 @@ namespace GPlatform::Project
         }
 
 #if GPLATFORM_HAS_ASSIMP
+        class PinnedAssimpMemoryStream final : public Assimp::IOStream
+        {
+        public:
+            explicit PinnedAssimpMemoryStream(std::vector<std::byte> bytes):m_bytes(std::move(bytes)){}
+            size_t Read(void* buffer,size_t size,size_t count) override {
+                if(!buffer||!size||!count)return 0;
+                const size_t items=(std::min)(count,(m_bytes.size()-m_offset)/size);
+                const size_t bytes=items*size;
+                if(bytes)std::memcpy(buffer,m_bytes.data()+m_offset,bytes);
+                m_offset+=bytes;return items;
+            }
+            size_t Write(const void*,size_t,size_t) override{return 0;}
+            aiReturn Seek(size_t offset,aiOrigin origin) override {
+                size_t target=0;
+                if(origin==aiOrigin_SET)target=offset;
+                else if(origin==aiOrigin_CUR){if(offset>(std::numeric_limits<size_t>::max)()-m_offset)return aiReturn_FAILURE;target=m_offset+offset;}
+                else if(origin==aiOrigin_END){if(offset>m_bytes.size())return aiReturn_FAILURE;target=m_bytes.size()-offset;}
+                else return aiReturn_FAILURE;
+                if(target>m_bytes.size())return aiReturn_FAILURE;
+                m_offset=target;return aiReturn_SUCCESS;
+            }
+            size_t Tell() const override{return m_offset;}
+            size_t FileSize() const override{return m_bytes.size();}
+            void Flush() override{}
+        private:
+            std::vector<std::byte> m_bytes;size_t m_offset=0;
+        };
+
         class SandboxedAssimpIOSystem final : public Assimp::DefaultIOSystem
         {
         public:
             SandboxedAssimpIOSystem(std::filesystem::path projectRoot,
                 std::filesystem::path sourcePath, AssetImport::ImportLimits limits)
-                : m_resolver(std::move(projectRoot)), m_sourcePath(std::move(sourcePath)), m_limits(limits) {}
-
+                : m_resolver(projectRoot),m_sourcePath(std::move(sourcePath)),m_limits(limits),
+                  m_reader(std::move(projectRoot)) {}
             bool Exists(const char* file) const override
             {
                 AssetImport::ResolvedAssetFile resolved;
-                if (!Resolve(file, resolved)) return false;
-                const auto nativePath = resolved.absolutePath.string();
-                return Assimp::DefaultIOSystem::Exists(nativePath.c_str());
+                return Resolve(file,resolved);
             }
-
-            Assimp::IOStream* Open(const char* file, const char* mode = "rb") override
+            Assimp::IOStream* Open(const char* file,const char* mode="rb") override
             {
-                if (!mode || std::string_view(mode).find_first_of("wa+") != std::string_view::npos)
-                    return nullptr;
+                if(!mode||std::string_view(mode).find_first_of("wa+")!=std::string_view::npos)return nullptr;
                 AssetImport::ResolvedAssetFile resolved;
-                if (!Resolve(file, resolved)) return nullptr;
-                const auto nativePath = resolved.absolutePath.string();
-                return Assimp::DefaultIOSystem::Open(nativePath.c_str(), mode);
+                if(!Resolve(file,resolved))return nullptr;
+                const auto relative=resolved.absolutePath.lexically_relative(m_resolver.ProjectRoot());
+                auto bytes=m_reader.Read(relative,m_limits);
+                if(!bytes)return nullptr;
+                return new PinnedAssimpMemoryStream(std::move(*bytes.value));
             }
-
         private:
-            bool Resolve(const char* file, AssetImport::ResolvedAssetFile& resolved) const
+            bool Resolve(const char* file,AssetImport::ResolvedAssetFile& resolved) const
             {
-                if (!file || !*file) return false;
-                const auto requested = std::filesystem::u8path(file);
+                if(!file||!*file)return false;
+                const auto requested=std::filesystem::u8path(file);
                 AssetImport::ImportDiagnostic diagnostic;
-                if (requested.is_absolute() || requested.has_root_name() || requested.has_root_directory())
-                {
-                    const auto relative = requested.lexically_relative(m_resolver.ProjectRoot());
-                    return m_resolver.ResolveProjectFile(relative, m_limits, resolved, diagnostic);
-                }
-                return m_resolver.ResolveDependencyFile(m_sourcePath, requested, m_limits, resolved, diagnostic);
+                if(requested.is_absolute()||requested.has_root_name()||requested.has_root_directory())
+                    return m_resolver.ResolveProjectFile(requested.lexically_relative(m_resolver.ProjectRoot()),m_limits,resolved,diagnostic);
+                return m_resolver.ResolveDependencyFile(m_sourcePath,requested,m_limits,resolved,diagnostic);
             }
-
             AssetImport::SecureAssetPathResolver m_resolver;
             std::filesystem::path m_sourcePath;
             AssetImport::ImportLimits m_limits;
+            AssetImport::SecureAssetFileReader m_reader;
         };
 
         std::shared_ptr<TextureAsset> DecodeEmbeddedTexture(const aiTexture& embedded, const AssetImport::ImportLimits& limits)
