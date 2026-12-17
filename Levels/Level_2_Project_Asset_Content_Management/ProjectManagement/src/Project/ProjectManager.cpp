@@ -36,6 +36,7 @@ namespace GPlatform::Project
             }
 
             const auto creationId = Core::NewGuid();
+            if (creationId.size() != 36) return false;
             const std::wstring wideCreationId(creationId.begin(), creationId.end());
             const auto staging = root.parent_path() /
                 (root.filename().wstring() + L".gplatform-create-" + wideCreationId);
