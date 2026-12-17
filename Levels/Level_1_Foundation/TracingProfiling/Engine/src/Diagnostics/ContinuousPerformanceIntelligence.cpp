@@ -29,7 +29,7 @@ ContinuousPerformanceIntelligence::ContinuousPerformanceIntelligence(Performance
 Result<void> ContinuousPerformanceIntelligence::establish_baseline(std::string_view metric,std::string_view env,
  const std::vector<double>& samples,PerformanceDirection direction) {
     if(metric.empty()||env.empty()||samples.size()<3) return Result<void>::failure(ErrorCode::InvalidArgument,"Baseline requires metric, environment, and at least three samples");
-    if(metric.size()>128||env.size()>256) return Result<void>::failure(ErrorCode::InvalidArgument,"Baseline key exceeds size limit");
+    if(metric.size()>128||env.size()>1024) return Result<void>::failure(ErrorCode::InvalidArgument,"Baseline key exceeds size limit");
     for(double x:samples) if(!std::isfinite(x)||x<0) return Result<void>::failure(ErrorCode::InvalidArgument,"Baseline samples must be finite and non-negative");
     const double center=median(samples); std::vector<double> deviations; deviations.reserve(samples.size());
     for(double x:samples) deviations.push_back(std::abs(x-center));
@@ -38,7 +38,7 @@ Result<void> ContinuousPerformanceIntelligence::establish_baseline(std::string_v
     windows_.erase(key); return Result<void>::success();
 }
 Result<PerformanceAssessment> ContinuousPerformanceIntelligence::observe(const PerformanceObservation& o) {
-    if(o.metric.empty()||o.environment.empty()||o.metric.size()>128||o.environment.size()>256||
+    if(o.metric.empty()||o.environment.empty()||o.metric.size()>128||o.environment.size()>1024||
        !std::isfinite(o.value)||o.value<0)
         return Result<PerformanceAssessment>::failure(ErrorCode::InvalidArgument,"Invalid performance observation");
     std::lock_guard lock(mutex_); Key key{o.metric,o.environment};
