@@ -1,5 +1,6 @@
 #include "CookerSubsystemAdapter.hpp"
 
+#include <exception>
 #include <system_error>
 #include <utility>
 
@@ -133,11 +134,16 @@ namespace GPlatform::Subsystems::Integrations
     void CookerJob::Stop() noexcept
     {
         cancelRequested_.store(true, std::memory_order_release);
-        if (worker_.joinable())
+        std::jthread worker;
         {
-            worker_.request_stop();
-            worker_.join();
+            std::lock_guard lock(mutex_);
+            if (worker_.joinable())
+            {
+                worker_.request_stop();
+                worker = std::move(worker_);
+            }
         }
+        if (worker.joinable()) worker.join();
 
         std::lock_guard lock(mutex_);
         if (state_ == CookerJobState::Running)
@@ -169,8 +175,12 @@ namespace GPlatform::Subsystems::Integrations
                 ErrorCode::InvalidArgument, "Cooker adapter requires an owned CookerJob.",
                 SubsystemId{"project.cooker"}));
 
+        if (!job->Id().valid())
+            return Result<void>::Failure(AdapterError(
+                ErrorCode::InvalidArgument, "Cooker job has an invalid subsystem ID.", job->Id()));
+
         SubsystemDescriptor descriptor;
-        descriptor.id = SubsystemId{"project.cooker"};
+        descriptor.id = job->Id();
         descriptor.version = {1, 0, 0};
         descriptor.description = "Owns and runs a cancellable asynchronous .gpack cooking operation.";
         descriptor.lifecycle.initialize = [job, id = descriptor.id]() -> Result<void>
