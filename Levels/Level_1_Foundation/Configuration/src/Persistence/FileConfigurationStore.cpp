@@ -46,7 +46,7 @@ std::string UniqueSiblingPath(const std::string& target, std::string_view role) 
 
 bool FlushFileToStorage(const std::filesystem::path& path, std::string& error) {
 #if defined(_WIN32)
-    HANDLE handle = ::CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+    HANDLE handle = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ,
                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
         error = "CreateFileW failed while flushing temporary configuration";
