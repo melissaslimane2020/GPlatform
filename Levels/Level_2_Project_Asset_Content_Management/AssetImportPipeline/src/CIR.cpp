@@ -357,8 +357,8 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
 }
 
 ImportResult<CIRDocument> AssetPipeline::ImportCIR(const std::filesystem::path& relativePath,
-    const std::filesystem::path& projectRoot,const ImportLimits& limits)
+    const std::filesystem::path& projectRoot,const ImportLimits& limits,std::stop_token cancellation)
 {
-    return CIRInterchangeImporter::ImportAssimp(relativePath,projectRoot,limits);
+    return CIRInterchangeImporter::ImportAssimp(relativePath,projectRoot,limits,cancellation);
 }
 }
