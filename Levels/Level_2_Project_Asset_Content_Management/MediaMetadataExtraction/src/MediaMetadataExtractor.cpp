@@ -539,6 +539,7 @@ namespace GPlatform::Project
         result.metadata.metadataTags = std::move(boundedTags);
         result.metadataBytes = usedBytes;
 
+        bool hasInvalidFields = false;
         auto appendProvenance = [&](std::string field, std::string sourceNamespace,
             std::string sourceKey, std::string value, std::string unit,
             MetadataFieldStatus status, bool hasStreamIndex = false,
@@ -606,11 +607,17 @@ namespace GPlatform::Project
                 const bool invalidFrameRate = (stream.frameRateNumerator == 0) !=
                     (stream.frameRateDenominator == 0);
                 if (invalidVideoDimensions)
+                {
+                    hasInvalidFields = true;
                     addDiagnostic(MetadataDiagnosticCode::InvalidMetadataValue,
                         "A video stream reported only one dimension; both width and height must be present together.", false);
+                }
                 if (invalidFrameRate)
+                {
+                    hasInvalidFields = true;
                     addDiagnostic(MetadataDiagnosticCode::InvalidMetadataValue,
                         "A stream reported an incomplete frame-rate rational; numerator and denominator must both be zero or both be nonzero.", false);
+                }
                 appendProvenance("stream.width", ns, "MF_MT_FRAME_SIZE.width", std::to_string(stream.width), "pixels",
                     invalidVideoDimensions ? MetadataFieldStatus::Invalid :
                         (stream.width ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing), true, index);
@@ -651,10 +658,11 @@ namespace GPlatform::Project
                 "Provider execution exceeded the duration budget after returning; synchronous Windows API calls cannot be preempted.", true);
             return finish();
         }
-        if (truncated)
+        if (truncated || hasInvalidFields)
         {
             result.outcome = MetadataExtractionOutcome::Partial;
-            addDiagnostic(MetadataDiagnosticCode::MetadataTruncated, "Metadata was truncated to the configured tag and byte limits.", false);
+            if (truncated)
+                addDiagnostic(MetadataDiagnosticCode::MetadataTruncated, "Metadata was truncated to the configured tag and byte limits.", false);
         }
         else
             result.outcome = MetadataExtractionOutcome::Success;
