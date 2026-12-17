@@ -96,8 +96,23 @@ int main()
     Require(reference.assetId == asset.id);
     Require(reference.sourcePath == fs::weakly_canonical(wav));
     Require(reference.waveformPath == snapshot.waveformPath);
-    Require(snapshot.waveformPath.parent_path().parent_path().parent_path().filename().string() ==
-        snapshot.metadata.sha256);
+    Require(snapshot.waveformPath.parent_path().parent_path().filename() == L".gplatform-media-cache");
+    Require(snapshot.waveformPath.parent_path().filename().string().find(snapshot.metadata.sha256) == 0);
+
+    // A second job with identical bytes reuses the same validated waveform artifact.
+    const auto cachedJobId = service.Enqueue(asset);
+    Require(cachedJobId != 0 && cachedJobId != jobId);
+    const auto cachedDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    do
+    {
+        Require(service.GetSnapshot(cachedJobId, snapshot));
+        if (snapshot.state == GPlatform::Project::MediaJobState::Completed ||
+            snapshot.state == GPlatform::Project::MediaJobState::Failed ||
+            snapshot.state == GPlatform::Project::MediaJobState::Cancelled) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    } while (std::chrono::steady_clock::now() < cachedDeadline);
+    Require(snapshot.state == GPlatform::Project::MediaJobState::Completed);
+    Require(snapshot.waveformPath == firstWaveform);
 
     // Reusing the same Asset Registry ID after changing source bytes must not reuse stale output.
     const auto firstDigest = snapshot.metadata.sha256;
@@ -118,8 +133,27 @@ int main()
     Require(snapshot.metadata.sha256 != firstDigest);
     Require(snapshot.waveformPath != firstWaveform);
     Require(fs::is_regular_file(snapshot.waveformPath));
-    Require(snapshot.waveformPath.parent_path().parent_path().parent_path().filename().string() ==
-        snapshot.metadata.sha256);
+    Require(snapshot.waveformPath.parent_path().parent_path().filename() == L".gplatform-media-cache");
+    Require(snapshot.waveformPath.parent_path().filename().string().find(snapshot.metadata.sha256) == 0);
+
+
+    // Quota eviction removes least-recently-used cache artifacts when the byte budget is exceeded.
+    const auto quotaRoot = root / L"QuotaCache";
+    GPlatform::Project::MediaArtifactCache quotaCache;
+    Require(quotaCache.Start(quotaRoot, {1, 1}));
+    fs::create_directories(quotaRoot / "old");
+    const auto oldArtifact = quotaRoot / "old" / "artifact.bin";
+    { std::ofstream out(oldArtifact, std::ios::binary); out << "old"; }
+    Require(quotaCache.Register("old", "artifact.bin"));
+    fs::create_directories(quotaRoot / "new");
+    const auto newArtifact = quotaRoot / "new" / "artifact.bin";
+    { std::ofstream out(newArtifact, std::ios::binary); out << "new"; }
+    Require(quotaCache.Register("new", "artifact.bin"));
+    Require(quotaCache.EnforceQuota());
+    Require(!fs::exists(oldArtifact));
+    Require(fs::exists(newArtifact));
+    Require(quotaCache.GetStatistics().evictions >= 1);
+    quotaCache.Shutdown();
 
     service.Shutdown();
     fs::remove_all(root, error);
