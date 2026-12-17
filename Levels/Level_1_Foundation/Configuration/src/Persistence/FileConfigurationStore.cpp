@@ -45,12 +45,22 @@ public:
                 ConfigurationErrorCode::Io, "Cannot open configuration file", path_);
         }
 
-        std::string data;
-        data.reserve(static_cast<std::size_t>(size));
-        data.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-        if (file.bad() || data.size() != size) {
+        std::string data(static_cast<std::size_t>(size), '\\0');
+        if (size > 0) {
+            file.read(data.data(), static_cast<std::streamsize>(size));
+            if (file.gcount() != static_cast<std::streamsize>(size) || file.bad()) {
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                    ConfigurationErrorCode::Io, "Failed or incomplete read of configuration file", path_);
+            }
+        }
+        char unexpectedByte{};
+        if (file.get(unexpectedByte)) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Io, "Failed or incomplete read of configuration file", path_);
+                ConfigurationErrorCode::Corrupt, "Configuration file changed while being read", path_);
+        }
+        if (!file.eof() && file.fail()) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Io, "Failed while checking configuration file boundary", path_);
         }
 
         ConfigurationDeserializer deserializer;
