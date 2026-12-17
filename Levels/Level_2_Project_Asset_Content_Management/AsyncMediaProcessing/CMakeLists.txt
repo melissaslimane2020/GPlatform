@@ -2,6 +2,7 @@
 target_sources(GPlatformRuntime PRIVATE
     src/MediaProcessingService.cpp
     src/MediaArtifactCache.cpp
+    src/WindowsMediaProcessingBackend.cpp
 )
 target_include_directories(GPlatformRuntime PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -21,3 +22,6 @@ if(GPLATFORM_BUILD_TESTS)
         TIMEOUT 30
     )
 endif()
+
+# Windows codec, hashing, COM and Media Foundation dependencies are isolated in the backend.
+target_link_libraries(GPlatformRuntime PRIVATE bcrypt windowscodecs ole32 mfplat mfreadwrite mfuuid)
