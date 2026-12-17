@@ -250,6 +250,7 @@ namespace GPlatform::Project
     bool MediaProcessingService::Start(const std::filesystem::path& projectRoot,
         const std::filesystem::path& assetDirectory, std::size_t workerCount)
     {
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
         std::unique_lock lock(m_mutex);
         if (m_accepting || !m_workers.empty() || !m_backend) return false;
         std::error_code error;
@@ -412,6 +413,7 @@ namespace GPlatform::Project
 
     void MediaProcessingService::Shutdown() noexcept
     {
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
         {
             std::scoped_lock lock(m_mutex);
             if (m_workers.empty()) { m_accepting = false; m_stopping = false; return; }
@@ -530,7 +532,8 @@ namespace GPlatform::Project
             if (!input || jobId == 0 || !seenJobIds.insert(jobId).second ||
                 idLength == 0 || idLength > 128 || pathLength == 0 ||
                 pathLength > 4096 || priority > static_cast<std::uint8_t>(MediaJobPriority::Critical) ||
-                attempts >= 3 || sequence == 0 || delayMs > 4000) return false;
+                attempts >= 3 || sequence == 0 ||
+                sequence == (std::numeric_limits<std::uint64_t>::max)() || delayMs > 4000) return false;
             std::string assetId(idLength, '\0'), relativeText(pathLength, '\0');
             input.read(assetId.data(), idLength);
             input.read(relativeText.data(), pathLength);
