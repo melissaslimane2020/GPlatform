@@ -213,7 +213,7 @@ int main()
         "AssetRegistry did not preserve field-level provenance.");
     AssetRegistry secondTypedReload;
     Require(secondTypedReload.Scan(root, L"Assets"),
-        "AssetRegistry could not reload its rewritten v6 metadata record.");
+        "AssetRegistry could not reload its rewritten v7 metadata record.");
     const auto* secondTypedRecord = secondTypedReload.FindByPath(L"Assets/nested/one-pixel.png");
     Require(secondTypedRecord && secondTypedRecord->metadata.typedMetadataTags.size() == 6 &&
         std::get<std::uint64_t>(secondTypedRecord->metadata.typedMetadataTags[2].value) == 42 &&
@@ -224,8 +224,53 @@ int main()
         secondTypedRecord->metadata.streams[2].duration100ns == 333333333 &&
         secondTypedRecord->metadata.streams[3].duration100ns == 444444444,
         "Typed metadata, provenance and independent stream durations were not stable across repeated registry serialization.");
+    // A v6 record contains typed metadata/provenance but only the legacy
+    // stream prefix. It must load without consuming v7's stream extension.
+    {
+        std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
+        index << "# GPLATFORM_ASSET_INDEX 6\\n"
+            << std::quoted(secondTypedReload.CaptureSnapshot()->registryNamespace.projectId.value) << '\\n';
+        index << std::quoted(std::string("Assets/nested/one-pixel.png")) << ' '
+            << std::quoted(secondTypedRecord->id) << ' '
+            << static_cast<unsigned>(AssetType::Texture) << ' '
+            << secondTypedRecord->sizeBytes << ' ' << secondTypedRecord->modifiedTime << ' '
+            << secondTypedRecord->metadata.duration100ns << ' '
+            << secondTypedRecord->metadata.width << ' ' << secondTypedRecord->metadata.height << ' '
+            << secondTypedRecord->metadata.frameRateNumerator << ' '
+            << secondTypedRecord->metadata.frameRateDenominator << ' '
+            << secondTypedRecord->metadata.audioSampleRate << ' '
+            << secondTypedRecord->metadata.audioChannels << ' '
+            << secondTypedRecord->metadata.audioBitsPerSample << ' '
+            << std::quoted(secondTypedRecord->metadata.videoCodec) << ' '
+            << std::quoted(secondTypedRecord->metadata.audioCodec) << ' '
+            << (secondTypedRecord->metadata.imageMetadataAvailable ? 1 : 0) << ' '
+            << (secondTypedRecord->metadata.mediaMetadataAvailable ? 1 : 0) << ' '
+            << std::quoted(secondTypedRecord->metadata.sha256) << " 0 1 "
+            << "9 " << std::quoted(std::string("Video")) << ' '
+            << std::quoted(std::string("LegacyCodec")) << " 640 360 24 1 0 0 0 "
+            << "0 1 "
+            << std::quoted(EncodeFixtureString("compatibility")) << ' '
+            << std::quoted(EncodeFixtureString("test.provider")) << ' '
+            << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
+            << std::quoted(EncodeFixtureString("legacy")) << ' '
+            << std::quoted(EncodeFixtureString("present")) << ' '
+            << std::quoted(EncodeFixtureString("present")) << ' '
+            << std::quoted(EncodeFixtureString("none")) << " 0 0 0\\n";
+        Require(static_cast<bool>(index), "Could not write legacy v6 stream fixture.");
+    }
+    AssetRegistry legacyV6Reload;
+    Require(legacyV6Reload.Scan(root, L"Assets"),
+        "AssetRegistry must read v6 records without v7 stream extensions.");
+    const auto* legacyV6Record = legacyV6Reload.FindByPath(L"Assets/nested/one-pixel.png");
+    Require(legacyV6Record && legacyV6Record->metadata.streams.size() == 1 &&
+        legacyV6Record->metadata.streams.front().streamIndex == 9 &&
+        legacyV6Record->metadata.streams.front().codec == "LegacyCodec" &&
+        legacyV6Record->metadata.streams.front().duration100ns == 0 &&
+        legacyV6Record->metadata.streams.front().averageBitrate == 0,
+        "v6 stream records must load with safe defaults for fields introduced in v7.");
+
     // A v5 record has no typed-tag/provenance suffix. It must still load,
-    // then re-extract because it has no provenance, and be rewritten as v6.
+    // then re-extract because it has no provenance, and be rewritten as v7.
     {
         std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
         index << "# GPLATFORM_ASSET_INDEX 5\n"
