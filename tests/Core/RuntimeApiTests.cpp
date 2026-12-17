@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <thread>
+#include <string>
 
 namespace
 {
@@ -77,13 +79,60 @@ int main()
     Require(runtime.GetStateTransitionCount() == 4);
     Require(input.GetActiveContext() == Input::InputContext::Game);
     int renderCalls = 0;
-    const auto tick = runtime.Tick(1.0 / 60.0, [&](double alpha)
-    {
-        Require(alpha >= 0.0 && alpha <= 1.0);
-        ++renderCalls;
-    });
-    Require(tick.fixedSteps == 1);
+    const auto callerThread = std::this_thread::get_id();
+    std::thread::id taskThread;
+    Diagnostics::TraceContext taskContext;
+    Require(runtime.Tasks().RegisterTask("trace-propagation", {}, {},
+        [&]
+        {
+            taskThread = std::this_thread::get_id();
+            taskContext = Diagnostics::CurrentTraceContext();
+        }));
+    const auto tick = runtime.TickFrame(1.0 / 60.0,
+        [](Input::InputSystem&) { return true; },
+        [&](double alpha)
+        {
+            Require(alpha >= 0.0 && alpha <= 1.0);
+            ++renderCalls;
+        });
+    Require(tick.completed);
+    Require(tick.timing.fixedSteps == 1);
+    Require(tick.parallelTasks.completedTasks == 1);
     Require(renderCalls == 1);
+    Require(taskThread != std::thread::id{});
+    Require(taskThread != callerThread);
+    Require(taskContext.Valid());
+
+    // The worker must not retain a prior frame's trace after the task wrapper exits.
+    const auto leakedContext = runtime.Jobs().Submit(
+        [] { return Diagnostics::CurrentTraceContext().Valid(); });
+    Require(!leakedContext.get());
+
+    const auto runtimeTrace = runtime.TraceRecorder().Snapshot();
+    const Diagnostics::Span* frameSpan = nullptr;
+    const Diagnostics::Span* parallelSpan = nullptr;
+    const Diagnostics::Span* taskSpan = nullptr;
+    bool sawInitialize = false;
+    bool sawStart = false;
+    bool sawTickFrame = false;
+    bool sawSessionStart = false;
+    bool sawSessionAdvance = false;
+    for (const auto& span : runtimeTrace)
+    {
+        if (!span.IsEnded()) continue;
+        if (span.name == "Runtime.Initialize") sawInitialize = true;
+        else if (span.name == "Runtime.Start") sawStart = true;
+        else if (span.name == "Runtime.TickFrame") sawTickFrame = true;
+        else if (span.name == "Runtime.Session.Start") sawSessionStart = true;
+        else if (span.name == "Runtime.Session.AdvanceFrame") sawSessionAdvance = true;
+        else if (span.name == "Runtime.Frame") frameSpan = &span;
+        else if (span.name == "Runtime.ParallelTasks") parallelSpan = &span;
+        else if (span.name == "Runtime.Task.trace-propagation") taskSpan = &span;
+    }
+    Require(sawInitialize && sawStart && sawTickFrame && sawSessionStart && sawSessionAdvance);
+    Require(frameSpan && parallelSpan && taskSpan);
+    Require(taskSpan->context.traceId.value == frameSpan->context.traceId.value);
+    Require(taskSpan->context.parentSpanId == parallelSpan->context.spanId);
     runtime.Stop();
     Require(runtime.GetState() == Runtime::GameRuntimeState::SceneLoaded);
     Require(runtime.GetStateTransitionCount() == 5);
@@ -114,6 +163,14 @@ int main()
     runtime.Stop();
 
     runtime.Shutdown();
+    bool sawStop = false;
+    bool sawShutdown = false;
+    for (const auto& span : runtime.TraceRecorder().Snapshot())
+    {
+        if (span.name == "Runtime.Stop" && span.IsEnded()) sawStop = true;
+        if (span.name == "Runtime.Shutdown" && span.IsEnded()) sawShutdown = true;
+    }
+    Require(sawStop && sawShutdown);
     Require(runtime.GetState() == Runtime::GameRuntimeState::Uninitialized);
     Require(runtime.GetCurrentScene() == nullptr);
     Require(stateChanges >= 8);
