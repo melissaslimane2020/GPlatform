@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Project/AssetImport/ContentAddressedStore.hpp"
+#include "GPlatform/Project/AssetRegistry.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -45,6 +46,7 @@ namespace GPlatform::Project::AssetImport
     public:
         explicit SecureAssetFileReader(std::filesystem::path projectRoot);
         [[nodiscard]] bool IsReady() const noexcept;
+        [[nodiscard]] const std::filesystem::path& ProjectRoot() const noexcept { return m_root; }
         [[nodiscard]] ImportResult<DependencyFileStamp> Capture(
             const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<std::vector<std::byte>> Read(
@@ -63,6 +65,8 @@ namespace GPlatform::Project::AssetImport
         [[nodiscard]] bool IsReady() const noexcept;
         [[nodiscard]] ImportResult<DependencyFileStamp> Capture(
             const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;
+        [[nodiscard]] ImportResult<std::vector<DependencyFileStamp>> DiscoverDependencies(
+            const std::filesystem::path& sourceRelativePath,AssetType sourceType,const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<AssetImportManifest> Commit(
             AssetImportManifest manifest,const std::vector<ArtifactPayload>& artifacts,
             const ImportLimits& limits={});
