@@ -1,12 +1,15 @@
 #include "GPlatform/Project/AssetImport/CIR.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/AssetImport/SecureAssetPathResolver.hpp"
+#include "GPlatform/Project/AssetImport/DependencyAwareArtifactStore.hpp"
 
 #include <assimp/Importer.hpp>
 #include <assimp/DefaultIOSystem.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <assimp/material.h>
+#include <assimp/IOStream.hpp>
+#include <assimp/ProgressHandler.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +19,8 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <cstring>
+#include <vector>
 
 namespace GPlatform::Project::AssetImport
 {
@@ -31,20 +36,61 @@ namespace
     CIRQuat Convert(const aiQuaternion& q) { return {q.x,q.y,q.z,q.w}; }
     bool Finite(const aiVector3D& v) { return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z); }
 
+    class PinnedMemoryIOStream final : public Assimp::IOStream
+    {
+    public:
+        explicit PinnedMemoryIOStream(std::vector<std::byte> bytes):m_bytes(std::move(bytes)){}
+        size_t Read(void* buffer,size_t size,size_t count) override
+        {
+            if(!buffer||size==0||count==0) return 0;
+            const size_t available=m_bytes.size()-m_offset;
+            const size_t items=(std::min)(count,available/size);
+            const size_t bytes=items*size;
+            if(bytes) std::memcpy(buffer,m_bytes.data()+m_offset,bytes);
+            m_offset+=bytes; return items;
+        }
+        size_t Write(const void*,size_t,size_t) override { return 0; }
+        aiReturn Seek(size_t offset,aiOrigin origin) override
+        {
+            size_t target=0;
+            if(origin==aiOrigin_SET) target=offset;
+            else if(origin==aiOrigin_CUR) {
+                if(offset>(std::numeric_limits<size_t>::max)()-m_offset) return aiReturn_FAILURE;
+                target=m_offset+offset;
+            } else if(origin==aiOrigin_END) {
+                if(offset>m_bytes.size()) return aiReturn_FAILURE;
+                target=m_bytes.size()-offset;
+            } else return aiReturn_FAILURE;
+            if(target>m_bytes.size()) return aiReturn_FAILURE;
+            m_offset=target; return aiReturn_SUCCESS;
+        }
+        size_t Tell() const override { return m_offset; }
+        size_t FileSize() const override { return m_bytes.size(); }
+        void Flush() override {}
+    private:
+        std::vector<std::byte> m_bytes;
+        size_t m_offset=0;
+    };
+
     class CIRSandboxIO final : public Assimp::DefaultIOSystem
     {
     public:
         CIRSandboxIO(std::filesystem::path root,std::filesystem::path source,ImportLimits limits)
-            : resolver(std::move(root)), parent(std::move(source)), budgets(limits) {}
+            : resolver(root), parent(std::move(source)), budgets(limits), reader(std::move(root)) {}
         bool Exists(const char* file) const override
         {
-            ResolvedAssetFile r; return Resolve(file,r) && Assimp::DefaultIOSystem::Exists(r.absolutePath.string().c_str());
+            ResolvedAssetFile resolved;
+            return Resolve(file,resolved);
         }
         Assimp::IOStream* Open(const char* file,const char* mode="rb") override
         {
             if(!mode || std::string_view(mode).find_first_of("wa+")!=std::string_view::npos) return nullptr;
-            ResolvedAssetFile r; if(!Resolve(file,r)) return nullptr;
-            return Assimp::DefaultIOSystem::Open(r.absolutePath.string().c_str(),mode);
+            ResolvedAssetFile resolved;
+            if(!Resolve(file,resolved)) return nullptr;
+            const auto relative=resolved.absolutePath.lexically_relative(resolver.ProjectRoot());
+            auto bytes=reader.Read(relative,budgets);
+            if(!bytes) return nullptr;
+            return new PinnedMemoryIOStream(std::move(*bytes.value));
         }
     private:
         bool Resolve(const char* file,ResolvedAssetFile& out) const
@@ -59,13 +105,26 @@ namespace
         SecureAssetPathResolver resolver;
         std::filesystem::path parent;
         ImportLimits budgets;
+        SecureAssetFileReader reader;
+    };
+
+    class CancellationProgressHandler final : public Assimp::ProgressHandler
+    {
+    public:
+        explicit CancellationProgressHandler(std::stop_token token):m_token(token){}
+        bool Update(float) override { return !m_token.stop_requested(); }
+    private:
+        std::stop_token m_token;
     };
 }
 
 ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
-    const std::filesystem::path& source,const std::filesystem::path& projectRoot,const ImportLimits& limits)
+    const std::filesystem::path& source,const std::filesystem::path& projectRoot,const ImportLimits& limits,std::stop_token cancellation)
 {
     ImportResult<CIRDocument> result;
+    if(cancellation.stop_requested()) {
+        result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Preflight,ImportError::ImportFailed,source,"CIR import cancelled before opening the source.",0,0}); return result;
+    }
     SecureAssetPathResolver resolver(projectRoot);
     ResolvedAssetFile resolved;
     ImportDiagnostic diagnostic;
@@ -74,10 +133,16 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
     }
     const auto importStarted=std::chrono::steady_clock::now();
     const auto timeExceeded=[&]() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-importStarted).count() > static_cast<std::int64_t>(limits.maxImportDurationMilliseconds); };
+    CancellationProgressHandler progressHandler(cancellation);
     Assimp::Importer importer;
+    importer.SetProgressHandler(&progressHandler);
     importer.SetIOHandler(new CIRSandboxIO(resolver.ProjectRoot(),resolved.absolutePath,limits));
     const aiScene* scene=importer.ReadFile(resolved.absolutePath.string(),
         aiProcess_Triangulate|aiProcess_GenSmoothNormals|aiProcess_ValidateDataStructure);
+    if(cancellation.stop_requested()) {
+        result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Parse,ImportError::ImportFailed,
+            resolved.absolutePath,"Assimp parsing was cancelled through its progress callback.",0,0}); return result;
+    }
     if(!scene || !scene->mRootNode) {
         result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Parse,ImportError::ImportFailed,
             resolved.absolutePath,importer.GetErrorString(),0,0}); return result;
@@ -94,6 +159,7 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
     CIRDocument document; document.sourcePath=resolved.absolutePath;
     document.materials.reserve(scene->mNumMaterials);
     for(unsigned i=0;i<scene->mNumMaterials;++i) {
+        if(cancellation.stop_requested()) { result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Normalize,ImportError::ImportFailed,resolved.absolutePath,"CIR material conversion cancelled.",i,0}); return result; }
         const aiMaterial* src=scene->mMaterials[i]; CIRPBRMaterial m; aiString name;
         if(src->Get(AI_MATKEY_NAME,name)==AI_SUCCESS) m.name=name.C_Str();
         aiColor4D color;
@@ -125,6 +191,7 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
     };
     document.meshes.reserve(scene->mNumMeshes);
     for(unsigned mi=0;mi<scene->mNumMeshes;++mi) {
+        if(cancellation.stop_requested()) { result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Normalize,ImportError::ImportFailed,resolved.absolutePath,"CIR mesh conversion cancelled.",mi,0}); return result; }
         if(timeExceeded()) { result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,resolved.absolutePath,"CIR import time budget exceeded while converting meshes.",mi,0}); return result; }
         const aiMesh* src=scene->mMeshes[mi];
         if(!src) { document.meshes.emplace_back(); continue; }
@@ -232,6 +299,7 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
 
     std::vector<std::pair<const aiNode*,std::int32_t>> nodeStack{{scene->mRootNode,-1}};
     while(!nodeStack.empty()) {
+        if(cancellation.stop_requested()) { result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Normalize,ImportError::ImportFailed,resolved.absolutePath,"CIR scene hierarchy conversion cancelled.",document.nodes.size(),0}); return result; }
         if(timeExceeded() || document.nodes.size()>=limits.maxSceneNodes) {
             result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,
                 resolved.absolutePath,"CIR scene-node or time budget exceeded.",document.nodes.size(),0}); return result;
@@ -255,6 +323,7 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
     document.animations.reserve(scene->mNumAnimations);
     std::uint64_t animationKeys=0;
     for(unsigned ai=0;ai<scene->mNumAnimations;++ai) {
+        if(cancellation.stop_requested()) { result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Normalize,ImportError::ImportFailed,resolved.absolutePath,"CIR animation conversion cancelled.",ai,0}); return result; }
         if(timeExceeded()) { result.AddDiagnostic({DiagnosticSeverity::Error,ImportStage::Validate,ImportError::ResourceLimitExceeded,resolved.absolutePath,"CIR import time budget exceeded while converting animations.",ai,0}); return result; }
         const aiAnimation* src=scene->mAnimations[ai]; if(!src) continue;
         CIRAnimation animation; animation.name=src->mName.C_Str();
@@ -277,6 +346,7 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
         }
         document.animations.push_back(std::move(animation));
     }
+    if(cancellation.stop_requested()) { result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Normalize,ImportError::ImportFailed,resolved.absolutePath,"CIR import cancelled before result publication.",0,0}); return result; }
     result.value=std::move(document);
     return result;
 }
