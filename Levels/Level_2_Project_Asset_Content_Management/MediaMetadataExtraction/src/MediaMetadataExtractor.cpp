@@ -549,7 +549,8 @@ namespace GPlatform::Project
                 truncated = true;
                 return;
             }
-            if (status != MetadataFieldStatus::Present) value.clear();
+            if (status == MetadataFieldStatus::Missing || status == MetadataFieldStatus::Unsupported ||
+                status == MetadataFieldStatus::Redacted) value.clear();
             const std::uint64_t recordBytes = field.size() + sourceNamespace.size() +
                 sourceKey.size() + value.size() * 2ULL + unit.size() + result.providerId.size();
             const std::uint64_t remaining = request.options.maximumMetadataBytes -
@@ -600,16 +601,30 @@ namespace GPlatform::Project
                 const auto ns = std::string("IMFMediaType");
                 appendProvenance("stream.codec", ns, "MF_MT_SUBTYPE", stream.codec, "",
                     stream.codec.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
+                const bool invalidVideoDimensions = stream.majorType == "Video" &&
+                    ((stream.width == 0) != (stream.height == 0));
+                const bool invalidFrameRate = (stream.frameRateNumerator == 0) !=
+                    (stream.frameRateDenominator == 0);
+                if (invalidVideoDimensions)
+                    addDiagnostic(MetadataDiagnosticCode::InvalidMetadataValue,
+                        "A video stream reported only one dimension; both width and height must be present together.", false);
+                if (invalidFrameRate)
+                    addDiagnostic(MetadataDiagnosticCode::InvalidMetadataValue,
+                        "A stream reported an incomplete frame-rate rational; numerator and denominator must both be zero or both be nonzero.", false);
                 appendProvenance("stream.width", ns, "MF_MT_FRAME_SIZE.width", std::to_string(stream.width), "pixels",
-                    stream.width ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                    invalidVideoDimensions ? MetadataFieldStatus::Invalid :
+                        (stream.width ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing), true, index);
                 appendProvenance("stream.height", ns, "MF_MT_FRAME_SIZE.height", std::to_string(stream.height), "pixels",
-                    stream.height ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                    invalidVideoDimensions ? MetadataFieldStatus::Invalid :
+                        (stream.height ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing), true, index);
                 appendProvenance("stream.frameRateNumerator", ns, "MF_MT_FRAME_RATE.numerator",
                     std::to_string(stream.frameRateNumerator), "frames/second numerator",
-                    stream.frameRateNumerator ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                    invalidFrameRate ? MetadataFieldStatus::Invalid :
+                        (stream.frameRateNumerator ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing), true, index);
                 appendProvenance("stream.frameRateDenominator", ns, "MF_MT_FRAME_RATE.denominator",
                     std::to_string(stream.frameRateDenominator), "frames/second denominator",
-                    stream.frameRateDenominator ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                    invalidFrameRate ? MetadataFieldStatus::Invalid :
+                        (stream.frameRateDenominator ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing), true, index);
                 appendProvenance("stream.sampleRate", ns, "MF_MT_AUDIO_SAMPLES_PER_SECOND",
                     std::to_string(stream.sampleRate), "Hz",
                     stream.sampleRate ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
