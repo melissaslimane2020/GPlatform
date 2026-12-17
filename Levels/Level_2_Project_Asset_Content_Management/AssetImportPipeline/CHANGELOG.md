@@ -7,6 +7,15 @@
 - Updated runtime build registration and corrected the Asset Registry source/include paths after its prior centralization.
 - Documented OBJ, MTL, Assimp, native mesh, image decoding, and ownership boundaries.
 
+## 2026-12-17
+
+- Added concrete ImportLimits, stable import diagnostic codes/stages, and typed ImportResult storage.
+- Added SecureAssetPathResolver with canonical-root containment, traversal/absolute/URI rejection, symlink-aware dependency containment, regular-file checks, and per-source size enforcement.
+- Connected sandbox resolution to runtime model, texture, material, MTL, and referenced texture loading paths.
+- Added LoadModelWithDiagnostics and reduced decoded image allocation ceilings to 256 MiB.
+- Added a registered security test target covering valid project sources, traversal, absolute/URI paths, dependency containment, symlink escapes when supported by the host, missing files, invalid roots, and file-size limits.
+- Build and tests have not been executed; this commit records source implementation and test registration, not verified runtime behavior.
+
 ## GPlatform level architecture and canonical placement
 
 - **Dependency direction:** Level 2 may depend on systems in Level 2 and all lower levels (Levels 1 through 1). No level may depend on a higher level.
