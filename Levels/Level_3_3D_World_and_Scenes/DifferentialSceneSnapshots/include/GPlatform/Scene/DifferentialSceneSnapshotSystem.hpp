@@ -5,7 +5,6 @@
 #include "GPlatform/Scene/WorldHierarchyManager.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -62,6 +61,8 @@ namespace GPlatform::Scene
             if (!m_serializer) return Failure("Snapshot system has no world serializer.");
             if (scene.id.empty()) return Failure("Cannot snapshot a scene without a stable ID.");
             if (snapshotId.empty()) return Failure("Snapshot ID cannot be empty.");
+            if (scene.id.size() > MaxStableIdBytes || snapshotId.size() > MaxStableIdBytes)
+                return Failure("Scene and snapshot IDs are limited to 60 UTF-8 bytes for portable storage filenames.");
 
             std::scoped_lock lock(m_mutex);
             auto& history = m_histories[scene.id];
@@ -199,6 +200,28 @@ namespace GPlatform::Scene
             {
                 if (error) *error = "Only the newest leaf snapshot can be removed without breaking descendants.";
                 return false;
+            }
+            if (!m_storageDirectory.empty())
+            {
+                const auto original = m_storageDirectory / SnapshotPath(sceneId, snapshotId);
+                std::error_code ec;
+                if (std::filesystem::exists(original, ec) && !ec)
+                {
+                    const auto tombstone = std::filesystem::path(original.string() + ".delete.tmp");
+                    std::filesystem::rename(original, tombstone, ec);
+                    if (ec)
+                    {
+                        if (error) *error = "Could not stage durable leaf removal: " + ec.message();
+                        return false;
+                    }
+                    std::error_code cleanupError;
+                    std::filesystem::remove(tombstone, cleanupError);
+                }
+                else if (ec)
+                {
+                    if (error) *error = "Could not inspect durable leaf file: " + ec.message();
+                    return false;
+                }
             }
             history.byId.erase(snapshotId);
             history.snapshots.pop_back();
@@ -383,6 +406,7 @@ namespace GPlatform::Scene
 
         static constexpr std::uint64_t MaxSnapshotPayloadBytes = 256ull * 1024ull * 1024ull;
         static constexpr std::uint32_t MaxMetadataStringBytes = 4096;
+        static constexpr std::size_t MaxStableIdBytes = 60;
         static constexpr std::uint32_t FileFormatVersion = 1;
 
         [[nodiscard]] static std::filesystem::path SnapshotPath(
@@ -479,7 +503,14 @@ namespace GPlatform::Scene
                 if (!output) { error = "Snapshot payload write or flush failed."; output.close(); std::filesystem::remove(tempPath); return false; }
             }
             std::error_code ec;
-            if (std::filesystem::exists(finalPath, ec))
+            const bool finalExists = std::filesystem::exists(finalPath, ec);
+            if (ec)
+            {
+                std::filesystem::remove(tempPath);
+                error = "Could not inspect destination snapshot path: " + ec.message();
+                return false;
+            }
+            if (finalExists)
             {
                 std::filesystem::remove(tempPath, ec);
                 error = "Snapshot file already exists; refusing to overwrite immutable history.";
@@ -523,6 +554,8 @@ namespace GPlatform::Scene
             { error = "Unsupported format version or malformed snapshot envelope."; return false; }
             const auto payloadOffset = input.tellg();
             if (snapshot.info.sceneId.empty() || snapshot.info.id.empty() ||
+                snapshot.info.sceneId.size() > MaxStableIdBytes ||
+                snapshot.info.id.size() > MaxStableIdBytes ||
                 baseline > 1 || payloadSize > MaxSnapshotPayloadBytes ||
                 changed > std::numeric_limits<std::size_t>::max() ||
                 deleted > std::numeric_limits<std::size_t>::max() ||
