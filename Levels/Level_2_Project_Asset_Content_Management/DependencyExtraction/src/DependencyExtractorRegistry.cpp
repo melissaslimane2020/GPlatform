@@ -405,7 +405,7 @@ namespace GPlatform::Project
             return true;
         }
 
-        bool ExtractFbx(const std::filesystem::path& projectRoot,const std::filesystem::path& path,
+        bool ExtractAssimpModel(const std::filesystem::path& projectRoot,const std::filesystem::path& path,
             const DependencyExtractorRegistry::FileReadCallback& read,std::stop_token cancellation,
             std::vector<AssetDependencyReference>& output,std::string& error)
         {
@@ -419,9 +419,9 @@ namespace GPlatform::Project
             importer.SetProgressHandler(new DependencyProgressHandler(cancellation));
             const aiScene* scene=importer.ReadFileFromMemory(sourceBytes.data(),sourceBytes.size(),
                 aiProcess_ValidateDataStructure,hint.c_str());
-            if(cancellation.stop_requested()){error="FBX dependency scan cancelled";return false;}
+            if(cancellation.stop_requested()){error="Assimp dependency scan cancelled";return false;}
             if(!scene||(scene->mFlags&AI_SCENE_FLAGS_INCOMPLETE)!=0) {
-                error="Assimp FBX import failed: "+std::string(importer.GetErrorString());return false;
+                error="Assimp model dependency scan failed: "+std::string(importer.GetErrorString());return false;
             }
             const aiTextureType types[]={aiTextureType_DIFFUSE,aiTextureType_SPECULAR,aiTextureType_AMBIENT,
                 aiTextureType_EMISSIVE,aiTextureType_HEIGHT,aiTextureType_NORMALS,aiTextureType_SHININESS,
@@ -430,11 +430,11 @@ namespace GPlatform::Project
             for(unsigned m=0;m<scene->mNumMaterials;++m) {
                 if(cancellation.stop_requested()){error="FBX dependency scan cancelled";return false;}
                 const aiMaterial* material=scene->mMaterials[m];
-                if(!material){error="FBX contains a null material";return false;}
+                if(!material){error="Assimp model contains a null material";return false;}
                 for(const auto type:types)for(unsigned n=0;n<material->GetTextureCount(type);++n) {
                     aiString texture;
                     if(material->GetTexture(type,n,&texture)!=AI_SUCCESS) {
-                        error="Assimp failed to read an FBX material texture";return false;
+                        error="Assimp failed to read a material texture";return false;
                     }
                     const std::string value=texture.C_Str();
                     if(value.empty())continue;
@@ -443,7 +443,7 @@ namespace GPlatform::Project
                         const auto parsed=std::from_chars(value.data()+1,value.data()+value.size(),index);
                         if(parsed.ec!=std::errc{}||parsed.ptr!=value.data()+value.size()||
                            index>=scene->mNumTextures||!scene->mTextures[index]) {
-                            error="FBX references an invalid embedded texture: "+value;return false;
+                            error="Assimp model references an invalid embedded texture: "+value;return false;
                         }
                         continue;
                     }
@@ -465,8 +465,7 @@ namespace GPlatform::Project
             const auto ext=Lower(path.extension().string());
             if(ext==".obj")return ExtractObj(root,path,read,cancellation,out,error);
             if(ext==".gltf"||ext==".glb")return ExtractGltf(root,path,read,cancellation,out,error);
-            if(ext==".fbx")return ExtractFbx(root,path,read,cancellation,out,error);
-            return NoDependencies(root,path,read,cancellation,out,error);
+            return ExtractAssimpModel(root,path,read,cancellation,out,error);
         });
         RegisterSecure(AssetType::Material,ExtractMtl);
         RegisterSecure(AssetType::Shader,ExtractShader);
