@@ -459,7 +459,7 @@ namespace GPlatform::Project
             }
 
             // A v4 index predates project identity. Assign one exactly once and
-            // persist it in v5 below; future scans reuse the persisted value.
+            // persist it in the current v6 index; future scans reuse the persisted value.
             if (!registryNamespace.IsValid())
                 registryNamespace.projectId.value = Core::NewGuid();
             if (!registryNamespace.IsValid()) return false;
