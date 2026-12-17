@@ -45,14 +45,15 @@ namespace GPlatform::Project
         }
 
         bool ReadTextSecure(const std::filesystem::path& projectRoot,const std::filesystem::path& assetPath,
-            const DependencyExtractorRegistry::FileReadCallback& read,std::string& text,std::string& error)
+            const DependencyExtractorRegistry::FileReadCallback& read,std::stop_token cancellation,std::string& text,std::string& error)
         {
             const auto relative=assetPath.is_absolute()?assetPath.lexically_relative(projectRoot):assetPath.lexically_normal();
             if(relative.empty()||relative.is_absolute()||relative.has_root_name()||relative.has_root_directory()) {
                 error="Dependency extractor received a non-project-relative source path";return false;
             }
             std::vector<std::byte> bytes;
-            if(!read(relative,bytes,error))return false;
+            if(cancellation.stop_requested()){error="Dependency file read cancelled";return false;}
+            if(!read(relative,bytes,error,cancellation))return false;
             if(bytes.empty()) text.clear();
             else text.assign(reinterpret_cast<const char*>(bytes.data()),bytes.size());
             return true;
@@ -86,8 +87,9 @@ namespace GPlatform::Project
                 (finalFile[finalRoot.size()]==L'\\'||finalFile[finalRoot.size()]==L'/');
         }
         bool ReadPinnedFile(const std::filesystem::path& projectRoot,const std::filesystem::path& relative,
-            std::vector<std::byte>& bytes,std::string& error)
+            std::vector<std::byte>& bytes,std::string& error,std::stop_token cancellation)
         {
+            if(cancellation.stop_requested()){error="Dependency file read cancelled";return false;}
             if(relative.empty()||relative.is_absolute()||relative.has_root_name()||relative.has_root_directory()) {
                 error="Secure dependency read requires a project-relative path";return false;
             }
@@ -110,6 +112,7 @@ namespace GPlatform::Project
             bytes.resize(static_cast<std::size_t>(size.QuadPart));
             std::size_t offset=0;bool ok=true;
             while(offset<bytes.size()) {
+                if(cancellation.stop_requested()){CloseHandle(file);bytes.clear();error="Dependency file read cancelled";return false;}
                 const DWORD chunk=static_cast<DWORD>((std::min)(bytes.size()-offset,static_cast<std::size_t>(1U<<30)));
                 DWORD got=0;
                 if(!ReadFile(file,bytes.data()+offset,chunk,&got,nullptr)||got==0){ok=false;break;}
@@ -185,12 +188,13 @@ namespace GPlatform::Project
                 if(!mode||std::string_view(mode).find_first_of("wa+")!=std::string_view::npos)return nullptr;
                 std::filesystem::path relative; if(!ResolveAssimpDependency(m_root,m_owner,file,relative))return nullptr;
                 std::vector<std::byte> bytes;std::string error;
-                if(!m_read(relative,bytes,error))return nullptr;
+                if(!m_read(relative,bytes,error,m_cancellation))return nullptr;
                 return new DependencyMemoryStream(std::move(bytes));
             }
         private:
             std::filesystem::path m_root,m_owner;
             DependencyExtractorRegistry::FileReadCallback m_read;
+            std::stop_token m_cancellation;
         };
 
         bool AddReference(const std::filesystem::path& projectRoot, const std::filesystem::path& owner, std::string value,
@@ -276,7 +280,7 @@ namespace GPlatform::Project
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::string bytes;
-            if (!ReadTextSecure(projectRoot,path,read,bytes,error)) return false;
+            if (!ReadTextSecure(projectRoot,path,read,cancellation,bytes,error)) return false;
             std::string jsonText;
             if (Lower(path.extension().string()) == ".glb")
             {
@@ -420,7 +424,7 @@ namespace GPlatform::Project
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::string text;
-            if(!ReadTextSecure(projectRoot,path,read,text,error))return false;
+            if(!ReadTextSecure(projectRoot,path,read,cancellation,text,error))return false;
             std::istringstream input(text);
             std::string line;
             while (std::getline(input, line))
@@ -511,9 +515,9 @@ namespace GPlatform::Project
         {
             const auto sourceRelative=path.is_absolute()?path.lexically_relative(projectRoot):path.lexically_normal();
             std::vector<std::byte> sourceBytes;
-            if(!read(sourceRelative,sourceBytes,error)||sourceBytes.empty())return false;
+            if(!read(sourceRelative,sourceBytes,error,cancellation)||sourceBytes.empty())return false;
             Assimp::Importer importer;
-            importer.SetIOHandler(new SecureDependencyIOSystem(projectRoot,sourceRelative,read));
+            importer.SetIOHandler(new SecureDependencyIOSystem(projectRoot,sourceRelative,read,cancellation));
             auto hint=path.extension().string();
             if(!hint.empty()&&hint.front()=='.')hint.erase(hint.begin());
             importer.SetProgressHandler(new DependencyProgressHandler(cancellation));
@@ -631,8 +635,8 @@ namespace GPlatform::Project
         const auto secure=std::find_if(m_secureExtractors.begin(),m_secureExtractors.end(),
             [&](const auto& item){return item.first==type;});
         if(secure!=m_secureExtractors.end()) {
-            const FileReadCallback read=[projectRoot](const auto& relative,auto& bytes,auto& readError) {
-                return ReadPinnedFile(projectRoot,relative,bytes,readError);
+            const FileReadCallback read=[projectRoot](const auto& relative,auto& bytes,auto& readError,std::stop_token token) {
+                return ReadPinnedFile(projectRoot,relative,bytes,readError,token);
             };
             return ExtractSecure(type,projectRoot,assetPath,read,dependencies,error,cancellation);
         }
