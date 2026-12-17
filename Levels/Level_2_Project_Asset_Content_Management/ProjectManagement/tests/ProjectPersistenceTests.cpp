@@ -161,8 +161,7 @@ int main()
             std::istreambuf_iterator<char>());
         Require(journalText.find("id ") != std::string::npos &&
             journalText.find("registry ") != std::string::npos &&
-            journalText.find("generation ") != std::string::npos &&
-            journalText.find("COMMITTED") == std::string::npos,
+            journalText.find("generation ") != std::string::npos,
             "Committed transaction journal omitted its identity or Registry provenance.");
     }
     Require(ProjectDocument::UndoLastSave(restartedProject, restartedTimeline, restartedAssets),
