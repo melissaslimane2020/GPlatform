@@ -71,6 +71,16 @@ int main()
     Require(resolved.diagnostics.front().severity == AssetResolutionDiagnosticSeverity::Info);
     Require(!resolved.diagnostics.front().recoveryAction.empty());
 
+    AssetReference legacyPathOnly{"deleted-guid-for-path-test", original.type,
+        original.relativePath, original.metadata.sha256};
+    const auto pathOnlyResult = resolver.Resolve(legacyPathOnly);
+    Require(pathOnlyResult.status == AssetReferenceStatus::ResolvedByPath);
+    Require(pathOnlyResult.provenance.path == AssetResolutionPath::LegacyPath);
+    Require(pathOnlyResult.provenance.attemptedPaths.size() == 2);
+    Require(pathOnlyResult.provenance.attemptedPaths[0] == AssetResolutionPath::Guid);
+    Require(pathOnlyResult.provenance.attemptedPaths[1] == AssetResolutionPath::LegacyPath);
+    Require(pathOnlyResult.diagnostics.front().code == AssetResolutionDiagnosticCode::ResolvedByLegacyPath);
+
     AssetReference foreignProject = direct;
     foreignProject.registryNamespace.projectId.value = "00000000-0000-4000-8000-000000000001";
     const auto foreignResult = resolver.Resolve(foreignProject);
