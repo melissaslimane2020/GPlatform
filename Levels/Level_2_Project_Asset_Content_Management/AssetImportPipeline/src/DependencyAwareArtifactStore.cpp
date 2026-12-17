@@ -1,0 +1,363 @@
+#include "GPlatform/Project/AssetImport/DependencyAwareArtifactStore.hpp"
+
+#include <Windows.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <limits>
+#include <string_view>
+
+namespace GPlatform::Project::AssetImport
+{
+namespace
+{
+    std::atomic<std::uint64_t> g_manifestSequence{0};
+    ImportDiagnostic Error(ImportStage stage,ImportError code,const std::filesystem::path& path,const char* message)
+    { return {DiagnosticSeverity::Error,stage,code,path,message,0,0}; }
+
+    std::wstring FinalPath(HANDLE handle)
+    {
+        const DWORD required=GetFinalPathNameByHandleW(handle,nullptr,0,FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
+        if(!required) return {};
+        std::wstring result(required,L'\0');
+        const DWORD written=GetFinalPathNameByHandleW(handle,result.data(),required,FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
+        if(!written || written>=required) return {};
+        result.resize(written);
+        return result;
+    }
+    std::wstring Fold(std::wstring value)
+    {
+        std::transform(value.begin(),value.end(),value.begin(),[](wchar_t c){return static_cast<wchar_t>(std::towlower(c));});
+        while(value.size()>4 && (value.back()==L'\\'||value.back()==L'/')) value.pop_back();
+        return value;
+    }
+    bool IsWithin(const std::wstring& root,const std::wstring& file)
+    {
+        const auto r=Fold(root), f=Fold(file);
+        return f.size()>r.size() && f.compare(0,r.size(),r)==0 &&
+            (f[r.size()]==L'\\'||f[r.size()]==L'/');
+    }
+    bool WriteAll(HANDLE file,const std::byte* bytes,std::size_t size)
+    {
+        std::size_t offset=0;
+        while(offset<size) {
+            const DWORD chunk=static_cast<DWORD>((std::min)(size-offset,static_cast<std::size_t>(1U<<30)));
+            DWORD written=0;
+            if(!WriteFile(file,bytes+offset,chunk,&written,nullptr)||written!=chunk) return false;
+            offset+=written;
+        }
+        return true;
+    }
+
+    template<class T> void Append(std::vector<std::byte>& out,T value)
+    {
+        static_assert(std::is_integral_v<T>);
+        for(std::size_t i=0;i<sizeof(T);++i) out.push_back(static_cast<std::byte>((static_cast<std::make_unsigned_t<T>>(value)>>(i*8))&0xff));
+    }
+    void AppendString(std::vector<std::byte>& out,const std::string& value)
+    {
+        Append<std::uint32_t>(out,static_cast<std::uint32_t>(value.size()));
+        const auto* p=reinterpret_cast<const std::byte*>(value.data()); out.insert(out.end(),p,p+value.size());
+    }
+    void AppendHash(std::vector<std::byte>& out,const ContentHash& hash)
+    {
+        for(auto b:hash.bytes) out.push_back(static_cast<std::byte>(b));
+    }
+    void AppendStamp(std::vector<std::byte>& out,const DependencyFileStamp& stamp)
+    {
+        const auto path=stamp.relativePath.generic_u8string();
+        AppendString(out,std::string(reinterpret_cast<const char*>(path.data()),path.size()));
+        AppendHash(out,stamp.hash); Append<std::uint64_t>(out,stamp.sizeBytes);
+    }
+
+    class Reader
+    {
+    public:
+        explicit Reader(const std::vector<std::byte>& bytes):m_bytes(bytes){}
+        template<class T> bool Number(T& value)
+        {
+            static_assert(std::is_integral_v<T>);
+            if(m_offset>m_bytes.size()||sizeof(T)>m_bytes.size()-m_offset) return false;
+            std::make_unsigned_t<T> v=0;
+            for(std::size_t i=0;i<sizeof(T);++i) v|=static_cast<std::make_unsigned_t<T>>(std::to_integer<unsigned char>(m_bytes[m_offset++]))<<(i*8);
+            value=static_cast<T>(v); return true;
+        }
+        bool String(std::string& value)
+        {
+            std::uint32_t size=0; if(!Number(size)||size>16U*1024U*1024U||size>m_bytes.size()-m_offset) return false;
+            value.assign(reinterpret_cast<const char*>(m_bytes.data()+m_offset),size); m_offset+=size; return true;
+        }
+        bool Hash(ContentHash& hash)
+        {
+            if(m_offset>m_bytes.size()||hash.bytes.size()>m_bytes.size()-m_offset) return false;
+            for(auto& b:hash.bytes) b=std::to_integer<std::uint8_t>(m_bytes[m_offset++]);
+            return true;
+        }
+        bool Stamp(DependencyFileStamp& stamp)
+        {
+            std::string path;
+            if(!String(path)||!Hash(stamp.hash)||!Number(stamp.sizeBytes)) return false;
+            stamp.relativePath=std::filesystem::u8path(path);
+            return !stamp.relativePath.empty()&&!stamp.relativePath.is_absolute();
+        }
+        bool Done() const { return m_offset==m_bytes.size(); }
+    private:
+        const std::vector<std::byte>& m_bytes; std::size_t m_offset=0;
+    };
+
+    std::vector<std::byte> Serialize(const AssetImportManifest& manifest)
+    {
+        std::vector<std::byte> out;
+        for(char c:std::string_view("GPAIM001")) out.push_back(static_cast<std::byte>(c));
+        Append<std::uint32_t>(out,manifest.schemaVersion);
+        AppendString(out,manifest.assetId); AppendString(out,manifest.importerId);
+        Append<std::uint32_t>(out,manifest.importerVersion); AppendStamp(out,manifest.source);
+        Append<std::uint32_t>(out,static_cast<std::uint32_t>(manifest.dependencies.size()));
+        for(const auto& dependency:manifest.dependencies) AppendStamp(out,dependency);
+        Append<std::uint32_t>(out,static_cast<std::uint32_t>(manifest.artifacts.size()));
+        for(const auto& artifact:manifest.artifacts) {
+            AppendString(out,artifact.logicalName); AppendHash(out,artifact.hash); Append<std::uint64_t>(out,artifact.sizeBytes);
+        }
+        return out;
+    }
+    bool Deserialize(const std::vector<std::byte>& bytes,AssetImportManifest& manifest)
+    {
+        if(bytes.size()<8||std::memcmp(bytes.data(),"GPAIM001",8)!=0) return false;
+        std::vector<std::byte> payload(bytes.begin()+8,bytes.end()); Reader reader(payload);
+        std::uint32_t dependencies=0,artifacts=0;
+        if(!reader.Number(manifest.schemaVersion)||manifest.schemaVersion!=1||
+           !reader.String(manifest.assetId)||!reader.String(manifest.importerId)||
+           !reader.Number(manifest.importerVersion)||!reader.Stamp(manifest.source)||
+           !reader.Number(dependencies)||dependencies>16384) return false;
+        manifest.dependencies.resize(dependencies);
+        for(auto& item:manifest.dependencies) if(!reader.Stamp(item)) return false;
+        if(!reader.Number(artifacts)||artifacts>4096) return false;
+        manifest.artifacts.resize(artifacts);
+        for(auto& item:manifest.artifacts)
+            if(!reader.String(item.logicalName)||!reader.Hash(item.hash)||!reader.Number(item.sizeBytes)) return false;
+        return reader.Done()&&!manifest.assetId.empty()&&!manifest.importerId.empty();
+    }
+}
+
+SecureAssetFileReader::SecureAssetFileReader(std::filesystem::path projectRoot)
+{
+    std::error_code error; m_root=std::filesystem::canonical(projectRoot,error);
+    if(error||!std::filesystem::is_directory(m_root,error)||error) {m_root.clear();return;}
+    HANDLE root=CreateFileW(m_root.c_str(),FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,nullptr);
+    if(root==INVALID_HANDLE_VALUE) {m_root.clear();return;}
+    m_finalRoot=FinalPath(root); CloseHandle(root);
+    if(m_finalRoot.empty()) m_root.clear();
+}
+bool SecureAssetFileReader::IsReady() const noexcept { return !m_root.empty()&&!m_finalRoot.empty(); }
+
+ImportResult<std::vector<std::byte>> SecureAssetFileReader::Read(
+    const std::filesystem::path& relativePath,const ImportLimits& limits) const
+{
+    ImportResult<std::vector<std::byte>> result;
+    if(!IsReady()||relativePath.empty()||relativePath.is_absolute()||relativePath.has_root_name()||
+       relativePath.has_root_directory()||relativePath.lexically_normal().empty()||
+       *relativePath.lexically_normal().begin()==L"..") {
+        result.AddDiagnostic(Error(ImportStage::PathResolution,ImportError::PathTraversalRejected,relativePath,"Secure file read requires a project-relative path without traversal.")); return result;
+    }
+    const auto candidate=(m_root/relativePath).lexically_normal();
+    HANDLE file=CreateFileW(candidate.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL|FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+    if(file==INVALID_HANDLE_VALUE) {
+        result.AddDiagnostic(Error(ImportStage::PathResolution,ImportError::SourceNotFound,relativePath,"Could not open source using a pinned read handle.")); return result;
+    }
+    const auto final=FinalPath(file);
+    BY_HANDLE_FILE_INFORMATION info{};
+    LARGE_INTEGER size{};
+    const bool valid= !final.empty()&&IsWithin(m_finalRoot,final)&&
+        GetFileInformationByHandle(file,&info)&&
+        (info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)==0&&
+        GetFileSizeEx(file,&size)&&size.QuadPart>=0;
+    if(!valid) {
+        CloseHandle(file);
+        result.AddDiagnostic(Error(ImportStage::PathResolution,ImportError::PathOutsideProject,relativePath,"Opened file handle resolves outside the project root or is not a regular file.")); return result;
+    }
+    if(static_cast<std::uint64_t>(size.QuadPart)>limits.maxSourceFileBytes||
+       static_cast<std::uint64_t>(size.QuadPart)>(std::numeric_limits<std::size_t>::max)()) {
+        CloseHandle(file);
+        result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::SourceTooLarge,relativePath,"Pinned source handle exceeds the configured byte limit.")); return result;
+    }
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size.QuadPart));
+    std::size_t offset=0; bool ok=true;
+    while(offset<bytes.size()) {
+        const DWORD chunk=static_cast<DWORD>((std::min)(bytes.size()-offset,static_cast<std::size_t>(1U<<30)));
+        DWORD read=0;
+        if(!ReadFile(file,bytes.data()+offset,chunk,&read,nullptr)||read==0) {ok=false;break;}
+        offset+=read;
+    }
+    CloseHandle(file);
+    if(!ok||offset!=bytes.size()) {
+        result.AddDiagnostic(Error(ImportStage::Decode,ImportError::InvalidSourceData,relativePath,"Pinned source handle returned an incomplete read.")); return result;
+    }
+    result.value=std::move(bytes); return result;
+}
+
+ImportResult<DependencyFileStamp> SecureAssetFileReader::Capture(
+    const std::filesystem::path& relativePath,const ImportLimits& limits) const
+{
+    ImportResult<DependencyFileStamp> result;
+    auto bytes=Read(relativePath,limits);
+    if(!bytes) {result.diagnostics=std::move(bytes.diagnostics);return result;}
+    auto hash=ContentHash::Compute(*bytes.value);
+    if(!hash) {result.diagnostics=std::move(hash.diagnostics);return result;}
+    result.value=DependencyFileStamp{relativePath.lexically_normal(),*hash.value,bytes.value->size()};
+    return result;
+}
+
+DependencyAwareArtifactStore::DependencyAwareArtifactStore(std::filesystem::path projectRoot,std::filesystem::path cacheRoot)
+    :m_cacheRoot(std::move(cacheRoot)),m_reader(std::move(projectRoot)),m_blobs(m_cacheRoot/"blobs")
+{
+    std::error_code error; std::filesystem::create_directories(m_cacheRoot/"manifests",error);
+    m_ready=m_reader.IsReady()&&m_blobs.IsReady()&&!error;
+}
+bool DependencyAwareArtifactStore::IsReady() const noexcept {return m_ready;}
+ImportResult<DependencyFileStamp> DependencyAwareArtifactStore::Capture(const std::filesystem::path& path,const ImportLimits& limits) const
+{return m_reader.Capture(path,limits);}
+
+std::filesystem::path DependencyAwareArtifactStore::ManifestPath(const std::string& assetId) const
+{
+    const auto* data=reinterpret_cast<const std::byte*>(assetId.data());
+    auto hash=ContentHash::Compute({data,assetId.size()});
+    return hash?m_cacheRoot/"manifests"/(hash.value->Hex()+".manifest"):std::filesystem::path{};
+}
+
+bool DependencyAwareArtifactStore::WriteManifestAtomically(const std::filesystem::path& path,const AssetImportManifest& manifest) const
+{
+    const auto bytes=Serialize(manifest);
+    const auto temporary=path.wstring()+L".tmp."+std::to_wstring(GetCurrentProcessId())+L"."+std::to_wstring(g_manifestSequence.fetch_add(1,std::memory_order_relaxed));
+    HANDLE file=CreateFileW(temporary.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_TEMPORARY,nullptr);
+    if(file==INVALID_HANDLE_VALUE) return false;
+    bool ok=WriteAll(file,bytes.data(),bytes.size())&&FlushFileBuffers(file);
+    CloseHandle(file);
+    if(ok) ok=MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
+    if(!ok) DeleteFileW(temporary.c_str());
+    return ok;
+}
+
+ImportResult<AssetImportManifest> DependencyAwareArtifactStore::ReadManifest(const std::filesystem::path& path) const
+{
+    ImportResult<AssetImportManifest> result;
+    HANDLE file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+    if(file==INVALID_HANDLE_VALUE) {result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::SourceNotFound,path,"Import manifest does not exist."));return result;}
+    LARGE_INTEGER size{};
+    if(!GetFileSizeEx(file,&size)||size.QuadPart<0||size.QuadPart>64LL*1024LL*1024LL) {
+        CloseHandle(file); result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::ResourceLimitExceeded,path,"Import manifest size is invalid or exceeds 64 MiB."));return result;
+    }
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size.QuadPart));
+    std::size_t offset=0; bool ok=true;
+    while(offset<bytes.size()) {DWORD got=0;const DWORD chunk=static_cast<DWORD>((std::min)(bytes.size()-offset,static_cast<std::size_t>(1U<<30)));
+        if(!ReadFile(file,bytes.data()+offset,chunk,&got,nullptr)||got==0){ok=false;break;} offset+=got;}
+    CloseHandle(file);
+    AssetImportManifest manifest;
+    if(!ok||offset!=bytes.size()||!Deserialize(bytes,manifest)) {
+        result.AddDiagnostic(Error(ImportStage::Validate,ImportError::InvalidSourceData,path,"Import manifest is truncated or has an unsupported schema."));return result;
+    }
+    result.value=std::move(manifest);return result;
+}
+
+ImportResult<AssetImportManifest> DependencyAwareArtifactStore::Commit(
+    AssetImportManifest manifest,const std::vector<ArtifactPayload>& artifacts,const ImportLimits& limits)
+{
+    ImportResult<AssetImportManifest> result;
+    if(!m_ready||manifest.assetId.empty()||manifest.importerId.empty()||
+       manifest.dependencies.size()>limits.maxDependencies||artifacts.size()>4096) {
+        result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::InvalidRequest,{},"Manifest identity, store readiness, or dependency/artifact count is invalid."));return result;
+    }
+    std::scoped_lock lock(m_mutex);
+    auto source=m_reader.Capture(manifest.source.relativePath,limits);
+    if(!source||source.value->hash!=manifest.source.hash) {
+        result.AddDiagnostic(Error(ImportStage::Validate,ImportError::InvalidSourceData,manifest.source.relativePath,"Source changed after import; artifact transaction was rejected."));return result;
+    }
+    for(const auto& dependency:manifest.dependencies) {
+        auto current=m_reader.Capture(dependency.relativePath,limits);
+        if(!current||current.value->hash!=dependency.hash) {
+            result.AddDiagnostic(Error(ImportStage::Validate,ImportError::DependencyRejected,dependency.relativePath,"A dependency changed after import; artifact transaction was rejected."));return result;
+        }
+    }
+    manifest.artifacts.clear();
+    std::vector<std::string> names;
+    for(const auto& artifact:artifacts) {
+        if(artifact.logicalName.empty()||std::find(names.begin(),names.end(),artifact.logicalName)!=names.end()) {
+            result.AddDiagnostic(Error(ImportStage::Validate,ImportError::InvalidRequest,{},"Artifact logical names must be nonempty and unique."));return result;
+        }
+        names.push_back(artifact.logicalName);
+        auto blob=m_blobs.Put(artifact.bytes);
+        if(!blob) {result.diagnostics=std::move(blob.diagnostics);return result;}
+        manifest.artifacts.push_back({artifact.logicalName,*blob.value,artifact.bytes.size()});
+    }
+    const auto path=ManifestPath(manifest.assetId);
+    if(path.empty()||!WriteManifestAtomically(path,manifest)) {
+        result.AddDiagnostic(Error(ImportStage::Publish,ImportError::ImportFailed,path,"Atomic import manifest commit failed; staged blobs remain unreferenced and invisible."));return result;
+    }
+    result.value=std::move(manifest);return result;
+}
+
+ImportResult<AssetImportManifest> DependencyAwareArtifactStore::Load(const std::string& assetId) const
+{
+    if(assetId.empty()) {ImportResult<AssetImportManifest> r;r.AddDiagnostic(Error(ImportStage::Preflight,ImportError::InvalidRequest,{},"Asset ID is empty."));return r;}
+    auto result=ReadManifest(ManifestPath(assetId));
+    if(result&&result.value->assetId!=assetId) {result.value.reset();result.AddDiagnostic(Error(ImportStage::Validate,ImportError::InvalidSourceData,{},"Manifest asset identity does not match its lookup key."));}
+    return result;
+}
+
+bool DependencyAwareArtifactStore::IsFresh(const std::string& assetId,const ImportLimits& limits) const
+{
+    const auto manifest=Load(assetId);if(!manifest)return false;
+    const auto check=[&](const DependencyFileStamp& stamp) {
+        const auto current=m_reader.Capture(stamp.relativePath,limits);
+        return current&&current.value->hash==stamp.hash&&current.value->sizeBytes==stamp.sizeBytes;
+    };
+    if(!check(manifest.value->source))return false;
+    return std::all_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),check);
+}
+
+std::vector<std::string> DependencyAwareArtifactStore::FindInvalidatedDependents(
+    const std::filesystem::path& changedRelativePath,const ImportLimits& limits) const
+{
+    std::vector<std::string> invalidated;
+    std::error_code error;
+    for(std::filesystem::directory_iterator it(m_cacheRoot/"manifests",error),end;!error&&it!=end;it.increment(error)) {
+        if(!it->is_regular_file(error)||error||it->path().extension()!=L".manifest")continue;
+        const auto manifest=ReadManifest(it->path());if(!manifest)continue;
+        const auto same=[&](const DependencyFileStamp& stamp){return stamp.relativePath.lexically_normal()==changedRelativePath.lexically_normal();};
+        bool depends=std::any_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),same);
+        if(depends) {
+            const auto current=m_reader.Capture(changedRelativePath,limits);
+            if(!current||std::any_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),
+                [&](const auto& stamp){return same(stamp)&&stamp.hash!=current.value->hash;}))
+                invalidated.push_back(manifest.value->assetId);
+        }
+    }
+    std::sort(invalidated.begin(),invalidated.end());
+    invalidated.erase(std::unique(invalidated.begin(),invalidated.end()),invalidated.end());
+    return invalidated;
+}
+
+ImportResult<std::vector<std::byte>> DependencyAwareArtifactStore::ReadArtifact(
+    const std::string& assetId,const std::string& logicalName,std::uint64_t maxBytes) const
+{
+    ImportResult<std::vector<std::byte>> result;
+    const auto manifest=Load(assetId);
+    if(!manifest) {result.diagnostics=manifest.diagnostics;return result;}
+    const auto found=std::find_if(manifest.value->artifacts.begin(),manifest.value->artifacts.end(),
+        [&](const auto& item){return item.logicalName==logicalName;});
+    if(found==manifest.value->artifacts.end()) {result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::SourceNotFound,{},"Artifact name is not present in committed manifest."));return result;}
+    if(found->sizeBytes>maxBytes) {result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::ResourceLimitExceeded,{},"Artifact exceeds requested read budget."));return result;}
+    result=m_blobs.Get(found->hash,maxBytes);
+    if(result&&result.value->size()!=found->sizeBytes) {result.value.reset();result.AddDiagnostic(Error(ImportStage::Validate,ImportError::InvalidSourceData,{},"Artifact blob size does not match committed manifest."));}
+    return result;
+}
+
+bool DependencyAwareArtifactStore::Invalidate(const std::string& assetId)
+{
+    std::scoped_lock lock(m_mutex);std::error_code error;
+    return std::filesystem::remove(ManifestPath(assetId),error)&&!error;
+}
+}
