@@ -20,6 +20,8 @@ namespace GPlatform::Project
         [[nodiscard]] static bool Commit(const std::filesystem::path& projectRoot) noexcept;
         [[nodiscard]] static bool Recover(const std::filesystem::path& projectRoot) noexcept;
         [[nodiscard]] static bool UndoLast(const std::filesystem::path& projectRoot) noexcept;
+        [[nodiscard]] static bool UndoLast(const std::filesystem::path& projectRoot,
+            const std::vector<std::filesystem::path>& expectedRelativeFiles) noexcept;
         [[nodiscard]] static bool HasPending(const std::filesystem::path& projectRoot) noexcept;
     };
 }
