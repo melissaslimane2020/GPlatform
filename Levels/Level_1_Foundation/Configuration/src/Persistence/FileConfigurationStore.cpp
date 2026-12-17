@@ -268,6 +268,10 @@ public:
 
         auto current = ReadOne(path_);
         if (!current) current = ReadOne(path_ + ".bak");
+        if (snapshot.format_version == 0) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::InvalidArgument, "Snapshot format version must be positive", path_);
+        }
         if (current) {
             if (snapshot.revision < current.Value().revision) {
                 return ConfigurationResult<void>::Failure(
