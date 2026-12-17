@@ -356,6 +356,44 @@ void TestBackupPublicationFailurePreservesPrimarySnapshot() {
     std::filesystem::remove(filePath.string() + ".lock", cleanupError);
 }
 
+
+void TestFileStoreRejectsStaleAndConflictingWriters() {
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "gplatform_configuration_stale_writer_test.gpc";
+    std::error_code cleanupError;
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+    auto store = CreateFileConfigurationStore(filePath.string());
+
+    ConfigurationSnapshot newest;
+    newest.revision = 50;
+    newest.values.emplace("value", ConfigurationValue(std::int64_t{50}));
+    assert(store->Save(newest));
+
+    ConfigurationSnapshot stale;
+    stale.revision = 49;
+    stale.values.emplace("value", ConfigurationValue(std::int64_t{49}));
+    const auto staleResult = store->Save(stale);
+    assert(!staleResult);
+    assert(staleResult.Error().code == ConfigurationErrorCode::Conflict);
+
+    ConfigurationSnapshot conflicting;
+    conflicting.revision = 50;
+    conflicting.values.emplace("value", ConfigurationValue(std::int64_t{500}));
+    const auto sameRevisionResult = store->Save(conflicting);
+    assert(!sameRevisionResult);
+    assert(sameRevisionResult.Error().code == ConfigurationErrorCode::Conflict);
+
+    const auto persisted = store->Load();
+    assert(persisted);
+    assert(persisted.Value().revision == 50);
+    assert(std::get<std::int64_t>(persisted.Value().values.at("value").Data()) == 50);
+
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+    std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+}
+
 void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
     const auto missingParent = std::filesystem::temp_directory_path() /
                                "gplatform_configuration_missing_parent" / "settings.gpc";
@@ -457,6 +495,7 @@ int main() {
     TestConcurrentProcessSavesRemainReadable();
 #endif
     TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
+    TestFileStoreRejectsStaleAndConflictingWriters();
     TestBackupPublicationFailurePreservesPrimarySnapshot();
     TestPrimaryReplacementFailureFallsBackToPreviousBackup();
     TestProfileActivationAndResolverLifecycle();
