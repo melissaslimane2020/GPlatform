@@ -21,5 +21,10 @@ namespace GPlatform::Project
             Timeline::TimelineEngine& timeline, AssetRegistry& assets,
             const std::filesystem::path& manifestPath,
             std::filesystem::path& loadedTimelinePath) noexcept;
+
+        // Reverts the latest committed ProjectDocument::Save transaction from its
+        // durable journal, then reloads the restored manifest, Timeline and registry.
+        [[nodiscard]] static bool UndoLastSave(ProjectManager& project,
+            Timeline::TimelineEngine& timeline, AssetRegistry& assets) noexcept;
     };
 }
