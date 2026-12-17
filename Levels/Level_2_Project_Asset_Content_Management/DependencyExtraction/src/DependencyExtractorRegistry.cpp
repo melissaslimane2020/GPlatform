@@ -143,6 +143,14 @@ namespace GPlatform::Project
             return true;
         }
 
+        class DependencyProgressHandler final : public Assimp::ProgressHandler
+        {
+        public:
+            explicit DependencyProgressHandler(std::stop_token token):m_token(token){}
+            bool Update(float) override { return !m_token.stop_requested(); }
+        private: std::stop_token m_token;
+        };
+
         class DependencyMemoryStream final : public Assimp::IOStream
         {
         public:
@@ -236,7 +244,7 @@ namespace GPlatform::Project
         }
 
         bool ExtractGltf(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
-            const DependencyExtractorRegistry::FileReadCallback& read,
+            const DependencyExtractorRegistry::FileReadCallback& read,std::stop_token cancellation,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::string bytes;
@@ -266,6 +274,7 @@ namespace GPlatform::Project
             std::size_t i = 0;
             while (i < json.size())
             {
+                if((i&4095U)==0U&&cancellation.stop_requested()){error="glTF dependency scan cancelled";return false;}
                 if (json[i] != '"') { ++i; continue; }
                 ++i; std::string token; bool escaped = false; bool closed = false;
                 while (i < json.size())
@@ -322,6 +331,7 @@ namespace GPlatform::Project
             std::string line;
             while (std::getline(input, line))
             {
+                if(cancellation.stop_requested()){error="OBJ dependency scan cancelled";return false;}
                 std::istringstream stream(line); std::string directive;
                 if (!(stream >> directive) || directive != "mtllib") continue;
                 std::string value; std::getline(stream, value);
@@ -357,6 +367,7 @@ namespace GPlatform::Project
             std::string line;
             while (std::getline(input, line))
             {
+                if(cancellation.stop_requested()){error="MTL dependency scan cancelled";return false;}
                 std::istringstream stream(line); std::string directive;
                 if (!(stream >> directive) || !mapDirectives.contains(Lower(directive))) continue;
                 std::string remainder; std::getline(stream, remainder); remainder = Trim(remainder);
@@ -389,6 +400,7 @@ namespace GPlatform::Project
             std::string line;
             while (std::getline(input, line))
             {
+                if(cancellation.stop_requested()){error="Shader dependency scan cancelled";return false;}
                 const auto first = line.find_first_not_of(" \t");
                 if (first == std::string::npos || line.compare(first, 8, "#include") != 0) continue;
                 auto value = Trim(line.substr(first + 8));
@@ -400,7 +412,7 @@ namespace GPlatform::Project
         }
 
         bool ExtractFbx(const std::filesystem::path& projectRoot,const std::filesystem::path& path,
-            const DependencyExtractorRegistry::FileReadCallback& read,
+            const DependencyExtractorRegistry::FileReadCallback& read,std::stop_token cancellation,
             std::vector<AssetDependencyReference>& output,std::string& error)
         {
             const auto sourceRelative=path.is_absolute()?path.lexically_relative(projectRoot):path.lexically_normal();
@@ -410,8 +422,10 @@ namespace GPlatform::Project
             importer.SetIOHandler(new SecureDependencyIOSystem(projectRoot,sourceRelative,read));
             auto hint=path.extension().string();
             if(!hint.empty()&&hint.front()=='.')hint.erase(hint.begin());
+            importer.SetProgressHandler(new DependencyProgressHandler(cancellation));
             const aiScene* scene=importer.ReadFileFromMemory(sourceBytes.data(),sourceBytes.size(),
                 aiProcess_ValidateDataStructure,hint.c_str());
+            if(cancellation.stop_requested()){error="FBX dependency scan cancelled";return false;}
             if(!scene||(scene->mFlags&AI_SCENE_FLAGS_INCOMPLETE)!=0) {
                 error="Assimp FBX import failed: "+std::string(importer.GetErrorString());return false;
             }
@@ -420,6 +434,7 @@ namespace GPlatform::Project
                 aiTextureType_OPACITY,aiTextureType_DISPLACEMENT,aiTextureType_LIGHTMAP,aiTextureType_REFLECTION};
             std::set<std::wstring> unique;
             for(unsigned m=0;m<scene->mNumMaterials;++m) {
+                if(cancellation.stop_requested()){error="FBX dependency scan cancelled";return false;}
                 const aiMaterial* material=scene->mMaterials[m];
                 if(!material){error="FBX contains a null material";return false;}
                 for(const auto type:types)for(unsigned n=0;n<material->GetTextureCount(type);++n) {
@@ -446,7 +461,7 @@ namespace GPlatform::Project
             }
             return true;
         }
-        bool NoDependencies(const std::filesystem::path&, const std::filesystem::path&, const DependencyExtractorRegistry::FileReadCallback&, std::vector<AssetDependencyReference>&, std::string&)
+        bool NoDependencies(const std::filesystem::path&, const std::filesystem::path&, const DependencyExtractorRegistry::FileReadCallback&,std::stop_token,std::vector<AssetDependencyReference>&,std::string&)
         { return true; }
     }
 
@@ -454,10 +469,10 @@ namespace GPlatform::Project
     {
         RegisterSecure(AssetType::Model,[](const auto& root,const auto& path,const auto& read,auto& out,auto& error) {
             const auto ext=Lower(path.extension().string());
-            if(ext==".obj")return ExtractObj(root,path,read,out,error);
-            if(ext==".gltf"||ext==".glb")return ExtractGltf(root,path,read,out,error);
-            if(ext==".fbx")return ExtractFbx(root,path,read,out,error);
-            return NoDependencies(root,path,read,out,error);
+            if(ext==".obj")return ExtractObj(root,path,read,cancellation,out,error);
+            if(ext==".gltf"||ext==".glb")return ExtractGltf(root,path,read,cancellation,out,error);
+            if(ext==".fbx")return ExtractFbx(root,path,read,cancellation,out,error);
+            return NoDependencies(root,path,read,cancellation,out,error);
         });
         RegisterSecure(AssetType::Material,ExtractMtl);
         RegisterSecure(AssetType::Shader,ExtractShader);
@@ -497,7 +512,7 @@ namespace GPlatform::Project
         }
         if(!read) {error="Secure dependency extraction requires a pinned file reader";return false;}
         dependencies.clear();
-        return found->second(projectRoot,assetPath,read,dependencies,error);
+        return found->second(projectRoot,assetPath,read,cancellation,dependencies,error);
     }
 
     bool DependencyExtractorRegistry::Extract(AssetType type,const std::filesystem::path& projectRoot,
