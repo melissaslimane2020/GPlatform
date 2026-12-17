@@ -28,7 +28,7 @@ class ConfigurationService {
     ConfigurationMigration migrations_;
     ConfigurationProfileManager profiles_;
     ConfigurationResolver resolver_;
-    std::mutex lifecycle_mutex_;
+    mutable std::mutex lifecycle_mutex_;
     std::string active_profile_;
     std::vector<std::string> active_profile_keys_;
     unsigned current_format_version_{1};
