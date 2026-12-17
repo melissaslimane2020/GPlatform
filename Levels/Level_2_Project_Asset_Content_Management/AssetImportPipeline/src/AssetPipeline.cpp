@@ -434,6 +434,8 @@ namespace GPlatform::Project
         return result->vertices.empty() || result->indices.empty() ? std::shared_ptr<MeshAsset>{} : result;
 #else
         (void)path;
+        (void)limits;
+        (void)projectRoot;
         return {};
 #endif
     }
