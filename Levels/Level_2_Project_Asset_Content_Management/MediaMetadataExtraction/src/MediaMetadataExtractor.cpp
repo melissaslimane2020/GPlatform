@@ -27,6 +27,14 @@ namespace GPlatform::Project
     {
         using Microsoft::WRL::ComPtr;
 
+        constexpr std::uint64_t HardMaximumInputBytes = 4ULL * 1024ULL * 1024ULL * 1024ULL;
+        constexpr std::uint64_t HardMaximumMetadataBytes = 64ULL * 1024ULL * 1024ULL;
+        constexpr std::uint32_t HardMaximumTagCount = 4096;
+        constexpr std::uint32_t HardMaximumStreamCount = 4096;
+        constexpr std::uint32_t HardMaximumProvenanceFields = 8192;
+        constexpr std::uint32_t HardMaximumTagValueBytes = 1024U * 1024U;
+        constexpr std::uint32_t HardMaximumIccProfileBytes = 4U * 1024U * 1024U;
+
         class ComScope final
         {
         public:
@@ -550,6 +558,20 @@ namespace GPlatform::Project
         {
             result.outcome = MetadataExtractionOutcome::InvalidInput;
             addDiagnostic(MetadataDiagnosticCode::EmptyPath, "The source path is empty.", true);
+            return finish();
+        }
+
+        if (request.options.maximumInputBytes > HardMaximumInputBytes ||
+            request.options.maximumMetadataBytes > HardMaximumMetadataBytes ||
+            request.options.maximumTagCount > HardMaximumTagCount ||
+            request.options.maximumStreamCount > HardMaximumStreamCount ||
+            request.options.maximumProvenanceFields > HardMaximumProvenanceFields ||
+            request.options.maximumTagValueBytes > HardMaximumTagValueBytes ||
+            request.options.maximumIccProfileBytes > HardMaximumIccProfileBytes)
+        {
+            result.outcome = MetadataExtractionOutcome::InvalidInput;
+            addDiagnostic(MetadataDiagnosticCode::InvalidOptions,
+                "One or more requested resource limits exceed the extractor's hard safety ceilings.", true);
             return finish();
         }
 
