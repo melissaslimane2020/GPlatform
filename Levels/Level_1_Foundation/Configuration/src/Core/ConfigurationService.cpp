@@ -159,16 +159,15 @@ ConfigurationResult<void> ConfigurationService::Load() {
     auto valid = validator_.Validate(candidate.values, schema_);
     if (!valid) return valid;
 
-    if (candidate.format_version != loadedFormatVersion) {
-        auto persisted = store_->Save(candidate);
-        if (!persisted) return persisted;
-    }
-
     {
         std::lock_guard lock(mutex_);
         if (candidate.revision < state_.revision) {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,
                                                         "Loaded configuration snapshot is older than in-memory state");
+        }
+        if (candidate.format_version != loadedFormatVersion) {
+            auto persisted = store_->Save(candidate);
+            if (!persisted) return persisted;
         }
         state_ = std::move(candidate);
         diagnostics_.key_count = state_.values.size();
