@@ -74,10 +74,18 @@ namespace GPlatform::Resources
         Loader loader, ResourcePriority priority)
     {
         std::lock_guard lock(m_mutex);
+        const auto failedRequest = [](ResourceError error, const char* message)
+        {
+            std::promise<ResourceStatus> promise;
+            auto future = promise.get_future().share();
+            promise.set_value({ResourceState::Failed, error, message});
+            return ResourceRequest({}, std::move(future), 0);
+        };
         if (m_stopping)
-            return {};
+            return failedRequest(ResourceError::ShuttingDown, "Resource cache is shutting down.");
         if (!key.IsValid() || key.projectEpoch != m_projectEpoch || !loader)
-            return {};
+            return failedRequest(key.projectEpoch != m_projectEpoch ? ResourceError::StaleProject : ResourceError::InvalidKey,
+                "Resource key, project epoch, or loader is invalid.");
         if (const auto found = m_entries.find(key); found != m_entries.end())
         {
             const auto& entry = found->second;
@@ -92,7 +100,7 @@ namespace GPlatform::Resources
             }
         }
         if (m_queue.size() >= m_config.maxQueuedRequests)
-            return {};
+            return failedRequest(ResourceError::QueueFull, "Resource request queue is full.");
 
         auto entry = std::make_shared<ResourceRequest::Entry>();
         entry->key = std::move(key);
@@ -198,9 +206,9 @@ namespace GPlatform::Resources
             if (!entry->completed)
             {
                 entry->completed = true;
-                entry->state = ResourceState::Stale;
-                entry->error = ResourceError::StaleProject;
-                entry->message = "Late resource completion discarded.";
+                entry->state = m_stopping ? ResourceState::Cancelled : ResourceState::Stale;
+                entry->error = m_stopping ? ResourceError::Cancelled : ResourceError::StaleProject;
+                entry->message = m_stopping ? "Resource load cancelled by shutdown." : "Late resource completion discarded.";
                 try { entry->promise.set_value({entry->state, entry->error, entry->message}); } catch (...) {}
             }
             return;
