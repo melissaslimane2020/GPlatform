@@ -25,6 +25,14 @@ The current implementation stores its project-local index in `.gplatform-assets`
 
 GUID tombstones are retained for paths that disappear from a scan, allowing a file restored at its original path to recover its previous identifier.
 
+## Path and index safety
+
+Scan() accepts only a project-relative asset directory. It canonicalizes the project and asset roots, rejects roots that escape the project, excludes symbolic-link entries, and validates every persisted index path against the configured asset directory before using it. LoadBytesById() revalidates the stored relative path and canonical target before passing the file to the shared resource manager.
+
+A malformed or traversal-bearing persisted path causes the scan to fail closed; it is not silently treated as a missing asset. The current symlink policy is exclusion rather than following links.
+
+GUID tombstones serialize the metadata tail exactly once, preserving the index record layout used by the reader.
+
 ## Shared platform dependencies
 
 The registry intentionally consumes shared facilities rather than copying them into this module:
