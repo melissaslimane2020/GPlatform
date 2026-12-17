@@ -71,6 +71,8 @@ int main()
     Require(ExtractAssetMetadata(imagePath, AssetType::Texture, compatibilityMetadata) &&
         compatibilityMetadata.width == 1 && compatibilityMetadata.height == 1,
         "AssetRegistry must retain the legacy AssetType extraction adapter during migration.");
+    Require(compatibilityMetadata.sha256.empty(),
+        "the extractor must not compute or imply content identity outside AssetRegistry.");
     const auto* indexed = registry.FindByPath(L"Assets/nested/asset.bin");
     Require(indexed != nullptr, "Asset under the configured root was not indexed.");
     const std::string stableId = indexed->id;
