@@ -4,6 +4,7 @@
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 #include "GPlatform/Project/AssetImport/ImportContracts.hpp"
+#include "GPlatform/Project/AssetImport/CIR.hpp"
 
 #include <array>
 #include <cstdint>
@@ -82,6 +83,9 @@ namespace GPlatform::Project
 
         [[nodiscard]] static std::shared_ptr<MeshAsset> ImportObj(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
         [[nodiscard]] static std::shared_ptr<MeshAsset> ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {}, const std::filesystem::path& projectRoot = {});
+        [[nodiscard]] static AssetImport::ImportResult<AssetImport::CIRDocument> ImportCIR(
+            const std::filesystem::path& relativePath, const std::filesystem::path& projectRoot,
+            const AssetImport::ImportLimits& limits = {});
         [[nodiscard]] static std::shared_ptr<MeshAsset> ImportNativeMesh(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
         [[nodiscard]] static std::shared_ptr<TextureAsset> ImportTexture(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
         [[nodiscard]] static std::shared_ptr<MaterialLibrary> ImportMtlLibrary(
