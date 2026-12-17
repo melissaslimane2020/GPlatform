@@ -45,7 +45,7 @@ install(TARGETS GPlatformLevel1MemoryResources EXPORT EngineMemoryTargets
 # on WorldLifecycleManager owned outside the standalone EngineMemory package,
 # so do not export a header whose dependency closure is absent from this package.
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT EngineMemory
-    PATTERN "GPlatform/Scene/WorldResourceOwnership.hpp" EXCLUDE)
+    REGEX "/GPlatform/Scene/WorldResourceOwnership\\.hpp$" EXCLUDE)
 install(EXPORT EngineMemoryTargets
     FILE EngineMemoryTargets.cmake
     NAMESPACE EngineMemory::
