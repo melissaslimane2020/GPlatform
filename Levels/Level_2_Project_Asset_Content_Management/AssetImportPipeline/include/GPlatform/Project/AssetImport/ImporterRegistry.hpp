@@ -7,6 +7,7 @@
 #include <memory>
 #include <shared_mutex>
 #include <string>
+#include <stop_token>
 #include <vector>
 
 namespace GPlatform::Project::AssetImport
@@ -42,6 +43,12 @@ namespace GPlatform::Project::AssetImport
         [[nodiscard]] virtual ImporterCapability Capabilities() const=0;
         [[nodiscard]] virtual ImportProbe Probe(const ImportRequest& request) const=0;
         [[nodiscard]] virtual ImportResult<CIRDocument> Import(const ImportRequest& request) const=0;
+        // Compatibility default for existing importers; cancellable importers override this.
+        [[nodiscard]] virtual ImportResult<CIRDocument> Import(const ImportRequest& request,std::stop_token token) const
+        {
+            if(token.stop_requested()) { ImportResult<CIRDocument> result; result.AddDiagnostic({DiagnosticSeverity::Warning,ImportStage::Preflight,ImportError::ImportFailed,request.source,"Import cancelled before dispatch.",0,0}); return result; }
+            return Import(request);
+        }
     };
 
     struct ImporterProbeMatch
@@ -59,6 +66,7 @@ namespace GPlatform::Project::AssetImport
         [[nodiscard]] std::vector<ImporterProbeMatch> Probe(const ImportRequest& request) const;
         [[nodiscard]] std::vector<ImporterCapability> DiscoverCapabilities() const;
         [[nodiscard]] ImportResult<CIRDocument> ImportBest(const ImportRequest& request) const;
+        [[nodiscard]] ImportResult<CIRDocument> ImportBest(const ImportRequest& request,std::stop_token token) const;
         [[nodiscard]] std::size_t Size() const noexcept;
     private:
         mutable std::shared_mutex m_mutex;
