@@ -123,6 +123,9 @@ int main()
     SecureAssetHandle rejectedTamperedAsset;
     Require(!resolver.OpenResolvedAsset(direct, rejectedTamperedAsset, &openResolution));
     Require(openResolution.status == AssetReferenceStatus::ContentMismatch);
+    Require(openResolution.diagnostics.size() == 1);
+    Require(openResolution.diagnostics.front().code == AssetResolutionDiagnosticCode::ContentIdentityMismatch);
+    Require(openResolution.provenance.path == AssetResolutionPath::Guid);
     Require(!rejectedTamperedAsset.IsOpen());
     Write(root / "Assets" / "soldier.bin", "stable-asset-payload");
 
