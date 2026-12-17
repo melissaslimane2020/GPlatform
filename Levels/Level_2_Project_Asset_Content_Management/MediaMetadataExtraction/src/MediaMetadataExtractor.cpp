@@ -16,6 +16,7 @@
 #include <initializer_list>
 #include <array>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -540,8 +541,10 @@ namespace GPlatform::Project
                 bool reachedEndOfStream = false;
                 bool everySampleHasDuration = true;
                 std::uint32_t sampleCount = 0;
-                while (sampleCount < HardMaximumDurationSamplesPerStream)
+                std::uint32_t readCount = 0;
+                while (readCount < HardMaximumDurationSamplesPerStream)
                 {
+                    ++readCount;
                     if (cancellation.stop_requested()) { cancelled = true; return; }
                     DWORD actualStreamIndex = 0, streamFlags = 0;
                     LONGLONG timestamp = 0;
@@ -573,7 +576,7 @@ namespace GPlatform::Project
                         break;
                     }
                 }
-                if (!reachedEndOfStream && sampleCount >= HardMaximumDurationSamplesPerStream)
+                if (!reachedEndOfStream && readCount >= HardMaximumDurationSamplesPerStream)
                     truncated = true;
                 if (reachedEndOfStream && everySampleHasDuration && sampleCount != 0)
                     stream.duration100ns = measuredEnd;
@@ -907,7 +910,7 @@ namespace GPlatform::Project
                 const auto ns = std::string("IMFMediaType");
                 appendProvenance("stream.codec", ns, "MF_MT_SUBTYPE", stream.codec, "",
                     stream.codec.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
-                appendProvenance("stream.duration", "IMFSourceReader", "MF_PD_DURATION",
+                appendProvenance("stream.duration", "IMFSample", "sample timestamp + sample duration",
                     std::to_string(stream.duration100ns), "100ns",
                     stream.duration100ns ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
                 appendProvenance("stream.averageBitrate", ns, "MF_MT_AVG_BITRATE",
