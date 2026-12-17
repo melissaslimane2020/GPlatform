@@ -12,7 +12,6 @@
 
 namespace
 {
-    constexpr wchar_t PlayerClassName[] = L"GPlatform.Player.Window";
     constexpr wchar_t PlayerTitle[] = L"GPlatform Player";
 
     LRESULT CALLBACK PlayerWindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -143,7 +142,9 @@ namespace GPlatform::Player
         windowClass.hInstance = instance;
         windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-        windowClass.lpszClassName = PlayerClassName;
+        if (windowClassName_.empty())
+            windowClassName_ = L"GPlatform.Player.Window." + std::to_wstring(reinterpret_cast<std::uintptr_t>(this));
+        windowClass.lpszClassName = windowClassName_.c_str();
         if (!RegisterClassExW(&windowClass))
         {
             SetError("RegisterClassExW failed for the player window.");
@@ -165,6 +166,7 @@ namespace GPlatform::Player
         try
         {
         instance_ = instance;
+        ownerThread_ = std::this_thread::get_id();
         showCommand_ = showCommand;
         lastError_.clear();
 
@@ -199,7 +201,7 @@ namespace GPlatform::Player
             return false;
         }
 
-        window_ = CreateWindowExW(0, PlayerClassName, PlayerTitle, WS_OVERLAPPEDWINDOW,
+        window_ = CreateWindowExW(0, windowClassName_.c_str(), PlayerTitle, WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720, nullptr, nullptr, instance_, this);
         if (!window_)
         {
@@ -237,6 +239,11 @@ namespace GPlatform::Player
 
     bool PlayerHost::Start()
     {
+        if (!IsOwnerThread())
+        {
+            SetError("PlayerHost::Start must run on the window-owning thread.");
+            return false;
+        }
         if (!initialized_ || runtimeStarted_)
         {
             SetError("PlayerHost must be initialized and stopped before Start.");
@@ -255,6 +262,7 @@ namespace GPlatform::Player
 
     void PlayerHost::Stop() noexcept
     {
+        if (!IsOwnerThread()) return;
         running_.store(false, std::memory_order_release);
         if (runtimeStarted_)
         {
@@ -263,45 +271,72 @@ namespace GPlatform::Player
         }
     }
 
+    bool PlayerHost::IsOwnerThread() const noexcept
+    {
+        return ownerThread_ == std::this_thread::get_id();
+    }
+
+    bool PlayerHost::PumpFrame(double frameDeltaSeconds)
+    {
+        if (!IsOwnerThread())
+        {
+            SetError("PlayerHost::PumpFrame must run on the window-owning thread.");
+            return false;
+        }
+        if (!initialized_ || !runtimeStarted_ || !running_.load(std::memory_order_acquire))
+            return false;
+        if (!std::isfinite(frameDeltaSeconds) || frameDeltaSeconds < 0.0)
+        {
+            SetError("PlayerHost received an invalid frame delta.");
+            running_.store(false, std::memory_order_release);
+            return false;
+        }
+
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+        {
+            if (message.message == WM_QUIT)
+            {
+                running_.store(false, std::memory_order_release);
+                break;
+            }
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        if (!running_.load(std::memory_order_acquire)) return false;
+
+        const auto frame = runtime_.TickFrame(frameDeltaSeconds,
+            [](Input::InputSystem&) { return true; },
+            [&](double)
+            {
+                renderer_.Render(runtime_.GetRuntimeScene(), &runtime_);
+            });
+        if (!frame.completed)
+        {
+            SetError(frame.error.empty() ? "Frame execution failed." : frame.error);
+            running_.store(false, std::memory_order_release);
+            return false;
+        }
+        return true;
+    }
+
     int PlayerHost::Run()
     {
-        if (!initialized_ || !runtimeStarted_ || !running_) return EXIT_FAILURE;
+        if (!IsOwnerThread() || !initialized_ || !runtimeStarted_ ||
+            !running_.load(std::memory_order_acquire))
+            return EXIT_FAILURE;
 
         auto previousFrame = std::chrono::steady_clock::now();
-        MSG message{};
-        while (running_)
+        while (running_.load(std::memory_order_acquire))
         {
             const auto now = std::chrono::steady_clock::now();
             const double delta = std::chrono::duration<double>(now - previousFrame).count();
             previousFrame = now;
-
-            const auto frame = runtime_.TickFrame(delta,
-                [&](Input::InputSystem&)
-                {
-                    // Drain platform messages in the runtime input phase.
-                    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
-                    {
-                        if (message.message == WM_QUIT) running_ = false;
-                        TranslateMessage(&message);
-                        DispatchMessageW(&message);
-                    }
-                    return running_;
-                },
-                [&](double)
-                {
-                    renderer_.Render(runtime_.GetRuntimeScene(), &runtime_);
-                });
-
-            if (!running_) break;
-            if (!frame.completed)
-            {
-                SetError(frame.error.empty() ? "Frame execution failed." : frame.error);
-                running_ = false;
+            if (!PumpFrame(delta) && running_.load(std::memory_order_acquire))
                 return EXIT_FAILURE;
-            }
-            Sleep(1);
+            if (running_.load(std::memory_order_acquire)) Sleep(1);
         }
-        return EXIT_SUCCESS;
+        return lastError_.empty() ? EXIT_SUCCESS : EXIT_FAILURE;
     }
 
     void PlayerHost::RequestStop() noexcept
@@ -324,7 +359,7 @@ namespace GPlatform::Player
         }
         if (classRegistered_ && instance_)
         {
-            UnregisterClassW(PlayerClassName, instance_);
+            UnregisterClassW(windowClassName_.c_str(), instance_);
             classRegistered_ = false;
         }
         Stop();
@@ -346,5 +381,7 @@ namespace GPlatform::Player
         }
         initialized_ = false;
         instance_ = nullptr;
+        ownerThread_ = {};
+        windowClassName_.clear();
     }
 }
