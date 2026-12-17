@@ -42,7 +42,7 @@ if(GPLATFORM_BUILD_TESTS)
         COMMAND GPlatformTracingProfilingContractTests
     )
     set_tests_properties(GPlatform.TracingProfiling.Contracts PROPERTIES
-        LABELS "foundation;diagnostics;tracing;profiling;concurrency"
+        LABELS "foundation;diagnostics;tracing;profiling;concurrency;integration;job-system;event-bus;memory"
         TIMEOUT 60
     )
 endif()
