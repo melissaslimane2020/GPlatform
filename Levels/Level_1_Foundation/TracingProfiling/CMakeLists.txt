@@ -23,3 +23,25 @@ else()
 endif()
 install(TARGETS GPlatformLevel1TracingProfiling EXPORT GPlatformRuntimeTargets)
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformTracingProfilingContractTests
+        tests/TracingProfilingContractTests.cpp
+    )
+    target_link_libraries(GPlatformTracingProfilingContractTests
+        PRIVATE GPlatformLevel1TracingProfiling
+    )
+    target_compile_features(GPlatformTracingProfilingContractTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformTracingProfilingContractTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(GPlatformTracingProfilingContractTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.TracingProfiling.Contracts
+        COMMAND GPlatformTracingProfilingContractTests
+    )
+    set_tests_properties(GPlatform.TracingProfiling.Contracts PROPERTIES
+        LABELS "foundation;diagnostics;tracing;profiling;concurrency"
+        TIMEOUT 60
+    )
+endif()
