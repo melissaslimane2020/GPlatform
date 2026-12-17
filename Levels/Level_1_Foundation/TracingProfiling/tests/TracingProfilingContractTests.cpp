@@ -27,6 +27,7 @@
 #include <vector>
 
 struct DiagnosticsTestEvent { int value{0}; };
+struct DiagnosticsTestNoTraceEvent {};
 
 int main() {
     using namespace GPlatform::Diagnostics;
@@ -238,8 +239,17 @@ int main() {
     const auto deliveredContext = eventFuture.get();
     assert(deliveredContext.traceId.value == publishedContext.traceId.value);
     assert(deliveredContext.spanId == publishedContext.spanId);
+    std::promise<bool> noTracePromise;
+    auto noTraceFuture = noTracePromise.get_future();
+    auto noTraceSubscription = eventBus.Subscribe<DiagnosticsTestNoTraceEvent>(
+        [&noTracePromise](const DiagnosticsTestNoTraceEvent&) {
+            noTracePromise.set_value(!CurrentTraceContext().Valid());
+        });
+    (void)eventBus.PublishAsync(DiagnosticsTestNoTraceEvent{});
+    assert(noTraceFuture.get());
     eventBus.Shutdown(true);
     (void)eventSubscription;
+    (void)noTraceSubscription;
 
     Engine::MemoryManager memoryManager(1024 * 1024);
     assert(memoryManager.set_category_limit("diagnostics-test", 4096));
