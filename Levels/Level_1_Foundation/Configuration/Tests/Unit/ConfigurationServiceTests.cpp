@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -152,6 +153,24 @@ void TestFileStoreCanReplaceExistingConfiguration() {
     std::filesystem::remove(filePath, cleanupError);
 }
 
+void TestFileStoreRejectsOversizedInputBeforeParsing() {
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "gplatform_configuration_oversized_test.gpc";
+    {
+        std::ofstream file(filePath, std::ios::binary | std::ios::trunc);
+        assert(file.good());
+    }
+    std::filesystem::resize_file(filePath, 16u * 1024u * 1024u + 1u);
+
+    auto store = CreateFileConfigurationStore(filePath.string());
+    const auto loaded = store->Load();
+    assert(!loaded);
+    assert(loaded.Error().code == ConfigurationErrorCode::Corrupt);
+
+    std::error_code cleanupError;
+    std::filesystem::remove(filePath, cleanupError);
+}
+
 void TestNonFiniteNumbersCannotBeSerialized() {
     ConfigurationValue::Object values;
     values.emplace("not-a-number", ConfigurationValue(std::numeric_limits<double>::quiet_NaN()));
@@ -168,6 +187,7 @@ int main() {
     TestMalformedDocumentsAreRejected();
     TestLegacyV1ConfigurationRemainsReadable();
     TestFileStoreCanReplaceExistingConfiguration();
+    TestFileStoreRejectsOversizedInputBeforeParsing();
     TestNonFiniteNumbersCannotBeSerialized();
     return 0;
 }
