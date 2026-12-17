@@ -5,7 +5,7 @@
 - Removed the MemoryResources build/install dependency on the Level 6 EngineRuntime Error.hpp by introducing the Level 1-owned MemoryResult/MemoryErrorCode contract.
 - Connected MemoryConfig global budget/default arena capacity and max resource count to the concrete managers, including manager-owned arenas charged through tracking and governance; removed unused diagnostics switches.
 - Added PMR-aware ResourceManager storage using the injected memory resource for slot vectors and allocate_shared control blocks; control blocks retain the shared PMR resource beyond registry lifetime. PmrMemoryResource can retain a shared upstream allocator.
-- Added upstream allocator injection for Linear/Stack/Frame/DoubleBuffered/ThreadLocal arenas and PoolAllocator; MemoryManager now owns governed default-sized arenas and reports pool current/peak block and byte use plus exhaustion attempts.
+- Added upstream allocator injection for Linear/Stack/Frame/DoubleBuffered/ThreadLocal arenas and PoolAllocator; pool occupancy metadata is allocated from the same upstream and included in its governor reservation. MemoryManager now owns governed default-sized arenas and reports pool current/peak block and byte use plus exhaustion attempts.
 - Hardened FixedMemoryPool lifecycle with a callback-operation gate, serialized control operations, and optional governed backing allocation; callback acquire/release remain bounded and allocation-free.
 - Added process-unique registry identity to typed resource handles and reject cross-registry get/destroy operations.
 - Backed Governor reservations with a shared accounting control block so reservations can safely outlive the governor facade; snapshots now distinguish cumulative and active reservations.
