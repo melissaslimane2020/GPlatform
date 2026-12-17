@@ -55,7 +55,7 @@
 
 ## 2026-12-17 — Generic dependency topology and embedded Interchange resources
 
-- Added generic dependency identities and topology validation independent of concrete resource type. The validator detects cycles, enforces maximum traversal depth and node count, and is applied to built Mesh and Material graphs.
+- Added a recursive generic dependency graph builder independent of concrete resource type. A caller-supplied discoverer expands arbitrary resource families; the builder deduplicates shared nodes, detects cycles, enforces maximum traversal depth and node count, and is exercised with Mesh/Material/Texture/Shader/Audio identities. The typed Mesh and Material builders also publish and validate this canonical generic topology.
 - Split Assimp-imported FBX/glTF materials into independent runtime Material dependency nodes with deterministic parent-scoped IDs. Embedded images become independent Texture nodes; their immutable payloads are loaded through SnapshotAssetLoader::LoadEmbedded.
 - Removed embedded texture ownership from the parent Mesh material records after dependency extraction, avoiding duplicate retention through the Mesh payload.
 - Assigned deterministic fallback names to unnamed Assimp materials and made malformed/un-decodable embedded textures fail Interchange import rather than silently disappear.
