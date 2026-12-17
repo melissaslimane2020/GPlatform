@@ -55,6 +55,7 @@ namespace GPlatform::Subsystems::Integrations
         void Stop() noexcept;
         void Shutdown() noexcept;
         [[nodiscard]] CookerJobSnapshot Snapshot() const;
+        [[nodiscard]] const SubsystemId& Id() const noexcept { return options_.id; }
 
     private:
         void Execute(std::stop_token stopToken) noexcept;
