@@ -32,7 +32,7 @@ int main(){
   "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
  WriteFile(root/"Assets"/"Textures"/"albedo map.png","image");
  WriteFile(root.parent_path()/"outside.obj","outside");
- WriteFile(root.parent_path()/"outside.bin",std::string(42,'\\0'));
+ WriteFile(root.parent_path()/"outside.bin",std::string(42,'\0'));
  WriteFile(root/"Assets"/"Models"/"escape.gltf",R"json({
   "asset":{"version":"2.0"},
   "buffers":[{"uri":"../../../outside.bin","byteLength":42}],
