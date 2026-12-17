@@ -12,8 +12,9 @@ namespace Engine {
 class HeapAllocator final:public IAllocator{public:void* allocate(std::size_t,std::size_t=alignof(std::max_align_t))override;void deallocate(void*,std::size_t=0,std::size_t=alignof(std::max_align_t))noexcept override;};
 struct AllocationRecord{std::size_t bytes{},alignment{};};
 
- // Applies governor quotas to each real upstream allocation. Governor lifetime must
- // exceed this allocator and all outstanding reservations.
+ // Applies governor quotas to each real upstream allocation. The governor
+ // facade must outlive this allocator; each reservation independently retains
+ // its accounting control block until release.
  class GovernedAllocator final:public IAllocator {
   struct Record { std::size_t bytes{},alignment{}; EngineResourceGovernor::Reservation reservation; };
   IAllocator& upstream_; EngineResourceGovernor& governor_; std::string category_;
