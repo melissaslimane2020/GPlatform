@@ -256,6 +256,9 @@ namespace GPlatform::Project
             converted.normal[0] = vertex.normal.x;
             converted.normal[1] = vertex.normal.y;
             converted.normal[2] = vertex.normal.z;
+            if (!std::isfinite(vertex.position.x) || !std::isfinite(vertex.position.y) ||
+                !std::isfinite(vertex.position.z) || !std::isfinite(vertex.normal.x) ||
+                !std::isfinite(vertex.normal.y) || !std::isfinite(vertex.normal.z)) return {};
             result->vertices.push_back(converted);
         }
         const auto first = static_cast<std::uint32_t>(result->indices.size());
@@ -338,11 +341,13 @@ namespace GPlatform::Project
                 if (source->HasNormals())
                 {
                     const auto& normal = source->mNormals[vertexIndex];
+                    if (!std::isfinite(normal.x) || !std::isfinite(normal.y) || !std::isfinite(normal.z)) return {};
                     vertex.normal[0] = normal.x; vertex.normal[1] = normal.y; vertex.normal[2] = normal.z;
                 }
                 if (source->HasTextureCoords(0))
                 {
                     const auto& uv = source->mTextureCoords[0][vertexIndex];
+                    if (!std::isfinite(uv.x) || !std::isfinite(uv.y)) return {};
                     vertex.texcoord[0] = uv.x; vertex.texcoord[1] = uv.y;
                 }
                 result->vertices.push_back(vertex);
@@ -612,6 +617,7 @@ namespace GPlatform::Project
                 const std::uint64_t triangleIndexCount = static_cast<std::uint64_t>(face.size() - 2) * 3;
                 if (mesh->indices.size() > limits.maxIndices || triangleIndexCount > limits.maxIndices - mesh->indices.size() ||
                     mesh->vertices.size() > limits.maxVertices || triangleIndexCount > limits.maxVertices - mesh->vertices.size() ||
+                    triangleIndexCount > (std::numeric_limits<std::uint32_t>::max)() ||
                     mesh->indices.size() > (std::numeric_limits<std::uint32_t>::max)() - triangleIndexCount)
                     return {};
                 const auto firstIndex = static_cast<std::uint32_t>(mesh->indices.size());
@@ -639,7 +645,7 @@ namespace GPlatform::Project
         for (const auto& library : materialLibraries)
         {
             std::ifstream mtl(library);
-            if (!mtl) continue;
+            if (!mtl) return {};
             std::string materialLine;
             std::string materialName;
             while (std::getline(mtl, materialLine))
