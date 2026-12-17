@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 — 2026-12-17
+- Added conservative GUID-first resolution policy; an existing identity conflict is terminal by default.
+- Added precise TypeMismatch, ContentMismatch, Missing, HashMalformed, HashUnavailable, InvalidRegistryContext and IoError outcomes.
+- Added SHA-256 validation and case normalization.
+- Validated canonical project/asset roots and enforced asset-root containment during resolution.
+- Added policy, malformed digest, uppercase digest, type conflict and invalid-root tests.
+- Explicitly documented that canonical path validation is not a TOCTOU-safe secure-open contract; immutable snapshots, namespace, batch index, secure handles and persistence transactions remain outstanding.
+
+
 ## 1.0.0
 - Established Asset Reference Resolution as a dedicated authoritative Level 2 module.
 - Relocated the public API, implementation and tests into this directory.
