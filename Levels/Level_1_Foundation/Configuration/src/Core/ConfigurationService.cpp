@@ -1,5 +1,6 @@
 #include "GPlatform/Configuration/ConfigurationService.hpp"
 #include <vector>
+#include <limits>
 
 namespace GPlatform::Configuration {
 namespace {
@@ -181,6 +182,11 @@ ConfigurationResult<void> ConfigurationService::Load() {
                                                         "Loaded configuration snapshot is older than in-memory state");
         }
         if (candidate.format_version != loadedFormatVersion) {
+            if (candidate.revision == std::numeric_limits<std::uint64_t>::max()) {
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::InvalidArgument, "Cannot advance revision after migration: revision overflow");
+            }
+            ++candidate.revision;
             auto persisted = store_->Save(candidate);
             if (!persisted) return persisted;
         }
