@@ -477,6 +477,9 @@ namespace GPlatform::Project
                 material.name = name.C_Str();
             else
                 material.name = "Material_" + std::to_string(materialIndex);
+            if (std::any_of(result->materials.begin(), result->materials.end(),
+                [&](const MaterialDefinition& existing) { return existing.name == material.name; }))
+                material.name += "_" + std::to_string(materialIndex);
             aiColor3D diffuse(1.0f, 1.0f, 1.0f);
             if (AI_SUCCESS == source->Get(AI_MATKEY_COLOR_DIFFUSE, diffuse))
                 material.diffuseColor = {diffuse.r, diffuse.g, diffuse.b};
