@@ -5,6 +5,7 @@
 #include "GPlatform/Project/ProjectManifest.hpp"
 #include "GPlatform/Project/ProjectDocument.hpp"
 #include "GPlatform/Project/ProjectRecoveryService.hpp"
+#include "GPlatform/Project/ProjectFileTransactionStore.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
@@ -141,6 +142,51 @@ int main()
         "Could not create a second committed Timeline revision.");
     Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
         "Second coordinated ProjectDocument save failed.");
+
+    // Simulate a fresh application session: load the committed transaction, then
+    // undo it using only the durable journal and persisted project files.
+    ProjectManager restartedProject;
+    GPlatform::Timeline::TimelineEngine restartedTimeline;
+    AssetRegistry restartedAssets;
+    std::filesystem::path restartedTimelinePath;
+    Require(ProjectDocument::Load(restartedProject, restartedTimeline, restartedAssets,
+        manifestPath, restartedTimelinePath),
+        "ProjectDocument could not reopen the committed transaction after restart.");
+    Require(restartedTimeline.Snapshot().name == "Second committed timeline",
+        "Restart did not load the committed Timeline generation.");
+    Require(ProjectDocument::UndoLastSave(restartedProject, restartedTimeline, restartedAssets),
+        "Durable UndoLastSave failed after reopening the project.");
+    Require(restartedTimeline.Snapshot().name == "Persisted timeline",
+        "UndoLastSave did not restore the previous Timeline after restart.");
+
+    // A PREPARED journal represents a process interruption before commit. Recovery
+    // must restore every pre-image and remove the pending transaction.
+    const auto recoveryProbe = root / L"transaction-recovery-probe.bin";
+    {
+        std::ofstream probe(recoveryProbe, std::ios::binary | std::ios::trunc);
+        probe << "committed-before-image";
+        Require(static_cast<bool>(probe), "Could not create transaction recovery probe.");
+    }
+    Require(ProjectFileTransactionStore::Begin(root, {L"transaction-recovery-probe.bin"}),
+        "Could not begin the prepared transaction recovery probe.");
+    {
+        std::ofstream probe(recoveryProbe, std::ios::binary | std::ios::trunc);
+        probe << "uncommitted-interrupted-write";
+        Require(static_cast<bool>(probe), "Could not simulate an interrupted file write.");
+    }
+    Require(ProjectFileTransactionStore::HasPending(root),
+        "Prepared transaction journal was not persisted.");
+    Require(ProjectFileTransactionStore::Recover(root),
+        "Prepared transaction recovery failed.");
+    {
+        std::ifstream probe(recoveryProbe, std::ios::binary);
+        std::string restoredBytes((std::istreambuf_iterator<char>(probe)),
+            std::istreambuf_iterator<char>());
+        Require(restoredBytes == "committed-before-image",
+            "Prepared transaction recovery did not restore the original file bytes.");
+    }
+    Require(!ProjectFileTransactionStore::HasPending(root),
+        "Recovery left a stale prepared transaction journal.");
 
     // The editor package contains startup content, while the export service cooks
     // only the recursively resolved assets plus the persistent asset identity index.
