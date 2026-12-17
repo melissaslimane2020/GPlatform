@@ -8,6 +8,9 @@
 #include <chrono>
 #include <cstdint>
 #include <future>
+#include <filesystem>
+#include <limits>
+#include <stdexcept>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -28,6 +31,12 @@ namespace GPlatform::Scene
         Cancelled
     };
 
+    enum class AsyncSceneReplacementPolicy : std::uint8_t
+    {
+        RejectIfUnsaved,
+        AllowDiscard
+    };
+
     struct AsyncSceneLoadStatus
     {
         std::uint64_t requestId = 0;
@@ -44,7 +53,11 @@ namespace GPlatform::Scene
     {
     public:
         explicit AsyncSceneLoader(Core::JobSystem& jobs) noexcept : m_jobs(jobs) {}
-        ~AsyncSceneLoader() { CancelAll(); }
+        ~AsyncSceneLoader()
+        {
+            BeginShutdown();
+            (void)WaitForDrain(std::chrono::seconds(30));
+        }
 
         AsyncSceneLoader(const AsyncSceneLoader&) = delete;
         AsyncSceneLoader& operator=(const AsyncSceneLoader&) = delete;
@@ -55,14 +68,21 @@ namespace GPlatform::Scene
                 throw std::invalid_argument("Asynchronous scene load path is empty.");
 
             auto request = std::make_shared<RequestRecord>();
-            request->id = m_nextRequestId.fetch_add(1, std::memory_order_relaxed);
             request->path = path;
             request->progress.store(0.02f, std::memory_order_release);
 
-            {
-                std::scoped_lock lock(m_requestsMutex);
-                m_requests.emplace(request->id, request);
-            }
+            // Admission, ID allocation, registry insertion and JobSystem submission
+            // form one transaction with BeginShutdown().
+            std::scoped_lock admissionLock(m_requestsMutex);
+            if (!m_accepting)
+                throw std::logic_error("AsyncSceneLoader is shutting down and rejects new requests.");
+            if (m_nextRequestId == 0)
+                throw std::overflow_error("Async scene request identifier space is exhausted.");
+            request->id = m_nextRequestId;
+            m_nextRequestId = (m_nextRequestId == std::numeric_limits<std::uint64_t>::max())
+                ? 0 : m_nextRequestId + 1;
+            if (!m_requests.emplace(request->id, request).second)
+                throw std::logic_error("Duplicate asynchronous scene request identifier.");
 
             try
             {
@@ -104,7 +124,6 @@ namespace GPlatform::Scene
             }
             catch (...)
             {
-                std::scoped_lock lock(m_requestsMutex);
                 m_requests.erase(request->id);
                 throw;
             }
@@ -128,10 +147,23 @@ namespace GPlatform::Scene
             return true;
         }
 
+        // Close admission before requesting cancellation. The registry mutex also
+        // protects Request() through successful JobSystem submission.
+        void BeginShutdown() noexcept
+        {
+            std::scoped_lock lock(m_requestsMutex);
+            m_accepting = false;
+            for (const auto& [id, request] : m_requests)
+            {
+                (void)id;
+                request->cancelRequested.store(true, std::memory_order_release);
+            }
+        }
+
+        // Cancel outstanding work without closing admission. Kept for callers
+        // that need a cancellable batch while the loader remains reusable.
         void CancelAll() noexcept
         {
-            // Shutdown cancellation is cooperative and must not acquire a request's
-            // commit lock while holding the registry lock (callbacks may query status).
             std::scoped_lock lock(m_requestsMutex);
             for (const auto& [id, request] : m_requests)
             {
@@ -140,8 +172,69 @@ namespace GPlatform::Scene
             }
         }
 
+        // Waits for every submitted worker and consumes its future, destroying any
+        // candidate that was not committed. A timeout is retryable; JobSystem must
+        // remain alive until this function returns true.
+        [[nodiscard]] bool WaitForDrain(std::chrono::milliseconds timeout) noexcept
+        {
+            BeginShutdown();
+            const auto deadline = std::chrono::steady_clock::now() + timeout;
+            std::scoped_lock pumpLock(m_pumpMutex);
+            std::vector<std::shared_ptr<RequestRecord>> requests;
+            try
+            {
+                std::scoped_lock lock(m_requestsMutex);
+                requests.reserve(m_requests.size());
+                for (const auto& [id, request] : m_requests)
+                {
+                    (void)id;
+                    requests.push_back(request);
+                }
+            }
+            catch (...) { return false; }
+
+            for (const auto& request : requests)
+            {
+                if (!request->work.valid()) continue;
+                const auto now = std::chrono::steady_clock::now();
+                if (now >= deadline ||
+                    request->work.wait_for(deadline - now) != std::future_status::ready)
+                    return false;
+                try { (void)request->work.get(); }
+                catch (...)
+                {
+                    std::scoped_lock commitLock(request->commitMutex);
+                    if (request->state.load(std::memory_order_acquire) != AsyncSceneLoadState::Active)
+                        request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
+                    continue;
+                }
+
+                std::scoped_lock commitLock(request->commitMutex);
+                const auto state = request->state.load(std::memory_order_acquire);
+                if (state != AsyncSceneLoadState::Active &&
+                    state != AsyncSceneLoadState::Failed &&
+                    state != AsyncSceneLoadState::Cancelled)
+                    request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
+            }
+            return true;
+        }
+
+        [[nodiscard]] bool IsDrained() const noexcept
+        {
+            std::scoped_lock pumpLock(m_pumpMutex);
+            std::scoped_lock lock(m_requestsMutex);
+            for (const auto& [id, request] : m_requests)
+            {
+                (void)id;
+                if (request->work.valid()) return false;
+            }
+            return true;
+        }
+
         [[nodiscard]] std::size_t Pump(SceneManager& manager,
-            const std::size_t maxCommits = 1)
+            const std::size_t maxCommits = 1,
+            const AsyncSceneReplacementPolicy replacementPolicy =
+                AsyncSceneReplacementPolicy::RejectIfUnsaved)
         {
             if (maxCommits == 0) return 0;
             std::scoped_lock pumpLock(m_pumpMutex);
@@ -200,6 +293,16 @@ namespace GPlatform::Scene
                         SetError(*request, "Unknown worker failure while loading scene.");
                         request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
                     }
+                    continue;
+                }
+
+                if (replacementPolicy == AsyncSceneReplacementPolicy::RejectIfUnsaved &&
+                    (manager.HasUnsavedChanges() || manager.HasEditorSandbox()))
+                {
+                    SetError(*request,
+                        "Scene replacement rejected: the active scene has unsaved changes or an editor sandbox. "
+                        "Resolve them explicitly or pass AllowDiscard.");
+                    request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
                     continue;
                 }
 
@@ -276,6 +379,7 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool Forget(const std::uint64_t requestId)
         {
+            std::scoped_lock pumpLock(m_pumpMutex);
             std::scoped_lock lock(m_requestsMutex);
             const auto found = m_requests.find(requestId);
             if (found == m_requests.end()) return false;
@@ -284,6 +388,13 @@ namespace GPlatform::Scene
                 state != AsyncSceneLoadState::Failed &&
                 state != AsyncSceneLoadState::Cancelled)
                 return false;
+            if (found->second->work.valid())
+            {
+                if (found->second->work.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                    return false;
+                try { (void)found->second->work.get(); }
+                catch (...) {}
+            }
             m_requests.erase(found);
             return true;
         }
@@ -326,7 +437,8 @@ namespace GPlatform::Scene
         Core::JobSystem& m_jobs;
         mutable std::mutex m_requestsMutex;
         std::map<std::uint64_t, std::shared_ptr<RequestRecord>> m_requests;
-        std::atomic<std::uint64_t> m_nextRequestId{1};
+        std::uint64_t m_nextRequestId = 1; // Protected by m_requestsMutex; zero means exhausted.
+        bool m_accepting = true; // Protected by m_requestsMutex.
         std::mutex m_pumpMutex;
         std::thread::id m_ownerThread{};
     };
