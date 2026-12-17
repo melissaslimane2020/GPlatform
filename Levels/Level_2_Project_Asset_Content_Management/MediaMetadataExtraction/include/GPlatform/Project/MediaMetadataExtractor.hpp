@@ -17,7 +17,8 @@ namespace GPlatform::Project
         Unknown,
         Image,
         Audio,
-        Video
+        Video,
+        AudioVideo
     };
 
     enum class MetadataExtractionOutcome : std::uint8_t
