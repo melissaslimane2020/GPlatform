@@ -134,7 +134,7 @@ namespace GPlatform::Resources
                 const auto found = std::find_if(graph.materialBindings.begin(), graph.materialBindings.end(),
                     [&](const SnapshotMaterialBinding& value) { return value.materialName == materialName; });
                 if (found != graph.materialBindings.end()) return *found;
-                graph.materialBindings.push_back({materialName, {}, {}});
+                graph.materialBindings.push_back({materialName, {}, {}, {}});
                 return graph.materialBindings.back();
             }
 
@@ -161,6 +161,13 @@ namespace GPlatform::Resources
                     AddEdge(meshRecord, SnapshotAssetKind::Mesh, *materialRecord,
                         SnapshotAssetKind::Material, {}, material.name);
                     auto& binding = BindingFor(material.name);
+                    if (!binding.materialAssetId.empty() &&
+                        (binding.materialAssetId != materialRecord->id ||
+                            binding.materialVariant != material.name))
+                    {
+                        graph.error = "Two material libraries define the same material name for one mesh.";
+                        return false;
+                    }
                     binding.materialAssetId = materialRecord->id;
                     binding.materialVariant = material.name;
                     if (!material.diffuseTexture.empty() &&
