@@ -44,7 +44,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformPlayerHostLifecycleTests PRIVATE GPlatformPlayerHost)
     target_compile_options(GPlatformPlayerHostLifecycleTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.PlayerHostLifecycle COMMAND GPlatformPlayerHostLifecycleTests)
-    set_tests_properties(GPlatform.PlayerHostLifecycle PROPERTIES LABELS "player;host;lifecycle" TIMEOUT 30)
+    set_tests_properties(GPlatform.PlayerHostLifecycle PROPERTIES LABELS "player;host;lifecycle;d3d11" TIMEOUT 30 SKIP_RETURN_CODE 77)
 endif()
 
 if(MSVC)
