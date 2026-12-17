@@ -160,7 +160,7 @@ namespace GPlatform::Project
         }
 
 
-        void ReadImageMetadata(const std::filesystem::path& path, AssetMetadata& metadata)
+        void ReadImageMetadata(const std::filesystem::path& path, AssetMetadata& metadata, std::uint32_t maximumTagCount, std::uint32_t maximumIccProfileBytes, bool& truncated)
         {
             ComPtr<IWICImagingFactory> factory;
             if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
@@ -178,7 +178,7 @@ namespace GPlatform::Project
             if (SUCCEEDED(frame->GetMetadataQueryReader(&queryReader))) {
                 IEnumString* enumerator = nullptr;
                 if (SUCCEEDED(queryReader->GetEnumerator(&enumerator)) && enumerator) {
-                    for (unsigned count = 0; count < 4096; ++count) {
+                    for (std::uint32_t count = 0; count < maximumTagCount; ++count) {
                         LPOLESTR query = nullptr; ULONG fetched = 0;
                         if (enumerator->Next(1, &query, &fetched) != S_OK || fetched != 1) { if (query) CoTaskMemFree(query); break; }
                         PROPVARIANT value; PropVariantInit(&value);
@@ -194,6 +194,16 @@ namespace GPlatform::Project
                         }
                         PropVariantClear(&value); CoTaskMemFree(query);
                     }
+                    if (maximumTagCount > 0)
+                    {
+                        LPOLESTR extraQuery = nullptr;
+                        ULONG extraFetched = 0;
+                        if (enumerator->Next(1, &extraQuery, &extraFetched) == S_OK && extraFetched == 1)
+                        {
+                            truncated = true;
+                            CoTaskMemFree(extraQuery);
+                        }
+                    }
                     enumerator->Release();
                 }
             }
@@ -204,7 +214,7 @@ namespace GPlatform::Project
                     UINT profileBytes = 0;
                     const HRESULT profileSizeResult = colorContext->GetProfileBytes(&profileBytes, nullptr);
                     if ((SUCCEEDED(profileSizeResult) || profileSizeResult == WINCODEC_ERR_INSUFFICIENTBUFFER) &&
-                        profileBytes > 0 && profileBytes <= 4U * 1024U * 1024U) {
+                        profileBytes > 0 && profileBytes <= maximumIccProfileBytes) {
                         std::vector<BYTE> profile(profileBytes);
                         if (SUCCEEDED(colorContext->GetProfileBytes(&profileBytes, profile.data()))) {
                             static constexpr char hex[] = "0123456789abcdef";
@@ -219,7 +229,7 @@ namespace GPlatform::Project
             metadata.imageMetadataAvailable = true;
         }
 
-        void ReadMediaFoundationMetadata(const std::filesystem::path& path, AssetMetadata& metadata)
+        void ReadMediaFoundationMetadata(const std::filesystem::path& path, AssetMetadata& metadata, std::uint32_t maximumStreamCount, bool& truncated)
         {
             if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_FULL))) return;
             struct Shutdown final { ~Shutdown() { MFShutdown(); } } shutdown;
@@ -241,7 +251,9 @@ namespace GPlatform::Project
                 (void)presentation->GetStreamDescriptorCount(&streamCount);
 
             // Enumerate every stream reported by the source's presentation descriptor.
-            for (DWORD streamIndex = 0; streamIndex < streamCount; ++streamIndex) {
+            if (streamCount > maximumStreamCount) truncated = true;
+            const DWORD boundedStreamCount = std::min<DWORD>(streamCount, maximumStreamCount);
+            for (DWORD streamIndex = 0; streamIndex < boundedStreamCount; ++streamIndex) {
                 ComPtr<IMFMediaType> nativeType;
                 const HRESULT streamResult = reader->GetNativeMediaType(streamIndex, 0, &nativeType);
                 if (streamResult == MF_E_INVALIDSTREAMNUMBER) break;
@@ -304,19 +316,30 @@ namespace GPlatform::Project
                 metadata.mediaMetadataAvailable = true;
             }
         }
+
+        bool ExtractUsingProviders(const std::filesystem::path& path, MediaKind kind,
+            AssetMetadata& metadata, std::uint32_t maximumTagCount,
+            std::uint32_t maximumIccProfileBytes, std::uint32_t maximumStreamCount,
+            bool& truncated)
+        {
+            metadata = {};
+            ComScope com;
+            if (!com.IsUsable()) return false;
+            if (kind == MediaKind::Image)
+                ReadImageMetadata(path, metadata, maximumTagCount, maximumIccProfileBytes, truncated);
+            else if (kind == MediaKind::Audio || kind == MediaKind::Video)
+                ReadMediaFoundationMetadata(path, metadata, maximumStreamCount, truncated);
+            return metadata.imageMetadataAvailable || metadata.mediaMetadataAvailable;
+        }
     }
 
     // Kept in this translation unit so callers cannot accidentally mark guessed
     // metadata as authoritative. Media Foundation/WIC failures leave fields empty.
     bool ExtractAssetMetadata(const std::filesystem::path& path, MediaKind kind, AssetMetadata& metadata)
     {
-        metadata = {};
-        ComScope com;
-        if (!com.IsUsable()) return false;
-        if (kind == MediaKind::Image) ReadImageMetadata(path, metadata);
-        else if (kind == MediaKind::Audio || kind == MediaKind::Video)
-            ReadMediaFoundationMetadata(path, metadata);
-        return metadata.imageMetadataAvailable || metadata.mediaMetadataAvailable;
+        bool truncated = false;
+        return ExtractUsingProviders(path, kind, metadata, 4096,
+            4U * 1024U * 1024U, 256, truncated);
     }
 
     MetadataExtractionResult ExtractMetadata(const MetadataExtractionRequest& request)
@@ -401,14 +424,16 @@ namespace GPlatform::Project
             return finish();
         }
 
-        if (!ExtractAssetMetadata(request.sourcePath, kind, result.metadata))
+        bool truncated = false;
+        if (!ExtractUsingProviders(request.sourcePath, kind, result.metadata,
+            request.options.maximumTagCount, request.options.maximumIccProfileBytes,
+            request.options.maximumStreamCount, truncated))
         {
             result.outcome = MetadataExtractionOutcome::Failed;
             addDiagnostic(MetadataDiagnosticCode::ProviderFailure, "The selected Windows provider could not obtain usable metadata.", true);
             return finish();
         }
 
-        bool truncated = false;
         std::uint64_t usedBytes = 0;
         std::vector<std::pair<std::string, std::string>> boundedTags;
         boundedTags.reserve(std::min<std::size_t>(result.metadata.metadataTags.size(), request.options.maximumTagCount));
