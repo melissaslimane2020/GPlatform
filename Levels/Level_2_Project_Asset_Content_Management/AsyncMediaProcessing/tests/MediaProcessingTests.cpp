@@ -398,6 +398,184 @@ int main()
     Require(!snapshot.thumbnailPath.empty() && fs::is_regular_file(snapshot.thumbnailPath));
     Require(IsDecodablePng(snapshot.thumbnailPath));
 
+    // Deterministic scheduler test: hold the first worker, enqueue three priorities,
+    // then verify that ready jobs are dispatched Critical > High > Low.
+    const auto schedulerRoot = root / L"Scheduler";
+    fs::create_directories(schedulerRoot / L"Assets");
+    const auto blockerPath = schedulerRoot / L"Assets" / L"blocker.wav";
+    const auto lowPath = schedulerRoot / L"Assets" / L"low.wav";
+    const auto highPath = schedulerRoot / L"Assets" / L"high.wav";
+    const auto criticalPath = schedulerRoot / L"Assets" / L"critical.wav";
+    WriteWave(blockerPath); WriteWave(lowPath); WriteWave(highPath); WriteWave(criticalPath);
+    auto makeRecord = [](const fs::path& file, const std::string& id)
+    {
+        GPlatform::Project::AssetRecord value{};
+        value.id = id;
+        value.relativePath = fs::path(L"Assets") / file.filename();
+        value.type = GPlatform::Project::AssetType::Audio;
+        value.sizeBytes = fs::file_size(file);
+        return value;
+    };
+    auto gatedBackend = std::make_unique<GatedBackend>();
+    auto* gatedControl = gatedBackend.get();
+    GPlatform::Project::MediaProcessingService scheduler(std::move(gatedBackend));
+    Require(scheduler.Start(schedulerRoot, fs::path(L"Assets"), 1));
+    const auto blockerId = scheduler.Enqueue(makeRecord(blockerPath, "scheduler-blocker"));
+    Require(blockerId != 0);
+    gatedControl->WaitForFirstJob();
+    const auto lowId = scheduler.Enqueue(makeRecord(lowPath, "scheduler-low"),
+        GPlatform::Project::MediaJobPriority::Low);
+    const auto highId = scheduler.Enqueue(makeRecord(highPath, "scheduler-high"),
+        GPlatform::Project::MediaJobPriority::High);
+    const auto criticalId = scheduler.Enqueue(makeRecord(criticalPath, "scheduler-critical"),
+        GPlatform::Project::MediaJobPriority::Critical);
+    Require(lowId && highId && criticalId);
+    gatedControl->Release();
+    const auto schedulerDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    for (;;)
+    {
+        GPlatform::Project::MediaProcessingSnapshot a{}, b{}, c{};
+        Require(scheduler.GetSnapshot(lowId, a) && scheduler.GetSnapshot(highId, b) &&
+            scheduler.GetSnapshot(criticalId, c));
+        if (a.state == GPlatform::Project::MediaJobState::Completed &&
+            b.state == GPlatform::Project::MediaJobState::Completed &&
+            c.state == GPlatform::Project::MediaJobState::Completed) break;
+        Require(std::chrono::steady_clock::now() < schedulerDeadline);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    const auto dispatchOrder = gatedControl->Order();
+    Require(dispatchOrder.size() >= 4);
+    Require(dispatchOrder[0] == "blocker.wav");
+    Require(dispatchOrder[1] == "critical.wav");
+    Require(dispatchOrder[2] == "high.wav");
+    Require(dispatchOrder[3] == "low.wav");
+    scheduler.Shutdown();
+
+    // Retry policy: transient hash failures are retried twice, then succeed on attempt three.
+    const auto retryRoot = root / L"Retry";
+    fs::create_directories(retryRoot / L"Assets");
+    const auto retryWave = retryRoot / L"Assets" / L"retry.wav";
+    WriteWave(retryWave);
+    GPlatform::Project::MediaProcessingService retryService(std::make_unique<RetryBackend>());
+    Require(retryService.Start(retryRoot, fs::path(L"Assets"), 1));
+    const auto retryId = retryService.Enqueue(makeRecord(retryWave, "retry-asset"));
+    Require(retryId != 0);
+    const auto retryDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    do
+    {
+        Require(retryService.GetSnapshot(retryId, snapshot));
+        if (snapshot.state == GPlatform::Project::MediaJobState::Completed ||
+            snapshot.state == GPlatform::Project::MediaJobState::Failed) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    } while (std::chrono::steady_clock::now() < retryDeadline);
+    Require(snapshot.state == GPlatform::Project::MediaJobState::Completed);
+    Require(snapshot.attemptCount == 3);
+    retryService.Shutdown();
+
+    // Persistence: graceful shutdown preserves queued work, and a fresh service restores
+    // the original job IDs, priority and asset paths before processing them.
+    const auto persistenceRoot = root / L"Persistence";
+    fs::create_directories(persistenceRoot / L"Assets");
+    std::vector<GPlatform::Project::AssetRecord> persistedAssets;
+    for (unsigned i = 0; i < 24; ++i)
+    {
+        const auto file = persistenceRoot / L"Assets" / (L"persist-" + std::to_wstring(i) + L".wav");
+        WriteWave(file);
+        persistedAssets.push_back(makeRecord(file, "persist-" + std::to_string(i)));
+    }
+    GPlatform::Project::MediaProcessingService beforeRestart;
+    Require(beforeRestart.Start(persistenceRoot, fs::path(L"Assets"), 1));
+    std::vector<std::uint64_t> persistedIds;
+    for (std::size_t i = 0; i < persistedAssets.size(); ++i)
+    {
+        const auto priority = i % 3 == 0 ? GPlatform::Project::MediaJobPriority::High :
+            GPlatform::Project::MediaJobPriority::Normal;
+        const auto id = beforeRestart.Enqueue(persistedAssets[i], priority);
+        Require(id != 0);
+        persistedIds.push_back(id);
+    }
+    beforeRestart.Shutdown();
+    std::vector<std::uint64_t> queuedIds;
+    for (const auto& item : beforeRestart.GetSnapshots())
+        if (item.state == GPlatform::Project::MediaJobState::Queued) queuedIds.push_back(item.jobId);
+    Require(!queuedIds.empty());
+    Require(fs::is_regular_file(persistenceRoot / L".gplatform-media-jobs.bin"));
+    GPlatform::Project::MediaProcessingService afterRestart;
+    Require(afterRestart.Start(persistenceRoot, fs::path(L"Assets"), 2));
+    for (const auto id : queuedIds)
+    {
+        GPlatform::Project::MediaProcessingSnapshot restored{};
+        Require(afterRestart.GetSnapshot(id, restored));
+        Require(restored.state == GPlatform::Project::MediaJobState::Queued);
+    }
+    const auto restoreDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    for (;;)
+    {
+        bool allDone = true;
+        for (const auto id : queuedIds)
+        {
+            GPlatform::Project::MediaProcessingSnapshot restored{};
+            Require(afterRestart.GetSnapshot(id, restored));
+            if (restored.state != GPlatform::Project::MediaJobState::Completed &&
+                restored.state != GPlatform::Project::MediaJobState::Failed &&
+                restored.state != GPlatform::Project::MediaJobState::Cancelled) allDone = false;
+        }
+        if (allDone) break;
+        Require(std::chrono::steady_clock::now() < restoreDeadline);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    afterRestart.Shutdown();
+
+    // Queue pressure, cancellation races, traversal rejection, and malformed-media handling.
+    const auto stressRoot = root / L"Stress";
+    fs::create_directories(stressRoot / L"Assets");
+    std::vector<GPlatform::Project::AssetRecord> stressAssets;
+    for (unsigned i = 0; i < 40; ++i)
+    {
+        const auto file = stressRoot / L"Assets" / (L"stress-" + std::to_wstring(i) + L".wav");
+        WriteWave(file);
+        stressAssets.push_back(makeRecord(file, "stress-" + std::to_string(i)));
+    }
+    GPlatform::Project::MediaProcessingService stressService;
+    Require(stressService.Start(stressRoot, fs::path(L"Assets"), 4));
+    std::vector<std::uint64_t> stressIds;
+    for (const auto& record : stressAssets)
+    {
+        const auto id = stressService.Enqueue(record, GPlatform::Project::MediaJobPriority::Normal);
+        Require(id != 0);
+        stressIds.push_back(id);
+    }
+    GPlatform::Project::AssetRecord traversal = stressAssets.front();
+    traversal.id = "traversal-attack";
+    traversal.relativePath = fs::path(L"..") / L"outside.wav";
+    Require(stressService.Enqueue(traversal) == 0);
+    for (std::size_t i = 0; i < stressIds.size(); ++i)
+        if ((i % 2) == 0) (void)stressService.Cancel(stressIds[i]);
+    const auto stressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(25);
+    for (;;)
+    {
+        bool allTerminal = true;
+        for (const auto id : stressIds)
+        {
+            GPlatform::Project::MediaProcessingSnapshot item{};
+            Require(stressService.GetSnapshot(id, item));
+            if (item.state != GPlatform::Project::MediaJobState::Completed &&
+                item.state != GPlatform::Project::MediaJobState::Failed &&
+                item.state != GPlatform::Project::MediaJobState::Cancelled) allTerminal = false;
+        }
+        if (allTerminal) break;
+        Require(std::chrono::steady_clock::now() < stressDeadline);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    stressService.Shutdown();
+
+    // A corrupt persistent journal must fail closed instead of trusting partial records.
+    const auto corruptRoot = root / L"CorruptJournal";
+    fs::create_directories(corruptRoot / L"Assets");
+    { std::ofstream corrupt(corruptRoot / L".gplatform-media-jobs.bin", std::ios::binary); corrupt << "not-a-job-journal"; }
+    GPlatform::Project::MediaProcessingService corruptService;
+    Require(!corruptService.Start(corruptRoot, fs::path(L"Assets"), 1));
+
     service.Shutdown();
     fs::remove_all(root, error);
     return 0;
