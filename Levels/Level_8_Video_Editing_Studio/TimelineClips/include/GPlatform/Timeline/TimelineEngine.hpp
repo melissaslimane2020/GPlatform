@@ -1110,6 +1110,37 @@ namespace GPlatform::Timeline
             }
             return result;
         }
+        // Attach the Registry-owned durable identity to an existing clip.
+        // assetId remains the legacy/runtime GUID field and is kept synchronized.
+        [[nodiscard]] bool SetClipAssetReference(const std::string& clipId,
+            Project::AssetReference reference)
+        {
+            if (reference.assetGuid.empty() || reference.assetGuid.size() > 1024 ||
+                static_cast<std::uint8_t>(reference.expectedType) >
+                    static_cast<std::uint8_t>(Project::AssetType::Video) ||
+                (!reference.registryNamespace.projectId.value.empty() &&
+                    !reference.registryNamespace.IsValid())) return false;
+            if (!reference.contentSha256.empty())
+            {
+                if (reference.contentSha256.size() != 64) return false;
+                for (const unsigned char ch : reference.contentSha256)
+                    if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+            }
+            const auto& path = reference.lastKnownRelativePath;
+            if (path.is_absolute() || path.has_root_name() || path.has_root_directory()) return false;
+            for (const auto& part : path)
+                if (part == L"." || part == L"..") return false;
+            return Mutate([&](TimelineState& state)
+            {
+                const auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                    [&](const Clip& clip) { return clip.id == clipId; });
+                if (found == state.clips.end()) return false;
+                found->assetId = reference.assetGuid;
+                found->assetReference = std::move(reference);
+                return true;
+            });
+        }
+
         [[nodiscard]] bool SetAutomation(const std::string& clipId, AutomationLane lane)
         {
             if (!lane.NormalizeAndValidate()) return false;
@@ -1349,6 +1380,12 @@ namespace GPlatform::Timeline
                 const auto duration = clip.Duration();
                 if (clip.id.empty() || !clipIds.insert(clip.id).second ||
                     clip.assetId.empty() || clip.assetId.size() > 1024 ||
+                    (!clip.assetReference.assetGuid.empty() &&
+                        (clip.assetReference.assetGuid != clip.assetId ||
+                         static_cast<std::uint8_t>(clip.assetReference.expectedType) >
+                            static_cast<std::uint8_t>(Project::AssetType::Video) ||
+                         (!clip.assetReference.registryNamespace.projectId.value.empty() &&
+                            !clip.assetReference.registryNamespace.IsValid()))) ||
                     !trackIds.contains(clip.trackId) || !end || !duration ||
                     (state.duration > 0 && *end > state.duration) ||
                     clip.automation.size() > 8 ||
