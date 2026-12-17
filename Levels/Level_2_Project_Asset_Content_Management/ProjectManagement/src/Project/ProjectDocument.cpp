@@ -3,6 +3,7 @@
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
 
 #include <system_error>
+#include <mutex>
 #include <utility>
 #include <vector>
 #include <vector>
@@ -21,6 +22,12 @@ namespace
     {
         return std::filesystem::path(path.native() + L".bak");
     }
+
+    std::recursive_mutex& ProjectDocumentMutex()
+    {
+        static std::recursive_mutex mutex;
+        return mutex;
+    }
 }
 
 namespace GPlatform::Project
@@ -31,6 +38,7 @@ namespace GPlatform::Project
     {
         try
         {
+            const std::lock_guard<std::recursive_mutex> lock(ProjectDocumentMutex());
             if (!project.IsOpen() || timelinePath.empty()) return false;
             const auto* manifest = project.GetManifest();
             if (!manifest) return false;
@@ -114,6 +122,7 @@ namespace GPlatform::Project
     {
         try
         {
+            const std::lock_guard<std::recursive_mutex> lock(ProjectDocumentMutex());
             if (manifestPath.empty()) return false;
             std::error_code error;
             const auto root = std::filesystem::weakly_canonical(manifestPath.parent_path(), error);
@@ -156,6 +165,7 @@ namespace GPlatform::Project
     {
         try
         {
+            const std::lock_guard<std::recursive_mutex> lock(ProjectDocumentMutex());
             if (!project.IsOpen()) return false;
             const auto manifestPath = project.GetManifestPath();
             const auto root = std::filesystem::weakly_canonical(
