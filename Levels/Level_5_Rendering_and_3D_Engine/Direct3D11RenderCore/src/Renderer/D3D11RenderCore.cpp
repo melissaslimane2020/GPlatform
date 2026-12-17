@@ -249,8 +249,17 @@ namespace GPlatform::Renderer
             !CreateBackBufferTarget() || !CreateDepthTarget() ||
             !m_gpuLifetime.Initialize(m_device.Get(), m_context.Get()))
         {
+            const HRESULT failure = m_device ? m_device->GetDeviceRemovedReason() : E_FAIL;
+            m_gpuLifetime.AbandonDevice();
+            m_depthState.Reset();
+            m_depthView.Reset();
+            m_depthTexture.Reset();
+            m_renderTarget.Reset();
+            m_swapChain.Reset();
+            m_context.Reset();
+            m_device.Reset();
             m_deviceLost = true;
-            m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : E_FAIL;
+            m_deviceFailureReason = FAILED(failure) ? failure : E_FAIL;
             return false;
         }
 
