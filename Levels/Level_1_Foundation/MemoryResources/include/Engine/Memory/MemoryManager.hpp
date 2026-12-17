@@ -2,7 +2,6 @@
 #include "Engine/Memory/Allocator.hpp"
 #include "Engine/Memory/MemoryConfig.hpp"
 #include "Engine/Memory/LinearArena.hpp"
-#include "Engine/Core/Error.hpp"
 #include <limits>
 #include <map>
 #include <memory>
@@ -48,8 +47,8 @@ public:
  }
  bool set_category_limit(std::string category,std::size_t bytes){return governor_.set_category_limit(std::move(category),bytes);}
  EngineResourceGovernor::Snapshot resource_snapshot()const{return governor_.snapshot();}
- Result<void> create_pool(std::string name,std::size_t block_size,std::size_t blocks);
- Result<void> create_arena(std::string name,std::size_t bytes=0);
+ MemoryResult create_pool(std::string name,std::size_t block_size,std::size_t blocks);
+ MemoryResult create_arena(std::string name,std::size_t bytes=0);
  LinearArena* arena(std::string_view name)noexcept;
  PoolAllocator* pool(std::string_view name)noexcept;
  std::optional<PoolSnapshot> pool_snapshot(std::string_view name)const;
