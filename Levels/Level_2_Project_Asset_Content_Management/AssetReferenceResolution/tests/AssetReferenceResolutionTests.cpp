@@ -347,6 +347,22 @@ int main()
     Require(stalePlanReferences[0].assetGuid == stalePlanOriginal[0].assetGuid);
     Require(stalePlanReferences[0].registryNamespace == stalePlanOriginal[0].registryNamespace);
 
+    // A plan is bound to its originating Registry object, not merely a matching
+    // generation number and project namespace from another registry instance.
+    const auto activeGeneration = registry.CaptureSnapshot()->generation;
+    AssetRegistry otherRegistry;
+    for (std::uint64_t i = 0; i < activeGeneration; ++i)
+        Require(otherRegistry.Scan(root, "Assets"));
+    Require(otherRegistry.CaptureSnapshot()->generation == activeGeneration);
+    Require(otherRegistry.CaptureSnapshot()->registryNamespace == registry.CaptureSnapshot()->registryNamespace);
+    AssetReferenceResolver otherResolver(otherRegistry, root, "Assets");
+    std::vector<AssetReference> foreignRegistryReferences{planCandidate};
+    RebindPlan foreignRegistryPlan;
+    Require(resolver.BuildRebindPlan(foreignRegistryReferences, foreignRegistryPlan));
+    Require(!otherResolver.ApplyRebindPlan(foreignRegistryReferences, foreignRegistryPlan));
+    Require(foreignRegistryPlan.status == RebindPlanStatus::StaleRegistry);
+    Require(foreignRegistryReferences[0].assetGuid == planCandidate.assetGuid);
+
     // Any caller-side edit after preview invalidates the complete transaction.
     std::vector<AssetReference> editedBeforeApply{planCandidate};
     RebindPlan staleReferencesPlan;
