@@ -1,3 +1,12 @@
+## [Unreleased]
+
+- Moved the canonical `AssetReference`, `AssetType`, `ProjectId` and `RegistryNamespace` value contracts into the shared public header `include/GPlatform/Project/AssetReference.hpp`; AssetRegistry and the resolver consume the same definitions.
+- Added durable `AssetReference` metadata to Scene model/material/texture/audio-source components and Timeline clips while retaining legacy GUID fields.
+- Added Scene schema v9 `ASSET_REFERENCE` records and Timeline binary schema v5 reference payloads with backward-compatible reads of earlier versions.
+- Added `ProjectDocument::RebindAssetReferences()`: one snapshot-based `RebindPlan` updates actual Scene/Timeline owners and commits all supplied files through `ProjectFileTransactionStore`.
+- Added `ProjectDocument::UndoLastAssetRebind()` for post-restart Undo, including exact journal file-set validation before restoring backups.
+- Added integration coverage for stale GUID recovery by path+SHA, Scene/Timeline round-trip persistence, project restart, and durable Undo.
+
 # Changelog
 
 ## 1.1.0 — 2026-12-17
