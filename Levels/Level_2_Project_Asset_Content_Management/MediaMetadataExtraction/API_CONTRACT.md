@@ -1,0 +1,35 @@
+# Media Metadata Extraction API Contract
+
+## Entry point
+
+    MetadataExtractionResult ExtractMetadata(const MetadataExtractionRequest& request);
+
+The request owns a source path, an optional declared MediaKind hint, and extraction options. The extractor returns a value-owned result. It does not mutate the source or compute content identity.
+
+## Outcomes
+
+- Success: provider returned usable metadata and no configured output bound truncated it.
+- Partial: usable metadata was returned, but one or more metadata values were omitted by output bounds.
+- Unsupported: bounded signature inspection did not identify an implemented media kind.
+- InvalidInput: path, source type, or input-size validation failed.
+- Cancelled: cancellation was observed at a cooperative checkpoint.
+- TimedOut: the synchronous provider returned after the requested duration budget. This is post-hoc deadline reporting, not preemption.
+- Failed: the selected Windows provider did not produce usable metadata.
+
+## Input and output limits
+
+Defaults are 512 MiB maximum source size, 8 MiB aggregate retained tag bytes, 4096 metadata tags, 16 KiB per ordinary tag value, and 4 MiB ICC profile bytes. Callers can lower or raise these limits. ICC hex payloads use the dedicated ICC byte limit.
+
+The provider may read decoder-internal structures beyond the returned metadata budget. The current WIC/MF APIs are synchronous; the duration budget is checked after provider return and cancellation cannot interrupt a blocked provider call.
+
+## Media-kind detection
+
+The extractor reads a fixed 16-byte prefix and recognizes a bounded set of signatures. The signature takes precedence over declaredKind. Unknown signatures remain unsupported; extensions are not used as proof.
+
+## Compatibility
+
+ExtractAssetMetadata(path, MediaKind, AssetMetadata&) remains a bool adapter. The old AssetRegistry AssetType is deliberately not part of this module's public headers.
+
+## SHA-256
+
+The AssetMetadata::sha256 field is retained for compatibility with registry persistence. This module leaves it untouched. AssetRegistry computes and assigns the digest.
