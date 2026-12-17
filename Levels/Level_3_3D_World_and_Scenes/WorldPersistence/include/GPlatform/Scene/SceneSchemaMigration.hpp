@@ -11,7 +11,7 @@
 namespace GPlatform::Scene {
 class SceneSchemaMigrationRegistry final {
 public:
- static constexpr std::uint32_t CurrentVersion=8;
+ static constexpr std::uint32_t CurrentVersion=9;
  using Records=std::vector<std::string>;
  using Migration=std::function<bool(Records&,std::string*)>;
  bool Register(std::uint32_t from,Migration fn,std::string* error=nullptr) {
@@ -62,7 +62,8 @@ public:
     std::ostringstream o;o<<std::setprecision(std::numeric_limits<float>::max_digits10)<<"AUDIO_SOURCE "<<id<<' '<<std::quoted(sid)<<' '<<std::quoted(asset)<<' '<<std::quoted(bus)<<' '<<vol<<' '<<pitch<<' '<<loop<<' '<<stream<<' '<<spatial<<' '<<p[0]<<' '<<p[1]<<' '<<p[2]<<' '<<minD<<' '<<maxD<<' '<<std::quoted(display)<<' '<<doppler<<' '<<priority<<' '<<play<<' '<<(spatial?1.0f:0.0f);out.push_back(o.str());
    }rows.swap(out);return true;
   });
-  (void)r.Register(7,[](Records&,std::string*){return true;});return r;
+  (void)r.Register(7,[](Records&,std::string*){return true;});
+  (void)r.Register(8,[](Records&,std::string*){return true;});return r;
  }
 private:
  static void SetError(std::string* e,std::string s){if(e)*e=std::move(s);}
