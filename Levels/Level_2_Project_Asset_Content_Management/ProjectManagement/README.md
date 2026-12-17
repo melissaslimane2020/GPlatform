@@ -18,6 +18,24 @@ The independent video-editing Timeline Engine is owned exclusively by `Levels/Le
 
 Build orchestration remains registered by the repository's top-level CMake files.
 
+## Durable ProjectDocument file transactions
+
+`ProjectDocument::Save()` now coordinates its actual project-owned file set through `ProjectFileTransactionStore`:
+
+- the selected Timeline document and its legacy `.bak` sidecar;
+- the project manifest and its `.bak` sidecar;
+- the authoritative `.gplatform-assets` AssetRegistry index.
+
+Before any of these files are modified, the transaction store stages verified pre-images under `.gplatform/transactions/preparing`, hashes them with SHA-256, writes and flushes a PREPARED journal, then atomically promotes that staging directory to `current`. A process interruption while staging cannot leave a half-created active journal.
+
+After Timeline serialization, AssetRegistry scanning and manifest persistence all succeed, post-images are copied and hashed and the COMMITTED state is flushed. A committed journal is retained as `.gplatform/transactions/last`. If project opening finds an active PREPARED journal, it restores the pre-images before loading the manifest, Timeline or Registry. A committed journal left in the active slot is promoted to the undo slot during recovery.
+
+`ProjectDocument::UndoLastSave()` verifies that every current file still matches the transaction's recorded post-image before restoring the pre-images. Its UNDOING state is journaled before restoration, so an interrupted Undo is completed by the next project recovery. Undo is rejected if any coordinated file has been changed externally.
+
+This protocol provides crash-recoverable coordinated replacement, not a claim that multiple filesystem paths are natively atomic. The journal and backups live inside the project under `.gplatform/transactions`; retain this directory with the project if post-restart Undo is required.
+
+**Current boundary:** this transaction covers the files currently owned by `ProjectDocument::Save()`. It does not yet make scene-component asset GUIDs into full `AssetReference` records or persist `RebindPlan` entries. Scene serialization still stores those component references as GUIDs. That integration remains a separate required step and must use the existing AssetRegistry as the only asset index.
+
 ## GPlatform level architecture and canonical placement
 
 - **Dependency direction:** Level 2 may depend on systems in Level 2 and all lower levels (Levels 1 through 1). No level may depend on a higher level.
