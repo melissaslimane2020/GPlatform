@@ -147,7 +147,7 @@ int main()
     const auto* typedRecord = typedReload.FindByPath(L"Assets/nested/one-pixel.png");
     Require(typedRecord && typedRecord->metadata.typedMetadataTags.size() == 6 &&
         typedRecord->metadata.metadataTags.size() == 1 &&
-        typedRecord->metadata.metadataTags.front().second == "legacy\\nvalue",
+        typedRecord->metadata.metadataTags.front().second == "legacy\nvalue",
         "AssetRegistry did not preserve typed alternatives and line-safe legacy tag strings.");
     const auto& typedValues = typedRecord->metadata.typedMetadataTags;
     Require(std::get<std::string>(typedValues[0].value) == "hello\nworld" &&
