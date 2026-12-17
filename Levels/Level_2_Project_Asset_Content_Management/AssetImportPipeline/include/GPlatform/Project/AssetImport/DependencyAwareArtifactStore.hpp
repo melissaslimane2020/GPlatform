@@ -46,10 +46,7 @@ namespace GPlatform::Project::AssetImport
     public:
         explicit SecureAssetFileReader(std::filesystem::path projectRoot);
         [[nodiscard]] bool IsReady() const noexcept;
-        [[nodiscard]] const std::filesystem::path& ProjectRoot() const noexcept { return m_reader.ProjectRoot(); }
         [[nodiscard]] const std::filesystem::path& ProjectRoot() const noexcept { return m_root; }
-        [[nodiscard]] ImportResult<std::vector<std::byte>> ReadSource(
-            const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<DependencyFileStamp> Capture(
             const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<std::vector<std::byte>> Read(
@@ -66,6 +63,9 @@ namespace GPlatform::Project::AssetImport
     public:
         DependencyAwareArtifactStore(std::filesystem::path projectRoot,std::filesystem::path cacheRoot);
         [[nodiscard]] bool IsReady() const noexcept;
+        [[nodiscard]] const std::filesystem::path& ProjectRoot() const noexcept { return m_reader.ProjectRoot(); }
+        [[nodiscard]] ImportResult<std::vector<std::byte>> ReadSource(
+            const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<DependencyFileStamp> Capture(
             const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<std::vector<DependencyFileStamp>> DiscoverDependencies(
