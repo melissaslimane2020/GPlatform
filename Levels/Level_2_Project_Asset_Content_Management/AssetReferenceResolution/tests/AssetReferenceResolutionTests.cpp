@@ -109,6 +109,11 @@ int main()
     AssetReference guidTypeConflict = direct;
     guidTypeConflict.expectedType = AssetType::Texture;
     Require(resolver.Resolve(guidTypeConflict).status == AssetReferenceStatus::TypeMismatch);
+    guidTypeConflict.contentSha256.clear();
+    ResolutionPolicy noDigestMigration{};
+    noDigestMigration.allowRecoveryAfterGuidConflict = true;
+    Require(resolver.Resolve(guidTypeConflict, noDigestMigration).status ==
+        AssetReferenceStatus::TypeMismatch);
     AssetReference guidContentConflict = direct;
     guidContentConflict.contentSha256 = std::string(64, '0');
     Require(resolver.Resolve(guidContentConflict).status == AssetReferenceStatus::ContentMismatch);
