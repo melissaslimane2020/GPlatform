@@ -40,8 +40,14 @@ int main()
     Require(!invalidResolver.IsContextValid());
     Require(invalidResolver.Resolve({}).status == AssetReferenceStatus::InvalidRegistryContext);
 
+    const auto initialSnapshot = registry.CaptureSnapshot();
+    Require(initialSnapshot && initialSnapshot->generation > 0);
+    Require(initialSnapshot->FindById(original.id) != nullptr);
+    const auto initialGeneration = initialSnapshot->generation;
+
     AssetReference direct{original.id, original.type, original.relativePath, original.metadata.sha256};
     auto resolved = resolver.Resolve(direct);
+    Require(resolved.registryGeneration == initialGeneration);
     Require(resolved.status == AssetReferenceStatus::ResolvedByGuid);
     Require(resolved.IsResolved() && resolved.asset.id == original.id);
 
@@ -65,6 +71,12 @@ int main()
     // Explicit migration policy is the only way to recover past an extant GUID conflict.
     Write(root / "Assets" / "alternate.bin", "alternate-payload");
     Require(registry.Scan(root, "Assets"));
+    const auto rescannedSnapshot = registry.CaptureSnapshot();
+    Require(rescannedSnapshot->generation > initialGeneration);
+    Require(rescannedSnapshot->FindById(original.id) != nullptr);
+    Require(initialSnapshot->generation == initialGeneration);
+    Require(initialSnapshot->assets.size() == 1);
+    Require(rescannedSnapshot->FindBySha256(original.metadata.sha256) != nullptr);
     AssetReference conflictingIdentity{original.id, AssetType::Unknown,
         "Assets/does-not-exist.bin", {}};
     const auto alternate = std::find_if(registry.GetAssets().begin(), registry.GetAssets().end(),
@@ -124,6 +136,8 @@ int main()
     const std::vector<AssetReference> batch{direct, ambiguous, unsafe};
     const auto batchResults = resolver.Validate(batch);
     Require(batchResults.size() == batch.size());
+    Require(batchResults[0].registryGeneration == batchResults[1].registryGeneration);
+    Require(batchResults[1].registryGeneration == batchResults[2].registryGeneration);
     Require(batchResults[0].IsResolved());
     Require(batchResults[1].status == AssetReferenceStatus::Ambiguous);
     Require(batchResults[2].status == AssetReferenceStatus::UnsafePath);
