@@ -1,6 +1,8 @@
 #include "GPlatform/Player/PlayerHost.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "PlayerSubsystemAdapter.hpp"
+#include "RuntimeSubsystemAdapter.hpp"
 
 #include <cassert>
 #include <cstdlib>
@@ -44,17 +46,28 @@ int main()
     assert(Scene::SceneSerializer::Save(scene, scenePath));
 
     {
+        using namespace Subsystems;
+        using namespace Subsystems::Integrations;
+
         auto runtime = std::make_shared<Runtime::GameRuntime>();
         auto input = std::make_shared<Input::InputSystem>();
-        assert(runtime->Initialize({}, Core::ConfigurationProfile::Player));
-        assert(runtime->LoadScene(scenePath));
+        auto player = std::make_shared<Player::PlayerHost>(runtime, input);
+        SubsystemRegistry registry;
 
-        Player::PlayerHost host(runtime, input);
-        if (!host.Initialize(GetModuleHandleW(nullptr), SW_HIDE))
+        RuntimeSubsystemOptions runtimeOptions;
+        runtimeOptions.contentPath = scenePath;
+        assert(RuntimeSubsystemAdapter::Register(registry, runtime, input, runtimeOptions));
+
+        PlayerSubsystemOptions playerOptions;
+        playerOptions.instance = GetModuleHandleW(nullptr);
+        playerOptions.runtimeSubsystemId = runtimeOptions.id;
+        assert(PlayerSubsystemAdapter::Register(registry, player, playerOptions));
+
+        LifecycleOrchestrator lifecycle{registry};
+        if (!lifecycle.Initialize("windows"))
         {
-            const auto error = host.LastError();
-            host.Shutdown();
-            runtime->Shutdown();
+            const auto error = player->LastError();
+            (void)lifecycle.Shutdown();
             std::error_code cleanupError;
             std::filesystem::remove(scenePath, cleanupError);
             // D3D11 device creation is environment-dependent (e.g. headless CI).
@@ -63,27 +76,23 @@ int main()
             return EXIT_FAILURE;
         }
 
-        assert(host.IsInitialized());
-        assert(host.Window() != nullptr);
-        assert(host.Renderer().IsReady());
         assert(runtime->GetState() == Runtime::GameRuntimeState::SceneLoaded);
+        assert(player->IsInitialized());
+        assert(player->Window() != nullptr);
+        assert(player->Renderer().IsReady());
 
-        assert(runtime->Start(*input));
-        assert(host.Start());
-        assert(host.IsRunning());
+        assert(lifecycle.Start());
         assert(runtime->GetState() == Runtime::GameRuntimeState::Playing);
-        assert(host.PumpFrame(1.0 / 60.0));
+        assert(player->IsRunning());
+        assert(PlayerSubsystemAdapter::PumpFrame(*player, 1.0 / 60.0));
 
-        host.Stop();
-        assert(!host.IsRunning());
-        assert(runtime->GetState() == Runtime::GameRuntimeState::Playing);
-        host.Shutdown();
-        assert(!host.IsInitialized());
-        assert(host.Window() == nullptr);
-        assert(!host.Renderer().IsReady());
-        runtime->Stop();
+        assert(lifecycle.Stop());
+        assert(!player->IsRunning());
         assert(runtime->GetState() == Runtime::GameRuntimeState::SceneLoaded);
-        runtime->Shutdown();
+        assert(lifecycle.Shutdown());
+        assert(!player->IsInitialized());
+        assert(player->Window() == nullptr);
+        assert(!player->Renderer().IsReady());
         assert(runtime->GetState() == Runtime::GameRuntimeState::Uninitialized);
     }
 
