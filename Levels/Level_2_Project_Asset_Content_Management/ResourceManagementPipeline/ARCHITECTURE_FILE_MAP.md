@@ -14,8 +14,8 @@ Authoritative directory: `Levels/Level_2_Project_Asset_Content_Management/Resour
 | `src/SnapshotAssetLoader.cpp` | Snapshot-only source resolution, asynchronous model/material/texture import, and worker-side dependency graph discovery | Implemented; execution unverified |
 | `include/GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp` | Typed dependency nodes, edges, named MTL material variants, and snapshot graph-builder contract | Implemented; execution unverified |
 | `src/SnapshotAssetDependencyGraph.cpp` | Sandbox-checked registry matching, named MTL material/texture discovery, deduplication, and graph limits | Implemented; execution unverified |
-| `tests/ResourceRuntimeCacheTests.cpp` | Cache deduplication, lease lifetime, epoch and shutdown tests | Added; not run |
-| `tests/SnapshotAssetDependencyGraphTests.cpp` | Shared dependency deduplication, material/texture edges, missing dependency and count-limit tests | Added; not run |
+| `tests/ResourceRuntimeCacheTests.cpp` | Cache deduplication, named variant separation, shared dependency leases, eviction, epoch and shutdown tests | Added; not run |
+| `tests/SnapshotAssetDependencyGraphTests.cpp` | Shared texture deduplication, named material variants, material/texture edges, missing dependency and count-limit tests | Added; not run |
 | `../src/CMakeLists.txt` | Compiles cache, snapshot loader, and dependency graph into `GPlatformRuntime`; registers cache and dependency graph tests | Updated |
 | `../../../../Level_5_Rendering_and_3D_Engine/RuntimeRenderer/include/GPlatform/Renderer/RuntimeAssetResolver.hpp` | Runtime resolver state and async request/lease ownership | Migrated |
 | `../../../../Level_5_Rendering_and_3D_Engine/RuntimeRenderer/src/Renderer/RuntimeAssetResolver.cpp` | Snapshot capture, non-blocking polling, and renderer publication | Migrated; compile/runtime unverified |
