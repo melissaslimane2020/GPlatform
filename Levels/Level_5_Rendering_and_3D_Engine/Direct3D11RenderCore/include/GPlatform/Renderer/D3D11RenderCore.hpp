@@ -52,6 +52,7 @@ namespace GPlatform::Renderer
         [[nodiscard]] ID3D11DepthStencilState* DepthState() const noexcept { return m_depthState.Get(); }
 
     private:
+        void NotifyDeviceLost() noexcept;
         [[nodiscard]] bool CreateDeviceAndSwapChain(HWND window, UINT width, UINT height) noexcept;
         [[nodiscard]] bool CreateBackBufferTarget() noexcept;
         [[nodiscard]] bool CreateDepthTarget() noexcept;
