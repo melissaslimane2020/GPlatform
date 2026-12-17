@@ -9,11 +9,11 @@ namespace GPlatform::Resources
 {
     namespace
     {
-        std::string NodeKey(SnapshotAssetKind kind, const std::string& id)
+        std::string NodeKey(SnapshotAssetKind kind, const std::string& id, const std::string& variant = {})
         {
             const char prefix = kind == SnapshotAssetKind::Mesh ? 'M' :
                 (kind == SnapshotAssetKind::Material ? 'A' : 'T');
-            return std::string(1, prefix) + ':' + id;
+            return std::string(1, prefix) + ':' + id + ':' + variant;
         }
 
         bool ResolveIndexedDependency(
@@ -87,9 +87,10 @@ namespace GPlatform::Resources
                 const std::filesystem::path& root, const Project::AssetImport::ImportLimits& importLimits)
                 : snapshot(std::move(value)), resolver(root), limits(importLimits) {}
 
-            bool AddNode(const Project::AssetRecord& record, SnapshotAssetKind kind)
+            bool AddNode(const Project::AssetRecord& record, SnapshotAssetKind kind,
+                const std::string& variant = {})
             {
-                const auto key = NodeKey(kind, record.id);
+                const auto key = NodeKey(kind, record.id, variant);
                 if (nodeIndices.contains(key)) return true;
                 if (++dependencyCount > limits.maxDependencies)
                 {
@@ -98,22 +99,24 @@ namespace GPlatform::Resources
                 }
                 nodeIndices.emplace(key, graph.nodes.size());
                 graph.nodes.push_back({record.id, kind,
-                    static_cast<std::uint64_t>(record.sizeBytes), snapshot->generation});
+                    static_cast<std::uint64_t>(record.sizeBytes), snapshot->generation, variant});
                 return true;
             }
 
             void AddEdge(const Project::AssetRecord& parent, SnapshotAssetKind parentKind,
-                const Project::AssetRecord& dependency, SnapshotAssetKind dependencyKind)
+                const Project::AssetRecord& dependency, SnapshotAssetKind dependencyKind,
+                const std::string& parentVariant = {}, const std::string& dependencyVariant = {})
             {
-                const auto edgeKey = NodeKey(parentKind, parent.id) + "->" +
-                    NodeKey(dependencyKind, dependency.id);
+                const auto edgeKey = NodeKey(parentKind, parent.id, parentVariant) + "->" +
+                    NodeKey(dependencyKind, dependency.id, dependencyVariant);
                 if (edgeKeys.insert(edgeKey).second)
-                    graph.edges.push_back({parent.id, parentKind, dependency.id, dependencyKind});
+                    graph.edges.push_back({parent.id, parentKind, parentVariant,
+                        dependency.id, dependencyKind, dependencyVariant});
             }
 
             bool AddTexture(const Project::AssetRecord& parent, SnapshotAssetKind parentKind,
                 const std::filesystem::path& ownerPath, const std::filesystem::path& textureReference,
-                std::string& textureAssetId)
+                std::string& textureAssetId, const std::string& parentVariant = {})
             {
                 const Project::AssetRecord* textureRecord = nullptr;
                 std::filesystem::path texturePath;
@@ -121,7 +124,7 @@ namespace GPlatform::Resources
                     Project::AssetType::Texture, limits, textureRecord, texturePath, graph.error))
                     return false;
                 if (!AddNode(*textureRecord, SnapshotAssetKind::Texture)) return false;
-                AddEdge(parent, parentKind, *textureRecord, SnapshotAssetKind::Texture);
+                AddEdge(parent, parentKind, *textureRecord, SnapshotAssetKind::Texture, parentVariant);
                 textureAssetId = textureRecord->id;
                 return true;
             }
@@ -143,11 +146,9 @@ namespace GPlatform::Resources
                 if (!ResolveIndexedDependency(*snapshot, resolver, meshPath, libraryReference,
                     Project::AssetType::Material, limits, materialRecord, libraryPath, graph.error))
                     return false;
-                if (!AddNode(*materialRecord, SnapshotAssetKind::Material)) return false;
-                AddEdge(meshRecord, SnapshotAssetKind::Mesh, *materialRecord, SnapshotAssetKind::Material);
-
-                // This parse runs on the cache worker. It discovers names and texture edges;
-                // the material itself is still loaded and cached as its own resource.
+                (void)libraryPath;
+                // This parse runs on the cache worker. Every named MTL material receives
+                // its own cache variant while all variants share the same indexed source file.
                 auto library = Project::AssetPipeline::ImportMtlLibrary(libraryPath, limits);
                 if (!library)
                 {
@@ -156,11 +157,15 @@ namespace GPlatform::Resources
                 }
                 for (const auto& material : library->materials)
                 {
+                    if (!AddNode(*materialRecord, SnapshotAssetKind::Material, material.name)) return false;
+                    AddEdge(meshRecord, SnapshotAssetKind::Mesh, *materialRecord,
+                        SnapshotAssetKind::Material, {}, material.name);
                     auto& binding = BindingFor(material.name);
                     binding.materialAssetId = materialRecord->id;
+                    binding.materialVariant = material.name;
                     if (!material.diffuseTexture.empty() &&
                         !AddTexture(*materialRecord, SnapshotAssetKind::Material,
-                            libraryPath, material.diffuseTexture, binding.textureAssetId))
+                            libraryPath, material.diffuseTexture, binding.textureAssetId, material.name))
                         return false;
                 }
                 return true;
@@ -177,12 +182,14 @@ namespace GPlatform::Resources
                     if (!ResolveIndexedDependency(*snapshot, resolver, meshPath, material.sourcePath,
                         Project::AssetType::Material, limits, materialRecord, materialPath, graph.error))
                         return false;
-                    if (!AddNode(*materialRecord, SnapshotAssetKind::Material)) return false;
-                    AddEdge(meshRecord, SnapshotAssetKind::Mesh, *materialRecord, SnapshotAssetKind::Material);
+                    if (!AddNode(*materialRecord, SnapshotAssetKind::Material, material.name)) return false;
+                    AddEdge(meshRecord, SnapshotAssetKind::Mesh, *materialRecord,
+                        SnapshotAssetKind::Material, {}, material.name);
                     binding.materialAssetId = materialRecord->id;
+                    binding.materialVariant = material.name;
                     if (!material.diffuseTexture.empty() &&
                         !AddTexture(*materialRecord, SnapshotAssetKind::Material,
-                            materialPath, material.diffuseTexture, binding.textureAssetId))
+                            materialPath, material.diffuseTexture, binding.textureAssetId, material.name))
                         return false;
                 }
                 else if (!material.diffuseTexture.empty())
@@ -197,11 +204,11 @@ namespace GPlatform::Resources
     }
 
     const SnapshotDependencyNode* SnapshotAssetDependencyGraph::Find(
-        SnapshotAssetKind kind, const std::string& assetId) const noexcept
+        SnapshotAssetKind kind, const std::string& assetId, const std::string& variant) const noexcept
     {
         const auto found = std::find_if(nodes.begin(), nodes.end(),
             [&](const SnapshotDependencyNode& node)
-            { return node.kind == kind && node.assetId == assetId; });
+            { return node.kind == kind && node.assetId == assetId && node.variant == variant; });
         return found == nodes.end() ? nullptr : &*found;
     }
 
@@ -242,7 +249,7 @@ namespace GPlatform::Resources
     SnapshotAssetDependencyGraph SnapshotAssetDependencyGraphBuilder::BuildMaterial(
         std::shared_ptr<const Project::AssetRegistrySnapshot> snapshot,
         const std::filesystem::path& projectRoot, const Project::AssetRecord& materialRecord,
-        const Project::AssetImport::ImportLimits& limits)
+        const Project::AssetImport::ImportLimits& limits, const std::string& materialVariant)
     {
         Builder builder(std::move(snapshot), projectRoot, limits);
         if (!builder.snapshot || projectRoot.empty() || materialRecord.id.empty() ||
@@ -262,7 +269,7 @@ namespace GPlatform::Resources
             return std::move(builder.graph);
         }
 
-        auto material = Project::AssetPipeline::ImportMtl(resolvedMaterial.absolutePath);
+        auto material = Project::AssetPipeline::ImportMtl(resolvedMaterial.absolutePath, materialVariant);
         if (!material)
         {
             builder.graph.error = "Material source could not be parsed while building its dependency graph.";
@@ -271,9 +278,10 @@ namespace GPlatform::Resources
 
         auto& binding = builder.BindingFor(material->name);
         binding.materialAssetId = materialRecord.id;
+        binding.materialVariant = materialVariant;
         if (!material->diffuseTexture.empty() &&
             !builder.AddTexture(materialRecord, SnapshotAssetKind::Material,
-                resolvedMaterial.absolutePath, material->diffuseTexture, binding.textureAssetId))
+                resolvedMaterial.absolutePath, material->diffuseTexture, binding.textureAssetId, materialVariant))
             return std::move(builder.graph);
         return std::move(builder.graph);
     }
