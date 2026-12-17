@@ -139,7 +139,7 @@ else()
 endif()
 
 # Export both independent audio and runtime targets as one relocatable package.
-install(TARGETS GPlatformAudio GPlatformRuntime GPlatformLevel1EventBus GPlatformDiagnostics GPlatformTransactionalSceneSave
+install(TARGETS GPlatformAudio GPlatformRuntime GPlatformMediaMetadataExtraction GPlatformLevel1EventBus GPlatformDiagnostics GPlatformTransactionalSceneSave
     EXPORT GPlatformRuntimeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
