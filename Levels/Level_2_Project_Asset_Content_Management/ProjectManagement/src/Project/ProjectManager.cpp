@@ -35,10 +35,12 @@ namespace GPlatform::Project
                     return false;
             }
 
+            const auto creationId = Core::NewGuid();
+            const std::wstring wideCreationId(creationId.begin(), creationId.end());
             const auto staging = root.parent_path() /
-                (root.filename().wstring() + L".gplatform-create-" + Core::NewGuid());
+                (root.filename().wstring() + L".gplatform-create-" + wideCreationId);
             const auto displaced = root.parent_path() /
-                (root.filename().wstring() + L".gplatform-empty-" + Core::NewGuid());
+                (root.filename().wstring() + L".gplatform-empty-" + wideCreationId);
             const auto cleanup = [&]() noexcept
             {
                 std::error_code ignored;
