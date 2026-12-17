@@ -116,6 +116,8 @@ void AssetImportFileWatcher::Run() noexcept
     overlapped.hEvent=event;
     while(m_running.load(std::memory_order_acquire)) {
         ResetEvent(event);
+        overlapped.Internal=0;
+        overlapped.InternalHigh=0;
         overlapped.Offset=0;
         overlapped.OffsetHigh=0;
         DWORD bytes=0;
