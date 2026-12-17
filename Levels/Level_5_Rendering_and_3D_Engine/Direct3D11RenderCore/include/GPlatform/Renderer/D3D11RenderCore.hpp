@@ -26,8 +26,9 @@ namespace GPlatform::Renderer
         void Present(bool vsync) noexcept;
         [[nodiscard]] bool RecoverDevice() noexcept;
         [[nodiscard]] bool ReportDeviceFailure(HRESULT reason) noexcept;
-        void RegisterDeviceResourceCallbacks(std::function<void()> onLost,
+        [[nodiscard]] std::uint64_t RegisterDeviceResourceCallbacks(std::function<void()> onLost,
             std::function<bool(ID3D11Device*, std::uint64_t)> onRestored);
+        void UnregisterDeviceResourceCallbacks(std::uint64_t callbackId) noexcept;
         [[nodiscard]] D3D11GpuLifetime& GpuLifetime() noexcept { return m_gpuLifetime; }
         [[nodiscard]] bool IsDeviceLost() const noexcept { return m_deviceLost; }
         [[nodiscard]] HRESULT DeviceFailureReason() const noexcept { return m_deviceFailureReason; }
@@ -75,9 +76,11 @@ namespace GPlatform::Renderer
         D3D11GpuLifetime m_gpuLifetime;
         struct DeviceResourceCallbacks
         {
+            std::uint64_t id = 0;
             std::function<void()> onLost;
             std::function<bool(ID3D11Device*, std::uint64_t)> onRestored;
         };
         std::vector<DeviceResourceCallbacks> m_resourceCallbacks;
+        std::uint64_t m_nextResourceCallbackId = 1;
     };
 }
