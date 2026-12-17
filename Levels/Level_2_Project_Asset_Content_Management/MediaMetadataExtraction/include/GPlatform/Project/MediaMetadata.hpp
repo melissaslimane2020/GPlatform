@@ -48,6 +48,12 @@ namespace GPlatform::Project
 
     // Values are sourced from a decoder/provider. Zero or empty remains
     // "not reported"; this model never manufactures technical facts.
+    struct IccProfileDescriptor
+    {
+        std::uint32_t declaredProfileBytes = 0;
+        std::string deviceClass, colorSpace, connectionSpace, renderingIntent, profileVersion;
+        bool headerValid = false;
+    };
     struct MediaStreamMetadata
     {
         std::uint32_t streamIndex = 0;
@@ -60,6 +66,10 @@ namespace GPlatform::Project
         std::uint32_t sampleRate = 0;
         std::uint32_t channels = 0;
         std::uint32_t bitsPerSample = 0;
+        std::uint32_t averageBitrate = 0, channelMask = 0;
+        std::uint64_t duration100ns = 0;
+        std::string colorPrimaries, transferFunction, yuvMatrix, nominalRange;
+        bool hdrTransfer = false;
     };
 
     struct AssetMetadata
@@ -81,6 +91,10 @@ namespace GPlatform::Project
         std::vector<MetadataTag> typedMetadataTags;
         std::vector<MediaStreamMetadata> streams;
         std::vector<MetadataFieldProvenance> fieldProvenance;
+        IccProfileDescriptor iccProfile;
+        std::string imageColorSpace, imageColorContextType;
+        std::uint32_t averageBitrate = 0, audioChannelMask = 0;
+        bool hdrContent = false;
         bool imageMetadataAvailable = false;
         bool mediaMetadataAvailable = false;
     };
