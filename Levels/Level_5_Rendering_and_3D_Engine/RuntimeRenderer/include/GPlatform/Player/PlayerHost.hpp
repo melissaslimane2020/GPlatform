@@ -26,6 +26,8 @@ namespace GPlatform::Player
 
         [[nodiscard]] bool Initialize(HINSTANCE instance, int showCommand,
             const std::filesystem::path& contentPath);
+        [[nodiscard]] bool Start();
+        void Stop() noexcept;
         [[nodiscard]] int Run();
         void RequestStop() noexcept;
         void Shutdown() noexcept;
