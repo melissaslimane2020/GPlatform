@@ -14,7 +14,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformMediaProcessingTests
         tests/MediaProcessingTests.cpp
     )
-    target_link_libraries(GPlatformMediaProcessingTests PRIVATE GPlatformRuntime)
+    target_link_libraries(GPlatformMediaProcessingTests PRIVATE GPlatformRuntime windowscodecs ole32)
     target_compile_options(GPlatformMediaProcessingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.AsyncMediaProcessing COMMAND GPlatformMediaProcessingTests)
     set_tests_properties(GPlatform.AsyncMediaProcessing PROPERTIES
