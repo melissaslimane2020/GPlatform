@@ -7,6 +7,7 @@ This directory is the single authoritative home for GPlatform's Asset Reference 
 ## Ownership
 
 - Public API: `include/GPlatform/Project/AssetReferenceResolver.hpp`
+- Shared durable identity contract: `include/GPlatform/Project/AssetReference.hpp` (consumed by AssetRegistry, Scene and Timeline).
 - Implementation: `src/AssetReferenceResolver.cpp`
 - Tests: `tests/AssetReferenceResolutionTests.cpp`
 
