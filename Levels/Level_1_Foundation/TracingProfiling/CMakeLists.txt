@@ -2,6 +2,7 @@ add_library(GPlatformLevel1TracingProfiling
     src/Tracing/Tracing.cpp
     src/Profiling/Profiler.cpp
     src/Telemetry/Telemetry.cpp
+    src/Export/ChromeTraceExporter.cpp
     Engine/src/Diagnostics/Profiler.cpp
     Engine/src/Diagnostics/Trace.cpp
     Engine/src/Diagnostics/ContinuousPerformanceIntelligence.cpp
