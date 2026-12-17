@@ -123,6 +123,16 @@ int main(){
  Engine::MemoryManager configured_memory(memory_config);
  assert(configured_memory.resource_snapshot().global_limit == 1024);
  assert(configured_memory.default_arena_size() == 256);
+ assert(configured_memory.create_arena("frame-default"));
+ auto* configured_arena = configured_memory.arena("frame-default");
+ assert(configured_arena && configured_arena->capacity() == 256);
+ assert(configured_memory.resource_snapshot().global_used == 256);
+ assert(configured_memory.live_bytes() == 256);
+ assert(configured_arena->allocate(64, 32));
+ assert(!configured_memory.create_arena("frame-default"));
+ assert(configured_memory.create_arena("scratch", 128));
+ assert(configured_memory.arena("scratch")->capacity() == 128);
+ assert(configured_memory.resource_snapshot().global_used == 384);
  Engine::ResourceManager bounded_resources(memory_config);
  auto bounded_a = bounded_resources.create<TestResource>(1);
  auto bounded_b = bounded_resources.create<TestResource>(2);
