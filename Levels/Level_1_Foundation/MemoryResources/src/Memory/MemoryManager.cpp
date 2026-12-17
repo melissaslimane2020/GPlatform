@@ -19,9 +19,9 @@ MemoryManager::~MemoryManager(){
  for(const auto& [p,a]:categorized_live_)heap_.deallocate(p,a.record.bytes,a.record.alignment);
  categorized_live_.clear();
 }
-Result<void> MemoryManager::create_pool(std::string name,std::size_t block,std::size_t count){
- if(name.empty()||!block||!count)return Result<void>::failure(ErrorCode::InvalidArgument,"Pool name, block size and capacity must be non-zero");
- {std::lock_guard l(mutex_);if(pools_.contains(name))return Result<void>::failure(ErrorCode::AlreadyExists,"Pool already exists",name);}
+MemoryResult MemoryManager::create_pool(std::string name,std::size_t block,std::size_t count){
+ if(name.empty()||!block||!count)return MemoryResult::failure(MemoryErrorCode::InvalidArgument,"Pool name, block size and capacity must be non-zero");
+ {std::lock_guard l(mutex_);if(pools_.contains(name))return MemoryResult::failure(MemoryErrorCode::AlreadyExists,"Pool already exists",name);}
  const std::size_t alignment=alignof(std::max_align_t);
  std::size_t normalized=std::max(block,sizeof(void*));
  if(normalized>std::numeric_limits<std::size_t>::max()-(alignment-1))return Result<void>::failure(ErrorCode::InvalidArgument,"Pool block alignment overflows size_t",name);
@@ -31,15 +31,15 @@ Result<void> MemoryManager::create_pool(std::string name,std::size_t block,std::
  const std::string category="pool:"+name;
  if(!governor_.set_category_limit(category,bytes))return Result<void>::failure(ErrorCode::InvalidArgument,"Pool quota cannot be reduced below active usage",name);
  auto reservation=governor_.try_reserve(category,bytes);
- if(!reservation)return Result<void>::failure(ErrorCode::Internal,"Resource quota rejected pool backing storage",name);
+ if(!reservation)return MemoryResult::failure(MemoryErrorCode::Internal,"Resource quota rejected pool backing storage",name);
  std::unique_ptr<PoolAllocator> p;
  try{p=std::make_unique<PoolAllocator>(block,count,heap_);}catch(const std::exception& e){return Result<void>::failure(ErrorCode::Internal,e.what(),name);}
  std::lock_guard l(mutex_);
  if(pools_.contains(name))return Result<void>::failure(ErrorCode::AlreadyExists,"Pool already exists",name);
  pools_.emplace(std::move(name),PoolEntry{std::move(reservation),std::move(p)});
- return Result<void>::success();
+ return MemoryResult::success();
 }
-Result<void> MemoryManager::create_arena(std::string name, std::size_t bytes) {
+MemoryResult MemoryManager::create_arena(std::string name, std::size_t bytes) {
  if (name.empty())
   return Result<void>::failure(ErrorCode::InvalidArgument, "Arena name must not be empty");
  if (bytes == 0) bytes = default_arena_size_;
