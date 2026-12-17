@@ -166,20 +166,20 @@ namespace
     {
     public:
         RetryBackend() : m_inner(GPlatform::Project::CreateDefaultMediaProcessingBackend()) {}
-        bool ComputeSha256(const fs::path& source, const std::atomic_bool& cancelled,
+        bool ComputeSha256(const std::filesystem::path& source, const std::atomic_bool& cancelled,
             std::string& digest, const std::function<void(unsigned)>& progress) override
         {
             if (m_calls.fetch_add(1) < 2) return false;
             return m_inner->ComputeSha256(source, cancelled, digest, progress);
         }
-        bool WriteImageThumbnail(const fs::path& s, const fs::path& d, const std::atomic_bool& c) override
+        bool WriteImageThumbnail(const std::filesystem::path& s, const std::filesystem::path& d, const std::atomic_bool& c) override
         { return m_inner->WriteImageThumbnail(s, d, c); }
-        bool BuildAudioWaveform(const fs::path& s, const fs::path& d, const std::atomic_bool& c,
+        bool BuildAudioWaveform(const std::filesystem::path& s, const std::filesystem::path& d, const std::atomic_bool& c,
             std::uint64_t duration, std::vector<float>& p, std::vector<float>& rms) override
         { return m_inner->BuildAudioWaveform(s, d, c, duration, p, rms); }
-        bool WriteVideoThumbnail(const fs::path& s, const fs::path& d, const std::atomic_bool& c) override
+        bool WriteVideoThumbnail(const std::filesystem::path& s, const std::filesystem::path& d, const std::atomic_bool& c) override
         { return m_inner->WriteVideoThumbnail(s, d, c); }
-        bool PublishAtomically(const fs::path& s, const fs::path& d) override
+        bool PublishAtomically(const std::filesystem::path& s, const std::filesystem::path& d) override
         { return m_inner->PublishAtomically(s, d); }
     private:
         std::unique_ptr<GPlatform::Project::IMediaProcessingBackend> m_inner;
@@ -190,7 +190,7 @@ namespace
     {
     public:
         GatedBackend() : m_inner(GPlatform::Project::CreateDefaultMediaProcessingBackend()) {}
-        bool ComputeSha256(const fs::path& source, const std::atomic_bool& cancelled,
+        bool ComputeSha256(const std::filesystem::path& source, const std::atomic_bool& cancelled,
             std::string& digest, const std::function<void(unsigned)>& progress) override
         {
             {
@@ -221,14 +221,14 @@ namespace
             std::scoped_lock lock(m_mutex);
             return m_order;
         }
-        bool WriteImageThumbnail(const fs::path& s, const fs::path& d, const std::atomic_bool& c) override
+        bool WriteImageThumbnail(const std::filesystem::path& s, const std::filesystem::path& d, const std::atomic_bool& c) override
         { return m_inner->WriteImageThumbnail(s, d, c); }
-        bool BuildAudioWaveform(const fs::path& s, const fs::path& d, const std::atomic_bool& c,
+        bool BuildAudioWaveform(const std::filesystem::path& s, const std::filesystem::path& d, const std::atomic_bool& c,
             std::uint64_t duration, std::vector<float>& p, std::vector<float>& rms) override
         { return m_inner->BuildAudioWaveform(s, d, c, duration, p, rms); }
-        bool WriteVideoThumbnail(const fs::path& s, const fs::path& d, const std::atomic_bool& c) override
+        bool WriteVideoThumbnail(const std::filesystem::path& s, const std::filesystem::path& d, const std::atomic_bool& c) override
         { return m_inner->WriteVideoThumbnail(s, d, c); }
-        bool PublishAtomically(const fs::path& s, const fs::path& d) override
+        bool PublishAtomically(const std::filesystem::path& s, const std::filesystem::path& d) override
         { return m_inner->PublishAtomically(s, d); }
     private:
         std::unique_ptr<GPlatform::Project::IMediaProcessingBackend> m_inner;
