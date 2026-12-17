@@ -19,7 +19,7 @@ namespace GPlatform::Project
     };
 
     // Per-format extractors report only references that are actually serialized
-    // by the asset format. Unknown binary formats deliberately report no edges.
+    // by the asset format. Formats without a registered parser are reported as unsupported.
     class DependencyExtractorRegistry final
     {
     public:
