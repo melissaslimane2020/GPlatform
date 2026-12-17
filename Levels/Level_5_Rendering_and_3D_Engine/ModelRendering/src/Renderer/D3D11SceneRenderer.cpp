@@ -176,25 +176,37 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
     {
         if (guid.empty() || !material || !m_core.Device()) return false;
         if (m_gpuMaterials.contains(guid)) return true;
+
         GPUModelResource::Batch resource;
-        resource.diffuse[0] = material->diffuseColor[0]; resource.diffuse[1] = material->diffuseColor[1];
-        resource.diffuse[2] = material->diffuseColor[2]; resource.diffuse[3] = material->opacity;
-        if (material->embeddedDiffuseTexture || !material->diffuseTexture.empty())
+        resource.diffuse[0] = material->diffuseColor[0];
+        resource.diffuse[1] = material->diffuseColor[1];
+        resource.diffuse[2] = material->diffuseColor[2];
+        resource.diffuse[3] = material->opacity;
+        if (!material->diffuseTextureAssetId.empty())
         {
-            auto texture = material->embeddedDiffuseTexture ? material->embeddedDiffuseTexture
-                : Project::AssetPipeline::ImportTexture(material->diffuseTexture);
-            if (texture && texture->width && texture->height)
-            {
-                D3D11_TEXTURE2D_DESC desc{}; desc.Width = texture->width; desc.Height = texture->height;
-                desc.MipLevels = 1; desc.ArraySize = 1; desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-                desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_DEFAULT; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                D3D11_SUBRESOURCE_DATA data{}; data.pSysMem = texture->rgba8.data(); data.SysMemPitch = texture->width * 4;
-                Microsoft::WRL::ComPtr<ID3D11Texture2D> gpuTexture;
-                if (m_core.CreateTexture2D(desc, &data, &gpuTexture))
-                    (void)m_core.CreateShaderResourceView(gpuTexture.Get(), nullptr, &resource.texture);
-            }
+            m_materialTextureAssetIds.insert_or_assign(guid, material->diffuseTextureAssetId);
+            const auto texture = m_gpuTextureAssets.find(material->diffuseTextureAssetId);
+            if (texture != m_gpuTextureAssets.end()) resource.texture = texture->second;
         }
-        try { m_gpuMaterials.emplace(guid, std::move(resource)); return true; } catch (...) { return false; }
+
+        try
+        {
+            const auto inserted = m_gpuMaterials.emplace(guid, std::move(resource));
+            if (!inserted.second) return true;
+            for (auto& [modelId, model] : m_gpuModels)
+            {
+                (void)modelId;
+                for (auto& batch : model.batches)
+                {
+                    if (batch.materialAssetId != guid) continue;
+                    std::copy(std::begin(inserted.first->second.diffuse),
+                        std::end(inserted.first->second.diffuse), std::begin(batch.diffuse));
+                    batch.texture = inserted.first->second.texture;
+                }
+            }
+            return true;
+        }
+        catch (...) { return false; }
     }
 
     bool D3D11SceneRenderer::SetTextureAsset(const std::string& guid,
@@ -202,26 +214,99 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
     {
         if (guid.empty() || !texture || !m_core.Device() || !texture->width || !texture->height ||
             texture->rgba8.size() != static_cast<std::size_t>(texture->width) * texture->height * 4) return false;
-        if (m_gpuTextureAssets.contains(guid)) return true;
-        D3D11_TEXTURE2D_DESC desc{}; desc.Width = texture->width; desc.Height = texture->height;
-        desc.MipLevels = 1; desc.ArraySize = 1; desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_DEFAULT; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        D3D11_SUBRESOURCE_DATA data{}; data.pSysMem = texture->rgba8.data(); data.SysMemPitch = texture->width * 4;
-        Microsoft::WRL::ComPtr<ID3D11Texture2D> gpuTexture; Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
-        if (!m_core.CreateTexture2D(desc, &data, &gpuTexture) ||
-            !m_core.CreateShaderResourceView(gpuTexture.Get(), nullptr, &view)) return false;
-        try { m_gpuTextureAssets.emplace(guid, std::move(view)); return true; } catch (...) { return false; }
+        if (!m_gpuTextureAssets.contains(guid))
+        {
+            D3D11_TEXTURE2D_DESC desc{}; desc.Width = texture->width; desc.Height = texture->height;
+            desc.MipLevels = 1; desc.ArraySize = 1; desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_DEFAULT; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            D3D11_SUBRESOURCE_DATA data{}; data.pSysMem = texture->rgba8.data(); data.SysMemPitch = texture->width * 4;
+            Microsoft::WRL::ComPtr<ID3D11Texture2D> gpuTexture;
+            Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
+            if (!m_core.CreateTexture2D(desc, &data, &gpuTexture) ||
+                !m_core.CreateShaderResourceView(gpuTexture.Get(), nullptr, &view)) return false;
+            try { m_gpuTextureAssets.emplace(guid, std::move(view)); }
+            catch (...) { return false; }
+        }
+
+        const auto textureView = m_gpuTextureAssets.find(guid);
+        if (textureView == m_gpuTextureAssets.end()) return false;
+        for (const auto& [materialId, textureId] : m_materialTextureAssetIds)
+        {
+            if (textureId != guid) continue;
+            const auto material = m_gpuMaterials.find(materialId);
+            if (material != m_gpuMaterials.end()) material->second.texture = textureView->second;
+        }
+        for (auto& [modelId, model] : m_gpuModels)
+        {
+            (void)modelId;
+            for (auto& batch : model.batches)
+            {
+                if (batch.materialAssetId.empty() && batch.textureAssetId == guid)
+                    batch.texture = textureView->second;
+                else if (!batch.materialAssetId.empty())
+                {
+                    const auto material = m_gpuMaterials.find(batch.materialAssetId);
+                    if (material != m_gpuMaterials.end())
+                    {
+                        std::copy(std::begin(material->second.diffuse),
+                            std::end(material->second.diffuse), std::begin(batch.diffuse));
+                        batch.texture = material->second.texture;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
-    void D3D11SceneRenderer::RemoveModelAsset(const std::string& assetGuid) noexcept { m_gpuModels.erase(assetGuid); }
-    void D3D11SceneRenderer::RemoveMaterialAsset(const std::string& guid) noexcept { m_gpuMaterials.erase(guid); }
-    void D3D11SceneRenderer::RemoveTextureAsset(const std::string& guid) noexcept { m_gpuTextureAssets.erase(guid); }
+    void D3D11SceneRenderer::RemoveModelAsset(const std::string& assetGuid) noexcept
+    {
+        m_gpuModels.erase(assetGuid);
+    }
+
+    void D3D11SceneRenderer::RemoveMaterialAsset(const std::string& guid) noexcept
+    {
+        m_gpuMaterials.erase(guid);
+        m_materialTextureAssetIds.erase(guid);
+        for (auto& [modelId, model] : m_gpuModels)
+        {
+            (void)modelId;
+            for (auto& batch : model.batches)
+                if (batch.materialAssetId == guid)
+                {
+                    batch.materialAssetId.clear();
+                    batch.diffuse[0] = batch.diffuse[1] = batch.diffuse[2] = batch.diffuse[3] = 1.0f;
+                }
+        }
+    }
+
+    void D3D11SceneRenderer::RemoveTextureAsset(const std::string& guid) noexcept
+    {
+        m_gpuTextureAssets.erase(guid);
+        for (auto& [materialId, textureId] : m_materialTextureAssetIds)
+        {
+            (void)materialId;
+            (void)textureId;
+        }
+        for (auto& [materialId, material] : m_gpuMaterials)
+        {
+            const auto textureId = m_materialTextureAssetIds.find(materialId);
+            if (textureId != m_materialTextureAssetIds.end() && textureId->second == guid)
+                material.texture.Reset();
+        }
+        for (auto& [modelId, model] : m_gpuModels)
+        {
+            (void)modelId;
+            for (auto& batch : model.batches)
+                if (batch.textureAssetId == guid) batch.texture.Reset();
+        }
+    }
 
 void D3D11SceneRenderer::ClearModelAssets() noexcept
     {
         m_gpuModels.clear();
         m_gpuMaterials.clear();
         m_gpuTextureAssets.clear();
+        m_materialTextureAssetIds.clear();
         m_gpuTextures.clear();
     }
 
@@ -310,41 +395,58 @@ bool D3D11SceneRenderer::UploadModel(const Project::MeshAsset& mesh, GPUModelRes
                     [&](const Project::MaterialDefinition& value) { return value.name == range.materialName; });
                 if (material != mesh.materials.end())
                 {
+                    batch.materialAssetId = material->materialAssetId;
+                    batch.textureAssetId = material->diffuseTextureAssetId;
                     batch.diffuse[0] = material->diffuseColor[0];
                     batch.diffuse[1] = material->diffuseColor[1];
                     batch.diffuse[2] = material->diffuseColor[2];
                     batch.diffuse[3] = material->opacity;
-                    if (material->embeddedDiffuseTexture || !material->diffuseTexture.empty())
+
+                    if (!batch.materialAssetId.empty())
                     {
-                        const auto texturePath = material->diffuseTexture.lexically_normal();
-                        const auto textureKey = material->embeddedDiffuseTexture
-                            ? std::wstring(L"embedded:") + std::to_wstring(reinterpret_cast<std::uintptr_t>(material->embeddedDiffuseTexture.get()))
-                            : texturePath.wstring();
+                        const auto materialAsset = m_gpuMaterials.find(batch.materialAssetId);
+                        if (materialAsset != m_gpuMaterials.end())
+                        {
+                            std::copy(std::begin(materialAsset->second.diffuse),
+                                std::end(materialAsset->second.diffuse), std::begin(batch.diffuse));
+                            batch.texture = materialAsset->second.texture;
+                        }
+                    }
+                    if (!batch.textureAssetId.empty())
+                    {
+                        const auto textureAsset = m_gpuTextureAssets.find(batch.textureAssetId);
+                        if (textureAsset != m_gpuTextureAssets.end()) batch.texture = textureAsset->second;
+                    }
+
+                    // Embedded Interchange textures are already decoded by the importer.
+                    // External files are never decoded here; they arrive through texture assets.
+                    if (material->embeddedDiffuseTexture &&
+                        material->embeddedDiffuseTexture->width > 0 &&
+                        material->embeddedDiffuseTexture->height > 0)
+                    {
+                        const auto textureKey = std::wstring(L"embedded:") +
+                            std::to_wstring(reinterpret_cast<std::uintptr_t>(material->embeddedDiffuseTexture.get()));
                         auto cachedTexture = m_gpuTextures.find(textureKey);
                         if (cachedTexture == m_gpuTextures.end())
                         {
-                            auto texture = material->embeddedDiffuseTexture ? material->embeddedDiffuseTexture
-                                : Project::AssetPipeline::ImportTexture(texturePath);
-                            if (texture && texture->width > 0 && texture->height > 0)
-                            {
-                                D3D11_TEXTURE2D_DESC textureDescription{};
-                                textureDescription.Width = texture->width;
-                                textureDescription.Height = texture->height;
-                                textureDescription.MipLevels = 1;
-                                textureDescription.ArraySize = 1;
-                                textureDescription.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-                                textureDescription.SampleDesc.Count = 1;
-                                textureDescription.Usage = D3D11_USAGE_DEFAULT;
-                                textureDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                                D3D11_SUBRESOURCE_DATA textureData{};
-                                textureData.pSysMem = texture->rgba8.data();
-                                textureData.SysMemPitch = texture->width * 4;
-                                ComPtr<ID3D11Texture2D> gpuTexture;
-                                ComPtr<ID3D11ShaderResourceView> textureView;
-                                if (m_core.CreateTexture2D(textureDescription, &textureData, &gpuTexture) &&
-                                    m_core.CreateShaderResourceView(gpuTexture.Get(), nullptr, &textureView))
-                                    cachedTexture = m_gpuTextures.emplace(textureKey, std::move(textureView)).first;
-                            }
+                            const auto& texture = material->embeddedDiffuseTexture;
+                            D3D11_TEXTURE2D_DESC textureDescription{};
+                            textureDescription.Width = texture->width;
+                            textureDescription.Height = texture->height;
+                            textureDescription.MipLevels = 1;
+                            textureDescription.ArraySize = 1;
+                            textureDescription.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                            textureDescription.SampleDesc.Count = 1;
+                            textureDescription.Usage = D3D11_USAGE_DEFAULT;
+                            textureDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                            D3D11_SUBRESOURCE_DATA textureData{};
+                            textureData.pSysMem = texture->rgba8.data();
+                            textureData.SysMemPitch = texture->width * 4;
+                            ComPtr<ID3D11Texture2D> gpuTexture;
+                            ComPtr<ID3D11ShaderResourceView> textureView;
+                            if (m_core.CreateTexture2D(textureDescription, &textureData, &gpuTexture) &&
+                                m_core.CreateShaderResourceView(gpuTexture.Get(), nullptr, &textureView))
+                                cachedTexture = m_gpuTextures.emplace(textureKey, std::move(textureView)).first;
                         }
                         if (cachedTexture != m_gpuTextures.end()) batch.texture = cachedTexture->second;
                     }
