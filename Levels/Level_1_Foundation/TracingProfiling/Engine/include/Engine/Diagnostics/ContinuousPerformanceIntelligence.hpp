@@ -18,6 +18,25 @@ struct PerformancePolicy {
     double regression_threshold{0.05};
     double noise_multiplier{3.0};
 };
+struct EnvironmentFingerprint {
+    std::string platform, architecture, build_type, compiler, compiler_version;
+    std::string workload, configuration, cpu_model, gpu_model, driver_version;
+    [[nodiscard]] bool IsComplete() const noexcept {
+        return !platform.empty() && !architecture.empty() && !build_type.empty() &&
+            !compiler.empty() && !compiler_version.empty() && !workload.empty() &&
+            !configuration.empty();
+    }
+    [[nodiscard]] std::string CanonicalKey() const {
+        std::string key;
+        const auto append = [&key](const std::string& value) {
+            key += std::to_string(value.size()); key.push_back(':'); key += value; key.push_back('|');
+        };
+        append(platform); append(architecture); append(build_type); append(compiler);
+        append(compiler_version); append(workload); append(configuration);
+        append(cpu_model); append(gpu_model); append(driver_version);
+        return key;
+    }
+};
 struct PerformanceAssessment {
     std::string metric;
     std::string environment;
@@ -50,7 +69,21 @@ public:
     explicit ContinuousPerformanceIntelligence(PerformancePolicy policy = {});
     Result<void> establish_baseline(std::string_view metric, std::string_view environment,
         const std::vector<double>& samples, PerformanceDirection direction);
+    Result<void> establish_baseline(std::string_view metric, const EnvironmentFingerprint& environment,
+        const std::vector<double>& samples, PerformanceDirection direction) {
+        if (!environment.IsComplete())
+            return Result<void>::failure(ErrorCode::InvalidArgument, "Environment fingerprint is incomplete");
+        return establish_baseline(metric, environment.CanonicalKey(), samples, direction);
+    }
     Result<PerformanceAssessment> observe(const PerformanceObservation& observation);
+    Result<PerformanceAssessment> observe(const PerformanceObservation& observation,
+        const EnvironmentFingerprint& environment) {
+        if (!environment.IsComplete())
+            return Result<PerformanceAssessment>::failure(ErrorCode::InvalidArgument, "Environment fingerprint is incomplete");
+        auto matched = observation;
+        matched.environment = environment.CanonicalKey();
+        return observe(matched);
+    }
     std::vector<PerformanceAssessment> snapshot() const;
     std::uint64_t dropped_history() const;
     std::string export_csv() const;
