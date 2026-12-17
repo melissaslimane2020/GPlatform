@@ -1,5 +1,6 @@
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/AssetImport/SecureAssetPathResolver.hpp"
+#include "GPlatform/Project/AssetImport/ImageDecoder.hpp"
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 
 #if GPLATFORM_HAS_ASSIMP
@@ -9,9 +10,6 @@
 #include <assimp/scene.h>
 #endif
 
-#include <Windows.h>
-#include <wincodec.h>
-#include <wrl/client.h>
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +18,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <span>
 #include <system_error>
 #include <string_view>
 #include <utility>
@@ -210,54 +209,30 @@ namespace GPlatform::Project
 
         std::shared_ptr<TextureAsset> DecodeEmbeddedTexture(const aiTexture& embedded, const AssetImport::ImportLimits& limits)
         {
-            auto texture = std::make_shared<TextureAsset>();
-            if (embedded.mHeight > 0)
-            {
-                if (!embedded.pcData || embedded.mWidth == 0 || embedded.mHeight == 0 ||
-                    embedded.mWidth > limits.maxImageDimension || embedded.mHeight > limits.maxImageDimension) return {};
-                const std::uint64_t bytes = static_cast<std::uint64_t>(embedded.mWidth) * embedded.mHeight * 4;
-                if (bytes > limits.maxDecodedImageBytes) return {};
-                texture->width = embedded.mWidth;
-                texture->height = embedded.mHeight;
+            auto texture=std::make_shared<TextureAsset>();
+            if(embedded.mHeight>0) {
+                if(!embedded.pcData||embedded.mWidth==0||embedded.mHeight==0||
+                   embedded.mWidth>limits.maxImageDimension||embedded.mHeight>limits.maxImageDimension) return {};
+                const std::uint64_t bytes=static_cast<std::uint64_t>(embedded.mWidth)*embedded.mHeight*4;
+                if(bytes>limits.maxDecodedImageBytes) return {};
+                texture->width=embedded.mWidth; texture->height=embedded.mHeight;
                 texture->rgba8.resize(static_cast<std::size_t>(bytes));
-                for (std::size_t i = 0; i < static_cast<std::size_t>(embedded.mWidth) * embedded.mHeight; ++i)
-                {
-                    texture->rgba8[i * 4 + 0] = embedded.pcData[i].r;
-                    texture->rgba8[i * 4 + 1] = embedded.pcData[i].g;
-                    texture->rgba8[i * 4 + 2] = embedded.pcData[i].b;
-                    texture->rgba8[i * 4 + 3] = embedded.pcData[i].a;
+                for(std::size_t i=0;i<static_cast<std::size_t>(embedded.mWidth)*embedded.mHeight;++i) {
+                    texture->rgba8[i*4+0]=embedded.pcData[i].r;
+                    texture->rgba8[i*4+1]=embedded.pcData[i].g;
+                    texture->rgba8[i*4+2]=embedded.pcData[i].b;
+                    texture->rgba8[i*4+3]=embedded.pcData[i].a;
                 }
                 return texture;
             }
-            if (!embedded.pcData || embedded.mWidth == 0 ||
-                embedded.mWidth > limits.maxSourceFileBytes || embedded.mWidth > (std::numeric_limits<DWORD>::max)())
-                return {};
-            using Microsoft::WRL::ComPtr;
-            std::vector<BYTE> encoded(embedded.mWidth);
-            std::memcpy(encoded.data(), embedded.pcData, embedded.mWidth);
-            ComPtr<IWICImagingFactory> factory;
-            if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                IID_PPV_ARGS(&factory)))) return {};
-            ComPtr<IWICStream> stream;
-            if (FAILED(factory->CreateStream(&stream)) ||
-                FAILED(stream->InitializeFromMemory(encoded.data(), static_cast<DWORD>(encoded.size())))) return {};
-            ComPtr<IWICBitmapDecoder> decoder;
-            if (FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder))) return {};
-            ComPtr<IWICBitmapFrameDecode> frame;
-            if (FAILED(decoder->GetFrame(0, &frame))) return {};
-            UINT width = 0, height = 0;
-            if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 ||
-                width > limits.maxImageDimension || height > limits.maxImageDimension) return {};
-            const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
-            if (byteCount > limits.maxDecodedImageBytes) return {};
-            ComPtr<IWICFormatConverter> converter;
-            if (FAILED(factory->CreateFormatConverter(&converter)) ||
-                FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
-                    WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) return {};
-            texture->width = width;
-            texture->height = height;
-            texture->rgba8.resize(static_cast<std::size_t>(byteCount));
-            if (FAILED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(byteCount), texture->rgba8.data()))) return {};
+            if(!embedded.pcData||embedded.mWidth==0||embedded.mWidth>limits.maxSourceFileBytes) return {};
+            const auto* bytes=reinterpret_cast<const std::byte*>(embedded.pcData);
+            const std::span<const std::byte> encoded(bytes,embedded.mWidth);
+            AssetImport::ImageDecoderRegistry decoders;
+            const auto decoded=decoders.Decode(encoded,{limits.maxSourceFileBytes,limits.maxDecodedImageBytes,limits.maxImageDimension});
+            if(!decoded) return {};
+            texture->width=decoded.value->width; texture->height=decoded.value->height;
+            texture->rgba8=decoded.value->rgba8;
             return texture;
         }
 #endif
@@ -572,31 +547,21 @@ namespace GPlatform::Project
 
     std::shared_ptr<TextureAsset> AssetPipeline::ImportTexture(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
-        if (!IsSourceWithinLimit(path, limits)) return {};
-        using Microsoft::WRL::ComPtr;
-        ComPtr<IWICImagingFactory> factory;
-        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-            IID_PPV_ARGS(&factory)))) return {};
-        ComPtr<IWICBitmapDecoder> decoder;
-        if (FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
-            WICDecodeMetadataCacheOnLoad, &decoder))) return {};
-        ComPtr<IWICBitmapFrameDecode> frame;
-        if (FAILED(decoder->GetFrame(0, &frame))) return {};
-        UINT width = 0, height = 0;
-        if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 ||
-            width > limits.maxImageDimension || height > limits.maxImageDimension) return {};
-        const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
-        if (byteCount > limits.maxDecodedImageBytes) return {};
-        ComPtr<IWICFormatConverter> converter;
-        if (FAILED(factory->CreateFormatConverter(&converter))) return {};
-        if (FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
-            WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) return {};
-        auto texture = std::make_shared<TextureAsset>();
-        texture->width = width;
-        texture->height = height;
-        texture->sourcePath = path;
-        texture->rgba8.resize(static_cast<std::size_t>(byteCount));
-        if (FAILED(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(byteCount), texture->rgba8.data()))) return {};
+        if(!IsSourceWithinLimit(path,limits)) return {};
+        std::error_code error;
+        const auto size=std::filesystem::file_size(path,error);
+        if(error||size==0||size>limits.maxSourceFileBytes||
+           size>static_cast<std::uintmax_t>((std::numeric_limits<std::size_t>::max)())) return {};
+        std::ifstream input(path,std::ios::binary);
+        if(!input) return {};
+        std::vector<std::byte> encoded(static_cast<std::size_t>(size));
+        if(!input.read(reinterpret_cast<char*>(encoded.data()),static_cast<std::streamsize>(encoded.size()))) return {};
+        AssetImport::ImageDecoderRegistry decoders;
+        const auto decoded=decoders.Decode(encoded,{limits.maxSourceFileBytes,limits.maxDecodedImageBytes,limits.maxImageDimension});
+        if(!decoded) return {};
+        auto texture=std::make_shared<TextureAsset>();
+        texture->width=decoded.value->width; texture->height=decoded.value->height;
+        texture->rgba8=decoded.value->rgba8; texture->sourcePath=path;
         return texture;
     }
 
