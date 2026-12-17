@@ -343,9 +343,18 @@ namespace GPlatform::Project
                     assetMetadata = it->second.metadata;
                 else if (assetType == AssetType::Texture || assetType == AssetType::Audio ||
                     assetType == AssetType::Video)
+                {
                     const auto mediaKind = assetType == AssetType::Texture ? MediaKind::Image :
                         assetType == AssetType::Audio ? MediaKind::Audio : MediaKind::Video;
-                    (void)ExtractAssetMetadata(entry.path(), mediaKind, assetMetadata);
+                    MetadataExtractionRequest request{};
+                    request.sourcePath = entry.path();
+                    request.declaredKind = mediaKind;
+                    auto extraction = ExtractMetadata(request);
+                    if (extraction.HasUsableMetadata())
+                        assetMetadata = std::move(extraction.metadata);
+                }
+                // AssetRegistry is the sole content-identity owner and hashes current bytes.
+                assetMetadata.sha256 = ComputeSha256(entry.path());
 
                 discovered.push_back({it == known.end() ? Core::NewGuid() : it->second.id,
                     relative, assetType, safeSize, timestamp, std::move(assetMetadata)});
