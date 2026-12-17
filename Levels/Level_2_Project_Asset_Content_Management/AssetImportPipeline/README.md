@@ -36,7 +36,7 @@ The Asset Import Pipeline is the single authoritative implementation for convert
 - LoadModelWithDiagnostics returns a typed ImportResult with stable diagnostic stage/error codes instead of requiring callers to infer every failure from a null pointer. LoadModel, LoadTexture, LoadMaterial, and the OBJ/Assimp/native/image readers accept the same ImportLimits contract.
 - The low-level static format readers remain decoder primitives; untrusted project content should enter through the AssetPipeline facade.
 
-`AssetImport/ImportSession.hpp/.cpp` provides a real JobSystem-backed session through `Core::JobGroup`. CIR cancellation is passed through `ImporterRegistry` into Assimp's progress handler and is also checked between conversion stages; formats that do not emit Assimp progress callbacks can only be interrupted at the next stage boundary.
+`AssetImport/ImportSession.hpp/.cpp` provides a real JobSystem-backed session through `Core::JobGroup`. CIR and legacy MeshAsset Assimp imports accept the session stop token, pass it into Assimp's progress handler, and check it between conversion stages; formats that do not emit Assimp progress callbacks can only be interrupted at the next stage boundary.
 
 OBJ polygon triangulation uses Newell-normal projection and ear clipping, preserves polygon winding, tests candidate ears against remaining vertices, removes collinear ring vertices, and rejects degenerate rings instead of silently producing fan triangles.
 
