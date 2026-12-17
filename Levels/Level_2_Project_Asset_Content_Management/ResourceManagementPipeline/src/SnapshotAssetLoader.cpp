@@ -5,6 +5,21 @@
 
 namespace GPlatform::Resources
 {
+    std::shared_ptr<const SnapshotLoadedAsset> SnapshotAssetLoader::LoadEmbedded(
+        const SnapshotDependencyNode& dependency, std::stop_token cancellation)
+    {
+        if (cancellation.stop_requested() || dependency.assetId.empty()) return {};
+        auto result = std::make_shared<SnapshotLoadedAsset>();
+        result->kind = dependency.kind;
+        if (dependency.kind == SnapshotAssetKind::Material && dependency.embeddedMaterial)
+            result->value = dependency.embeddedMaterial;
+        else if (dependency.kind == SnapshotAssetKind::Texture && dependency.embeddedTexture)
+            result->value = dependency.embeddedTexture;
+        else
+            return {};
+        return result;
+    }
+
     std::shared_ptr<const SnapshotLoadedAsset> SnapshotAssetLoader::Load(
         std::shared_ptr<const Project::AssetRegistrySnapshot> snapshot,
         std::filesystem::path projectRoot, const std::string& assetId,
