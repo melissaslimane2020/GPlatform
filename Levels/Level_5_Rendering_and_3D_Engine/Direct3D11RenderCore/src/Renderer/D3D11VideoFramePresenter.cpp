@@ -210,5 +210,10 @@ namespace GPlatform::Renderer
         ReleaseGpuObjects(!m_core.IsDeviceLost());
         m_width = m_height = 0;
         m_initialized = false;
+        if (m_deviceCallbackToken != 0)
+        {
+            m_core.UnregisterDeviceResourceCallbacks(m_deviceCallbackToken);
+            m_deviceCallbackToken = 0;
+        }
     }
 }
