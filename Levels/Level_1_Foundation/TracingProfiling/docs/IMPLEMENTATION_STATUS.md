@@ -13,7 +13,7 @@ This document distinguishes code that exists from capabilities that remain unava
 - Metrics provide atomic counters, atomic gauges, bounded registry cardinality and finite-bucket histograms with explicit overflow-bucket quantile behavior.
 - Telemetry uses a preallocated bounded ring, event byte limits, validation counters and both wall-clock and monotonic timestamps.
 - MemoryMetricsAdapter reads actual Engine::MemoryManager governor snapshots (live/limit/peak bytes and cumulative reservations/rejections); it does not infer allocator usage from scene estimates.
-- The legacy Engine Trace serializer now escapes JSON control characters and clamps invalid negative durations to zero.
+- The canonical GPlatform::Diagnostics ChromeTraceExporter emits completed spans with trace/span identity and JSON escaping. The legacy Engine Trace serializer also escapes JSON control characters and clamps invalid negative durations to zero.
 - Continuous performance analysis avoids infinite ratios for zero baselines, emits schema-versioned CSV with RFC-style quote escaping, and accepts a caller-supplied matched environment fingerprint.
 - SceneProfiler reuses a bounded percentile scratch buffer, uses nth_element for P95, and labels its memory estimate as scene-owned CPU bytes while retaining the old field as a compatibility alias.
 - A CTest contract executable is registered when GPLATFORM_BUILD_TESTS is enabled. It covers API headers, lifecycle, context propagation, JobSystem/EventBus/MemoryResources adapters, bounded retention, telemetry, metrics and exporter escaping.
@@ -24,8 +24,8 @@ This document distinguishes code that exists from capabilities that remain unava
 - No GPU timestamp-query or GPU-memory backend is implemented.
 - CoreEngineRuntime frame lifecycle is not yet instrumented through a runtime-owned adapter; Runtime integration remains incomplete.
 - The legacy Engine::TraceRecorder remains a separate compatibility implementation; migration to a single canonical recorder is not complete.
-- The new TraceExporter interface does not yet have a canonical Chrome Trace/Perfetto implementation for GPlatform::Diagnostics::Tracer.
-- The legacy JSON serializer has contract assertions, but no independent JSON parser integration test has been run.
+- Perfetto and metrics JSON exporters are not implemented.
+- Canonical and legacy JSON exporters have escaping/lifecycle contract assertions, but no independent JSON parser integration test has been run.
 - Baseline persistence/version history, confidence intervals/noise classification beyond the existing median/MAD threshold, and reproducible experiment storage remain incomplete.
 - No external consumer install test, sanitizer, benchmark, build, CTest or runtime verification is claimed.
 
@@ -35,6 +35,6 @@ This document distinguishes code that exists from capabilities that remain unava
 2. Complete Runtime lifecycle/frame adapters against the Runtime-owned public contracts and add end-to-end frame traces.
 3. Add a platform-native sampling backend and report Unsupported where the OS/backend is unavailable.
 4. Implement asynchronous GPU timestamp adapters in renderer-owned code and report CPU/GPU timings separately.
-5. Implement canonical Chrome Trace/Perfetto/metrics exporters and validate output with independent parsers.
+5. Add Perfetto/metrics exporters and validate Chrome Trace output with an independent parser.
 6. Add versioned baseline storage, workload/build/hardware matching, and a confidence/noise policy.
 7. Run configured Windows builds, CTest, sanitizer/stress tests and overhead benchmarks; record exact commands and results.
