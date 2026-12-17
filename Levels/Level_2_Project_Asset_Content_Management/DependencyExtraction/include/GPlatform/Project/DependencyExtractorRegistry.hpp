@@ -37,7 +37,7 @@ namespace GPlatform::Project
         [[nodiscard]] bool RegisterSecure(AssetType type, SecureExtractor extractor);
         [[nodiscard]] bool Extract(AssetType type, const std::filesystem::path& projectRoot,
             const std::filesystem::path& assetPath,
-            std::vector<AssetDependencyReference>& dependencies, std::string& error) const;
+            std::vector<AssetDependencyReference>& dependencies, std::string& error,\n            std::stop_token cancellation = {}) const;
         // Requires every source and external dependency read to use the supplied pinned reader.
         // It deliberately fails if only an unsafe legacy extractor is registered.
         [[nodiscard]] bool ExtractSecure(AssetType type, const std::filesystem::path& projectRoot,
