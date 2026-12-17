@@ -8,6 +8,8 @@
 | `src/AssetCooker.cpp` | GPACK archive writer/extractor, path checks, hashing and integrity validation |
 | `src/ProjectExportService.cpp` | Project preflight, scene/Timeline references, dependency resolution, export manifest/report and orchestration |
 | `tools/CookerMain.cpp` | Sole `GPlatformCooker cook|extract` CLI entry point |
+| `tests/AssetCookerTests.cpp` | Real extraction contract tests for v1/v2 round-trip, traversal rejection and existing-destination preservation |
+| `tests/CMakeLists.txt` | Registers module-owned AssetCooking tests with CTest when `GPLATFORM_BUILD_TESTS` is enabled |
 | `docs/ASSET_COOKING_MASTER_PLAN_AR.md` | User-approved architecture and phased implementation plan |
 | `docs/ASSET_COOKING_PROFESSIONAL_ROADMAP.md` | Migrated prior packaging/cooker roadmap |
 | `docs/IMPLEMENTATION_STATUS.md` | Evidence-based implementation/verification status |
