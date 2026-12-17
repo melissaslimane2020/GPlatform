@@ -34,7 +34,8 @@ int main()
     assert(second.Status().Succeeded());
     assert(loadCount.load() == 1);
 
-    auto lease = first.TryAcquire();
+    assert(!first.TryAcquire());
+    auto lease = second.TryAcquire();
     assert(lease);
     const auto value = lease.As<int>();
     assert(value && *value == 42);
