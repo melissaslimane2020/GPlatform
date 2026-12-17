@@ -286,7 +286,7 @@ namespace GPlatform::Project
     }
 
     AssetImport::ImportResult<std::shared_ptr<MeshAsset>> AssetPipeline::LoadModelWithDiagnostics(
-        const std::string& assetId, const AssetImport::ImportLimits& limits) const
+        const std::string& assetId, const AssetImport::ImportLimits& limits, std::stop_token cancellation) const
     {
         AssetImport::ImportResult<std::shared_ptr<MeshAsset>> result;
         const auto* record = m_registry.FindById(assetId);
