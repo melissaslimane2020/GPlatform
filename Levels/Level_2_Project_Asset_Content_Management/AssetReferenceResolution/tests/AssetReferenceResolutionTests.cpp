@@ -60,7 +60,28 @@ int main()
     Require(pinnedAsset.ReadAll(openedBytes, 1024));
     Require(std::string(reinterpret_cast<const char*>(openedBytes.data()), openedBytes.size()) ==
         "stable-asset-payload");
+    std::error_code pinnedRenameError;
+    std::filesystem::rename(root / "Assets" / "soldier.bin",
+        root / "Assets" / "pinned-rename-attempt.bin", pinnedRenameError);
+    Require(static_cast<bool>(pinnedRenameError));
     pinnedAsset = SecureAssetHandle{};
+
+    // If the platform grants symlink creation, an indexed link to outside the asset
+    // root must still fail resolution after canonical target validation.
+    Write(root / "outside.bin", "outside-payload");
+    std::error_code symlinkError;
+    std::filesystem::create_symlink(root / "outside.bin",
+        root / "Assets" / "outside-link.bin", symlinkError);
+    if (!symlinkError)
+    {
+        Require(registry.Scan(root, "Assets"));
+        const auto linkRecord = std::find_if(registry.GetAssets().begin(), registry.GetAssets().end(),
+            [](const AssetRecord& asset) { return asset.relativePath.filename() == "outside-link.bin"; });
+        Require(linkRecord != registry.GetAssets().end());
+        AssetReference outsideLink{linkRecord->id, linkRecord->type,
+            linkRecord->relativePath, linkRecord->metadata.sha256};
+        Require(resolver.Resolve(outsideLink).status == AssetReferenceStatus::UnsafePath);
+    }
 
     auto uppercaseDigest = direct;
     for (auto& ch : uppercaseDigest.contentSha256)
