@@ -28,6 +28,16 @@ The Asset Import Pipeline is the single authoritative implementation for convert
 5. OBJ material references resolve through MTL libraries; texture references are resolved against registered texture assets.
 6. Imported vertices, indices, material ranges, materials, and texture pixels are returned as runtime asset structures.
 
+## Security and diagnostics contract
+
+- Runtime-facing model, texture, and material loads canonicalize the project root and reject source paths that are absolute, rooted, URI-based, or contain parent traversal.
+- Referenced MTL and texture files are resolved relative to their owning source and must remain inside the canonical project root after filesystem link resolution.
+- Source file size is checked before handing a path to the decoder. The default per-source limit is 512 MiB; decoded image allocations are capped at 256 MiB.
+- LoadModelWithDiagnostics returns a typed ImportResult with stable diagnostic stage/error codes instead of requiring callers to infer every failure from a null pointer.
+- The low-level static format readers remain decoder primitives; untrusted project content should enter through the AssetPipeline facade.
+
+These controls reduce path traversal and oversized-source exposure. They do not yet provide handle-pinned file opening against a hostile concurrent filesystem replacement, aggregate job budgets, or complete parser-level limits.
+
 ## Shared dependencies
 
 The pipeline consumes, but does not own or duplicate:
