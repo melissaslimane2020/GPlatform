@@ -28,3 +28,9 @@
 - Replaced OBJ triangle-fan splitting with winding-aware ear clipping for concave polygons, including degenerate/collinear handling and a concave-area regression test.
 - Added JobSystem-backed ImportSession with synchronized progress, typed completion results, exception-to-diagnostic conversion, and cooperative stop-token cancellation; registered it in GPlatformRuntime and added completion/cancellation tests.
 - Tests are registered but remain unexecuted; no build or runtime success is claimed.
+
+- Added CIR schema and Assimp conversion for scene hierarchy, PBR material factors/texture references, mesh geometry, skinning influences/inverse-bind matrices, morph target deltas and animation channels; exposed through AssetPipeline::ImportCIR.
+- Added thread-safe IAssetImporter/ImporterRegistry registration, extension probing, capability discovery and dispatch with an Assimp CIR adapter.
+- Added SHA-256 content-addressed blob storage using Windows CNG, atomic same-volume temporary-file publication, and hash-verified reads.
+- Added CIR aggregate conversion budgets for memory estimates, elapsed-time checkpoints and scene/animation/skin/morph complexity. Assimp parsing itself remains non-interruptible and its internal peak memory is not included in the estimate.
+- Persistent dependency graph/invalidation, serialized CIR cache artifacts and multi-artifact transactions remain outstanding. Build/tests have not been run.
