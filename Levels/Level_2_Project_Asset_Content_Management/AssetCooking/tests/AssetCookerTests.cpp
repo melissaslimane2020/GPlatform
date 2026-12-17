@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 namespace
@@ -48,7 +49,7 @@ namespace
         std::ifstream input(path, std::ios::binary);
         if (!input) return false;
         const std::string actual((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-        return input.eof() && actual == expected;
+        return !input.bad() && actual == expected;
     }
 }
 
