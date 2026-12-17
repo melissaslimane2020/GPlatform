@@ -88,6 +88,30 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
     return {};
 }
 
+bool ConfigurationService::QueueProfileEvents(std::vector<ConfigurationChangedEvent> events) {
+    std::lock_guard lock(profile_event_mutex_);
+    for (auto& event : events) pending_profile_events_.push_back(std::move(event));
+    if (dispatching_profile_events_) return false;
+    dispatching_profile_events_ = true;
+    return true;
+}
+
+void ConfigurationService::DrainProfileEvents() {
+    for (;;) {
+        std::optional<ConfigurationChangedEvent> event;
+        {
+            std::lock_guard lock(profile_event_mutex_);
+            if (pending_profile_events_.empty()) {
+                dispatching_profile_events_ = false;
+                return;
+            }
+            event.emplace(std::move(pending_profile_events_.front()));
+            pending_profile_events_.erase(pending_profile_events_.begin());
+        }
+        watcher_.Notify(*event);
+    }
+}
+
 ConfigurationResult<void> ConfigurationService::RegisterMigration(
     unsigned fromVersion, std::function<ConfigurationResult<void>(ConfigurationSnapshot&)> migration) {
     std::lock_guard lock(lifecycle_mutex_);
@@ -150,8 +174,9 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
         active_profile_ = name;
         active_profile_keys_ = std::move(newKeys);
     }
+    const bool shouldDrainEvents = QueueProfileEvents(std::move(deferredEvents));
     activationLock.unlock();
-    for (const auto& event : deferredEvents) watcher_.Notify(event);
+    if (shouldDrainEvents) DrainProfileEvents();
     return {};
 }
 
