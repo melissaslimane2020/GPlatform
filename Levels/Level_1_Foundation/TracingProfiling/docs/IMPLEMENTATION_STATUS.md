@@ -17,12 +17,13 @@ This document distinguishes code that exists from capabilities that remain unava
 - Continuous performance analysis avoids infinite ratios for zero baselines, emits schema-versioned CSV with RFC-style quote escaping, and accepts a caller-supplied matched environment fingerprint.
 - SceneProfiler reuses a bounded percentile scratch buffer, uses nth_element for P95, and labels its memory estimate as scene-owned CPU bytes while retaining the old field as a compatibility alias.
 - A CTest contract executable is registered when GPLATFORM_BUILD_TESTS is enabled. It covers API headers, lifecycle, context propagation, JobSystem/EventBus/MemoryResources adapters, bounded retention, telemetry, metrics and exporter escaping.
+- `Runtime::FrameExecutionPipeline` now records canonical nested spans for the frame, input, update, optional parallel-task phase, fixed-step simulation and render; the frame pipeline exposes its bounded trace recorder for inspection.
 
 ## Not yet implemented / not claimed
 
 - No native OS CPU stack-sampling backend is implemented. Scoped CPU timing is not sampling.
 - No GPU timestamp-query or GPU-memory backend is implemented.
-- CoreEngineRuntime frame lifecycle is not yet instrumented through a runtime-owned adapter; Runtime integration remains incomplete.
+- The `GameRuntime` facade/session lifecycle is not yet verified end-to-end against the instrumented `FrameExecutionPipeline`; startup, stop/shutdown and per-runtime-task child spans remain outstanding. The current change instruments the frame pipeline contract, not every Runtime lifecycle boundary.
 - The legacy Engine::TraceRecorder remains a separate compatibility implementation; migration to a single canonical recorder is not complete.
 - Perfetto and metrics JSON exporters are not implemented.
 - Canonical and legacy JSON exporters have escaping/lifecycle contract assertions, but no independent JSON parser integration test has been run.
@@ -32,7 +33,7 @@ This document distinguishes code that exists from capabilities that remain unava
 ## Required next work
 
 1. Migrate existing Engine/Core trace consumers to the canonical API after a complete reference audit.
-2. Complete Runtime lifecycle/frame adapters against the Runtime-owned public contracts and add end-to-end frame traces.
+2. Verify `GameRuntime::TickFrame` delegates through the instrumented frame pipeline, then trace initialization/start/stop/shutdown and propagate parent context into RuntimeTaskCoordinator worker jobs; add facade-level end-to-end tests.
 3. Add a platform-native sampling backend and report Unsupported where the OS/backend is unavailable.
 4. Implement asynchronous GPU timestamp adapters in renderer-owned code and report CPU/GPU timings separately.
 5. Add Perfetto/metrics exporters and validate Chrome Trace output with an independent parser.
