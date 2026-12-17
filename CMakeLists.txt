@@ -24,7 +24,11 @@ endif()
 # Audio is deliberately buildable without the Windows editor, renderer, or runtime.
 # This mode is suitable for independent desktop/mobile toolchain builds.
 if(GPLATFORM_AUDIO_ONLY_BUILD)
-    add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
+    if(GPLATFORM_BUILD_TESTS)
+    enable_testing()
+endif()
+
+add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
     install(TARGETS GPlatformAudio ARCHIVE DESTINATION lib)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
         DESTINATION include/GPlatform/Audio)
