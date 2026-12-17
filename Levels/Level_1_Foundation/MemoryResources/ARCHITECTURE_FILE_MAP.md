@@ -6,13 +6,13 @@
 | Core | `include/Engine/Memory/MemoryTypes.hpp`, `MemoryConfig.hpp`, `MemoryErrors.hpp`, `IAllocator.hpp` | Shared contracts and Level 1-owned operation results |
 | Allocation | `include/Engine/Memory/Allocator.hpp`, `src/Memory/Allocator.cpp` | Heap, tracking, budget, governed, guarded and pool allocators |
 | Fixed audio pool | `include/GPlatform/Audio/FixedMemoryPool.hpp` | Header-only, bounded fixed-block allocator used by Audio |
-| Manager | `include/Engine/Memory/MemoryManager.hpp`, `src/Memory/MemoryManager.cpp` | Category quotas and pools |
+| Manager | `include/Engine/Memory/MemoryManager.hpp`, `src/Memory/MemoryManager.cpp` | Category quotas, manager-owned governed arenas, pools, and pool telemetry |
 | Arena | `include/Engine/Memory/Arena/*`, `include/Engine/Memory/LinearArena.hpp`, `src/Memory/LinearArena.cpp` | Stack, scoped, frame, double-buffered, thread-confined and linear temporary allocation |
 | Ownership | `include/Engine/Memory/Ownership/ResourceHandle.hpp`, `ResourceRef.hpp` | Generation-safe handles, strong/weak references, and RAII leases |
 | Resources | `include/Engine/Memory/Resources/ResourceManager.hpp` | Thread-safe typed registry, generation validation, and lifetime pins/leases |
 | Scene ownership integration | `include/GPlatform/Scene/WorldResourceOwnership.hpp` | In-tree World lifecycle adapter; excluded from standalone EngineMemory install because its Scene lifecycle dependency is owned outside this package |
 | Subsystem integration | `integrations/Subsystems/ResourceSubsystemAdapter.hpp`, `ResourceSubsystemAdapter.cpp` | Registers memory/resource services with the subsystem registry |
-| Tests | `Tests/Unit/*`, `Tests/Integration/*`, `Tests/Security/*` | Unit, integration, and safety validation |
+| Tests | `Tests/Unit/*`, `Tests/Integration/*`, `Tests/Security/*`, `Tests/PackageInstall/*` | Unit, integration, safety, and installed-package consumer validation |
 | Diagnostics integration | `GPlatform/Diagnostics/integrations/MemoryDiagnosticsAdapter.cpp` | Diagnostics-owned adapter; remains compiled by the Diagnostics target |
 
 ## GPlatform level architecture and canonical placement
