@@ -19,7 +19,7 @@ class MemoryManager {
 public:
  struct PoolSnapshot {
   std::string name;
-  std::size_t backing_bytes{},capacity_blocks{},available_blocks{},in_use_blocks{},peak_in_use_blocks{};
+  std::size_t backing_bytes{},metadata_bytes{},capacity_blocks{},available_blocks{},in_use_blocks{},peak_in_use_blocks{};
   std::size_t in_use_bytes{},peak_in_use_bytes{};
   std::uint64_t acquire_failures{};
  };
