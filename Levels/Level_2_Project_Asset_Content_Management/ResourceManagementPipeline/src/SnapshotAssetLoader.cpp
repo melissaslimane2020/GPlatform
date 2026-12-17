@@ -44,10 +44,8 @@ namespace GPlatform::Resources
                     resolved.absolutePath, limits, resolver.ProjectRoot(), cancellation);
             if (!mesh || cancellation.stop_requested()) return {};
 
-            // Material libraries are not parsed or merged into the mesh here.
-            // Their registry nodes are loaded independently by the dependency cache.
-            // Discover registry-backed material and texture dependencies on the worker.
-            // The graph is carried with the immutable payload for non-blocking publication.
+            // MTL definitions are not merged into the mesh payload. The graph builder
+            // inspects library metadata on this worker and emits independently cached variants.
             auto dependencyGraph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
                 snapshot, resolver.ProjectRoot(), *record, *mesh, limits);
             if (!dependencyGraph.Valid() || cancellation.stop_requested()) return {};
