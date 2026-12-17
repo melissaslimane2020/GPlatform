@@ -1437,6 +1437,19 @@ namespace GPlatform::Timeline
                     !ColorGradingDetail::Valid(clip.colorGrading))
                     return false;
 
+                if (!clip.assetReference.assetGuid.empty())
+                {
+                    const auto& reference = clip.assetReference;
+                    if ((!reference.contentSha256.empty() && reference.contentSha256.size() != 64) ||
+                        reference.lastKnownRelativePath.is_absolute() ||
+                        reference.lastKnownRelativePath.has_root_name() ||
+                        reference.lastKnownRelativePath.has_root_directory()) return false;
+                    for (const unsigned char ch : reference.contentSha256)
+                        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+                    for (const auto& part : reference.lastKnownRelativePath)
+                        if (part == L"." || part == L"..") return false;
+                }
+
                 std::unordered_set<std::uint8_t> properties;
                 for (const auto& lane : clip.automation)
                 {
