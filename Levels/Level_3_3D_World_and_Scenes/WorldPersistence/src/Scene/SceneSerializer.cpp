@@ -114,7 +114,7 @@ namespace
         file << "ASSET_REFERENCE " << entity << ' ' << kind << ' '
              << std::quoted(sourceId) << ' ' << std::quoted(reference.assetGuid) << ' '
              << static_cast<unsigned>(reference.expectedType) << ' '
-             << std::quoted(reference.lastKnownRelativePath.generic_string()) << ' '
+             << std::quoted(ToUtf8(reference.lastKnownRelativePath.generic_wstring())) << ' '
              << std::quoted(reference.contentSha256) << ' '
              << std::quoted(reference.registryNamespace.projectId.value) << '\n';
         return file.good();
