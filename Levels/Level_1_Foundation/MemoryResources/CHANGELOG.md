@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Added process-unique registry identity to typed resource handles and reject cross-registry get/destroy operations.
+- Backed Governor reservations with a shared accounting control block so reservations can safely outlive the governor facade; snapshots now distinguish cumulative and active reservations.
+- Registered MemoryModule, BudgetAllocator, MemoryIntegration, and MemorySafety executables with CTest and kept assertions enabled in Release configurations.
+- Removed the duplicate Level 7 FixedMemoryPool header; Audio now consumes and installs the canonical Level 1 header.
+- Excluded the Scene lifecycle ownership adapter from the standalone EngineMemory package and documented its in-tree integration boundary.
 - Hardened LinearArena address/alignment arithmetic and PoolAllocator capacity rounding against size overflow.
 - Fixed EngineMemory public build/install include paths and exported it as a separate CMake package with the legacy headers it requires; EngineConfig now resolves that dependency.
 - Added FrameArena, DoubleBufferedArena, and thread-confined ThreadLocalArena, exposed through Memory.hpp.
