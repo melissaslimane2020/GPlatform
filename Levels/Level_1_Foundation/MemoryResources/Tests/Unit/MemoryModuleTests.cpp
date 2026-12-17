@@ -9,6 +9,12 @@
 #include <vector>
 
 struct TestResource { explicit TestResource(int n):value(n){} int value; };
+struct SharedBudgetDomain {
+    Engine::HeapAllocator heap;
+    Engine::BudgetAllocator budget;
+    explicit SharedBudgetDomain(std::size_t limit) : budget(heap, limit) {}
+};
+
 class CountingMemoryResource final : public std::pmr::memory_resource {
     std::atomic<std::size_t> live_bytes_{0};
 protected:
@@ -159,6 +165,30 @@ int main(){
  assert(surviving_resource && surviving_resource->value == 73);
  surviving_resource.reset();
  assert(weak_counting_resource.expired());
+
+
+ // The PMR adapter can own a shared allocator domain, and a surviving resource
+ // lease keeps that whole domain alive until the final control block is freed.
+ auto shared_budget_domain = std::make_shared<SharedBudgetDomain>(4096);
+ std::shared_ptr<Engine::IAllocator> shared_allocator(
+     shared_budget_domain, &shared_budget_domain->budget);
+ auto shared_pmr = std::make_shared<Engine::PmrMemoryResource>(shared_allocator);
+ std::weak_ptr<std::pmr::memory_resource> weak_shared_pmr = shared_pmr;
+ std::shared_ptr<TestResource> pmr_survivor;
+ {
+     Engine::ResourceManager pmr_manager(4, shared_pmr);
+     auto handle = pmr_manager.create<TestResource>(91);
+     pmr_survivor = pmr_manager.get(handle);
+     assert(pmr_survivor && shared_budget_domain->budget.live_bytes() > 0);
+     assert(pmr_manager.destroy(handle));
+ }
+ shared_pmr.reset();
+ shared_allocator.reset();
+ assert(!weak_shared_pmr.expired());
+ pmr_survivor.reset();
+ assert(weak_shared_pmr.expired());
+ assert(shared_budget_domain->budget.live_bytes() == 0);
+ shared_budget_domain.reset();
 
  // MemoryConfig is consumed by both the allocator manager and typed registry.
  Engine::MemoryConfig memory_config;
