@@ -452,37 +452,73 @@ namespace GPlatform::Project
 
     DependencyExtractorRegistry::DependencyExtractorRegistry()
     {
-        Register(AssetType::Model, [](const auto& root, const auto& path, auto& out, auto& error) {
-            const auto ext = Lower(path.extension().string());
-            if (ext == ".obj") return ExtractObj(root, path, out, error);
-            if (ext == ".gltf" || ext == ".glb") return ExtractGltf(root, path, out, error);
-            if (ext == ".fbx") return ExtractFbx(root, path, out, error);
-            return NoDependencies(root, path, out, error);
+        RegisterSecure(AssetType::Model,[](const auto& root,const auto& path,const auto& read,auto& out,auto& error) {
+            const auto ext=Lower(path.extension().string());
+            if(ext==".obj")return ExtractObj(root,path,read,out,error);
+            if(ext==".gltf"||ext==".glb")return ExtractGltf(root,path,read,out,error);
+            if(ext==".fbx")return ExtractFbx(root,path,read,out,error);
+            return NoDependencies(root,path,read,out,error);
         });
-        Register(AssetType::Material, ExtractMtl);
-        Register(AssetType::Shader, ExtractShader);
-        for (const auto type : {AssetType::Texture, AssetType::Audio, AssetType::NativeMesh, AssetType::Video, AssetType::Unknown})
-            Register(type, NoDependencies);
+        RegisterSecure(AssetType::Material,ExtractMtl);
+        RegisterSecure(AssetType::Shader,ExtractShader);
+        for(const auto type:{AssetType::Texture,AssetType::Audio,AssetType::NativeMesh,AssetType::Video,AssetType::Unknown})
+            RegisterSecure(type,NoDependencies);
     }
 
-    bool DependencyExtractorRegistry::Register(AssetType type, Extractor extractor)
+    bool DependencyExtractorRegistry::Register(AssetType type,Extractor extractor)
     {
-        if (!extractor) return false;
-        const auto found = std::find_if(m_extractors.begin(), m_extractors.end(),
-            [&](const auto& item) { return item.first == type; });
-        if (found != m_extractors.end()) return false;
-        m_extractors.emplace_back(type, std::move(extractor));
+        if(!extractor)return false;
+        const auto found=std::find_if(m_extractors.begin(),m_extractors.end(),
+            [&](const auto& item){return item.first==type;});
+        if(found!=m_extractors.end())return false;
+        m_extractors.emplace_back(type,std::move(extractor));
         return true;
     }
 
-    bool DependencyExtractorRegistry::Extract(AssetType type, const std::filesystem::path& projectRoot,
-        const std::filesystem::path& assetPath,
-        std::vector<AssetDependencyReference>& dependencies, std::string& error) const
+    bool DependencyExtractorRegistry::RegisterSecure(AssetType type,SecureExtractor extractor)
     {
-        const auto found = std::find_if(m_extractors.begin(), m_extractors.end(),
-            [&](const auto& item) { return item.first == type; });
-        if (found == m_extractors.end()) { error = "No dependency extractor registered for asset type"; return false; }
+        if(!extractor)return false;
+        const auto found=std::find_if(m_secureExtractors.begin(),m_secureExtractors.end(),
+            [&](const auto& item){return item.first==type;});
+        if(found!=m_secureExtractors.end())return false;
+        m_secureExtractors.emplace_back(type,std::move(extractor));
+        return true;
+    }
+
+    bool DependencyExtractorRegistry::ExtractSecure(AssetType type,const std::filesystem::path& projectRoot,
+        const std::filesystem::path& assetPath,const FileReadCallback& read,
+        std::vector<AssetDependencyReference>& dependencies,std::string& error) const
+    {
+        const auto found=std::find_if(m_secureExtractors.begin(),m_secureExtractors.end(),
+            [&](const auto& item){return item.first==type;});
+        if(found==m_secureExtractors.end()) {
+            error="No pinned-reader dependency extractor is registered for this asset type";
+            return false;
+        }
+        if(!read) {error="Secure dependency extraction requires a pinned file reader";return false;}
         dependencies.clear();
-        return found->second(projectRoot, assetPath, dependencies, error);
+        return found->second(projectRoot,assetPath,read,dependencies,error);
+    }
+
+    bool DependencyExtractorRegistry::Extract(AssetType type,const std::filesystem::path& projectRoot,
+        const std::filesystem::path& assetPath,std::vector<AssetDependencyReference>& dependencies,
+        std::string& error) const
+    {
+        const auto secure=std::find_if(m_secureExtractors.begin(),m_secureExtractors.end(),
+            [&](const auto& item){return item.first==type;});
+        if(secure!=m_secureExtractors.end()) {
+            const FileReadCallback read=[projectRoot](const auto& relative,auto& bytes,auto& readError) {
+                return ReadPinnedFile(projectRoot,relative,bytes,readError);
+            };
+            return ExtractSecure(type,projectRoot,assetPath,read,dependencies,error);
+        }
+        const auto legacy=std::find_if(m_extractors.begin(),m_extractors.end(),
+            [&](const auto& item){return item.first==type;});
+        if(legacy==m_extractors.end()) {
+            error="No dependency extractor registered for asset type";
+            return false;
+        }
+        dependencies.clear();
+        return legacy->second(projectRoot,assetPath,dependencies,error);
     }
 }
