@@ -3,7 +3,9 @@
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectExportService.hpp"
 
+#include <chrono>
 #include <cstdint>
+#include <exception>
 #include <system_error>
 #include <utility>
 
@@ -26,7 +28,8 @@ namespace GPlatform::Subsystems::Integrations
             {
                 extractedRoot = std::filesystem::temp_directory_path() /
                     (L"GPlatformRuntimeAdapter-" +
-                        std::to_wstring(reinterpret_cast<std::uintptr_t>(&runtime)));
+                        std::to_wstring(reinterpret_cast<std::uintptr_t>(&runtime)) + L"-" +
+                        std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
                 if (!Project::AssetCooker::ExtractPackage(contentPath, extractedRoot, &error))
                     return false;
                 if (!Project::ProjectExportService::VerifyEmbeddedManifest(extractedRoot, &error))
@@ -69,23 +72,41 @@ namespace GPlatform::Subsystems::Integrations
 
         descriptor.lifecycle.initialize = [runtime, input, options, extractedRoot]() -> Result<void>
         {
-            if (!runtime->Initialize(options.configurationPath, options.profile))
-                return Result<void>::Failure(AdapterError(
-                    ErrorCode::CallbackFailed,
-                    runtime->GetLastError().empty() ? "GameRuntime initialization failed." : runtime->GetLastError(),
-                    options.id));
-
-            std::string contentError;
-            if (!LoadRuntimeContent(*runtime, options.contentPath, *extractedRoot, contentError))
+            try
             {
-                const std::string error = !contentError.empty() ? contentError :
-                    (runtime->GetLastError().empty() ? "Runtime content could not be loaded." : runtime->GetLastError());
+                if (!runtime->Initialize(options.configurationPath, options.profile))
+                {
+                    const std::string error = runtime->GetLastError().empty()
+                        ? "GameRuntime initialization failed." : runtime->GetLastError();
+                    runtime->Shutdown();
+                    return Result<void>::Failure(AdapterError(ErrorCode::CallbackFailed, error, options.id));
+                }
+
+                std::string contentError;
+                if (!LoadRuntimeContent(*runtime, options.contentPath, *extractedRoot, contentError))
+                {
+                    const std::string error = !contentError.empty() ? contentError :
+                        (runtime->GetLastError().empty() ? "Runtime content could not be loaded." : runtime->GetLastError());
+                    runtime->Shutdown();
+                    RemoveExtractedContent(extractedRoot);
+                    return Result<void>::Failure(AdapterError(ErrorCode::CallbackFailed, error, options.id));
+                }
+                (void)input;
+                return Result<void>::Success();
+            }
+            catch (const std::exception& exception)
+            {
                 runtime->Shutdown();
                 RemoveExtractedContent(extractedRoot);
-                return Result<void>::Failure(AdapterError(ErrorCode::CallbackFailed, error, options.id));
+                return Result<void>::Failure(AdapterError(ErrorCode::CallbackFailed, exception.what(), options.id));
             }
-            (void)input;
-            return Result<void>::Success();
+            catch (...)
+            {
+                runtime->Shutdown();
+                RemoveExtractedContent(extractedRoot);
+                return Result<void>::Failure(AdapterError(
+                    ErrorCode::CallbackFailed, "Unexpected exception while initializing GameRuntime.", options.id));
+            }
         };
 
         descriptor.lifecycle.start = [runtime, input, id = options.id]() -> Result<void>
