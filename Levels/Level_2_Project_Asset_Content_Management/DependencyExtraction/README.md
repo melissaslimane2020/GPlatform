@@ -1,37 +1,75 @@
 # Dependency Extraction
 
-## نظام استخراج الاعتماديات
+## Ownership and purpose
 
-This directory is the sole authoritative implementation of GPlatform's asset dependency extraction system.
+This module is the sole authoritative implementation of GPlatform asset dependency discovery and transitive resolution. It owns format dispatch, format parsing, URI/path validation, registry-to-file matching, traversal, cycle detection, diagnostics, provenance, tests, and its public request/result contract.
 
-It owns the extractor registry, format-specific parsers, recursive dependency-resolution service, public APIs, build definition, tests, and documentation. Project packaging supplies scene and Timeline root references and consumes the resolved dependency graph through this module; it does not own or duplicate extraction logic.
+Consumers supply an explicit set of root asset IDs and an AssetRegistry snapshot (or compatible record vector). They decide whether to package, export, cook, copy, or omit the returned reachable assets. This module does not implement packaging policy.
 
-### Current format coverage
+## Implemented execution path
 
-- glTF JSON and GLB containers: external buffer and image URIs.
-- OBJ: material-library references.
-- MTL: texture-map references.
-- FBX: material texture references, including validation of embedded texture indices.
-- Shader source: quoted local include references; system includes are ignored.
-- Other registered asset types currently report no extracted file references.
+The production target is `GPlatformDependencyExtraction`. Its public entry point is:
 
-### Safety and resolution
+- `DependencyExtractionService::Analyze(const DependencyAnalysisRequest&)`: explicit root IDs, configurable resource budgets, stop-token cancellation, structured diagnostics, provenance-bearing edges, stable sorted result projections, and transactional result publication.
+- `DependencyExtractionService::Resolve(...)`: compatibility adapter for existing callers. It reads legacy `scene:` / `timeline:` root entries, delegates to `Analyze`, and merges graph edges only after a complete successful result. New consumers must use explicit root IDs.
+- `DependencyExtractorRegistry`: format dispatch and secure extractor callbacks. Extractor output is committed only on success. Cancellation is forwarded into parsers that support interruption.
 
-References are decoded and resolved relative to their owning asset, canonicalized against the project root, and rejected when they are absolute, escape the project root, malformed, or point to external network resources. The module recursively traverses extracted references and performs missing-asset, missing-GUID, dependency-cycle, and cancellation checks before returning the resolved asset graph.
+The resolver uses iterative depth-first traversal. It validates every registered asset ID and on-disk path before traversal, rejects duplicate IDs and canonical paths, enforces project-root containment after symlink resolution, detects cycles, bounds assets/edges/references/depth/time, and never exposes a partial graph after failure or cancellation.
 
-### Ownership boundary
+## Current format support
 
-AssetRegistry remains a separate system and supplies asset type metadata. DependencyGraph in Level 1 remains a general-purpose graph facility; it is not a second asset dependency extractor. Project Management is a consumer of this module.
+| Asset type / format | Status | Actual behavior |
+|---|---|---|
+| Model / glTF 2.0 JSON | Implemented, bounded | nlohmann JSON parsing, glTF 2.0 asset metadata and buffer/image structure checks, URI discovery including nested extension objects, data URI exclusion, secure local-path resolution. |
+| Model / GLB 2.0 | Implemented, bounded | Header/version/total-length checks, aligned chunk boundaries, JSON-first ordering, one optional BIN chunk, duplicate/out-of-order/unknown chunk rejection, shared glTF JSON validation. |
+| Model / OBJ | Partial | Discovers `mtllib` references, including quoted names and multiple whitespace-separated names. Full OBJ grammar and escaped-space behavior are not claimed. |
+| Material / MTL | Partial | Discovers common texture-map directives. Complete map-option grammar and every MTL extension are not claimed. |
+| Model / Assimp-supported formats, including FBX | Partial | Uses Assimp with a project-root-pinned IO handler; collects external material texture references and validates embedded texture indices. Exact coverage depends on the linked Assimp version. |
+| Shader | Partial | Discovers quoted local `#include` references and ignores angle-bracket system includes. This is lexical discovery, not compiler-equivalent preprocessing. |
+| Texture | Intentionally reference-free | A standalone texture record has no nested project-file references in the current contract. |
+| Audio, Video, NativeMesh, Unknown | Unsupported | No extractor is registered. Analysis fails with `UnsupportedFormat`; these types are never reported as dependency-free by default. |
 
-### Build
+No network resources are fetched. Data URIs are treated as embedded content and do not become project-file edges.
 
-The module is added to GPlatformRuntime by src/CMakeLists.txt. Its dedicated tests are registered by the root CMake configuration when GPLATFORM_BUILD_TESTS is enabled.
+## Public result contract
 
-## GPlatform level architecture and canonical placement
+`DependencyAnalysisResult` carries schema version 1, terminal status, a deterministic adjacency graph, sorted reachable asset IDs, sorted provenance-bearing edges, structured diagnostics, and measured traversal metrics. Each edge records the owner asset, resolved target asset, owner project-relative path, and original reference token.
 
-- **Dependency direction:** Level 2 may depend on systems in Level 2 and all lower levels (Levels 1 through 1). No level may depend on a higher level.
-- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
-- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
-- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
-- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
-- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+Terminal statuses are `Succeeded`, `Failed`, and `Cancelled`. Diagnostic codes distinguish invalid roots/IDs/paths, duplicate IDs/paths, missing roots/dependencies, unsafe references, unsupported formats, extractor failures, cycles, resource-limit failures, and cancellation.
+
+A successful result means every reachable reference discovered by the currently registered extractors resolved to a unique registered file and all configured limits/security checks passed. It does not imply that an unsupported or partially supported format has complete dependency coverage. Consumers requiring package safety must reject unsupported formats and account for the published support matrix.
+
+## Resource limits
+
+Defaults are configured in `DependencyAnalysisOptions`:
+
+- 100,000 registered assets.
+- 500,000 unique graph edges.
+- 4,096 traversal levels.
+- 100,000 references per asset.
+- 1,000,000 references total, including duplicate provenance references.
+- 30 seconds total analysis budget.
+
+Secure file reads are capped at 512 MiB per file by the Windows pinned reader. The timeout is enforced during analysis and is propagated to cooperative parsers; third-party parser interruption depends on its cancellation callback behavior.
+
+## Build and tests
+
+The module links Assimp and nlohmann-json through vcpkg. When `GPLATFORM_BUILD_TESTS=ON`, this module owns and registers `GPlatform.DependencyExtraction` from its own CMakeLists.
+
+The suite contains real filesystem fixtures for the compatibility resolver, explicit-root analysis, provenance, duplicate path rejection, unsupported-format failure, cycle detection, transactional failure behavior, malformed JSON/GLB, unsafe URI rejection, and valid GLB parsing.
+
+**Verification status:** test source and CTest registration are present. A Windows build and CTest execution have not been performed in this change, so compilation/runtime status remains unverified.
+
+## Known gaps
+
+- OBJ/MTL parsing is not a complete grammar implementation.
+- Shader include handling is lexical and does not model macros, conditional compilation, include roots, or compiler semantics.
+- FBX/Assimp coverage needs versioned ASCII/binary fixtures and an explicit tested-format matrix.
+- glTF extension semantics are discovered by recursively collecting string-valued `uri` properties, but extension schemas are not validated.
+- The resolver currently treats cycles as strict failures; there is no audit/report-only policy.
+- The registry is constructed by the service and does not yet expose immutable registration snapshots or concurrent mutation guarantees.
+- There is no content cache, bounded parallel extraction, incremental analysis, reverse-dependency API, SCC report, or stable report serializer.
+- Windows handle-based reads mitigate path replacement races for files opened by the extractor; full handle-relative traversal and all reparse-point race cases still need dedicated security testing.
+- Unicode normalization and full Unicode case-folding policy are not implemented. Windows path keys currently use ASCII case folding.
+
+Do not describe the remaining gaps as implemented until source, integration, and executed tests demonstrate them.
