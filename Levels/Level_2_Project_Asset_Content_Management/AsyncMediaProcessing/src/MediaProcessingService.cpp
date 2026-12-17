@@ -260,8 +260,12 @@ namespace GPlatform::Project
         if (!m_jobs.empty() &&
             (!IsWithin(previousProjectRoot, m_projectRoot) || !IsWithin(m_projectRoot, previousProjectRoot)))
             return false;
+        const auto previousAssetRoot = m_assetRoot;
         m_assetRoot = std::filesystem::weakly_canonical(m_projectRoot / assetDirectory, error);
         if (error || !IsWithin(m_assetRoot, m_projectRoot)) return false;
+        if (!m_jobs.empty() &&
+            (!IsWithin(previousAssetRoot, m_assetRoot) || !IsWithin(m_assetRoot, previousAssetRoot)))
+            return false;
         m_cacheRoot = m_projectRoot / L".gplatform-media-cache";
         m_persistencePath = m_projectRoot / L".gplatform-media-jobs.bin";
         if (!m_artifactCache.Start(m_cacheRoot)) return false;
@@ -541,7 +545,8 @@ namespace GPlatform::Project
             std::string assetId(idLength, '\0'), relativeText(pathLength, '\0');
             input.read(assetId.data(), idLength);
             input.read(relativeText.data(), pathLength);
-            if (!input || !IsSafeAssetId(assetId)) return false;
+            if (!input || !IsSafeAssetId(assetId) ||
+                relativeText.find('\\0') != std::string::npos) return false;
             const std::filesystem::path relative = std::filesystem::u8path(relativeText);
             if (relative.empty() || relative.is_absolute() || relative.has_root_name()) return false;
             for (const auto& component : relative)
