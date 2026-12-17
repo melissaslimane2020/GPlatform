@@ -2,6 +2,13 @@
 
 ## 2026-12-17
 
+- Added schema-2 typed metadata values for strings, signed/unsigned integers, floating-point values, booleans and bounded binary payloads; retained the legacy string-tag view.
+- Preserved WIC PROPVARIANT types where supported, recorded native VARTYPE identifiers, and retained ICC profiles as bounded typed binary values.
+- Moved field provenance into the shared MediaMetadata contract and attached it to AssetMetadata as well as MetadataExtractionResult.
+- Upgraded AssetRegistry persistence to index format v6 for typed values and provenance, retained v5/v4 readers, and re-extracts legacy records without provenance.
+- Added a registry round-trip test for all six MetadataValue alternatives and provenance.
+- Added generated PCM WAV and uncompressed single-frame AVI fixtures for Media Foundation integration coverage; runtime execution remains pending.
+
 - Added the missing module-owned CMakeLists.txt with GPlatformMediaMetadataExtraction and GPlatform::MediaMetadataExtraction.
 - Linked the module target into GPlatformRuntime and included it in the runtime install/export set.
 - Removed the extractor's compile-time dependency on AssetRegistry's AssetType by introducing module-owned MediaKind; retained the old AssetType overload as a consumer-owned AssetRegistry adapter.
