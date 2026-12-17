@@ -64,8 +64,9 @@ int main()
         "AssetRegistry did not persist WIC metadata from the module's typed extraction result.");
     Require(indexedImage->metadata.width == 1 && indexedImage->metadata.height == 1,
         "AssetRegistry stored incorrect image dimensions from MediaMetadataExtraction.");
-    Require(indexedImage->metadata.sha256.size() == 64,
-        "AssetRegistry, not the metadata extractor, must assign the SHA-256 content identity.");
+    Require(indexedImage->metadata.sha256 ==
+        "43739c566e26fd7cb88f69d3864ea34740372f5ee99acac169e090beffbce5c6",
+        "AssetRegistry must assign the verified SHA-256 digest for the exact PNG fixture bytes.");
     AssetMetadata compatibilityMetadata{};
     Require(ExtractAssetMetadata(imagePath, AssetType::Texture, compatibilityMetadata) &&
         compatibilityMetadata.width == 1 && compatibilityMetadata.height == 1,
