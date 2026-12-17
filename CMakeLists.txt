@@ -30,7 +30,7 @@ if(GPLATFORM_AUDIO_ONLY_BUILD)
         DESTINATION include/GPlatform/Audio)
     install(FILES
         "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/FixedMemoryPool.hpp"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include/GPlatform/Audio/FixedMemoryPool.hpp"
         DESTINATION include/GPlatform/Audio)
     return()
 endif()
@@ -266,6 +266,27 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformSceneInstancingTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.SceneInstancing COMMAND GPlatformSceneInstancingTests)
     set_tests_properties(GPlatform.SceneInstancing PROPERTIES LABELS "scene;instancing;integration" TIMEOUT 60)
+
+    add_executable(GPlatformEngineResourceGovernanceTests
+        Levels/Level_1_Foundation/MemoryResources/Tests/Integration/EngineResourceGovernanceTests.cpp
+    )
+    target_link_libraries(GPlatformEngineResourceGovernanceTests PRIVATE
+        GPlatformRuntime GPlatformLevel1MemoryResources
+    )
+    target_compile_options(GPlatformEngineResourceGovernanceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    foreach(_memory_governance_case IN ITEMS unit integration concurrency stress recovery security)
+        add_test(NAME GPlatform.MemoryGovernance.${_memory_governance_case}
+            COMMAND GPlatformEngineResourceGovernanceTests ${_memory_governance_case})
+    endforeach()
+    set_tests_properties(
+        GPlatform.MemoryGovernance.unit
+        GPlatform.MemoryGovernance.integration
+        GPlatform.MemoryGovernance.concurrency
+        GPlatform.MemoryGovernance.stress
+        GPlatform.MemoryGovernance.recovery
+        GPlatform.MemoryGovernance.security
+        PROPERTIES LABELS "memory;governance;integration;concurrency" TIMEOUT 180
+    )
 
     add_executable(GPlatformWorldResourceOwnershipTests
         Levels/Level_1_Foundation/MemoryResources/Tests/Integration/WorldResourceOwnershipTests.cpp
