@@ -25,6 +25,7 @@ namespace GPlatform::Resources
             std::shared_ptr<const Project::AssetRegistrySnapshot> snapshot,
             std::filesystem::path projectRoot, const std::string& assetId,
             SnapshotAssetKind kind, std::stop_token cancellation = {},
-            const Project::AssetImport::ImportLimits& limits = {});
+            const Project::AssetImport::ImportLimits& limits = {},
+            const std::string& variant = {});
     };
 }
