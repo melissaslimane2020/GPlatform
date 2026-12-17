@@ -35,7 +35,7 @@ struct TraceContext {
     std::uint8_t flags{};
 
     [[nodiscard]] bool Valid() const noexcept {
-        return !traceId.Empty() && !spanId.empty();
+        return traceId.value.size() == 32 && spanId.size() == 16;
     }
 };
 
