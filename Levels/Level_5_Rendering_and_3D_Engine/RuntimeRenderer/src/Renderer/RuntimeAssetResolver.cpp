@@ -40,7 +40,6 @@ namespace GPlatform::Renderer
                 m_pending.clear();
                 m_leases.clear();
                 m_modelDependencies.clear();
-        m_materialDependencies.clear();
                 m_materialDependencies.clear();
                 m_dependencyPending.clear();
                 m_dependencyLeases.clear();
@@ -190,33 +189,20 @@ namespace GPlatform::Renderer
                 {
                     const auto* value = std::get_if<std::shared_ptr<const Project::MeshAsset>>(&asset.value);
                     if (!value || !*value) return false;
-                    const auto* record = snapshot.registry->FindById(id);
-                    if (!record) return false;
-                    auto graph = Resources::SnapshotAssetDependencyGraphBuilder::BuildMesh(
-                        snapshot.registry, snapshot.projectRoot, *record, **value);
-                    if (!graph.Valid()) return false;
-                    m_modelDependencies.insert_or_assign(id, std::move(graph));
+                    if (!asset.dependencies.Valid()) return false;
+                    m_modelDependencies.insert_or_assign(id, asset.dependencies);
                     return renderer.SetModelAsset(id, *value);
                 });
 
-            for (const auto& materialId : materials)
-            {
-                if (m_materialDependencies.contains(materialId)) continue;
-                const auto* record = snapshot.registry->FindById(materialId);
-                if (!record)
+            synchronizeKind(materials, m_loadedMaterials, m_failedMaterials,
+                Resources::SnapshotAssetKind::Material, Resources::ResourceKind::Material,
+                [&](const std::string& id, const Resources::SnapshotLoadedAsset& asset)
                 {
-                    allResolved = false;
-                    continue;
-                }
-                auto graph = Resources::SnapshotAssetDependencyGraphBuilder::BuildMaterial(
-                    snapshot.registry, snapshot.projectRoot, *record);
-                if (!graph.Valid())
-                {
-                    allResolved = false;
-                    continue;
-                }
-                m_materialDependencies.emplace(materialId, std::move(graph));
-            }
+                    const auto* value = std::get_if<std::shared_ptr<const Project::MaterialDefinition>>(&asset.value);
+                    if (!value || !*value || !asset.dependencies.Valid()) return false;
+                    m_materialDependencies.insert_or_assign(id, asset.dependencies);
+                    return renderer.SetMaterialAsset(id, *value);
+                });
 
             std::unordered_set<std::string> activeDependencyKeys;
             const auto processDependencyGraph = [&](const std::string& parentKey,
@@ -343,13 +329,6 @@ namespace GPlatform::Renderer
                 it = m_dependencyPublished.erase(it);
             }
 
-            synchronizeKind(materials, m_loadedMaterials, m_failedMaterials,
-                Resources::SnapshotAssetKind::Material, Resources::ResourceKind::Material,
-                [&](const std::string& id, const Resources::SnapshotLoadedAsset& asset)
-                {
-                    const auto* value = std::get_if<std::shared_ptr<const Project::MaterialDefinition>>(&asset.value);
-                    return value && *value && renderer.SetMaterialAsset(id, *value);
-                });
             synchronizeKind(textures, m_loadedTextures, m_failedTextures,
                 Resources::SnapshotAssetKind::Texture, Resources::ResourceKind::Texture,
                 [&](const std::string& id, const Resources::SnapshotLoadedAsset& asset)
@@ -371,6 +350,7 @@ namespace GPlatform::Renderer
         m_pending.clear();
         m_leases.clear();
         m_modelDependencies.clear();
+        m_materialDependencies.clear();
         m_dependencyPending.clear();
         m_dependencyLeases.clear();
         m_dependencyPublished.clear();
