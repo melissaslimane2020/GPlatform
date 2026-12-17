@@ -14,10 +14,11 @@ struct TelemetryAttribute { std::string key; TelemetryValue value; };
 struct TelemetryEvent {
     std::uint64_t sequence{};
     std::chrono::system_clock::time_point timestamp{};
+    std::chrono::steady_clock::time_point monotonicTimestamp{};
     std::string name;
     std::vector<TelemetryAttribute> attributes;
 };
-struct TelemetrySnapshot { std::vector<TelemetryEvent> events; std::uint64_t dropped{}; };
+struct TelemetrySnapshot { std::vector<TelemetryEvent> events; std::uint64_t dropped{}; std::uint64_t rejected{}; std::uint64_t oversized{}; };
 
 class GPLATFORM_DIAGNOSTICS_API TelemetryRecorder {
 public:
@@ -30,8 +31,13 @@ public:
 private:
     const std::size_t capacity_;
     mutable std::mutex mutex_;
+    static constexpr std::size_t MaxEventBytes = 16 * 1024;
     std::vector<TelemetryEvent> events_;
+    std::size_t head_{0};
+    std::size_t size_{0};
     std::uint64_t nextSequence_{1};
     std::uint64_t dropped_{};
+    std::uint64_t rejected_{};
+    std::uint64_t oversized_{};
 };
 }
