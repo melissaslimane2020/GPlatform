@@ -12,6 +12,7 @@ add_library(GPlatformRuntime STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectManifest.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectManager.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectDocument.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectFileTransactionStore.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectRecoveryService.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/src/AssetRegistry.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/src/AssetReferenceResolver.cpp
