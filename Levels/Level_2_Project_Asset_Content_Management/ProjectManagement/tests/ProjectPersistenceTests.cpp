@@ -154,6 +154,17 @@ int main()
         "ProjectDocument could not reopen the committed transaction after restart.");
     Require(restartedTimeline.Snapshot().name == "Second committed timeline",
         "Restart did not load the committed Timeline generation.");
+    {
+        std::ifstream journal(root / L".gplatform" / L"transactions" / L"last" / L"journal.txt",
+            std::ios::binary);
+        const std::string journalText((std::istreambuf_iterator<char>(journal)),
+            std::istreambuf_iterator<char>());
+        Require(journalText.find("id ") != std::string::npos &&
+            journalText.find("registry ") != std::string::npos &&
+            journalText.find("generation ") != std::string::npos &&
+            journalText.find("COMMITTED") == std::string::npos,
+            "Committed transaction journal omitted its identity or Registry provenance.");
+    }
     Require(ProjectDocument::UndoLastSave(restartedProject, restartedTimeline, restartedAssets),
         "Durable UndoLastSave failed after reopening the project.");
     Require(restartedTimeline.Snapshot().name == "Persisted timeline",
@@ -187,6 +198,41 @@ int main()
     }
     Require(!ProjectFileTransactionStore::HasPending(root),
         "Recovery left a stale prepared transaction journal.");
+
+    // Undo is conditional on the exact committed post-image, not just the presence
+    // of a backup. An external edit must block the restore until content is reconciled.
+    const auto guardedUndoPath = root / L"transaction-undo-guard.bin";
+    {
+        std::ofstream probe(guardedUndoPath, std::ios::binary | std::ios::trunc);
+        probe << "before-guard";
+    }
+    Require(ProjectFileTransactionStore::Begin(root, {L"transaction-undo-guard.bin"}),
+        "Could not begin guarded Undo transaction.");
+    {
+        std::ofstream probe(guardedUndoPath, std::ios::binary | std::ios::trunc);
+        probe << "committed-after";
+    }
+    Require(ProjectFileTransactionStore::Commit(root),
+        "Could not commit guarded Undo transaction.");
+    {
+        std::ofstream probe(guardedUndoPath, std::ios::binary | std::ios::trunc);
+        probe << "external-change";
+    }
+    Require(!ProjectFileTransactionStore::UndoLast(root),
+        "Undo overwrote an external edit made after the committed transaction.");
+    {
+        std::ofstream probe(guardedUndoPath, std::ios::binary | std::ios::trunc);
+        probe << "committed-after";
+    }
+    Require(ProjectFileTransactionStore::UndoLast(root),
+        "Undo refused after the committed post-image was restored.");
+    {
+        std::ifstream probe(guardedUndoPath, std::ios::binary);
+        std::string restoredBytes((std::istreambuf_iterator<char>(probe)),
+            std::istreambuf_iterator<char>());
+        Require(restoredBytes == "before-guard",
+            "Guarded Undo did not restore the exact pre-transaction bytes.");
+    }
 
     // The editor package contains startup content, while the export service cooks
     // only the recursively resolved assets plus the persistent asset identity index.
