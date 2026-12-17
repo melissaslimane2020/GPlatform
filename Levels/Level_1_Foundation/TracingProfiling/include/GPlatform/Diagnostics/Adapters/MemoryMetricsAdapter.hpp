@@ -25,12 +25,12 @@ public:
     // allocation estimate is substituted for allocator-owned measurements.
     bool Refresh(const Engine::MemoryManager& memory) {
         if (!Valid()) return false;
+        std::lock_guard lock(mutex_);
         const auto snapshot = memory.resource_snapshot();
         if (!globalUsed_->Set(static_cast<double>(snapshot.global_used)) ||
             !globalLimit_->Set(static_cast<double>(snapshot.global_limit)) ||
             !globalPeak_->Set(static_cast<double>(snapshot.global_peak))) return false;
 
-        std::lock_guard lock(mutex_);
         if (snapshot.total_reservations >= lastReservations_)
             reservations_->Add(snapshot.total_reservations - lastReservations_);
         if (snapshot.total_rejections >= lastRejections_)
