@@ -288,8 +288,13 @@ namespace GPlatform::Project
                 MediaFoundationScope mf;
                 if (!mf.Usable()) return false;
 
+                ComPtr<IMFAttributes> readerAttributes;
+                if (FAILED(MFCreateAttributes(&readerAttributes, 1)) ||
+                    FAILED(readerAttributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE)))
+                    return false;
                 ComPtr<IMFSourceReader> reader;
-                if (FAILED(MFCreateSourceReaderFromURL(source.c_str(), nullptr, &reader))) return false;
+                if (FAILED(MFCreateSourceReaderFromURL(source.c_str(), readerAttributes.Get(), &reader)))
+                    return false;
                 (void)reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
                 if (FAILED(reader->SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE))) return false;
 
@@ -303,8 +308,8 @@ namespace GPlatform::Project
                 UINT32 width = 0, height = 0;
                 if (FAILED(MFGetAttributeSize(nativeType.Get(), MF_MT_FRAME_SIZE, &width, &height)) ||
                     !width || !height || width > 16384 || height > 16384 ||
-                    FAILED(outputType->SetUINT32(MF_MT_DEFAULT_STRIDE, width * 4U)) ||
                     FAILED(MFSetAttributeSize(outputType.Get(), MF_MT_FRAME_SIZE, width, height)) ||
+                    FAILED(outputType->SetUINT32(MF_MT_DEFAULT_STRIDE, width * 4U)) ||
                     FAILED(outputType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive)) ||
                     FAILED(reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, outputType.Get())))
                     return false;
@@ -335,7 +340,9 @@ namespace GPlatform::Project
                 if (FAILED(sample->ConvertToContiguousBuffer(&buffer))) return false;
                 BYTE* bytes = nullptr;
                 DWORD maximum = 0, current = 0;
-                if (FAILED(buffer->Lock(&bytes, &maximum, &current)) || !bytes) return false;
+                const HRESULT lockResult = buffer->Lock(&bytes, &maximum, &current);
+                if (FAILED(lockResult)) return false;
+                if (!bytes) { (void)buffer->Unlock(); return false; }
                 const bool valid = current >= frameBytes && frameBytes <=
                     static_cast<std::uint64_t>((std::numeric_limits<UINT>::max)());
                 std::vector<BYTE> bgra;
