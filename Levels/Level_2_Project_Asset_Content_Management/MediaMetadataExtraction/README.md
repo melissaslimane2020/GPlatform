@@ -5,7 +5,7 @@ MediaMetadataExtraction is the authoritative Level 2 owner of the media metadata
 ## Implemented behavior
 
 - ExtractMetadata accepts a typed request and returns a value-owned result with outcome, detected kind, provider identity, schema version, diagnostics, source size, retained metadata size and elapsed time.
-- Content kind is selected from bounded file-signature inspection. The caller's MediaKind is a hint; a mismatch is diagnosed and does not override the signature.
+- Content kind is selected from bounded file-signature inspection. The caller's MediaKind is a hint; a mismatch is diagnosed and does not override the signature. Ambiguous containers use AudioVideo rather than a guessed stream kind.
 - The input boundary rejects empty/missing sources, non-regular files, reparse-point sources and inputs above the configured byte budget.
 - A restrictive read-only Windows file handle is held during provider execution to prevent concurrent writes/deletion while WIC or Media Foundation reopens the source.
 - WIC extracts first-frame dimensions, bounded metadata query strings and a bounded ICC profile.
