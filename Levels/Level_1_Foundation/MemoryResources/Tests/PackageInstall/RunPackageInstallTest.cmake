@@ -7,12 +7,14 @@ set(_install_prefix "${GPLATFORM_TEST_BINARY_DIR}/install")
 set(_consumer_build "${GPLATFORM_TEST_BINARY_DIR}/consumer-build")
 file(REMOVE_RECURSE "${GPLATFORM_TEST_BINARY_DIR}")
 
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" --install "${GPLATFORM_BINARY_DIR}"
-            --prefix "${_install_prefix}" --component EngineMemory
-            --config "${GPLATFORM_CONFIG}"
-    RESULT_VARIABLE _install_result
+set(_install_command
+    "${CMAKE_COMMAND}" --install "${GPLATFORM_BINARY_DIR}"
+    --prefix "${_install_prefix}" --component EngineMemory
 )
+if(NOT GPLATFORM_CONFIG STREQUAL "")
+    list(APPEND _install_command --config "${GPLATFORM_CONFIG}")
+endif()
+execute_process(COMMAND ${_install_command} RESULT_VARIABLE _install_result)
 if(NOT _install_result EQUAL 0)
     message(FATAL_ERROR "EngineMemory component installation failed: ${_install_result}")
 endif()
@@ -45,11 +47,15 @@ if(NOT _build_result EQUAL 0)
     message(FATAL_ERROR "External EngineMemory consumer build failed: ${_build_result}")
 endif()
 
+find_program(GPLATFORM_CTEST_EXECUTABLE ctest)
+if(NOT GPLATFORM_CTEST_EXECUTABLE)
+    message(FATAL_ERROR "ctest executable was not found")
+endif()
 if(GPLATFORM_CONFIG STREQUAL "")
-    execute_process(COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${_consumer_build}"
+    execute_process(COMMAND "${GPLATFORM_CTEST_EXECUTABLE}" --test-dir "${_consumer_build}"
                     --output-on-failure RESULT_VARIABLE _test_result)
 else()
-    execute_process(COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${_consumer_build}"
+    execute_process(COMMAND "${GPLATFORM_CTEST_EXECUTABLE}" --test-dir "${_consumer_build}"
                     -C "${GPLATFORM_CONFIG}" --output-on-failure RESULT_VARIABLE _test_result)
 endif()
 if(NOT _test_result EQUAL 0)
