@@ -35,6 +35,7 @@ namespace {
 constexpr std::uintmax_t kMaximumConfigurationFileBytes = 16u * 1024u * 1024u;
 constexpr std::string_view kSnapshotHeader = "GPCS1\n";
 std::atomic<std::uint64_t> gTemporarySequence{0};
+std::mutex gFileSaveMutex;
 
 std::string UniqueSiblingPath(const std::string& target, std::string_view role) {
     const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -131,7 +132,6 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
 
 class FileStore final : public ConfigurationStore {
     std::string path_;
-    std::mutex saveMutex_;
 
     ConfigurationResult<ConfigurationSnapshot> ReadOne(const std::string& filePath) {
         std::error_code sizeError;
@@ -183,7 +183,7 @@ public:
     }
 
     ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
-        std::lock_guard<std::mutex> saveLock(saveMutex_);
+        std::lock_guard<std::mutex> saveLock(gFileSaveMutex);
         ConfigurationSerializer serializer;
         auto encoded = serializer.Serialize(snapshot.values);
         if (!encoded) return encoded.Error();
