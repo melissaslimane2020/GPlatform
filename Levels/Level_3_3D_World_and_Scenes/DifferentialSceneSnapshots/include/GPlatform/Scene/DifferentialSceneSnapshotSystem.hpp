@@ -45,10 +45,10 @@ namespace GPlatform::Scene
         explicit operator bool() const noexcept { return success; }
     };
 
-    // In-memory, entity-granular snapshot chains. The first capture is a baseline
-    // delta from cursor zero; subsequent captures contain only journaled changes.
-    // A snapshot is immutable after publication and is replayed into a staging
-    // World before the destination Scene is replaced.
+    // Entity-granular snapshot chains. The default mode is in-memory; OpenStorage
+    // enables versioned durable files and recovery. The first capture is a
+    // baseline delta from cursor zero; later captures contain journaled changes.
+    // Restore always replays into a staging World before replacing the destination.
     class DifferentialSceneSnapshotSystem final
     {
     public:
@@ -61,8 +61,9 @@ namespace GPlatform::Scene
             if (!m_serializer) return Failure("Snapshot system has no world serializer.");
             if (scene.id.empty()) return Failure("Cannot snapshot a scene without a stable ID.");
             if (snapshotId.empty()) return Failure("Snapshot ID cannot be empty.");
-            if (scene.id.size() > MaxStableIdBytes || snapshotId.size() > MaxStableIdBytes)
-                return Failure("Scene and snapshot IDs are limited to 60 UTF-8 bytes for portable storage filenames.");
+            if (!m_storageDirectory.empty() &&
+                (scene.id.size() > MaxStableIdBytes || snapshotId.size() > MaxStableIdBytes))
+                return Failure("Scene and snapshot IDs are limited to 60 bytes for portable storage filenames.");
 
             std::scoped_lock lock(m_mutex);
             auto& history = m_histories[scene.id];
@@ -93,6 +94,8 @@ namespace GPlatform::Scene
             stored.info.payloadBytes = payload.size();
             stored.info.baseline = history.snapshots.empty();
             stored.delta = payload;
+            if (stored.delta.size() > MaxSnapshotPayloadBytes)
+                return Failure("Snapshot payload exceeds the 256 MiB resource limit.");
 
             std::string storageError;
             if (!m_storageDirectory.empty() && !WriteSnapshotFile(stored, storageError))
@@ -501,6 +504,8 @@ namespace GPlatform::Scene
                 output.write(snapshot.delta.data(), static_cast<std::streamsize>(snapshot.delta.size()));
                 output.flush();
                 if (!output) { error = "Snapshot payload write or flush failed."; output.close(); std::filesystem::remove(tempPath); return false; }
+                output.close();
+                if (!output) { error = "Snapshot file close failed."; std::filesystem::remove(tempPath); return false; }
             }
             std::error_code ec;
             const bool finalExists = std::filesystem::exists(finalPath, ec);
