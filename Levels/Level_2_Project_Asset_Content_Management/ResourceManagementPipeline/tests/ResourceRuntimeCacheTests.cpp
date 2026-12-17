@@ -181,6 +181,35 @@ int main()
     }
     assert(soloStatus && soloStatus->state == ResourceState::Cancelled);
 
+    // A new consumer arriving after the previous final consumer cancelled must
+    // start a fresh request rather than attach to an already-stopped worker.
+    std::atomic<bool> abandonedLoadStarted{false};
+    auto abandonedConsumer = cache.Request(
+        ResourceKey{"abandoned-retry-resource", 1, 1, 5, ResourceKind::Texture, {}}, sizeof(int),
+        [&](std::stop_token token) -> std::shared_ptr<const void>
+        {
+            abandonedLoadStarted.store(true);
+            while (!token.stop_requested()) std::this_thread::sleep_for(1ms);
+            return {};
+        });
+    for (int attempt = 0; attempt < 1000 && !abandonedLoadStarted.load(); ++attempt)
+        std::this_thread::sleep_for(1ms);
+    assert(abandonedLoadStarted.load());
+    abandonedConsumer.CancelConsumer();
+    auto replacementConsumer = cache.Request(
+        ResourceKey{"abandoned-retry-resource", 1, 1, 5, ResourceKind::Texture, {}}, sizeof(int),
+        [](std::stop_token) -> std::shared_ptr<const void>
+        { return std::static_pointer_cast<const void>(std::make_shared<const int>(73)); });
+    assert(replacementConsumer.RequestId() != abandonedConsumer.RequestId());
+    assert(replacementConsumer.Status().Succeeded());
+    std::optional<ResourceStatus> abandonedStatus;
+    for (int attempt = 0; attempt < 1000 && !abandonedStatus; ++attempt)
+    {
+        abandonedStatus = abandonedConsumer.TryStatus();
+        if (!abandonedStatus) std::this_thread::sleep_for(1ms);
+    }
+    assert(abandonedStatus && abandonedStatus->state == ResourceState::Cancelled);
+
     auto invalid = cache.Request(ResourceKey{}, 0, loader);
     assert(invalid.Valid());
     assert(invalid.Status().error == ResourceError::InvalidKey);
