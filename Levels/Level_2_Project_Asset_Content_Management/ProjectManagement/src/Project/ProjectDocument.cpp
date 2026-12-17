@@ -408,8 +408,8 @@ namespace GPlatform::Project
         try
         {
             const std::lock_guard<std::recursive_mutex> lock(ProjectDocumentMutex());
-            if (!project.IsOpen() || timelinePath.empty() || scenes.size() != scenePaths.size())
-                return false;
+            if (!project.IsOpen() || timelinePath.empty() || scenes.size() != scenePaths.size() ||
+                scenes.size() > 63) return false;
             const auto* manifest = project.GetManifest();
             if (!manifest) return false;
             std::error_code pathError;
