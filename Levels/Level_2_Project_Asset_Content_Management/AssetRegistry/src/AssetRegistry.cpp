@@ -11,6 +11,7 @@
 #include <iterator>
 #include <sstream>
 #include <mutex>
+#include <limits>
 #include <shared_mutex>
 #include <unordered_map>
 #include <utility>
@@ -311,6 +312,8 @@ namespace GPlatform::Project
                         file << std::quoted(EncodeBytes(value));
                     else if constexpr (std::is_same_v<T, bool>)
                         file << (value ? 1 : 0);
+                    else if constexpr (std::is_floating_point_v<T>)
+                        file << std::setprecision(std::numeric_limits<T>::max_digits10) << value;
                     else
                         file << value;
                 }, tag.value);
