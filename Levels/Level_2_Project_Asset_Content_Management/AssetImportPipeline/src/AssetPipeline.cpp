@@ -67,6 +67,93 @@ namespace GPlatform::Project
             return !error && size <= limits.maxSourceFileBytes;
         }
 
+        struct Vec2 { double x = 0.0, y = 0.0; };
+
+        double Cross2D(const Vec2& a, const Vec2& b, const Vec2& c) noexcept
+        {
+            return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+        }
+
+        bool PointInTriangle2D(const Vec2& p, const Vec2& a, const Vec2& b, const Vec2& c,
+            const double orientation, const double epsilon) noexcept
+        {
+            return orientation*Cross2D(a,b,p)>=-epsilon &&
+                orientation*Cross2D(b,c,p)>=-epsilon &&
+                orientation*Cross2D(c,a,p)>=-epsilon;
+        }
+
+        bool TriangulatePolygon(const std::vector<MeshVertex>& vertices,
+            std::vector<std::array<std::size_t,3>>& triangles)
+        {
+            triangles.clear();
+            if(vertices.size()<3) return false;
+            // Newell normal provides a stable projection axis for planar and mildly non-planar polygons.
+            double nx=0,ny=0,nz=0;
+            for(std::size_t i=0;i<vertices.size();++i) {
+                const auto& a=vertices[i].position; const auto& b=vertices[(i+1)%vertices.size()].position;
+                nx+=(a[1]-b[1])*(a[2]+b[2]); ny+=(a[2]-b[2])*(a[0]+b[0]); nz+=(a[0]-b[0])*(a[1]+b[1]);
+            }
+            const double ax=std::abs(nx),ay=std::abs(ny),az=std::abs(nz);
+            if((std::max)({ax,ay,az})<1.0e-12) return false;
+            std::vector<Vec2> projected; projected.reserve(vertices.size());
+            for(const auto& v:vertices) {
+                if(ax>=ay && ax>=az) projected.push_back({v.position[1],v.position[2]});
+                else if(ay>=az) projected.push_back({v.position[0],v.position[2]});
+                else projected.push_back({v.position[0],v.position[1]});
+            }
+            double area=0;
+            for(std::size_t i=0;i<projected.size();++i) {
+                const auto& a=projected[i]; const auto& b=projected[(i+1)%projected.size()];
+                area+=a.x*b.y-b.x*a.y;
+            }
+            if(std::abs(area)<1.0e-12) return false;
+            const double orientation=area>0?1.0:-1.0;
+            double scale=1.0;
+            for(const auto& p:projected) scale=(std::max)(scale,(std::max)(std::abs(p.x),std::abs(p.y)));
+            const double epsilon=scale*scale*1.0e-12;
+            std::vector<std::size_t> remaining(vertices.size());
+            for(std::size_t i=0;i<remaining.size();++i) remaining[i]=i;
+            triangles.reserve(vertices.size()-2);
+            std::size_t stalled=0;
+            while(remaining.size()>3) {
+                bool clipped=false;
+                for(std::size_t i=0;i<remaining.size();++i) {
+                    const auto prev=remaining[(i+remaining.size()-1)%remaining.size()];
+                    const auto curr=remaining[i];
+                    const auto next=remaining[(i+1)%remaining.size()];
+                    if(orientation*Cross2D(projected[prev],projected[curr],projected[next])<=epsilon) continue;
+                    bool contains=false;
+                    for(const auto candidate:remaining) {
+                        if(candidate==prev||candidate==curr||candidate==next) continue;
+                        if(PointInTriangle2D(projected[candidate],projected[prev],projected[curr],projected[next],orientation,epsilon)) {
+                            contains=true; break;
+                        }
+                    }
+                    if(contains) continue;
+                    triangles.push_back({prev,curr,next});
+                    remaining.erase(remaining.begin()+static_cast<std::ptrdiff_t>(i));
+                    clipped=true; break;
+                }
+                if(!clipped) {
+                    // Remove a truly collinear vertex; reject self-intersections or degenerate rings.
+                    bool removed=false;
+                    for(std::size_t i=0;i<remaining.size();++i) {
+                        const auto a=remaining[(i+remaining.size()-1)%remaining.size()];
+                        const auto b=remaining[i], d=remaining[(i+1)%remaining.size()];
+                        if(std::abs(Cross2D(projected[a],projected[b],projected[d]))<=epsilon) {
+                            remaining.erase(remaining.begin()+static_cast<std::ptrdiff_t>(i)); removed=true; break;
+                        }
+                    }
+                    if(!removed || ++stalled>vertices.size()) { triangles.clear(); return false; }
+                }
+            }
+            if(remaining.size()!=3 || orientation*Cross2D(projected[remaining[0]],projected[remaining[1]],projected[remaining[2]])<=epsilon) {
+                triangles.clear(); return false;
+            }
+            triangles.push_back({remaining[0],remaining[1],remaining[2]});
+            return triangles.size()==vertices.size()-2 || triangles.size()+1==vertices.size()-2;
+        }
+
         bool ResolveIndex(const int objIndex, const std::size_t count, std::size_t& resolved) noexcept
         {
             const long long index = objIndex > 0 ? static_cast<long long>(objIndex) - 1
@@ -667,22 +754,23 @@ namespace GPlatform::Project
                     face.push_back(vertex);
                 }
                 if (face.size() < 3) return {};
-                const Vec3 edgeA = Subtract({face[1].position[0], face[1].position[1], face[1].position[2]},
-                    {face[0].position[0], face[0].position[1], face[0].position[2]});
-                const Vec3 edgeB = Subtract({face[2].position[0], face[2].position[1], face[2].position[2]},
-                    {face[0].position[0], face[0].position[1], face[0].position[2]});
-                const Vec3 faceNormal = Normalize({edgeA.y * edgeB.z - edgeA.z * edgeB.y,
-                    edgeA.z * edgeB.x - edgeA.x * edgeB.z, edgeA.x * edgeB.y - edgeA.y * edgeB.x});
-                const std::uint64_t triangleIndexCount = static_cast<std::uint64_t>(face.size() - 2) * 3;
+                std::vector<std::array<std::size_t,3>> triangles;
+                if(!TriangulatePolygon(face,triangles)) return {};
+                double normalX=0,normalY=0,normalZ=0;
+                for(std::size_t i=0;i<face.size();++i) {
+                    const auto& a=face[i].position; const auto& b=face[(i+1)%face.size()].position;
+                    normalX+=(a[1]-b[1])*(a[2]+b[2]); normalY+=(a[2]-b[2])*(a[0]+b[0]); normalZ+=(a[0]-b[0])*(a[1]+b[1]);
+                }
+                const Vec3 faceNormal=Normalize({static_cast<float>(normalX),static_cast<float>(normalY),static_cast<float>(normalZ)});
+                const std::uint64_t triangleIndexCount = static_cast<std::uint64_t>(triangles.size()) * 3;
                 if (mesh->indices.size() > limits.maxIndices || triangleIndexCount > limits.maxIndices - mesh->indices.size() ||
                     mesh->vertices.size() > limits.maxVertices || triangleIndexCount > limits.maxVertices - mesh->vertices.size() ||
                     triangleIndexCount > (std::numeric_limits<std::uint32_t>::max)() ||
                     mesh->indices.size() > (std::numeric_limits<std::uint32_t>::max)() - triangleIndexCount)
                     return {};
                 const auto firstIndex = static_cast<std::uint32_t>(mesh->indices.size());
-                for (std::size_t i = 1; i + 1 < face.size(); ++i)
+                for (const auto& triangle : triangles)
                 {
-                    const std::size_t triangle[]{0, i, i + 1};
                     for (const auto vertexIndex : triangle)
                     {
                         auto vertex = face[vertexIndex];
