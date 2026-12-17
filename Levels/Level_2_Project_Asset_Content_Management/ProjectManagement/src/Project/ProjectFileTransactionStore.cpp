@@ -319,7 +319,9 @@ namespace GPlatform::Project
                 if (Sha256(backup) != entry.beforeHash) return false;
                 auto staged = target;
                 staged += L".gptxn.restore";
-                if (!CopyAndFlush(backup, staged) ||
+                std::error_code staleStageError;
+                std::filesystem::remove(staged, staleStageError);
+                if (staleStageError || !CopyAndFlush(backup, staged) ||
                     !MoveFileExW(staged.c_str(), target.c_str(),
                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
                 {
