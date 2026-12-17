@@ -589,7 +589,7 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
  void D3D11SceneRenderer::Shutdown() noexcept
  {
   if(m_core.Context())m_core.Context()->ClearState();
-  m_gpuModels.clear();m_gpuMaterials.clear();m_gpuTextureAssets.clear();m_gpuTextures.clear();m_previewIndexBuffer.Reset();m_previewVertexBuffer.Reset();m_previewMesh.reset();m_previewIndexCount=0;
+  m_gpuModels.clear();m_gpuMaterials.clear();m_gpuTextureAssets.clear();m_materialTextureAssetIds.clear();m_gpuTextures.clear();m_previewIndexBuffer.Reset();m_previewVertexBuffer.Reset();m_previewMesh.reset();m_previewIndexCount=0;
   m_materialSampler.Reset();m_materialBuffer.Reset();m_constantBuffer.Reset();m_gridVertexBuffer.Reset();m_indexBuffer.Reset();m_vertexBuffer.Reset();m_inputLayout.Reset();m_pixelShader.Reset();m_vertexShader.Reset();
  }
 }
