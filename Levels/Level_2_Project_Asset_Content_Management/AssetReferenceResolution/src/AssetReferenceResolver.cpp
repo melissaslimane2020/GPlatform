@@ -190,7 +190,8 @@ namespace GPlatform::Project
                 result.provenance.candidateCount = result.candidateCount;
                 if (result.provenance.path == AssetResolutionPath::None &&
                     result.status != AssetReferenceStatus::Missing &&
-                    result.status != AssetReferenceStatus::Ambiguous)
+                    result.status != AssetReferenceStatus::Ambiguous &&
+                    result.status != AssetReferenceStatus::Cancelled)
                     result.provenance.path = AssetResolutionPath::Rejected;
                 if (result.IsResolved())
                 {
