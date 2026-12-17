@@ -229,11 +229,13 @@ namespace GPlatform::Project
             }
 
             std::vector<AssetReference> references;
-            std::vector<std::function<void(const AssetReference&)>> sceneBindings;
+            std::vector<std::function<bool()>> sceneValidators;
+            std::vector<std::function<bool(const AssetReference&)>> sceneBindings;
             std::vector<std::size_t> timelineReferenceIndices;
             std::vector<std::string> timelineClipIds;
             auto appendReference = [&](AssetReference reference, const std::string& legacyGuid,
-                AssetType expectedType, std::function<void(const AssetReference&)> binding) -> bool
+                AssetType expectedType, std::function<bool()> validator,
+                std::function<bool(const AssetReference&)> binding) -> bool
             {
                 if (legacyGuid.empty()) return true;
                 if (reference.assetGuid.empty())
@@ -245,6 +247,7 @@ namespace GPlatform::Project
                 if (reference.expectedType == AssetType::Unknown)
                     reference.expectedType = expectedType;
                 references.push_back(std::move(reference));
+                sceneValidators.push_back(std::move(validator));
                 sceneBindings.push_back(std::move(binding));
                 return true;
             };
@@ -256,31 +259,61 @@ namespace GPlatform::Project
                     if (auto* component = scene->world.GetComponent<Scene::ModelComponent>(entity.id))
                     {
                         const auto id = entity.id;
-                        if (!appendReference(component->assetReference, component->assetGuid, AssetType::Model,
+                        const auto originalGuid = component->assetGuid;
+                        const auto originalReference = component->assetReference;
+                        if (!appendReference(originalReference, originalGuid, AssetType::Model,
+                            [scene, id, originalGuid, originalReference]()
+                            {
+                                const auto* target = scene->world.GetComponent<Scene::ModelComponent>(id);
+                                return target && target->assetGuid == originalGuid &&
+                                    target->assetReference == originalReference;
+                            },
                             [scene, id](const AssetReference& value)
                             {
-                                if (auto* target = scene->world.GetComponent<Scene::ModelComponent>(id))
-                                { target->assetGuid = value.assetGuid; target->assetReference = value; }
+                                auto* target = scene->world.GetComponent<Scene::ModelComponent>(id);
+                                if (!target) return false;
+                                target->assetGuid = value.assetGuid; target->assetReference = value;
+                                return true;
                             })) return false;
                     }
                     if (auto* component = scene->world.GetComponent<Scene::MaterialComponent>(entity.id))
                     {
                         const auto id = entity.id;
-                        if (!appendReference(component->assetReference, component->assetGuid, AssetType::Material,
+                        const auto originalGuid = component->assetGuid;
+                        const auto originalReference = component->assetReference;
+                        if (!appendReference(originalReference, originalGuid, AssetType::Material,
+                            [scene, id, originalGuid, originalReference]()
+                            {
+                                const auto* target = scene->world.GetComponent<Scene::MaterialComponent>(id);
+                                return target && target->assetGuid == originalGuid &&
+                                    target->assetReference == originalReference;
+                            },
                             [scene, id](const AssetReference& value)
                             {
-                                if (auto* target = scene->world.GetComponent<Scene::MaterialComponent>(id))
-                                { target->assetGuid = value.assetGuid; target->assetReference = value; }
+                                auto* target = scene->world.GetComponent<Scene::MaterialComponent>(id);
+                                if (!target) return false;
+                                target->assetGuid = value.assetGuid; target->assetReference = value;
+                                return true;
                             })) return false;
                     }
                     if (auto* component = scene->world.GetComponent<Scene::TextureComponent>(entity.id))
                     {
                         const auto id = entity.id;
-                        if (!appendReference(component->assetReference, component->assetGuid, AssetType::Texture,
+                        const auto originalGuid = component->assetGuid;
+                        const auto originalReference = component->assetReference;
+                        if (!appendReference(originalReference, originalGuid, AssetType::Texture,
+                            [scene, id, originalGuid, originalReference]()
+                            {
+                                const auto* target = scene->world.GetComponent<Scene::TextureComponent>(id);
+                                return target && target->assetGuid == originalGuid &&
+                                    target->assetReference == originalReference;
+                            },
                             [scene, id](const AssetReference& value)
                             {
-                                if (auto* target = scene->world.GetComponent<Scene::TextureComponent>(id))
-                                { target->assetGuid = value.assetGuid; target->assetReference = value; }
+                                auto* target = scene->world.GetComponent<Scene::TextureComponent>(id);
+                                if (!target) return false;
+                                target->assetGuid = value.assetGuid; target->assetReference = value;
+                                return true;
                             })) return false;
                     }
                     if (auto* audio = scene->world.GetComponent<Scene::AudioSourceComponent>(entity.id))
@@ -289,22 +322,37 @@ namespace GPlatform::Project
                         for (const auto& source : audio->sources)
                         {
                             const auto sourceId = source.sourceId;
-                            if (!appendReference(source.assetReference, source.assetGuid, AssetType::Audio,
+                            const auto originalGuid = source.assetGuid;
+                            const auto originalReference = source.assetReference;
+                            if (!appendReference(originalReference, originalGuid, AssetType::Audio,
+                                [scene, id, sourceId, originalGuid, originalReference]()
+                                {
+                                    const auto* target = scene->world.GetComponent<Scene::AudioSourceComponent>(id);
+                                    if (!target) return false;
+                                    const auto found = std::find_if(target->sources.begin(), target->sources.end(),
+                                        [&](const Scene::AudioSourceSettings& item) { return item.sourceId == sourceId; });
+                                    return found != target->sources.end() && found->assetGuid == originalGuid &&
+                                        found->assetReference == originalReference;
+                                },
                                 [scene, id, sourceId](const AssetReference& value)
                                 {
                                     auto* target = scene->world.GetComponent<Scene::AudioSourceComponent>(id);
-                                    if (!target) return;
+                                    if (!target) return false;
                                     const auto found = std::find_if(target->sources.begin(), target->sources.end(),
                                         [&](const Scene::AudioSourceSettings& item) { return item.sourceId == sourceId; });
-                                    if (found != target->sources.end())
-                                    { found->assetGuid = value.assetGuid; found->assetReference = value; }
+                                    if (found == target->sources.end()) return false;
+                                    found->assetGuid = value.assetGuid; found->assetReference = value;
+                                    return true;
                                 })) return false;
                         }
                     }
                 }
             }
 
+            const auto timelineRevisionBefore = timeline.Revision();
             auto timelineState = timeline.Snapshot();
+            const auto timelineRevision = timeline.Revision();
+            if (timelineRevisionBefore != timelineRevision) return false;
             for (const auto& clip : timelineState.clips)
             {
                 AssetType expected = AssetType::Unknown;
@@ -325,6 +373,7 @@ namespace GPlatform::Project
                 else if (reference.assetGuid != clip.assetId) return false;
                 if (reference.expectedType == AssetType::Unknown) reference.expectedType = expected;
                 references.push_back(std::move(reference));
+                sceneValidators.emplace_back();
                 sceneBindings.emplace_back();
                 timelineReferenceIndices.push_back(references.size() - 1);
                 timelineClipIds.push_back(clip.id);
@@ -351,6 +400,7 @@ namespace GPlatform::Project
             if (!ProjectFileTransactionStore::Begin(root, transactionFiles,
                 plan.registryNamespace.projectId.value, plan.registryGeneration)) return false;
 
+            bool timelineReferencesUpdated = false;
             auto rollback = [&]() noexcept
             {
                 if (plan.applied)
@@ -359,10 +409,13 @@ namespace GPlatform::Project
                     for (std::size_t i = 0; i < references.size(); ++i)
                     {
                         if (!sceneBindings[i]) continue;
-                        try { sceneBindings[i](references[i]); } catch (...) {}
+                        try { (void)sceneBindings[i](references[i]); } catch (...) {}
                     }
-                    try { (void)timeline.SetClipAssetReferences(originalTimelineReferences); }
-                    catch (...) {}
+                    if (timelineReferencesUpdated)
+                    {
+                        try { (void)timeline.SetClipAssetReferences(originalTimelineReferences); }
+                        catch (...) {}
+                    }
                 }
                 for (std::size_t i = 0; i < scenes.size(); ++i) scenes[i]->dirty = originalDirty[i];
                 return ProjectFileTransactionStore::Recover(root);
@@ -375,16 +428,29 @@ namespace GPlatform::Project
                 return false;
             };
 
+            if (timeline.Revision() != timelineRevision) return fail();
+            for (const auto& validate : sceneValidators)
+                if (validate && !validate()) return fail();
             if (!resolver.ApplyRebindPlan(references, plan)) return fail();
             for (std::size_t i = 0; i < references.size(); ++i)
-                if (sceneBindings[i]) sceneBindings[i](references[i]);
+                if (sceneBindings[i] && !sceneBindings[i](references[i])) return fail();
 
             std::vector<std::pair<std::string, AssetReference>> updatedTimelineReferences;
             updatedTimelineReferences.reserve(timelineReferenceIndices.size());
+            bool timelineChanged = false;
             for (std::size_t i = 0; i < timelineReferenceIndices.size(); ++i)
-                updatedTimelineReferences.emplace_back(timelineClipIds[i],
-                    references[timelineReferenceIndices[i]]);
-            if (!timeline.SetClipAssetReferences(updatedTimelineReferences)) return fail();
+            {
+                const auto index = timelineReferenceIndices[i];
+                updatedTimelineReferences.emplace_back(timelineClipIds[i], references[index]);
+                if (references[index] != originalReferences[index]) timelineChanged = true;
+            }
+            if (timeline.Revision() != timelineRevision) return fail();
+            if (timelineChanged)
+            {
+                if (!timeline.SetClipAssetReferences(updatedTimelineReferences, timelineRevision))
+                    return fail();
+                timelineReferencesUpdated = true;
+            }
 
             if (!Timeline::TimelineSerializer::Save(timeline, timelineFile)) return fail();
             for (std::size_t i = 0; i < scenes.size(); ++i)
