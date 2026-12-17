@@ -1,7 +1,9 @@
 #include "GPlatform/Configuration/Configuration.hpp"
 
 #include <cassert>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 using namespace GPlatform::Configuration;
@@ -38,28 +40,66 @@ void TestTransactionAndSnapshot() {
     assert(std::get<double>(value->second.Data()) == 0.75);
 }
 
-void TestScalarSerializationRoundTrip() {
+void TestNestedLosslessSerializationRoundTrip() {
+    ConfigurationValue::Object nested;
+    nested.emplace("empty", ConfigurationValue::Array{});
+    nested.emplace("unicode-or-utf8", ConfigurationValue(std::string(u8"مرحبا")));
+    nested.emplace("text", ConfigurationValue(std::string("line 1\nline=2\\tail")));
+    nested.emplace("precise", ConfigurationValue(1.2345678901234567));
+    nested.emplace("minimum-integer", ConfigurationValue(std::numeric_limits<std::int64_t>::min()));
+
+    ConfigurationValue::Array items;
+    items.emplace_back(true);
+    items.emplace_back(false);
+    items.emplace_back(nullptr);
+    items.emplace_back(std::int64_t{42});
+    items.emplace_back(-0.000000000000000123);
+    items.emplace_back(std::string("array item"));
+    items.emplace_back(nested);
+
     ConfigurationValue::Object values;
     values.emplace("enabled", ConfigurationValue(true));
     values.emplace("count", ConfigurationValue(std::int64_t{42}));
     values.emplace("ratio", ConfigurationValue(0.625));
-    values.emplace("label", ConfigurationValue(std::string("line 1\\nline=2")));
+    values.emplace("label", ConfigurationValue(std::string("line 1\nline=2")));
     values.emplace("unset", ConfigurationValue{});
+    values.emplace("nested", ConfigurationValue(std::move(nested)));
+    values.emplace("items", ConfigurationValue(std::move(items)));
 
     ConfigurationSerializer serializer;
     const auto encoded = serializer.Serialize(values);
     assert(encoded);
+    assert(encoded.Value().rfind("GPC2\n", 0) == 0);
 
     ConfigurationDeserializer deserializer;
     const auto decoded = deserializer.Deserialize(encoded.Value());
     assert(decoded);
     assert(decoded.Value() == values);
 }
+
+void TestMalformedDocumentsAreRejected() {
+    ConfigurationDeserializer deserializer;
+    assert(!deserializer.Deserialize("GPC2\no2:s1:ai1;s1:ai2;"));
+    assert(!deserializer.Deserialize("GPC2\nb2"));
+    assert(!deserializer.Deserialize("GPC2\ni999999999999999999999999;"));
+    assert(!deserializer.Deserialize("GPC2\ndnan;"));
+    assert(!deserializer.Deserialize("GPC2\nntrailing"));
+    assert(!deserializer.Deserialize("GPC2\ns5:abc"));
+}
+
+void TestNonFiniteNumbersCannotBeSerialized() {
+    ConfigurationValue::Object values;
+    values.emplace("not-a-number", ConfigurationValue(std::numeric_limits<double>::quiet_NaN()));
+    ConfigurationSerializer serializer;
+    assert(!serializer.Serialize(values));
+}
 } // namespace
 
 int main() {
     TestPathAndValidation();
     TestTransactionAndSnapshot();
-    TestScalarSerializationRoundTrip();
+    TestNestedLosslessSerializationRoundTrip();
+    TestMalformedDocumentsAreRejected();
+    TestNonFiniteNumbersCannotBeSerialized();
     return 0;
 }
