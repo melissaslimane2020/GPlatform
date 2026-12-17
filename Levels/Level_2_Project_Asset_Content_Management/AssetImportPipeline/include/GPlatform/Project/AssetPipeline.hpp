@@ -34,6 +34,7 @@ namespace GPlatform::Project
         std::filesystem::path diffuseTexture;
         std::shared_ptr<TextureAsset> embeddedDiffuseTexture;
         std::string materialAssetId;
+        std::string materialAssetVariant;
         std::string diffuseTextureAssetId;
         std::filesystem::path sourcePath;
     };
