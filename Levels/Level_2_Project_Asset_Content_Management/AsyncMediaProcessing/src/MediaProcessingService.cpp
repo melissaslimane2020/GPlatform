@@ -478,6 +478,7 @@ namespace GPlatform::Project
             lock.lock();
             m_workers.clear();
             m_stopping = false;
+            m_artifactCache.Shutdown();
             return false;
         }
         return true;
