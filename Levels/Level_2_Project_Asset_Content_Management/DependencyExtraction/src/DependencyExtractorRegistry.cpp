@@ -1,5 +1,7 @@
 #include "GPlatform/Project/DependencyExtractorRegistry.hpp"
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -8,7 +10,12 @@
 #include <sstream>
 #include <charconv>
 #include <system_error>
+#include <cstring>
+#include <limits>
+#include <string_view>
 #include <assimp/Importer.hpp>
+#include <assimp/DefaultIOSystem.h>
+#include <assimp/IOStream.hpp>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
 #include <assimp/material.h>
@@ -40,6 +47,146 @@ namespace GPlatform::Project
             if (input.bad()) { error = "Could not read dependency-bearing asset: " + path.string(); return false; }
             return true;
         }
+
+        bool ReadTextSecure(const std::filesystem::path& projectRoot,const std::filesystem::path& assetPath,
+            const DependencyExtractorRegistry::FileReadCallback& read,std::string& text,std::string& error)
+        {
+            const auto relative=assetPath.is_absolute()?assetPath.lexically_relative(projectRoot):assetPath.lexically_normal();
+            if(relative.empty()||relative.is_absolute()||relative.has_root_name()||relative.has_root_directory()) {
+                error="Dependency extractor received a non-project-relative source path";return false;
+            }
+            std::vector<std::byte> bytes;
+            if(!read(relative,bytes,error))return false;
+            text.assign(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+            return true;
+        }
+
+        std::wstring FoldPath(std::wstring value)
+        {
+            std::transform(value.begin(),value.end(),value.begin(),
+                [](wchar_t c){return static_cast<wchar_t>(std::towlower(c));});
+            while(value.size()>4&&(value.back()==L'\\'||value.back()==L'/'))value.pop_back();
+            return value;
+        }
+        std::wstring FinalPath(HANDLE file)
+        {
+            const DWORD needed=GetFinalPathNameByHandleW(file,nullptr,0,FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
+            if(!needed)return{};
+            std::wstring path(needed,L'\\0');
+            const DWORD written=GetFinalPathNameByHandleW(file,path.data(),needed,FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
+            if(!written||written>=needed)return{};
+            path.resize(written);return path;
+        }
+        bool IsWithinRoot(const std::filesystem::path& root,const std::filesystem::path& file)
+        {
+            HANDLE rootHandle=CreateFileW(root.c_str(),FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+                nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,nullptr);
+            if(rootHandle==INVALID_HANDLE_VALUE)return false;
+            const auto finalRoot=FoldPath(FinalPath(rootHandle));CloseHandle(rootHandle);
+            const auto finalFile=FoldPath(file.native());
+            return !finalRoot.empty()&&finalFile.size()>finalRoot.size()&&
+                finalFile.compare(0,finalRoot.size(),finalRoot)==0&&
+                (finalFile[finalRoot.size()]==L'\\'||finalFile[finalRoot.size()]==L'/');
+        }
+        bool ReadPinnedFile(const std::filesystem::path& projectRoot,const std::filesystem::path& relative,
+            std::vector<std::byte>& bytes,std::string& error)
+        {
+            if(relative.empty()||relative.is_absolute()||relative.has_root_name()||relative.has_root_directory()) {
+                error="Secure dependency read requires a project-relative path";return false;
+            }
+            for(const auto& part:relative)if(part==L".."){error="Dependency path contains parent traversal";return false;}
+            std::error_code ec;
+            const auto root=std::filesystem::canonical(projectRoot,ec);
+            if(ec){error="Could not canonicalize project root";return false;}
+            const auto candidate=(root/relative).lexically_normal();
+            HANDLE file=CreateFileW(candidate.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+                FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+            if(file==INVALID_HANDLE_VALUE){error="Could not open dependency through a read handle: "+candidate.string();return false;}
+            const auto final=std::filesystem::path(FinalPath(file));
+            if(final.empty()||!IsWithinRoot(root,final)) {
+                CloseHandle(file);error="Dependency handle resolves outside the project root";return false;
+            }
+            LARGE_INTEGER size{};
+            if(!GetFileSizeEx(file,&size)||size.QuadPart<0||size.QuadPart>512LL*1024LL*1024LL) {
+                CloseHandle(file);error="Dependency file size is invalid or exceeds 512 MiB";return false;
+            }
+            bytes.resize(static_cast<std::size_t>(size.QuadPart));
+            std::size_t offset=0;bool ok=true;
+            while(offset<bytes.size()) {
+                const DWORD chunk=static_cast<DWORD>((std::min)(bytes.size()-offset,static_cast<std::size_t>(1U<<30)));
+                DWORD got=0;
+                if(!ReadFile(file,bytes.data()+offset,chunk,&got,nullptr)||got==0){ok=false;break;}
+                offset+=got;
+            }
+            CloseHandle(file);
+            if(!ok||offset!=bytes.size()){error="Pinned dependency read was incomplete";return false;}
+            return true;
+        }
+
+        bool ResolveAssimpDependency(const std::filesystem::path& root,const std::filesystem::path& owner,
+            const char* requested,std::filesystem::path& relative)
+        {
+            if(!requested||!*requested)return false;
+            const auto text=std::string(requested);
+            if(text.find("://")!=std::string::npos||text.starts_with("data:"))return false;
+            const auto path=std::filesystem::u8path(text);
+            std::error_code ec;
+            const auto canonicalRoot=std::filesystem::weakly_canonical(root,ec);
+            if(ec)return false;
+            const auto ownerAbsolute=owner.is_absolute()?owner:(canonicalRoot/owner);
+            const auto candidate=std::filesystem::weakly_canonical(
+                path.is_absolute()?path:(ownerAbsolute.parent_path()/path),ec);
+            if(ec)return false;
+            relative=candidate.lexically_relative(canonicalRoot);
+            if(relative.empty()||relative.is_absolute()||relative.has_root_name()||relative.has_root_directory()||
+               *relative.begin()==L"..")return false;
+            return true;
+        }
+
+        class DependencyMemoryStream final : public Assimp::IOStream
+        {
+        public:
+            explicit DependencyMemoryStream(std::vector<std::byte> bytes):m_bytes(std::move(bytes)){}
+            size_t Read(void* buffer,size_t size,size_t count) override {
+                if(!buffer||!size||!count)return 0;
+                const auto items=(std::min)(count,(m_bytes.size()-m_offset)/size);
+                const auto bytes=items*size;if(bytes)std::memcpy(buffer,m_bytes.data()+m_offset,bytes);
+                m_offset+=bytes;return items;
+            }
+            size_t Write(const void*,size_t,size_t) override{return 0;}
+            aiReturn Seek(size_t offset,aiOrigin origin) override {
+                size_t target=0;
+                if(origin==aiOrigin_SET)target=offset;
+                else if(origin==aiOrigin_CUR){if(offset>(std::numeric_limits<size_t>::max)()-m_offset)return aiReturn_FAILURE;target=m_offset+offset;}
+                else if(origin==aiOrigin_END){if(offset>m_bytes.size())return aiReturn_FAILURE;target=m_bytes.size()-offset;}
+                else return aiReturn_FAILURE;
+                if(target>m_bytes.size())return aiReturn_FAILURE;m_offset=target;return aiReturn_SUCCESS;
+            }
+            size_t Tell() const override{return m_offset;}
+            size_t FileSize() const override{return m_bytes.size();}
+            void Flush() override{}
+        private:std::vector<std::byte> m_bytes;size_t m_offset=0;
+        };
+        class SecureDependencyIOSystem final : public Assimp::DefaultIOSystem
+        {
+        public:
+            SecureDependencyIOSystem(std::filesystem::path root,std::filesystem::path owner,
+                DependencyExtractorRegistry::FileReadCallback read)
+                :m_root(std::move(root)),m_owner(std::move(owner)),m_read(std::move(read)){}
+            bool Exists(const char* file) const override {
+                std::filesystem::path relative;return ResolveAssimpDependency(m_root,m_owner,file,relative);
+            }
+            Assimp::IOStream* Open(const char* file,const char* mode="rb") override {
+                if(!mode||std::string_view(mode).find_first_of("wa+")!=std::string_view::npos)return nullptr;
+                std::filesystem::path relative; if(!ResolveAssimpDependency(m_root,m_owner,file,relative))return nullptr;
+                std::vector<std::byte> bytes;std::string error;
+                if(!m_read(relative,bytes,error))return nullptr;
+                return new DependencyMemoryStream(std::move(bytes));
+            }
+        private:
+            std::filesystem::path m_root,m_owner;
+            DependencyExtractorRegistry::FileReadCallback m_read;
+        };
 
         bool AddReference(const std::filesystem::path& projectRoot, const std::filesystem::path& owner, std::string value,
             std::vector<AssetDependencyReference>& output, std::string& error)
