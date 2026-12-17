@@ -161,11 +161,13 @@ namespace GPlatform::Project
                 return !std::get<std::string>(value).empty();
             case VT_I1: value = static_cast<std::int64_t>(source.cVal); return true;
             case VT_I2: value = static_cast<std::int64_t>(source.iVal); return true;
-            case VT_I4: case VT_INT: value = static_cast<std::int64_t>(source.lVal); return true;
+            case VT_I4: value = static_cast<std::int64_t>(source.lVal); return true;
+            case VT_INT: value = static_cast<std::int64_t>(source.intVal); return true;
             case VT_I8: value = static_cast<std::int64_t>(source.hVal.QuadPart); return true;
             case VT_UI1: value = static_cast<std::uint64_t>(source.bVal); return true;
             case VT_UI2: value = static_cast<std::uint64_t>(source.uiVal); return true;
-            case VT_UI4: case VT_UINT: value = static_cast<std::uint64_t>(source.ulVal); return true;
+            case VT_UI4: value = static_cast<std::uint64_t>(source.ulVal); return true;
+            case VT_UINT: value = static_cast<std::uint64_t>(source.uintVal); return true;
             case VT_UI8: value = static_cast<std::uint64_t>(source.uhVal.QuadPart); return true;
             case VT_R4:
                 if (!std::isfinite(source.fltVal)) return false;
