@@ -4,6 +4,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <atomic>
+#include <functional>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -27,7 +29,8 @@ namespace GPlatform::Project
         HashMalformed,
         HashUnavailable,
         InvalidRegistryContext,
-        IoError
+        IoError,
+        Cancelled
     };
 
     // A durable reference stores identity first and recovery hints second.
@@ -48,6 +51,14 @@ namespace GPlatform::Project
         bool allowLegacyPath = true;
         bool allowContentRecovery = true;
         bool allowRecoveryAfterGuidConflict = false;
+    };
+
+    // Batch callbacks execute synchronously on the caller thread. The cancellation
+    // flag is observed between references; already completed results are retained.
+    struct BatchValidationOptions
+    {
+        const std::atomic_bool* cancellationFlag = nullptr;
+        std::function<void(std::size_t completed, std::size_t total)> progress;
     };
 
     [[nodiscard]] std::optional<std::string> NormalizeSha256(std::string_view value) noexcept;
@@ -115,6 +126,11 @@ namespace GPlatform::Project
         [[nodiscard]] std::vector<AssetReferenceResolution> Validate(
             const std::vector<AssetReference>& references,
             const ResolutionPolicy& policy = {}) const;
+
+        [[nodiscard]] std::vector<AssetReferenceResolution> Validate(
+            const std::vector<AssetReference>& references,
+            const ResolutionPolicy& policy,
+            const BatchValidationOptions& options) const;
 
     private:
         [[nodiscard]] AssetReferenceResolution ResolveAgainstSnapshot(
