@@ -11,6 +11,18 @@ namespace GPlatform::Subsystems::Integrations
         {
             return SubsystemError{code, std::move(message), id.value};
         }
+
+        std::string ToUtf8(const std::wstring& value)
+        {
+            if (value.empty()) return {};
+            const int size = WideCharToMultiByte(CP_UTF8, 0, value.data(),
+                static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+            if (size <= 0) return "PlayerHost reported an unreadable platform error.";
+            std::string result(static_cast<std::size_t>(size), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()),
+                result.data(), size, nullptr, nullptr);
+            return result;
+        }
     }
 
     Result<void> PlayerSubsystemAdapter::Register(
@@ -35,7 +47,7 @@ namespace GPlatform::Subsystems::Integrations
                 return Result<void>::Failure(AdapterError(
                     ErrorCode::CallbackFailed,
                     host->LastError().empty() ? "PlayerHost initialization failed." :
-                        std::string(host->LastError().begin(), host->LastError().end()),
+                        ToUtf8(host->LastError()),
                     options.id));
             return Result<void>::Success();
         };
@@ -46,7 +58,7 @@ namespace GPlatform::Subsystems::Integrations
                 return Result<void>::Failure(AdapterError(
                     ErrorCode::CallbackFailed,
                     host->LastError().empty() ? "PlayerHost start failed." :
-                        std::string(host->LastError().begin(), host->LastError().end()),
+                        ToUtf8(host->LastError()),
                     id));
             return Result<void>::Success();
         };
