@@ -332,11 +332,41 @@ namespace GPlatform::Project
             }
 
             if (cancellation.stop_requested()) { error = "glTF dependency scan cancelled"; return false; }
-            const auto document = nlohmann::json::parse(jsonText, nullptr, false, true);
+            const auto document = nlohmann::json::parse(jsonText, nullptr, false, false);
             if (document.is_discarded() || !document.is_object())
             {
                 error = "glTF JSON is malformed or its top-level value is not an object.";
                 return false;
+            }
+            const auto assetMetadata = document.find("asset");
+            if (assetMetadata == document.end() || !assetMetadata->is_object() ||
+                !assetMetadata->contains("version") || !(*assetMetadata)["version"].is_string() ||
+                (*assetMetadata)["version"].get<std::string>() != "2.0")
+            {
+                error = "glTF asset.version must be the string '2.0'.";
+                return false;
+            }
+            for (const auto* collectionName : { "buffers", "images" })
+            {
+                const auto collection = document.find(collectionName);
+                if (collection == document.end()) continue;
+                if (!collection->is_array())
+                { error = std::string("glTF ") + collectionName + " must be an array."; return false; }
+                for (const auto& item : *collection)
+                {
+                    if (!item.is_object())
+                    { error = std::string("glTF ") + collectionName + " entries must be objects."; return false; }
+                    const auto uri = item.find("uri");
+                    if (uri != item.end() && !uri->is_string())
+                    { error = std::string("glTF ") + collectionName + " URI values must be strings."; return false; }
+                    if (std::string_view(collectionName) == "buffers")
+                    {
+                        const auto byteLength = item.find("byteLength");
+                        if (byteLength == item.end() || !byteLength->is_number_unsigned() ||
+                            byteLength->get<std::uint64_t>() == 0)
+                        { error = "glTF buffer.byteLength must be a positive unsigned integer."; return false; }
+                    }
+                }
             }
 
             std::vector<std::string> uris;
