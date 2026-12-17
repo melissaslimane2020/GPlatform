@@ -61,6 +61,7 @@ namespace GPlatform::Runtime
 
         [[nodiscard]] bool Start(const Scene::Scene* editorScene, Input::InputSystem& input, Core::EventBus* events = nullptr)
         {
+            Diagnostics::SpanScope lifecycleTrace(m_pipeline.TraceRecorder(), "Runtime.Session.Start");
             if (IsPlaying() || !editorScene) return false;
 
             const auto snapshotPath = MakeSnapshotPath();
@@ -97,6 +98,7 @@ namespace GPlatform::Runtime
 
         void Stop(Input::InputSystem& input) noexcept
         {
+            Diagnostics::SpanScope lifecycleTrace(m_pipeline.TraceRecorder(), "Runtime.Session.Stop");
             if (m_pipeline.IsExecuting()) return;
             std::string ignored;
             (void)m_plugins.UnloadAll(&ignored);
@@ -116,6 +118,7 @@ namespace GPlatform::Runtime
             Core::RuntimeTaskCoordinator* taskCoordinator = nullptr,
             Core::JobSystem* jobSystem = nullptr)
         {
+            Diagnostics::SpanScope lifecycleTrace(m_pipeline.TraceRecorder(), "Runtime.Session.AdvanceFrame");
             (void)m_plugins.ProcessPendingFaults(m_pipeline.Diagnostics(), m_pipeline.GetFrameCount());
             if (!m_runtimeScene)
             {
@@ -152,6 +155,8 @@ namespace GPlatform::Runtime
         [[nodiscard]] double GetInterpolationAlpha() const noexcept { return m_lastInterpolationAlpha; }
         [[nodiscard]] RuntimeDiagnostics& Diagnostics() noexcept { return m_pipeline.Diagnostics(); }
         [[nodiscard]] const RuntimeDiagnostics& Diagnostics() const noexcept { return m_pipeline.Diagnostics(); }
+        [[nodiscard]] Diagnostics::Tracer& TraceRecorder() noexcept { return m_pipeline.TraceRecorder(); }
+        [[nodiscard]] const Diagnostics::Tracer& TraceRecorder() const noexcept { return m_pipeline.TraceRecorder(); }
 
     private:
         static std::filesystem::path MakeSnapshotPath()
