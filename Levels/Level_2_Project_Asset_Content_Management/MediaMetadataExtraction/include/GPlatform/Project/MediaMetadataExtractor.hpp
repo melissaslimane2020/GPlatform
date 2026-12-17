@@ -47,6 +47,7 @@ namespace GPlatform::Project
         NoMetadataAvailable,
         MetadataTruncated,
         ProviderDurationExceeded,
+        InvalidMetadataValue,
         Cancelled,
         ProviderFailure
     };
