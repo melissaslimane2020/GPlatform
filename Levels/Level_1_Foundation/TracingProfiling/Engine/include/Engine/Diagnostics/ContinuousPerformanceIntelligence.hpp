@@ -24,7 +24,10 @@ struct EnvironmentFingerprint {
     [[nodiscard]] bool IsComplete() const noexcept {
         return !platform.empty() && !architecture.empty() && !build_type.empty() &&
             !compiler.empty() && !compiler_version.empty() && !workload.empty() &&
-            !configuration.empty();
+            !configuration.empty() && platform.size() <= 128 && architecture.size() <= 128 &&
+            build_type.size() <= 128 && compiler.size() <= 128 && compiler_version.size() <= 128 &&
+            workload.size() <= 128 && configuration.size() <= 128 && cpu_model.size() <= 128 &&
+            gpu_model.size() <= 128 && driver_version.size() <= 128;
     }
     [[nodiscard]] std::string CanonicalKey() const {
         std::string key;
