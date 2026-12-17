@@ -315,6 +315,7 @@ namespace GPlatform::Resources
         };
 
         bool PopulateGenericTopology(SnapshotAssetDependencyGraph& graph,
+            SnapshotGenericDependencyIdentity root,
             const std::size_t maxNodes, const std::size_t maxDepth)
         {
             const auto typeName = [](SnapshotAssetKind kind)
@@ -328,9 +329,17 @@ namespace GPlatform::Resources
                 return "unknown";
             };
             std::unordered_set<std::string> identities;
+            graph.root = std::move(root);
             graph.genericNodes.clear();
             graph.genericEdges.clear();
             graph.genericEdges.reserve(graph.edges.size());
+            if (graph.root.resourceType.empty() || graph.root.assetId.empty())
+            {
+                graph.error = "Typed dependency graph root identity is invalid.";
+                return false;
+            }
+            identities.insert(GenericNodeKey(graph.root));
+            graph.genericNodes.push_back(graph.root);
             for (const auto& edge : graph.edges)
             {
                 SnapshotGenericDependencyIdentity parent{
@@ -344,6 +353,11 @@ namespace GPlatform::Resources
                 if (identities.insert(dependencyKey).second)
                     graph.genericNodes.push_back(dependency);
                 graph.genericEdges.push_back({std::move(parent), std::move(dependency)});
+            }
+            if (graph.genericNodes.size() > maxNodes)
+            {
+                graph.error = "Dependency graph exceeds the configured node-count limit.";
+                return false;
             }
             std::string topologyError;
             if (!SnapshotAssetDependencyGraph::ValidateGenericTopology(graph.genericEdges,
@@ -595,6 +609,7 @@ namespace GPlatform::Resources
         }
 
         (void)PopulateGenericTopology(builder.graph,
+            {"mesh", meshRecord.id, {}},
             static_cast<std::size_t>(limits.maxDependencies) + 1, 64);
 
         return std::move(builder.graph);
@@ -639,6 +654,7 @@ namespace GPlatform::Resources
             return std::move(builder.graph);
 
         (void)PopulateGenericTopology(builder.graph,
+            {"material", materialRecord.id, materialVariant},
             static_cast<std::size_t>(limits.maxDependencies) + 1, 64);
         return std::move(builder.graph);
     }
