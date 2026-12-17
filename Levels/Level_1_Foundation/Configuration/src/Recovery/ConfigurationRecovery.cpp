@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <variant>
 #include <string_view>
 
 namespace GPlatform::Configuration {
