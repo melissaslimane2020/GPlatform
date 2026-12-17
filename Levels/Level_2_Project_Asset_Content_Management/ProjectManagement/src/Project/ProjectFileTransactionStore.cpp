@@ -201,7 +201,7 @@ namespace GPlatform::Project
                 !(input >> key >> std::quoted(candidate.registryProjectId)) || key != "registry" ||
                 !(input >> key >> candidate.registryGeneration) || key != "generation" ||
                 !(input >> key >> state) || key != "state" || state > 3 ||
-                !(input >> key >> count) || key != "count" || count == 0 || count > 64)
+                !(input >> key >> count) || key != "count" || count == 0 || count > 4096)
                 return false;
             candidate.state = static_cast<JournalState>(state);
             candidate.entries.reserve(count);
@@ -370,7 +370,7 @@ namespace GPlatform::Project
         try
         {
             const std::lock_guard<std::recursive_mutex> lock(TransactionMutex());
-            if (projectRoot.empty() || relativeFiles.empty() || relativeFiles.size() > 64 ||
+            if (projectRoot.empty() || relativeFiles.empty() || relativeFiles.size() > 4096 ||
                 !Recover(projectRoot)) return false;
             Journal journal;
             journal.transactionId = Core::NewGuid();
