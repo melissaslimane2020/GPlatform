@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GPlatform/Project/AssetReference.hpp"
+
 #include "GPlatform/Timeline/Keyframes.hpp"
 
 #include "GPlatform/Core/Guid.hpp"
@@ -82,6 +84,7 @@ namespace GPlatform::Timeline
         std::vector<AutomationLane> automation;
         ColorCorrectionParameters colorCorrection;
         ColorGradingParameters colorGrading;
+        Project::AssetReference assetReference;
 
         [[nodiscard]] std::optional<Tick> Duration() const noexcept
         {
