@@ -487,7 +487,7 @@ int main()
         WriteWave(file);
         persistedAssets.push_back(makeRecord(file, "persist-" + std::to_string(i)));
     }
-    std::uint64_t cancelledPersistedId = 0;
+    std::uint64_t cancelledPersistedId = 0, firstPersistedId = 0;
     auto persistenceBackend = std::make_unique<GatedBackend>();
     auto* persistenceGate = persistenceBackend.get();
     GPlatform::Project::MediaProcessingService beforeRestart(std::move(persistenceBackend));
@@ -498,10 +498,30 @@ int main()
             GPlatform::Project::MediaJobPriority::Normal;
         const auto id = beforeRestart.Enqueue(persistedAssets[i], priority);
         Require(id != 0);
-        if (i == 0) persistenceGate->WaitForFirstJob();
+        if (i == 0) { firstPersistedId = id; persistenceGate->WaitForFirstJob(); }
         if (i + 1 == persistedAssets.size()) cancelledPersistedId = id;
     }
-    Require(cancelledPersistedId != 0 && beforeRestart.Cancel(cancelledPersistedId));
+    Require(cancelledPersistedId != 0 && firstPersistedId != 0 &&
+        beforeRestart.Cancel(cancelledPersistedId));
+
+    // Snapshot the journal while the first task is Running, then replay that exact
+    // crash image in a second project copy. Running entries must recover as schedulable jobs.
+    const auto crashRecoveryRoot = root / L"CrashRecovery";
+    fs::create_directories(crashRecoveryRoot / L"Assets");
+    for (const auto& record : persistedAssets)
+        fs::copy_file(persistenceRoot / record.relativePath,
+            crashRecoveryRoot / record.relativePath, fs::copy_options::overwrite_existing);
+    fs::copy_file(persistenceRoot / L".gplatform-media-jobs.bin",
+        crashRecoveryRoot / L".gplatform-media-jobs.bin", fs::copy_options::overwrite_existing);
+    GPlatform::Project::MediaProcessingService crashRecovery;
+    Require(crashRecovery.Start(crashRecoveryRoot, fs::path(L"Assets"), 2));
+    GPlatform::Project::MediaProcessingSnapshot crashRestored{};
+    Require(crashRecovery.GetSnapshot(firstPersistedId, crashRestored));
+    Require(crashRestored.state == GPlatform::Project::MediaJobState::Queued ||
+        crashRestored.state == GPlatform::Project::MediaJobState::Running);
+    Require(crashRestored.attemptCount >= 1);
+    crashRecovery.Shutdown();
+
     std::thread stopPersistence([&beforeRestart] { beforeRestart.Shutdown(); });
     const auto stoppingDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (beforeRestart.IsRunning() && std::chrono::steady_clock::now() < stoppingDeadline)
