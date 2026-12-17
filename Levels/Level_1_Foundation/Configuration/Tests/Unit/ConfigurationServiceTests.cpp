@@ -563,6 +563,31 @@ void TestProfileActivationAndResolverLifecycle() {
     assert(std::get<bool>(service.Resolve("security.read_only")->Data()));
 }
 
+void TestProfileActivationWatcherCanReenterWithoutDeadlock() {
+    ConfigurationService service;
+    ConfigurationProfile desktop;
+    desktop.name = "desktop";
+    desktop.values.emplace("display.mode", ConfigurationValue(std::string("wide")));
+    assert(service.RegisterProfile(std::move(desktop)));
+    ConfigurationProfile mobile;
+    mobile.name = "mobile";
+    mobile.values.emplace("display.mode", ConfigurationValue(std::string("compact")));
+    assert(service.RegisterProfile(std::move(mobile)));
+
+    bool reentered = false;
+    service.Watcher().Subscribe([&](const ConfigurationChangedEvent&) {
+        if (!reentered) {
+            reentered = true;
+            const auto nested = service.ActivateProfile("mobile");
+            assert(nested);
+        }
+    });
+    assert(service.ActivateProfile("desktop"));
+    assert(reentered);
+    assert(service.Snapshot().active_profile == "mobile");
+    assert(std::get<std::string>(service.Snapshot().values.at("display.mode").Data()) == "compact");
+}
+
 void TestLoadRunsAndPersistsRegisteredMigrations() {
     auto store = CreateMemoryConfigurationStore();
     ConfigurationSnapshot oldSnapshot;
@@ -622,6 +647,7 @@ int main() {
     TestBackupPublicationFailurePreservesPrimarySnapshot();
     TestPrimaryReplacementFailureFallsBackToPreviousBackup();
     TestProfileActivationAndResolverLifecycle();
+    TestProfileActivationWatcherCanReenterWithoutDeadlock();
     TestLoadRunsAndPersistsRegisteredMigrations();
     TestNonFiniteNumbersCannotBeSerialized();
     return 0;
