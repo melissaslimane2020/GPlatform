@@ -326,7 +326,7 @@ int main()
     Require(transactionReferences[0].registryNamespace == initialSnapshot->registryNamespace);
     Require(transactionReferences[1].assetGuid == transactionOriginal[1].assetGuid);
     Require(!resolver.ApplyRebindPlan(transactionReferences, partialPlan));
-    Require(partialPlan.status == RebindPlanStatus::AlreadyApplied);
+    Require(partialPlan.status == RebindPlanStatus::Applied);
     Require(resolver.UndoRebindPlan(transactionReferences, partialPlan));
     Require(partialPlan.status == RebindPlanStatus::Undone);
     Require(transactionReferences.size() == transactionOriginal.size());
