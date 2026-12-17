@@ -141,6 +141,7 @@ namespace GPlatform::Renderer
         std::lock_guard lock(m_mutex);
         m_work.clear();
         m_retire.clear();
+        m_retireCpu.clear();
         m_inFlight.clear();
         m_context.Reset();
         m_device.Reset();
