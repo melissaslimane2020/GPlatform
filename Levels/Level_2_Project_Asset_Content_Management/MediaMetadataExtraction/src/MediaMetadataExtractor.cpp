@@ -401,7 +401,7 @@ namespace GPlatform::Project
         auto finish = [&result, started]()
         {
             result.elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - started);
-            return result;
+            return std::move(result);
         };
 
         if (request.options.cancellation.stop_requested())
