@@ -315,7 +315,7 @@ namespace GPlatform::Project
             job->priority = priority;
             job->result.priority = priority;
             job->sequence = m_nextSequence++;
-            job->nextAttemptAt = std::chrono::steady_clock::now();
+            job->nextAttemptAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(delayMs);
             m_jobs.emplace(job->result.jobId, job);
             m_queue.push_back(job);
             if (!PersistPendingJobsLocked()) { m_jobs.erase(job->result.jobId); m_queue.pop_back(); return 0; }
@@ -422,7 +422,7 @@ namespace GPlatform::Project
         temporary += ".tmp";
         std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
         if (!output) return false;
-        constexpr char magic[8] = { 'G','P','M','J','O','B','0','1' };
+        constexpr char magic[8] = { 'G','P','M','J','O','B','0','2' };
         output.write(magic, sizeof(magic));
         output.write(reinterpret_cast<const char*>(&m_nextJobId), sizeof(m_nextJobId));
         std::uint32_t count = 0;
@@ -447,12 +447,17 @@ namespace GPlatform::Project
             const auto priority = static_cast<std::uint8_t>(job->priority);
             const auto attempts = job->attemptCount;
             const auto sequence = job->sequence;
+            const auto remaining = job->nextAttemptAt > std::chrono::steady_clock::now()
+                ? std::chrono::duration_cast<std::chrono::milliseconds>(
+                    job->nextAttemptAt - std::chrono::steady_clock::now()).count() : 0;
+            const auto delayMs = static_cast<std::uint32_t>((std::min<std::int64_t>)(remaining, 4000));
             output.write(reinterpret_cast<const char*>(&jobId), sizeof(jobId));
             output.write(reinterpret_cast<const char*>(&idLength), sizeof(idLength));
             output.write(reinterpret_cast<const char*>(&pathLength), sizeof(pathLength));
             output.write(reinterpret_cast<const char*>(&priority), sizeof(priority));
             output.write(reinterpret_cast<const char*>(&attempts), sizeof(attempts));
             output.write(reinterpret_cast<const char*>(&sequence), sizeof(sequence));
+            output.write(reinterpret_cast<const char*>(&delayMs), sizeof(delayMs));
             output.write(job->result.assetId.data(), idLength);
             output.write(relative.data(), pathLength);
             if (!output) break;
@@ -486,7 +491,7 @@ namespace GPlatform::Project
         input.read(magic, sizeof(magic));
         input.read(reinterpret_cast<char*>(&nextId), sizeof(nextId));
         input.read(reinterpret_cast<char*>(&count), sizeof(count));
-        constexpr char expected[8] = { 'G','P','M','J','O','B','0','1' };
+        constexpr char expected[8] = { 'G','P','M','J','O','B','0','2' };
         if (!input || std::memcmp(magic, expected, sizeof(expected)) != 0 ||
             nextId == 0 || count > 1024) return false;
         std::uint64_t maximumId = 0;
@@ -495,7 +500,7 @@ namespace GPlatform::Project
             std::uint64_t jobId = 0;
             std::uint16_t idLength = 0, pathLength = 0;
             std::uint8_t priority = 0;
-            std::uint32_t attempts = 0;
+            std::uint32_t attempts = 0, delayMs = 0;
             std::uint64_t sequence = 0;
             input.read(reinterpret_cast<char*>(&jobId), sizeof(jobId));
             input.read(reinterpret_cast<char*>(&idLength), sizeof(idLength));
@@ -503,9 +508,10 @@ namespace GPlatform::Project
             input.read(reinterpret_cast<char*>(&priority), sizeof(priority));
             input.read(reinterpret_cast<char*>(&attempts), sizeof(attempts));
             input.read(reinterpret_cast<char*>(&sequence), sizeof(sequence));
+            input.read(reinterpret_cast<char*>(&delayMs), sizeof(delayMs));
             if (!input || jobId == 0 || idLength == 0 || idLength > 128 || pathLength == 0 ||
                 pathLength > 4096 || priority > static_cast<std::uint8_t>(MediaJobPriority::Critical) ||
-                attempts >= 3 || sequence == 0) return false;
+                attempts >= 3 || sequence == 0 || delayMs > 4000) return false;
             std::string assetId(idLength, '\0'), relativeText(pathLength, '\0');
             input.read(assetId.data(), idLength);
             input.read(relativeText.data(), pathLength);
@@ -528,12 +534,13 @@ namespace GPlatform::Project
             job->result.state = MediaJobState::Queued;
             job->result.priority = job->priority;
             job->result.attemptCount = attempts;
-            m_jobs.emplace(job->result.jobId, job);
+            if (!m_jobs.emplace(job->result.jobId, job).second) return false;
             m_queue.push_back(job);
             maximumId = (std::max)(maximumId, job->result.jobId);
             m_nextSequence = (std::max)(m_nextSequence, sequence + 1);
         }
         if (input.peek() != std::char_traits<char>::eof()) return false;
+        if (maximumId == (std::numeric_limits<std::uint64_t>::max)()) return false;
         m_nextJobId = (std::max)(nextId, maximumId + 1);
         return true;
     }
@@ -592,7 +599,7 @@ namespace GPlatform::Project
             {
                 std::scoped_lock lock(m_mutex);
                 if (job->result.state == MediaJobState::Failed && job->retryableFailure &&
-                    !job->cancelled.load(std::memory_order_relaxed) && !m_stopping &&
+                    !job->cancelled.load(std::memory_order_relaxed) &&
                     job->attemptCount < maximumAttempts)
                 {
                     const auto exponent = job->attemptCount - 1U;
