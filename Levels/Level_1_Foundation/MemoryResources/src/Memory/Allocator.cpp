@@ -118,12 +118,29 @@ void PoolAllocator::initialize(std::size_t block_size, std::size_t blocks) {
 
     capacity_ = blocks;
     available_ = blocks;
-    in_use_.assign(blocks, 0);
+    metadata_bytes_ = blocks;
     if (!blocks) return;
 
     const auto bytes = block_size_ * blocks;
-    storage_ = static_cast<std::byte*>(upstream_->allocate(bytes, alignment));
-    if (!storage_) throw std::bad_alloc();
+    try {
+        in_use_ = static_cast<std::uint8_t*>(
+            upstream_->allocate(metadata_bytes_, alignof(std::uint8_t)));
+        if (!in_use_) throw std::bad_alloc();
+        std::fill(in_use_, in_use_ + metadata_bytes_, std::uint8_t{0});
+
+        storage_ = static_cast<std::byte*>(upstream_->allocate(bytes, alignment));
+        if (!storage_) throw std::bad_alloc();
+    } catch (...) {
+        if (storage_) {
+            upstream_->deallocate(storage_, bytes, alignment);
+            storage_ = nullptr;
+        }
+        if (in_use_) {
+            upstream_->deallocate(in_use_, metadata_bytes_, alignof(std::uint8_t));
+            in_use_ = nullptr;
+        }
+        throw;
+    }
 
     for (std::size_t i = 0; i < blocks; ++i) {
         auto* node = reinterpret_cast<Node*>(storage_ + i * block_size_);
@@ -136,6 +153,9 @@ PoolAllocator::~PoolAllocator() {
     if (storage_) {
         upstream_->deallocate(storage_, block_size_ * capacity_,
                               alignof(std::max_align_t));
+    }
+    if (in_use_) {
+        upstream_->deallocate(in_use_, metadata_bytes_, alignof(std::uint8_t));
     }
 }
 
@@ -189,7 +209,7 @@ std::size_t PoolAllocator::available() const noexcept {
 PoolAllocator::Snapshot PoolAllocator::snapshot() const noexcept {
     std::lock_guard lock(mutex_);
     return {block_size_, capacity_, available_, capacity_ - available_, peak_used_,
-            acquire_failures_, block_size_ * capacity_,
+            acquire_failures_, block_size_ * capacity_ + metadata_bytes_, metadata_bytes_,
             block_size_ * (capacity_ - available_), block_size_ * peak_used_};
 }
 } // namespace Engine
