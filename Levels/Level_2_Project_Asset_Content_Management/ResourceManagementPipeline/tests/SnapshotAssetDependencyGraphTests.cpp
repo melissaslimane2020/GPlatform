@@ -56,6 +56,12 @@ int main()
 
     MeshAsset mesh;
     mesh.materialLibraryPaths.emplace_back(L"materials/main.mtl");
+    MaterialDefinition firstMaterial;
+    firstMaterial.name = "First";
+    mesh.materials.push_back(firstMaterial);
+    MaterialDefinition secondMaterial;
+    secondMaterial.name = "Second";
+    mesh.materials.push_back(secondMaterial);
     const auto graph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
         snapshot, root, *meshRecord, mesh);
     assert(graph.Valid());
