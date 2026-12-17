@@ -76,7 +76,7 @@ namespace GPlatform::Project
 
         [[nodiscard]] std::shared_ptr<MeshAsset> LoadModel(const std::string& assetId, const AssetImport::ImportLimits& limits = {}, std::stop_token cancellation = {}) const;
         [[nodiscard]] AssetImport::ImportResult<std::shared_ptr<MeshAsset>> LoadModelWithDiagnostics(
-            const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
+            const std::string& assetId, const AssetImport::ImportLimits& limits = {}, std::stop_token cancellation = {}) const;
         [[nodiscard]] std::shared_ptr<TextureAsset> LoadTexture(const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
         [[nodiscard]] std::shared_ptr<MaterialDefinition> LoadMaterial(
             const std::filesystem::path& relativePath, const AssetImport::ImportLimits& limits = {}) const;
@@ -86,7 +86,7 @@ namespace GPlatform::Project
         [[nodiscard]] static std::shared_ptr<MeshAsset> ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {}, const std::filesystem::path& projectRoot = {}, std::stop_token cancellation = {});
         [[nodiscard]] static AssetImport::ImportResult<AssetImport::CIRDocument> ImportCIR(
             const std::filesystem::path& relativePath, const std::filesystem::path& projectRoot,
-            const AssetImport::ImportLimits& limits = {});
+            const AssetImport::ImportLimits& limits = {}, std::stop_token cancellation = {});
         [[nodiscard]] static std::shared_ptr<MeshAsset> ImportNativeMesh(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
         [[nodiscard]] static std::shared_ptr<TextureAsset> ImportTexture(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
         [[nodiscard]] static std::shared_ptr<MaterialLibrary> ImportMtlLibrary(
