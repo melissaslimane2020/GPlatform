@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added stream-scoped Media Foundation duration queries using the resolved source-reader stream identifier.
+- Extended the AssetRegistry persistence contract to v7, retaining v4/v5/v6 readers and persisting per-stream bitrate, channel mask, duration, color attributes and HDR transfer classification.
+- Expanded registry persistence coverage with four distinct audio/video stream records and independent durations, codecs, dimensions, bitrates and channel layouts.
+
 ## 2026-12-17
 
 - Added schema-2 typed metadata values for strings, signed/unsigned integers, floating-point values, booleans and bounded binary payloads; retained the legacy string-tag view.
