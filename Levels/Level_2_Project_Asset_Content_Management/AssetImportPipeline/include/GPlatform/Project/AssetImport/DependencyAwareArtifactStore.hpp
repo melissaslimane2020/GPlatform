@@ -72,6 +72,8 @@ namespace GPlatform::Project::AssetImport
             const ImportLimits& limits={});
         [[nodiscard]] ImportResult<AssetImportManifest> Load(const std::string& assetId) const;
         [[nodiscard]] bool IsFresh(const std::string& assetId,const ImportLimits& limits={}) const;
+        [[nodiscard]] bool IsFresh(const std::string& assetId,const std::string& importerId,
+            std::uint32_t importerVersion,const ImportLimits& limits={}) const;
         [[nodiscard]] std::vector<std::string> FindInvalidatedDependents(
             const std::filesystem::path& changedRelativePath,const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<std::vector<std::byte>> ReadArtifact(
