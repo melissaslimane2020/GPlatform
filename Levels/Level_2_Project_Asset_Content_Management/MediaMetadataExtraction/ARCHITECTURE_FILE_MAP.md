@@ -6,6 +6,7 @@
 | Typed request/result/provider-neutral API | include/GPlatform/Project/MediaMetadataExtractor.hpp |
 | Signature detection, input boundary, WIC and Media Foundation providers | src/MediaMetadataExtractor.cpp |
 | Module-owned static target, alias and test registration | CMakeLists.txt |
+| Module-owned implementation source registration | src/CMakeLists.txt |
 | Contract and input-boundary tests, including a 1x1 PNG provider fixture | tests/MediaMetadataExtractionTests.cpp |
 | Public API semantics and limitations | API_CONTRACT.md |
 | Implemented signature/provider coverage | FORMAT_SUPPORT_MATRIX.md |
