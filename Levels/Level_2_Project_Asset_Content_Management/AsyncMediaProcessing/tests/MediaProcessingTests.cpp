@@ -580,6 +580,16 @@ int main()
     traversal.id = "traversal-attack";
     traversal.relativePath = fs::path(L"..") / L"outside.wav";
     Require(stressService.Enqueue(traversal) == 0);
+    const auto outsideFile = root / L"outside.wav";
+    WriteWave(outsideFile);
+    const auto symlinkFile = stressRoot / L"Assets" / L"outside-link.wav";
+    fs::create_symlink(outsideFile, symlinkFile, error);
+    if (!error)
+    {
+        auto symlinkRecord = makeRecord(symlinkFile, "symlink-attack");
+        Require(stressService.Enqueue(symlinkRecord) == 0);
+    }
+    error.clear();
     for (std::size_t i = 0; i < stressIds.size(); ++i)
         if ((i % 2) == 0) (void)stressService.Cancel(stressIds[i]);
     const auto stressDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(25);
