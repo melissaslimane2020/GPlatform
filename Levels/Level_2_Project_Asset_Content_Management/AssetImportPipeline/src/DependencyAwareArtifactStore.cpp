@@ -307,7 +307,7 @@ bool DependencyAwareArtifactStore::WriteManifestAtomically(const std::filesystem
 ImportResult<AssetImportManifest> DependencyAwareArtifactStore::ReadManifest(const std::filesystem::path& path) const
 {
     ImportResult<AssetImportManifest> result;
-    HANDLE file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+    HANDLE file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
     if(file==INVALID_HANDLE_VALUE) {result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::SourceNotFound,path,"Import manifest does not exist."));return result;}
     LARGE_INTEGER size{};
     if(!GetFileSizeEx(file,&size)||size.QuadPart<0||size.QuadPart>64LL*1024LL*1024LL) {
