@@ -6,7 +6,8 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
-#include <vector>\n#include <utility>
+#include <vector>
+#include <utility>
 
 namespace
 {
