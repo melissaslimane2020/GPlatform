@@ -50,6 +50,16 @@ namespace GPlatform::Project
             return true;
         }
 
+        bool PublishAtomically(const std::filesystem::path& temporary,
+            const std::filesystem::path& destination)
+        {
+            if (MoveFileExW(temporary.c_str(), destination.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+            return false;
+        }
+
         bool IsSafeAssetId(const std::string& value)
         {
             return !value.empty() && value.size() <= 128 &&
@@ -644,7 +654,11 @@ namespace GPlatform::Project
             if (job->cancelled.load(std::memory_order_relaxed))
             { finishCancelled(); return; }
 
-            const auto artifactDirectory = m_cacheRoot / std::filesystem::path(job->result.assetId);
+            // The source digest and pipeline version isolate outputs from asset-ID reuse.
+            // Bump this version whenever decoder settings or artifact algorithms change.
+            constexpr auto pipelineVersion = "pipeline-v1";
+            const auto artifactDirectory = m_cacheRoot / digest / pipelineVersion /
+                std::to_string(static_cast<unsigned>(type));
             std::error_code error;
             std::filesystem::create_directories(artifactDirectory, error);
             if (error) throw std::runtime_error("Cannot create media cache directory: " + error.message());
@@ -652,28 +666,37 @@ namespace GPlatform::Project
             if (type == AssetType::Texture)
             {
                 const auto thumbnail = artifactDirectory / L"thumbnail.png";
-                if (WritePngThumbnail(job->sourcePath, thumbnail, job->cancelled))
+                auto temporary = thumbnail;
+                temporary += ".tmp-" + std::to_string(job->result.jobId);
+                if (WritePngThumbnail(job->sourcePath, temporary, job->cancelled) &&
+                    !job->cancelled.load(std::memory_order_relaxed) &&
+                    PublishAtomically(temporary, thumbnail))
                     thumbnailPath = thumbnail;
                 else
                 {
-                    std::filesystem::remove(thumbnail, error);
+                    std::filesystem::remove(temporary, error);
                     if (!job->cancelled.load())
-                        warnings.emplace_back("Image thumbnail decoding or PNG encoding failed.");
+                        warnings.emplace_back("Image thumbnail decoding or atomic PNG publication failed.");
                 }
             }
             else if (type == AssetType::Audio)
             {
                 const auto waveform = artifactDirectory / L"waveform.bin";
-                const bool generated = BuildWaveform(job->sourcePath, waveform, job->cancelled,
+                auto temporary = waveform;
+                temporary += ".tmp-" + std::to_string(job->result.jobId);
+                const bool generated = BuildWaveform(job->sourcePath, temporary, job->cancelled,
                     waveformPeaks, waveformRms) ||
-                    BuildDecodedWaveform(job->sourcePath, waveform, job->cancelled,
-                        metadata.duration100ns, waveformPeaks, waveformRms);
-                if (generated) waveformPath = waveform;
+                    (!job->cancelled.load(std::memory_order_relaxed) &&
+                     BuildDecodedWaveform(job->sourcePath, temporary, job->cancelled,
+                        metadata.duration100ns, waveformPeaks, waveformRms));
+                if (generated && !job->cancelled.load(std::memory_order_relaxed) &&
+                    PublishAtomically(temporary, waveform))
+                    waveformPath = waveform;
                 else
                 {
-                    std::filesystem::remove(waveform, error);
+                    std::filesystem::remove(temporary, error);
                     if (!job->cancelled.load())
-                        warnings.emplace_back("Waveform generation failed: PCM WAV parsing and Media Foundation audio decoding both failed.");
+                        warnings.emplace_back("Waveform generation or atomic publication failed: PCM WAV parsing and Media Foundation audio decoding both failed.");
                 }
             }
             else if (type == AssetType::Video)
