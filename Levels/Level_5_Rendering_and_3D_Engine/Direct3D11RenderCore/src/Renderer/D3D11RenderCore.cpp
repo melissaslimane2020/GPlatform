@@ -255,6 +255,7 @@ namespace GPlatform::Renderer
         }
 
         ++m_deviceGeneration;
+        m_deviceLost = false;
         m_resourcesNotifiedLost = false;
         for (auto& callback : m_resourceCallbacks)
         {
