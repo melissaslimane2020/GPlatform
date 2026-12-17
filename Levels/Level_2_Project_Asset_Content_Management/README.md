@@ -34,7 +34,7 @@ Level 2 is the authoritative home for the nine project/asset/content systems lis
 
 1. Level 2 systems may depend on other Level 2 systems only through their documented public contracts, and on lower levels (Levels 1 and below). A Level 2 module must not acquire a dependency on a higher level.
 2. Same-level dependencies must remain acyclic. The intended service direction is:
-   - `MediaMetadataExtraction` → `AssetRegistry` (provider contract consumed by Registry; the extractor itself remains Registry-independent).
+   - `AssetRegistry` → `MediaMetadataExtraction` (Registry consumes the neutral provider contract; the extractor itself remains Registry-independent).
    - `AssetRegistry` → `AssetReferenceResolution` / `DependencyExtraction` / import and runtime consumers (consumers use registry contracts; ownership does not flow back into Registry).
    - `AssetImportPipeline` → `DependencyExtraction` for transitive dependency-aware artifact analysis.
    - `AssetCooking` → `AssetRegistry` + `DependencyExtraction` + project/document input contracts.
