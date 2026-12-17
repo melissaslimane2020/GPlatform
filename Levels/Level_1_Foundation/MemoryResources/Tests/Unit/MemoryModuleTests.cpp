@@ -63,6 +63,23 @@ int main(){
  assert(foreign_allocation_rejected && foreign_reset_rejected);
  assert(thread_arena.used()>=16);
 
+
+ // Reservations own the governor's accounting control block and may safely
+ // outlive the facade that originally issued them.
+ EngineResourceGovernor::Reservation detached_reservation;
+ {
+     EngineResourceGovernor temporary_governor(128);
+     assert(temporary_governor.set_category_limit("temporary", 128));
+     detached_reservation = temporary_governor.try_reserve("temporary", 64);
+     assert(detached_reservation);
+     const auto snapshot = temporary_governor.snapshot();
+     assert(snapshot.active_reservations == 1);
+     assert(snapshot.total_reservations == 1);
+     assert(snapshot.categories.at("temporary").active_reservations == 1);
+ }
+ detached_reservation.reset(); // The governor facade is already destroyed.
+ assert(!detached_reservation);
+ 
  Engine::ResourceManager resources;
  Engine::ResourceManager foreign_resources;
  auto h=resources.create<TestResource>(42);
