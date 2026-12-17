@@ -168,10 +168,14 @@ namespace
 
         assert(core.ReportDeviceFailure(DXGI_ERROR_DEVICE_REMOVED));
         assert(core.IsDeviceLost());
+        assert(core.Device() == nullptr);
+        assert(core.Context() == nullptr);
         assert(core.DeviceFailureReason() == DXGI_ERROR_DEVICE_REMOVED);
         assert(lostCalls == 1);
         assert(core.RecoverDevice());
         assert(!core.IsDeviceLost());
+        assert(core.Device() != nullptr);
+        assert(core.Context() != nullptr);
         assert(core.DeviceGeneration() > oldGeneration);
         assert(restoredCalls == 1);
 
