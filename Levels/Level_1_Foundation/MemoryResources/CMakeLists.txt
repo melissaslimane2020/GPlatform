@@ -59,6 +59,30 @@ install(FILES
 )
 
 if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformMemoryModuleTests Tests/Unit/MemoryModuleTests.cpp)
+    target_link_libraries(GPlatformMemoryModuleTests PRIVATE GPlatformLevel1MemoryResources)
+    target_compile_features(GPlatformMemoryModuleTests PRIVATE cxx_std_20)
+    add_test(NAME GPlatform.MemoryModule COMMAND GPlatformMemoryModuleTests)
+    set_tests_properties(GPlatform.MemoryModule PROPERTIES LABELS "memory;unit;lifetime;concurrency")
+
+    add_executable(GPlatformBudgetAllocatorTests Tests/Unit/BudgetAllocatorTests.cpp)
+    target_link_libraries(GPlatformBudgetAllocatorTests PRIVATE GPlatformLevel1MemoryResources)
+    target_compile_features(GPlatformBudgetAllocatorTests PRIVATE cxx_std_20)
+    add_test(NAME GPlatform.BudgetAllocator COMMAND GPlatformBudgetAllocatorTests)
+    set_tests_properties(GPlatform.BudgetAllocator PROPERTIES LABELS "memory;allocator;unit;concurrency")
+
+    add_executable(GPlatformMemoryIntegrationTests Tests/Integration/MemoryIntegrationTests.cpp)
+    target_link_libraries(GPlatformMemoryIntegrationTests PRIVATE GPlatformLevel1MemoryResources)
+    target_compile_features(GPlatformMemoryIntegrationTests PRIVATE cxx_std_20)
+    add_test(NAME GPlatform.MemoryIntegration COMMAND GPlatformMemoryIntegrationTests)
+    set_tests_properties(GPlatform.MemoryIntegration PROPERTIES LABELS "memory;integration;pmr;pool")
+
+    add_executable(GPlatformMemorySafetyTests Tests/Security/MemorySafetyTests.cpp)
+    target_link_libraries(GPlatformMemorySafetyTests PRIVATE GPlatformLevel1MemoryResources)
+    target_compile_features(GPlatformMemorySafetyTests PRIVATE cxx_std_20)
+    add_test(NAME GPlatform.MemorySafety COMMAND GPlatformMemorySafetyTests)
+    set_tests_properties(GPlatform.MemorySafety PROPERTIES LABELS "memory;security;guarded")
+
     add_executable(GPlatformFixedMemoryPoolTests
         Tests/Unit/FixedMemoryPoolTests.cpp
     )
