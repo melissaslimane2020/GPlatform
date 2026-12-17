@@ -1,6 +1,7 @@
 #include "GPlatform/Configuration/ConfigurationService.hpp"
 #include <vector>
 #include <limits>
+#include <utility>
 
 namespace GPlatform::Configuration {
 namespace {
