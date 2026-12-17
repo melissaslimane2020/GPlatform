@@ -184,14 +184,13 @@ namespace GPlatform::Player
         }
         runtimeInitialized_ = true;
 
-        if (!LoadContent(contentPath) || !RegisterGameInput(input_) || !runtime_.Start(input_))
+        if (!LoadContent(contentPath) || !RegisterGameInput(input_))
         {
             if (lastError_.empty())
-                SetError(runtime_.GetLastError().empty() ? "Player runtime could not start." : runtime_.GetLastError());
+                SetError(runtime_.GetLastError().empty() ? "Player content or input initialization failed." : runtime_.GetLastError());
             Shutdown();
             return false;
         }
-        runtimeStarted_ = true;
         renderer_.SetVSync(runtime_.Config().GetBool("renderer.vsync", true));
 
         if (!RegisterWindowClass(instance_))
@@ -219,7 +218,7 @@ namespace GPlatform::Player
         ShowWindow(window_, showCommand_);
         UpdateWindow(window_);
         initialized_ = true;
-        running_ = true;
+        running_ = false;
         return true;
         }
         catch (const std::exception& error)
@@ -236,9 +235,37 @@ namespace GPlatform::Player
         }
     }
 
+    bool PlayerHost::Start()
+    {
+        if (!initialized_ || runtimeStarted_)
+        {
+            SetError("PlayerHost must be initialized and stopped before Start.");
+            return false;
+        }
+        if (!runtime_.Start(input_))
+        {
+            SetError(runtime_.GetLastError().empty() ? "Player runtime could not start." : runtime_.GetLastError());
+            return false;
+        }
+        runtimeStarted_ = true;
+        running_.store(true, std::memory_order_release);
+        lastError_.clear();
+        return true;
+    }
+
+    void PlayerHost::Stop() noexcept
+    {
+        running_.store(false, std::memory_order_release);
+        if (runtimeStarted_)
+        {
+            runtime_.Stop();
+            runtimeStarted_ = false;
+        }
+    }
+
     int PlayerHost::Run()
     {
-        if (!initialized_ || !running_) return EXIT_FAILURE;
+        if (!initialized_ || !runtimeStarted_ || !running_) return EXIT_FAILURE;
 
         auto previousFrame = std::chrono::steady_clock::now();
         MSG message{};
@@ -300,11 +327,7 @@ namespace GPlatform::Player
             UnregisterClassW(PlayerClassName, instance_);
             classRegistered_ = false;
         }
-        if (runtimeStarted_)
-        {
-            runtime_.Stop();
-            runtimeStarted_ = false;
-        }
+        Stop();
         if (runtimeInitialized_)
         {
             runtime_.Shutdown();
