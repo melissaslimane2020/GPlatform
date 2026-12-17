@@ -513,13 +513,17 @@ int main()
             crashRecoveryRoot / record.relativePath, fs::copy_options::overwrite_existing);
     fs::copy_file(persistenceRoot / L".gplatform-media-jobs.bin",
         crashRecoveryRoot / L".gplatform-media-jobs.bin", fs::copy_options::overwrite_existing);
-    GPlatform::Project::MediaProcessingService crashRecovery;
+    auto recoveryBackend = std::make_unique<GatedBackend>();
+    auto* recoveryGate = recoveryBackend.get();
+    GPlatform::Project::MediaProcessingService crashRecovery(std::move(recoveryBackend));
     Require(crashRecovery.Start(crashRecoveryRoot, fs::path(L"Assets"), 2));
+    recoveryGate->WaitForFirstJob();
     GPlatform::Project::MediaProcessingSnapshot crashRestored{};
     Require(crashRecovery.GetSnapshot(firstPersistedId, crashRestored));
     Require(crashRestored.state == GPlatform::Project::MediaJobState::Queued ||
         crashRestored.state == GPlatform::Project::MediaJobState::Running);
     Require(crashRestored.attemptCount >= 1);
+    recoveryGate->Release();
     crashRecovery.Shutdown();
 
     std::thread stopPersistence([&beforeRestart] { beforeRestart.Shutdown(); });
