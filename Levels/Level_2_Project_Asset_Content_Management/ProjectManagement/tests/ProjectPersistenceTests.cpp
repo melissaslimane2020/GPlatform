@@ -717,6 +717,10 @@ int main()
         rebindRestartedTimeline.Snapshot().clips.front().assetReference.assetGuid == stableAssetId,
         "Timeline serializer did not retain full AssetReference metadata.");
 
+    Require(!ProjectDocument::UndoLastAssetRebind(rebindRestartedProject,
+        rebindRestartedTimeline, rebindRestartedAssets, {&rebindRestartedScene},
+        {root / L"Scenes" / L"Unrelated.gscene"}, timelinePath),
+        "Durable Undo accepted a Scene file set that did not match the journal.");
     Require(ProjectDocument::UndoLastAssetRebind(rebindRestartedProject,
         rebindRestartedTimeline, rebindRestartedAssets, {&rebindRestartedScene},
         {rebindScenePath}, timelinePath),
