@@ -225,7 +225,7 @@ DependencyAwareArtifactStore::DependencyAwareArtifactStore(std::filesystem::path
     m_ready=m_reader.IsReady()&&m_blobs.IsReady()&&!error;
 }
 bool DependencyAwareArtifactStore::IsReady() const noexcept {return m_ready;}
-ImportResult<DependencyFileStamp> DependencyAwareArtifactStore::Capture(const std::filesystem::path& path,const ImportLimits& limits) const
+ImportResult<std::vector<std::byte>> DependencyAwareArtifactStore::ReadSource(const std::filesystem::path& path,const ImportLimits& limits) const\n{return m_reader.Read(path,limits);}\nImportResult<DependencyFileStamp> DependencyAwareArtifactStore::Capture(const std::filesystem::path& path,const ImportLimits& limits) const
 {return m_reader.Capture(path,limits);}
 ImportResult<std::vector<DependencyFileStamp>> DependencyAwareArtifactStore::DiscoverDependencies(
     const std::filesystem::path& sourceRelativePath,AssetType sourceType,const ImportLimits& limits) const
