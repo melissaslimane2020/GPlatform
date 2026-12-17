@@ -37,6 +37,19 @@ if (loader.GetStatus(requestId, status))
 {
     // Display status.progress and status.error in the editor if desired.
 }
+
+// At engine shutdown, before stopping the JobSystem:
+loader.BeginShutdown();
+if (!loader.WaitForDrain(std::chrono::seconds(30)))
+    throw std::runtime_error("Scene loading workers did not drain.");
+(void)jobs.Shutdown();
+```
+
+If the caller has explicitly authorized discarding unsaved scene state, the
+owner thread can commit with:
+
+```cpp
+(void)loader.Pump(sceneManager, 1, Scene::AsyncSceneReplacementPolicy::AllowDiscard);
 ```
 
 Do not call `SceneSerializer::Load`, `SceneManager::ActivateLoadedScene`, or GPU APIs from the loading worker. GPU resource creation remains the responsibility of the renderer's owning thread after scene activation.
