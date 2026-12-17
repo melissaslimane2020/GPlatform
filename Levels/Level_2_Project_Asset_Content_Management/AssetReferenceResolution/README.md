@@ -23,6 +23,20 @@ No second resolver implementation or system-owned source, test, or documentation
 - Rebind a reference's GUID, path, and digest only after an unambiguous successful resolution.
 - Validate batches without mutating their input references.
 
+## Implemented resolution contract (2026-12-17)
+
+The resolver now implements and tests the following behavior:
+
+- Existing enum values retain their original numeric order; precise statuses were appended for malformed/unavailable hashes, invalid root context, and I/O failures.
+- A configured project root and asset root must already exist, canonicalize successfully, and remain nested. Invalid configuration returns `InvalidRegistryContext`.
+- SHA-256 input is validated as exactly 64 hexadecimal characters and normalized to lowercase before comparison.
+- A present GUID is authoritative by default. A type conflict returns `TypeMismatch`; a digest conflict returns `ContentMismatch`; neither silently falls through to a different asset.
+- Path recovery and digest recovery are independently controlled by `ResolutionPolicy`. Recovery after a conflicting existing GUID is disabled by default and requires explicit opt-in.
+- Digest recovery reports `TypeMismatch` when matching bytes exist only under an incompatible asset type, and preserves `Ambiguous` when multiple valid assets share the digest.
+- Batch validation uses the same policy for each item and does not mutate input references.
+
+The path containment check is still a preflight check, not a secure-open guarantee. It canonicalizes the candidate at resolve time, but it does not return a pinned OS file handle; a caller that resolves and later reopens the path remains exposed to a TOCTOU window. The immutable Registry snapshot, namespace identity, batch digest index, secure handle adapter, diagnostics/provenance, and transactional persistence/rebind workflow are not yet implemented. Do not treat this module as production-complete until those contracts are integrated and tested.
+
 ## Dependencies
 
 The resolver consumes the Asset Registry public API and its verified content metadata. The registry remains an independent Level 2 system; this module does not duplicate its index or GUID storage.
