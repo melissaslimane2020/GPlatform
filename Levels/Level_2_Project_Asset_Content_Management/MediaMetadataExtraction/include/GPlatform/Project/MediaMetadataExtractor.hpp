@@ -88,7 +88,6 @@ namespace GPlatform::Project
         MediaKind detectedKind = MediaKind::Unknown;
         AssetMetadata metadata;
         std::vector<MetadataDiagnostic> diagnostics;
-        std::vector<MetadataFieldProvenance> fieldProvenance;
         std::uint64_t sourceSizeBytes = 0;
         std::uint64_t metadataBytes = 0;
         std::chrono::nanoseconds elapsed{};
