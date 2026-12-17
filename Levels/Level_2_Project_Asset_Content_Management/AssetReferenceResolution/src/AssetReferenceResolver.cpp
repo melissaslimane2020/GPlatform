@@ -128,7 +128,6 @@ namespace GPlatform::Project
                 return result;
             }
 
-            bool guidMissing = reference.assetGuid.empty();
             bool guidConflict = false;
             if (!reference.assetGuid.empty())
             {
@@ -137,11 +136,15 @@ namespace GPlatform::Project
                     if (reference.expectedType != AssetType::Unknown &&
                         byGuid->type != reference.expectedType)
                     {
-                        result.status = AssetReferenceStatus::TypeMismatch;
-                        result.candidateCount = 1;
-                        return result;
+                        if (!policy.allowRecoveryAfterGuidConflict)
+                        {
+                            result.status = AssetReferenceStatus::TypeMismatch;
+                            result.candidateCount = 1;
+                            return result;
+                        }
+                        guidConflict = true;
                     }
-                    if (digest)
+                    if (digest && !guidConflict)
                     {
                         const auto indexedDigest = NormalizeSha256(byGuid->metadata.sha256);
                         if (!indexedDigest)
@@ -152,12 +155,18 @@ namespace GPlatform::Project
                         }
                         if (*indexedDigest != *digest)
                         {
-                            result.status = AssetReferenceStatus::ContentMismatch;
-                            result.candidateCount = 1;
-                            return result;
+                            if (!policy.allowRecoveryAfterGuidConflict)
+                            {
+                                result.status = AssetReferenceStatus::ContentMismatch;
+                                result.candidateCount = 1;
+                                return result;
+                            }
+                            guidConflict = true;
                         }
                     }
 
+                    if (!guidConflict)
+                    {
                     const auto pathState = ClassifyAssetPath(byGuid->relativePath, m_projectRoot, m_assetRoot);
                     if (pathState != AssetPathState::Safe)
                     {
@@ -169,11 +178,12 @@ namespace GPlatform::Project
                     result.asset = *byGuid;
                     result.candidateCount = 1;
                     return result;
+                    }
                 }
-                guidMissing = true;
             }
 
-            // An extant GUID with conflicting evidence is never silently replaced.
+            // An extant GUID with conflicting evidence is terminal unless a migration
+            // caller explicitly enables recovery after identity conflict.
             if (guidConflict && !policy.allowRecoveryAfterGuidConflict)
             {
                 result.status = AssetReferenceStatus::ContentMismatch;
