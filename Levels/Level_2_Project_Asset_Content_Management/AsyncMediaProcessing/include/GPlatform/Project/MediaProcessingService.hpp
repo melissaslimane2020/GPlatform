@@ -19,6 +19,7 @@
 namespace GPlatform::Project
 {
     enum class MediaJobState : std::uint8_t { Queued, Running, Completed, Failed, Cancelled };
+enum class MediaJobPriority : std::uint8_t { Low = 0, Normal = 1, High = 2, Critical = 3 };
 
     struct MediaProcessingSnapshot
     {
@@ -32,6 +33,8 @@ namespace GPlatform::Project
         std::vector<float> waveformPeaks;
         std::vector<float> waveformRms;
         std::vector<std::string> warnings;
+        MediaJobPriority priority = MediaJobPriority::Normal;
+        std::uint32_t attemptCount = 0;
         std::string error;
     };
 
@@ -59,7 +62,7 @@ namespace GPlatform::Project
 
         [[nodiscard]] bool Start(const std::filesystem::path& projectRoot,
             const std::filesystem::path& assetDirectory, std::size_t workerCount = 0);
-        [[nodiscard]] std::uint64_t Enqueue(const AssetRecord& asset);
+        [[nodiscard]] std::uint64_t Enqueue(const AssetRecord& asset, MediaJobPriority priority = MediaJobPriority::Normal);
         [[nodiscard]] bool Cancel(std::uint64_t jobId) noexcept;
         [[nodiscard]] bool GetSnapshot(std::uint64_t jobId, MediaProcessingSnapshot& result) const;
         [[nodiscard]] std::vector<MediaProcessingSnapshot> GetSnapshots() const;
@@ -72,6 +75,8 @@ namespace GPlatform::Project
         struct Job;
         void WorkerLoop() noexcept;
         void Process(const std::shared_ptr<Job>& job) noexcept;
+        [[nodiscard]] bool LoadPendingJobsLocked();
+        [[nodiscard]] bool PersistPendingJobsLocked();
 
         mutable std::mutex m_mutex;
         std::condition_variable m_condition;
@@ -81,6 +86,8 @@ namespace GPlatform::Project
         std::filesystem::path m_projectRoot;
         std::filesystem::path m_assetRoot;
         std::filesystem::path m_cacheRoot;
+        std::filesystem::path m_persistencePath;
+        std::uint64_t m_nextSequence = 1;
         MediaArtifactCache m_artifactCache;
         std::unique_ptr<IMediaProcessingBackend> m_backend;
         std::uint64_t m_nextJobId = 1;
