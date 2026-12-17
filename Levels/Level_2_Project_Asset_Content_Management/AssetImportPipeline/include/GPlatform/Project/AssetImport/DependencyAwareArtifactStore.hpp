@@ -48,7 +48,7 @@ namespace GPlatform::Project::AssetImport
         [[nodiscard]] bool IsReady() const noexcept;
         [[nodiscard]] const std::filesystem::path& ProjectRoot() const noexcept { return m_reader.ProjectRoot(); }
         [[nodiscard]] const std::filesystem::path& ProjectRoot() const noexcept { return m_root; }
-        [[nodiscard]] ImportResult<DependencyFileStamp> Capture(
+        [[nodiscard]] ImportResult<std::vector<std::byte>> ReadSource(\n            const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;\n        [[nodiscard]] ImportResult<DependencyFileStamp> Capture(
             const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<std::vector<std::byte>> Read(
             const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;
