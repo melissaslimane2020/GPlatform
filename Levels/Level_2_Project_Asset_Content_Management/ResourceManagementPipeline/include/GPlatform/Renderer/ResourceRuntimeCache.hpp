@@ -79,8 +79,9 @@ namespace GPlatform::Resources
         [[nodiscard]] std::optional<ResourceStatus> TryStatus() const;
         [[nodiscard]] ResourceStatus Status() const;
         [[nodiscard]] ResourceLease TryAcquire() const noexcept;
-        // Releases only this logical consumer. Shared cache work continues while
-        // another independently returned request still subscribes to the entry.
+        // Releases only this logical consumer. Copies of this request share one
+        // subscription; separate Request() calls create independent subscriptions.
+        // Shared work continues while another subscription still needs the entry.
         void CancelConsumer() noexcept { m_consumerToken.reset(); }
         [[nodiscard]] std::uint64_t RequestId() const noexcept { return m_requestId; }
     private:
