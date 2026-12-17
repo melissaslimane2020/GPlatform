@@ -4,6 +4,7 @@
   "dependencies": [
     "assimp",
     "miniaudio",
-    "stb"
+    "stb",
+    "nlohmann-json"
   ]
 }
