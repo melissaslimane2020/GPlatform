@@ -155,6 +155,8 @@ namespace GPlatform::Project
         std::size_t candidateCount = 0;
         std::uint64_t registryGeneration = 0;
         RegistryNamespace registryNamespace;
+        AssetResolutionProvenance provenance;
+        std::vector<AssetResolutionDiagnostic> diagnostics;
 
         [[nodiscard]] bool IsResolved() const noexcept
         {
