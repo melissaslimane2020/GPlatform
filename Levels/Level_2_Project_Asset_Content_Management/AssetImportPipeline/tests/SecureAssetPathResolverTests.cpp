@@ -4,6 +4,8 @@
 #include "GPlatform/Project/AssetImport/ImporterRegistry.hpp"
 #include "GPlatform/Project/AssetImport/ContentAddressedStore.hpp"
 #include "GPlatform/Project/AssetImport/DependencyAwareArtifactStore.hpp"
+#include "GPlatform/Project/AssetImport/CIRBinarySerializer.hpp"
+#include "GPlatform/Project/AssetImport/CIRImportService.hpp"
 #include "GPlatform/Project/AssetImport/ImageDecoder.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 #include <cassert>
@@ -179,6 +181,48 @@ int main(){
  assert(!rejectedCIR.Succeeded());
  assert(importerRegistry.Unregister("gplatform.assimp.cir"));
  assert(importerRegistry.Size()==0);
+
+ // End-to-end CIR cache publication and dependency-triggered reimport.
+ WriteFile(root/"Assets"/"Models"/"auto.obj",
+  "mtllib auto.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl surface\nf 1 2 3\n");
+ WriteFile(root/"Assets"/"Models"/"auto.mtl",
+  "newmtl surface\nKd 0.8 0.4 0.2\nmap_Kd ../Textures/auto.png\n");
+ WriteFile(root/"Assets"/"Textures"/"auto.png","texture-initial");
+ DependencyAwareArtifactStore cirStore(root,root/"CIRImportCache");
+ ImporterRegistry cirRegistry;
+ assert(cirRegistry.Register(CreateAssimpCIRImporter()));
+ {
+  GPlatform::Core::JobSystem cirJobs;
+  assert(cirJobs.Start(2));
+  {
+   CIRImportService cirService(cirRegistry,cirStore,cirJobs);
+   auto firstSession=cirService.ImportAsset("auto-asset","Assets/Models/auto.obj",GPlatform::Project::AssetType::Model);
+   assert(firstSession);
+   firstSession->Wait();
+   assert(firstSession->Progress().state==ImportSessionState::Succeeded);
+   const auto firstCIR=firstSession->CIRResult();
+   assert(firstCIR && !firstCIR.value->meshes.empty());
+   const auto firstManifest=cirStore.Load("auto-asset");
+   assert(firstManifest && firstManifest.value->artifacts.size()==1);
+   const auto firstArtifact=cirStore.ReadArtifact("auto-asset","scene.cir");
+   assert(firstArtifact);
+   const auto decodedFirst=CIRBinarySerializer::Deserialize(*firstArtifact.value);
+   assert(decodedFirst && decodedFirst.value->meshes.size()==firstCIR.value->meshes.size());
+   const auto firstHash=firstManifest.value->artifacts.front().hash;
+   WriteFile(root/"Assets"/"Textures"/"auto.png","texture-changed-content");
+   const auto scheduled=cirService.ScheduleReimportsForChangedDependency("Assets/Textures/auto.png");
+   assert(scheduled.size()==1 && scheduled.front()=="auto-asset");
+   while(cirService.ActiveSessionCount()!=0) std::this_thread::yield();
+   const auto secondManifest=cirStore.Load("auto-asset");
+   assert(secondManifest && cirStore.IsFresh("auto-asset"));
+   assert(secondManifest.value->artifacts.size()==1);
+   assert(!(secondManifest.value->artifacts.front().hash==firstHash));
+   const auto secondArtifact=cirStore.ReadArtifact("auto-asset","scene.cir");
+   assert(secondArtifact && CIRBinarySerializer::Deserialize(*secondArtifact.value));
+  }
+  assert(cirJobs.Shutdown().completed);
+ }
+
  GPlatform::Core::JobSystem jobs;
  assert(jobs.Start(2));
  {
