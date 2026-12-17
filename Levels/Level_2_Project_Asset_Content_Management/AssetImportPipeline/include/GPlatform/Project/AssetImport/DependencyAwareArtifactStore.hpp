@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <stop_token>
 #include <vector>
 
 namespace GPlatform::Project::AssetImport
@@ -70,7 +71,7 @@ namespace GPlatform::Project::AssetImport
         [[nodiscard]] ImportResult<DependencyFileStamp> Capture(
             const std::filesystem::path& relativePath,const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<std::vector<DependencyFileStamp>> DiscoverDependencies(
-            const std::filesystem::path& sourceRelativePath,AssetType sourceType,const ImportLimits& limits={}) const;
+            const std::filesystem::path& sourceRelativePath,AssetType sourceType,const ImportLimits& limits={},std::stop_token cancellation={}) const;
         [[nodiscard]] ImportResult<AssetImportManifest> Commit(
             AssetImportManifest manifest,const std::vector<ArtifactPayload>& artifacts,
             const ImportLimits& limits={});
