@@ -79,7 +79,8 @@ namespace GPlatform::Project
             auto texture = std::make_shared<TextureAsset>();
             if (embedded.mHeight > 0)
             {
-                if (!embedded.pcData || embedded.mWidth == 0 || embedded.mHeight == 0) return {};
+                if (!embedded.pcData || embedded.mWidth == 0 || embedded.mHeight == 0 ||
+                    embedded.mWidth > limits.maxImageDimension || embedded.mHeight > limits.maxImageDimension) return {};
                 const std::uint64_t bytes = static_cast<std::uint64_t>(embedded.mWidth) * embedded.mHeight * 4;
                 if (bytes > limits.maxDecodedImageBytes) return {};
                 texture->width = embedded.mWidth;
@@ -398,9 +399,9 @@ namespace GPlatform::Project
         if (FAILED(decoder->GetFrame(0, &frame))) return {};
         UINT width = 0, height = 0;
         if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 ||
-            width > 16384 || height > 16384) return {};
+            width > limits.maxImageDimension || height > limits.maxImageDimension) return {};
         const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
-        if (byteCount > (256ULL * 1024ULL * 1024ULL)) return {};
+        if (byteCount > limits.maxDecodedImageBytes) return {};
         ComPtr<IWICFormatConverter> converter;
         if (FAILED(factory->CreateFormatConverter(&converter))) return {};
         if (FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
