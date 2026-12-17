@@ -199,6 +199,7 @@ namespace GPlatform::Resources
             entry->key.projectEpoch != m_projectEpoch || m_stopping)
         {
             ++m_stats.staleCompletions;
+            std::lock_guard entryLock(entry->mutex);
             if (!entry->completed)
             {
                 entry->completed = true;
@@ -221,9 +222,6 @@ namespace GPlatform::Resources
             entry->lastUse = ++m_sequence;
             m_stats.cpuResidentBytes += entry->estimatedBytes;
             ++m_stats.resident;
-            TrimLocked();
-            if (entry->state == ResourceState::Evicted)
-                status = {ResourceState::Failed, ResourceError::BudgetExhausted, "Resource exceeds the CPU budget and could not be safely retained."};
         }
         else
         {
