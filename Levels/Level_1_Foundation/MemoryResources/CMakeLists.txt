@@ -125,7 +125,7 @@ if(GPLATFORM_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
     target_compile_features(GPlatformFixedMemoryPoolTests PRIVATE cxx_std_20)
-    target_link_libraries(GPlatformFixedMemoryPoolTests PRIVATE Threads::Threads)
+    target_link_libraries(GPlatformFixedMemoryPoolTests PRIVATE GPlatformLevel1MemoryResources Threads::Threads)
     if(MSVC)
         target_compile_options(GPlatformFixedMemoryPoolTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
     else()
