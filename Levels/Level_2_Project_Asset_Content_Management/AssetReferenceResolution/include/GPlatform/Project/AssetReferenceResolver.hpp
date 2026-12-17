@@ -94,8 +94,6 @@ namespace GPlatform::Project
             const AssetReference& reference, const ResolutionPolicy& policy,
             const AssetRegistrySnapshot& snapshot) const noexcept;
 
-        [[nodiscard]] bool IsSafeExistingAssetPath(
-            const std::filesystem::path& relativePath) const noexcept;
 
         const AssetRegistry& m_registry;
         std::filesystem::path m_projectRoot;
