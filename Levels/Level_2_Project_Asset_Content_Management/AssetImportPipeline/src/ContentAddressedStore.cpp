@@ -12,6 +12,7 @@
 #include <iomanip>
 #include <sstream>
 #include <system_error>
+#include <unordered_set>
 
 namespace GPlatform::Project::AssetImport
 {
@@ -73,11 +74,13 @@ std::filesystem::path ContentAddressedStore::BlobPath(const ContentHash& hash) c
 }
 bool ContentAddressedStore::Contains(const ContentHash& hash) const
 {
+    std::scoped_lock lock(m_mutex);
     std::error_code error; const auto path=BlobPath(hash);
     return m_ready && std::filesystem::is_regular_file(path,error) && !error;
 }
 ImportResult<ContentHash> ContentAddressedStore::Put(std::span<const std::byte> data)
 {
+    std::scoped_lock lock(m_mutex);
     auto hashed=ContentHash::Compute(data);
     if(!hashed) return hashed;
     ImportResult<ContentHash> result;
@@ -111,6 +114,7 @@ ImportResult<ContentHash> ContentAddressedStore::Put(std::span<const std::byte> 
 }
 ImportResult<std::vector<std::byte>> ContentAddressedStore::Get(const ContentHash& hash,std::uint64_t maxBytes) const
 {
+    std::scoped_lock lock(m_mutex);
     ImportResult<std::vector<std::byte>> result;
     if(!m_ready) { result.AddDiagnostic(Failure(ImportStage::Preflight,ImportError::ImportFailed,m_root,"Content store root is unavailable.")); return result; }
     const auto path=BlobPath(hash); std::error_code error;
@@ -133,6 +137,56 @@ ImportResult<std::vector<std::byte>> ContentAddressedStore::Get(const ContentHas
 }
 bool ContentAddressedStore::Erase(const ContentHash& hash)
 {
+    std::scoped_lock lock(m_mutex);
     std::error_code error; return m_ready && std::filesystem::remove(BlobPath(hash),error) && !error;
+}
+
+ImportResult<BlobCollectionReport> ContentAddressedStore::CollectGarbage(
+    const std::vector<ContentHash>& retained)
+{
+    std::scoped_lock lock(m_mutex);
+    ImportResult<BlobCollectionReport> result;
+    if(!m_ready) {
+        result.AddDiagnostic(Failure(ImportStage::Publish,ImportError::ImportFailed,m_root,
+            "Blob collection requires an initialized content-addressed store."));
+        return result;
+    }
+    std::unordered_set<std::string> live;
+    live.reserve(retained.size());
+    for(const auto& hash:retained) live.insert(hash.Hex());
+
+    BlobCollectionReport report;
+    std::error_code error;
+    for(std::filesystem::directory_iterator shard(m_root,error),end;!error&&shard!=end;shard.increment(error)) {
+        const auto shardStatus=shard->symlink_status(error);
+        if(error) break;
+        if(!std::filesystem::is_directory(shardStatus) || std::filesystem::is_symlink(shardStatus)) continue;
+        for(std::filesystem::directory_iterator blob(shard->path(),error),blobEnd;!error&&blob!=blobEnd;blob.increment(error)) {
+            const auto status=blob->symlink_status(error);
+            if(error) break;
+            if(!std::filesystem::is_regular_file(status) || std::filesystem::is_symlink(status) ||
+               blob->path().extension()!=L".blob") continue;
+            ++report.examined;
+            const auto key=shard->path().filename().string()+blob->path().stem().string();
+            if(live.contains(key)) { ++report.retained; continue; }
+            const auto size=blob->file_size(error);
+            if(error) break;
+            if(std::filesystem::remove(blob->path(),error) && !error) {
+                ++report.removed;
+                report.bytesFreed+=size;
+            }
+            if(error) break;
+        }
+        if(error) break;
+        std::error_code emptyError;
+        std::filesystem::remove(shard->path(),emptyError); // succeeds only for an empty shard
+    }
+    if(error) {
+        result.AddDiagnostic(Failure(ImportStage::Publish,ImportError::ImportFailed,m_root,
+            "Blob collection stopped because the cache tree could not be enumerated or modified."));
+        return result;
+    }
+    result.value=report;
+    return result;
 }
 }
