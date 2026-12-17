@@ -47,7 +47,8 @@ namespace GPlatform::Project
         ProviderDurationExceeded,
         InvalidMetadataValue,
         Cancelled,
-        ProviderFailure
+        ProviderFailure,
+        InvalidOptions
     };
 
     struct MetadataDiagnostic
