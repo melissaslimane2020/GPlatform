@@ -22,10 +22,10 @@ The resolver uses iterative depth-first traversal. It validates every registered
 |---|---|---|
 | Model / glTF 2.0 JSON | Implemented, bounded | nlohmann JSON parsing, glTF 2.0 asset metadata and buffer/image structure checks, URI discovery including nested extension objects, data URI exclusion, secure local-path resolution. |
 | Model / GLB 2.0 | Implemented, bounded | Header/version/total-length checks, aligned chunk boundaries, JSON-first ordering, one optional BIN chunk, duplicate/out-of-order/unknown chunk rejection, shared glTF JSON validation. |
-| Model / OBJ | Partial | Discovers `mtllib` references, including quoted names and multiple whitespace-separated names. Full OBJ grammar and escaped-space behavior are not claimed. |
-| Material / MTL | Partial | Discovers common texture-map directives. Complete map-option grammar and every MTL extension are not claimed. |
+| Model / OBJ | Partial | Discovers `mtllib` references with quoted names, multiple whitespace-separated names, and `#` comment handling. Full OBJ grammar, line continuation, and escaped-space behavior are not claimed. |
+| Material / MTL | Partial | Discovers common texture-map directives, handles common leading map options, quoted filenames, and `#` comments. Complete option arity and every MTL extension are not claimed. |
 | Model / Assimp-supported formats, including FBX | Partial | Uses Assimp with a project-root-pinned IO handler; collects external material texture references and validates embedded texture indices. Exact coverage depends on the linked Assimp version. |
-| Shader | Partial | Discovers quoted local `#include` references and ignores angle-bracket system includes. This is lexical discovery, not compiler-equivalent preprocessing. |
+| Shader | Partial | Discovers quoted local `#include` references, ignores angle-bracket system includes, and strips trailing `//` comments. Macro-expanded includes and block-comment/preprocessor semantics remain unsupported; this is lexical discovery, not compiler-equivalent preprocessing. |
 | Texture | Intentionally reference-free | A standalone texture record has no nested project-file references in the current contract. |
 | Audio, Video, NativeMesh, Unknown | Unsupported | No extractor is registered. Analysis fails with `UnsupportedFormat`; these types are never reported as dependency-free by default. |
 
