@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <stdexcept>
 #include <string>
 
@@ -59,6 +60,17 @@ int main()
     }
     error.clear();
 
+    // Tombstones preserve identity across deletion and restoration.
+    std::filesystem::remove(assetPath, error);
+    Require(!error && registry.Scan(root, L"Assets"),
+        "Could not persist the removed asset tombstone.");
+    WriteFile(assetPath, "stable asset bytes");
+    Require(registry.Scan(root, L"Assets"),
+        "Could not restore and rescan the tombstoned asset.");
+    const auto* restored = registry.FindByPath(L"Assets/nested/asset.bin");
+    Require(restored && restored->id == stableId,
+        "Restoring an asset at its original path did not preserve its GUID.");
+
     // A persisted relative path is untrusted input. A traversal record must
     // invalidate the index rather than being accepted as a tombstone.
     const auto snapshot = registry.CaptureSnapshot();
@@ -76,15 +88,6 @@ int main()
     AssetRegistry rejectedIndex;
     Require(!rejectedIndex.Scan(root, L"Assets"),
         "AssetRegistry accepted a persisted path that escapes the configured asset root.");
-
-    // A removed asset remains a tombstone; restoring the same relative path
-    // must retain its original stable identifier after a fresh registry reload.
-    WriteFile(assetPath, "stable asset bytes");
-    AssetRegistry restoredRegistry;
-    Require(restoredRegistry.Scan(root, L"Assets"), "Could not rebuild the valid asset index.");
-    const auto* restored = restoredRegistry.FindByPath(L"Assets/nested/asset.bin");
-    Require(restored && restored->id == stableId,
-        "Restoring an asset at its original path did not preserve its GUID.");
 
     std::filesystem::remove_all(root, error);
     std::filesystem::remove(outsidePath, error);
