@@ -194,7 +194,7 @@ namespace GPlatform::Project
         }
 
 
-        void ReadImageMetadata(const std::filesystem::path& path, AssetMetadata& metadata, std::uint32_t maximumTagCount, std::uint32_t maximumIccProfileBytes, std::stop_token cancellation, bool& truncated, bool& cancelled)
+        void ReadImageMetadata(const std::filesystem::path& path, AssetMetadata& metadata, std::uint32_t maximumTagCount, std::uint32_t maximumIccProfileBytes, std::uint64_t maximumMetadataBytes, std::stop_token cancellation, bool& truncated, bool& cancelled)
         {
             ComPtr<IWICImagingFactory> factory;
             if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
@@ -208,6 +208,7 @@ namespace GPlatform::Project
             if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0) return;
             metadata.width = width;
             metadata.height = height;
+            std::uint64_t metadataBytes = 0;
             ComPtr<IWICMetadataQueryReader> queryReader;
             if (SUCCEEDED(frame->GetMetadataQueryReader(&queryReader))) {
                 IEnumString* enumerator = nullptr;
@@ -216,16 +217,33 @@ namespace GPlatform::Project
                         if (cancellation.stop_requested()) { cancelled = true; break; }
                         LPOLESTR query = nullptr; ULONG fetched = 0;
                         if (enumerator->Next(1, &query, &fetched) != S_OK || fetched != 1) { if (query) CoTaskMemFree(query); break; }
+                        const auto queryLength = wcsnlen_s(query, 4097);
+                        if (queryLength == 0 || queryLength > 4096)
+                        {
+                            truncated = true;
+                            CoTaskMemFree(query);
+                            continue;
+                        }
                         PROPVARIANT value; PropVariantInit(&value);
                         if (SUCCEEDED(queryReader->GetMetadataByName(query, &value))) {
-                            PWSTR text = nullptr;
-                            if (SUCCEEDED(PropVariantToStringAlloc(value, &text)) && text) {
+                            std::array<wchar_t, 4096> boundedText{};
+                            if (SUCCEEDED(PropVariantToString(value, boundedText.data(),
+                                static_cast<UINT>(boundedText.size())))) {
                                 const auto key = WideToUtf8(query);
-                                const auto encoded = WideToUtf8(text);
-                                if (!key.empty() && !encoded.empty() && encoded.size() <= 16384)
+                                const auto encoded = WideToUtf8(boundedText.data());
+                                const std::uint64_t tagBytes = static_cast<std::uint64_t>(key.size()) + encoded.size();
+                                const std::uint64_t remaining = maximumMetadataBytes -
+                                    std::min(metadataBytes, maximumMetadataBytes);
+                                if (!key.empty() && !encoded.empty() && encoded.size() <= 16384 &&
+                                    tagBytes <= remaining) {
+                                    metadataBytes += tagBytes;
                                     metadata.metadataTags.emplace_back(key, encoded);
-                                CoTaskMemFree(text);
+                                }
+                                else
+                                    truncated = true;
                             }
+                            else
+                                truncated = true;
                         }
                         PropVariantClear(&value); CoTaskMemFree(query);
                     }
@@ -249,17 +267,27 @@ namespace GPlatform::Project
                     if ((SUCCEEDED(profileSizeResult) || profileSizeResult == WINCODEC_ERR_INSUFFICIENTBUFFER) &&
                         profileBytes > maximumIccProfileBytes)
                         truncated = true;
+                    const std::uint64_t encodedProfileBytes = static_cast<std::uint64_t>(profileBytes) * 2ULL;
+                    const std::uint64_t profileTagBytes = std::string_view("ICC.ProfileHex").size() +
+                        encodedProfileBytes + std::string_view("ICC.ProfileBytes").size() + 16ULL;
+                    const std::uint64_t remaining = maximumMetadataBytes -
+                        std::min(metadataBytes, maximumMetadataBytes);
                     if ((SUCCEEDED(profileSizeResult) || profileSizeResult == WINCODEC_ERR_INSUFFICIENTBUFFER) &&
-                        profileBytes > 0 && profileBytes <= maximumIccProfileBytes) {
+                        profileBytes > 0 && profileBytes <= maximumIccProfileBytes &&
+                        encodedProfileBytes <= remaining && profileTagBytes <= remaining) {
                         std::vector<BYTE> profile(profileBytes);
                         if (SUCCEEDED(colorContext->GetProfileBytes(&profileBytes, profile.data()))) {
                             static constexpr char hex[] = "0123456789abcdef";
                             std::string encodedProfile(static_cast<std::size_t>(profileBytes) * 2, '\0');
                             for (UINT i = 0; i < profileBytes; ++i) { encodedProfile[i * 2] = hex[profile[i] >> 4]; encodedProfile[i * 2 + 1] = hex[profile[i] & 0x0f]; }
+                            metadataBytes += profileTagBytes;
                             metadata.metadataTags.emplace_back("ICC.ProfileHex", std::move(encodedProfile));
                             metadata.metadataTags.emplace_back("ICC.ProfileBytes", std::to_string(profileBytes));
                         }
                     }
+                    else if ((SUCCEEDED(profileSizeResult) || profileSizeResult == WINCODEC_ERR_INSUFFICIENTBUFFER) &&
+                        profileBytes > 0)
+                        truncated = true;
                 }
             }
             metadata.imageMetadataAvailable = true;
@@ -363,14 +391,14 @@ namespace GPlatform::Project
 
         bool ExtractUsingProviders(const std::filesystem::path& path, MediaKind kind,
             AssetMetadata& metadata, std::uint32_t maximumTagCount,
-            std::uint32_t maximumIccProfileBytes, std::uint32_t maximumStreamCount,
+            std::uint32_t maximumIccProfileBytes, std::uint64_t maximumMetadataBytes, std::uint32_t maximumStreamCount,
             std::stop_token cancellation, bool& truncated, bool& cancelled)
         {
             metadata = {};
             ComScope com;
             if (!com.IsUsable()) return false;
             if (kind == MediaKind::Image)
-                ReadImageMetadata(path, metadata, maximumTagCount, maximumIccProfileBytes, cancellation, truncated, cancelled);
+                ReadImageMetadata(path, metadata, maximumTagCount, maximumIccProfileBytes, maximumMetadataBytes, cancellation, truncated, cancelled);
             else if (kind == MediaKind::Audio || kind == MediaKind::Video || kind == MediaKind::AudioVideo)
                 ReadMediaFoundationMetadata(path, metadata, maximumStreamCount, cancellation, truncated, cancelled);
             return metadata.imageMetadataAvailable || metadata.mediaMetadataAvailable;
@@ -384,7 +412,7 @@ namespace GPlatform::Project
         bool truncated = false;
         bool cancelled = false;
         return ExtractUsingProviders(path, kind, metadata, 4096,
-            4U * 1024U * 1024U, 256, std::stop_token{}, truncated, cancelled);
+            4U * 1024U * 1024U, 8ULL * 1024ULL * 1024ULL, 256, std::stop_token{}, truncated, cancelled);
     }
 
     MetadataExtractionResult ExtractMetadata(const MetadataExtractionRequest& request)
@@ -487,7 +515,8 @@ namespace GPlatform::Project
         bool providerCancelled = false;
         if (!ExtractUsingProviders(request.sourcePath, kind, result.metadata,
             request.options.maximumTagCount, request.options.maximumIccProfileBytes,
-            request.options.maximumStreamCount, request.options.cancellation, truncated, providerCancelled))
+            request.options.maximumMetadataBytes, request.options.maximumStreamCount,
+            request.options.cancellation, truncated, providerCancelled))
         {
             if (providerCancelled || request.options.cancellation.stop_requested())
             {
