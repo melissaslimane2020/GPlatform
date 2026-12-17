@@ -14,9 +14,9 @@ struct TelemetryAttribute { std::string key; TelemetryValue value; };
 struct TelemetryEvent {
     std::uint64_t sequence{};
     std::chrono::system_clock::time_point timestamp{};
-    std::chrono::steady_clock::time_point monotonicTimestamp{};
     std::string name;
     std::vector<TelemetryAttribute> attributes;
+    std::chrono::steady_clock::time_point monotonicTimestamp{};
 };
 struct TelemetrySnapshot { std::vector<TelemetryEvent> events; std::uint64_t dropped{}; std::uint64_t rejected{}; std::uint64_t oversized{}; };
 
