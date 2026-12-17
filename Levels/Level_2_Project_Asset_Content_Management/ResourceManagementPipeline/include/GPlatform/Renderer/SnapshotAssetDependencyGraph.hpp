@@ -71,6 +71,10 @@ namespace GPlatform::Resources
         std::vector<SnapshotDependencyNode> nodes;
         std::vector<SnapshotMaterialBinding> materialBindings;
         std::vector<SnapshotDependencyEdge> edges;
+        // Canonical generic topology shared by all resource families. Typed nodes
+        // above carry the payload adapters currently supported by this runtime.
+        std::vector<SnapshotGenericDependencyIdentity> genericNodes;
+        std::vector<SnapshotGenericDependencyEdge> genericEdges;
         std::string error;
 
         [[nodiscard]] bool Valid() const noexcept { return error.empty(); }
