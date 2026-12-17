@@ -1,45 +1,186 @@
 #pragma once
+
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
+
 namespace Engine {
+
 class EngineResourceGovernor final {
+    struct State final {
+        struct CategorySnapshot {
+            std::size_t limit{};
+            std::size_t used{};
+            std::size_t peak{};
+            std::uint64_t reservations{}; // cumulative successful reservations
+            std::uint64_t active_reservations{};
+            std::uint64_t rejections{};
+        };
+
+        struct Snapshot {
+            std::size_t global_limit{};
+            std::size_t global_used{};
+            std::size_t global_peak{};
+            std::uint64_t total_reservations{}; // cumulative successful reservations
+            std::uint64_t active_reservations{};
+            std::uint64_t total_rejections{};
+            std::map<std::string, CategorySnapshot, std::less<>> categories;
+        };
+
+        explicit State(std::size_t limit) noexcept : global_limit(limit) {}
+
+        mutable std::mutex mutex;
+        std::size_t global_limit{};
+        std::size_t global_used{};
+        std::size_t global_peak{};
+        std::uint64_t total_reservations{};
+        std::uint64_t active_reservations{};
+        std::uint64_t total_rejections{};
+        std::map<std::string, CategorySnapshot, std::less<>> categories;
+    };
+
 public:
- struct CategorySnapshot { std::size_t limit{},used{},peak{}; std::uint64_t reservations{},rejections{}; };
- struct Snapshot { std::size_t global_limit{},global_used{},global_peak{}; std::uint64_t total_reservations{},total_rejections{}; std::map<std::string,CategorySnapshot,std::less<>> categories; };
- class Reservation final {
-  friend class EngineResourceGovernor;
-  EngineResourceGovernor* owner_{}; std::string category_; std::size_t bytes_{};
-  Reservation(EngineResourceGovernor* o,std::string c,std::size_t b) noexcept:owner_(o),category_(std::move(c)),bytes_(b){}
- public:
-  Reservation()=default; ~Reservation(){reset();}
-  Reservation(const Reservation&)=delete; Reservation& operator=(const Reservation&)=delete;
-  Reservation(Reservation&& o) noexcept:owner_(std::exchange(o.owner_,nullptr)),category_(std::move(o.category_)),bytes_(std::exchange(o.bytes_,0)){}
-  Reservation& operator=(Reservation&& o) noexcept {if(this!=&o){reset();owner_=std::exchange(o.owner_,nullptr);category_=std::move(o.category_);bytes_=std::exchange(o.bytes_,0);}return *this;}
-  explicit operator bool()const noexcept{return owner_!=nullptr;} std::size_t bytes()const noexcept{return bytes_;} std::string_view category()const noexcept{return category_;}
-  void reset()noexcept{if(owner_)owner_->release(category_,bytes_);owner_=nullptr;bytes_=0;category_.clear();}
- };
- explicit EngineResourceGovernor(std::size_t global_limit)noexcept:global_limit_(global_limit){}
- EngineResourceGovernor(const EngineResourceGovernor&)=delete; EngineResourceGovernor& operator=(const EngineResourceGovernor&)=delete;
- bool set_global_limit(std::size_t limit)noexcept{std::lock_guard l(mutex_);if(limit<global_used_)return false;global_limit_=limit;return true;}
- bool set_category_limit(std::string category,std::size_t limit){if(category.empty())return false;std::lock_guard l(mutex_);auto i=categories_.find(category);if(i!=categories_.end()&&limit<i->second.used)return false;if(i==categories_.end())categories_.emplace(std::move(category),CategorySnapshot{limit});else i->second.limit=limit;return true;}
- Reservation try_reserve(std::string_view category,std::size_t bytes){
-  if(category.empty()||bytes==0){reject(category);return{};}
-  std::string owned_category(category);
-  std::lock_guard l(mutex_);auto i=categories_.find(owned_category);
-  if(i==categories_.end()||bytes>global_limit_-global_used_||bytes>i->second.limit-i->second.used){++total_rejections_;if(i!=categories_.end())++i->second.rejections;return{};}
-  i->second.used+=bytes;if(i->second.used>i->second.peak)i->second.peak=i->second.used;++i->second.reservations;
-  global_used_+=bytes;if(global_used_>global_peak_)global_peak_=global_used_;++total_reservations_;
-  return Reservation(this,std::move(owned_category),bytes);
- }
- Snapshot snapshot()const{std::lock_guard l(mutex_);return{global_limit_,global_used_,global_peak_,total_reservations_,total_rejections_,categories_};}
+    using CategorySnapshot = State::CategorySnapshot;
+    using Snapshot = State::Snapshot;
+
+    class Reservation final {
+        friend class EngineResourceGovernor;
+        std::shared_ptr<State> state_;
+        std::string category_;
+        std::size_t bytes_{};
+
+        Reservation(std::shared_ptr<State> state, std::string category,
+                    std::size_t bytes) noexcept
+            : state_(std::move(state)), category_(std::move(category)), bytes_(bytes) {}
+
+    public:
+        Reservation() = default;
+        ~Reservation() { reset(); }
+        Reservation(const Reservation&) = delete;
+        Reservation& operator=(const Reservation&) = delete;
+
+        Reservation(Reservation&& other) noexcept
+            : state_(std::move(other.state_)),
+              category_(std::move(other.category_)),
+              bytes_(std::exchange(other.bytes_, 0)) {}
+
+        Reservation& operator=(Reservation&& other) noexcept {
+            if (this != &other) {
+                reset();
+                state_ = std::move(other.state_);
+                category_ = std::move(other.category_);
+                bytes_ = std::exchange(other.bytes_, 0);
+            }
+            return *this;
+        }
+
+        explicit operator bool() const noexcept { return static_cast<bool>(state_); }
+        std::size_t bytes() const noexcept { return bytes_; }
+        std::string_view category() const noexcept { return category_; }
+
+        void reset() noexcept {
+            if (state_) {
+                EngineResourceGovernor::release(state_, category_, bytes_);
+                state_.reset();
+            }
+            bytes_ = 0;
+            category_.clear();
+        }
+    };
+
+    explicit EngineResourceGovernor(std::size_t global_limit)
+        : state_(std::make_shared<State>(global_limit)) {}
+
+    EngineResourceGovernor(const EngineResourceGovernor&) = delete;
+    EngineResourceGovernor& operator=(const EngineResourceGovernor&) = delete;
+
+    bool set_global_limit(std::size_t limit) noexcept {
+        std::lock_guard lock(state_->mutex);
+        if (limit < state_->global_used) return false;
+        state_->global_limit = limit;
+        return true;
+    }
+
+    bool set_category_limit(std::string category, std::size_t limit) {
+        if (category.empty()) return false;
+        std::lock_guard lock(state_->mutex);
+        auto it = state_->categories.find(category);
+        if (it != state_->categories.end() && limit < it->second.used) return false;
+        if (it == state_->categories.end()) {
+            state_->categories.emplace(std::move(category), CategorySnapshot{limit});
+        } else {
+            it->second.limit = limit;
+        }
+        return true;
+    }
+
+    Reservation try_reserve(std::string_view category, std::size_t bytes) {
+        if (category.empty() || bytes == 0) {
+            reject(state_, category);
+            return {};
+        }
+
+        std::string owned_category(category);
+        std::lock_guard lock(state_->mutex);
+        auto it = state_->categories.find(owned_category);
+        if (it == state_->categories.end() ||
+            bytes > state_->global_limit - state_->global_used ||
+            bytes > it->second.limit - it->second.used) {
+            increment_saturated(state_->total_rejections);
+            if (it != state_->categories.end()) increment_saturated(it->second.rejections);
+            return {};
+        }
+
+        it->second.used += bytes;
+        if (it->second.used > it->second.peak) it->second.peak = it->second.used;
+        increment_saturated(it->second.reservations);
+        increment_saturated(it->second.active_reservations);
+        state_->global_used += bytes;
+        if (state_->global_used > state_->global_peak) state_->global_peak = state_->global_used;
+        increment_saturated(state_->total_reservations);
+        increment_saturated(state_->active_reservations);
+        return Reservation(state_, std::move(owned_category), bytes);
+    }
+
+    Snapshot snapshot() const {
+        std::lock_guard lock(state_->mutex);
+        return {state_->global_limit, state_->global_used, state_->global_peak,
+                state_->total_reservations, state_->active_reservations,
+                state_->total_rejections, state_->categories};
+    }
+
 private:
- mutable std::mutex mutex_;std::size_t global_limit_{},global_used_{},global_peak_{};std::uint64_t total_reservations_{},total_rejections_{};std::map<std::string,CategorySnapshot,std::less<>> categories_;
- void reject(std::string_view c)noexcept{std::lock_guard l(mutex_);++total_rejections_;auto i=categories_.find(c);if(i!=categories_.end())++i->second.rejections;}
- void release(std::string_view c,std::size_t b)noexcept{std::lock_guard l(mutex_);auto i=categories_.find(c);if(i==categories_.end()||b>i->second.used||b>global_used_)return;i->second.used-=b;global_used_-=b;}
+    std::shared_ptr<State> state_;
+
+    static void increment_saturated(std::uint64_t& value) noexcept {
+        if (value != std::numeric_limits<std::uint64_t>::max()) ++value;
+    }
+
+    static void reject(const std::shared_ptr<State>& state,
+                       std::string_view category) noexcept {
+        std::lock_guard lock(state->mutex);
+        increment_saturated(state->total_rejections);
+        auto it = state->categories.find(category);
+        if (it != state->categories.end()) increment_saturated(it->second.rejections);
+    }
+
+    static void release(const std::shared_ptr<State>& state,
+                        std::string_view category, std::size_t bytes) noexcept {
+        std::lock_guard lock(state->mutex);
+        auto it = state->categories.find(category);
+        if (it == state->categories.end() || bytes > it->second.used ||
+            bytes > state->global_used) return;
+        it->second.used -= bytes;
+        state->global_used -= bytes;
+        if (it->second.active_reservations != 0) --it->second.active_reservations;
+        if (state->active_reservations != 0) --state->active_reservations;
+    }
 };
+
 } // namespace Engine
