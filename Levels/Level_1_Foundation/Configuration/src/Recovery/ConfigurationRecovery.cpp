@@ -18,10 +18,13 @@ constexpr std::string_view kHeaderV2 = "GPCS2\n";
 ConfigurationResult<ConfigurationSnapshot> ReadRecoveryCandidate(const std::string& path) {
     std::error_code sizeError;
     const auto size = std::filesystem::file_size(path, sizeError);
-    if (sizeError || size > kMaximumRecoveryFileBytes) {
+    if (sizeError) {
         return ConfigurationResult<ConfigurationSnapshot>::Failure(
-            size > kMaximumRecoveryFileBytes ? ConfigurationErrorCode::Corrupt : ConfigurationErrorCode::Io,
-            sizeError ? sizeError.message() : "Recovery candidate exceeds the 16 MiB limit", path);
+            ConfigurationErrorCode::Io, sizeError.message(), path);
+    }
+    if (size > kMaximumRecoveryFileBytes) {
+        return ConfigurationResult<ConfigurationSnapshot>::Failure(
+            ConfigurationErrorCode::Corrupt, "Recovery candidate exceeds the 16 MiB limit", path);
     }
 
     std::ifstream file(path, std::ios::binary);
