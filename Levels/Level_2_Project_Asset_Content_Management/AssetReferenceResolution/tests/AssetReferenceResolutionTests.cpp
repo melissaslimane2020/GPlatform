@@ -1,6 +1,6 @@
 #include "GPlatform/Project/AssetReferenceResolver.hpp"
 
-#include <cstdlib>
+#include <algorithm>\n#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -61,6 +61,22 @@ int main()
     Require(resolver.Resolve(guidContentConflict).status == AssetReferenceStatus::ContentMismatch);
     AssetReference pathWrongType{"deleted-guid", AssetType::Texture, original.relativePath, {}};
     Require(resolver.Resolve(pathWrongType).status == AssetReferenceStatus::TypeMismatch);
+
+    // Explicit migration policy is the only way to recover past an extant GUID conflict.
+    Write(root / "Assets" / "alternate.bin", "alternate-payload");
+    Require(registry.Scan(root, "Assets"));
+    AssetReference conflictingIdentity{original.id, AssetType::Unknown,
+        "Assets/does-not-exist.bin", {}};
+    const auto alternate = std::find_if(registry.GetAssets().begin(), registry.GetAssets().end(),
+        [](const AssetRecord& asset) { return asset.relativePath.filename() == "alternate.bin"; });
+    Require(alternate != registry.GetAssets().end());
+    conflictingIdentity.contentSha256 = alternate->metadata.sha256;
+    Require(resolver.Resolve(conflictingIdentity).status == AssetReferenceStatus::ContentMismatch);
+    ResolutionPolicy migrationPolicy{};
+    migrationPolicy.allowRecoveryAfterGuidConflict = true;
+    resolved = resolver.Resolve(conflictingIdentity, migrationPolicy);
+    Require(resolved.status == AssetReferenceStatus::RecoveredByContent);
+    Require(resolved.asset.relativePath.filename() == "alternate.bin");
 
     // A moved/renamed asset receives a new path identity on scan. Its verified
     // digest safely recovers the stale reference without relying on its filename.
