@@ -1,14 +1,94 @@
 #include "GPlatform/Configuration/ConfigurationStore.hpp"
 #include "GPlatform/Configuration/ConfigurationSerializer.hpp"
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
+
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <limits>
+
 namespace GPlatform::Configuration {
-namespace {class FileStore final:public ConfigurationStore{
- std::string path_;
-public:explicit FileStore(std::string p):path_(std::move(p)){}
- ConfigurationResult<ConfigurationSnapshot> Load()override{std::ifstream f(path_,std::ios::binary);if(!f)return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Io,"Cannot open configuration file",path_);std::string data((std::istreambuf_iterator<char>(f)),{});ConfigurationDeserializer d;auto parsed=d.Deserialize(data);if(!parsed)return parsed.Error();ConfigurationSnapshot s;s.values=std::move(parsed.Value());return s;}
- ConfigurationResult<void> Save(const ConfigurationSnapshot& s)override{ConfigurationSerializer z;auto data=z.Serialize(s.values);if(!data)return data.Error();auto temp=path_+".tmp";{std::ofstream f(temp,std::ios::binary|std::ios::trunc);if(!f)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,"Cannot create temporary configuration file",temp);f<<data.Value();f.flush();if(!f)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,"Failed writing temporary configuration file",temp);}std::error_code ec;std::filesystem::rename(temp,path_,ec);if(ec){std::filesystem::remove(temp);return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,ec.message(),path_);}return{};}
-};}
-std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(std::string p){return std::make_shared<FileStore>(std::move(p));}
+namespace {
+constexpr std::uintmax_t kMaximumConfigurationFileBytes = 16u * 1024u * 1024u;
+
+class FileStore final : public ConfigurationStore {
+    std::string path_;
+
+public:
+    explicit FileStore(std::string path) : path_(std::move(path)) {}
+
+    ConfigurationResult<ConfigurationSnapshot> Load() override {
+        std::error_code sizeError;
+        const auto size = std::filesystem::file_size(path_, sizeError);
+        if (sizeError) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Io, "Cannot determine configuration file size: " + sizeError.message(), path_);
+        }
+        if (size > kMaximumConfigurationFileBytes) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Corrupt, "Configuration file exceeds the 16 MiB limit", path_);
+        }
+
+        std::ifstream file(path_, std::ios::binary);
+        if (!file) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Io, "Cannot open configuration file", path_);
+        }
+
+        std::string data;
+        data.reserve(static_cast<std::size_t>(size));
+        data.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        if (file.bad() || data.size() != size) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Io, "Failed or incomplete read of configuration file", path_);
+        }
+
+        ConfigurationDeserializer deserializer;
+        auto parsed = deserializer.Deserialize(data);
+        if (!parsed) return parsed.Error();
+
+        ConfigurationSnapshot snapshot;
+        snapshot.values = std::move(parsed.Value());
+        return snapshot;
+    }
+
+    ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
+        ConfigurationSerializer serializer;
+        auto data = serializer.Serialize(snapshot.values);
+        if (!data) return data.Error();
+
+        const auto temporaryPath = path_ + ".tmp";
+        {
+            std::ofstream file(temporaryPath, std::ios::binary | std::ios::trunc);
+            if (!file) {
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Io, "Cannot create temporary configuration file", temporaryPath);
+            }
+            file.write(data.Value().data(), static_cast<std::streamsize>(data.Value().size()));
+            file.flush();
+            if (!file) {
+                file.close();
+                std::error_code cleanupError;
+                std::filesystem::remove(temporaryPath, cleanupError);
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Io, "Failed writing temporary configuration file", temporaryPath);
+            }
+        }
+
+        std::error_code renameError;
+        std::filesystem::rename(temporaryPath, path_, renameError);
+        if (renameError) {
+            std::error_code cleanupError;
+            std::filesystem::remove(temporaryPath, cleanupError);
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Io, renameError.message(), path_);
+        }
+        return ConfigurationResult<void>::Success();
+    }
+};
+} // namespace
+
+std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(std::string path) {
+    return std::make_shared<FileStore>(std::move(path));
 }
+} // namespace GPlatform::Configuration
