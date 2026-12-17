@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iomanip>
 #include <stdexcept>
+#include <sstream>
 #include <string>
 
 namespace
@@ -73,7 +74,52 @@ int main()
         "AssetRegistry must retain the legacy AssetType extraction adapter during migration.");
     Require(compatibilityMetadata.sha256.empty(),
         "the extractor must not compute or imply content identity outside AssetRegistry.");
-    const auto* indexed = registry.FindByPath(L"Assets/nested/asset.bin");
+    // Exercise the v6 on-disk contract independently of provider tag availability:
+    // a typed unsigned tag and its provenance must survive two registry reloads.
+    {
+        std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
+        index << "# GPLATFORM_ASSET_INDEX 6\\n"
+            << std::quoted(registry.CaptureSnapshot()->registryNamespace.projectId.value) << '\\n';
+        index << std::quoted(std::string("Assets/nested/one-pixel.png")) << ' '
+            << std::quoted(indexedImage->id) << ' '
+            << static_cast<unsigned>(AssetType::Texture) << ' '
+            << indexedImage->sizeBytes << ' ' << indexedImage->modifiedTime
+            << " 0 1 1 0 0 0 0 " << std::quoted(std::string()) << ' '
+            << std::quoted(std::string()) << " 1 0 " << std::quoted(std::string())
+            << " 0 0 0 1 "
+            << std::quoted(std::string("urn:gplatform:test")) << ' '
+            << std::quoted(std::string("rating")) << ' '
+            << std::quoted(std::string("VT_UI4")) << " 2 42 "
+            << std::quoted(std::string("42")) << " 1 "
+            << std::quoted(std::string("image.width")) << ' '
+            << std::quoted(std::string("test.provider")) << ' '
+            << std::quoted(std::string("urn:gplatform:test")) << ' '
+            << std::quoted(std::string("width")) << ' '
+            << std::quoted(std::string("42")) << ' '
+            << std::quoted(std::string("42")) << ' '
+            << std::quoted(std::string("pixels")) << " 0 0 0\\n";
+        Require(static_cast<bool>(index), "Could not write v6 typed metadata fixture.");
+    }
+    AssetRegistry typedReload;
+    Require(typedReload.Scan(root, L"Assets"),
+        "AssetRegistry could not load and rewrite the v6 typed metadata record.");
+    const auto* typedRecord = typedReload.FindByPath(L"Assets/nested/one-pixel.png");
+    Require(typedRecord && typedRecord->metadata.typedMetadataTags.size() == 1 &&
+        std::get<std::uint64_t>(typedRecord->metadata.typedMetadataTags.front().value) == 42,
+        "AssetRegistry did not preserve the typed unsigned metadata value.");
+    Require(typedRecord->metadata.fieldProvenance.size() == 1 &&
+        typedRecord->metadata.fieldProvenance.front().providerId == "test.provider" &&
+        typedRecord->metadata.fieldProvenance.front().fieldName == "image.width",
+        "AssetRegistry did not preserve field-level provenance.");
+    AssetRegistry secondTypedReload;
+    Require(secondTypedReload.Scan(root, L"Assets"),
+        "AssetRegistry could not reload its rewritten v6 metadata record.");
+    const auto* secondTypedRecord = secondTypedReload.FindByPath(L"Assets/nested/one-pixel.png");
+    Require(secondTypedRecord && secondTypedRecord->metadata.typedMetadataTags.size() == 1 &&
+        std::get<std::uint64_t>(secondTypedRecord->metadata.typedMetadataTags.front().value) == 42 &&
+        secondTypedRecord->metadata.fieldProvenance.size() == 1,
+        "Typed metadata and provenance were not stable across repeated registry serialization.");
+\n    const auto* indexed = registry.FindByPath(L"Assets/nested/asset.bin");
     Require(indexed != nullptr, "Asset under the configured root was not indexed.");
     const std::string stableId = indexed->id;
 
