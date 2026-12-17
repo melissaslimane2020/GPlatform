@@ -5,6 +5,9 @@
 #include <iomanip>
 #include <stdexcept>
 #include <sstream>
+#include <cstdint>
+#include <variant>
+#include <vector>
 #include <string>
 
 namespace
