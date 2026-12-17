@@ -23,7 +23,9 @@ int main()
         assert(host.Window() == nullptr);
         assert(host.Runtime().GetState() == GPlatform::Runtime::GameRuntimeState::Uninitialized);
 
+        assert(!host.Start());
         assert(host.Run() == EXIT_FAILURE);
+        host.Stop();
         host.RequestStop();
         assert(!host.IsRunning());
         host.Shutdown();
