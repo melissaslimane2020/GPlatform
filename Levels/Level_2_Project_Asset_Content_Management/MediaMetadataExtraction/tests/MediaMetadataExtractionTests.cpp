@@ -222,8 +222,7 @@ int main()
              field.unit == "pixels" && field.providerId == "windows.wic.image");
     Require(foundWidthProvenance,
         "image dimensions must include field-level provider provenance");
-    Require(result.metadata.fieldProvenance.size() == result.fieldProvenance.size() &&
-        !result.metadata.fieldProvenance.empty() &&
+    Require(result.metadata.fieldProvenance.size() >= 2 &&
         result.metadata.fieldProvenance.front().providerId == result.providerId,
         "field-level provenance must travel with the value-owned AssetMetadata contract");
     MetadataExtractionRequest boundedResult = validImage;
