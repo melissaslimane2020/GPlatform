@@ -605,8 +605,8 @@ namespace GPlatform::Project
             Clock::now() - started > request.options.maximumDuration)
         {
             result.outcome = MetadataExtractionOutcome::TimedOut;
-            addDiagnostic(MetadataDiagnosticCode::ProviderFailure,
-                "Provider execution exceeded the requested duration; the synchronous Windows API call could not be preempted.", true);
+            addDiagnostic(MetadataDiagnosticCode::ProviderDurationExceeded,
+                "Provider execution exceeded the duration budget after returning; synchronous Windows API calls cannot be preempted.", true);
             return finish();
         }
         if (truncated)
