@@ -45,8 +45,14 @@ namespace GPlatform::Project
             {
                 std::error_code ignored;
                 std::filesystem::remove_all(staging, ignored);
-                std::filesystem::remove_all(displaced, ignored);
             };
+            // create_directory (not create_directories) guarantees that an
+            // unexpected pre-existing staging path is never merged or cleaned.
+            if (!std::filesystem::create_directory(staging, error) || error)
+            {
+                cleanup();
+                return false;
+            }
             std::filesystem::create_directories(staging / L"Assets", error);
             if (error) { cleanup(); return false; }
             std::filesystem::create_directories(staging / L"Scenes", error);
