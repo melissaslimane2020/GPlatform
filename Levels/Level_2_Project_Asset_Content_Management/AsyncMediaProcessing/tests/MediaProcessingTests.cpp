@@ -557,12 +557,25 @@ int main()
     GPlatform::Project::MediaProcessingService stressService;
     Require(stressService.Start(stressRoot, fs::path(L"Assets"), 4));
     std::vector<std::uint64_t> stressIds;
-    for (const auto& record : stressAssets)
+    std::mutex stressIdsMutex;
+    std::atomic_bool producersSucceeded{true};
+    std::vector<std::thread> producers;
+    for (unsigned producer = 0; producer < 4; ++producer)
     {
-        const auto id = stressService.Enqueue(record, GPlatform::Project::MediaJobPriority::Normal);
-        Require(id != 0);
-        stressIds.push_back(id);
+        producers.emplace_back([&, producer]
+        {
+            for (unsigned index = producer * 10; index < (producer + 1) * 10; ++index)
+            {
+                const auto id = stressService.Enqueue(stressAssets[index],
+                    GPlatform::Project::MediaJobPriority::Normal);
+                if (!id) { producersSucceeded.store(false); continue; }
+                std::scoped_lock lock(stressIdsMutex);
+                stressIds.push_back(id);
+            }
+        });
     }
+    for (auto& producer : producers) producer.join();
+    Require(producersSucceeded.load() && stressIds.size() == stressAssets.size());
     GPlatform::Project::AssetRecord traversal = stressAssets.front();
     traversal.id = "traversal-attack";
     traversal.relativePath = fs::path(L"..") / L"outside.wav";
