@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <shared_mutex>
+#include <unordered_map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -35,12 +37,28 @@ namespace GPlatform::Project
         AssetMetadata metadata;
     };
 
+    // Immutable, generation-stamped view. The indexes are owned by this snapshot,
+    // so returned record pointers remain valid for the snapshot lifetime.
+    struct AssetRegistrySnapshot
+    {
+        std::uint64_t generation = 0;
+        std::vector<AssetRecord> assets;
+        std::unordered_map<std::string, std::size_t> byId;
+        std::unordered_map<std::wstring, std::size_t> byPath;
+        std::unordered_map<std::string, std::vector<std::size_t>> bySha256;
+
+        [[nodiscard]] const AssetRecord* FindById(const std::string& id) const noexcept;
+        [[nodiscard]] const AssetRecord* FindByPath(const std::filesystem::path& path) const noexcept;
+        [[nodiscard]] const std::vector<std::size_t>* FindBySha256(const std::string& digest) const noexcept;
+    };
+
     class AssetRegistry final
     {
     public:
-        void Clear() noexcept { m_assets.clear(); }
+        void Clear() noexcept;
         [[nodiscard]] bool Scan(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory);
         [[nodiscard]] const std::vector<AssetRecord>& GetAssets() const noexcept { return m_assets; }
+        [[nodiscard]] std::shared_ptr<const AssetRegistrySnapshot> CaptureSnapshot() const;
         [[nodiscard]] const AssetRecord* FindById(const std::string& id) const noexcept;
         [[nodiscard]] const AssetRecord* FindByPath(const std::filesystem::path& path) const;
         [[nodiscard]] std::vector<AssetRecord> QueryAssets(const AssetQuery& query) const;
@@ -50,6 +68,8 @@ namespace GPlatform::Project
             const std::string& id, const std::filesystem::path& projectRoot,
             Core::ResourceManager& resources) const;
     private:
+        mutable std::shared_mutex m_mutex;
+        std::uint64_t m_generation = 0;
         std::vector<AssetRecord> m_assets;
     };
 }
