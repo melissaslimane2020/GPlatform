@@ -61,11 +61,7 @@ namespace GPlatform::Project
     {
         Present,
         Missing,
-        Unsupported,
-        Invalid,
-        Conflicting,
-        Truncated,
-        Redacted
+        Invalid
     };
 
     struct MetadataFieldProvenance
