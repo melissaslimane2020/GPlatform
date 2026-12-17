@@ -101,7 +101,31 @@ namespace GPlatform::Project
     AssetReferenceResolution AssetReferenceResolver::Resolve(
         const AssetReference& reference, const ResolutionPolicy& policy) const noexcept
     {
+        try
+        {
+            const auto snapshot = m_registry.CaptureSnapshot();
+            if (!snapshot)
+            {
+                AssetReferenceResolution failed{};
+                failed.status = AssetReferenceStatus::IoError;
+                return failed;
+            }
+            return ResolveAgainstSnapshot(reference, policy, *snapshot);
+        }
+        catch (...)
+        {
+            AssetReferenceResolution failed{};
+            failed.status = AssetReferenceStatus::IoError;
+            return failed;
+        }
+    }
+
+    AssetReferenceResolution AssetReferenceResolver::ResolveAgainstSnapshot(
+        const AssetReference& reference, const ResolutionPolicy& policy,
+        const AssetRegistrySnapshot& snapshot) const noexcept
+    {
         AssetReferenceResolution result{};
+        result.registryGeneration = snapshot.generation;
         try
         {
             if (!m_contextValid)
@@ -131,7 +155,7 @@ namespace GPlatform::Project
             bool guidConflict = false;
             if (!reference.assetGuid.empty())
             {
-                if (const auto* byGuid = m_registry.FindById(reference.assetGuid))
+                if (const auto* byGuid = snapshot.FindById(reference.assetGuid))
                 {
                     if (reference.expectedType != AssetType::Unknown &&
                         byGuid->type != reference.expectedType)
@@ -192,7 +216,7 @@ namespace GPlatform::Project
 
             if (policy.allowLegacyPath && !reference.lastKnownRelativePath.empty())
             {
-                if (const auto* byPath = m_registry.FindByPath(reference.lastKnownRelativePath))
+                if (const auto* byPath = snapshot.FindByPath(reference.lastKnownRelativePath))
                 {
                     if (reference.expectedType != AssetType::Unknown &&
                         byPath->type != reference.expectedType)
@@ -236,22 +260,25 @@ namespace GPlatform::Project
                 bool typeMismatch = false;
                 bool unsafeCandidate = false;
                 bool ioFailure = false;
-                for (const auto& candidate : m_registry.GetAssets())
+                if (const auto* indices = snapshot.FindBySha256(*digest))
                 {
-                    const auto candidateDigest = NormalizeSha256(candidate.metadata.sha256);
-                    if (!candidateDigest || *candidateDigest != *digest) continue;
-                    if (reference.expectedType != AssetType::Unknown &&
-                        candidate.type != reference.expectedType)
+                    for (const auto index : *indices)
                     {
-                        typeMismatch = true;
-                        continue;
+                        if (index >= snapshot.assets.size()) continue;
+                        const auto& candidate = snapshot.assets[index];
+                        if (reference.expectedType != AssetType::Unknown &&
+                            candidate.type != reference.expectedType)
+                        {
+                            typeMismatch = true;
+                            continue;
+                        }
+                        const auto pathState = ClassifyAssetPath(candidate.relativePath, m_projectRoot, m_assetRoot);
+                        if (pathState == AssetPathState::Unsafe) { unsafeCandidate = true; continue; }
+                        if (pathState == AssetPathState::IoError) { ioFailure = true; continue; }
+                        if (pathState != AssetPathState::Safe) continue;
+                        ++result.candidateCount;
+                        if (result.candidateCount == 1) result.asset = candidate;
                     }
-                    const auto pathState = ClassifyAssetPath(candidate.relativePath, m_projectRoot, m_assetRoot);
-                    if (pathState == AssetPathState::Unsafe) { unsafeCandidate = true; continue; }
-                    if (pathState == AssetPathState::IoError) { ioFailure = true; continue; }
-                    if (pathState != AssetPathState::Safe) continue;
-                    ++result.candidateCount;
-                    if (result.candidateCount == 1) result.asset = candidate;
                 }
                 if (result.candidateCount == 1)
                 {
@@ -316,8 +343,15 @@ namespace GPlatform::Project
     {
         std::vector<AssetReferenceResolution> results;
         results.reserve(references.size());
+        const auto snapshot = m_registry.CaptureSnapshot();
+        if (!snapshot)
+        {
+            results.resize(references.size());
+            for (auto& result : results) result.status = AssetReferenceStatus::IoError;
+            return results;
+        }
         for (const auto& reference : references)
-            results.push_back(Resolve(reference, policy));
+            results.push_back(ResolveAgainstSnapshot(reference, policy, *snapshot));
         return results;
     }
 }
