@@ -1,5 +1,6 @@
 #pragma once
 #include "Engine/Memory/Allocator.hpp"
+#include "Engine/Memory/MemoryConfig.hpp"
 #include "Engine/Core/Error.hpp"
 #include <limits>
 #include <map>
@@ -18,8 +19,11 @@ class MemoryManager {
  mutable std::mutex mutex_;
  mutable std::mutex categorized_mutex_;
  std::unordered_map<void*,CategorizedAllocation> categorized_live_;
+ std::size_t default_arena_size_{4u*1024u*1024u};
 public:
  explicit MemoryManager(std::size_t global_limit=256u*1024u*1024u);
+ explicit MemoryManager(const MemoryConfig& config);
+ std::size_t default_arena_size()const noexcept{return default_arena_size_;}
  ~MemoryManager();
  void* allocate(std::size_t bytes,std::size_t alignment=alignof(std::max_align_t)){return tracked_.allocate(bytes,alignment);}
  void* allocate(std::string_view category,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t));
