@@ -115,13 +115,14 @@ void PoolAllocator::initialize(std::size_t block_size, std::size_t blocks) {
     block_size_ = (block_size_ + alignment - 1) & ~(alignment - 1);
     if (blocks && block_size_ > std::numeric_limits<std::size_t>::max() / blocks)
         throw std::bad_alloc();
+    const auto bytes = block_size_ * blocks;
+    if (blocks > std::numeric_limits<std::size_t>::max() - bytes)
+        throw std::bad_alloc();
 
     capacity_ = blocks;
     available_ = blocks;
     metadata_bytes_ = blocks;
     if (!blocks) return;
-
-    const auto bytes = block_size_ * blocks;
     try {
         in_use_ = static_cast<std::uint8_t*>(
             upstream_->allocate(metadata_bytes_, alignof(std::uint8_t)));
