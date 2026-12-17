@@ -609,6 +609,7 @@ namespace GPlatform::Project
                 const aiMaterial* material=scene->mMaterials[m];
                 if(!material){error="Assimp model contains a null material";return false;}
                 for(const auto type:types)for(unsigned n=0;n<material->GetTextureCount(type);++n) {
+                    if(cancellation.stop_requested()){error="Assimp dependency scan cancelled";return false;}
                     aiString texture;
                     if(material->GetTexture(type,n,&texture)!=AI_SUCCESS) {
                         error="Assimp failed to read a material texture";return false;
@@ -626,8 +627,10 @@ namespace GPlatform::Project
                     }
                     std::vector<AssetDependencyReference> refs;
                     if(!AddReference(projectRoot,sourceRelative,value,refs,error))return false;
-                    if(!refs.empty()&&unique.insert(refs.front().relativePath.generic_wstring()).second)
+                    if(!refs.empty()&&unique.insert(refs.front().relativePath.generic_wstring()).second) {
+                        if(output.size()>=100000){error="Assimp reference count exceeds the hard per-file limit";return false;}
                         output.push_back(std::move(refs.front()));
+                    }
                 }
             }
             return true;
