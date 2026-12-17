@@ -102,7 +102,10 @@ int main()
             << indexedImage->sizeBytes << ' ' << indexedImage->modifiedTime
             << " 0 1 1 0 0 0 0 " << std::quoted(std::string()) << ' '
             << std::quoted(std::string()) << " 1 0 " << std::quoted(std::string())
-            << " 0 0 6 "
+            << " 1 "
+            << std::quoted(EncodeFixtureString("legacy")) << ' '
+            << std::quoted(EncodeFixtureString(std::string("legacy") + '\n' + "value"))
+            << " 0 6 "
             << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
             << std::quoted(EncodeFixtureString("title")) << ' '
             << std::quoted(EncodeFixtureString("VT_LPWSTR")) << " 0 "
@@ -142,8 +145,10 @@ int main()
     Require(typedReload.Scan(root, L"Assets"),
         "AssetRegistry could not load and rewrite the v6 typed metadata record.");
     const auto* typedRecord = typedReload.FindByPath(L"Assets/nested/one-pixel.png");
-    Require(typedRecord && typedRecord->metadata.typedMetadataTags.size() == 6,
-        "AssetRegistry did not preserve every typed metadata alternative.");
+    Require(typedRecord && typedRecord->metadata.typedMetadataTags.size() == 6 &&
+        typedRecord->metadata.metadataTags.size() == 1 &&
+        typedRecord->metadata.metadataTags.front().second == "legacy\\nvalue",
+        "AssetRegistry did not preserve typed alternatives and line-safe legacy tag strings.");
     const auto& typedValues = typedRecord->metadata.typedMetadataTags;
     Require(std::get<std::string>(typedValues[0].value) == "hello\nworld" &&
         std::get<std::int64_t>(typedValues[1].value) == -7 &&
