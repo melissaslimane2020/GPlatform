@@ -1,6 +1,7 @@
 #include "GPlatform/Project/AssetReferenceResolver.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -193,6 +194,26 @@ int main()
     Require(batchResults[0].IsResolved());
     Require(batchResults[1].status == AssetReferenceStatus::Ambiguous);
     Require(batchResults[2].status == AssetReferenceStatus::UnsafePath);
+
+    // Batch progress is reported after each completed reference, and cancellation
+    // preserves completed results while explicitly marking the unprocessed tail.
+    std::atomic_bool cancelBatch{false};
+    std::vector<std::pair<std::size_t, std::size_t>> progressUpdates;
+    BatchValidationOptions batchOptions{};
+    batchOptions.cancellationFlag = &cancelBatch;
+    batchOptions.progress = [&](std::size_t completed, std::size_t total)
+    {
+        progressUpdates.emplace_back(completed, total);
+        if (completed == 1) cancelBatch.store(true, std::memory_order_release);
+    };
+    const auto cancelledResults = resolver.Validate(batch, ResolutionPolicy{}, batchOptions);
+    Require(cancelledResults.size() == batch.size());
+    Require(progressUpdates.size() == 1);
+    Require(progressUpdates.front().first == 1 && progressUpdates.front().second == batch.size());
+    Require(cancelledResults[0].IsResolved());
+    Require(cancelledResults[1].status == AssetReferenceStatus::Cancelled);
+    Require(cancelledResults[2].status == AssetReferenceStatus::Cancelled);
+    Require(cancelledResults[1].registryGeneration == batchResults[1].registryGeneration);
 
     std::filesystem::remove_all(root, cleanup);
     return 0;
