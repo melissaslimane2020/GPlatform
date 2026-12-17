@@ -23,22 +23,11 @@ namespace GPlatform::Resources
         bool completed = false;
     };
 
-    struct ResourceRuntimeCache::WorkItem
+    bool ResourceRuntimeCache::WorkOrder::operator()(const WorkItem& a, const WorkItem& b) const noexcept
     {
-        ResourcePriority priority = ResourcePriority::Visible;
-        std::uint64_t sequence = 0;
-        std::shared_ptr<ResourceRequest::Entry> entry;
-        Loader loader;
-    };
-
-    struct ResourceRuntimeCache::WorkOrder
-    {
-        bool operator()(const WorkItem& a, const WorkItem& b) const noexcept
-        {
-            if (a.priority != b.priority) return a.priority > b.priority;
-            return a.sequence > b.sequence;
-        }
-    };
+        if (a.priority != b.priority) return a.priority > b.priority;
+        return a.sequence > b.sequence;
+    }
 
     std::size_t ResourceKeyHash::operator()(const ResourceKey& key) const noexcept
     {
