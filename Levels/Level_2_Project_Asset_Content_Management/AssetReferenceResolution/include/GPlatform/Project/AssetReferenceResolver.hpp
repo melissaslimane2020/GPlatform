@@ -56,6 +56,7 @@ namespace GPlatform::Project
         AssetReferenceStatus status = AssetReferenceStatus::Missing;
         AssetRecord asset;
         std::size_t candidateCount = 0;
+        std::uint64_t registryGeneration = 0;
 
         [[nodiscard]] bool IsResolved() const noexcept
         {
@@ -89,6 +90,10 @@ namespace GPlatform::Project
             const ResolutionPolicy& policy = {}) const;
 
     private:
+        [[nodiscard]] AssetReferenceResolution ResolveAgainstSnapshot(
+            const AssetReference& reference, const ResolutionPolicy& policy,
+            const AssetRegistrySnapshot& snapshot) const noexcept;
+
         [[nodiscard]] bool IsSafeExistingAssetPath(
             const std::filesystem::path& relativePath) const noexcept;
 
