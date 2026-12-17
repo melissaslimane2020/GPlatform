@@ -570,23 +570,25 @@ int main()
     stressService.Shutdown();
 
     // Truncated and malformed media containers must fail closed without publishing artifacts.
+    GPlatform::Project::MediaProcessingService malformedService;
+    Require(malformedService.Start(stressRoot, fs::path(L"Assets"), 2));
     const auto malformedAudio = stressRoot / L"Assets" / L"malformed.wav";
     { std::ofstream bad(malformedAudio, std::ios::binary); bad.write("RIFF", 4); bad.write("BAD!", 4); }
     auto malformedAudioRecord = makeRecord(malformedAudio, "malformed-audio");
-    const auto malformedAudioId = stressService.Enqueue(malformedAudioRecord);
+    const auto malformedAudioId = malformedService.Enqueue(malformedAudioRecord);
     Require(malformedAudioId != 0);
     const auto malformedVideo = stressRoot / L"Assets" / L"malformed.avi";
     { std::ofstream bad(malformedVideo, std::ios::binary); bad << "not-an-avi-container"; }
     auto malformedVideoRecord = makeRecord(malformedVideo, "malformed-video");
     malformedVideoRecord.type = GPlatform::Project::AssetType::Video;
-    const auto malformedVideoId = stressService.Enqueue(malformedVideoRecord);
+    const auto malformedVideoId = malformedService.Enqueue(malformedVideoRecord);
     Require(malformedVideoId != 0);
     const auto malformedDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;)
     {
         GPlatform::Project::MediaProcessingSnapshot audioResult{}, videoResult{};
-        Require(stressService.GetSnapshot(malformedAudioId, audioResult) &&
-            stressService.GetSnapshot(malformedVideoId, videoResult));
+        Require(malformedService.GetSnapshot(malformedAudioId, audioResult) &&
+            malformedService.GetSnapshot(malformedVideoId, videoResult));
         const auto terminal = [](GPlatform::Project::MediaJobState state)
         {
             return state == GPlatform::Project::MediaJobState::Completed ||
@@ -602,6 +604,7 @@ int main()
         Require(std::chrono::steady_clock::now() < malformedDeadline);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+    malformedService.Shutdown();
 
         // A corrupt persistent journal must fail closed instead of trusting partial records.
     const auto corruptRoot = root / L"CorruptJournal";
