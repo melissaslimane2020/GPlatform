@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -34,7 +35,15 @@ private:
 class Counter final : public MetricBase {
 public:
     explicit Counter(MetricDescriptor descriptor) : MetricBase(std::move(descriptor)) {}
-    void Add(std::uint64_t amount = 1) noexcept { value_.fetch_add(amount, std::memory_order_relaxed); }
+    void Add(std::uint64_t amount = 1) noexcept {
+        auto current = value_.load(std::memory_order_relaxed);
+        while (current != (std::numeric_limits<std::uint64_t>::max)()) {
+            const auto remaining = (std::numeric_limits<std::uint64_t>::max)() - current;
+            const auto next = amount > remaining ? (std::numeric_limits<std::uint64_t>::max)() : current + amount;
+            if (value_.compare_exchange_weak(current, next, std::memory_order_relaxed,
+                std::memory_order_relaxed)) return;
+        }
+    }
     [[nodiscard]] std::uint64_t Value() const noexcept { return value_.load(std::memory_order_relaxed); }
 private:
     std::atomic<std::uint64_t> value_{0};
