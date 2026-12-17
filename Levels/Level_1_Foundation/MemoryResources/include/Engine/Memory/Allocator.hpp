@@ -65,7 +65,8 @@ class PoolAllocator final : public IAllocator {
     std::size_t block_size_{}, capacity_{}, available_{};
     std::size_t peak_used_{};
     std::uint64_t acquire_failures_{};
-    std::vector<std::uint8_t> in_use_;
+    std::uint8_t* in_use_{};
+    std::size_t metadata_bytes_{};
     mutable std::mutex mutex_;
     void initialize(std::size_t block_size, std::size_t blocks);
 
@@ -78,6 +79,7 @@ public:
         std::size_t peak_in_use_blocks{};
         std::uint64_t acquire_failures{};
         std::size_t backing_bytes{};
+        std::size_t metadata_bytes{};
         std::size_t in_use_bytes{};
         std::size_t peak_in_use_bytes{};
     };
