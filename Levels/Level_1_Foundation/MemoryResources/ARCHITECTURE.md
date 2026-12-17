@@ -7,9 +7,11 @@ and world-level resource ownership. It also owns the header-only
 and keeping the core memory library independent of the Audio target.
 
 Dependency direction: engine/runtime and higher-level systems consume this
-module. The Audio target may consume the fixed-pool public header through its
-include directory, but the Level 1 memory implementation target must not link
-against Audio. This module must not depend on renderer, editor, audio, or scene
+module. The Audio target consumes the canonical fixed-pool public header from the
+Level 1 include root; the former Level 7 duplicate has been removed. The Level 1
+memory implementation target must not link against Audio. The World ownership
+adapter remains an in-tree integration because it depends on Scene lifecycle
+types; it is excluded from the standalone EngineMemory install package. This module must not depend on renderer, editor, audio, or scene
 runtime implementations except for explicitly isolated integration adapters.
 
 The implementation currently contains multiple API families retained under
