@@ -216,6 +216,102 @@ private:
     std::string_view input_;
     std::size_t position_{0};
 };
+ConfigurationResult<ConfigurationValue::Object> ParseLegacyV1(std::string_view data) {
+    if (data.size() > kMaximumDocumentBytes)
+        return ConfigurationResult<ConfigurationValue::Object>::Failure(
+            ConfigurationErrorCode::Parse, "Legacy configuration document exceeds the size limit");
+    constexpr std::string_view header = "# GPlatform Configuration v1\n";
+    if (data.substr(0, header.size()) != header)
+        return ConfigurationResult<ConfigurationValue::Object>::Failure(
+            ConfigurationErrorCode::Parse, "Invalid legacy configuration header");
+
+    auto unescape = [](std::string_view source, std::string& output) -> bool {
+        for (std::size_t i = 0; i < source.size(); ++i) {
+            if (source[i] != '\\') {
+                output.push_back(source[i]);
+                continue;
+            }
+            if (i + 2 >= source.size()) return false;
+            auto hex = [](char c) -> int {
+                if (c >= '0' && c <= '9') return c - '0';
+                if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                return -1;
+            };
+            const int high = hex(source[i + 1]);
+            const int low = hex(source[i + 2]);
+            if (high < 0 || low < 0) return false;
+            output.push_back(static_cast<char>((high << 4) | low));
+            i += 2;
+        }
+        return true;
+    };
+
+    ConfigurationValue::Object values;
+    std::size_t position = header.size();
+    while (position < data.size()) {
+        const auto end = data.find('\n', position);
+        const auto lineEnd = end == std::string_view::npos ? data.size() : end;
+        const auto line = data.substr(position, lineEnd - position);
+        position = end == std::string_view::npos ? data.size() : end + 1;
+        if (line.empty() || line.front() == '#') continue;
+        const auto separator = line.find('=');
+        if (separator == std::string_view::npos)
+            return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                ConfigurationErrorCode::Parse, "Missing '=' in legacy configuration entry");
+
+        std::string key;
+        if (!unescape(line.substr(0, separator), key))
+            return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                ConfigurationErrorCode::Parse, "Malformed escape in legacy configuration key");
+        const auto encoded = line.substr(separator + 1);
+        ConfigurationValue value;
+        if (encoded.substr(0, 2) == "s:") {
+            std::string decoded;
+            if (!unescape(encoded.substr(2), decoded))
+                return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                    ConfigurationErrorCode::Parse, "Malformed escape in legacy string value");
+            value = ConfigurationValue(std::move(decoded));
+        } else if (encoded == "b:true") {
+            value = ConfigurationValue(true);
+        } else if (encoded == "b:false") {
+            value = ConfigurationValue(false);
+        } else if (encoded.substr(0, 2) == "i:") {
+            const auto token = encoded.substr(2);
+            std::int64_t parsedValue{};
+            const auto parsed = std::from_chars(token.data(), token.data() + token.size(), parsedValue);
+            if (token.empty() || parsed.ec != std::errc{} || parsed.ptr != token.data() + token.size())
+                return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                    ConfigurationErrorCode::Parse, "Invalid legacy integer value");
+            value = ConfigurationValue(parsedValue);
+        } else if (encoded.substr(0, 2) == "d:") {
+            const auto token = encoded.substr(2);
+            double parsedValue{};
+            const auto parsed = std::from_chars(token.data(), token.data() + token.size(),
+                                                 parsedValue, std::chars_format::general);
+            if (token.empty() || parsed.ec != std::errc{} ||
+                parsed.ptr != token.data() + token.size() || !std::isfinite(parsedValue))
+                return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                    ConfigurationErrorCode::Parse, "Invalid legacy floating-point value");
+            value = ConfigurationValue(parsedValue);
+        } else if (encoded == "n:") {
+            value = ConfigurationValue{};
+        } else {
+            return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                ConfigurationErrorCode::Unsupported,
+                "Legacy configuration contains an unsupported value; refusing lossy import");
+        }
+
+        if (!values.emplace(std::move(key), std::move(value)).second)
+            return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                ConfigurationErrorCode::Parse, "Duplicate key in legacy configuration document");
+        if (values.size() > kMaximumContainerEntries)
+            return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                ConfigurationErrorCode::Parse, "Legacy configuration has too many entries");
+    }
+    return values;
+}
+
 } // namespace
 
 ConfigurationResult<std::string> ConfigurationSerializer::Serialize(
@@ -232,6 +328,9 @@ ConfigurationResult<std::string> ConfigurationSerializer::Serialize(
 
 ConfigurationResult<ConfigurationValue::Object> ConfigurationDeserializer::Deserialize(
     std::string_view data) const {
+    constexpr std::string_view legacyHeader = "# GPlatform Configuration v1\n";
+    if (data.substr(0, legacyHeader.size()) == legacyHeader)
+        return ParseLegacyV1(data);
     return Parser(data).ParseDocument();
 }
 } // namespace GPlatform::Configuration
