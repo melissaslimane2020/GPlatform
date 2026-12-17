@@ -1,5 +1,10 @@
 #include "RuntimeSubsystemAdapter.hpp"
 
+#include "GPlatform/Project/AssetCooker.hpp"
+#include "GPlatform/Project/ProjectExportService.hpp"
+
+#include <cstdint>
+#include <system_error>
 #include <utility>
 
 namespace GPlatform::Subsystems::Integrations
@@ -11,11 +16,36 @@ namespace GPlatform::Subsystems::Integrations
             return SubsystemError{code, std::move(message), id.value};
         }
 
-        bool LoadRuntimeContent(Runtime::GameRuntime& runtime, const std::filesystem::path& path)
+        bool LoadRuntimeContent(Runtime::GameRuntime& runtime,
+            const std::filesystem::path& requestedPath,
+            std::filesystem::path& extractedRoot,
+            std::string& error)
         {
-            if (path.extension() == L".gproj") return runtime.LoadProject(path);
-            if (path.extension() == L".gscene") return runtime.LoadScene(path);
+            auto contentPath = requestedPath;
+            if (contentPath.extension() == L".gpack")
+            {
+                extractedRoot = std::filesystem::temp_directory_path() /
+                    (L"GPlatformRuntimeAdapter-" +
+                        std::to_wstring(reinterpret_cast<std::uintptr_t>(&runtime)));
+                if (!Project::AssetCooker::ExtractPackage(contentPath, extractedRoot, &error))
+                    return false;
+                if (!Project::ProjectExportService::VerifyEmbeddedManifest(extractedRoot, &error))
+                    return false;
+                contentPath = extractedRoot / L"Project.gproj";
+            }
+
+            if (contentPath.extension() == L".gproj") return runtime.LoadProject(contentPath);
+            if (contentPath.extension() == L".gscene") return runtime.LoadScene(contentPath);
+            error = "Runtime content must be a .gproj, .gscene or .gpack file.";
             return false;
+        }
+
+        void RemoveExtractedContent(const std::shared_ptr<std::filesystem::path>& root) noexcept
+        {
+            if (!root || root->empty()) return;
+            std::error_code cleanupError;
+            std::filesystem::remove_all(*root, cleanupError);
+            root->clear();
         }
     }
 
@@ -31,12 +61,13 @@ namespace GPlatform::Subsystems::Integrations
                 "Runtime adapter requires owned GameRuntime and InputSystem instances, a content path and a valid subsystem ID.",
                 options.id));
 
+        auto extractedRoot = std::make_shared<std::filesystem::path>();
         SubsystemDescriptor descriptor;
         descriptor.id = options.id;
         descriptor.version = {1, 0, 0};
         descriptor.description = "Owns and drives the editor-independent GameRuntime facade.";
 
-        descriptor.lifecycle.initialize = [runtime, input, options]() -> Result<void>
+        descriptor.lifecycle.initialize = [runtime, input, options, extractedRoot]() -> Result<void>
         {
             if (!runtime->Initialize(options.configurationPath, options.profile))
                 return Result<void>::Failure(AdapterError(
@@ -44,12 +75,13 @@ namespace GPlatform::Subsystems::Integrations
                     runtime->GetLastError().empty() ? "GameRuntime initialization failed." : runtime->GetLastError(),
                     options.id));
 
-            if (!LoadRuntimeContent(*runtime, options.contentPath))
+            std::string contentError;
+            if (!LoadRuntimeContent(*runtime, options.contentPath, *extractedRoot, contentError))
             {
-                const std::string error = runtime->GetLastError().empty()
-                    ? "Runtime content must be a valid .gproj or .gscene file."
-                    : runtime->GetLastError();
+                const std::string error = !contentError.empty() ? contentError :
+                    (runtime->GetLastError().empty() ? "Runtime content could not be loaded." : runtime->GetLastError());
                 runtime->Shutdown();
+                RemoveExtractedContent(extractedRoot);
                 return Result<void>::Failure(AdapterError(ErrorCode::CallbackFailed, error, options.id));
             }
             (void)input;
@@ -67,7 +99,11 @@ namespace GPlatform::Subsystems::Integrations
         };
 
         descriptor.lifecycle.stop = [runtime]() { runtime->Stop(); };
-        descriptor.lifecycle.shutdown = [runtime]() { runtime->Shutdown(); };
+        descriptor.lifecycle.shutdown = [runtime, extractedRoot]()
+        {
+            runtime->Shutdown();
+            RemoveExtractedContent(extractedRoot);
+        };
         return registry.Register(std::move(descriptor));
     }
 }
