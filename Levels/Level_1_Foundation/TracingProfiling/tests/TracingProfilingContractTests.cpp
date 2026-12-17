@@ -2,6 +2,9 @@
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 #include "GPlatform/Diagnostics/Telemetry/Telemetry.hpp"
 #include "Engine/Diagnostics/Trace.hpp"
+#include "GPlatform/Diagnostics/Adapters/JobSystemTraceAdapter.hpp"
+#include "GPlatform/Diagnostics/Adapters/EventBusTraceAdapter.hpp"
+#include "GPlatform/Events/EventBus.hpp"
 #include "GPlatform/Diagnostics/Tracing/TraceId.hpp"
 #include "GPlatform/Diagnostics/Tracing/TraceContext.hpp"
 #include "GPlatform/Diagnostics/Tracing/Span.hpp"
@@ -16,9 +19,12 @@
 #include <cassert>
 #include <cmath>
 #include <functional>
+#include <future>
 #include <limits>
 #include <thread>
 #include <vector>
+
+struct DiagnosticsTestEvent { int value{0}; };
 
 int main() {
     using namespace GPlatform::Diagnostics;
@@ -192,5 +198,43 @@ int main() {
     assert(registry.Size() == 3);
     assert(!registry.GetOrCreateCounter({"gplatform.extra", "", "count"}));
     assert(!registry.GetOrCreateGauge({"gplatform.jobs.completed", "", "count"}));
+
+    GPlatform::Core::JobSystem jobs;
+    assert(jobs.Start(2));
+    TraceContext submittedContext;
+    std::future<TraceContext> jobFuture;
+    {
+        SpanScope submitScope(tracer, "job-submit");
+        submittedContext = submitScope.Context();
+        jobFuture = Adapters::SubmitWithTraceContext(jobs, [] { return CurrentTraceContext(); });
+    }
+    const auto jobContext = jobFuture.get();
+    assert(jobContext.traceId.value == submittedContext.traceId.value);
+    assert(jobContext.spanId == submittedContext.spanId);
+    const auto shutdownReport = jobs.Shutdown();
+    assert(shutdownReport.completed);
+
+    GPlatform::Events::EventBus eventBus;
+    eventBus.Middleware().Add(Adapters::MakeEventBusTraceMiddleware());
+    std::promise<TraceContext> eventPromise;
+    auto eventFuture = eventPromise.get_future();
+    auto eventSubscription = eventBus.Subscribe<DiagnosticsTestEvent>(
+        [&eventPromise](const DiagnosticsTestEvent&) {
+            eventPromise.set_value(CurrentTraceContext());
+        });
+    GPlatform::Events::EventContext envelope;
+    TraceContext publishedContext;
+    {
+        SpanScope publishScope(tracer, "event-publish");
+        publishedContext = publishScope.Context();
+        Adapters::AttachTraceContext(envelope, publishedContext);
+    }
+    const auto queuedEvent = eventBus.PublishAsync(DiagnosticsTestEvent{7}, envelope);
+    assert(queuedEvent.status == GPlatform::Events::EventStatus::Delivered);
+    const auto deliveredContext = eventFuture.get();
+    assert(deliveredContext.traceId.value == publishedContext.traceId.value);
+    assert(deliveredContext.spanId == publishedContext.spanId);
+    eventBus.Shutdown(true);
+    (void)eventSubscription;
     return 0;
 }
