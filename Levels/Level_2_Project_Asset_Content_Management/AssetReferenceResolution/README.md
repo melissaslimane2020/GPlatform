@@ -33,9 +33,10 @@ The resolver now implements and tests the following behavior:
 - A present GUID is authoritative by default. A type conflict returns `TypeMismatch`; a digest conflict returns `ContentMismatch`; neither silently falls through to a different asset.
 - Path recovery and digest recovery are independently controlled by `ResolutionPolicy`. Recovery after a conflicting existing GUID is disabled by default and requires explicit opt-in.
 - Digest recovery reports `TypeMismatch` when matching bytes exist only under an incompatible asset type, and preserves `Ambiguous` when multiple valid assets share the digest.
-- Batch validation uses the same policy for each item and does not mutate input references.
+- Batch validation captures one immutable Registry snapshot and uses its generation and GUID/path/SHA-256 indexes for every item; it does not mutate input references.
+- Resolution results expose the Registry generation used. The Registry snapshot owns copied records and indexes, so its record pointers remain valid while the snapshot is retained.
 
-The path containment check is still a preflight check, not a secure-open guarantee. It canonicalizes the candidate at resolve time, but it does not return a pinned OS file handle; a caller that resolves and later reopens the path remains exposed to a TOCTOU window. The immutable Registry snapshot, namespace identity, batch digest index, secure handle adapter, diagnostics/provenance, and transactional persistence/rebind workflow are not yet implemented. Do not treat this module as production-complete until those contracts are integrated and tested.
+The path containment check is still a preflight check, not a secure-open guarantee. It canonicalizes the candidate at resolve time, but it does not return a pinned OS file handle; a caller that resolves and later reopens the path remains exposed to a TOCTOU window. The Registry snapshot and batch digest index are now implemented. Project namespace identity, secure handle adapter, detailed diagnostics/provenance, and transactional persistence/rebind workflow are not yet implemented. The legacy AssetRegistry reference-returning APIs remain unsuitable for concurrent retention across Scan/Clear; new concurrent consumers should use CaptureSnapshot(). Do not treat this module as production-complete until those contracts are integrated and tested.
 
 ## Dependencies
 
