@@ -139,6 +139,8 @@ int main(){
  const auto committed=dependencyStore.Commit(manifest,artifactPayloads);
  assert(committed && committed.value->artifacts.size()==2);
  assert(dependencyStore.IsFresh("asset-model-001"));
+ assert(dependencyStore.IsFresh("asset-model-001","gplatform.assimp.cir",1));
+ assert(!dependencyStore.IsFresh("asset-model-001","gplatform.assimp.cir",2));
  const auto cachedScene=dependencyStore.ReadArtifact("asset-model-001","scene.cir");
  assert(cachedScene && cachedScene.value->size()==artifactA.size());
  WriteFile(root/"Assets"/"Textures"/"albedo.png","texture-v2");
