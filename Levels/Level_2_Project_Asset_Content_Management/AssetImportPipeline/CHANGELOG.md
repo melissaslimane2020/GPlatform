@@ -12,7 +12,7 @@
 - Added concrete ImportLimits, stable import diagnostic codes/stages, and typed ImportResult storage.
 - Added SecureAssetPathResolver with canonical-root containment, traversal/absolute/URI rejection, symlink-aware dependency containment, regular-file checks, and per-source size enforcement.
 - Connected sandbox resolution to runtime model, texture, material, MTL, and referenced texture loading paths.
-- Added LoadModelWithDiagnostics and reduced decoded image allocation ceilings to 256 MiB.
+- Added LoadModelWithDiagnostics and caller-configurable source-byte, decoded-image-byte, and image-dimension budgets; cached texture and embedded-image data are revalidated against requested limits.
 - Added a registered security test target covering valid project sources, traversal, absolute/URI paths, dependency containment, symlink escapes when supported by the host, missing files, invalid roots, and file-size limits.
 - Build and tests have not been executed; this commit records source implementation and test registration, not verified runtime behavior.
 
