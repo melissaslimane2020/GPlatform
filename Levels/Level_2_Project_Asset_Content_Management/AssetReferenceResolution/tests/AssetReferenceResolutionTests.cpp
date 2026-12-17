@@ -295,6 +295,72 @@ int main()
     Require(cancelledResults[1].provenance.registryGeneration == batchResults[1].registryGeneration);
     Require(cancelledResults[1].diagnostics.front().code == AssetResolutionDiagnosticCode::OperationCancelled);
 
+    // Rebind plans are reviewable and read-only until explicitly applied.
+    std::vector<AssetReference> transactionReferences{legacyPathOnly, ambiguous};
+    const auto transactionOriginal = transactionReferences;
+    RebindPlan blockedPlan;
+    Require(resolver.BuildRebindPlan(transactionReferences, blockedPlan));
+    Require(blockedPlan.status == RebindPlanStatus::UnresolvedReferences);
+    Require(blockedPlan.registryGeneration == registry.CaptureSnapshot()->generation);
+    Require(blockedPlan.registryNamespace == initialSnapshot->registryNamespace);
+    Require(blockedPlan.preview.size() == transactionReferences.size());
+    Require(blockedPlan.entries.size() == 1);
+    Require(transactionReferences[0].assetGuid == transactionOriginal[0].assetGuid);
+    Require(!resolver.ApplyRebindPlan(transactionReferences, blockedPlan));
+    Require(transactionReferences[0].assetGuid == transactionOriginal[0].assetGuid);
+
+    // Partial application is opt-in, atomic, and exactly reversible.
+    RebindPlan partialPlan;
+    Require(resolver.BuildRebindPlan(transactionReferences, partialPlan,
+        ResolutionPolicy{}, true));
+    Require(partialPlan.status == RebindPlanStatus::Ready);
+    Require(partialPlan.entries.size() == 1);
+    Require(resolver.ApplyRebindPlan(transactionReferences, partialPlan));
+    Require(partialPlan.status == RebindPlanStatus::Applied);
+    Require(transactionReferences[0].assetGuid == original.id);
+    Require(transactionReferences[0].registryNamespace == initialSnapshot->registryNamespace);
+    Require(transactionReferences[1].assetGuid == transactionOriginal[1].assetGuid);
+    Require(!resolver.ApplyRebindPlan(transactionReferences, partialPlan));
+    Require(partialPlan.status == RebindPlanStatus::AlreadyApplied);
+    // Restore Applied state for the undo operation after verifying duplicate apply is rejected.
+    partialPlan.status = RebindPlanStatus::Applied;
+    Require(resolver.UndoRebindPlan(transactionReferences, partialPlan));
+    Require(partialPlan.status == RebindPlanStatus::Undone);
+    Require(transactionReferences.size() == transactionOriginal.size());
+    Require(transactionReferences[0].assetGuid == transactionOriginal[0].assetGuid);
+    Require(transactionReferences[0].registryNamespace == transactionOriginal[0].registryNamespace);
+    Require(transactionReferences[1].assetGuid == transactionOriginal[1].assetGuid);
+
+    // A changed Registry generation invalidates a prepared plan before any write.
+    std::vector<AssetReference> stalePlanReferences{legacyPathOnly};
+    const auto stalePlanOriginal = stalePlanReferences;
+    RebindPlan stalePlan;
+    Require(resolver.BuildRebindPlan(stalePlanReferences, stalePlan));
+    Require(stalePlan.status == RebindPlanStatus::Ready);
+    Require(registry.Scan(root, "Assets"));
+    Require(!resolver.ApplyRebindPlan(stalePlanReferences, stalePlan));
+    Require(stalePlan.status == RebindPlanStatus::StaleRegistry);
+    Require(stalePlanReferences[0].assetGuid == stalePlanOriginal[0].assetGuid);
+    Require(stalePlanReferences[0].registryNamespace == stalePlanOriginal[0].registryNamespace);
+
+    // Undo refuses to overwrite edits made after a successful transaction.
+    std::vector<AssetReference> editedAfterApply{legacyPathOnly};
+    RebindPlan guardedUndo;
+    Require(resolver.BuildRebindPlan(editedAfterApply, guardedUndo));
+    Require(resolver.ApplyRebindPlan(editedAfterApply, guardedUndo));
+    editedAfterApply[0].assetGuid = "caller-edited-after-commit";
+    Require(!resolver.UndoRebindPlan(editedAfterApply, guardedUndo));
+    Require(editedAfterApply[0].assetGuid == "caller-edited-after-commit");
+
+    // Already-current references produce an explicit no-op plan.
+    std::vector<AssetReference> alreadyCurrent{direct};
+    RebindPlan noOpPlan;
+    Require(resolver.BuildRebindPlan(alreadyCurrent, noOpPlan));
+    Require(noOpPlan.status == RebindPlanStatus::NoChanges);
+    Require(noOpPlan.entries.empty());
+    Require(resolver.ApplyRebindPlan(alreadyCurrent, noOpPlan));
+    Require(resolver.UndoRebindPlan(alreadyCurrent, noOpPlan));
+
     // A v4 project index is upgraded in place without discarding its legacy
     // records; the generated ProjectId is then stable across subsequent scans.
     const auto legacyRoot = root.parent_path() / "gplatform-asset-reference-legacy-index";
