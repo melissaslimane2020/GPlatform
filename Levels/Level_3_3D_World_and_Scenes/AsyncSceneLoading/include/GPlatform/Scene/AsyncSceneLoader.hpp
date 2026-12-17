@@ -200,7 +200,8 @@ namespace GPlatform::Scene
                 if (now >= deadline ||
                     request->work.wait_for(deadline - now) != std::future_status::ready)
                     return false;
-                try { (void)request->work.get(); }
+                LoadResult result;
+                try { result = request->work.get(); }
                 catch (...)
                 {
                     std::scoped_lock commitLock(request->commitMutex);
@@ -214,7 +215,16 @@ namespace GPlatform::Scene
                 if (state != AsyncSceneLoadState::Active &&
                     state != AsyncSceneLoadState::Failed &&
                     state != AsyncSceneLoadState::Cancelled)
-                    request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
+                {
+                    if (!result.cancelled && !result.candidate)
+                    {
+                        SetError(*request, result.error.empty()
+                            ? "Scene loading produced no candidate during shutdown." : result.error);
+                        request->state.store(AsyncSceneLoadState::Failed, std::memory_order_release);
+                    }
+                    else
+                        request->state.store(AsyncSceneLoadState::Cancelled, std::memory_order_release);
+                }
             }
             return true;
         }
