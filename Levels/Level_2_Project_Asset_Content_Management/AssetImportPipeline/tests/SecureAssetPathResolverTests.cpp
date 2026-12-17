@@ -214,6 +214,12 @@ int main(){
    auto corruptedCIR=*firstArtifact.value;
    corruptedCIR.front()=std::byte{0};
    assert(!CIRBinarySerializer::Deserialize(corruptedCIR));
+   auto unsupportedSchema=*firstArtifact.value;
+   unsupportedSchema[8]=std::byte{2};
+   assert(!CIRBinarySerializer::Deserialize(unsupportedSchema));
+   ImportLimits undersizedCIRBudget;
+   undersizedCIRBudget.maxTotalWorkingBytes=firstArtifact.value->size()-1;
+   assert(!CIRBinarySerializer::Deserialize(*firstArtifact.value,undersizedCIRBudget));
    const auto firstTexture=std::find_if(firstManifest.value->artifacts.begin(),firstManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Textures/auto.png";});
    assert(firstTexture!=firstManifest.value->artifacts.end());
    const auto firstTextureHash=firstTexture->hash;
