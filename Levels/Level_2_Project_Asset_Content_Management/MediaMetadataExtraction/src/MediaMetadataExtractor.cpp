@@ -633,6 +633,33 @@ namespace GPlatform::Project
             boundedTags.push_back(std::move(tag));
         }
         result.metadata.metadataTags = std::move(boundedTags);
+
+        std::vector<MetadataTag> boundedTypedTags;
+        boundedTypedTags.reserve(std::min<std::size_t>(
+            result.metadata.typedMetadataTags.size(), request.options.maximumTagCount));
+        for (auto& tag : result.metadata.typedMetadataTags)
+        {
+            std::uint64_t valueBytes = 0;
+            std::visit([&valueBytes](const auto& value)
+            {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, std::string>) valueBytes = value.size();
+                else if constexpr (std::is_same_v<T, std::vector<std::uint8_t>>) valueBytes = value.size();
+                else valueBytes = sizeof(T);
+            }, tag.value);
+            const std::uint64_t tagBytes = tag.nameSpace.size() + tag.key.size() +
+                tag.sourceType.size() + tag.rawText.size() + valueBytes;
+            if (boundedTypedTags.size() >= request.options.maximumTagCount ||
+                tagBytes > request.options.maximumMetadataBytes -
+                    std::min(usedBytes, request.options.maximumMetadataBytes))
+            {
+                truncated = true;
+                continue;
+            }
+            usedBytes += tagBytes;
+            boundedTypedTags.push_back(std::move(tag));
+        }
+        result.metadata.typedMetadataTags = std::move(boundedTypedTags);
         result.metadataBytes = usedBytes;
 
         bool hasInvalidFields = false;
