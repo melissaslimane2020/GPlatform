@@ -53,6 +53,38 @@ public:
  void* allocate(std::size_t,std::size_t=alignof(std::max_align_t))override;void deallocate(void*,std::size_t=0,std::size_t=alignof(std::max_align_t))noexcept override;
  bool validate()noexcept;MemorySafetyStats stats()const noexcept;void set_quarantine_limit(std::size_t)noexcept;void drain_quarantine()noexcept;
 };
-class PoolAllocator final:public IAllocator{struct Node{Node* next;};std::byte* storage_{};Node* free_{};std::size_t block_size_{},capacity_{},available_{};std::vector<std::uint8_t> in_use_;mutable std::mutex mutex_;
-public:PoolAllocator(std::size_t block_size,std::size_t blocks);~PoolAllocator()override;PoolAllocator(const PoolAllocator&)=delete;PoolAllocator& operator=(const PoolAllocator&)=delete;void* allocate(std::size_t,std::size_t=alignof(std::max_align_t))override;void deallocate(void*,std::size_t=0,std::size_t=alignof(std::max_align_t))noexcept override;std::size_t available()const noexcept;};
+class PoolAllocator final : public IAllocator {
+    struct Node { Node* next; };
+    HeapAllocator owned_allocator_;
+    IAllocator* upstream_{};
+    std::byte* storage_{};
+    Node* free_{};
+    std::size_t block_size_{}, capacity_{}, available_{};
+    std::size_t peak_used_{};
+    std::uint64_t acquire_failures_{};
+    std::vector<std::uint8_t> in_use_;
+    mutable std::mutex mutex_;
+    void initialize(std::size_t block_size, std::size_t blocks);
+
+public:
+    struct Snapshot {
+        std::size_t capacity_blocks{};
+        std::size_t available_blocks{};
+        std::size_t in_use_blocks{};
+        std::size_t peak_in_use_blocks{};
+        std::uint64_t acquire_failures{};
+        std::size_t backing_bytes{};
+    };
+
+    PoolAllocator(std::size_t block_size, std::size_t blocks);
+    PoolAllocator(std::size_t block_size, std::size_t blocks, IAllocator& upstream);
+    ~PoolAllocator() override;
+    PoolAllocator(const PoolAllocator&) = delete;
+    PoolAllocator& operator=(const PoolAllocator&) = delete;
+    void* allocate(std::size_t, std::size_t = alignof(std::max_align_t)) override;
+    void deallocate(void*, std::size_t = 0,
+                    std::size_t = alignof(std::max_align_t)) noexcept override;
+    std::size_t available() const noexcept;
+    Snapshot snapshot() const noexcept;
+};
 }
