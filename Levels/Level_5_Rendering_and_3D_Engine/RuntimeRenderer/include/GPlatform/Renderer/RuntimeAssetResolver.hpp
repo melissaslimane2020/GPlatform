@@ -1,16 +1,20 @@
 #pragma once
 
 #include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
+#include "GPlatform/Renderer/ResourceRuntimeCache.hpp"
 #include "GPlatform/Runtime/GameRuntime.hpp"
 
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace GPlatform::Renderer
 {
-    // Resolves scene ModelComponent GUIDs and owns the lifetime of their GPU cache entries.
+    // Bridges immutable project snapshots to asynchronous CPU resource residency.
+    // Synchronize is non-blocking: it only submits requests and publishes completed
+    // CPU payloads to the renderer on the caller/render thread.
     class RuntimeAssetResolver final
     {
     public:
@@ -19,10 +23,17 @@ namespace GPlatform::Renderer
         void Reset(D3D11SceneRenderer& renderer) noexcept;
 
     private:
+        [[nodiscard]] static std::string RequestKey(Resources::SnapshotAssetKind kind,
+            const std::string& assetId);
+
+        Resources::ResourceRuntimeCache m_cache;
         std::filesystem::path m_projectRoot;
         std::uint64_t m_runtimeRevision = 0;
-        std::unordered_set<std::string> m_loadedGuids;
-        std::unordered_set<std::string> m_failedGuids;
+        std::uint64_t m_registryGeneration = 0;
+        std::uint64_t m_projectEpoch = 1;
+        bool m_hasSnapshot = false;
+        std::unordered_map<std::string, Resources::ResourceRequest> m_pending;
+        std::unordered_set<std::string> m_loadedModels, m_failedModels;
         std::unordered_set<std::string> m_loadedMaterials, m_failedMaterials;
         std::unordered_set<std::string> m_loadedTextures, m_failedTextures;
     };
