@@ -162,6 +162,15 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformSnapshotDependencyGraphTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SnapshotAssetDependencyGraph COMMAND GPlatformSnapshotDependencyGraphTests)
     set_tests_properties(GPlatform.SnapshotAssetDependencyGraph PROPERTIES LABELS "resources;runtime;dependencies;leases")
+
+    add_executable(GPlatformSnapshotAssetDependencyLifecycleTests
+        ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/tests/SnapshotAssetDependencyLifecycleTests.cpp
+    )
+    target_link_libraries(GPlatformSnapshotAssetDependencyLifecycleTests PRIVATE GPlatformRuntime)
+    target_compile_features(GPlatformSnapshotAssetDependencyLifecycleTests PRIVATE cxx_std_20)
+    target_compile_options(GPlatformSnapshotAssetDependencyLifecycleTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.SnapshotAssetDependencyLifecycle COMMAND GPlatformSnapshotAssetDependencyLifecycleTests)
+    set_tests_properties(GPlatform.SnapshotAssetDependencyLifecycle PROPERTIES LABELS "resources;runtime;dependencies;leases;project-epoch")
 endif()
 
 # Export both independent audio and runtime targets as one relocatable package.
