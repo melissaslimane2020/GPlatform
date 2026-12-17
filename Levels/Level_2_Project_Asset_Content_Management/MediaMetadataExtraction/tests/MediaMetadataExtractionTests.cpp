@@ -90,7 +90,7 @@ int main()
     };
     {
         std::ofstream file(png, std::ios::binary);
-        file.write(reinterpret_cast<const char*>(pngBytes), sizeof(pngBytes));
+        file.write(reinterpret_cast<const char*>(pngBytes), static_cast<std::streamsize>(sizeof(pngBytes)));
     }
     MetadataExtractionRequest validImage{};
     validImage.sourcePath = png;
@@ -103,6 +103,15 @@ int main()
         "WIC must extract metadata from the valid one-pixel PNG fixture");
     Require(result.metadata.width == 1 && result.metadata.height == 1,
         "WIC must report the fixture's exact dimensions");
+    bool foundWidthProvenance = false;
+    for (const auto& field : result.fieldProvenance)
+        foundWidthProvenance = foundWidthProvenance ||
+            (field.fieldName == "image.width" &&
+             field.status == MetadataFieldStatus::Present &&
+             field.rawValue == "1" && field.normalizedValue == "1" &&
+             field.unit == "pixels" && field.providerId == "windows.wic.image");
+    Require(foundWidthProvenance,
+        "image dimensions must include field-level provider provenance");
     bool foundMismatch = false;
     for (const auto& diagnostic : result.diagnostics)
         foundMismatch = foundMismatch || diagnostic.code == MetadataDiagnosticCode::DeclaredKindMismatch;
