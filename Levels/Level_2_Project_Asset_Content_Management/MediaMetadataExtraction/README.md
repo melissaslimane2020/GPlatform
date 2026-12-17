@@ -24,7 +24,7 @@ MediaMetadataExtraction is the authoritative Level 2 owner of the media metadata
 - include/GPlatform/Project/MediaMetadataExtractor.hpp: neutral media kind, request/options, typed outcomes, diagnostics and result.
 - src/MediaMetadataExtractor.cpp: signature detection, input policy, WIC and Media Foundation providers.
 - CMakeLists.txt: module-owned static target, alias and optional tests.
-- tests/MediaMetadataExtractionTests.cpp: contract, signature, WIC fixture and input-boundary tests.
+- tests/MediaMetadataExtractionTests.cpp: contract, signature, WIC fixture, generated PCM WAV and uncompressed AVI Media Foundation fixtures, and input-boundary tests.
 
 ## Build integration
 
