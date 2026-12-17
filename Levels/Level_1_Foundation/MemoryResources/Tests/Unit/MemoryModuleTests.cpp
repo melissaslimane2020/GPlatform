@@ -68,7 +68,7 @@ int main(){
  // outlive the facade that originally issued them.
  Engine::EngineResourceGovernor::Reservation detached_reservation;
  {
-     EngineResourceGovernor temporary_governor(128);
+     Engine::EngineResourceGovernor temporary_governor(128);
      assert(temporary_governor.set_category_limit("temporary", 128));
      detached_reservation = temporary_governor.try_reserve("temporary", 64);
      assert(detached_reservation);
@@ -80,6 +80,27 @@ int main(){
  detached_reservation.reset(); // The governor facade is already destroyed.
  assert(!detached_reservation);
  
+
+ // MemoryConfig is consumed by both the allocator manager and typed registry.
+ Engine::MemoryConfig memory_config;
+ memory_config.global_budget = 1024;
+ memory_config.default_arena_size = 256;
+ memory_config.max_resource_count = 2;
+ Engine::MemoryManager configured_memory(memory_config);
+ assert(configured_memory.resource_snapshot().global_limit == 1024);
+ assert(configured_memory.default_arena_size() == 256);
+ Engine::ResourceManager bounded_resources(memory_config);
+ auto bounded_a = bounded_resources.create<TestResource>(1);
+ auto bounded_b = bounded_resources.create<TestResource>(2);
+ bool capacity_rejected = false;
+ try { (void)bounded_resources.create<TestResource>(3); }
+ catch (const Engine::AllocationError&) { capacity_rejected = true; }
+ assert(capacity_rejected && bounded_resources.live_count() == 2);
+ assert(bounded_resources.destroy(bounded_a));
+ auto bounded_c = bounded_resources.create<TestResource>(3);
+ assert(bounded_c && bounded_resources.live_count() == 2);
+ assert(bounded_resources.destroy(bounded_b));
+ assert(bounded_resources.destroy(bounded_c));
  Engine::ResourceManager resources;
  Engine::ResourceManager foreign_resources;
  auto h=resources.create<TestResource>(42);
