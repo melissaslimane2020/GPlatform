@@ -1,3 +1,4 @@
+#include "GPlatform/Diagnostics/Diagnostics.hpp"
 #include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 #include "GPlatform/Diagnostics/Telemetry/Telemetry.hpp"
 #include "Engine/Diagnostics/Trace.hpp"
