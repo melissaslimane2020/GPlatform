@@ -136,18 +136,8 @@ namespace GPlatform::Resources
                 if (!AddNode(*materialRecord, SnapshotAssetKind::Material)) return false;
                 AddEdge(meshRecord, SnapshotAssetKind::Mesh, *materialRecord, SnapshotAssetKind::Material);
 
-                auto library = Project::AssetPipeline::ImportMtlLibrary(libraryPath, limits);
-                if (!library)
-                {
-                    graph.error = "Material library could not be parsed while building its dependency graph.";
-                    return false;
-                }
-                for (const auto& material : library->materials)
-                {
-                    if (material.diffuseTexture.empty()) continue;
-                    if (!AddTexture(*materialRecord, SnapshotAssetKind::Material,
-                        libraryPath, material.diffuseTexture)) return false;
-                }
+                // Parsing and texture discovery belong to the independent material request.
+                // The mesh graph records only the registry-backed material-library edge.
                 return true;
             }
 
