@@ -14,7 +14,7 @@ benchmarks, and subsystem documentation.
   Scene lifecycle layer and is not part of this package's dependency closure.
 - Implementations: `src/Memory`
 - Subsystem integration: `integrations/Subsystems`
-- Tests: `Tests/Unit`, `Tests/Integration`, `Tests/Security`
+- Tests: `Tests/Unit`, `Tests/Integration`, `Tests/Security`, `Tests/PackageInstall`
 - Benchmarks: `Benchmarks`
 - Architecture and user documentation: this directory
 
@@ -25,7 +25,9 @@ link against Audio. The standalone audio-only package explicitly installs this
 header into the existing `include/GPlatform/Audio` include location.
 
 The build target `GPlatformLevel1MemoryResources` is the sole implementation
-library. The public memory API uses `MemoryResult`/`MemoryErrorCode` owned by
+library. Its `EngineMemory` install component is exercised by an external CMake
+consumer that compiles each installed public header in its own translation unit
+and links/runs a real MemoryManager, ResourceManager, and FixedMemoryPool path. The public memory API uses `MemoryResult`/`MemoryErrorCode` owned by
 Level 1; it does not import the higher-level EngineRuntime error contract. `LinearArena`, `StackArena`, `FrameArena`, `DoubleBufferedArena`,
 and `ThreadLocalArena` accept an injected `IAllocator` for their backing
 storage. The default constructors use a private heap allocator and therefore
