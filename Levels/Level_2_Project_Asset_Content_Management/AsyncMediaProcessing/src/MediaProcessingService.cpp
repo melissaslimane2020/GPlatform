@@ -260,7 +260,14 @@ namespace GPlatform::Project
         m_persistencePath = m_projectRoot / L".gplatform-media-jobs.bin";
         if (!m_artifactCache.Start(m_cacheRoot)) return false;
         if (m_jobs.empty() && !LoadPendingJobsLocked())
-        { m_artifactCache.Shutdown(); return false; }
+        {
+            m_jobs.clear();
+            m_queue.clear();
+            m_nextJobId = 1;
+            m_nextSequence = 1;
+            m_artifactCache.Shutdown();
+            return false;
+        }
 
         const auto hardware = static_cast<std::size_t>(std::thread::hardware_concurrency());
         const auto requested = workerCount == 0 ? (hardware > 1 ? hardware - 1 : 1) : workerCount;
