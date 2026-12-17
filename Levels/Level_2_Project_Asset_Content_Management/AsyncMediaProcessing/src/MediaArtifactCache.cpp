@@ -48,9 +48,16 @@ namespace GPlatform::Project
     {
         if (!SafeComponent(key) || !SafeComponent(artifactName)) return false;
         std::error_code error;
-        const auto candidate = std::filesystem::weakly_canonical(m_root / key / artifactName, error);
-        if (error || !Within(candidate, m_root) ||
-            !std::filesystem::is_regular_file(candidate, error) || error) return false;
+        const auto keyPath = m_root / key;
+        const auto artifactPath = keyPath / artifactName;
+        const auto keyStatus = std::filesystem::symlink_status(keyPath, error);
+        if (error || std::filesystem::is_symlink(keyStatus) ||
+            !std::filesystem::is_directory(keyStatus)) return false;
+        const auto artifactStatus = std::filesystem::symlink_status(artifactPath, error);
+        if (error || std::filesystem::is_symlink(artifactStatus) ||
+            !std::filesystem::is_regular_file(artifactStatus)) return false;
+        const auto candidate = std::filesystem::canonical(artifactPath, error);
+        if (error || !Within(candidate, m_root)) return false;
         result = candidate;
         return true;
     }
