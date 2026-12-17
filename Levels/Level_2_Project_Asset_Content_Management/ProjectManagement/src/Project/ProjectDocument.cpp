@@ -47,7 +47,7 @@ namespace
         if (error || !IsWithinProject(canonicalRoot, canonicalAssets)) return false;
 
         std::filesystem::recursive_directory_iterator iterator(canonicalRoot,
-            std::filesystem::directory_options::skip_permission_denied, error), end;
+            std::filesystem::directory_options::none, error), end;
         if (error) return false;
         while (iterator != end)
         {
