@@ -351,6 +351,14 @@ namespace GPlatform::Project
                     relative, assetType, safeSize, timestamp, std::move(assetMetadata)});
             }
 
+            // Canonical ordering makes the persistent index byte-stable across
+            // rescans, which is required for transaction post-image verification.
+            std::sort(discovered.begin(), discovered.end(),
+                [](const AssetRecord& left, const AssetRecord& right)
+                {
+                    return left.relativePath.generic_wstring() < right.relativePath.generic_wstring();
+                });
+
             const auto temporary = projectRoot / (L".gplatform-assets." +
                 std::filesystem::path(Core::NewGuid()).wstring() + L".tmp");
             {
@@ -371,9 +379,19 @@ namespace GPlatform::Project
                 }
                 // Keep path-to-GUID tombstones so restoring a trashed file to its
                 // original location preserves its identifier and cached metadata.
+                // Sort unordered-map keys so every scan produces deterministic bytes.
+                std::vector<std::wstring> tombstonePaths;
+                tombstonePaths.reserve(known.size());
                 for (const auto& [storedPath, metadata] : known)
                 {
-                    if (writtenPaths.find(storedPath) != writtenPaths.end()) continue;
+                    (void)metadata;
+                    if (writtenPaths.find(storedPath) == writtenPaths.end())
+                        tombstonePaths.push_back(storedPath);
+                }
+                std::sort(tombstonePaths.begin(), tombstonePaths.end());
+                for (const auto& storedPath : tombstonePaths)
+                {
+                    const auto& metadata = known.at(storedPath);
                     const std::string encodedPath = PathToUtf8(std::filesystem::path(storedPath));
                     file << std::quoted(encodedPath) << ' ' << std::quoted(metadata.id) << ' '
                         << static_cast<unsigned>(metadata.type) << ' ' << metadata.sizeBytes << ' '
