@@ -45,7 +45,7 @@ public:
                 ConfigurationErrorCode::Io, "Cannot open configuration file", path_);
         }
 
-        std::string data(static_cast<std::size_t>(size), '\\0');
+        std::string data(static_cast<std::size_t>(size), '\0');
         if (size > 0) {
             file.read(data.data(), static_cast<std::streamsize>(size));
             if (file.gcount() != static_cast<std::streamsize>(size) || file.bad()) {
