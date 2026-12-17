@@ -3,6 +3,7 @@
 #include "GPlatform/Scene/Scene.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -60,7 +61,7 @@ namespace GPlatform::Scene
     public:
         explicit SceneProfiler(std::size_t historyCapacity = 240,
             double frameBudgetMilliseconds = 16.666667)
-            : m_capacity((std::max)(std::size_t{1}, historyCapacity)),
+            : m_capacity((std::min)((std::max)(std::size_t{1}, historyCapacity), std::size_t{4096})),
               m_frameBudget((std::max)(0.1, frameBudgetMilliseconds)) { m_durationScratch.reserve(m_capacity); }
 
         void SetFrameBudget(double milliseconds) noexcept
