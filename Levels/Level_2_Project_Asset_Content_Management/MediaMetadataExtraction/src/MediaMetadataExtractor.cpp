@@ -11,6 +11,7 @@
 #include <cctype>
 #include <system_error>
 #include <fstream>
+#include <initializer_list>
 #include <array>
 #include <iterator>
 #include <string>
@@ -391,10 +392,14 @@ namespace GPlatform::Project
                 continue;
             }
             const std::uint64_t tagBytes = static_cast<std::uint64_t>(tag.first.size()) + tag.second.size();
-            const bool oversizedIcc = tag.first == "ICC.ProfileHex" &&
+            const bool isIccPayload = tag.first == "ICC.ProfileHex";
+            const bool oversizedIcc = isIccPayload &&
                 tag.second.size() / 2U > request.options.maximumIccProfileBytes;
+            const std::uint64_t valueLimit = isIccPayload
+                ? static_cast<std::uint64_t>(request.options.maximumIccProfileBytes) * 2ULL
+                : request.options.maximumTagValueBytes;
             if (oversizedIcc || boundedTags.size() >= request.options.maximumTagCount ||
-                tag.second.size() > request.options.maximumTagValueBytes ||
+                tag.second.size() > valueLimit ||
                 tagBytes > request.options.maximumMetadataBytes -
                     std::min(usedBytes, request.options.maximumMetadataBytes))
             {
