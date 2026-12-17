@@ -124,6 +124,7 @@ namespace
             [&](ID3D11Device* restoredDevice, std::uint64_t generation)
             {
                 assert(restoredDevice != nullptr);
+                assert(core.IsReady());
                 assert(generation > oldGeneration);
                 ++restoredCalls;
                 return true;
