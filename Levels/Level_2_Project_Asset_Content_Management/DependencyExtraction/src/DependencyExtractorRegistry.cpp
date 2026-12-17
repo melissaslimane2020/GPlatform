@@ -199,34 +199,66 @@ namespace GPlatform::Project
             if ((value.front() == '"' && value.back() == '"') ||
                 (value.front() == '\'' && value.back() == '\''))
                 value = value.substr(1, value.size() - 2);
-            if (value.empty() || value.find('\0') != std::string::npos) return true;
+            if (value.empty()) { error = "Dependency URI is empty."; return false; }
             const auto lower = Lower(value);
             if (lower.starts_with("data:")) return true;
-            if (lower.find("://") != std::string::npos || value.starts_with("//"))
+            if (lower.find("://") != std::string::npos || value.starts_with("//") ||
+                value.starts_with("\\\\"))
             { error = "External network dependency is not packageable: " + value; return false; }
+
+            // URI fragments identify a subresource, not a different project file.
+            if (const auto fragment = value.find('#'); fragment != std::string::npos)
+                value.resize(fragment);
+            if (value.empty()) { error = "Dependency URI has no file path."; return false; }
+
             std::string decoded;
             for (std::size_t i = 0; i < value.size(); ++i)
             {
-                if (value[i] == '%' && i + 2 < value.size())
-                {
-                    const auto hex = [](char c) -> int {
-                        if (c >= '0' && c <= '9') return c - '0';
-                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                        return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-                    };
-                    const int hi = hex(value[i + 1]), lo = hex(value[i + 2]);
-                    if (hi < 0 || lo < 0) { error = "Malformed percent-encoding in dependency URI: " + value; return false; }
-                    decoded.push_back(static_cast<char>((hi << 4) | lo)); i += 2;
-                }
-                else decoded.push_back(value[i]);
+                if (value[i] != '%') { decoded.push_back(value[i]); continue; }
+                if (i + 2 >= value.size())
+                { error = "Truncated percent-encoding in dependency URI: " + value; return false; }
+                const auto hex = [](char c) -> int {
+                    if (c >= '0' && c <= '9') return c - '0';
+                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+                };
+                const int hi = hex(value[i + 1]), lo = hex(value[i + 2]);
+                if (hi < 0 || lo < 0)
+                { error = "Malformed percent-encoding in dependency URI: " + value; return false; }
+                const auto decodedByte = static_cast<unsigned char>((hi << 4) | lo);
+                if (decodedByte == '/' || decodedByte == '\\')
+                { error = "Encoded path separators are not permitted in dependency URIs."; return false; }
+                if (decodedByte == 0 || decodedByte < 0x20 || decodedByte == 0x7f)
+                { error = "Control characters are not permitted in dependency URIs."; return false; }
+                decoded.push_back(static_cast<char>(decodedByte));
+                i += 2;
             }
-            const std::filesystem::path relative(decoded);
+            for (const unsigned char c : decoded)
+                if (c == 0 || c < 0x20 || c == 0x7f)
+                { error = "Control characters are not permitted in dependency URIs."; return false; }
+
+            if (decoded.size() >= 2 &&
+                std::isalpha(static_cast<unsigned char>(decoded[0])) && decoded[1] == ':')
+            { error = "Drive-qualified dependency paths are not permitted."; return false; }
+
+            std::filesystem::path relative;
+            try { relative = std::filesystem::u8path(decoded); }
+            catch (const std::exception&)
+            { error = "Dependency URI is not valid UTF-8."; return false; }
             if (relative.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
             { error = "Unsafe absolute dependency reference: " + value; return false; }
+            for (const auto& component : relative)
+                if (component == "." || component == "..")
+                {
+                    // Parent traversal is only accepted when the final canonical target
+                    // remains inside the project root; containment is checked below.
+                    continue;
+                }
+
             std::error_code ec;
-            const auto canonicalRoot = std::filesystem::weakly_canonical(projectRoot, ec);
+            const auto canonicalRoot = std::filesystem::canonical(projectRoot, ec);
             if (ec) { error = "Could not canonicalize project root"; return false; }
-            const auto ownerAbsolute=owner.is_absolute()?owner:(canonicalRoot/owner);
+            const auto ownerAbsolute = owner.is_absolute() ? owner : (canonicalRoot / owner);
             const auto canonicalTarget = std::filesystem::weakly_canonical(ownerAbsolute.parent_path() / relative, ec);
             if (ec) { error = "Could not resolve dependency '" + value + "': " + ec.message(); return false; }
             const auto projectRelative = canonicalTarget.lexically_relative(canonicalRoot);
@@ -234,7 +266,7 @@ namespace GPlatform::Project
                 projectRelative.has_root_name() || projectRelative.has_root_directory() ||
                 *projectRelative.begin() == L"..")
             { error = "Dependency reference escapes the project root: " + value; return false; }
-            output.push_back({projectRelative.lexically_normal(), value});
+            output.push_back({ projectRelative.lexically_normal(), value });
             return true;
         }
 
