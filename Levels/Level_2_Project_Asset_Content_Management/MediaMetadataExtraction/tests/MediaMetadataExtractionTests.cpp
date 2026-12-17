@@ -97,7 +97,7 @@ namespace
     Bytes MakePngWithText(const unsigned char* original, std::size_t originalSize)
     {
         Bytes result(original, original + originalSize - 12); // Keep IEND as the final chunk.
-        const std::string text = std::string("Title", 5) + '\0' + "Typed metadata sample";
+        const std::string text = std::string("Title", 5) + '\0' + "  Typed  metadata sample  ";
         Bytes chunkData;
         FourCC(chunkData, "tEXt");
         chunkData.insert(chunkData.end(), text.begin(), text.end());
@@ -279,9 +279,19 @@ int main()
         foundTypedTitle = foundTypedTitle ||
             (tag.key.find("Title") != std::string::npos &&
              std::holds_alternative<std::string>(tag.value) &&
-             std::get<std::string>(tag.value) == "Typed metadata sample");
+             std::get<std::string>(tag.value) == "  Typed  metadata sample  ");
     Require(foundTypedTitle,
-        "WIC must preserve the PNG tEXt value as a typed string metadata tag");
+        "WIC must preserve the exact PNG tEXt source string as a typed metadata tag");
+    bool foundNormalizedTitle = false;
+    for (const auto& tag : result.metadata.typedMetadataTags)
+        foundNormalizedTitle = foundNormalizedTitle ||
+            (tag.key == "normalized/Title" &&
+             tag.sourceType == "GPlatform.FieldNormalizer" &&
+             std::holds_alternative<std::string>(tag.value) &&
+             std::get<std::string>(tag.value) == "Typed metadata sample" &&
+             tag.rawText == "  Typed  metadata sample  ");
+    Require(foundNormalizedTitle,
+        "field-specific title normalization must retain normalized and original values separately");
     bool foundTypedTitleProvenance = false;
     for (const auto& field : result.metadata.fieldProvenance)
         foundTypedTitleProvenance = foundTypedTitleProvenance ||
