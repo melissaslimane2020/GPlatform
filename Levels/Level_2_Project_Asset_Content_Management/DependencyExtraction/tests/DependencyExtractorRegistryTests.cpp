@@ -114,6 +114,34 @@ int main()
     assert(dependencies[0].relativePath == std::filesystem::path("buffer.bin"));
     assert(dependencies[1].relativePath == std::filesystem::path("textures/albedo.png"));
 
+    // OBJ/MTL quoted paths, map options, and comments are parsed as references.
+    {
+        std::ofstream obj(root / "quoted.obj");
+        obj << "# mtllib ignored.mtl\\nmtllib \\"materials with space.mtl\\" # trailing comment\\n";
+        std::ofstream mtl(root / "materials with space.mtl");
+        mtl << "newmtl sample\\nmap_Kd -s 1 1 1 \\"textures/albedo.png\\" # texture comment\\n";
+    }
+    dependencies.clear();
+    error.clear();
+    assert(registry.Extract(AssetType::Model, root, root / "quoted.obj", dependencies, error));
+    assert(dependencies.size() == 1);
+    assert(dependencies.front().relativePath == std::filesystem::path("materials with space.mtl"));
+    dependencies.clear();
+    error.clear();
+    assert(registry.Extract(AssetType::Material, root, root / "materials with space.mtl", dependencies, error));
+    assert(dependencies.size() == 1);
+    assert(dependencies.front().relativePath == std::filesystem::path("textures/albedo.png"));
+
+    // Quoted shader includes with trailing line comments are recognized.
+    std::filesystem::create_directories(root / "include");
+    std::ofstream(root / "include/common.hlsl") << "float4 Common();\\n";
+    std::ofstream(root / "surface.hlsl") << "#include \\"include/common.hlsl\\" // local include\\n";
+    dependencies.clear();
+    error.clear();
+    assert(registry.Extract(AssetType::Shader, root, root / "surface.hlsl", dependencies, error));
+    assert(dependencies.size() == 1);
+    assert(dependencies.front().relativePath == std::filesystem::path("include/common.hlsl"));
+
     // A valid GLB JSON chunk is parsed through the same glTF 2.0 document parser.
     {
         std::string json = R"({"asset":{"version":"2.0"},"buffers":[{"uri":"buffer.bin","byteLength":1}]})";
