@@ -174,38 +174,42 @@ namespace GPlatform::Project
             if (!mesh) return std::shared_ptr<MeshAsset>{};
             for (auto& material : mesh->materials)
             {
-                const auto materialPath = material.sourcePath;
-                if (materialPath.empty()) continue;
-                auto materialReference = materialPath;
-                if (materialReference.is_absolute())
-                    materialReference = materialReference.lexically_relative(absolutePath.parent_path());
-                AssetImport::ResolvedAssetFile resolvedMaterial;
-                AssetImport::ImportDiagnostic materialDiagnostic;
-                if (!pathResolver.ResolveDependencyFile(absolutePath, materialReference, importLimits,
-                    resolvedMaterial, materialDiagnostic))
-                    return std::shared_ptr<MeshAsset>{};
-                auto library = m_resources.Load<MaterialLibrary>(resolvedMaterial.absolutePath,
-                    [](const std::filesystem::path& source) { return ImportMtlLibrary(source); });
-                if (!library) return std::shared_ptr<MeshAsset>{};
-                const auto found = std::find_if(library->materials.begin(), library->materials.end(),
-                    [&](const MaterialDefinition& candidate) { return candidate.name == material.name; });
-                if (found != library->materials.end())
+                std::filesystem::path materialSource = absolutePath;
+                if (!material.sourcePath.empty())
                 {
-                    material = *found;
-                    if (!material.diffuseTexture.empty())
-                    {
-                        auto textureReference = material.diffuseTexture;
-                        if (textureReference.is_absolute())
-                            textureReference = textureReference.lexically_relative(resolvedMaterial.absolutePath.parent_path());
-                        AssetImport::ResolvedAssetFile resolvedTexture;
-                        AssetImport::ImportDiagnostic textureDiagnostic;
-                        if (!pathResolver.ResolveDependencyFile(resolvedMaterial.absolutePath, textureReference,
-                            importLimits, resolvedTexture, textureDiagnostic))
-                            return std::shared_ptr<MeshAsset>{};
-                        const auto textureRelativePath = resolvedTexture.absolutePath.lexically_relative(pathResolver.ProjectRoot());
-                        if (const auto* textureRecord = m_registry.FindByPath(textureRelativePath))
-                            (void)LoadTexture(textureRecord->id);
-                    }
+                    auto materialReference = material.sourcePath;
+                    if (materialReference.is_absolute())
+                        materialReference = materialReference.lexically_relative(absolutePath.parent_path());
+                    AssetImport::ResolvedAssetFile resolvedMaterial;
+                    AssetImport::ImportDiagnostic materialDiagnostic;
+                    if (!pathResolver.ResolveDependencyFile(absolutePath, materialReference, importLimits,
+                        resolvedMaterial, materialDiagnostic))
+                        return std::shared_ptr<MeshAsset>{};
+
+                    auto library = m_resources.Load<MaterialLibrary>(resolvedMaterial.absolutePath,
+                        [](const std::filesystem::path& source) { return ImportMtlLibrary(source); });
+                    if (!library) return std::shared_ptr<MeshAsset>{};
+                    const auto found = std::find_if(library->materials.begin(), library->materials.end(),
+                        [&](const MaterialDefinition& candidate) { return candidate.name == material.name; });
+                    if (found != library->materials.end())
+                        material = *found;
+                    materialSource = resolvedMaterial.absolutePath;
+                }
+
+                if (!material.diffuseTexture.empty())
+                {
+                    auto textureReference = material.diffuseTexture;
+                    if (textureReference.is_absolute())
+                        textureReference = textureReference.lexically_relative(materialSource.parent_path());
+                    AssetImport::ResolvedAssetFile resolvedTexture;
+                    AssetImport::ImportDiagnostic textureDiagnostic;
+                    if (!pathResolver.ResolveDependencyFile(materialSource, textureReference, importLimits,
+                        resolvedTexture, textureDiagnostic))
+                        return std::shared_ptr<MeshAsset>{};
+
+                    const auto textureRelativePath = resolvedTexture.absolutePath.lexically_relative(pathResolver.ProjectRoot());
+                    if (const auto* textureRecord = m_registry.FindByPath(textureRelativePath))
+                        (void)LoadTexture(textureRecord->id);
                 }
             }
             return mesh;
