@@ -507,7 +507,7 @@ namespace GPlatform::Project
         const auto finalize = [&]() noexcept
         {
             PopulateResolutionDiagnostics(result, reference);
-            return finalize();
+            return result;
         };
         try
         {
@@ -515,27 +515,27 @@ namespace GPlatform::Project
             if (!m_contextValid)
             {
                 result.status = AssetReferenceStatus::InvalidRegistryContext;
-                return result;
+                return finalize();
             }
 
             if (!snapshot.registryNamespace.IsValid())
             {
                 result.status = AssetReferenceStatus::InvalidRegistryContext;
-                return result;
+                return finalize();
             }
             if (reference.registryNamespace.IsValid())
             {
                 if (reference.registryNamespace != snapshot.registryNamespace)
                 {
                     result.status = AssetReferenceStatus::NamespaceMismatch;
-                    return result;
+                    return finalize();
                 }
             }
             else if (!reference.registryNamespace.projectId.value.empty() ||
                 !policy.allowLegacyNamespace)
             {
                 result.status = AssetReferenceStatus::NamespaceMismatch;
-                return result;
+                return finalize();
             }
 
             std::optional<std::string> digest;
@@ -545,7 +545,7 @@ namespace GPlatform::Project
                 if (!digest)
                 {
                     result.status = AssetReferenceStatus::HashMalformed;
-                    return result;
+                    return finalize();
                 }
             }
 
@@ -553,7 +553,7 @@ namespace GPlatform::Project
                 !IsSafeRelative(reference.lastKnownRelativePath))
             {
                 result.status = AssetReferenceStatus::UnsafePath;
-                return result;
+                return finalize();
             }
 
             bool guidConflict = false;
@@ -569,7 +569,7 @@ namespace GPlatform::Project
                         {
                             result.status = AssetReferenceStatus::TypeMismatch;
                             result.candidateCount = 1;
-                            return result;
+                            return finalize();
                         }
                         guidConflict = true;
                         guidConflictStatus = AssetReferenceStatus::TypeMismatch;
@@ -581,7 +581,7 @@ namespace GPlatform::Project
                         {
                             result.status = AssetReferenceStatus::HashUnavailable;
                             result.candidateCount = 1;
-                            return result;
+                            return finalize();
                         }
                         if (*indexedDigest != *digest)
                         {
@@ -589,7 +589,7 @@ namespace GPlatform::Project
                             {
                                 result.status = AssetReferenceStatus::ContentMismatch;
                                 result.candidateCount = 1;
-                                return result;
+                                return finalize();
                             }
                             guidConflict = true;
                             guidConflictStatus = AssetReferenceStatus::ContentMismatch;
@@ -603,13 +603,13 @@ namespace GPlatform::Project
                         {
                             result.status = pathState == AssetPathState::Unsafe ? AssetReferenceStatus::UnsafePath :
                                 (pathState == AssetPathState::Missing ? AssetReferenceStatus::Missing : AssetReferenceStatus::IoError);
-                            return result;
+                            return finalize();
                         }
                         result.status = AssetReferenceStatus::ResolvedByGuid;
                         result.provenance.path = AssetResolutionPath::Guid;
                         result.asset = *byGuid;
                         result.candidateCount = 1;
-                        return result;
+                        return finalize();
                     }
                 }
             }
@@ -618,7 +618,7 @@ namespace GPlatform::Project
             {
                 result.status = guidConflictStatus;
                 result.candidateCount = 1;
-                return result;
+                return finalize();
             }
 
             if (!guidConflict && policy.allowLegacyPath && !reference.lastKnownRelativePath.empty())
@@ -630,7 +630,7 @@ namespace GPlatform::Project
                     {
                         result.status = AssetReferenceStatus::TypeMismatch;
                         result.candidateCount = 1;
-                        return result;
+                        return finalize();
                     }
                     if (digest)
                     {
@@ -639,13 +639,13 @@ namespace GPlatform::Project
                         {
                             result.status = AssetReferenceStatus::HashUnavailable;
                             result.candidateCount = 1;
-                            return result;
+                            return finalize();
                         }
                         if (*indexedDigest != *digest)
                         {
                             result.status = AssetReferenceStatus::ContentMismatch;
                             result.candidateCount = 1;
-                            return result;
+                            return finalize();
                         }
                     }
                     const auto pathState = ClassifyAssetPath(byPath->relativePath, m_projectRoot, m_assetRoot);
@@ -653,13 +653,13 @@ namespace GPlatform::Project
                     {
                         result.status = pathState == AssetPathState::Unsafe ? AssetReferenceStatus::UnsafePath :
                             (pathState == AssetPathState::Missing ? AssetReferenceStatus::Missing : AssetReferenceStatus::IoError);
-                        return result;
+                        return finalize();
                     }
                     result.status = AssetReferenceStatus::ResolvedByPath;
                     result.provenance.path = AssetResolutionPath::LegacyPath;
                     result.asset = *byPath;
                     result.candidateCount = 1;
-                    return result;
+                    return finalize();
                 }
             }
 
@@ -692,38 +692,38 @@ namespace GPlatform::Project
                 {
                     result.status = AssetReferenceStatus::RecoveredByContent;
                     result.provenance.path = AssetResolutionPath::ContentSha256;
-                    return result;
+                    return finalize();
                 }
                 if (result.candidateCount > 1)
                 {
                     result.status = AssetReferenceStatus::Ambiguous;
-                    return result;
+                    return finalize();
                 }
                 if (typeMismatch)
                 {
                     result.status = AssetReferenceStatus::TypeMismatch;
-                    return result;
+                    return finalize();
                 }
                 if (unsafeCandidate)
                 {
                     result.status = AssetReferenceStatus::UnsafePath;
-                    return result;
+                    return finalize();
                 }
                 if (ioFailure)
                 {
                     result.status = AssetReferenceStatus::IoError;
-                    return result;
+                    return finalize();
                 }
             }
 
             result.status = guidConflict ? guidConflictStatus : AssetReferenceStatus::Missing;
-            return result;
+            return finalize();
         }
         catch (...)
         {
             result.status = AssetReferenceStatus::IoError;
             result.candidateCount = 0;
-            return result;
+            return finalize();
         }
     }
 
