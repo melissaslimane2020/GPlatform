@@ -64,6 +64,9 @@ namespace GPlatform::Project
         std::vector<std::uint32_t> indices;
         std::vector<MaterialRange> materialRanges;
         std::vector<MaterialDefinition> materials;
+        // Source material libraries are retained as dependency references so the runtime
+        // can resolve them into independently cached material resources.
+        std::vector<std::filesystem::path> materialLibraryPaths;
         std::filesystem::path sourcePath;
     };
 
