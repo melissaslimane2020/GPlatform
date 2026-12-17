@@ -306,19 +306,20 @@ namespace GPlatform::Project
             return result;
         }
 
-        auto mesh = LoadModel(assetId, limits);
+        if(cancellation.stop_requested()) { result.AddDiagnostic({AssetImport::DiagnosticSeverity::Warning,AssetImport::ImportStage::Parse,AssetImport::ImportError::ImportFailed,source.absolutePath,"Model import cancelled before dispatch.",0,0}); return result; }
+        auto mesh = LoadModel(assetId, limits, cancellation);
         if (!mesh)
         {
-            result.AddDiagnostic({AssetImport::DiagnosticSeverity::Error, AssetImport::ImportStage::Parse,
+            result.AddDiagnostic({cancellation.stop_requested()?AssetImport::DiagnosticSeverity::Warning:AssetImport::DiagnosticSeverity::Error, AssetImport::ImportStage::Parse,
                 AssetImport::ImportError::ImportFailed, source.absolutePath,
-                "The selected model importer failed to produce a valid mesh.", 0, 0});
+                cancellation.stop_requested()?"Model import cancelled.":"The selected model importer failed to produce a valid mesh.", 0, 0});
             return result;
         }
         result.value = std::move(mesh);
         return result;
     }
 
-    std::shared_ptr<MeshAsset> AssetPipeline::LoadModel(const std::string& assetId, const AssetImport::ImportLimits& limits) const
+    std::shared_ptr<MeshAsset> AssetPipeline::LoadModel(const std::string& assetId, const AssetImport::ImportLimits& limits, std::stop_token cancellation) const
     {
         const auto* record = m_registry.FindById(assetId);
         if (!record || (record->type != AssetType::Model && record->type != AssetType::NativeMesh)) return {};
@@ -328,13 +329,15 @@ namespace GPlatform::Project
         AssetImport::ImportDiagnostic pathDiagnostic;
         if (!pathResolver.ResolveProjectFile(record->relativePath, importLimits, resolvedSource, pathDiagnostic))
             return {};
+        if(cancellation.stop_requested()) return {};
         const auto absolutePath = resolvedSource.absolutePath;
-        auto loadedMesh = m_resources.Load<MeshAsset>(absolutePath, [this, record, pathResolver, importLimits, absolutePath](const std::filesystem::path& path)
+        auto loadedMesh = m_resources.Load<MeshAsset>(absolutePath, [this, record, pathResolver, importLimits, absolutePath, cancellation](const std::filesystem::path& path)
         {
+            if(cancellation.stop_requested()) return std::shared_ptr<MeshAsset>{};
             auto extension = path.extension().wstring();
             std::transform(extension.begin(), extension.end(), extension.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
             auto mesh = record->type == AssetType::NativeMesh ? ImportNativeMesh(path, importLimits)
-                : (extension == L".obj" ? ImportObj(path, importLimits) : ImportInterchange(path, importLimits, pathResolver.ProjectRoot()));
+                : (extension == L".obj" ? ImportObj(path, importLimits) : ImportInterchange(path, importLimits, pathResolver.ProjectRoot(), cancellation));
             if (!mesh) return std::shared_ptr<MeshAsset>{};
             std::uint32_t dependencyCount = 0;
             for (const auto& libraryPath : mesh->materialLibraryPaths)
@@ -384,7 +387,7 @@ namespace GPlatform::Project
             }
             return mesh;
         });
-        if (!loadedMesh) return {};
+        if (!loadedMesh || cancellation.stop_requested()) return {};
         for (const auto& material : loadedMesh->materials)
         {
             const auto& embedded = material.embeddedDiffuseTexture;
@@ -441,10 +444,10 @@ namespace GPlatform::Project
         return result->vertices.empty() || result->indices.empty() ? std::shared_ptr<MeshAsset>{} : result;
     }
 
-    std::shared_ptr<MeshAsset> AssetPipeline::ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits, const std::filesystem::path& projectRoot)
+    std::shared_ptr<MeshAsset> AssetPipeline::ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits, const std::filesystem::path& projectRoot, std::stop_token cancellation)
     {
 #if GPLATFORM_HAS_ASSIMP
-        if (!IsSourceWithinLimit(path, limits)) return {};
+        if (cancellation.stop_requested() || !IsSourceWithinLimit(path, limits)) return {};
         const auto absoluteSource = std::filesystem::absolute(path);
         const auto sandboxRoot = projectRoot.empty() ? absoluteSource.parent_path() : projectRoot;
         AssetImport::SecureAssetPathResolver resolver(sandboxRoot);
@@ -453,17 +456,19 @@ namespace GPlatform::Project
         AssetImport::ImportDiagnostic pathDiagnostic;
         if (!resolver.ResolveProjectFile(relativeSource, limits, resolvedSource, pathDiagnostic)) return {};
         Assimp::Importer importer;
+        importer.SetProgressHandler(new MeshCancellationProgressHandler(cancellation));
         importer.SetIOHandler(new SandboxedAssimpIOSystem(resolver.ProjectRoot(), resolvedSource.absolutePath, limits));
         const aiScene* scene = importer.ReadFile(resolvedSource.absolutePath.string(),
             aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_JoinIdenticalVertices |
             aiProcess_ImproveCacheLocality | aiProcess_SortByPType | aiProcess_ValidateDataStructure |
             aiProcess_PreTransformVertices);
-        if (!scene || !scene->HasMeshes()) return {};
+        if (cancellation.stop_requested() || !scene || !scene->HasMeshes()) return {};
         auto result = std::make_shared<MeshAsset>();
         result->sourcePath = path;
         if (scene->mNumMaterials > limits.maxMaterials) return {};
         for (unsigned materialIndex = 0; materialIndex < scene->mNumMaterials; ++materialIndex)
         {
+            if(cancellation.stop_requested()) return {};
             const aiMaterial* source = scene->mMaterials[materialIndex];
             MaterialDefinition material;
             aiString name;
@@ -493,6 +498,7 @@ namespace GPlatform::Project
         }
         for (unsigned meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex)
         {
+            if(cancellation.stop_requested()) return {};
             const aiMesh* source = scene->mMeshes[meshIndex];
             if (!source || !source->HasPositions()) continue;
             if (source->mNumVertices > limits.maxVertices - result->vertices.size() ||
@@ -501,6 +507,7 @@ namespace GPlatform::Project
             const auto base = static_cast<std::uint32_t>(result->vertices.size());
             for (unsigned vertexIndex = 0; vertexIndex < source->mNumVertices; ++vertexIndex)
             {
+                if((vertexIndex&1023U)==0U && cancellation.stop_requested()) return {};
                 MeshVertex vertex{};
                 const auto& position = source->mVertices[vertexIndex];
                 vertex.position[0] = position.x; vertex.position[1] = position.y; vertex.position[2] = position.z;
@@ -521,6 +528,7 @@ namespace GPlatform::Project
             const auto first = static_cast<std::uint32_t>(result->indices.size());
             for (unsigned faceIndex = 0; faceIndex < source->mNumFaces; ++faceIndex)
             {
+                if((faceIndex&1023U)==0U && cancellation.stop_requested()) return {};
                 const aiFace& face = source->mFaces[faceIndex];
                 if (face.mNumIndices != 3) continue;
                 if (result->indices.size() > limits.maxIndices || limits.maxIndices - result->indices.size() < 3 ||
