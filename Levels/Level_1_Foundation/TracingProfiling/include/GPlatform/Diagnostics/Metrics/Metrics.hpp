@@ -60,11 +60,12 @@ public:
     bool Add(double delta) noexcept {
         if (!std::isfinite(delta)) return false;
         double current = value_.load(std::memory_order_relaxed);
-        while (!value_.compare_exchange_weak(current, current + delta,
-            std::memory_order_relaxed, std::memory_order_relaxed)) {
-            if (!std::isfinite(current + delta)) return false;
+        for (;;) {
+            const double next = current + delta;
+            if (!std::isfinite(next)) return false;
+            if (value_.compare_exchange_weak(current, next,
+                std::memory_order_relaxed, std::memory_order_relaxed)) return true;
         }
-        return true;
     }
     [[nodiscard]] double Value() const noexcept { return value_.load(std::memory_order_relaxed); }
 private:
