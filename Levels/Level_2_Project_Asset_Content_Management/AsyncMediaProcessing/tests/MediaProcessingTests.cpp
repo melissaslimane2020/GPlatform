@@ -483,7 +483,9 @@ int main()
         WriteWave(file);
         persistedAssets.push_back(makeRecord(file, "persist-" + std::to_string(i)));
     }
-    GPlatform::Project::MediaProcessingService beforeRestart;
+    auto persistenceBackend = std::make_unique<GatedBackend>();
+    auto* persistenceGate = persistenceBackend.get();
+    GPlatform::Project::MediaProcessingService beforeRestart(std::move(persistenceBackend));
     Require(beforeRestart.Start(persistenceRoot, fs::path(L"Assets"), 1));
     std::vector<std::uint64_t> persistedIds;
     for (std::size_t i = 0; i < persistedAssets.size(); ++i)
@@ -493,8 +495,15 @@ int main()
         const auto id = beforeRestart.Enqueue(persistedAssets[i], priority);
         Require(id != 0);
         persistedIds.push_back(id);
+        if (i == 0) persistenceGate->WaitForFirstJob();
     }
-    beforeRestart.Shutdown();
+    std::thread stopPersistence([&beforeRestart] { beforeRestart.Shutdown(); });
+    const auto stoppingDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (beforeRestart.IsRunning() && std::chrono::steady_clock::now() < stoppingDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    Require(!beforeRestart.IsRunning());
+    persistenceGate->Release();
+    stopPersistence.join();
     std::vector<std::uint64_t> queuedIds;
     for (const auto& item : beforeRestart.GetSnapshots())
         if (item.state == GPlatform::Project::MediaJobState::Queued) queuedIds.push_back(item.jobId);
