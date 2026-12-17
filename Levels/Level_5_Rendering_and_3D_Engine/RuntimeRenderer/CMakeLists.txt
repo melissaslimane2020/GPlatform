@@ -21,10 +21,24 @@ if(MSVC)
     endif()
 endif()
 
+add_library(GPlatformPlayerHost STATIC src/PlayerHost.cpp)
+target_include_directories(GPlatformPlayerHost PUBLIC
+    "${PROJECT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+target_compile_definitions(GPlatformPlayerHost PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(GPlatformPlayerHost PUBLIC GPlatformD3D11RuntimeRenderer shell32 user32 ole32)
+if(MSVC)
+    target_compile_options(GPlatformPlayerHost PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+        target_compile_options(GPlatformPlayerHost PRIVATE /WX)
+    endif()
+endif()
+
 add_executable(GPlatformPlayer WIN32 src/PlayerMain.cpp)
 target_include_directories(GPlatformPlayer PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(GPlatformPlayer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(GPlatformPlayer PRIVATE GPlatformD3D11RuntimeRenderer shell32 user32 ole32)
+target_link_libraries(GPlatformPlayer PRIVATE GPlatformPlayerHost)
 if(MSVC)
     set_property(TARGET GPlatformPlayer PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
     target_compile_options(GPlatformPlayer PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
