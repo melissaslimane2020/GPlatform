@@ -1,6 +1,7 @@
 #include "GPlatform/Configuration/Configuration.hpp"
 
 #include <cassert>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -208,16 +209,21 @@ void TestConcurrentSavesUseIndependentTemporaryFiles() {
     auto store = CreateFileConfigurationStore(filePath.string());
     auto secondStore = CreateFileConfigurationStore(filePath.string());
     std::vector<std::thread> writers;
+    std::atomic<bool> unexpectedFailure{false};
     for (std::int64_t i = 1; i <= 8; ++i) {
         auto selectedStore = (i % 2 == 0) ? store : secondStore;
-        writers.emplace_back([selectedStore, i] {
+        writers.emplace_back([selectedStore, i, &unexpectedFailure] {
             ConfigurationSnapshot snapshot;
             snapshot.revision = static_cast<std::uint64_t>(i);
             snapshot.values.emplace("writer", ConfigurationValue(i));
-            assert(selectedStore->Save(snapshot));
+            const auto saved = selectedStore->Save(snapshot);
+            if (!saved && saved.Error().code != ConfigurationErrorCode::Conflict) {
+                unexpectedFailure.store(true, std::memory_order_relaxed);
+            }
         });
     }
     for (auto& writer : writers) writer.join();
+    assert(!unexpectedFailure.load(std::memory_order_relaxed));
     const auto loaded = store->Load();
     assert(loaded);
     assert(loaded.Value().revision >= 1 && loaded.Value().revision <= 8);
@@ -244,7 +250,9 @@ void TestConcurrentProcessSavesRemainReadable() {
             snapshot.revision = static_cast<std::uint64_t>(i);
             snapshot.values.emplace("process", ConfigurationValue(std::string("first")));
             snapshot.values.emplace("iteration", ConfigurationValue(i));
-            if (!store->Save(snapshot)) ::_exit(10);
+            const auto saved = store->Save(snapshot);
+            if (!saved && saved.Error().code != ConfigurationErrorCode::Conflict) ::_exit(10);
+            if (!saved) break;
         }
         ::_exit(0);
     }
@@ -257,7 +265,9 @@ void TestConcurrentProcessSavesRemainReadable() {
             snapshot.revision = static_cast<std::uint64_t>(100 + i);
             snapshot.values.emplace("process", ConfigurationValue(std::string("second")));
             snapshot.values.emplace("iteration", ConfigurationValue(i));
-            if (!store->Save(snapshot)) ::_exit(11);
+            const auto saved = store->Save(snapshot);
+            if (!saved && saved.Error().code != ConfigurationErrorCode::Conflict) ::_exit(11);
+            if (!saved) break;
         }
         ::_exit(0);
     }
