@@ -1,6 +1,7 @@
 #pragma once
 #include "Engine/Memory/Allocator.hpp"
 #include "Engine/Memory/MemoryConfig.hpp"
+#include "Engine/Memory/MemoryErrors.hpp"
 #include "Engine/Memory/LinearArena.hpp"
 #include <limits>
 #include <map>
