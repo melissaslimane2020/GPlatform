@@ -484,8 +484,9 @@ namespace GPlatform::Scene
                 return false;
             }
             const auto finalPath = m_storageDirectory / SnapshotPath(snapshot.info.sceneId, snapshot.info.id);
-            const auto tempPath = finalPath.string() + "." +
-                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
+            const auto tempPath = m_storageDirectory /
+                ("gplatform-snapshot-" +
+                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp");
             {
                 std::ofstream output(tempPath, std::ios::binary | std::ios::out | std::ios::trunc);
                 if (!output) { error = "Cannot create temporary snapshot file."; return false; }
@@ -558,7 +559,7 @@ namespace GPlatform::Scene
                 !ReadInteger(input, changed) || !ReadInteger(input, deleted) ||
                 !ReadInteger(input, payloadSize) || !ReadInteger(input, baseline))
             { error = "Unsupported format version or malformed snapshot envelope."; return false; }
-            const auto payloadOffset = input.tellg();
+            const auto payloadOffset = static_cast<std::streamoff>(input.tellg());
             if (snapshot.info.sceneId.empty() || snapshot.info.id.empty() ||
                 snapshot.info.sceneId.size() > MaxStableIdBytes ||
                 snapshot.info.id.size() > MaxStableIdBytes ||
