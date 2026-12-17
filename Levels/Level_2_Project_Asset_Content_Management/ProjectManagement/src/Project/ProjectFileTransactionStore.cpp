@@ -6,6 +6,7 @@
 #include <array>
 #include <fstream>
 #include <iomanip>
+#include <mutex>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -44,6 +45,17 @@ namespace GPlatform::Project
         std::filesystem::path LastPath(const std::filesystem::path& root)
         {
             return TransactionRoot(root) / L"last";
+        }
+
+        std::filesystem::path PreparingPath(const std::filesystem::path& root)
+        {
+            return TransactionRoot(root) / L"preparing";
+        }
+
+        std::recursive_mutex& TransactionMutex()
+        {
+            static std::recursive_mutex mutex;
+            return mutex;
         }
 
         std::string ToUtf8(const std::filesystem::path& value)
@@ -339,6 +351,7 @@ namespace GPlatform::Project
     {
         try
         {
+            const std::lock_guard<std::recursive_mutex> lock(TransactionMutex());
             if (projectRoot.empty() || relativeFiles.empty() || relativeFiles.size() > 64 ||
                 !Recover(projectRoot)) return false;
             Journal journal;
@@ -352,14 +365,19 @@ namespace GPlatform::Project
             }
 
             const auto directory = CurrentPath(projectRoot);
+            const auto staging = PreparingPath(projectRoot);
             std::error_code error;
             if (std::filesystem::exists(directory, error) || error) return false;
-            std::filesystem::create_directories(directory, error);
+            error.clear();
+            std::filesystem::remove_all(staging, error);
             if (error) return false;
-            if (!CaptureBefore(projectRoot, directory, journal) ||
-                !AtomicWriteJournal(directory, journal))
+            std::filesystem::create_directories(staging, error);
+            if (error) return false;
+            if (!CaptureBefore(projectRoot, staging, journal) ||
+                !AtomicWriteJournal(staging, journal) ||
+                !MoveFileExW(staging.c_str(), directory.c_str(), MOVEFILE_WRITE_THROUGH))
             {
-                std::filesystem::remove_all(directory, error);
+                std::filesystem::remove_all(staging, error);
                 return false;
             }
             return true;
@@ -371,6 +389,7 @@ namespace GPlatform::Project
     {
         try
         {
+            const std::lock_guard<std::recursive_mutex> lock(TransactionMutex());
             const auto directory = CurrentPath(projectRoot);
             Journal journal;
             if (!ReadJournal(directory, journal) || journal.state != JournalState::Prepared ||
@@ -389,6 +408,7 @@ namespace GPlatform::Project
     {
         try
         {
+            const std::lock_guard<std::recursive_mutex> lock(TransactionMutex());
             if (projectRoot.empty()) return false;
             const auto last = LastPath(projectRoot);
             std::error_code error;
@@ -435,6 +455,7 @@ namespace GPlatform::Project
     {
         try
         {
+            const std::lock_guard<std::recursive_mutex> lock(TransactionMutex());
             const auto directory = LastPath(projectRoot);
             Journal journal;
             if (!ReadJournal(directory, journal) || journal.state != JournalState::Committed ||
@@ -452,6 +473,7 @@ namespace GPlatform::Project
     {
         try
         {
+            const std::lock_guard<std::recursive_mutex> lock(TransactionMutex());
             std::error_code error;
             return !projectRoot.empty() &&
                 std::filesystem::is_regular_file(CurrentPath(projectRoot) / L"journal.txt", error) &&
