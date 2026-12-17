@@ -66,7 +66,7 @@ namespace GPlatform::Project
         {
             const DWORD needed=GetFinalPathNameByHandleW(file,nullptr,0,FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
             if(!needed)return{};
-            std::wstring path(needed,L'\\0');
+            std::wstring path(needed,L'\0');
             const DWORD written=GetFinalPathNameByHandleW(file,path.data(),needed,FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
             if(!written||written>=needed)return{};
             path.resize(written);return path;
