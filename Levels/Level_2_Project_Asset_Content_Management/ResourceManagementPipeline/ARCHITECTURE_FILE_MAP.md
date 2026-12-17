@@ -8,10 +8,10 @@ Authoritative directory: `Levels/Level_2_Project_Asset_Content_Management/Resour
 | `ARCHITECTURE_FILE_MAP.md` | Canonical file map | Present |
 | `CHANGELOG.md` | Module history | Present |
 | `RESOURCE_MANAGEMENT_PIPELINE_ARCHITECTURE_AND_ROADMAP.md` | Audit, target architecture, missing implementation, testing and delivery roadmap | Present |
-| `include/GPlatform/Renderer/RuntimeAssetResolver.hpp` | Intended public runtime resolver API | Not present yet |
-| `src/RuntimeAssetResolver.cpp` | Intended runtime resolver implementation | Not present yet |
-| `CMakeLists.txt` | Standalone module target and dependencies | Not present yet |
-| `tests/` | Runtime lifecycle and integration tests | Not present yet |
+| `include/GPlatform/Renderer/ResourceRuntimeCache.hpp` | CPU residency request, key, state, lease, error and cache API | Implemented; GPU integration pending |
+| `src/ResourceRuntimeCache.cpp` | Bounded priority worker scheduler, request deduplication, epoch invalidation and CPU budget eviction | Implemented; not yet adopted by Level 5 runtime renderer |
+| `../src/CMakeLists.txt` | Integrates cache source into `GPlatformRuntime` and registers focused tests | Updated |
+| `tests/ResourceRuntimeCacheTests.cpp` | Deduplication, lease lifetime, project epoch and shutdown tests | Added; execution unverified |
 
 The Asset Registry, Asset Import Pipeline, Asset Reference Resolution, Async Media Processing, and Asset Cooking modules remain separate upstream services with their own authoritative directories. They are dependencies, not alternate runtime residency managers.
 
