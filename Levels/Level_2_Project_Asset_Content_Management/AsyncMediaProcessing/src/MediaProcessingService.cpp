@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <cwctype>
@@ -228,6 +229,11 @@ namespace GPlatform::Project
         MediaProcessingSnapshot result;
         std::filesystem::path sourcePath;
         std::atomic_bool cancelled{false};
+        MediaJobPriority priority = MediaJobPriority::Normal;
+        std::uint32_t attemptCount = 0;
+        std::uint64_t sequence = 0;
+        std::chrono::steady_clock::time_point nextAttemptAt{};
+        bool retryableFailure = false;
     };
 
     MediaProcessingService::MediaProcessingService(std::unique_ptr<IMediaProcessingBackend> backend)
@@ -251,7 +257,9 @@ namespace GPlatform::Project
         m_assetRoot = std::filesystem::weakly_canonical(m_projectRoot / assetDirectory, error);
         if (error || !IsWithin(m_assetRoot, m_projectRoot)) return false;
         m_cacheRoot = m_projectRoot / L".gplatform-media-cache";
+        m_persistencePath = m_projectRoot / L".gplatform-media-jobs.bin";
         if (!m_artifactCache.Start(m_cacheRoot)) return false;
+        if (!LoadPendingJobsLocked()) { m_artifactCache.Shutdown(); return false; }
 
         const auto hardware = static_cast<std::size_t>(std::thread::hardware_concurrency());
         const auto requested = workerCount == 0 ? (hardware > 1 ? hardware - 1 : 1) : workerCount;
@@ -280,7 +288,7 @@ namespace GPlatform::Project
         return true;
     }
 
-    std::uint64_t MediaProcessingService::Enqueue(const AssetRecord& asset)
+    std::uint64_t MediaProcessingService::Enqueue(const AssetRecord& asset, MediaJobPriority priority)
     {
         if (!IsSafeAssetId(asset.id)) return 0;
         std::error_code error;
@@ -304,8 +312,13 @@ namespace GPlatform::Project
             if (job->result.jobId == 0) job->result.jobId = m_nextJobId++;
             job->result.assetId = asset.id;
             job->result.state = MediaJobState::Queued;
+            job->priority = priority;
+            job->result.priority = priority;
+            job->sequence = m_nextSequence++;
+            job->nextAttemptAt = std::chrono::steady_clock::now();
             m_jobs.emplace(job->result.jobId, job);
             m_queue.push_back(job);
+            if (!PersistPendingJobsLocked()) { m_jobs.erase(job->result.jobId); m_queue.pop_back(); return 0; }
         }
         m_condition.notify_one();
         return job->result.jobId;
@@ -325,6 +338,7 @@ namespace GPlatform::Project
         {
             job.result.state = MediaJobState::Cancelled;
             job.result.error = "Cancelled before processing started.";
+            (void)PersistPendingJobsLocked();
         }
         return true;
     }
@@ -399,6 +413,7 @@ namespace GPlatform::Project
                     job->result.error = "Cancelled during service shutdown.";
                 }
             }
+            (void)PersistPendingJobsLocked();
         }
         m_condition.notify_all();
         for (auto& worker : m_workers) if (worker.joinable()) worker.join();
@@ -411,27 +426,72 @@ namespace GPlatform::Project
 
     void MediaProcessingService::WorkerLoop() noexcept
     {
+        constexpr std::uint32_t maximumAttempts = 3;
         for (;;)
         {
             std::shared_ptr<Job> job;
             {
                 std::unique_lock lock(m_mutex);
-                m_condition.wait(lock, [this] { return m_stopping || !m_queue.empty(); });
-                while (!m_queue.empty())
+                for (;;)
                 {
-                    job = std::move(m_queue.front());
-                    m_queue.pop_front();
-                    if (job && job->result.state == MediaJobState::Queued) break;
-                    job.reset();
-                }
-                if (!job)
-                {
+                    const auto now = std::chrono::steady_clock::now();
+                    auto selected = m_queue.end();
+                    auto nextDue = std::chrono::steady_clock::time_point::max();
+                    for (auto it = m_queue.begin(); it != m_queue.end();)
+                    {
+                        if (!*it || (*it)->result.state != MediaJobState::Queued)
+                        { it = m_queue.erase(it); continue; }
+                        if ((*it)->cancelled.load(std::memory_order_relaxed))
+                        {
+                            (*it)->result.state = MediaJobState::Cancelled;
+                            (*it)->result.error = "Cancelled before processing started.";
+                            it = m_queue.erase(it);
+                            continue;
+                        }
+                        if ((*it)->nextAttemptAt > now)
+                        { nextDue = (std::min)(nextDue, (*it)->nextAttemptAt); ++it; continue; }
+                        if (selected == m_queue.end() ||
+                            static_cast<unsigned>((*it)->priority) > static_cast<unsigned>((*selected)->priority) ||
+                            ((*it)->priority == (*selected)->priority && (*it)->sequence < (*selected)->sequence))
+                            selected = it;
+                        ++it;
+                    }
+                    if (selected != m_queue.end())
+                    {
+                        job = *selected;
+                        m_queue.erase(selected);
+                        job->result.state = MediaJobState::Running;
+                        ++job->attemptCount;
+                        job->result.attemptCount = job->attemptCount;
+                        job->retryableFailure = false;
+                        (void)PersistPendingJobsLocked();
+                        break;
+                    }
                     if (m_stopping) return;
-                    continue;
+                    if (nextDue == std::chrono::steady_clock::time_point::max())
+                        m_condition.wait(lock, [this] { return m_stopping || !m_queue.empty(); });
+                    else
+                        m_condition.wait_until(lock, nextDue);
                 }
-                job->result.state = MediaJobState::Running;
             }
             Process(job);
+            {
+                std::scoped_lock lock(m_mutex);
+                if (job->result.state == MediaJobState::Failed && job->retryableFailure &&
+                    !job->cancelled.load(std::memory_order_relaxed) && !m_stopping &&
+                    job->attemptCount < maximumAttempts)
+                {
+                    const auto exponent = job->attemptCount - 1U;
+                    const auto delay = std::chrono::milliseconds(250U * (1U << exponent));
+                    job->result.state = MediaJobState::Queued;
+                    job->result.error.clear();
+                    job->nextAttemptAt = std::chrono::steady_clock::now() + delay;
+                    job->sequence = m_nextSequence++;
+                    m_queue.push_back(job);
+                }
+                (void)PersistPendingJobsLocked();
+            }
+            m_condition.notify_all();
         }
     }
 
@@ -465,6 +525,7 @@ namespace GPlatform::Project
                 std::scoped_lock lock(m_mutex);
                 job->result.state = MediaJobState::Failed;
                 job->result.error = "SHA-256 calculation failed.";
+                job->retryableFailure = true;
                 return;
             }
             metadata.sha256 = digest;
@@ -596,12 +657,14 @@ namespace GPlatform::Project
             std::scoped_lock lock(m_mutex);
             job->result.state = MediaJobState::Failed;
             job->result.error = exception.what();
+            job->retryableFailure = true;
         }
         catch (...)
         {
             std::scoped_lock lock(m_mutex);
             job->result.state = MediaJobState::Failed;
             job->result.error = "Unknown media processing failure.";
+            job->retryableFailure = true;
         }
     }
 }
