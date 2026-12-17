@@ -101,16 +101,17 @@ int main()
 
 
     {
-        const auto root = std::filesystem::temp_directory_path() /
+        const auto base = std::filesystem::temp_directory_path() /
             (L"GPlatformCookerAdapter-" + std::to_wstring(GetCurrentProcessId()));
-        const auto manifestPath = root / L"Project.gproj";
-        const auto packagePath = root / L"Project.gpack";
-        const auto extractedPath = root / L"Extracted";
+        const auto projectRoot = base / L"Project";
+        const auto manifestPath = projectRoot / L"Project.gproj";
+        const auto packagePath = base / L"Project.gpack";
+        const auto extractedPath = base / L"Extracted";
         std::error_code cleanupError;
-        std::filesystem::remove_all(root, cleanupError);
-        std::filesystem::create_directories(root / L"Assets");
-        std::filesystem::create_directories(root / L"Scenes");
-        std::filesystem::create_directories(root / L"Timelines");
+        std::filesystem::remove_all(base, cleanupError);
+        std::filesystem::create_directories(projectRoot / L"Assets");
+        std::filesystem::create_directories(projectRoot / L"Scenes");
+        std::filesystem::create_directories(projectRoot / L"Timelines");
 
         Project::ProjectManifest manifest;
         manifest.id = "subsystem-adapter-cooker-test";
@@ -118,9 +119,9 @@ int main()
         manifest.startTimeline = L"Timelines/Main.gtimeline";
         assert(manifest.Save(manifestPath));
         Timeline::TimelineEngine timeline;
-        assert(Timeline::TimelineSerializer::Save(timeline, root / L"Timelines" / L"Main.gtimeline"));
+        assert(Timeline::TimelineSerializer::Save(timeline, projectRoot / L"Timelines" / L"Main.gtimeline"));
         Scene::Scene scene;
-        assert(Scene::SceneSerializer::Save(scene, root / L"Scenes" / L"Main.gscene"));
+        assert(Scene::SceneSerializer::Save(scene, projectRoot / L"Scenes" / L"Main.gscene"));
 
         SubsystemRegistry registry;
         auto job = std::make_shared<CookerJob>(CookerJobOptions{manifestPath, packagePath});
@@ -166,7 +167,7 @@ int main()
             assert(runtime->GetState() == Runtime::GameRuntimeState::Uninitialized);
         }
 
-        std::filesystem::remove_all(root, cleanupError);
+        std::filesystem::remove_all(base, cleanupError);
     }
 
     return 0;
