@@ -12,6 +12,8 @@ namespace GPlatform::Project
 {
     // Platform boundary for media processing. The service depends only on this
     // contract; Windows APIs and codec details stay in the platform backend.
+    // Calls may arrive concurrently from multiple workers and from journal persistence;
+    // implementations must be thread-safe or provide their own serialization.
     class IMediaProcessingBackend
     {
     public:
