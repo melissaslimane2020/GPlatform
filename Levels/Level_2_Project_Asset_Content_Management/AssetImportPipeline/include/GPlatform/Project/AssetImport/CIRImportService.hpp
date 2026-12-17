@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/Project/AssetImport/DependencyAwareArtifactStore.hpp"
+#include "GPlatform/Project/AssetImport/AssetImportFileWatcher.hpp"
 #include "GPlatform/Project/AssetImport/ImportSession.hpp"
 #include "GPlatform/Project/AssetImport/ImporterRegistry.hpp"
 #include <memory>
@@ -23,6 +24,9 @@ public:
      const std::filesystem::path& changedRelativePath,
      Core::JobPriority priority=Core::JobPriority::High);
  [[nodiscard]] std::size_t ActiveSessionCount() const;
+ // Starts/stops recursive project watching; cache files are excluded automatically.
+ [[nodiscard]] bool StartWatching();
+ void StopWatching() noexcept;
 private:
  [[nodiscard]] ImportResult<CIRDocument> ImportAndPublish(
      const std::string& assetId,const std::filesystem::path& sourceRelativePath,
@@ -33,5 +37,6 @@ private:
  Core::JobSystem& m_jobs;
  mutable std::mutex m_mutex;
  std::unordered_map<std::string,std::shared_ptr<ImportSession>> m_sessions;
+ std::unique_ptr<AssetImportFileWatcher> m_watcher;
 };
 }
