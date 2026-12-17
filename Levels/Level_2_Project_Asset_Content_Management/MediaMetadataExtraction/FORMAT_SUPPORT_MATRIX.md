@@ -14,6 +14,7 @@ This matrix describes implemented signature routing and provider paths. It does 
 | WAV | RIFF/WAVE | Media Foundation | Duration and exposed audio stream properties | Pending |
 | FLAC | fLaC | Media Foundation | Duration and exposed audio stream properties | Pending |
 | Ogg | OggS | Media Foundation | Duration and exposed audio stream properties | Pending |
+| M4A | ISO BMFF ftyp with M4A/M4B/M4P brand | Media Foundation | Duration and exposed audio stream properties | Pending |
 | MP3 | ID3 or MPEG audio frame sync | Media Foundation | Duration and exposed audio stream properties | Pending |
 | AIFF | FORM/AIFF | Media Foundation | Duration and exposed audio stream properties | Pending |
 | MP4/MOV family | ISO BMFF ftyp signature | Media Foundation | Duration, stream inventory, exposed audio/video properties | Pending |
