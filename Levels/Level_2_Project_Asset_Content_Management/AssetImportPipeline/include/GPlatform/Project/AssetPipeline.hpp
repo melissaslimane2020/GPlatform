@@ -71,18 +71,18 @@ namespace GPlatform::Project
                       std::filesystem::path projectRoot)
             : m_registry(registry), m_resources(resources), m_projectRoot(std::move(projectRoot)) {}
 
-        [[nodiscard]] std::shared_ptr<MeshAsset> LoadModel(const std::string& assetId) const;
+        [[nodiscard]] std::shared_ptr<MeshAsset> LoadModel(const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
         [[nodiscard]] AssetImport::ImportResult<std::shared_ptr<MeshAsset>> LoadModelWithDiagnostics(
             const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
-        [[nodiscard]] std::shared_ptr<TextureAsset> LoadTexture(const std::string& assetId) const;
+        [[nodiscard]] std::shared_ptr<TextureAsset> LoadTexture(const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
         [[nodiscard]] std::shared_ptr<MaterialDefinition> LoadMaterial(
-            const std::filesystem::path& relativePath) const;
-        [[nodiscard]] std::shared_ptr<MaterialDefinition> LoadMaterialById(const std::string& assetId) const;
+            const std::filesystem::path& relativePath, const AssetImport::ImportLimits& limits = {}) const;
+        [[nodiscard]] std::shared_ptr<MaterialDefinition> LoadMaterialById(const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
 
-        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportObj(const std::filesystem::path& path);
-        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportInterchange(const std::filesystem::path& path);
-        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportNativeMesh(const std::filesystem::path& path);
-        [[nodiscard]] static std::shared_ptr<TextureAsset> ImportTexture(const std::filesystem::path& path);
+        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportObj(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
+        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
+        [[nodiscard]] static std::shared_ptr<MeshAsset> ImportNativeMesh(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
+        [[nodiscard]] static std::shared_ptr<TextureAsset> ImportTexture(const std::filesystem::path& path, const AssetImport::ImportLimits& limits = {});
         [[nodiscard]] static std::shared_ptr<MaterialLibrary> ImportMtlLibrary(
             const std::filesystem::path& path);
         [[nodiscard]] static std::shared_ptr<MaterialDefinition> ImportMtl(
