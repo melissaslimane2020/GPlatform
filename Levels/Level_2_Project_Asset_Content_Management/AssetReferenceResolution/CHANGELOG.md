@@ -6,7 +6,10 @@
 - Added SHA-256 validation and case normalization.
 - Validated canonical project/asset roots and enforced asset-root containment during resolution.
 - Added policy, malformed digest, uppercase digest, type conflict and invalid-root tests.
-- Explicitly documented that canonical path validation is not a TOCTOU-safe secure-open contract; immutable snapshots, namespace, batch index, secure handles and persistence transactions remain outstanding.
+- Added a move-only SecureAssetHandle and OpenResolvedAsset(): reject path-component reparse points, verify the opened handle's final path remains under the canonical asset root, hash the opened bytes, and retain the same handle for bounded reads.
+- Added immutable Registry snapshots with generation and GUID/path/SHA-256 indexes; resolver batches use one snapshot instead of scanning all assets for every reference.
+- Added tests for pinned-handle reads, rename exclusion while pinned, optional symlink escape rejection, snapshot lifetime and stable batch generations.
+- Remaining: project namespace, structured candidate diagnostics/provenance, persistence transactions/undo, and full Registry legacy API thread-safety.
 
 
 ## 1.0.0
