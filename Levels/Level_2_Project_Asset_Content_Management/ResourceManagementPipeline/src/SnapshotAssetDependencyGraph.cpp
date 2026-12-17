@@ -1,7 +1,6 @@
 #include "GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp"
 
 #include <algorithm>
-#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -103,18 +102,18 @@ namespace GPlatform::Resources
                 return true;
             }
 
-            bool AddEdge(const Project::AssetRecord& parent, SnapshotAssetKind parentKind,
+            void AddEdge(const Project::AssetRecord& parent, SnapshotAssetKind parentKind,
                 const Project::AssetRecord& dependency, SnapshotAssetKind dependencyKind)
             {
                 const auto edgeKey = NodeKey(parentKind, parent.id) + "->" +
                     NodeKey(dependencyKind, dependency.id);
                 if (edgeKeys.insert(edgeKey).second)
                     graph.edges.push_back({parent.id, parentKind, dependency.id, dependencyKind});
-                return true;
             }
 
             bool AddTexture(const Project::AssetRecord& parent, SnapshotAssetKind parentKind,
-                const std::filesystem::path& ownerPath, const std::filesystem::path& textureReference)
+                const std::filesystem::path& ownerPath, const std::filesystem::path& textureReference,
+                std::string& textureAssetId)
             {
                 const Project::AssetRecord* textureRecord = nullptr;
                 std::filesystem::path texturePath;
@@ -122,7 +121,18 @@ namespace GPlatform::Resources
                     Project::AssetType::Texture, limits, textureRecord, texturePath, graph.error))
                     return false;
                 if (!AddNode(*textureRecord, SnapshotAssetKind::Texture)) return false;
-                return AddEdge(parent, parentKind, *textureRecord, SnapshotAssetKind::Texture);
+                AddEdge(parent, parentKind, *textureRecord, SnapshotAssetKind::Texture);
+                textureAssetId = textureRecord->id;
+                return true;
+            }
+
+            SnapshotMaterialBinding& BindingFor(const std::string& materialName)
+            {
+                const auto found = std::find_if(graph.materialBindings.begin(), graph.materialBindings.end(),
+                    [&](const SnapshotMaterialBinding& value) { return value.materialName == materialName; });
+                if (found != graph.materialBindings.end()) return *found;
+                graph.materialBindings.push_back({materialName, {}, {}});
+                return graph.materialBindings.back();
             }
 
             bool AddMaterialLibrary(const Project::AssetRecord& meshRecord,
@@ -136,25 +146,51 @@ namespace GPlatform::Resources
                 if (!AddNode(*materialRecord, SnapshotAssetKind::Material)) return false;
                 AddEdge(meshRecord, SnapshotAssetKind::Mesh, *materialRecord, SnapshotAssetKind::Material);
 
-                // Parsing and texture discovery belong to the independent material request.
-                // The mesh graph records only the registry-backed material-library edge.
+                // This parse runs on the cache worker. It discovers names and texture edges;
+                // the material itself is still loaded and cached as its own resource.
+                auto library = Project::AssetPipeline::ImportMtlLibrary(libraryPath, limits);
+                if (!library)
+                {
+                    graph.error = "Material library could not be parsed while discovering dependencies.";
+                    return false;
+                }
+                for (const auto& material : library->materials)
+                {
+                    auto& binding = BindingFor(material.name);
+                    binding.materialAssetId = materialRecord->id;
+                    if (!material.diffuseTexture.empty() &&
+                        !AddTexture(*materialRecord, SnapshotAssetKind::Material,
+                            libraryPath, material.diffuseTexture, binding.textureAssetId))
+                        return false;
+                }
                 return true;
             }
 
             bool AddMaterialSource(const Project::AssetRecord& meshRecord,
                 const std::filesystem::path& meshPath, const Project::MaterialDefinition& material)
             {
-                if (material.sourcePath.empty()) return true;
-                const Project::AssetRecord* materialRecord = nullptr;
-                std::filesystem::path materialPath;
-                if (!ResolveIndexedDependency(*snapshot, resolver, meshPath, material.sourcePath,
-                    Project::AssetType::Material, limits, materialRecord, materialPath, graph.error))
-                    return false;
-                if (!AddNode(*materialRecord, SnapshotAssetKind::Material)) return false;
-                AddEdge(meshRecord, SnapshotAssetKind::Mesh, *materialRecord, SnapshotAssetKind::Material);
-                if (!material.diffuseTexture.empty())
-                    return AddTexture(*materialRecord, SnapshotAssetKind::Material,
-                        materialPath, material.diffuseTexture);
+                auto& binding = BindingFor(material.name);
+                if (!material.sourcePath.empty())
+                {
+                    const Project::AssetRecord* materialRecord = nullptr;
+                    std::filesystem::path materialPath;
+                    if (!ResolveIndexedDependency(*snapshot, resolver, meshPath, material.sourcePath,
+                        Project::AssetType::Material, limits, materialRecord, materialPath, graph.error))
+                        return false;
+                    if (!AddNode(*materialRecord, SnapshotAssetKind::Material)) return false;
+                    AddEdge(meshRecord, SnapshotAssetKind::Mesh, *materialRecord, SnapshotAssetKind::Material);
+                    binding.materialAssetId = materialRecord->id;
+                    if (!material.diffuseTexture.empty() &&
+                        !AddTexture(*materialRecord, SnapshotAssetKind::Material,
+                            materialPath, material.diffuseTexture, binding.textureAssetId))
+                        return false;
+                }
+                else if (!material.diffuseTexture.empty())
+                {
+                    if (!AddTexture(meshRecord, SnapshotAssetKind::Mesh,
+                        meshPath, material.diffuseTexture, binding.textureAssetId))
+                        return false;
+                }
                 return true;
             }
         };
@@ -197,18 +233,9 @@ namespace GPlatform::Resources
                 return std::move(builder.graph);
 
         for (const auto& material : mesh.materials)
-        {
             if (!builder.AddMaterialSource(meshRecord, resolvedMesh.absolutePath, material))
                 return std::move(builder.graph);
-            if (material.diffuseTexture.empty()) continue;
 
-            if (material.sourcePath.empty())
-            {
-                if (!builder.AddTexture(meshRecord, SnapshotAssetKind::Mesh,
-                    resolvedMesh.absolutePath, material.diffuseTexture))
-                    return std::move(builder.graph);
-            }
-        }
         return std::move(builder.graph);
     }
 
@@ -241,9 +268,12 @@ namespace GPlatform::Resources
             builder.graph.error = "Material source could not be parsed while building its dependency graph.";
             return std::move(builder.graph);
         }
+
+        auto& binding = builder.BindingFor(material->name);
+        binding.materialAssetId = materialRecord.id;
         if (!material->diffuseTexture.empty() &&
             !builder.AddTexture(materialRecord, SnapshotAssetKind::Material,
-                resolvedMaterial.absolutePath, material->diffuseTexture))
+                resolvedMaterial.absolutePath, material->diffuseTexture, binding.textureAssetId))
             return std::move(builder.graph);
         return std::move(builder.graph);
     }
