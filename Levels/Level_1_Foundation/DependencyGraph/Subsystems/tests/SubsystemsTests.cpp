@@ -1,3 +1,4 @@
+#include <stdexcept>
 #include "GPlatform/Subsystems/Subsystems.hpp"
 #include <cassert>
 using namespace GPlatform::Subsystems;
