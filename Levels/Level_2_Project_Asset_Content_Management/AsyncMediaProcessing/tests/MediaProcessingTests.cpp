@@ -140,11 +140,12 @@ int main()
     // Quota eviction removes least-recently-used cache artifacts when the byte budget is exceeded.
     const auto quotaRoot = root / L"QuotaCache";
     GPlatform::Project::MediaArtifactCache quotaCache;
-    Require(quotaCache.Start(quotaRoot, {1, 1}));
+    Require(quotaCache.Start(quotaRoot, {3, 1}));
     fs::create_directories(quotaRoot / "old");
     const auto oldArtifact = quotaRoot / "old" / "artifact.bin";
     { std::ofstream out(oldArtifact, std::ios::binary); out << "old"; }
     Require(quotaCache.Register("old", "artifact.bin"));
+    fs::last_write_time(oldArtifact, fs::file_time_type::clock::now() - std::chrono::hours(2));
     fs::create_directories(quotaRoot / "new");
     const auto newArtifact = quotaRoot / "new" / "artifact.bin";
     { std::ofstream out(newArtifact, std::ios::binary); out << "new"; }
