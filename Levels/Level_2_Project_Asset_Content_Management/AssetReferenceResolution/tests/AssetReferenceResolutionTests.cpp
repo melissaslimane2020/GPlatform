@@ -296,7 +296,12 @@ int main()
     Require(cancelledResults[1].diagnostics.front().code == AssetResolutionDiagnosticCode::OperationCancelled);
 
     // Rebind plans are reviewable and read-only until explicitly applied.
-    std::vector<AssetReference> transactionReferences{legacyPathOnly, ambiguous};
+    const auto currentAlternate = std::find_if(registry.GetAssets().begin(), registry.GetAssets().end(),
+        [](const AssetRecord& asset) { return asset.relativePath.filename() == "alternate.bin"; });
+    Require(currentAlternate != registry.GetAssets().end());
+    AssetReference planCandidate{"retired-plan-guid", AssetType::Unknown,
+        "Assets/old-alternate.bin", currentAlternate->metadata.sha256};
+    std::vector<AssetReference> transactionReferences{planCandidate, ambiguous};
     const auto transactionOriginal = transactionReferences;
     RebindPlan blockedPlan;
     Require(resolver.BuildRebindPlan(transactionReferences, blockedPlan));
@@ -322,8 +327,6 @@ int main()
     Require(transactionReferences[1].assetGuid == transactionOriginal[1].assetGuid);
     Require(!resolver.ApplyRebindPlan(transactionReferences, partialPlan));
     Require(partialPlan.status == RebindPlanStatus::AlreadyApplied);
-    // Restore Applied state for the undo operation after verifying duplicate apply is rejected.
-    partialPlan.status = RebindPlanStatus::Applied;
     Require(resolver.UndoRebindPlan(transactionReferences, partialPlan));
     Require(partialPlan.status == RebindPlanStatus::Undone);
     Require(transactionReferences.size() == transactionOriginal.size());
@@ -332,7 +335,7 @@ int main()
     Require(transactionReferences[1].assetGuid == transactionOriginal[1].assetGuid);
 
     // A changed Registry generation invalidates a prepared plan before any write.
-    std::vector<AssetReference> stalePlanReferences{legacyPathOnly};
+    std::vector<AssetReference> stalePlanReferences{planCandidate};
     const auto stalePlanOriginal = stalePlanReferences;
     RebindPlan stalePlan;
     Require(resolver.BuildRebindPlan(stalePlanReferences, stalePlan));
@@ -344,7 +347,7 @@ int main()
     Require(stalePlanReferences[0].registryNamespace == stalePlanOriginal[0].registryNamespace);
 
     // Undo refuses to overwrite edits made after a successful transaction.
-    std::vector<AssetReference> editedAfterApply{legacyPathOnly};
+    std::vector<AssetReference> editedAfterApply{planCandidate};
     RebindPlan guardedUndo;
     Require(resolver.BuildRebindPlan(editedAfterApply, guardedUndo));
     Require(resolver.ApplyRebindPlan(editedAfterApply, guardedUndo));
@@ -353,7 +356,7 @@ int main()
     Require(editedAfterApply[0].assetGuid == "caller-edited-after-commit");
 
     // Already-current references produce an explicit no-op plan.
-    std::vector<AssetReference> alreadyCurrent{direct};
+    std::vector<AssetReference> alreadyCurrent{stale};
     RebindPlan noOpPlan;
     Require(resolver.BuildRebindPlan(alreadyCurrent, noOpPlan));
     Require(noOpPlan.status == RebindPlanStatus::NoChanges);
