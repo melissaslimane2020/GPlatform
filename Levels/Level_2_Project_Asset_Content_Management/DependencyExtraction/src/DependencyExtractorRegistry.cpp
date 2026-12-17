@@ -347,10 +347,29 @@ namespace GPlatform::Project
             }
 
             if (cancellation.stop_requested()) { error = "glTF dependency scan cancelled"; return false; }
-            const auto document = nlohmann::json::parse(jsonText, nullptr, false, false);
-            if (document.is_discarded() || !document.is_object())
+            struct ParseCancelled {};
+            const auto parserCallback = [&](int, nlohmann::json::parse_event_t, nlohmann::json&) {
+                if (cancellation.stop_requested()) throw ParseCancelled{};
+                return true;
+            };
+            nlohmann::json document;
+            try
             {
-                error = "glTF JSON is malformed or its top-level value is not an object.";
+                document = nlohmann::json::parse(jsonText, parserCallback, true, false);
+            }
+            catch (const ParseCancelled&)
+            {
+                error = "glTF dependency scan cancelled";
+                return false;
+            }
+            catch (const nlohmann::json::exception& exception)
+            {
+                error = std::string("Malformed glTF JSON: ") + exception.what();
+                return false;
+            }
+            if (!document.is_object())
+            {
+                error = "glTF JSON top-level value is not an object.";
                 return false;
             }
             const auto assetMetadata = document.find("asset");
