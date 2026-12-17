@@ -105,6 +105,32 @@ int main()
     (void)cache.Trim();
     assert(cache.GetStats().resident == 0);
 
+    // A project switch invalidates in-flight publication. The old worker may
+    // finish, but its payload must never become resident in the new epoch.
+    assert(cache.SetProjectEpoch(4));
+    std::atomic<bool> staleLoadStarted{false};
+    std::atomic<bool> releaseStaleLoad{false};
+    auto staleRequest = cache.Request(
+        ResourceKey{"stale-project-resource", 1, 1, 4, ResourceKind::Mesh, {}}, sizeof(int),
+        [&](std::stop_token) -> std::shared_ptr<const void>
+        {
+            staleLoadStarted.store(true);
+            while (!releaseStaleLoad.load()) std::this_thread::sleep_for(1ms);
+            return std::static_pointer_cast<const void>(std::make_shared<const int>(99));
+        });
+    assert(staleRequest.Valid());
+    for (int attempt = 0; attempt < 1000 && !staleLoadStarted.load(); ++attempt)
+        std::this_thread::sleep_for(1ms);
+    assert(staleLoadStarted.load());
+    assert(cache.SetProjectEpoch(5));
+    const auto staleStatus = staleRequest.TryStatus();
+    assert(staleStatus && staleStatus->state == ResourceState::Stale);
+    assert(!staleRequest.TryAcquire());
+    releaseStaleLoad.store(true);
+    for (int attempt = 0; attempt < 1000 && cache.GetStats().staleCompletions == 0; ++attempt)
+        std::this_thread::sleep_for(1ms);
+    assert(cache.GetStats().staleCompletions == 1);
+
     auto invalid = cache.Request(ResourceKey{}, 0, loader);
     assert(invalid.Valid());
     assert(invalid.Status().error == ResourceError::InvalidKey);
