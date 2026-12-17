@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Hardened asset-root validation against absolute paths and parent traversal.
+- Canonicalized scan and byte-load targets and excluded symbolic links from indexing.
+- Reject persisted index records whose paths escape the configured asset directory.
+- Fixed duplicate SHA-256 serialization in tombstone records.
+- Added dedicated path-security regression coverage and registered it with the test suite.
+
 ## 1.1.0 — 2026-12-17
 - Added generation-stamped immutable Registry snapshots with owned AssetRecord storage.
 - Added GUID, normalized path and SHA-256 lookup indexes to each snapshot.
