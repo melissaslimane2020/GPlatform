@@ -451,7 +451,13 @@ namespace GPlatform::Resources
             return true;
         };
 
-        (void)visit(graph.root, 0);
+        if (visit(graph.root, 0))
+        {
+            std::string topologyError;
+            if (!SnapshotAssetDependencyGraph::ValidateGenericTopology(
+                graph.edges, limits, topologyError))
+                graph.error = std::move(topologyError);
+        }
         return graph;
     }
 
@@ -460,9 +466,15 @@ namespace GPlatform::Resources
         const SnapshotDependencyGraphLimits& limits, std::string& error)
     {
         error.clear();
-        if (limits.maxNodes == 0 || limits.maxDepth == 0)
+        if (limits.maxNodes == 0)
         {
-            error = "Dependency graph limits must allow at least one node and one edge level.";
+            error = "Dependency graph node limit must be greater than zero.";
+            return false;
+        }
+        if (edges.empty()) return true;
+        if (limits.maxDepth == 0)
+        {
+            error = "Dependency graph depth limit is zero but the graph contains edges.";
             return false;
         }
         std::unordered_map<std::string, std::vector<std::string>> adjacency;
