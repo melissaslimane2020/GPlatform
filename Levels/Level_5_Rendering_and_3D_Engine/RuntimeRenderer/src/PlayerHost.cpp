@@ -225,8 +225,14 @@ namespace GPlatform::Player
             SetError("PlayerHost::PumpFrame must run on the window-owning thread.");
             return false;
         }
-        if (!initialized_ || !runtime_ || !runtime_->IsPlaying() || !running_.load(std::memory_order_acquire))
+        if (!initialized_ || !runtime_ || !running_.load(std::memory_order_acquire))
             return false;
+        if (!runtime_->IsPlaying())
+        {
+            SetError("The shared GameRuntime left the Playing state while PlayerHost was active.");
+            running_.store(false, std::memory_order_release);
+            return false;
+        }
         if (!std::isfinite(frameDeltaSeconds) || frameDeltaSeconds < 0.0)
         {
             SetError("PlayerHost received an invalid frame delta.");
