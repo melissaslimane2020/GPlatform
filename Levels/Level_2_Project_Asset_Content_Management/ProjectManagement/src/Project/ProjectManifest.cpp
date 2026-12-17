@@ -6,7 +6,6 @@
 #include <utility>
 #include <string>
 #include <set>
-#include <array>
 
 namespace
 {
