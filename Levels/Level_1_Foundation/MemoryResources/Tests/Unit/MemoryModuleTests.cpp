@@ -66,7 +66,7 @@ int main(){
 
  // Reservations own the governor's accounting control block and may safely
  // outlive the facade that originally issued them.
- EngineResourceGovernor::Reservation detached_reservation;
+ Engine::EngineResourceGovernor::Reservation detached_reservation;
  {
      EngineResourceGovernor temporary_governor(128);
      assert(temporary_governor.set_category_limit("temporary", 128));
