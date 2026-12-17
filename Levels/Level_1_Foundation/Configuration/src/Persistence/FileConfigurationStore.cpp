@@ -16,6 +16,7 @@
 #include <thread>
 #include <cerrno>
 #include <utility>
+#include <variant>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
