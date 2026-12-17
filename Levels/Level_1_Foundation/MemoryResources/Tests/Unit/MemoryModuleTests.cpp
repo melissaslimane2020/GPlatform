@@ -3,10 +3,34 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <memory_resource>
+#include <new>
 #include <thread>
 #include <vector>
 
 struct TestResource { explicit TestResource(int n):value(n){} int value; };
+class CountingMemoryResource final : public std::pmr::memory_resource {
+    std::atomic<std::size_t> live_bytes_{0};
+protected:
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+        void* pointer = ::operator new(bytes, std::align_val_t(alignment));
+        live_bytes_.fetch_add(bytes, std::memory_order_relaxed);
+        return pointer;
+    }
+    void do_deallocate(void* pointer, std::size_t bytes,
+                       std::size_t alignment) override {
+        live_bytes_.fetch_sub(bytes, std::memory_order_relaxed);
+        ::operator delete(pointer, std::align_val_t(alignment));
+    }
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+        return this == &other;
+    }
+public:
+    std::size_t live_bytes() const noexcept {
+        return live_bytes_.load(std::memory_order_relaxed);
+    }
+};
+
 struct ReentrantResource {
     Engine::ResourceManager* owner{};
     ~ReentrantResource() { if(owner) (void)owner->live_count(); }
@@ -114,6 +138,27 @@ int main(){
  detached_reservation.reset(); // The governor facade is already destroyed.
  assert(!detached_reservation);
  
+
+
+ // PMR registry storage and shared resource-object control blocks retain their
+ // memory resource even after the registry facade has been destroyed.
+ auto counting_resource = std::make_shared<CountingMemoryResource>();
+ std::weak_ptr<std::pmr::memory_resource> weak_counting_resource = counting_resource;
+ std::shared_ptr<TestResource> surviving_resource;
+ {
+     Engine::ResourceManager pmr_resources(8, counting_resource);
+     auto pmr_handle = pmr_resources.create<TestResource>(73);
+     surviving_resource = pmr_resources.get(pmr_handle);
+     assert(surviving_resource && surviving_resource->value == 73);
+     assert(counting_resource->live_bytes() > 0);
+     assert(pmr_resources.destroy(pmr_handle));
+ }
+ assert(counting_resource->live_bytes() > 0);
+ counting_resource.reset();
+ assert(!weak_counting_resource.expired());
+ assert(surviving_resource && surviving_resource->value == 73);
+ surviving_resource.reset();
+ assert(weak_counting_resource.expired());
 
  // MemoryConfig is consumed by both the allocator manager and typed registry.
  Engine::MemoryConfig memory_config;
