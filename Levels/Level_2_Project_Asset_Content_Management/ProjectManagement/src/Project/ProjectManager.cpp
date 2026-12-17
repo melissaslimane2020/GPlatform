@@ -48,11 +48,8 @@ namespace GPlatform::Project
             };
             // create_directory (not create_directories) guarantees that an
             // unexpected pre-existing staging path is never merged or cleaned.
-            if (!std::filesystem::create_directory(staging, error) || error)
-            {
-                cleanup();
-                return false;
-            }
+            const bool createdStaging = std::filesystem::create_directory(staging, error);
+            if (!createdStaging || error) return false;
             std::filesystem::create_directories(staging / L"Assets", error);
             if (error) { cleanup(); return false; }
             std::filesystem::create_directories(staging / L"Scenes", error);
