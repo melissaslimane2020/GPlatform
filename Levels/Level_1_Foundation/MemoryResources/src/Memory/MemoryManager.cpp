@@ -28,7 +28,10 @@ MemoryResult MemoryManager::create_pool(std::string name,std::size_t block,std::
  if(normalized>std::numeric_limits<std::size_t>::max()-(alignment-1))return MemoryResult::failure(MemoryErrorCode::InvalidArgument,"Pool block alignment overflows size_t",name);
  normalized=(normalized+alignment-1)&~(alignment-1);
  if(normalized>std::numeric_limits<std::size_t>::max()/count)return MemoryResult::failure(MemoryErrorCode::InvalidArgument,"Pool capacity overflows size_t",name);
- const std::size_t bytes=normalized*count;
+ const std::size_t backing_bytes=normalized*count;
+ if (count > std::numeric_limits<std::size_t>::max() - backing_bytes)
+  return MemoryResult::failure(MemoryErrorCode::InvalidArgument,"Pool metadata size overflows size_t",name);
+ const std::size_t bytes=backing_bytes+count;
  const std::string category="pool:"+name;
  if(!governor_.set_category_limit(category,bytes))return MemoryResult::failure(MemoryErrorCode::InvalidArgument,"Pool quota cannot be reduced below active usage",name);
  auto reservation=governor_.try_reserve(category,bytes);
@@ -122,7 +125,7 @@ MemoryManager::pool_snapshot(std::string_view name) const {
  const auto stats = it->second.allocator->snapshot();
  return PoolSnapshot{it->first, stats.backing_bytes, stats.capacity_blocks,
   stats.available_blocks, stats.in_use_blocks, stats.peak_in_use_blocks,
-  stats.in_use_bytes, stats.peak_in_use_bytes, stats.acquire_failures};
+  stats.metadata_bytes, stats.in_use_bytes, stats.peak_in_use_bytes, stats.acquire_failures};
 }
 PoolAllocator* MemoryManager::pool(std::string_view name)noexcept{std::lock_guard l(mutex_);auto i=pools_.find(name);return i==pools_.end()?nullptr:i->second.allocator.get();}
 void* MemoryManager::allocate_from_pool(std::string_view name,std::size_t n,std::size_t a)noexcept{auto* p=pool(name);return p?p->allocate(n,a):nullptr;}
