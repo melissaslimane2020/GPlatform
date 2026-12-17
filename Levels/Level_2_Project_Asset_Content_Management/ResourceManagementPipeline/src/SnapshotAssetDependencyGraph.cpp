@@ -139,7 +139,8 @@ namespace GPlatform::Resources
             }
 
             bool AddMaterialLibrary(const Project::AssetRecord& meshRecord,
-                const std::filesystem::path& meshPath, const std::filesystem::path& libraryReference)
+                const Project::MeshAsset& mesh, const std::filesystem::path& meshPath,
+                const std::filesystem::path& libraryReference)
             {
                 const Project::AssetRecord* materialRecord = nullptr;
                 std::filesystem::path libraryPath;
@@ -157,6 +158,9 @@ namespace GPlatform::Resources
                 }
                 for (const auto& material : library->materials)
                 {
+                    const bool referencedByMesh = std::any_of(mesh.materials.begin(), mesh.materials.end(),
+                        [&](const Project::MaterialDefinition& value) { return value.name == material.name; });
+                    if (!referencedByMesh) continue;
                     if (!AddNode(*materialRecord, SnapshotAssetKind::Material, material.name)) return false;
                     AddEdge(meshRecord, SnapshotAssetKind::Mesh, *materialRecord,
                         SnapshotAssetKind::Material, {}, material.name);
@@ -243,12 +247,27 @@ namespace GPlatform::Resources
         }
 
         for (const auto& libraryPath : mesh.materialLibraryPaths)
-            if (!builder.AddMaterialLibrary(meshRecord, resolvedMesh.absolutePath, libraryPath))
+            if (!builder.AddMaterialLibrary(meshRecord, mesh, resolvedMesh.absolutePath, libraryPath))
                 return std::move(builder.graph);
 
         for (const auto& material : mesh.materials)
             if (!builder.AddMaterialSource(meshRecord, resolvedMesh.absolutePath, material))
                 return std::move(builder.graph);
+
+        if (!mesh.materialLibraryPaths.empty())
+        {
+            for (const auto& material : mesh.materials)
+            {
+                const auto binding = std::find_if(builder.graph.materialBindings.begin(),
+                    builder.graph.materialBindings.end(), [&](const SnapshotMaterialBinding& value)
+                    { return value.materialName == material.name; });
+                if (binding == builder.graph.materialBindings.end() || binding->materialAssetId.empty())
+                {
+                    builder.graph.error = "A mesh material name is missing from its indexed MTL libraries.";
+                    return std::move(builder.graph);
+                }
+            }
+        }
 
         return std::move(builder.graph);
     }
