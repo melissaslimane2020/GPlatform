@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <limits>
+#include <cstdint>
 #include <mutex>
 #include <typeindex>
 #include <vector>
@@ -20,12 +21,19 @@ class ResourceManager final {
         ResourceGeneration generation{1};
     };
 
+    const std::uint64_t registry_id_;
     mutable std::mutex mutex_;
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> free_;
 
 public:
-    ResourceManager() = default;
+    ResourceManager() : registry_id_(NextResourceRegistryId()) {
+        if (registry_id_ == 0) {
+            throw AllocationError("resource registry identity space exhausted");
+        }
+    }
+
+    std::uint64_t registry_id() const noexcept { return registry_id_; }
     ResourceManager(const ResourceManager&) = delete;
     ResourceManager& operator=(const ResourceManager&) = delete;
 
@@ -52,13 +60,13 @@ public:
         if (slot.generation == InvalidResourceGeneration) {
             slot.generation = 1;
         }
-        return {index, slot.generation};
+        return {index, slot.generation, registry_id_};
     }
 
     template<class T>
     std::shared_ptr<T> get(ResourceHandle<T> handle) const {
         std::lock_guard lock(mutex_);
-        if (!handle || handle.index >= slots_.size()) {
+        if (!handle || handle.registry_id != registry_id_ || handle.index >= slots_.size()) {
             return {};
         }
 
