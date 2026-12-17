@@ -695,7 +695,7 @@ namespace GPlatform::Project
         {
             result.outcome = MetadataExtractionOutcome::TimedOut;
             addDiagnostic(MetadataDiagnosticCode::ProviderDurationExceeded,
-                "Provider execution exceeded the duration budget after returning; synchronous Windows API calls cannot be preempted.", true);
+                "Total extraction elapsed time exceeded the duration budget; this is classified only after synchronous provider calls return and cannot preempt them.", true);
             return finish();
         }
         if (truncated || hasInvalidFields)
