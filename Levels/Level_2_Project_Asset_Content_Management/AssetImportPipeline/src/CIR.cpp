@@ -134,9 +134,8 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
     }
     const auto importStarted=std::chrono::steady_clock::now();
     const auto timeExceeded=[&]() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-importStarted).count() > static_cast<std::int64_t>(limits.maxImportDurationMilliseconds); };
-    CancellationProgressHandler progressHandler(cancellation);
     Assimp::Importer importer;
-    importer.SetProgressHandler(&progressHandler);
+    importer.SetProgressHandler(new CancellationProgressHandler(cancellation));
     importer.SetIOHandler(new CIRSandboxIO(resolver.ProjectRoot(),resolved.absolutePath,limits));
     const aiScene* scene=importer.ReadFile(resolved.absolutePath.string(),
         aiProcess_Triangulate|aiProcess_GenSmoothNormals|aiProcess_ValidateDataStructure);
