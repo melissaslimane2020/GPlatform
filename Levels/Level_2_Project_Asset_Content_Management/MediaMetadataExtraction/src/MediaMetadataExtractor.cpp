@@ -329,7 +329,8 @@ namespace GPlatform::Project
                         truncated = true;
                     const std::uint64_t encodedProfileBytes = static_cast<std::uint64_t>(profileBytes) * 2ULL;
                     const std::uint64_t profileTagBytes = std::string_view("ICC.ProfileHex").size() +
-                        encodedProfileBytes + std::string_view("ICC.ProfileBytes").size() + 16ULL;
+                        encodedProfileBytes + profileBytes +
+                        std::string_view("ICC.ProfileBytes").size() + 16ULL;
                     const std::uint64_t remaining = maximumMetadataBytes -
                         std::min(metadataBytes, maximumMetadataBytes);
                     const auto retainedTagCount = metadata.metadataTags.size();
