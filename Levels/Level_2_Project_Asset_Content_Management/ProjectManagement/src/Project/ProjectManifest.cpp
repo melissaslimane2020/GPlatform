@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <utility>
 #include <string>
+#include <set>
+#include <array>
 
 namespace
 {
@@ -16,6 +18,24 @@ namespace
         std::string result(static_cast<std::size_t>(size), '\0');
         WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), result.data(), size, nullptr, nullptr);
         return result;
+    }
+
+
+    bool IsCanonicalGuid(const std::string& value)
+    {
+        if (value.size() != 36) return false;
+        for (std::size_t i = 0; i < value.size(); ++i)
+        {
+            if (i == 8 || i == 13 || i == 18 || i == 23)
+            {
+                if (value[i] != '-') return false;
+                continue;
+            }
+            const unsigned char ch = static_cast<unsigned char>(value[i]);
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+                (ch >= 'A' && ch <= 'F'))) return false;
+        }
+        return true;
     }
 
     std::wstring FromUtf8(const std::string& value)
@@ -93,6 +113,11 @@ namespace GPlatform::Project
     {
         try
         {
+            std::error_code sizeError;
+            const auto fileSize = std::filesystem::file_size(path, sizeError);
+            constexpr std::uintmax_t MaximumManifestBytes = 1024 * 1024;
+            if (sizeError || fileSize == 0 || fileSize > MaximumManifestBytes) return false;
+
             std::ifstream file(path, std::ios::binary);
             std::string signature;
             unsigned version = 0;
@@ -102,22 +127,37 @@ namespace GPlatform::Project
 
             ProjectManifest candidate;
             candidate.version = CurrentVersion;
+            std::set<std::string> seen;
             std::string key, value;
             while (file >> key)
             {
-                if (!(file >> std::quoted(value))) return false;
+                if (!seen.insert(key).second || !(file >> std::quoted(value))) return false;
+                if (value.size() > MaximumManifestBytes) return false;
                 if (key == "id") candidate.id = value;
                 else if (key == "name") candidate.name = FromUtf8(value);
                 else if (key == "start_scene") candidate.startScene = FromUtf8(value);
                 else if (key == "asset_directory") candidate.assetDirectory = FromUtf8(value);
                 else if (key == "start_timeline") candidate.startTimeline = FromUtf8(value);
+                else return false; // Unknown keys are rejected for deterministic semantics.
             }
-            if (candidate.id.empty() || candidate.name.empty() || candidate.assetDirectory.empty() ||
-                candidate.startTimeline.empty())
+            if (!file.eof() || !IsCanonicalGuid(candidate.id) || candidate.name.empty() ||
+                candidate.name.size() > 1024 || candidate.assetDirectory.empty() ||
+                candidate.assetDirectory.size() > 32767 || candidate.startTimeline.empty() ||
+                candidate.startTimeline.size() > 32767 || candidate.startScene.empty() ||
+                candidate.startScene.size() > 32767)
                 return false;
+            if (version >= 2 &&
+                (!seen.contains("start_scene") || !seen.contains("asset_directory") ||
+                 !seen.contains("start_timeline")))
+                return false;
+            if (!seen.contains("id") || !seen.contains("name") ||
+                !seen.contains("asset_directory") || !seen.contains("start_timeline"))
+                return false;
+
             output = std::move(candidate);
             return true;
         }
         catch (...) { return false; }
     }
+
 }
