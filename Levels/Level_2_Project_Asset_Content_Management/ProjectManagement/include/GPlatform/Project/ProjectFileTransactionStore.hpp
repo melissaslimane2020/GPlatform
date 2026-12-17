@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace GPlatform::Project
@@ -12,7 +14,9 @@ namespace GPlatform::Project
     {
     public:
         [[nodiscard]] static bool Begin(const std::filesystem::path& projectRoot,
-            const std::vector<std::filesystem::path>& relativeFiles) noexcept;
+            const std::vector<std::filesystem::path>& relativeFiles,
+            const std::string& registryProjectId = {},
+            std::uint64_t registryGeneration = 0) noexcept;
         [[nodiscard]] static bool Commit(const std::filesystem::path& projectRoot) noexcept;
         [[nodiscard]] static bool Recover(const std::filesystem::path& projectRoot) noexcept;
         [[nodiscard]] static bool UndoLast(const std::filesystem::path& projectRoot) noexcept;
