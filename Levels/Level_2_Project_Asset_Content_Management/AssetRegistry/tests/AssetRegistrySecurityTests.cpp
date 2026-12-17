@@ -228,8 +228,8 @@ int main()
     // stream prefix. It must load without consuming v7's stream extension.
     {
         std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
-        index << "# GPLATFORM_ASSET_INDEX 6\\n"
-            << std::quoted(secondTypedReload.CaptureSnapshot()->registryNamespace.projectId.value) << '\\n';
+        index << "# GPLATFORM_ASSET_INDEX 6\n"
+            << std::quoted(secondTypedReload.CaptureSnapshot()->registryNamespace.projectId.value) << '\n';
         index << std::quoted(std::string("Assets/nested/one-pixel.png")) << ' '
             << std::quoted(secondTypedRecord->id) << ' '
             << static_cast<unsigned>(AssetType::Texture) << ' '
@@ -255,7 +255,7 @@ int main()
             << std::quoted(EncodeFixtureString("legacy")) << ' '
             << std::quoted(EncodeFixtureString("present")) << ' '
             << std::quoted(EncodeFixtureString("present")) << ' '
-            << std::quoted(EncodeFixtureString("none")) << " 0 0 0\\n";
+            << std::quoted(EncodeFixtureString("none")) << " 0 0 0\n";
         Require(static_cast<bool>(index), "Could not write legacy v6 stream fixture.");
     }
     AssetRegistry legacyV6Reload;
