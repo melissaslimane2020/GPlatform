@@ -203,6 +203,8 @@ namespace GPlatform::Resources
                     if (!AddTexture(meshRecord, SnapshotAssetKind::Mesh, meshPath,
                         source.diffuseTexture, binding.textureAssetId))
                         return false;
+                    AddEdge(materialId, SnapshotAssetKind::Material, binding.textureAssetId,
+                        SnapshotAssetKind::Texture, "embedded");
                     auto copy = std::make_shared<Project::MaterialDefinition>(
                         *graph.nodes[materialNodeIndex].embeddedMaterial);
                     copy->diffuseTextureAssetId = binding.textureAssetId;
