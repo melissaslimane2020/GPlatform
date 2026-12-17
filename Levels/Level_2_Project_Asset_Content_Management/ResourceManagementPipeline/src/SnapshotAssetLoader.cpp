@@ -57,6 +57,9 @@ namespace GPlatform::Resources
                 found->materialAssetId = binding.materialAssetId;
                 found->materialAssetVariant = binding.materialVariant;
                 found->diffuseTextureAssetId = binding.textureAssetId;
+                // The immutable dependency node owns embedded image bytes now.
+                // Do not retain a second copy through the parent Mesh payload.
+                found->embeddedDiffuseTexture.reset();
             }
             result->dependencies = std::move(dependencyGraph);
 
