@@ -26,21 +26,29 @@ int main(){
  TemporaryDirectory temp; const auto root=temp.Path();
  WriteFile(root/"Assets"/"Models"/"mesh.obj","v 0 0 0\n");
  WriteFile(root/"Assets"/"Textures"/"albedo map.png","image");
- WriteFile(root/"outside.obj","outside");
+ WriteFile(root.parent_path()/"outside.obj","outside");
  SecureAssetPathResolver resolver(root); assert(resolver.IsReady());
  ImportLimits limits; ResolvedAssetFile resolved; ImportDiagnostic diagnostic;
  assert(resolver.ResolveProjectFile("Assets/Models/mesh.obj",limits,resolved,diagnostic));
  assert(resolved.sizeBytes==8); assert(resolved.absolutePath.filename()=="mesh.obj");
  assert(!resolver.ResolveProjectFile("../outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::PathTraversalRejected);
- assert(!resolver.ResolveProjectFile(root/"outside.obj",limits,resolved,diagnostic));
+ assert(!resolver.ResolveProjectFile(root.parent_path()/"outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::AbsolutePathRejected);
  assert(!resolver.ResolveProjectFile("Assets/Missing.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::SourceNotFound);
  assert(resolver.ResolveDependencyFile(root/"Assets"/"Models"/"mesh.obj","../Textures/albedo map.png",limits,resolved,diagnostic));
  assert(resolved.absolutePath.filename()=="albedo map.png");
- assert(!resolver.ResolveDependencyFile(root/"Assets"/"Models"/"mesh.obj","../../outside.obj",limits,resolved,diagnostic));
+ assert(!resolver.ResolveDependencyFile(root/"Assets"/"Models"/"mesh.obj","../../../outside.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::PathOutsideProject);
+ assert(!resolver.ResolveProjectFile("https://example.invalid/model.obj",limits,resolved,diagnostic));
+ assert(diagnostic.code==ImportError::AbsolutePathRejected);
+ std::error_code symlinkError;
+ std::filesystem::create_symlink(root.parent_path()/"outside.obj",root/"Assets"/"Models"/"escape.obj",symlinkError);
+ if(!symlinkError) {
+  assert(!resolver.ResolveProjectFile("Assets/Models/escape.obj",limits,resolved,diagnostic));
+  assert(diagnostic.code==ImportError::PathOutsideProject);
+ }
  limits.maxSourceFileBytes=4;
  assert(!resolver.ResolveProjectFile("Assets/Models/mesh.obj",limits,resolved,diagnostic));
  assert(diagnostic.code==ImportError::SourceTooLarge);
