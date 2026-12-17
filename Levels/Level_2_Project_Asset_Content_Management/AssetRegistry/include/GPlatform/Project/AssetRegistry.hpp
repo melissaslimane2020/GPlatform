@@ -76,6 +76,7 @@ namespace GPlatform::Project
     struct AssetRegistrySnapshot
     {
         std::uint64_t generation = 0;
+        RegistryNamespace registryNamespace;
         std::vector<AssetRecord> assets;
         std::unordered_map<std::string, std::size_t> byId;
         std::unordered_map<std::wstring, std::size_t> byPath;
@@ -106,6 +107,7 @@ namespace GPlatform::Project
     private:
         mutable std::shared_mutex m_mutex;
         std::uint64_t m_generation = 0;
+        RegistryNamespace m_registryNamespace;
         std::vector<AssetRecord> m_assets;
     };
 }
