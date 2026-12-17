@@ -1,11 +1,8 @@
 #include "GPlatform/Project/MediaProcessingService.hpp"
+#include "GPlatform/Project/IMediaProcessingBackend.hpp"
 #include "GPlatform/Project/MediaMetadataExtractor.hpp"
 #include "GPlatform/Media/MediaFoundationDecoder.hpp"
 
-#include <Windows.h>
-#include <bcrypt.h>
-#include <wincodec.h>
-#include <wrl/client.h>
 
 #include <algorithm>
 #include <array>
@@ -22,8 +19,6 @@ namespace GPlatform::Project
 {
     namespace
     {
-        using Microsoft::WRL::ComPtr;
-
         bool IsWithin(const std::filesystem::path& candidate, const std::filesystem::path& parent)
         {
             std::error_code error;
@@ -50,16 +45,6 @@ namespace GPlatform::Project
             return true;
         }
 
-        bool PublishAtomically(const std::filesystem::path& temporary,
-            const std::filesystem::path& destination)
-        {
-            if (MoveFileExW(temporary.c_str(), destination.c_str(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
-            std::error_code ignored;
-            std::filesystem::remove(temporary, ignored);
-            return false;
-        }
-
         bool IsSafeAssetId(const std::string& value)
         {
             return !value.empty() && value.size() <= 128 &&
@@ -68,118 +53,6 @@ namespace GPlatform::Project
                     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
                         (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
                 });
-        }
-
-        bool ComputeSha256(const std::filesystem::path& path, const std::atomic_bool& cancelled,
-            std::string& output, const auto& progress)
-        {
-            BCRYPT_ALG_HANDLE algorithm = nullptr;
-            BCRYPT_HASH_HANDLE hash = nullptr;
-            DWORD objectLength = 0, resultLength = 0;
-            std::vector<UCHAR> object;
-            std::array<UCHAR, 32> digest{};
-            if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
-                return false;
-            const auto close = [&]
-            {
-                if (hash) BCryptDestroyHash(hash);
-                if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
-            };
-            if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH,
-                reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &resultLength, 0) < 0 ||
-                objectLength == 0)
-            { close(); return false; }
-            object.resize(objectLength);
-            if (BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) < 0)
-            { close(); return false; }
-
-            std::error_code sizeError;
-            const auto totalBytes = std::filesystem::file_size(path, sizeError);
-            std::ifstream input(path, std::ios::binary);
-            if (!input) { close(); return false; }
-            std::array<char, 1024 * 1024> buffer{};
-            std::uint64_t processed = 0;
-            while (input)
-            {
-                if (cancelled.load(std::memory_order_relaxed)) { close(); return false; }
-                input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-                const auto count = input.gcount();
-                if (count > 0)
-                {
-                    if (BCryptHashData(hash, reinterpret_cast<PUCHAR>(buffer.data()),
-                        static_cast<ULONG>(count), 0) < 0)
-                    { close(); return false; }
-                    processed += static_cast<std::uint64_t>(count);
-                    if (!sizeError && totalBytes != 0)
-                        progress(static_cast<unsigned>(std::min<std::uint64_t>(35, processed * 35 / totalBytes)));
-                }
-            }
-            if (!input.eof() || cancelled.load(std::memory_order_relaxed) ||
-                BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) < 0)
-            { close(); return false; }
-            close();
-            static constexpr char digits[] = "0123456789abcdef";
-            output.resize(digest.size() * 2);
-            for (std::size_t i = 0; i < digest.size(); ++i)
-            {
-                output[i * 2] = digits[digest[i] >> 4];
-                output[i * 2 + 1] = digits[digest[i] & 0x0f];
-            }
-            progress(35);
-            return true;
-        }
-
-        bool WritePngThumbnail(const std::filesystem::path& source,
-            const std::filesystem::path& destination, const std::atomic_bool& cancelled)
-        {
-            if (cancelled.load(std::memory_order_relaxed)) return false;
-            const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            const bool uninitialize = SUCCEEDED(initialized);
-            if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) return false;
-            struct ComCleanup { bool active; ~ComCleanup() { if (active) CoUninitialize(); } } cleanup{uninitialize};
-
-            ComPtr<IWICImagingFactory> factory;
-            ComPtr<IWICBitmapDecoder> decoder;
-            ComPtr<IWICBitmapFrameDecode> frame;
-            ComPtr<IWICBitmapScaler> scaler;
-            ComPtr<IWICFormatConverter> converter;
-            ComPtr<IWICStream> stream;
-            ComPtr<IWICBitmapEncoder> encoder;
-            ComPtr<IWICBitmapFrameEncode> frameEncoder;
-            ComPtr<IPropertyBag2> properties;
-            if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                IID_PPV_ARGS(&factory))) ||
-                FAILED(factory->CreateDecoderFromFilename(source.c_str(), nullptr, GENERIC_READ,
-                    WICDecodeMetadataCacheOnLoad, &decoder)) ||
-                FAILED(decoder->GetFrame(0, &frame))) return false;
-
-            UINT width = 0, height = 0;
-            if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 ||
-                width > 32768 || height > 32768) return false;
-            constexpr UINT maxDimension = 512;
-            const double scale = std::min(1.0, static_cast<double>(maxDimension) /
-                static_cast<double>((std::max)(width, height)));
-            const UINT targetWidth = (std::max)(1U, static_cast<UINT>(std::lround(width * scale)));
-            const UINT targetHeight = (std::max)(1U, static_cast<UINT>(std::lround(height * scale)));
-            const std::uint64_t bytes = static_cast<std::uint64_t>(targetWidth) * targetHeight * 4;
-            if (bytes > 4ULL * 1024ULL * 1024ULL || cancelled.load(std::memory_order_relaxed)) return false;
-
-            if (FAILED(factory->CreateBitmapScaler(&scaler)) ||
-                FAILED(scaler->Initialize(frame.Get(), targetWidth, targetHeight, WICBitmapInterpolationModeFant)) ||
-                FAILED(factory->CreateFormatConverter(&converter)) ||
-                FAILED(converter->Initialize(scaler.Get(), GUID_WICPixelFormat32bppBGRA,
-                    WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom)) ||
-                FAILED(factory->CreateStream(&stream)) ||
-                FAILED(stream->InitializeFromFilename(destination.c_str(), GENERIC_WRITE)) ||
-                FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
-                FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
-                FAILED(encoder->CreateNewFrame(&frameEncoder, &properties)) ||
-                FAILED(frameEncoder->Initialize(properties.Get()) ) ||
-                FAILED(frameEncoder->SetSize(targetWidth, targetHeight)) ||
-                FAILED(frameEncoder->SetPixelFormat(&GUID_WICPixelFormat32bppBGRA)) ||
-                FAILED(frameEncoder->WriteSource(converter.Get(), nullptr)) ||
-                FAILED(frameEncoder->Commit()) || FAILED(encoder->Commit())) return false;
-            return !cancelled.load(std::memory_order_relaxed);
         }
 
         template<class T> bool ReadValue(std::ifstream& file, T& value)
@@ -439,6 +312,11 @@ namespace GPlatform::Project
         std::atomic_bool cancelled{false};
     };
 
+    MediaProcessingService::MediaProcessingService(std::unique_ptr<IMediaProcessingBackend> backend)
+        : m_backend(backend ? std::move(backend) : CreateDefaultMediaProcessingBackend())
+    {
+    }
+
     MediaProcessingService::~MediaProcessingService()
     {
         Shutdown();
@@ -448,7 +326,7 @@ namespace GPlatform::Project
         const std::filesystem::path& assetDirectory, std::size_t workerCount)
     {
         std::unique_lock lock(m_mutex);
-        if (m_accepting || !m_workers.empty()) return false;
+        if (m_accepting || !m_workers.empty() || !m_backend) return false;
         std::error_code error;
         m_projectRoot = std::filesystem::weakly_canonical(projectRoot, error);
         if (error || m_projectRoot.empty()) return false;
@@ -663,7 +541,7 @@ namespace GPlatform::Project
             std::vector<float> waveformRms;
             std::vector<std::string> warnings;
             std::string digest;
-            if (!ComputeSha256(job->sourcePath, job->cancelled, digest, progress))
+            if (!m_backend || !m_backend->ComputeSha256(job->sourcePath, job->cancelled, digest, progress))
             {
                 if (job->cancelled.load()) { finishCancelled(); return; }
                 std::scoped_lock lock(m_mutex);
@@ -707,9 +585,9 @@ namespace GPlatform::Project
                 {
                     auto temporary = thumbnail;
                     temporary += ".tmp-" + std::to_string(job->result.jobId);
-                    if (WritePngThumbnail(job->sourcePath, temporary, job->cancelled) &&
+                    if (m_backend->WriteImageThumbnail(job->sourcePath, temporary, job->cancelled) &&
                         !job->cancelled.load(std::memory_order_relaxed) &&
-                        PublishAtomically(temporary, thumbnail))
+                        m_backend->PublishAtomically(temporary, thumbnail))
                     {
                         thumbnailPath = thumbnail;
                         (void)m_artifactCache.Register(cacheKey, "thumbnail.png");
@@ -741,7 +619,7 @@ namespace GPlatform::Project
                          BuildDecodedWaveform(job->sourcePath, temporary, job->cancelled,
                             metadata.duration100ns, waveformPeaks, waveformRms));
                     if (generated && !job->cancelled.load(std::memory_order_relaxed) &&
-                        PublishAtomically(temporary, waveform))
+                        m_backend->PublishAtomically(temporary, waveform))
                     {
                         waveformPath = waveform;
                         (void)m_artifactCache.Register(cacheKey, "waveform.bin");
@@ -755,7 +633,31 @@ namespace GPlatform::Project
                 }
             }
             else if (type == AssetType::Video)
-                warnings.emplace_back("Video frame thumbnail generation is not yet implemented.");
+            {
+                const auto thumbnail = artifactDirectory / L"thumbnail.png";
+                if (m_artifactCache.Lookup(cacheKey, "thumbnail.png", thumbnailPath))
+                {
+                    // A prior job already published the decoded first-frame thumbnail.
+                }
+                else
+                {
+                    auto temporary = thumbnail;
+                    temporary += ".tmp-" + std::to_string(job->result.jobId);
+                    if (m_backend && m_backend->WriteVideoThumbnail(job->sourcePath, temporary, job->cancelled) &&
+                        !job->cancelled.load(std::memory_order_relaxed) &&
+                        m_backend->PublishAtomically(temporary, thumbnail))
+                    {
+                        thumbnailPath = thumbnail;
+                        (void)m_artifactCache.Register(cacheKey, "thumbnail.png");
+                    }
+                    else
+                    {
+                        std::filesystem::remove(temporary, error);
+                        if (!job->cancelled.load())
+                            warnings.emplace_back("Video decoding, frame conversion, or atomic PNG publication failed.");
+                    }
+                }
+            }
 
             if (job->cancelled.load(std::memory_order_relaxed))
             { finishCancelled(); return; }
