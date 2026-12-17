@@ -3,6 +3,7 @@
 #include "GPlatform/Project/AssetRegistry.hpp"
 
 #include <filesystem>
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <utility>
@@ -24,14 +25,26 @@ namespace GPlatform::Project
         using Extractor = std::function<bool(const std::filesystem::path& projectRoot,
             const std::filesystem::path& assetPath,
             std::vector<AssetDependencyReference>&, std::string&)>;
+        using FileReadCallback = std::function<bool(const std::filesystem::path& projectRelativePath,
+            std::vector<std::byte>& bytes, std::string& error)>;
+        using SecureExtractor = std::function<bool(const std::filesystem::path& projectRoot,
+            const std::filesystem::path& assetPath, const FileReadCallback& read,
+            std::vector<AssetDependencyReference>&, std::string&)>;
 
         DependencyExtractorRegistry();
         [[nodiscard]] bool Register(AssetType type, Extractor extractor);
+        [[nodiscard]] bool RegisterSecure(AssetType type, SecureExtractor extractor);
         [[nodiscard]] bool Extract(AssetType type, const std::filesystem::path& projectRoot,
             const std::filesystem::path& assetPath,
+            std::vector<AssetDependencyReference>& dependencies, std::string& error) const;
+        // Requires every source and external dependency read to use the supplied pinned reader.
+        // It deliberately fails if only an unsafe legacy extractor is registered.
+        [[nodiscard]] bool ExtractSecure(AssetType type, const std::filesystem::path& projectRoot,
+            const std::filesystem::path& assetPath, const FileReadCallback& read,
             std::vector<AssetDependencyReference>& dependencies, std::string& error) const;
 
     private:
         std::vector<std::pair<AssetType, Extractor>> m_extractors;
+        std::vector<std::pair<AssetType, SecureExtractor>> m_secureExtractors;
     };
 }
