@@ -170,6 +170,42 @@ int main()
         std::get<std::uint64_t>(secondTypedRecord->metadata.typedMetadataTags[2].value) == 42 &&
         secondTypedRecord->metadata.fieldProvenance.size() == 1,
         "Typed metadata and provenance were not stable across repeated registry serialization.");
+    // A v5 record has no typed-tag/provenance suffix. It must still load,
+    // then re-extract because it has no provenance, and be rewritten as v6.
+    {
+        std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
+        index << "# GPLATFORM_ASSET_INDEX 5\\n"
+            << std::quoted(secondTypedReload.CaptureSnapshot()->registryNamespace.projectId.value) << '\\n';
+        index << std::quoted(std::string("Assets/nested/one-pixel.png")) << ' '
+            << std::quoted(secondTypedRecord->id) << ' '
+            << static_cast<unsigned>(AssetType::Texture) << ' '
+            << secondTypedRecord->sizeBytes << ' ' << secondTypedRecord->modifiedTime << ' '
+            << secondTypedRecord->metadata.duration100ns << ' '
+            << secondTypedRecord->metadata.width << ' ' << secondTypedRecord->metadata.height << ' '
+            << secondTypedRecord->metadata.frameRateNumerator << ' '
+            << secondTypedRecord->metadata.frameRateDenominator << ' '
+            << secondTypedRecord->metadata.audioSampleRate << ' '
+            << secondTypedRecord->metadata.audioChannels << ' '
+            << secondTypedRecord->metadata.audioBitsPerSample << ' '
+            << std::quoted(secondTypedRecord->metadata.videoCodec) << ' '
+            << std::quoted(secondTypedRecord->metadata.audioCodec) << ' '
+            << (secondTypedRecord->metadata.imageMetadataAvailable ? 1 : 0) << ' '
+            << (secondTypedRecord->metadata.mediaMetadataAvailable ? 1 : 0) << ' '
+            << std::quoted(secondTypedRecord->metadata.sha256) << " 0 0\\n";
+        Require(static_cast<bool>(index), "Could not write legacy v5 metadata fixture.");
+    }
+    AssetRegistry legacyV5Reload;
+    Require(legacyV5Reload.Scan(root, L"Assets"),
+        "AssetRegistry must continue to load and migrate a v5 metadata index.");
+    const auto* migratedV5Record = legacyV5Reload.FindByPath(L"Assets/nested/one-pixel.png");
+    Require(migratedV5Record && !migratedV5Record->metadata.fieldProvenance.empty(),
+        "A v5 record without provenance must be re-extracted during migration.");
+    {
+        std::ifstream index(root / L".gplatform-assets", std::ios::binary);
+        std::string header;
+        Require(std::getline(index, header) && header == "# GPLATFORM_ASSET_INDEX 6",
+            "A successfully migrated v5 index must be rewritten using v6.");
+    }
 
     const auto* indexed = typedReload.FindByPath(L"Assets/nested/asset.bin");
     Require(indexed != nullptr, "Asset under the configured root was not indexed.");
