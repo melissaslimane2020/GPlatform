@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -106,6 +107,31 @@ void TestLegacyV1ConfigurationRemainsReadable() {
     assert(decoded.Value().at("unset").IsNull());
 }
 
+void TestFileStoreCanReplaceExistingConfiguration() {
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "gplatform_configuration_roundtrip_test.gpc";
+    std::error_code cleanupError;
+    std::filesystem::remove(filePath, cleanupError);
+
+    auto store = CreateFileConfigurationStore(filePath.string());
+    ConfigurationSnapshot first;
+    first.revision = 1;
+    first.values.emplace("generation", ConfigurationValue(std::int64_t{1}));
+    assert(store->Save(first));
+
+    ConfigurationSnapshot second;
+    second.revision = 2;
+    second.values.emplace("generation", ConfigurationValue(std::int64_t{2}));
+    second.values.emplace("nested", ConfigurationValue(ConfigurationValue::Array{true, 3.5, "value"}));
+    assert(store->Save(second));
+
+    const auto loaded = store->Load();
+    assert(loaded);
+    assert(loaded.Value().values == second.values);
+
+    std::filesystem::remove(filePath, cleanupError);
+}
+
 void TestNonFiniteNumbersCannotBeSerialized() {
     ConfigurationValue::Object values;
     values.emplace("not-a-number", ConfigurationValue(std::numeric_limits<double>::quiet_NaN()));
@@ -120,6 +146,7 @@ int main() {
     TestNestedLosslessSerializationRoundTrip();
     TestMalformedDocumentsAreRejected();
     TestLegacyV1ConfigurationRemainsReadable();
+    TestFileStoreCanReplaceExistingConfiguration();
     TestNonFiniteNumbersCannotBeSerialized();
     return 0;
 }
