@@ -520,7 +520,8 @@ namespace GPlatform::Project
     {
         std::error_code error;
         const auto status = std::filesystem::symlink_status(m_persistencePath, error);
-        if (error == std::errc::no_such_file_or_directory) return true;
+        if (error == std::errc::no_such_file_or_directory ||
+            (!error && status.type() == std::filesystem::file_type::not_found)) return true;
         if (error || std::filesystem::is_symlink(status) ||
             !std::filesystem::is_regular_file(status)) return false;
         const auto fileSize = std::filesystem::file_size(m_persistencePath, error);
