@@ -13,6 +13,8 @@
 #include <mutex>
 #include <set>
 #include <system_error>
+#include <type_traits>
+#include <iterator>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -215,19 +217,41 @@ namespace GPlatform::Scene
             return true;
         }
 
-        [[nodiscard]] bool ClearHistory(const std::string& sceneId) noexcept
+        [[nodiscard]] bool ClearHistory(const std::string& sceneId)
         {
             std::scoped_lock lock(m_mutex);
             const auto found = m_histories.find(sceneId);
             if (found == m_histories.end()) return false;
             if (!m_storageDirectory.empty())
             {
+                std::vector<std::pair<std::filesystem::path, std::filesystem::path>> staged;
                 std::error_code ec;
                 for (const auto& snapshot : found->second.snapshots)
                 {
-                    std::filesystem::remove(SnapshotPath(snapshot.info.sceneId, snapshot.info.id), ec);
-                    if (ec) return false;
+                    const auto original = m_storageDirectory / SnapshotPath(snapshot.info.sceneId, snapshot.info.id);
+                    if (!std::filesystem::exists(original, ec) || ec) continue;
+                    const auto tombstone = std::filesystem::path(original.string() + ".delete.tmp");
+                    std::filesystem::rename(original, tombstone, ec);
+                    if (ec)
+                    {
+                        for (auto it = staged.rbegin(); it != staged.rend(); ++it)
+                        {
+                            std::error_code rollbackError;
+                            std::filesystem::rename(it->second, it->first, rollbackError);
+                        }
+                        return false;
+                    }
+                    staged.emplace_back(original, tombstone);
                 }
+                // Once every record is hidden from recovery, the logical clear is
+                // committed. Failed physical cleanup leaves only ignored tombstones.
+                m_histories.erase(found);
+                for (const auto& item : staged)
+                {
+                    std::error_code cleanupError;
+                    std::filesystem::remove(item.second, cleanupError);
+                }
+                return true;
             }
             m_histories.erase(found);
             return true;
@@ -497,11 +521,13 @@ namespace GPlatform::Scene
                 !ReadInteger(input, changed) || !ReadInteger(input, deleted) ||
                 !ReadInteger(input, payloadSize) || !ReadInteger(input, baseline))
             { error = "Unsupported format version or malformed snapshot envelope."; return false; }
+            const auto payloadOffset = input.tellg();
             if (snapshot.info.sceneId.empty() || snapshot.info.id.empty() ||
                 baseline > 1 || payloadSize > MaxSnapshotPayloadBytes ||
                 changed > std::numeric_limits<std::size_t>::max() ||
                 deleted > std::numeric_limits<std::size_t>::max() ||
-                payloadSize != fileSize - static_cast<std::uint64_t>(input.tellg()))
+                payloadOffset < 0 || static_cast<std::uint64_t>(payloadOffset) > fileSize ||
+                payloadSize != fileSize - static_cast<std::uint64_t>(payloadOffset))
             { error = "Snapshot metadata or payload length is outside valid bounds."; return false; }
             snapshot.info.changedEntities = static_cast<std::size_t>(changed);
             snapshot.info.deletedEntities = static_cast<std::size_t>(deleted);
