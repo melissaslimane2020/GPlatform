@@ -30,7 +30,7 @@ void TestPathAndValidation() {
 
 void TestTransactionAndSnapshot() {
     ConfigurationService service;
-    ConfigurationTransaction transaction;
+    auto transaction = service.BeginTransaction();
     transaction.Set("audio.volume", 0.75);
     assert(service.Commit(transaction));
     assert(transaction.Committed());
@@ -40,6 +40,26 @@ void TestTransactionAndSnapshot() {
     const auto value = snapshot.values.find("audio.volume");
     assert(value != snapshot.values.end());
     assert(std::get<double>(value->second.Data()) == 0.75);
+}
+
+void TestStaleTransactionsAreRejectedWithoutPublishing() {
+    ConfigurationService service;
+    auto winner = service.BeginTransaction();
+    auto stale = service.BeginTransaction();
+
+    winner.Set("render.quality", std::int64_t{3});
+    assert(service.Commit(winner));
+
+    stale.Set("render.quality", std::int64_t{1});
+    stale.Set("render.shadows", true);
+    const auto rejected = service.Commit(stale);
+    assert(!rejected);
+    assert(rejected.Error().code == ConfigurationErrorCode::Conflict);
+
+    const auto snapshot = service.Snapshot();
+    assert(snapshot.revision == 1);
+    assert(std::get<std::int64_t>(snapshot.values.at("render.quality").Data()) == 3);
+    assert(snapshot.values.find("render.shadows") == snapshot.values.end());
 }
 
 void TestNestedLosslessSerializationRoundTrip() {
@@ -143,6 +163,7 @@ void TestNonFiniteNumbersCannotBeSerialized() {
 int main() {
     TestPathAndValidation();
     TestTransactionAndSnapshot();
+    TestStaleTransactionsAreRejectedWithoutPublishing();
     TestNestedLosslessSerializationRoundTrip();
     TestMalformedDocumentsAreRejected();
     TestLegacyV1ConfigurationRemainsReadable();
