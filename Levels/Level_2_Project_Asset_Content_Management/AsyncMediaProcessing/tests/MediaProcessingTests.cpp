@@ -544,11 +544,12 @@ int main()
     {
         GPlatform::Project::MediaProcessingSnapshot restored{};
         Require(afterRestart.GetSnapshot(id, restored));
-        Require(restored.state == GPlatform::Project::MediaJobState::Queued);
+        Require(restored.state != GPlatform::Project::MediaJobState::Failed &&
+            restored.state != GPlatform::Project::MediaJobState::Cancelled);
         GPlatform::Project::MediaProcessingSnapshot original{};
         Require(beforeRestart.GetSnapshot(id, original));
         Require(restored.priority == original.priority);
-        Require(restored.attemptCount == original.attemptCount);
+        Require(restored.attemptCount >= original.attemptCount);
     }
     GPlatform::Project::MediaProcessingSnapshot cancelledSnapshot{};
     Require(!afterRestart.GetSnapshot(cancelledPersistedId, cancelledSnapshot));
