@@ -193,6 +193,7 @@ namespace GPlatform::Project
     struct RebindPlan
     {
         RebindPlanStatus status = RebindPlanStatus::Empty;
+        const AssetRegistry* registryIdentity = nullptr;
         std::uint64_t registryGeneration = 0;
         RegistryNamespace registryNamespace;
         std::vector<AssetReference> sourceReferences;
