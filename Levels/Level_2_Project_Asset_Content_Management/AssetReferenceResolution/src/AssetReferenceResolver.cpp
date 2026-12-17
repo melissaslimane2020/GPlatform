@@ -421,6 +421,7 @@ namespace GPlatform::Project
             }
 
             bool guidConflict = false;
+            AssetReferenceStatus guidConflictStatus = AssetReferenceStatus::Missing;
             if (!reference.assetGuid.empty())
             {
                 if (const auto* byGuid = snapshot.FindById(reference.assetGuid))
@@ -435,6 +436,7 @@ namespace GPlatform::Project
                             return result;
                         }
                         guidConflict = true;
+                        guidConflictStatus = AssetReferenceStatus::TypeMismatch;
                     }
                     if (digest && !guidConflict)
                     {
@@ -454,6 +456,7 @@ namespace GPlatform::Project
                                 return result;
                             }
                             guidConflict = true;
+                            guidConflictStatus = AssetReferenceStatus::ContentMismatch;
                         }
                     }
 
@@ -472,6 +475,13 @@ namespace GPlatform::Project
                         return result;
                     }
                 }
+            }
+
+            if (guidConflict && !digest)
+            {
+                result.status = guidConflictStatus;
+                result.candidateCount = 1;
+                return result;
             }
 
             if (!guidConflict && policy.allowLegacyPath && !reference.lastKnownRelativePath.empty())
@@ -567,7 +577,7 @@ namespace GPlatform::Project
                 }
             }
 
-            result.status = AssetReferenceStatus::Missing;
+            result.status = guidConflict ? guidConflictStatus : AssetReferenceStatus::Missing;
             return result;
         }
         catch (...)
