@@ -63,6 +63,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Mana
 # Media metadata extraction owns its metadata contract and decoder-backed implementation.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/MediaMetadataExtraction
     ${CMAKE_CURRENT_BINARY_DIR}/MediaMetadataExtraction)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatform::MediaMetadataExtraction)
 
 # System 89 Content Browser owns its project asset browsing and file-operation service in Level 10.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/ContentBrowser
