@@ -130,6 +130,7 @@ namespace GPlatform::Project
             switch (type)
             {
             case VT_LPWSTR: return "VT_LPWSTR";
+            case VT_LPSTR: return "VT_LPSTR";
             case VT_BSTR: return "VT_BSTR";
             case VT_I1: return "VT_I1";
             case VT_I2: return "VT_I2";
@@ -149,7 +150,7 @@ namespace GPlatform::Project
             }
         }
 
-        bool MakeTypedMetadataValue(const PROPVARIANT& source, MetadataValue& value)
+        bool MakeTypedMetadataValue(const PROPVARIANT& source, MetadataValue& value, const wchar_t* convertedText)
         {
             switch (source.vt)
             {
@@ -158,6 +159,9 @@ namespace GPlatform::Project
                 return !std::get<std::string>(value).empty();
             case VT_BSTR:
                 value = WideToUtf8(source.bstrVal);
+                return !std::get<std::string>(value).empty();
+            case VT_LPSTR:
+                value = WideToUtf8(convertedText);
                 return !std::get<std::string>(value).empty();
             case VT_I1: value = static_cast<std::int64_t>(source.cVal); return true;
             case VT_I2: value = static_cast<std::int64_t>(source.iVal); return true;
@@ -320,7 +324,7 @@ namespace GPlatform::Project
                                         metadataBytes += tagBytes;
                                         metadata.metadataTags.emplace_back(key, encoded);
                                         MetadataValue typedValue{};
-                                        if (MakeTypedMetadataValue(value, typedValue))
+                                        if (MakeTypedMetadataValue(value, typedValue, boundedText.data()))
                                         {
                                             const auto [nameSpace, tagName] = SplitMetadataQuery(key);
                                             metadata.typedMetadataTags.push_back({nameSpace, tagName,
