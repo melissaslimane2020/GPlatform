@@ -490,10 +490,16 @@ namespace GPlatform::Project
                     try
                     {
                         const auto embeddedIndex = static_cast<unsigned long>(std::stoul(texture.C_Str() + 1));
-                        if (embeddedIndex < scene->mNumTextures && scene->mTextures[embeddedIndex])
-                            material.embeddedDiffuseTexture = DecodeEmbeddedTexture(*scene->mTextures[embeddedIndex], limits);
+                        if (embeddedIndex >= scene->mNumTextures || !scene->mTextures[embeddedIndex])
+                            return {};
+                        material.embeddedDiffuseTexture =
+                            DecodeEmbeddedTexture(*scene->mTextures[embeddedIndex], limits);
+                        if (!material.embeddedDiffuseTexture) return {};
                     }
-                    catch (...) {}
+                    catch (...)
+                    {
+                        return {};
+                    }
                 }
                 else
                     material.diffuseTexture = (path.parent_path() / std::filesystem::path(texture.C_Str())).lexically_normal();
