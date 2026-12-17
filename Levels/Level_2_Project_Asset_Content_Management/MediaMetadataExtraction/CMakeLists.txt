@@ -2,6 +2,7 @@ add_library(GPlatformMediaMetadataExtraction STATIC
     src/MediaMetadataExtractor.cpp
 )
 add_library(GPlatform::MediaMetadataExtraction ALIAS GPlatformMediaMetadataExtraction)
+set_target_properties(GPlatformMediaMetadataExtraction PROPERTIES EXPORT_NAME MediaMetadataExtraction)
 
 target_include_directories(GPlatformMediaMetadataExtraction
     PUBLIC
