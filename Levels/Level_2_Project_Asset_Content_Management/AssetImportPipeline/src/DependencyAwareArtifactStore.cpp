@@ -1,4 +1,5 @@
 #include "GPlatform/Project/AssetImport/DependencyAwareArtifactStore.hpp"
+#include "GPlatform/Project/DependencyExtractorRegistry.hpp"
 
 #include <Windows.h>
 
@@ -6,6 +7,9 @@
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <cwctype>
+#include <type_traits>
+#include <unordered_set>
 #include <limits>
 #include <string_view>
 
@@ -220,6 +224,62 @@ DependencyAwareArtifactStore::DependencyAwareArtifactStore(std::filesystem::path
 bool DependencyAwareArtifactStore::IsReady() const noexcept {return m_ready;}
 ImportResult<DependencyFileStamp> DependencyAwareArtifactStore::Capture(const std::filesystem::path& path,const ImportLimits& limits) const
 {return m_reader.Capture(path,limits);}
+ImportResult<std::vector<DependencyFileStamp>> DependencyAwareArtifactStore::DiscoverDependencies(
+    const std::filesystem::path& sourceRelativePath,AssetType sourceType,const ImportLimits& limits) const
+{
+    ImportResult<std::vector<DependencyFileStamp>> result;
+    if(!m_ready||sourceRelativePath.empty()) {
+        result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::InvalidRequest,sourceRelativePath,"Dependency discovery requires a ready store and a source path."));
+        return result;
+    }
+    struct Pending { std::filesystem::path path; AssetType type; };
+    std::vector<Pending> queue{{sourceRelativePath.lexically_normal(),sourceType}};
+    std::unordered_set<std::wstring> visited;
+    std::vector<DependencyFileStamp> dependencies;
+    DependencyExtractorRegistry extractors;
+    for(std::size_t cursor=0;cursor<queue.size();++cursor) {
+        const auto current=queue[cursor];
+        const auto key=current.path.generic_wstring();
+        if(!visited.insert(key).second) continue;
+        const auto stamp=m_reader.Capture(current.path,limits);
+        if(!stamp) { result.diagnostics=stamp.diagnostics; return result; }
+        if(cursor!=0) dependencies.push_back(*stamp.value);
+        if(dependencies.size()>limits.maxDependencies) {
+            result.AddDiagnostic(Error(ImportStage::Validate,ImportError::ResourceLimitExceeded,current.path,"Transitive dependency count exceeds configured limit."));
+            return result;
+        }
+        if(current.type==AssetType::Unknown) continue;
+        std::vector<AssetDependencyReference> references;
+        std::string extractionError;
+        if(!extractors.Extract(current.type,m_reader.ProjectRoot(),m_reader.ProjectRoot()/current.path,references,extractionError)) {
+            result.AddDiagnostic(Error(ImportStage::Parse,ImportError::DependencyRejected,current.path,
+                extractionError.empty()?"Dependency extractor rejected the source asset.":extractionError.c_str()));
+            return result;
+        }
+        for(const auto& reference:references) {
+            const auto normalized=reference.relativePath.lexically_normal();
+            if(normalized.empty()||normalized.is_absolute()||normalized.has_root_name()||
+               normalized.has_root_directory()||*normalized.begin()==L"..") {
+                result.AddDiagnostic(Error(ImportStage::PathResolution,ImportError::PathOutsideProject,reference.relativePath,
+                    "Dependency extractor produced a path outside the project."));
+                return result;
+            }
+            queue.push_back({normalized,DetectAssetType(normalized)});
+            if(queue.size()>static_cast<std::size_t>(limits.maxDependencies)+1) {
+                result.AddDiagnostic(Error(ImportStage::Validate,ImportError::ResourceLimitExceeded,normalized,
+                    "Transitive dependency discovery exceeded configured limit."));
+                return result;
+            }
+        }
+    }
+    std::sort(dependencies.begin(),dependencies.end(),[](const auto& a,const auto& b){
+        return a.relativePath.generic_wstring()<b.relativePath.generic_wstring();
+    });
+    dependencies.erase(std::unique(dependencies.begin(),dependencies.end(),[](const auto& a,const auto& b){
+        return a.relativePath.lexically_normal()==b.relativePath.lexically_normal();
+    }),dependencies.end());
+    result.value=std::move(dependencies); return result;
+}
 
 std::filesystem::path DependencyAwareArtifactStore::ManifestPath(const std::string& assetId) const
 {
@@ -283,7 +343,12 @@ ImportResult<AssetImportManifest> DependencyAwareArtifactStore::Commit(
     }
     manifest.artifacts.clear();
     std::vector<std::string> names;
+    std::uint64_t totalArtifactBytes=0;
     for(const auto& artifact:artifacts) {
+        if(artifact.bytes.size()>limits.maxTotalWorkingBytes-totalArtifactBytes) {
+            result.AddDiagnostic(Error(ImportStage::Validate,ImportError::ResourceLimitExceeded,{},"Staged artifacts exceed aggregate import working-memory budget."));return result;
+        }
+        totalArtifactBytes+=artifact.bytes.size();
         if(artifact.logicalName.empty()||std::find(names.begin(),names.end(),artifact.logicalName)!=names.end()) {
             result.AddDiagnostic(Error(ImportStage::Validate,ImportError::InvalidRequest,{},"Artifact logical names must be nonempty and unique."));return result;
         }
@@ -327,11 +392,12 @@ std::vector<std::string> DependencyAwareArtifactStore::FindInvalidatedDependents
         if(!it->is_regular_file(error)||error||it->path().extension()!=L".manifest")continue;
         const auto manifest=ReadManifest(it->path());if(!manifest)continue;
         const auto same=[&](const DependencyFileStamp& stamp){return stamp.relativePath.lexically_normal()==changedRelativePath.lexically_normal();};
-        bool depends=std::any_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),same);
-        if(depends) {
+        const bool isSource=same(manifest.value->source);
+        const bool depends=std::any_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),same);
+        if(isSource||depends) {
             const auto current=m_reader.Capture(changedRelativePath,limits);
-            if(!current||std::any_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),
-                [&](const auto& stamp){return same(stamp)&&stamp.hash!=current.value->hash;}))
+            const auto mismatch=[&](const DependencyFileStamp& stamp){return same(stamp)&&(!current||stamp.hash!=current.value->hash);};
+            if(mismatch(manifest.value->source)||std::any_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),mismatch))
                 invalidated.push_back(manifest.value->assetId);
         }
     }
