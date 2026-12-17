@@ -167,6 +167,43 @@ namespace GPlatform::Project
         }
     };
 
+    enum class RebindPlanStatus : std::uint8_t
+    {
+        Empty,
+        Ready,
+        NoChanges,
+        UnresolvedReferences,
+        InvalidSnapshot,
+        StaleRegistry,
+        StaleReferences,
+        AlreadyApplied,
+        Applied,
+        Undone
+    };
+
+    struct RebindPlanEntry
+    {
+        std::size_t referenceIndex = 0;
+        AssetReference before;
+        AssetReference after;
+        AssetReferenceResolution resolution;
+    };
+
+    // A reviewable, single-snapshot transaction over a caller-owned reference array.
+    // The complete source array is retained to prevent applying over unrelated edits.
+    struct RebindPlan
+    {
+        RebindPlanStatus status = RebindPlanStatus::Empty;
+        std::uint64_t registryGeneration = 0;
+        RegistryNamespace registryNamespace;
+        std::vector<AssetReference> sourceReferences;
+        std::vector<AssetReference> appliedReferences;
+        std::vector<AssetReferenceResolution> preview;
+        std::vector<RebindPlanEntry> entries;
+        bool allowPartial = false;
+        bool applied = false;
+    };
+
     // Resolves references against a stable Registry snapshot. Resolve() alone is a
     // path-bearing preflight; consumers that read bytes must call OpenResolvedAsset()
     // and retain its pinned handle rather than reopening AssetRecord::relativePath.
@@ -189,6 +226,21 @@ namespace GPlatform::Project
         [[nodiscard]] bool ResolveAndRebind(AssetReference& reference,
             AssetReferenceResolution* resolution = nullptr,
             const ResolutionPolicy& policy = {}) const noexcept;
+
+        // Build is read-only. By default, one unresolved item blocks the whole plan;
+        // partial application must be explicitly requested by the caller.
+        [[nodiscard]] bool BuildRebindPlan(const std::vector<AssetReference>& references,
+            RebindPlan& plan, const ResolutionPolicy& policy = {},
+            bool allowPartial = false) const noexcept;
+
+        // Apply is atomic with respect to the caller-owned vector (staged copy + swap).
+        // It rejects stale Registry snapshots and any edits since plan creation.
+        [[nodiscard]] bool ApplyRebindPlan(std::vector<AssetReference>& references,
+            RebindPlan& plan) const noexcept;
+
+        // Undo restores the exact source vector only if the applied vector is unchanged.
+        [[nodiscard]] bool UndoRebindPlan(std::vector<AssetReference>& references,
+            RebindPlan& plan) const noexcept;
 
         [[nodiscard]] std::vector<AssetReferenceResolution> Validate(
             const std::vector<AssetReference>& references,
