@@ -49,3 +49,8 @@ Media Foundation stream records additionally retain provider-reported average bi
 WIC-exposed metadata strings receive field-specific normalized companion tags for recognized orientation, date/time, keyword/subject, title, caption, and description keys. Original tags remain unchanged; normalized companions identify `GPlatform.FieldNormalizer` as their source and preserve the original text in `rawText`. This is intentionally not described as complete EXIF/IPTC/XMP normalization: provider query coverage and namespace-specific list/rational/date semantics still require broader fixtures.
 
 ICC profiles retain their original bounded binary payload and expose parsed header descriptors (device class, color space, connection space, version, rendering intent, declared size). Header parsing validates the ICC signature and declared size; it does not parse the complete tag table or transform pixels.
+
+
+## Stream-scoped metadata and persistence v7
+
+`MediaStreamMetadata::duration100ns` is populated only from a duration attribute returned for that stream identifier; the source presentation duration remains a separate `AssetMetadata::duration100ns` value. Stream records also persist average bitrate, audio channel mask, color primaries, transfer function, YUV matrix, nominal range and HDR-transfer classification. AssetRegistry writes v7 and reads v4, v5 and v6. The v7 stream suffix is not interpreted when reading v6 records.
