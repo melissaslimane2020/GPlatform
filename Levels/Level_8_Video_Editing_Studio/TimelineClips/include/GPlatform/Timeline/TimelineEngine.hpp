@@ -1114,9 +1114,10 @@ namespace GPlatform::Timeline
         // assetId remains the legacy/runtime GUID field and is kept synchronized.
         // Atomically update a batch of clip references as one undoable Timeline edit.
         [[nodiscard]] bool SetClipAssetReferences(
-            const std::vector<std::pair<std::string, Project::AssetReference>>& references)
+            const std::vector<std::pair<std::string, Project::AssetReference>>& references,
+            std::optional<std::uint64_t> expectedRevision = std::nullopt)
         {
-            if (references.empty()) return true;
+            if (references.empty()) return !expectedRevision || Revision() == *expectedRevision;
             std::unordered_set<std::string> ids;
             for (const auto& [clipId, reference] : references)
             {
@@ -1139,6 +1140,7 @@ namespace GPlatform::Timeline
             }
             return Mutate([&](TimelineState& state)
             {
+                if (expectedRevision && m_revision != *expectedRevision) return false;
                 for (const auto& [clipId, reference] : references)
                 {
                     const auto found = std::find_if(state.clips.begin(), state.clips.end(),
