@@ -41,6 +41,9 @@ namespace GPlatform::Project
         AssetType expectedType = AssetType::Unknown;
         std::filesystem::path lastKnownRelativePath;
         std::string contentSha256;
+        // Empty namespace is accepted only for pre-v5 references under the
+        // explicit legacy compatibility policy.
+        RegistryNamespace registryNamespace;
     };
 
     // Conservative by default: an existing GUID with conflicting evidence is terminal.
@@ -51,6 +54,7 @@ namespace GPlatform::Project
         bool allowLegacyPath = true;
         bool allowContentRecovery = true;
         bool allowRecoveryAfterGuidConflict = false;
+        bool allowLegacyNamespace = true;
     };
 
     // Batch callbacks execute synchronously on the caller thread. The cancellation
@@ -91,6 +95,7 @@ namespace GPlatform::Project
         AssetRecord asset;
         std::size_t candidateCount = 0;
         std::uint64_t registryGeneration = 0;
+        RegistryNamespace registryNamespace;
 
         [[nodiscard]] bool IsResolved() const noexcept
         {
