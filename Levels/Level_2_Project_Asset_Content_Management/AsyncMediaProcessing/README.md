@@ -41,3 +41,19 @@ Media Library owns project-scoped file operations only. Asset Registry owns asse
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+
+### Scheduler, retry and job recovery
+
+- Jobs expose `MediaJobPriority::Low`, `Normal`, `High`, and `Critical`. The scheduler selects the highest-priority ready job and preserves FIFO order within each priority. Delayed retries do not block ready work at other priorities.
+- Retry is bounded to three total attempts. Transient SHA-256/backend exceptions are retried with exponential delays of 250ms and 500ms. Deterministic media decode failures remain terminal processing results with warnings instead of being retried pointlessly.
+- Pending and in-flight jobs are atomically persisted to `.gplatform-media-jobs.bin` in the project root. The versioned journal retains job IDs, asset IDs, relative source paths, priority, attempt count, sequence order, and remaining retry delay. A new service instance restores pending jobs; a job found in Running state at crash time is safely re-queued.
+- Graceful shutdown is a pause, not a user cancellation: queued work remains persisted, and already-running work is allowed to finish. Explicitly cancelled jobs are omitted from recovery.
+- Recovery rejects malformed/oversized journals, duplicate or invalid IDs, unsafe relative paths, out-of-root files, and unsupported priority/attempt/delay values. The journal is bounded to 8 MiB and 1024 restored jobs.
+- Completed job history and full result snapshots are intentionally not persisted; only work that still needs execution is recovered.
+
+### Expanded regression coverage
+
+The integration executable now includes deterministic priority ordering with an injected gated backend, transient failure/retry verification, restart recovery with stable job IDs, multi-worker queue pressure and cancellation, traversal rejection, malformed audio/video container handling, corrupt-journal fail-closed behavior, and the generated-AVI/WIC thumbnail check.
+
+**Verification status:** Build = `NOT_RUN`; CTest = `NOT_RUN`; Runtime = `NOT_RUN`. The expanded tests are source-registered but have not been executed on Windows.
