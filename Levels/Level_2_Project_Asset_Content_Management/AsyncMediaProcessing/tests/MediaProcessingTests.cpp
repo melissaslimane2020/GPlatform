@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -514,6 +516,10 @@ int main()
         GPlatform::Project::MediaProcessingSnapshot restored{};
         Require(afterRestart.GetSnapshot(id, restored));
         Require(restored.state == GPlatform::Project::MediaJobState::Queued);
+        GPlatform::Project::MediaProcessingSnapshot original{};
+        Require(beforeRestart.GetSnapshot(id, original));
+        Require(restored.priority == original.priority);
+        Require(restored.attemptCount == original.attemptCount);
     }
     const auto restoreDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
     for (;;)
