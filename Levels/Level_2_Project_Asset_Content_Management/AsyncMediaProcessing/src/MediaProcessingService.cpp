@@ -315,7 +315,7 @@ namespace GPlatform::Project
             job->priority = priority;
             job->result.priority = priority;
             job->sequence = m_nextSequence++;
-            job->nextAttemptAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(delayMs);
+            job->nextAttemptAt = std::chrono::steady_clock::now();
             m_jobs.emplace(job->result.jobId, job);
             m_queue.push_back(job);
             if (!PersistPendingJobsLocked()) { m_jobs.erase(job->result.jobId); m_queue.pop_back(); return 0; }
@@ -528,7 +528,7 @@ namespace GPlatform::Project
             job->priority = static_cast<MediaJobPriority>(priority);
             job->attemptCount = attempts;
             job->sequence = sequence;
-            job->nextAttemptAt = std::chrono::steady_clock::now();
+            job->nextAttemptAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(delayMs);
             job->result.jobId = jobId;
             job->result.assetId = std::move(assetId);
             job->result.state = MediaJobState::Queued;
