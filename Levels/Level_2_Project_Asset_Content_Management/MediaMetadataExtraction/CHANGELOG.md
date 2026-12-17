@@ -8,6 +8,8 @@
 - Moved field provenance into the shared MediaMetadata contract and attached it to AssetMetadata as well as MetadataExtractionResult.
 - Upgraded AssetRegistry persistence to index format v6 for typed values and provenance, retained v5/v4 readers, and re-extracts legacy records without provenance.
 - Added a registry round-trip test for all six MetadataValue alternatives and provenance.
+- Added a PNG tEXt fixture to exercise typed WIC string extraction and aggregate typed-value byte limits.
+- Mapped Media Foundation presentation descriptor entries to Source Reader stream identifiers through IMFStreamDescriptor::GetStreamIdentifier.
 - Added generated PCM WAV and uncompressed single-frame AVI fixtures for Media Foundation integration coverage; runtime execution remains pending.
 
 - Added the missing module-owned CMakeLists.txt with GPlatformMediaMetadataExtraction and GPlatform::MediaMetadataExtraction.
