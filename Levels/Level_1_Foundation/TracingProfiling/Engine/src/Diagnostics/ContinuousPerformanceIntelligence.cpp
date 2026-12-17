@@ -33,7 +33,7 @@ ContinuousPerformanceIntelligence::ContinuousPerformanceIntelligence(Performance
 }
 Result<void> ContinuousPerformanceIntelligence::establish_baseline(std::string_view metric,std::string_view env,
  const std::vector<double>& samples,PerformanceDirection direction) {
-    if(metric.empty()||env.empty()||samples.size()<3) return Result<void>::failure(ErrorCode::InvalidArgument,"Baseline requires metric, environment, and at least three samples");
+    if(metric.empty()||env.empty()||samples.size()<3||samples.size()>65536) return Result<void>::failure(ErrorCode::InvalidArgument,"Baseline requires a metric, environment, and 3..65536 samples");
     if(metric.size()>128||env.size()>1024) return Result<void>::failure(ErrorCode::InvalidArgument,"Baseline key exceeds size limit");
     for(double x:samples) if(!std::isfinite(x)||x<0) return Result<void>::failure(ErrorCode::InvalidArgument,"Baseline samples must be finite and non-negative");
     const double center=median(samples); std::vector<double> deviations; deviations.reserve(samples.size());
