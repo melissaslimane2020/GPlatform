@@ -180,11 +180,13 @@ namespace GPlatform::Project
             auto mesh = record->type == AssetType::NativeMesh ? ImportNativeMesh(path, importLimits)
                 : (extension == L".obj" ? ImportObj(path, importLimits) : ImportInterchange(path, importLimits));
             if (!mesh) return std::shared_ptr<MeshAsset>{};
+            std::uint32_t dependencyCount = 0;
             for (auto& material : mesh->materials)
             {
                 std::filesystem::path materialSource = absolutePath;
                 if (!material.sourcePath.empty())
                 {
+                    if (++dependencyCount > importLimits.maxDependencies) return std::shared_ptr<MeshAsset>{};
                     auto materialReference = material.sourcePath;
                     if (materialReference.is_absolute())
                         materialReference = materialReference.lexically_relative(absolutePath.parent_path());
@@ -195,7 +197,7 @@ namespace GPlatform::Project
                         return std::shared_ptr<MeshAsset>{};
 
                     auto library = m_resources.Load<MaterialLibrary>(resolvedMaterial.absolutePath,
-                        [](const std::filesystem::path& source) { return ImportMtlLibrary(source); });
+                        [importLimits](const std::filesystem::path& source) { return ImportMtlLibrary(source, importLimits); });
                     if (!library) return std::shared_ptr<MeshAsset>{};
                     const auto found = std::find_if(library->materials.begin(), library->materials.end(),
                         [&](const MaterialDefinition& candidate) { return candidate.name == material.name; });
@@ -206,6 +208,7 @@ namespace GPlatform::Project
 
                 if (!material.diffuseTexture.empty())
                 {
+                    if (++dependencyCount > importLimits.maxDependencies) return std::shared_ptr<MeshAsset>{};
                     auto textureReference = material.diffuseTexture;
                     if (textureReference.is_absolute())
                         textureReference = textureReference.lexically_relative(materialSource.parent_path());
@@ -238,6 +241,8 @@ namespace GPlatform::Project
     {
         Modeling::Mesh nativeMesh;
         if (!IsSourceWithinLimit(path, limits) || !Modeling::MeshSerializer::Load(nativeMesh, path)) return {};
+        if (nativeMesh.vertices.size() > limits.maxVertices ||
+            nativeMesh.vertices.size() > (std::numeric_limits<std::uint32_t>::max)()) return {};
         auto result = std::make_shared<MeshAsset>();
         result->sourcePath = path;
         result->vertices.reserve(nativeMesh.vertices.size());
@@ -256,6 +261,10 @@ namespace GPlatform::Project
         for (const auto& face : nativeMesh.faces)
         {
             if (face.vertices.size() < 3) return {};
+            const std::uint64_t addedIndices = static_cast<std::uint64_t>(face.vertices.size() - 2) * 3;
+            if (result->indices.size() > limits.maxIndices || addedIndices > limits.maxIndices - result->indices.size() ||
+                result->indices.size() > (std::numeric_limits<std::uint32_t>::max)() - addedIndices)
+                return {};
             for (std::size_t corner = 1; corner + 1 < face.vertices.size(); ++corner)
             {
                 result->indices.push_back(face.vertices[0]);
@@ -280,6 +289,7 @@ namespace GPlatform::Project
         if (!scene || !scene->HasMeshes()) return {};
         auto result = std::make_shared<MeshAsset>();
         result->sourcePath = path;
+        if (scene->mNumMaterials > limits.maxMaterials) return {};
         for (unsigned materialIndex = 0; materialIndex < scene->mNumMaterials; ++materialIndex)
         {
             const aiMaterial* source = scene->mMaterials[materialIndex];
@@ -313,6 +323,9 @@ namespace GPlatform::Project
         {
             const aiMesh* source = scene->mMeshes[meshIndex];
             if (!source || !source->HasPositions()) continue;
+            if (source->mNumVertices > limits.maxVertices - result->vertices.size() ||
+                result->vertices.size() > (std::numeric_limits<std::uint32_t>::max)() - source->mNumVertices)
+                return {};
             const auto base = static_cast<std::uint32_t>(result->vertices.size());
             for (unsigned vertexIndex = 0; vertexIndex < source->mNumVertices; ++vertexIndex)
             {
@@ -336,6 +349,9 @@ namespace GPlatform::Project
             {
                 const aiFace& face = source->mFaces[faceIndex];
                 if (face.mNumIndices != 3) continue;
+                if (result->indices.size() > limits.maxIndices || limits.maxIndices - result->indices.size() < 3 ||
+                    result->indices.size() > (std::numeric_limits<std::uint32_t>::max)() - 3)
+                    return {};
                 for (unsigned corner = 0; corner < 3; ++corner)
                 {
                     if (face.mIndices[corner] >= source->mNumVertices) return {};
@@ -395,7 +411,7 @@ namespace GPlatform::Project
         if (!pathResolver.ResolveProjectFile(relativePath, importLimits, resolvedSource, pathDiagnostic))
             return {};
         auto library = m_resources.Load<MaterialLibrary>(resolvedSource.absolutePath,
-            [](const std::filesystem::path& path) { return ImportMtlLibrary(path); });
+            [importLimits](const std::filesystem::path& path) { return ImportMtlLibrary(path, importLimits); });
         if (!library || library->materials.empty()) return {};
         return std::shared_ptr<MaterialDefinition>(library, &library->materials.front());
     }
@@ -430,8 +446,9 @@ namespace GPlatform::Project
         return texture;
     }
 
-    std::shared_ptr<MaterialLibrary> AssetPipeline::ImportMtlLibrary(const std::filesystem::path& path)
+    std::shared_ptr<MaterialLibrary> AssetPipeline::ImportMtlLibrary(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
+        if (!IsSourceWithinLimit(path, limits)) return {};
         std::ifstream input(path);
         if (!input) return {};
         auto library = std::make_shared<MaterialLibrary>();
@@ -447,6 +464,7 @@ namespace GPlatform::Project
             row >> name;
             if (name.empty() || std::any_of(library->materials.begin(), library->materials.end(),
                 [&](const MaterialDefinition& material) { return material.name == name; })) continue;
+            if (library->materials.size() >= limits.maxMaterials) return {};
             if (auto material = ImportMtl(path, name)) library->materials.push_back(std::move(*material));
         }
         return library->materials.empty() ? std::shared_ptr<MaterialLibrary>{} : library;
@@ -521,24 +539,31 @@ namespace GPlatform::Project
             {
                 Vec3 value;
                 if (!(row >> value.x >> value.y >> value.z)) return {};
+                if (positions.size() >= limits.maxVertices) return {};
                 positions.push_back(value);
             }
             else if (command == "vn")
             {
                 Vec3 value;
                 if (!(row >> value.x >> value.y >> value.z)) return {};
+                if (normals.size() >= limits.maxVertices) return {};
                 normals.push_back(Normalize(value));
             }
             else if (command == "vt")
             {
                 std::array<float, 2> value{};
                 if (!(row >> value[0] >> value[1])) return {};
+                if (texcoords.size() >= limits.maxVertices) return {};
                 texcoords.push_back(value);
             }
             else if (command == "mtllib")
             {
                 std::string library;
-                while (row >> library) materialLibraries.push_back(path.parent_path() / library);
+                while (row >> library)
+                {
+                    if (materialLibraries.size() >= limits.maxDependencies) return {};
+                    materialLibraries.push_back(path.parent_path() / library);
+                }
             }
             else if (command == "usemtl")
             {
@@ -578,6 +603,11 @@ namespace GPlatform::Project
                     {face[0].position[0], face[0].position[1], face[0].position[2]});
                 const Vec3 faceNormal = Normalize({edgeA.y * edgeB.z - edgeA.z * edgeB.y,
                     edgeA.z * edgeB.x - edgeA.x * edgeB.z, edgeA.x * edgeB.y - edgeA.y * edgeB.x});
+                const std::uint64_t triangleIndexCount = static_cast<std::uint64_t>(face.size() - 2) * 3;
+                if (mesh->indices.size() > limits.maxIndices || triangleIndexCount > limits.maxIndices - mesh->indices.size() ||
+                    mesh->vertices.size() > limits.maxVertices || triangleIndexCount > limits.maxVertices - mesh->vertices.size() ||
+                    mesh->indices.size() > (std::numeric_limits<std::uint32_t>::max)() - triangleIndexCount)
+                    return {};
                 const auto firstIndex = static_cast<std::uint32_t>(mesh->indices.size());
                 for (std::size_t i = 1; i + 1 < face.size(); ++i)
                 {
@@ -616,6 +646,7 @@ namespace GPlatform::Project
                     row >> materialName;
                     if (std::any_of(mesh->materials.begin(), mesh->materials.end(),
                         [&](const MaterialDefinition& item) { return item.name == materialName; })) continue;
+                    if (mesh->materials.size() >= limits.maxMaterials) return {};
                     if (auto material = ImportMtl(library, materialName))
                         mesh->materials.push_back(std::move(*material));
                 }
