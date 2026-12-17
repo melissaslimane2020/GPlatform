@@ -52,3 +52,12 @@
 - Added `IImageDecoder`, `ImageDecoderRegistry` and a portable STB decoder; refactored AssetPipeline file and compressed embedded texture decoding to use the adapter. Added the STB vcpkg dependency and public-header installation.
 - Tests were extended for handle-pinned reads, transitive OBJ/MTL/texture dependencies, invalidation, atomic artifact manifest reads, and bounded portable PNM decoding. They are registered but have not been run.
 - Remaining: automatic reimport scheduling, blob GC, handle-backed streams for legacy OBJ/native/Assimp parsing (including Assimp external files), and a full non-Windows GPlatformRuntime build configuration.
+
+## 2026-12-17 — CIR serialization and automatic dependency reimport
+
+- Added deterministic little-endian CIRBinarySerializer with magic/version header, bounded decoding, schema compatibility checks, and validation of hierarchy, mesh references, finite attributes, skin weights, morph-target dimensions and animation key ordering.
+- Extended ImportSession with CIR result operations while preserving the existing MeshAsset operation and result API; both use the same JobGroup, progress reporting and cooperative cancellation.
+- Added CIRImportService to connect ImporterRegistry, DependencyAwareArtifactStore and ImportSession. Successful imports serialize CIR and stage both scene.cir and exact transitive dependency bytes before one atomic manifest publication.
+- Added dependency-change scheduling: changed source/dependency paths resolve invalidated manifests and queue real JobSystem reimports, with active jobs deduplicated per asset.
+- Extended integration coverage for deterministic CIR round trips, corrupted payload rejection, texture and MTL edits, automatic reimport, dependency artifact hash replacement and fresh manifest verification.
+- The new tests are registered but have not been executed; no compile, runtime or CTest success is claimed. No GitHub Actions/workflows were triggered.
