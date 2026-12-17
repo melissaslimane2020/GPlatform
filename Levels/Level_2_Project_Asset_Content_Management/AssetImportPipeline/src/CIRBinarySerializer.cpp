@@ -35,7 +35,8 @@ void transform(Writer&w,const CIRTransform&t){for(float f:t.matrix)w.F(f);}
 CIRTransform transform(Reader&r){CIRTransform t;for(float&f:t.matrix)f=r.F();return t;}
 bool finite(const CIRVec3&v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
 bool finite(const CIRTransform&t){for(float f:t.matrix)if(!std::isfinite(f))return false;return true;}
-bool validString(const std::string&s){return s.size()<=MaxString;}\nbool validate(const CIRDocument&d,const ImportLimits&l,std::string&why){
+bool validString(const std::string&s){return s.size()<=MaxString;}
+bool validate(const CIRDocument&d,const ImportLimits&l,std::string&why){
  if(d.schemaVersion!=CIRBinarySerializer::CurrentSchemaVersion){why="Unsupported CIR schema version.";return false;}
  if(d.nodes.size()>l.maxSceneNodes||d.meshes.size()>l.maxDependencies||d.materials.size()>l.maxMaterials||d.animations.size()>l.maxAnimations){why="CIR top-level element limit exceeded.";return false;}
  std::uint64_t vertices=0,indices=0,keys=0;\n if(!validString(d.sourcePath.generic_string())){why="CIR source path exceeds string limits.";return false;}
