@@ -33,6 +33,8 @@ class ConfigurationService {
     std::string active_profile_;
     std::vector<std::string> active_profile_keys_;
     unsigned current_format_version_{1};
+    ConfigurationResult<void> CommitInternal(
+        ConfigurationTransaction&, std::vector<ConfigurationChangedEvent>* deferredEvents);
 
 public:
     explicit ConfigurationService(std::shared_ptr<ConfigurationStore> store = {});
