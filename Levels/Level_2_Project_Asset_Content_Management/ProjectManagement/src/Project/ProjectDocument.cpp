@@ -552,6 +552,7 @@ namespace GPlatform::Project
     {
         try
         {
+            const std::lock_guard<std::recursive_mutex> lock(ProjectDocumentMutex());
             if (!project.IsOpen()) return false;
             const auto* manifest = project.GetManifest();
             if (!manifest) return false;
@@ -648,6 +649,7 @@ namespace GPlatform::Project
     {
         try
         {
+            const std::lock_guard<std::recursive_mutex> lock(ProjectDocumentMutex());
             if (!project.IsOpen()) return false;
             const auto* manifest = project.GetManifest();
             if (!manifest) return false;
