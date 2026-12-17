@@ -11,7 +11,7 @@ Project asset files, registry paths, references embedded in imported assets, and
 - Duplicate canonical asset paths are rejected.
 - Windows secure reads open files through handles and compare the opened file's final path with the canonical project root.
 - Per-file reads are capped at 512 MiB.
-- References reject network/UNC forms, drive-qualified and rooted paths, malformed percent escapes, encoded slash/backslash, NUL/control bytes, and canonical targets outside the project root.
+- References reject network/UNC forms, drive-qualified and rooted paths, parent traversal, raw alternate separators, malformed percent escapes, encoded slash/backslash, NUL/control bytes, and canonical targets outside the project root.
 - Percent decoding occurs once. URI fragments are removed before filesystem resolution.
 - glTF JSON parsing rejects malformed JSON and validates the glTF 2.0 asset version and relevant buffers/images shapes.
 - GLB parsing validates header, declared length, chunk bounds/alignment, ordering, and supported chunk types.
