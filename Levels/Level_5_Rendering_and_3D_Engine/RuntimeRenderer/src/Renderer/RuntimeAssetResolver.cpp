@@ -264,20 +264,9 @@ namespace GPlatform::Renderer
                                 -> std::shared_ptr<const void>
                             {
                                 if (stop.stop_requested()) return {};
-                                if (dependency.embeddedMaterial)
-                                {
-                                    auto loaded = std::make_shared<Resources::SnapshotLoadedAsset>();
-                                    loaded->kind = Resources::SnapshotAssetKind::Material;
-                                    loaded->value = dependency.embeddedMaterial;
-                                    return std::static_pointer_cast<const void>(std::move(loaded));
-                                }
-                                if (dependency.embeddedTexture)
-                                {
-                                    auto loaded = std::make_shared<Resources::SnapshotLoadedAsset>();
-                                    loaded->kind = Resources::SnapshotAssetKind::Texture;
-                                    loaded->value = dependency.embeddedTexture;
-                                    return std::static_pointer_cast<const void>(std::move(loaded));
-                                }
+                                if (dependency.embeddedMaterial || dependency.embeddedTexture)
+                                    return std::static_pointer_cast<const void>(
+                                        Resources::SnapshotAssetLoader::LoadEmbedded(dependency, stop));
                                 return Resources::SnapshotAssetLoader::Load(
                                     immutableRegistry, root, assetId, kind, stop, {}, variant);
                             });
