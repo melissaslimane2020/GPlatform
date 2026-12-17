@@ -272,7 +272,7 @@ ImportResult<std::vector<std::byte>> DependencyAwareArtifactStore::ReadSource(co
 ImportResult<DependencyFileStamp> DependencyAwareArtifactStore::Capture(const std::filesystem::path& path,const ImportLimits& limits) const
 {return m_reader.Capture(path,limits);}
 ImportResult<std::vector<DependencyFileStamp>> DependencyAwareArtifactStore::DiscoverDependencies(
-    const std::filesystem::path& sourceRelativePath,AssetType sourceType,const ImportLimits& limits) const
+    const std::filesystem::path& sourceRelativePath,AssetType sourceType,const ImportLimits& limits,std::stop_token cancellation) const
 {
     ImportResult<std::vector<DependencyFileStamp>> result;
     if(!m_ready||sourceRelativePath.empty()) {
@@ -295,6 +295,7 @@ ImportResult<std::vector<DependencyFileStamp>> DependencyAwareArtifactStore::Dis
             return true;
         };
     for(std::size_t cursor=0;cursor<queue.size();++cursor) {
+        if(cancellation.stop_requested()) { result.AddDiagnostic(Error(ImportStage::Preflight,ImportError::ImportFailed,sourceRelativePath,"Dependency discovery cancelled.")); return result; }
         const auto current=queue[cursor];
         const auto key=current.path.generic_wstring();
         if(!visited.insert(key).second) continue;
