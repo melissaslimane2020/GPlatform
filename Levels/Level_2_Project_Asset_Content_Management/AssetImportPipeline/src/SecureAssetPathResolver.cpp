@@ -48,7 +48,7 @@ bool SecureAssetPathResolver::ResolveDependencyFile(const std::filesystem::path&
   SetDiagnostic(diagnostic,ImportError::AbsolutePathRejected,dependency,"Absolute, rooted, UNC, and URI dependency paths are not permitted."); return false;
  }
  std::error_code ec; const auto parent=std::filesystem::canonical(parentSource,ec);
- if(ec || !IsContained(parent)) {
+ if(ec || !std::filesystem::is_regular_file(parent,ec) || ec || !IsContained(parent)) {
   SetDiagnostic(diagnostic,ImportError::PathOutsideProject,parentSource,"Dependency parent is not a file inside the project sandbox."); return false;
  }
  return ResolveCandidate(parent.parent_path()/dependency,dependency,limits,result,diagnostic);
