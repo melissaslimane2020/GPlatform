@@ -731,3 +731,12 @@ docs/FAILURE_AND_RECOVERY.md
 **حدود متبقية:** لا يوجد manifest دائم مستقل، ولا checksum لكل artifact عند lookup، ولا استعادة cache statistics بعد إعادة التشغيل. اختبار eviction الحالي يغطي مسار quota صغيرًا ولا يمثل benchmark أداء.
 
 **التحقق:** Build = NOT_RUN; CTest = NOT_RUN; Runtime = NOT_RUN.
+
+
+## Platform backend and video thumbnail implementation
+
+The media job service depends on the injectable `IMediaProcessingBackend` contract. The Windows implementation isolates BCrypt hashing, WIC image decode/PNG encode, COM initialization, Media Foundation source-reader video decode, decoded audio waveform generation, and atomic file publication.
+
+Video jobs decode the first available video sample as RGB32, validate the decoded dimensions and buffer length, convert the frame to BGRA, scale the longest edge to at most 512 pixels, encode PNG, and publish it atomically into the content-addressed artifact cache. The integration test generates a small uncompressed AVI file, processes it through the real worker service, and reopens the thumbnail with WIC to validate that it is a decodable PNG.
+
+The test is registered as `GPlatform.AsyncMediaProcessing`. It has not been run as part of this change, so runtime codec availability and successful test execution remain to be confirmed on the target Windows environment.
