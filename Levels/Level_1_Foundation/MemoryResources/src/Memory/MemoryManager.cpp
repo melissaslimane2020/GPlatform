@@ -123,9 +123,10 @@ MemoryManager::pool_snapshot(std::string_view name) const {
  auto it = pools_.find(name);
  if (it == pools_.end()) return std::nullopt;
  const auto stats = it->second.allocator->snapshot();
- return PoolSnapshot{it->first, stats.backing_bytes, stats.capacity_blocks,
-  stats.available_blocks, stats.in_use_blocks, stats.peak_in_use_blocks,
-  stats.metadata_bytes, stats.in_use_bytes, stats.peak_in_use_bytes, stats.acquire_failures};
+ return PoolSnapshot{it->first, stats.backing_bytes, stats.metadata_bytes,
+  stats.capacity_blocks, stats.available_blocks, stats.in_use_blocks,
+  stats.peak_in_use_blocks, stats.in_use_bytes, stats.peak_in_use_bytes,
+  stats.acquire_failures};
 }
 PoolAllocator* MemoryManager::pool(std::string_view name)noexcept{std::lock_guard l(mutex_);auto i=pools_.find(name);return i==pools_.end()?nullptr:i->second.allocator.get();}
 void* MemoryManager::allocate_from_pool(std::string_view name,std::size_t n,std::size_t a)noexcept{auto* p=pool(name);return p?p->allocate(n,a):nullptr;}
