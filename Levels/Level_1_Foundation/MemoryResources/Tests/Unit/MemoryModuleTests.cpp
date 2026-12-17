@@ -63,7 +63,18 @@ int main(){
  assert(foreign_allocation_rejected && foreign_reset_rejected);
  assert(thread_arena.used()>=16);
 
- Engine::ResourceManager resources; auto h=resources.create<TestResource>(42); auto pin=resources.get(h);
+ Engine::ResourceManager resources;
+ Engine::ResourceManager foreign_resources;
+ auto h=resources.create<TestResource>(42);
+ auto foreign_handle=foreign_resources.create<TestResource>(99);
+ assert(h.index==foreign_handle.index && h.generation==foreign_handle.generation);
+ assert(h.registry_id!=foreign_handle.registry_id);
+ assert(!foreign_resources.get(h));
+ assert(!resources.get(foreign_handle));
+ assert(!foreign_resources.destroy(h));
+ assert(!resources.destroy(foreign_handle));
+ assert(resources.get(h)->value==42 && foreign_resources.get(foreign_handle)->value==99);
+ auto pin=resources.get(h);
  assert(pin&&pin->value==42); assert(resources.destroy(h)); assert(!resources.get(h)); assert(resources.live_count()==0);
  assert(pin->value==42);
  auto replacement=resources.create<TestResource>(7); assert(replacement.index==h.index); assert(replacement.generation!=h.generation);
