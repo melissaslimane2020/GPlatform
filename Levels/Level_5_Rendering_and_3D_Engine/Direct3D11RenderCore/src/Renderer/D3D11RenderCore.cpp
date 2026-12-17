@@ -175,15 +175,11 @@ namespace GPlatform::Renderer
         if (!IsReady() || m_deviceLost) return;
         if (!m_gpuLifetime.Process())
         {
-            const HRESULT reason = m_device ? m_device->GetDeviceRemovedReason() : DXGI_ERROR_DEVICE_REMOVED;
-            if (FAILED(reason))
-            {
-                m_deviceLost = true;
-                m_deviceFailureReason = FAILED(reason) ? reason : E_FAIL;
-                NotifyDeviceLost();
-                m_gpuLifetime.AbandonDevice();
-                return;
-            }
+            const HRESULT reason = m_device ? m_device->GetDeviceRemovedReason() : S_OK;
+            if (reason == DXGI_ERROR_DEVICE_REMOVED || reason == DXGI_ERROR_DEVICE_RESET ||
+                reason == DXGI_ERROR_DEVICE_HUNG)
+                (void)ReportDeviceFailure(reason);
+            return;
         }
         const HRESULT result = m_swapChain->Present(vsync ? 1U : 0U, 0);
         if (result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET ||
