@@ -122,6 +122,13 @@ int main()
     Require(result.metadata.audioSampleRate == 8000 &&
         result.metadata.audioChannels == 1 && result.metadata.audioBitsPerSample == 16,
         "Media Foundation must report exact PCM WAV sample rate, channel count and precision");
+    bool foundAudioStream = false;
+    for (const auto& stream : result.metadata.streams)
+        foundAudioStream = foundAudioStream ||
+            (stream.majorType == "Audio" && stream.sampleRate == 8000 &&
+             stream.channels == 1 && stream.bitsPerSample == 16);
+    Require(foundAudioStream,
+        "Media Foundation must retain audio properties on the enumerated stream record");
 
     const auto aviPath = root / "single-frame.avi";
     WriteBytes(aviPath, MakeUncompressedAvi());
@@ -141,6 +148,14 @@ int main()
             (stream.majorType == "Video" && stream.width == 1 && stream.height == 1);
     Require(foundVideoStream,
         "Media Foundation stream inventory must retain the AVI video stream identity and dimensions");
+    bool foundVideoStreamProvenance = false;
+    for (const auto& field : result.metadata.fieldProvenance)
+        foundVideoStreamProvenance = foundVideoStreamProvenance ||
+            (field.fieldName == "stream.width" && field.hasSourceStreamIndex &&
+             field.sourceStreamIndex == result.metadata.streams.front().streamIndex &&
+             field.status == MetadataFieldStatus::Present);
+    Require(foundVideoStreamProvenance,
+        "Media Foundation stream field provenance must reference the actual stream identifier");
 
     MetadataExtractionRequest unsupported{};
     unsupported.sourcePath = unknown;
