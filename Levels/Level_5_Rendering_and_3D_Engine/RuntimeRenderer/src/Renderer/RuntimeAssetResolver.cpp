@@ -98,12 +98,34 @@ namespace GPlatform::Renderer
                     if (isUnreferencedKey(it->first)) it = m_leases.erase(it);
                     else ++it;
             };
+            std::unordered_set<std::string> retainedDependencyKeys;
+            for (const auto& modelId : models)
+            {
+                const auto graph = m_modelDependencies.find(modelId);
+                if (graph != m_modelDependencies.end())
+                    for (const auto& dependency : graph->second.nodes)
+                        retainedDependencyKeys.insert(RequestKey(
+                            dependency.kind, dependency.assetId, dependency.variant));
+            }
+            for (const auto& materialId : materials)
+            {
+                const auto graph = m_materialDependencies.find(materialId);
+                if (graph != m_materialDependencies.end())
+                    for (const auto& dependency : graph->second.nodes)
+                        retainedDependencyKeys.insert(RequestKey(
+                            dependency.kind, dependency.assetId, dependency.variant));
+            }
+
             prune(models, m_loadedModels, m_failedModels, Resources::SnapshotAssetKind::Mesh,
                 [&](const std::string& id) { renderer.RemoveModelAsset(id); });
             prune(materials, m_loadedMaterials, m_failedMaterials, Resources::SnapshotAssetKind::Material,
                 [&](const std::string& id) { renderer.RemoveMaterialAsset(id); });
             prune(textures, m_loadedTextures, m_failedTextures, Resources::SnapshotAssetKind::Texture,
-                [&](const std::string& id) { renderer.RemoveTextureAsset(id); });
+                [&](const std::string& id)
+                {
+                    if (!retainedDependencyKeys.contains(RequestKey(Resources::SnapshotAssetKind::Texture, id)))
+                        renderer.RemoveTextureAsset(id);
+                });
 
             for (auto it = m_modelDependencies.begin(); it != m_modelDependencies.end();)
             {
@@ -205,7 +227,7 @@ namespace GPlatform::Renderer
                     return renderer.SetMaterialAsset(id, *value);
                 });
 
-            std::unordered_set<std::string> activeDependencyKeys;
+            std::unordered_set<std::string> activeDependencyKeys = retainedDependencyKeys;
             const auto processDependencyGraph = [&](const std::string& parentKey,
                 const Resources::SnapshotAssetDependencyGraph& graph)
             {
