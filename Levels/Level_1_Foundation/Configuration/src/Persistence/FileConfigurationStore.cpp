@@ -209,6 +209,11 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
 
 class FileStore final : public ConfigurationStore {
     std::string path_;
+    ConfigurationSaveFaultInjector faultInjector_;
+    ConfigurationResult<void> Checkpoint(ConfigurationSaveStage stage) {
+        if (faultInjector_ && faultInjector_(stage)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, "Configuration save interrupted by injected fault", path_);
+        return ConfigurationResult<void>::Success();
+    }
 
     ConfigurationResult<ConfigurationSnapshot> ReadOne(const std::string& filePath) {
         std::error_code sizeError;
@@ -247,7 +252,7 @@ class FileStore final : public ConfigurationStore {
     }
 
 public:
-    explicit FileStore(std::string path) : path_(std::move(path)) {}
+    explicit FileStore(std::string path, ConfigurationSaveFaultInjector faultInjector) : path_(std::move(path)), faultInjector_(std::move(faultInjector)) {}
 
     ConfigurationResult<ConfigurationSnapshot> Load() override {
         auto primary = ReadOne(path_);
@@ -310,6 +315,8 @@ public:
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Io, "Cannot create unique temporary configuration file", temporaryPath);
             }
+            auto injected = Checkpoint(ConfigurationSaveStage::TemporaryCreated);
+            if (!injected) return injected;
             file.write(data.data(), static_cast<std::streamsize>(data.size()));
             file.flush();
             if (!file) {
@@ -321,6 +328,8 @@ public:
             }
         }
 
+        auto injected = Checkpoint(ConfigurationSaveStage::TemporaryWritten);
+        if (!injected) return injected;
         std::string flushError;
         if (!FlushFileToStorage(temporaryPath, flushError)) {
             std::error_code ignored;
@@ -328,6 +337,8 @@ public:
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, flushError, temporaryPath);
         }
 
+        injected = Checkpoint(ConfigurationSaveStage::TemporaryFlushed);
+        if (!injected) return injected;
         // Preserve the last committed primary as a recoverable backup before replacement.
         std::error_code existsError;
         const bool primaryExists = std::filesystem::exists(path_, existsError);
@@ -347,12 +358,16 @@ public:
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Io, "Cannot stage previous configuration backup: " + copyError.message(), path_);
             }
+            injected = Checkpoint(ConfigurationSaveStage::BackupCopied);
+            if (!injected) return injected;
             if (!FlushFileToStorage(backupTemporaryPath, flushError)) {
                 std::error_code ignored;
                 std::filesystem::remove(temporaryPath, ignored);
                 std::filesystem::remove(backupTemporaryPath, ignored);
                 return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, flushError, backupTemporaryPath);
             }
+            injected = Checkpoint(ConfigurationSaveStage::BackupFlushed);
+            if (!injected) return injected;
 #if defined(_WIN32)
             if (!::MoveFileExW(std::filesystem::path(backupTemporaryPath).c_str(),
                                std::filesystem::path(path_ + ".bak").c_str(),
@@ -376,11 +391,16 @@ public:
                     ConfigurationErrorCode::Io, "Cannot publish configuration backup: " + backupRenameError.message(), path_ + ".bak");
             }
 #endif
+            injected = Checkpoint(ConfigurationSaveStage::BackupPublished);
+            if (!injected) return injected;
             if (!FlushDirectory(std::filesystem::path(path_).parent_path(), flushError)) {
                 std::error_code ignored;
                 std::filesystem::remove(temporaryPath, ignored);
                 return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, flushError, std::filesystem::path(path_).parent_path().string());
             }
+            }
+            injected = Checkpoint(ConfigurationSaveStage::BackupDirectoryFlushed);
+            if (!injected) return injected;
         }
 
 #if defined(_WIN32)
@@ -404,16 +424,20 @@ public:
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, renameError.message(), path_);
         }
 #endif
+        injected = Checkpoint(ConfigurationSaveStage::PrimaryReplaced);
+        if (!injected) return injected;
         const auto parent = std::filesystem::path(path_).parent_path();
         if (!FlushDirectory(parent, flushError)) {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, flushError, parent.string());
         }
+        injected = Checkpoint(ConfigurationSaveStage::PrimaryDirectoryFlushed);
+        if (!injected) return injected;
         return ConfigurationResult<void>::Success();
     }
 };
 } // namespace
 
-std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(std::string path) {
-    return std::make_shared<FileStore>(std::move(path));
+std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(std::string path, ConfigurationSaveFaultInjector faultInjector) {
+    return std::make_shared<FileStore>(std::move(path), std::move(faultInjector));
 }
 } // namespace GPlatform::Configuration
