@@ -22,7 +22,10 @@ The audio fixed-block pool is header-only and retains the public
 `GPlatform::Audio::FixedMemoryPool` API. Audio targets consume its public
 header through this directory's include root; the core memory library does not
 link against Audio. The standalone audio-only package explicitly installs this
-header into the existing `include/GPlatform/Audio` include location.
+header and its minimal `Engine/Memory/IAllocator.hpp` dependency into their
+canonical include locations. `FixedMemoryPool` currently requires lock-free
+64-bit atomics and supports at most 64 blocks; platforms without that atomic
+guarantee are not supported by this implementation.
 
 The build target `GPlatformLevel1MemoryResources` is the sole implementation
 library. Its `EngineMemory` install component is exercised by an external CMake
@@ -37,7 +40,15 @@ governed allocator, using `MemoryConfig::default_arena_size` when no explicit
 capacity is supplied. These arenas are destroyed before the manager’s allocator
 and governor. The injected allocator must outlive
 the arena. `MemoryManager::create_pool` reserves the complete pool backing
-size before allocating it; `pool_snapshot` reports capacity, current/peak
+size before allocating it. `ResourceManager` accepts a shared
+`std::pmr::memory_resource`; its slot vectors and resource objects/control
+blocks use that resource. The shared allocator retained by each control block
+keeps the PMR resource alive when a `ResourceRef` or lease outlives the registry
+facade. The supplied PMR resource must support concurrent calls. The default
+PMR resource is process-default and is not charged to a MemoryManager budget;
+inject a governed PMR resource when registry accounting is required.
+`PmrMemoryResource` also has a shared-allocator constructor so the PMR adapter
+can retain its upstream allocator. `pool_snapshot` reports capacity, current/peak
 block use, backing bytes, and exhaustion attempts. `EngineMemory` and `EngineMemory::EngineMemory` are compatibility
 aliases to that same target.
 
