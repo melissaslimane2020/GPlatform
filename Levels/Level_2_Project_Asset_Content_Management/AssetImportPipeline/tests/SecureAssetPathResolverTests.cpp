@@ -134,6 +134,8 @@ int main(){
  assert(!escapedRead);
  DependencyAwareArtifactStore dependencyStore(root,root/"ImportCache");
  assert(dependencyStore.IsReady());
+ const auto cancelledDiscovery=dependencyStore.DiscoverDependencies("Assets/Models/dependency.obj",GPlatform::Project::AssetType::Model,{},preCancelled.get_token());
+ assert(!cancelledDiscovery);
  const auto transitive=dependencyStore.DiscoverDependencies("Assets/Models/dependency.obj",GPlatform::Project::AssetType::Model);
  assert(transitive && transitive.value->size()==2);
  const auto dependencySource=dependencyStore.Capture("Assets/Models/dependency.obj");
