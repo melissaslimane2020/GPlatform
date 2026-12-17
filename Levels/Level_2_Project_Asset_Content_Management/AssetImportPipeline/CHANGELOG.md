@@ -43,3 +43,12 @@
 - Added per-import CIR time checkpoints and estimated output-memory/scene complexity limits.
 - Registered the new sources and extended tests for registry behavior and SHA-256 blob round-tripping. Tests remain unexecuted; no build/runtime validation is claimed.
 - Still outstanding: serialized artifact cache and dependency invalidation/reimport, multi-artifact atomic transactions, handle-pinned TOCTOU defense, full stage diagnostics, non-Windows image decoders, and fine-grained parser cancellation.
+
+## 2026-12-17 — Dependency-aware cache, atomic artifact manifests and portable image decoding
+
+- Added `SecureAssetFileReader`: opens project files using pinned Win32 handles, verifies the final handle path remains within the project root, and reads/hashes the bytes from that handle.
+- Added `DependencyAwareArtifactStore`: reuses the existing Level 2 DependencyExtractorRegistry for transitive dependency discovery; stores source/importer/dependency/artifact manifests; verifies cache freshness; reports invalidated source/dependent assets.
+- Added multi-artifact publication using immutable content-addressed blobs plus a single atomically replaced manifest as the commit point. Failed publication can leave unreferenced blobs; garbage collection remains outstanding.
+- Added `IImageDecoder`, `ImageDecoderRegistry` and a portable STB decoder; refactored AssetPipeline file and compressed embedded texture decoding to use the adapter. Added the STB vcpkg dependency and public-header installation.
+- Tests were extended for handle-pinned reads, transitive OBJ/MTL/texture dependencies, invalidation, atomic artifact manifest reads, and bounded portable PNM decoding. They are registered but have not been run.
+- Remaining: automatic reimport scheduling, blob GC, handle-backed streams for legacy OBJ/native/Assimp parsing (including Assimp external files), and a full non-Windows GPlatformRuntime build configuration.
