@@ -96,7 +96,6 @@ namespace
         std::shared_ptr<void> trackedCpuPayload = cpuPayload;
         cpuPayload.reset();
         assert(queue.Retire(std::move(trackedCpuPayload)));
-        cpuPayload.reset();
         assert(!cpuDestroyed);
         assert(queue.RetainedResourceCount() == 2);
 
