@@ -136,8 +136,9 @@ namespace GPlatform::Project
         {
             ProjectManifest manifest;
             if (!ProjectManifest::Load(manifestPath, manifest)) return false;
-            const auto root = manifestPath.parent_path();
-            if (!std::filesystem::is_directory(root)) return false;
+            const auto absoluteManifestPath = std::filesystem::absolute(manifestPath).lexically_normal();
+            const auto root = absoluteManifestPath.parent_path();
+            if (root.empty() || !std::filesystem::is_directory(root)) return false;
 
             // Manifest paths are stored as wide strings, not filesystem::path objects.
             // Convert them before applying filesystem validation and reject rooted paths
@@ -149,10 +150,10 @@ namespace GPlatform::Project
             {
                 if (value.empty() || value.is_absolute() || value.has_root_name() || value.has_root_directory())
                     return false;
+                for (const auto& part : value)
+                    if (part == L".." || part == L".") return false;
                 const auto normalized = value.lexically_normal();
                 if (normalized.empty() || normalized == L".") return false;
-                for (const auto& part : normalized)
-                    if (part == L".." || part == L".") return false;
                 return true;
             };
             if (!isSafeRelativePath(startScenePath) || !isSafeRelativePath(assetDirectoryPath) ||
@@ -164,6 +165,12 @@ namespace GPlatform::Project
             // inside this project; missing or non-regular startup documents reject
             // the candidate without changing the currently active manager state.
             const auto canonicalRoot = std::filesystem::canonical(root);
+            const auto canonicalManifest = std::filesystem::canonical(absoluteManifestPath);
+            const auto manifestRelation = canonicalManifest.lexically_relative(canonicalRoot);
+            if (manifestRelation.empty() || manifestRelation.is_absolute() ||
+                *manifestRelation.begin() == L".." ||
+                !std::filesystem::is_regular_file(canonicalManifest))
+                return false;
             const auto resolveContained = [&](const std::filesystem::path& relative,
                 std::filesystem::path& resolved)
             {
@@ -191,7 +198,7 @@ namespace GPlatform::Project
                 return false;
 
             m_manifest = std::move(manifest);
-            m_manifestPath = manifestPath;
+            m_manifestPath = absoluteManifestPath;
             return true;
         }
         catch (...) { return false; }
