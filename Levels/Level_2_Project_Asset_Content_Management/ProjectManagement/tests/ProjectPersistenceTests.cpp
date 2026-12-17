@@ -131,6 +131,15 @@ int main()
         manager.GetManifestPath() == activeBeforeMissingStartupOpen,
         "Open accepted a missing startup Scene or replaced the active project.");
 
+    const auto missingTimelineManifestPath = root / L"MissingStartupTimeline.gproj";
+    auto missingTimelineManifest = *manager.GetManifest();
+    missingTimelineManifest.startTimeline = L"Timelines/DoesNotExist.gtimeline";
+    Require(missingTimelineManifest.Save(missingTimelineManifestPath),
+        "Could not write missing-startup Timeline manifest fixture.");
+    Require(!manager.Open(missingTimelineManifestPath) &&
+        manager.GetManifestPath() == activeBeforeMissingStartupOpen,
+        "Open accepted a missing startup Timeline or replaced the active project.");
+
     // The manager now validates startup Timeline existence and parsing at Open.
     // Materialize the selected startup Timeline before reopening this manifest.
     GPlatform::Timeline::TimelineEngine selectedStartupTimeline;
