@@ -160,7 +160,8 @@ namespace GPlatform::Project
             const auto manifestPath = project.GetManifestPath();
             const auto root = std::filesystem::weakly_canonical(
                 project.GetRootDirectory());
-            if (!ProjectFileTransactionStore::UndoLast(root)) return false;
+            if (!ProjectFileTransactionStore::Recover(root) ||
+                !ProjectFileTransactionStore::UndoLast(root)) return false;
             std::filesystem::path restoredTimelinePath;
             return Load(project, timeline, assets, manifestPath, restoredTimelinePath);
         }
