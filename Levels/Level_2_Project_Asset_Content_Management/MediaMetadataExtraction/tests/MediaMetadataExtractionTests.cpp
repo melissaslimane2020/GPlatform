@@ -214,7 +214,7 @@ int main()
     Require(result.metadata.sha256.empty(),
         "MediaMetadataExtraction must not calculate a SHA-256 value");
     bool foundWidthProvenance = false;
-    for (const auto& field : result.fieldProvenance)
+    for (const auto& field : result.metadata.fieldProvenance)
         foundWidthProvenance = foundWidthProvenance ||
             (field.fieldName == "image.width" &&
              field.status == MetadataFieldStatus::Present &&
