@@ -8,6 +8,17 @@
 
 ---
 
+## Implementation status update — 2026-12-17
+
+The first implementation slice has been added after this audit:
+- `ResourceRuntimeCache` now implements CPU-side request deduplication, bounded priority scheduling, typed lifecycle/error states, request futures, leases, project-epoch invalidation, retryable failures, estimated CPU budgeting, and safe cache eviction.
+- It is compiled into `GPlatformRuntime`; focused lifecycle tests are registered in `src/CMakeLists.txt`.
+- The implementation is **not yet integrated into the Level 5 frame renderer**. The existing `RuntimeAssetResolver` remains a synchronous Level 5 consumer path. Moving its loading work to workers requires an immutable/snapshot-safe loader boundary: current `GameRuntime::LoadModelAsset/LoadMaterialAsset/LoadTextureAsset` methods access mutable runtime-owned registry/project state and must not be called concurrently with project replacement without additional synchronization.
+- GPU upload/destruction queues, render-thread dispatch, GPU fences/device-reset recovery, dependency graph, per-consumer cancellation, streaming, actual CPU allocation measurement, and full renderer adoption remain **planned/unverified**.
+- The new test source is present, but no compile or test execution is claimed for this revision.
+
+This update supersedes the claim below that the module contains documentation only; the rest of the architecture assessment remains a target checklist, not proof of implementation.
+
 ## 1. Executive assessment
 
 The Resource Management Pipeline must be the runtime layer that turns project asset identities and imported/cooked asset data into safely owned, efficiently resident CPU and GPU resources. It is not another asset browser, registry, importer, reference resolver, or cooker.
