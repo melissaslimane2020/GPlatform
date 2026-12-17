@@ -79,6 +79,16 @@ namespace GPlatform::Runtime
 
     // Public, editor-independent runtime facade. A host owns the platform window
     // and forwards its input messages; rendering is supplied as a host callback.
+    // Captured on the runtime owner thread and safe to retain on resource workers.
+    struct RuntimeAssetSnapshot final
+    {
+        std::shared_ptr<const Project::AssetRegistrySnapshot> registry;
+        std::filesystem::path projectRoot;
+        std::uint64_t runtimeRevision = 0;
+        [[nodiscard]] bool Valid() const noexcept
+        { return registry && !projectRoot.empty(); }
+    };
+
     class GameRuntime final
     {
     public:
@@ -342,6 +352,17 @@ namespace GPlatform::Runtime
         [[nodiscard]] const std::filesystem::path& GetLoadedScenePath() const noexcept { return m_loadedScenePath; }
         [[nodiscard]] const Project::ProjectManager& GetProject() const noexcept { return m_project; }
         [[nodiscard]] const std::vector<Project::AssetRecord>& GetAssets() const noexcept { return m_assets.GetAssets(); }
+        // Capture all mutable project/registry state on the caller thread. Workers
+        // receive only this immutable registry snapshot and copied root path.
+        [[nodiscard]] RuntimeAssetSnapshot CaptureAssetSnapshot() const
+        {
+            RuntimeAssetSnapshot snapshot;
+            if (!m_project.IsOpen()) return snapshot;
+            snapshot.projectRoot = m_project.GetRootDirectory();
+            snapshot.registry = m_assets.CaptureSnapshot();
+            snapshot.runtimeRevision = m_assetRevision;
+            return snapshot;
+        }
         [[nodiscard]] std::shared_ptr<std::vector<std::byte>> LoadAssetBytes(const std::string& assetGuid)
         {
             if (!m_project.IsOpen()) return {};
