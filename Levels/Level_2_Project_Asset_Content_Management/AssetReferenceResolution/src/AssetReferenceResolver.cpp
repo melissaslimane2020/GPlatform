@@ -41,22 +41,24 @@ namespace GPlatform::Project
         {
             try
             {
-            if (finalPath.rfind(L"\\\\?\\UNC\\", 0) == 0)
-                finalPath = L"\\\\" + finalPath.substr(8);
-            else if (finalPath.rfind(L"\\\\?\\", 0) == 0)
-                finalPath.erase(0, 4);
+                if (finalPath.rfind(L"\\\\?\\UNC\\", 0) == 0)
+                    finalPath = L"\\\\" + finalPath.substr(8);
+                else if (finalPath.rfind(L"\\\\?\\", 0) == 0)
+                    finalPath.erase(0, 4);
 
-            auto rootText = root.lexically_normal().native();
-            auto finalText = std::filesystem::path(finalPath).lexically_normal().native();
-            while (rootText.size() > 1 && (rootText.back() == L'\\' || rootText.back() == L'/'))
-                rootText.pop_back();
-            if (finalText.size() <= rootText.size() ||
-                rootText.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-                return false;
-            if (CompareStringOrdinal(finalText.data(), static_cast<int>(rootText.size()),
-                rootText.data(), static_cast<int>(rootText.size()), TRUE) != CSTR_EQUAL)
-                return false;
-            return finalText[rootText.size()] == L'\\' || finalText[rootText.size()] == L'/';
+                auto rootText = root.lexically_normal().native();
+                auto finalText = std::filesystem::path(finalPath).lexically_normal().native();
+                while (rootText.size() > 1 && (rootText.back() == L'\\' || rootText.back() == L'/'))
+                    rootText.pop_back();
+                if (finalText.size() <= rootText.size() ||
+                    rootText.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+                    return false;
+                if (CompareStringOrdinal(finalText.data(), static_cast<int>(rootText.size()),
+                    rootText.data(), static_cast<int>(rootText.size()), TRUE) != CSTR_EQUAL)
+                    return false;
+                return finalText[rootText.size()] == L'\\' || finalText[rootText.size()] == L'/';
+            }
+            catch (...) { return false; }
         }
 
         bool HasNoReparseComponents(const std::filesystem::path& projectRoot,
@@ -64,40 +66,40 @@ namespace GPlatform::Project
         {
             try
             {
-            HANDLE current = CreateFileW(projectRoot.c_str(), FILE_READ_ATTRIBUTES,
-                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-            if (current == INVALID_HANDLE_VALUE) return false;
+                HANDLE current = CreateFileW(projectRoot.c_str(), FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                if (current == INVALID_HANDLE_VALUE) return false;
 
-            FILE_ATTRIBUTE_TAG_INFO info{};
-            bool safe = GetFileInformationByHandleEx(current, FileAttributeTagInfo, &info, sizeof(info)) &&
-                (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 &&
-                (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-            CloseHandle(current);
-            if (!safe) return false;
-
-            auto prefix = projectRoot;
-            for (auto it = relativePath.begin(); it != relativePath.end(); ++it)
-            {
-                prefix /= *it;
-                const bool finalComponent = std::next(it) == relativePath.end();
-                const DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT |
-                    (finalComponent ? 0 : FILE_FLAG_BACKUP_SEMANTICS);
-                HANDLE component = CreateFileW(prefix.c_str(), FILE_READ_ATTRIBUTES,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                    OPEN_EXISTING, flags, nullptr);
-                if (component == INVALID_HANDLE_VALUE) return false;
-                info = {};
-                safe = GetFileInformationByHandleEx(component, FileAttributeTagInfo, &info, sizeof(info)) &&
-                    (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
-                if (!finalComponent)
-                    safe = safe && (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-                else
-                    safe = safe && (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
-                CloseHandle(component);
+                FILE_ATTRIBUTE_TAG_INFO info{};
+                bool safe = GetFileInformationByHandleEx(current, FileAttributeTagInfo, &info, sizeof(info)) &&
+                    (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 &&
+                    (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                CloseHandle(current);
                 if (!safe) return false;
-            }
-            return true;
+
+                auto prefix = projectRoot;
+                for (auto it = relativePath.begin(); it != relativePath.end(); ++it)
+                {
+                    prefix /= *it;
+                    const bool finalComponent = std::next(it) == relativePath.end();
+                    const DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT |
+                        (finalComponent ? 0 : FILE_FLAG_BACKUP_SEMANTICS);
+                    HANDLE component = CreateFileW(prefix.c_str(), FILE_READ_ATTRIBUTES,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                        OPEN_EXISTING, flags, nullptr);
+                    if (component == INVALID_HANDLE_VALUE) return false;
+                    info = {};
+                    safe = GetFileInformationByHandleEx(component, FileAttributeTagInfo, &info, sizeof(info)) &&
+                        (info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
+                    if (!finalComponent)
+                        safe = safe && (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                    else
+                        safe = safe && (info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+                    CloseHandle(component);
+                    if (!safe) return false;
+                }
+                return true;
             }
             catch (...) { return false; }
         }
