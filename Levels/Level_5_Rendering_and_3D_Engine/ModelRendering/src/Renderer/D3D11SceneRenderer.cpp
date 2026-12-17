@@ -276,8 +276,9 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
                     {
                         batch.materialAssetId.clear();
                         batch.diffuse[0] = batch.diffuse[1] = batch.diffuse[2] = batch.diffuse[3] = 1.0f;
+                        batch.texture.Reset();
                         const auto texture = m_gpuTextureAssets.find(batch.textureAssetId);
-                        batch.texture = texture == m_gpuTextureAssets.end() ? nullptr : texture->second;
+                        if (texture != m_gpuTextureAssets.end()) batch.texture = texture->second;
                     }
                 }
         }
