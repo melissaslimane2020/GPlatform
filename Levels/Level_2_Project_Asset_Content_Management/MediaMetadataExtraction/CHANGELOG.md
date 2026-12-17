@@ -10,5 +10,5 @@
 - Added read-only/reparse-point checks, source-size limits, bounded metadata publication and bounded ICC retention.
 - Kept SHA-256 computation and ownership in AssetRegistry.
 - Migrated AssetRegistry to the typed extraction API while preserving its existing metadata persistence and hash flow.
-- Added module-owned contract/input-boundary tests and a real WIC 1x1 PNG fixture.
+- Added module-owned contract/input-boundary tests and a real WIC 1x1 PNG fixture; extended AssetRegistry's consumer integration test to verify metadata association and registry-owned SHA-256.
 - Build and test execution remain pending on the supported Windows/MSVC toolchain.
