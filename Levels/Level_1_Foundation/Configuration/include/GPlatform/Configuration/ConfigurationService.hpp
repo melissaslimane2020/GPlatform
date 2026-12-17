@@ -56,6 +56,7 @@ public:
     ConfigurationResult<void> ActivateProfile(const std::string& name);
     void AddProviderLayer(const ConfigurationProvider& provider);
     std::optional<ConfigurationValue> Resolve(const std::string& key) const;
+    std::optional<ConfigurationResolution> ResolveWithProvenance(const std::string& key) const;
     ConfigurationResult<void> Save();
     ConfigurationSnapshot Snapshot() const;
     ConfigurationWatcher& Watcher() noexcept { return watcher_; }
