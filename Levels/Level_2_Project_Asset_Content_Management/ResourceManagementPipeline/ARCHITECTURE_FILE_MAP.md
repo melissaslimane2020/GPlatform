@@ -16,7 +16,7 @@ Authoritative directory: `Levels/Level_2_Project_Asset_Content_Management/Resour
 | `src/SnapshotAssetDependencyGraph.cpp` | Sandbox-checked registry matching, named MTL material/texture discovery, deduplication, and graph limits | Implemented; execution unverified |
 | `tests/ResourceRuntimeCacheTests.cpp` | Cache deduplication, lease lifetime, epoch and shutdown tests | Added; not run |
 | `tests/SnapshotAssetDependencyGraphTests.cpp` | Shared dependency deduplication, material/texture edges, missing dependency and count-limit tests | Added; not run |
-| `../src/CMakeLists.txt` | Compiles cache and snapshot loader into `GPlatformRuntime`; registers cache tests | Updated |
+| `../src/CMakeLists.txt` | Compiles cache, snapshot loader, and dependency graph into `GPlatformRuntime`; registers cache and dependency graph tests | Updated |
 | `../../../../Level_5_Rendering_and_3D_Engine/RuntimeRenderer/include/GPlatform/Renderer/RuntimeAssetResolver.hpp` | Runtime resolver state and async request/lease ownership | Migrated |
 | `../../../../Level_5_Rendering_and_3D_Engine/RuntimeRenderer/src/Renderer/RuntimeAssetResolver.cpp` | Snapshot capture, non-blocking polling, and renderer publication | Migrated; compile/runtime unverified |
 | `../../../../../../include/GPlatform/Runtime/GameRuntime.hpp` | Caller-thread capture of root, registry snapshot and asset revision | Updated |
