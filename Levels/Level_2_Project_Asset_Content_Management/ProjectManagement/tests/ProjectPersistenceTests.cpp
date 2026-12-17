@@ -106,6 +106,22 @@ int main()
         unchangedManifest.id == "unchanged",
         "Manifest loader accepted duplicate keys or modified output on failure.");
 
+    const auto legacyV1ManifestPath = root / L"LegacyV1.gproj";
+    {
+        std::ofstream legacy(legacyV1ManifestPath, std::ios::binary | std::ios::trunc);
+        legacy << "GPLATFORM_PROJECT 1\n"
+            << "id " << std::quoted(manager.GetManifest()->id) << '\n'
+            << "name " << std::quoted(std::string("Legacy v1")) << '\n'
+            << "asset_directory " << std::quoted(std::string("Assets")) << '\n'
+            << "start_timeline " << std::quoted(std::string("Timelines/Main.gtimeline")) << '\n';
+        Require(static_cast<bool>(legacy), "Could not write legacy v1 manifest fixture.");
+    }
+    ProjectManifest migratedV1Manifest;
+    Require(ProjectManifest::Load(legacyV1ManifestPath, migratedV1Manifest) &&
+        migratedV1Manifest.version == ProjectManifest::CurrentVersion &&
+        migratedV1Manifest.startScene == L"Scenes/Main.gscene",
+        "Manifest v1 compatibility did not apply the documented startup Scene default.");
+
     const auto unknownManifestPath = root / L"UnknownField.gproj";
     {
         std::ofstream unknown(unknownManifestPath, std::ios::binary | std::ios::trunc);
