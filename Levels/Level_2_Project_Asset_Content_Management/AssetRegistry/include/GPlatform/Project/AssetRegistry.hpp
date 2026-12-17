@@ -16,6 +16,10 @@ namespace GPlatform::Project
 {
     [[nodiscard]] AssetType DetectAssetType(const std::filesystem::path& path);
 
+    // AssetRegistry-owned compatibility adapter for callers migrating from the former AssetType API.
+    [[nodiscard]] bool ExtractAssetMetadata(const std::filesystem::path& path,
+        AssetType type, AssetMetadata& metadata);
+
     enum class AssetSortField : std::uint8_t { Name, Type, Size, ModifiedTime, Duration };
 
     struct AssetQuery
