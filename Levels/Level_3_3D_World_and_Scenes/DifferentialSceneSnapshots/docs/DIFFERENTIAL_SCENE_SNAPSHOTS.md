@@ -7,7 +7,7 @@
 - The first capture for a scene is a baseline delta from world cursor zero. It records the entities and components that existed at that point.
 - Later captures read only journal records after the prior capture cursor. Multiple mutations to one entity are coalesced by `IncrementalWorldSerializer`; deletions are represented as tombstones.
 - Each snapshot records a stable ID, scene ID, parent snapshot ID, source change cursor, changed/deleted entity counts, payload size, and an FNV-1a integrity checksum.
-- A capture is published only after the entire delta has been encoded successfully. The source scene is not mutated.
+- A capture is published only after the entire delta has been encoded successfully. If durable storage has been opened, the file is flushed and renamed into its final same-directory name before the in-memory chain advances. The source scene is not mutated.
 - A source World identity change or backwards cursor is rejected. Call `ClearHistory(sceneId)` before starting a new chain for a replaced World.
 
 ## Reconstruction contract
@@ -17,6 +17,30 @@
 - The reconstructed hierarchy is validated before the destination is replaced. A failed decode, missing parent, checksum mismatch, or invalid hierarchy leaves the destination scene untouched.
 - Successful restore preserves the destination World's EventBus, replaces its World, and marks the Scene dirty.
 - `RemoveLeaf` only removes the newest snapshot, preventing removal of a delta still required by descendants. `ClearHistory` intentionally drops the complete chain.
+
+## Durable storage (format version 1)
+
+The default constructor remains transient/in-memory. Enable file persistence explicitly:
+
+```cpp
+DifferentialSceneSnapshotSystem snapshots(serializer);
+std::string storageError;
+if (!snapshots.OpenStorage("Project/SnapshotHistory", &storageError))
+    throw std::runtime_error(storageError);
+
+const auto durable = snapshots.Capture(scene, "checkpoint-001");
+if (!durable) throw std::runtime_error(durable.error);
+
+DifferentialSceneSnapshotSystem reopened(serializer);
+if (!reopened.OpenStorage("Project/SnapshotHistory", &storageError))
+    throw std::runtime_error(storageError);
+```
+
+Each .gssnap file contains GPSSNAP1 magic, format version, scene/snapshot/parent IDs, source cursor, FNV-1a checksum, changed/deleted entity counts, payload length, baseline flag, and delta bytes. Integer fields are little-endian. The reader validates version, metadata lengths, exact file length, payload budget, and checksum before publishing recovered history. The payload ceiling is 256 MiB; scene and snapshot IDs are limited to 60 UTF-8 bytes so encoded filenames remain portable.
+
+Capture writes to a unique .tmp sibling, flushes and closes it, then renames it to the immutable .gssnap name. Recovery treats malformed or corrupt .gssnap files as a failed open and does not partially replace in-memory histories. Abandoned .tmp files and deletion tombstones are removed during recovery. RemoveLeaf and ClearHistory stage durable files out of the committed namespace before removing history.
+
+This implementation does not yet promise power-loss durability: it does not call OS-specific file and directory synchronization primitives. It also has no cross-process writer lock, transactional catalog/manifest, schema fingerprint/migration registry, cryptographic hash, or MAC/signature. FNV-1a detects accidental changes only and is not tamper protection. Histories remain linear. Reopened histories can be restored but cannot be appended to because the runtime World journal identity/cursor is not persisted or re-established.
 
 ## Codec registration
 
@@ -44,9 +68,9 @@ if (!snapshots.Restore(scene, "baseline", &error))
 
 ## Limits and verification
 
-This implementation is an in-memory snapshot-chain manager; it does not claim disk durability or cryptographic authentication. Keep the `WorldSerializer` alive for at least as long as the snapshot system and keep codec registrations stable for the chain's lifetime. Component mutations must pass through World APIs that record changes (for example, `UpdateComponent` or `MarkComponentChanged<T>`); mutating a component through a raw mutable pointer without marking it changed cannot be detected by the journal.
+Keep the `WorldSerializer` alive for at least as long as the snapshot system and keep codec registrations stable for the chain's lifetime. Component mutations must pass through World APIs that record changes (for example, `UpdateComponent` or `MarkComponentChanged<T>`); mutating a component through a raw mutable pointer without marking it changed cannot be detected by the journal.
 
-`GPlatform.DifferentialSceneSnapshots` covers baseline capture, entity-only subsequent deltas, hierarchy reconstruction, tombstone deletion, history listing, leaf-retention rules, and failure isolation. A Windows/MSVC build and test execution are not claimed until actually run on that toolchain.
+`GPlatform.DifferentialSceneSnapshots` covers baseline capture, entity-only subsequent deltas, hierarchy reconstruction, tombstone deletion, history listing, leaf-retention rules, failure isolation, durable reopen/restore, and corruption rejection. These tests were added to the existing test source without creating a duplicate CTest registration. A Windows/MSVC build and test execution are not claimed until actually run on that toolchain.
 
 ## GPlatform level architecture and canonical placement
 
