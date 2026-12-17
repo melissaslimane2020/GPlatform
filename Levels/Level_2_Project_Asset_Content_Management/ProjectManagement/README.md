@@ -56,3 +56,14 @@ The coordinated transaction journal now supports up to 4096 files (4095 Scene do
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+
+## Project creation and startup-open validation
+
+`ProjectManager::Create()` now stages a complete project tree in a unique sibling directory. It creates the Assets, Scenes and Timelines directories, writes the versioned manifest, serializes the startup Scene and Timeline through their owning public serializers, then reads all three documents back before publishing the directory. A non-empty destination is rejected without merging or overwriting user files. An existing empty destination is displaced only for the final directory publication; a failed publication attempts to restore it. The active manager state is updated only after publication succeeds.
+
+`ProjectManager::Open()` now validates the canonical project root and resolves the startup Scene, asset directory and startup Timeline to canonical filesystem paths. Resolved references must remain within the project root; the asset path must be a directory and both startup documents must be regular files that parse successfully. A failed candidate open leaves the active manager unchanged.
+
+Manifest loading is bounded to 1 MiB, rejects duplicate and unknown fields, validates the GUID shape and required schema fields, and preserves the caller's output object on failure. Serialization validates identity and project-relative references before writing. Version 1 remains readable with the legacy default startup Scene; version 2 requires its complete declared path fields.
+
+The focused integration fixture now checks rejection of non-empty project destinations, duplicate/unknown manifest keys, and missing startup Scene/Timeline references. These are source-level additions; execute the Windows/MSVC test target before treating them as runtime-verified. The creation protocol stages and validates before publication, but it is not a claim of power-loss durability for every directory metadata operation on every filesystem.
