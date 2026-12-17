@@ -46,6 +46,33 @@ int main()
         assert(runtime->GetState() == Runtime::GameRuntimeState::Uninitialized);
     }
 
+
+    {
+        const auto scenePath = std::filesystem::temp_directory_path() /
+            (L"GPlatformRuntimeAdapter-" + std::to_wstring(GetCurrentProcessId()) + L".gscene");
+        std::error_code cleanupError;
+        Scene::Scene scene;
+        assert(Scene::SceneSerializer::Save(scene, scenePath));
+
+        SubsystemRegistry registry;
+        auto runtime = std::make_shared<Runtime::GameRuntime>();
+        auto input = std::make_shared<Input::InputSystem>();
+        RuntimeSubsystemOptions options;
+        options.contentPath = scenePath;
+        assert(RuntimeSubsystemAdapter::Register(registry, runtime, input, options));
+
+        LifecycleOrchestrator lifecycle{registry};
+        assert(lifecycle.Initialize("windows"));
+        assert(runtime->GetState() == Runtime::GameRuntimeState::SceneLoaded);
+        assert(lifecycle.Start());
+        assert(runtime->GetState() == Runtime::GameRuntimeState::Playing);
+        assert(lifecycle.Stop());
+        assert(runtime->GetState() == Runtime::GameRuntimeState::SceneLoaded);
+        assert(lifecycle.Shutdown());
+        assert(runtime->GetState() == Runtime::GameRuntimeState::Uninitialized);
+        std::filesystem::remove(scenePath, cleanupError);
+    }
+
     {
         SubsystemRegistry registry;
         CookerJobOptions options;
@@ -80,10 +107,13 @@ int main()
         Scene::Scene scene;
         assert(Scene::SceneSerializer::Save(scene, root / L"Scenes" / L"Main.gscene"));
 
+        SubsystemRegistry registry;
         auto job = std::make_shared<CookerJob>(CookerJobOptions{manifestPath, packagePath});
-        assert(job->Initialize());
+        assert(CookerSubsystemAdapter::Register(registry, job));
+        LifecycleOrchestrator lifecycle{registry};
+        assert(lifecycle.Initialize("windows"));
         assert(job->Snapshot().state == CookerJobState::Ready);
-        assert(job->Start());
+        assert(lifecycle.Start());
 
         for (int attempt = 0; attempt < 1000; ++attempt)
         {
@@ -97,7 +127,8 @@ int main()
         assert(std::filesystem::is_regular_file(packagePath));
         assert(Project::AssetCooker::ExtractPackage(packagePath, extractedPath));
         assert(std::filesystem::is_regular_file(extractedPath / L"Project.gproj"));
-        job->Shutdown();
+        assert(lifecycle.Stop());
+        assert(lifecycle.Shutdown());
         assert(job->Snapshot().state == CookerJobState::Shutdown);
         std::filesystem::remove_all(root, cleanupError);
     }
