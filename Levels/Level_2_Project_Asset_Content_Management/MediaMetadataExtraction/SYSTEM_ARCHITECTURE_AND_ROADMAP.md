@@ -825,6 +825,6 @@ These references are implementation inputs, not evidence that a format is alread
 
 ## Stream metadata persistence update
 
-The current persistence writer is index v7. It extends each stream record with average bitrate, channel mask, independent duration, color primaries, transfer function, YUV matrix, nominal range and HDR-transfer classification. The reader retains explicit v4/v5/v6 compatibility paths. Media Foundation stream duration is queried by the stream identifier returned by `IMFStreamDescriptor::GetStreamIdentifier`; missing provider values remain zero and are represented as missing provenance rather than copied from the container duration.
+The current persistence writer is index v7. It extends each stream record with average bitrate, channel mask, independent duration, color primaries, transfer function, YUV matrix, nominal range and HDR-transfer classification. The reader retains explicit v4/v5/v6 compatibility paths. Media Foundation stream duration is measured by consuming samples for the stream identifier returned by `IMFStreamDescriptor::GetStreamIdentifier`; missing or incomplete measurements remain zero and are represented as missing provenance rather than copied from the container duration.
 
 The registry test fixture now covers four independent stream records (two audio and two video) and verifies that stream duration and audio/video properties remain attached to their originating stream through repeated serialization. This is a persistence-contract fixture, not a multi-track media container or a Media Foundation runtime test.
