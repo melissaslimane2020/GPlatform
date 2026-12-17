@@ -39,12 +39,18 @@ struct TraceContext {
     }
 };
 
+class Tracer;
 struct Span {
     TraceContext context{};
     std::string name;
     std::chrono::steady_clock::time_point start{};
     std::chrono::steady_clock::time_point end{};
-    std::shared_ptr<std::atomic<bool>> ended{std::make_shared<std::atomic<bool>>(false)};
+    [[nodiscard]] bool IsEnded() const noexcept {
+        return ended_->load(std::memory_order_acquire);
+    }
+private:
+    std::shared_ptr<std::atomic<bool>> ended_{std::make_shared<std::atomic<bool>>(false)};
+    friend class Tracer;
 };
 
 struct ContextToken {
