@@ -18,6 +18,11 @@ This directory is the sole authoritative owner of asynchronous media-processing 
 - `tests/MediaProcessingTests.cpp`: processing regression tests.
 - `CMakeLists.txt`: sole build registration for this system.
 
+### Implemented artifact safety
+- Generated image and waveform files are written to per-job temporary files and published with a same-volume Windows atomic replace operation.
+- Artifact directories are keyed by source SHA-256, pipeline version, and asset type, so replacing file bytes while retaining the Asset Registry ID cannot point consumers at the previous derivative.
+- `GPLATFORM_BUILD_TESTS=ON` registers `GPlatform.AsyncMediaProcessing` with CTest; the regression covers same-ID source replacement and verifies that the published artifact path follows the new content digest.
+
 ### Ownership boundary
 Media Library owns project-scoped file operations only. Asset Registry owns asset identity. Media Metadata Extraction owns metadata extraction. Generic threading/job scheduling remains in Level 1 Foundation; this system owns media-specific job orchestration and processing. No second Media Processing implementation may be added elsewhere.
 
