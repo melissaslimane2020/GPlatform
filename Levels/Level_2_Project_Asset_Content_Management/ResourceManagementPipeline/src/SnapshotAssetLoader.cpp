@@ -51,6 +51,14 @@ namespace GPlatform::Resources
             auto dependencyGraph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
                 snapshot, resolver.ProjectRoot(), *record, *mesh, limits);
             if (!dependencyGraph.Valid() || cancellation.stop_requested()) return {};
+            for (const auto& binding : dependencyGraph.materialBindings)
+            {
+                const auto found = std::find_if(mesh->materials.begin(), mesh->materials.end(),
+                    [&](const Project::MaterialDefinition& material) { return material.name == binding.materialName; });
+                if (found == mesh->materials.end()) continue;
+                found->materialAssetId = binding.materialAssetId;
+                found->diffuseTextureAssetId = binding.textureAssetId;
+            }
             result->dependencies = std::move(dependencyGraph);
 
             // Diffuse textures are not decoded as part of the mesh payload.
@@ -67,6 +75,9 @@ namespace GPlatform::Resources
             auto dependencyGraph = SnapshotAssetDependencyGraphBuilder::BuildMaterial(
                 snapshot, resolver.ProjectRoot(), *record, limits);
             if (!dependencyGraph.Valid() || cancellation.stop_requested()) return {};
+            material->materialAssetId = record->id;
+            if (!dependencyGraph.materialBindings.empty())
+                material->diffuseTextureAssetId = dependencyGraph.materialBindings.front().textureAssetId;
             result->dependencies = std::move(dependencyGraph);
             result->value = std::shared_ptr<const Project::MaterialDefinition>(std::move(material));
             break;
