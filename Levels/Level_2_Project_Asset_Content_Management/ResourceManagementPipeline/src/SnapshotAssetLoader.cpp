@@ -44,29 +44,8 @@ namespace GPlatform::Resources
                     resolved.absolutePath, limits, resolver.ProjectRoot(), cancellation);
             if (!mesh || cancellation.stop_requested()) return {};
 
-            // Resolve OBJ/Interchange material libraries from the same immutable
-            // project root. Every dependency is sandbox-checked before parsing.
-            std::uint32_t dependencyCount = 0;
-            for (const auto& libraryReferenceValue : mesh->materialLibraryPaths)
-            {
-                if (cancellation.stop_requested() || ++dependencyCount > limits.maxDependencies)
-                    return {};
-                auto libraryReference = libraryReferenceValue;
-                if (libraryReference.is_absolute())
-                    libraryReference = libraryReference.lexically_relative(resolved.absolutePath.parent_path());
-                Project::AssetImport::ResolvedAssetFile libraryFile;
-                if (!resolver.ResolveDependencyFile(resolved.absolutePath, libraryReference,
-                    limits, libraryFile, diagnostic)) return {};
-                auto library = Project::AssetPipeline::ImportMtlLibrary(libraryFile.absolutePath, limits);
-                if (!library) return {};
-                for (auto& material : mesh->materials)
-                {
-                    if (!material.sourcePath.empty()) continue;
-                    const auto found = std::find_if(library->materials.begin(), library->materials.end(),
-                        [&](const Project::MaterialDefinition& candidate) { return candidate.name == material.name; });
-                    if (found != library->materials.end()) material = *found;
-                }
-            }
+            // Material libraries are not parsed or merged into the mesh here.
+            // Their registry nodes are loaded independently by the dependency cache.
             // Discover registry-backed material and texture dependencies on the worker.
             // The graph is carried with the immutable payload for non-blocking publication.
             auto dependencyGraph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
