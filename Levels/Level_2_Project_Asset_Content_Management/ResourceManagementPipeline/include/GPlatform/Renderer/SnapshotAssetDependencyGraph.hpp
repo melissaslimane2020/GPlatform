@@ -96,6 +96,7 @@ namespace GPlatform::Resources
     struct SnapshotAssetDependencyGraph final
     {
         std::vector<SnapshotDependencyNode> nodes;
+        SnapshotGenericDependencyIdentity root;
         std::vector<SnapshotMaterialBinding> materialBindings;
         std::vector<SnapshotDependencyEdge> edges;
         // Canonical generic topology shared by all resource families. Typed nodes
