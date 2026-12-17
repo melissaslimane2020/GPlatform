@@ -58,8 +58,13 @@ ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction&
             if (!parsed) return parsed.Error();
             const auto old = next.values.find(key);
             ConfigurationValue previous = old == next.values.end() ? ConfigurationValue{} : old->second;
-            if (value.IsNull()) next.values.erase(key);
-            else next.values.insert_or_assign(key, value);
+            if (value.IsNull()) {
+                next.values.erase(key);
+                next.value_sources.erase(key);
+            } else {
+                next.values.insert_or_assign(key, value);
+                next.value_sources.insert_or_assign(key, "runtime");
+            }
             events.push_back({key, std::move(previous), value, next.revision + 1});
         }
         auto valid = validator_.Validate(next.values, schema_);
@@ -128,6 +133,12 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
     auto committed = Commit(transaction);
     if (!committed) return committed;
     {
+        std::lock_guard stateLock(mutex_);
+        state_.active_profile = name;
+        for (const auto& key : newKeys)
+            state_.value_sources.insert_or_assign(key, "profile:" + name);
+    }
+    {
         std::lock_guard lifecycleLock(lifecycle_mutex_);
         active_profile_ = name;
         active_profile_keys_ = std::move(newKeys);
@@ -195,6 +206,15 @@ ConfigurationResult<void> ConfigurationService::Load() {
         }
         state_ = std::move(candidate);
         diagnostics_.key_count = state_.values.size();
+        {
+            std::lock_guard lifecycleLock(lifecycle_mutex_);
+            active_profile_ = state_.active_profile;
+            active_profile_keys_.clear();
+            const auto expectedSource = "profile:" + active_profile_;
+            for (const auto& [key, source] : state_.value_sources)
+                if (!active_profile_.empty() && source == expectedSource)
+                    active_profile_keys_.push_back(key);
+        }
     }
     return {};
 }
