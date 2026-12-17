@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <utility>
 
 namespace GPlatform::Subsystems::Integrations
 {
