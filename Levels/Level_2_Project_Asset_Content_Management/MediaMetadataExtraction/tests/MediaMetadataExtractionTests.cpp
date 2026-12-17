@@ -45,7 +45,7 @@ int main()
     std::filesystem::create_directories(root, error);
     Require(!error, "test directory must be created");
 
-    const auto unknown = root / "unknown.payload";
+    const auto unknown = root / "unknown.png";
     {
         std::ofstream file(unknown, std::ios::binary);
         file << "not a media signature";
@@ -58,6 +58,19 @@ int main()
         "unknown content signature must be unsupported even when the file exists");
     Require(result.detectedKind == MediaKind::Unknown,
         "unknown content must not be guessed from a filename extension");
+
+    const auto truncatedPng = root / "truncated.png";
+    {
+        constexpr unsigned char signature[] = {0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a};
+        std::ofstream file(truncatedPng, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(signature), static_cast<std::streamsize>(sizeof(signature)));
+    }
+    MetadataExtractionRequest malformed{};
+    malformed.sourcePath = truncatedPng;
+    result = ExtractMetadata(malformed);
+    Require(result.detectedKind == MediaKind::Image &&
+        result.outcome == MetadataExtractionOutcome::Failed,
+        "a recognized but truncated PNG must reach WIC and fail rather than be accepted by signature alone");
 
     MetadataExtractionRequest oversized{};
     oversized.sourcePath = unknown;
