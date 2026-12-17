@@ -55,6 +55,10 @@ bool AssetImportFileWatcher::Start()
         previous.join();
         lock.lock();
     }
+    if(m_directoryHandle) {
+        CloseHandle(static_cast<HANDLE>(m_directoryHandle));
+        m_directoryHandle=nullptr;
+    }
     if(m_root.empty() || !m_callback) return false;
     HANDLE directory=CreateFileW(m_root.c_str(),FILE_LIST_DIRECTORY,
         FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
