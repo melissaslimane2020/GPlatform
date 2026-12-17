@@ -202,7 +202,7 @@ int main() {
     assert(!registry.GetOrCreateGauge({"gplatform.jobs.completed", "", "count"}));
 
     GPlatform::Core::JobSystem jobs;
-    assert(jobs.Start(2));
+    assert(jobs.Start(1));
     TraceContext submittedContext;
     std::future<TraceContext> jobFuture;
     {
