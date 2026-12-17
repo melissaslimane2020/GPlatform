@@ -2,6 +2,10 @@
 #include "GPlatform/Project/DependencyExtractorRegistry.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <chrono>
 #include <cctype>
 #include <optional>
@@ -75,12 +79,27 @@ namespace GPlatform::Project
         };
 
         if (request.options.maxAssets == 0 || request.options.maxEdges == 0 ||
-            request.options.maxDepth == 0 || request.options.maxReferencesPerAsset == 0 ||
+            request.options.maxDepth == 0 || request.options.maxReferencesPerAsset == 0 || request.options.maxTotalReferences == 0 ||
             request.options.maxDuration.count() <= 0)
             return fail(MakeDiagnostic(DependencyDiagnosticCode::ResourceLimitExceeded,
                 "Dependency analysis limits must all be greater than zero."));
 
-        if (request.cancellation.stop_requested())
+        std::stop_source combinedCancellation;
+        std::stop_callback userCancellation(request.cancellation,
+            [&combinedCancellation]() { combinedCancellation.request_stop(); });
+        std::atomic_bool timedOut{ false };
+        std::jthread timeoutThread([&](std::stop_token stop) {
+            std::mutex mutex;
+            std::condition_variable_any condition;
+            std::unique_lock lock(mutex);
+            const bool completed = condition.wait_for(lock, stop, request.options.maxDuration, [] { return false; });
+            if (!completed && !stop.stop_requested())
+            {
+                timedOut.store(true, std::memory_order_relaxed);
+                combinedCancellation.request_stop();
+            }
+        });
+        if (combinedCancellation.stop_requested())
             return fail(MakeDiagnostic(DependencyDiagnosticCode::Cancelled,
                 "Dependency analysis was cancelled before it started."), DependencyAnalysisStatus::Cancelled);
 
@@ -192,8 +211,11 @@ namespace GPlatform::Project
             std::vector<AssetDependencyReference> references;
             std::string extractionError;
             if (!extractors.Extract(entry.record->type, root, entry.canonicalPath,
-                references, extractionError, request.cancellation))
+                references, extractionError, combinedCancellation.get_token()))
             {
+                if (timedOut.load(std::memory_order_relaxed))
+                    return MakeDiagnostic(DependencyDiagnosticCode::ResourceLimitExceeded,
+                        "Dependency extraction exceeded the configured time budget.", id, entry.relativePath);
                 const auto unsupported = extractionError.find("No pinned-reader dependency extractor") != std::string::npos ||
                     extractionError.find("No dependency extractor registered") != std::string::npos;
                 return MakeDiagnostic(unsupported ? DependencyDiagnosticCode::UnsupportedFormat :
@@ -210,6 +232,9 @@ namespace GPlatform::Project
             candidateReachable.push_back(id);
             ++result.metrics.visitedAssets;
             result.metrics.referencesExamined += references.size();
+            if (result.metrics.referencesExamined > request.options.maxTotalReferences)
+                return MakeDiagnostic(DependencyDiagnosticCode::ResourceLimitExceeded,
+                    "Total dependency reference count exceeds the configured maximum.", id, entry.relativePath);
             frames.push_back({ id, found->second, 0, depth, std::move(references) });
             return std::nullopt;
         };
@@ -223,7 +248,11 @@ namespace GPlatform::Project
 
             while (!stack.empty())
             {
-                if (request.cancellation.stop_requested())
+                if (timedOut.load(std::memory_order_relaxed))
+                    return fail(MakeDiagnostic(DependencyDiagnosticCode::ResourceLimitExceeded,
+                        "Dependency analysis exceeded the configured time budget.", stack.back().id,
+                        index[stack.back().assetIndex].relativePath));
+                if (combinedCancellation.stop_requested())
                     return fail(MakeDiagnostic(DependencyDiagnosticCode::Cancelled,
                         "Dependency analysis was cancelled.", stack.back().id,
                         index[stack.back().assetIndex].relativePath), DependencyAnalysisStatus::Cancelled);
@@ -288,6 +317,7 @@ namespace GPlatform::Project
         result.edges = std::move(candidateEdges);
         result.reachableAssetIds = std::move(candidateReachable);
         result.status = DependencyAnalysisStatus::Succeeded;
+        timeoutThread.request_stop();
         finish();
         return result;
     }
