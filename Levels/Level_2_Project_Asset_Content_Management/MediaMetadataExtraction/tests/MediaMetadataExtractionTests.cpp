@@ -274,6 +274,12 @@ int main()
              std::get<std::string>(tag.value) == "Typed metadata sample");
     Require(foundTypedTitle,
         "WIC must preserve the PNG tEXt value as a typed string metadata tag");
+    MetadataExtractionRequest boundedTypedImage = typedImageRequest;
+    boundedTypedImage.options.maximumMetadataBytes = 1;
+    result = ExtractMetadata(boundedTypedImage);
+    Require(result.outcome == MetadataExtractionOutcome::Partial &&
+        result.metadata.typedMetadataTags.empty() && result.metadata.metadataTags.empty(),
+        "typed WIC tags must obey the same aggregate metadata byte budget as compatibility tags");
     Require(result.providerId == "windows.wic.image" &&
         result.schemaVersion == MetadataExtractionResult::CurrentSchemaVersion &&
         result.sourceSizeBytes == sizeof(pngBytes) && result.elapsed.count() > 0,
