@@ -160,6 +160,12 @@ int main() {
     assert(json.find("\\n") != std::string::npos);
     assert(json.find("\\u0001") != std::string::npos);
     assert(json.find("\"dur\":0") != std::string::npos);
+    Engine::TraceRecorder boundedLegacy(2);
+    boundedLegacy.add("one", 1, 2, std::this_thread::get_id());
+    boundedLegacy.add("two", 2, 3, std::this_thread::get_id());
+    boundedLegacy.add("three", 3, 4, std::this_thread::get_id());
+    assert(boundedLegacy.snapshot().size() == 2);
+    assert(boundedLegacy.dropped() == 1);
 
     MetricRegistry registry(3);
     auto calls = registry.GetOrCreateCounter({"gplatform.jobs.completed", "Completed jobs", "count"});
