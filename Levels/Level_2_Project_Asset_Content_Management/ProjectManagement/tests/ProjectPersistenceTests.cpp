@@ -656,7 +656,7 @@ int main()
     Require(assets.Scan(root, L"Assets"), "Could not refresh Registry before durable rebind test.");
     GPlatform::Scene::Scene rebindScene;
     const auto rebindEntity = rebindScene.world.CreateEntity("Rebind model");
-    GPlatform::Scene::ModelComponent rebindModel{"legacy-model-guid"};
+    GPlatform::Scene::ModelComponent rebindModel{stableAssetId};
     rebindScene.world.AddComponent<GPlatform::Scene::ModelComponent>(rebindEntity, rebindModel);
     const auto rebindScenePath = root / L"Scenes" / L"Rebind.gscene";
     Require(GPlatform::Scene::SceneSerializer::Save(rebindScene, rebindScenePath),
