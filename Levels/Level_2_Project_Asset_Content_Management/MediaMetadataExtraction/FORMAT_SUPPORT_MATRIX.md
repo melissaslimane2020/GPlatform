@@ -4,7 +4,7 @@ This matrix describes implemented signature routing and provider paths. It does 
 
 | Family | Signature routing implemented | Provider path | Extraction currently implemented | Verification |
 |---|---|---|---|---|
-| PNG | PNG signature | WIC | First-frame dimensions, WIC metadata query values, ICC when exposed | 1x1 fixture added; execution pending |
+| PNG | PNG signature | WIC | First-frame dimensions, typed WIC metadata query values, bounded binary ICC when exposed | 1x1 and tEXt typed-value fixtures added; execution pending |
 | JPEG | JPEG SOI signature | WIC | First-frame dimensions, WIC metadata query values, ICC when exposed | Pending |
 | GIF | GIF87a/GIF89a | WIC | First-frame dimensions and exposed metadata; no frame inventory | Pending |
 | BMP | BM | WIC | First-frame dimensions and exposed metadata | Pending |
