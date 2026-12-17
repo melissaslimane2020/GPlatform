@@ -38,8 +38,34 @@ int main()
     WriteFile(assetPath, "stable asset bytes");
     WriteFile(outsidePath, "must never be indexed");
 
+    const auto imagePath = root / L"Assets" / L"nested" / L"one-pixel.png";
+    constexpr unsigned char pngBytes[] = {
+        0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,
+        0x00,0x00,0x00,0x0d,0x49,0x48,0x44,0x52,
+        0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,
+        0x08,0x06,0x00,0x00,0x00,0x1f,0x15,0xc4,0x89,
+        0x00,0x00,0x00,0x0b,0x49,0x44,0x41,0x54,
+        0x78,0x9c,0x63,0x60,0x00,0x02,0x00,0x00,0x05,0x00,0x01,
+        0x7a,0x5e,0xab,0x3f,0x00,0x00,0x00,0x00,0x49,0x45,0x4e,0x44,
+        0xae,0x42,0x60,0x82
+    };
+    {
+        std::filesystem::create_directories(imagePath.parent_path());
+        std::ofstream image(imagePath, std::ios::binary | std::ios::trunc);
+        image.write(reinterpret_cast<const char*>(pngBytes),
+            static_cast<std::streamsize>(sizeof(pngBytes)));
+        Require(static_cast<bool>(image), "Could not write WIC integration fixture.");
+    }
+
     AssetRegistry registry;
     Require(registry.Scan(root, L"Assets"), "Valid asset root was rejected.");
+    const auto* indexedImage = registry.FindByPath(L"Assets/nested/one-pixel.png");
+    Require(indexedImage && indexedImage->metadata.imageMetadataAvailable,
+        "AssetRegistry did not persist WIC metadata from the module's typed extraction result.");
+    Require(indexedImage->metadata.width == 1 && indexedImage->metadata.height == 1,
+        "AssetRegistry stored incorrect image dimensions from MediaMetadataExtraction.");
+    Require(indexedImage->metadata.sha256.size() == 64,
+        "AssetRegistry, not the metadata extractor, must assign the SHA-256 content identity.");
     const auto* indexed = registry.FindByPath(L"Assets/nested/asset.bin");
     Require(indexed != nullptr, "Asset under the configured root was not indexed.");
     const std::string stableId = indexed->id;
