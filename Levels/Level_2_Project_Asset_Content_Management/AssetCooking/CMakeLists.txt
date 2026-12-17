@@ -27,6 +27,8 @@ if(MSVC)
     endif()
 endif()
 
+add_subdirectory(tests)
+
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )
