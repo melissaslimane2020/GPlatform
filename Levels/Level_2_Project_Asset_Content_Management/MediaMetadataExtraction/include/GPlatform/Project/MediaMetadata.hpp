@@ -7,6 +7,8 @@
 
 namespace GPlatform::Project
 {
+    // Values are sourced from a decoder/provider. Zero or empty remains
+    // "not reported"; this model never manufactures technical facts.
     struct MediaStreamMetadata
     {
         std::uint32_t streamIndex = 0;
@@ -21,8 +23,6 @@ namespace GPlatform::Project
         std::uint32_t bitsPerSample = 0;
     };
 
-    // Decoder-reported media properties. Zero/empty means unavailable; values
-    // are never estimated or fabricated when a decoder does not expose them.
     struct AssetMetadata
     {
         std::uint64_t duration100ns = 0;
@@ -35,6 +35,7 @@ namespace GPlatform::Project
         std::uint32_t audioBitsPerSample = 0;
         std::string videoCodec;
         std::string audioCodec;
+        // Owned and computed by AssetRegistry/content identity, never by this extractor.
         std::string sha256;
         std::vector<std::pair<std::string, std::string>> metadataTags;
         std::vector<MediaStreamMetadata> streams;
