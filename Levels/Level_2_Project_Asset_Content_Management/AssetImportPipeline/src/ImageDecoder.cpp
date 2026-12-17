@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <limits>
 #include <mutex>
+#include <memory>
 
 namespace GPlatform::Project::AssetImport
 {
@@ -51,15 +52,21 @@ namespace
                pixelCount>(std::numeric_limits<std::size_t>::max)()/4) {
                 fail(ImportError::ResourceLimitExceeded,"Decoded RGBA image exceeds the configured memory budget."); return result;
             }
-            stbi_uc* decoded=stbi_load_from_memory(bytes,static_cast<int>(encoded.size()),&width,&height,&channels,4);
+            std::unique_ptr<stbi_uc,decltype(&stbi_image_free)> decoded(
+                stbi_load_from_memory(bytes,static_cast<int>(encoded.size()),&width,&height,&channels,4),&stbi_image_free);
             if(!decoded) {
                 fail(ImportError::InvalidSourceData,stbi_failure_reason()?stbi_failure_reason():"Image decode failed."); return result;
             }
+            const std::uint64_t decodedPixels=static_cast<std::uint64_t>(width)*static_cast<std::uint64_t>(height);
+            if(width<=0||height<=0||static_cast<std::uint32_t>(width)>limits.maxDimension||
+               static_cast<std::uint32_t>(height)>limits.maxDimension||decodedPixels>limits.maxDecodedBytes/4||
+               decodedPixels>(std::numeric_limits<std::size_t>::max)()/4) {
+                fail(ImportError::ResourceLimitExceeded,"Decoded image dimensions changed or exceed the configured budget."); return result;
+            }
             DecodedImage image;
             image.width=static_cast<std::uint32_t>(width); image.height=static_cast<std::uint32_t>(height);
-            const auto byteCount=static_cast<std::size_t>(pixelCount)*4;
-            image.rgba8.assign(decoded,decoded+byteCount);
-            stbi_image_free(decoded);
+            const auto byteCount=static_cast<std::size_t>(decodedPixels)*4;
+            image.rgba8.assign(decoded.get(),decoded.get()+byteCount);
             result.value=std::move(image); return result;
         }
     };
