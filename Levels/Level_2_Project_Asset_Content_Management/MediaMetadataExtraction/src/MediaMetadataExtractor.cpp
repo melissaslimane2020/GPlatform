@@ -503,8 +503,6 @@ namespace GPlatform::Project
             return std::move(result);
         };
 
-        result.metadata.fieldProvenance = result.fieldProvenance;
-
         if (request.options.cancellation.stop_requested())
         {
             result.outcome = MetadataExtractionOutcome::Cancelled;
@@ -669,7 +667,7 @@ namespace GPlatform::Project
             MetadataFieldStatus status, bool hasStreamIndex = false,
             std::uint32_t streamIndex = 0)
         {
-            if (result.fieldProvenance.size() >= request.options.maximumProvenanceFields)
+            if (result.metadata.fieldProvenance.size() >= request.options.maximumProvenanceFields)
             {
                 truncated = true;
                 return;
@@ -696,7 +694,7 @@ namespace GPlatform::Project
             provenance.hasSourceStreamIndex = hasStreamIndex;
             provenance.sourceStreamIndex = streamIndex;
             result.metadataBytes += recordBytes;
-            result.fieldProvenance.push_back(std::move(provenance));
+            result.metadata.fieldProvenance.push_back(std::move(provenance));
         };
 
         if (result.detectedKind == MediaKind::Image)
