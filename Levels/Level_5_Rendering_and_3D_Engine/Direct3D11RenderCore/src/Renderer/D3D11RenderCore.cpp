@@ -159,7 +159,7 @@ namespace GPlatform::Renderer
         const D3D11_SUBRESOURCE_DATA* initialData,
         Microsoft::WRL::ComPtr<ID3D11Texture2D>* output) const noexcept
     {
-        if (!output || !m_device) return false;
+        if (!output || !m_device || m_deviceLost) return false;
         output->Reset();
         return SUCCEEDED(m_device->CreateTexture2D(&description, initialData, output->ReleaseAndGetAddressOf()));
     }
@@ -168,7 +168,7 @@ namespace GPlatform::Renderer
         const D3D11_SHADER_RESOURCE_VIEW_DESC* description,
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>* output) const noexcept
     {
-        if (!output || !m_device || !resource) return false;
+        if (!output || !m_device || m_deviceLost || !resource) return false;
         output->Reset();
         return SUCCEEDED(m_device->CreateShaderResourceView(resource, description, output->ReleaseAndGetAddressOf()));
     }
@@ -188,7 +188,6 @@ namespace GPlatform::Renderer
         if (result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET ||
             result == DXGI_ERROR_DEVICE_HUNG)
         {
-            m_deviceLost = true;
             (void)ReportDeviceFailure(result);
         }
     }
