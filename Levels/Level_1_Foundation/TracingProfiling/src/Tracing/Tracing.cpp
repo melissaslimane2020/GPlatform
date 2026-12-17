@@ -18,9 +18,9 @@ Tracer::Tracer(std::size_t capacity) : capacity_((std::max)(std::size_t{1}, capa
 std::shared_ptr<Span> Tracer::StartSpan(std::string name, const TraceContext* parent) {
     auto span = std::make_shared<Span>();
     span->context.traceId = parent && !parent->traceId.Empty() ? parent->traceId : TraceId::Generate();
-    span->context.parentSpanId = parent ? parent->spanId : SpanId{};
+    span->context.parentSpanId = parent && parent->Valid() ? parent->spanId : SpanId{};
     span->context.spanId = TraceId::Generate().value.substr(16);
-    span->context.flags = parent ? parent->flags : 0;
+    span->context.flags = parent && parent->Valid() ? parent->flags : 0;
     span->name = std::move(name);
     span->start = std::chrono::steady_clock::now();
     return span;
