@@ -30,6 +30,8 @@ The extractor reads a fixed 16-byte prefix and recognizes a bounded set of signa
 
 The result includes bounded field provenance for the fields currently exposed by WIC and Media Foundation. Each record identifies the field, provider, source namespace/key, raw and normalized string representation, unit, status and optional source stream index. For currently supported scalar fields, raw and normalized values are equal because no separate normalization is applied yet. WIC metadata query values remain string representations; their original PROPVARIANT types are not yet preserved.
 
+Current validation marks incomplete frame-rate numerator/denominator pairs and video streams with only one nonzero dimension as Invalid, emits a structured diagnostic, preserves the raw reported values, and downgrades the overall result to Partial. A zero/zero rational remains Missing rather than being fabricated.
+
 ## Compatibility
 
 ExtractAssetMetadata(path, MediaKind, AssetMetadata&) remains a module-local bool adapter. The former AssetType overload is retained by AssetRegistry itself in AssetRegistry.hpp/.cpp and delegates to MediaKind; the old registry type is deliberately not part of this module's public headers.
