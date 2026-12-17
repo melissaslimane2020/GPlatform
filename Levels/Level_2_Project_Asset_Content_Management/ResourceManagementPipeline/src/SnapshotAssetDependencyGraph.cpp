@@ -355,6 +355,91 @@ namespace GPlatform::Resources
         }
     }
 
+    SnapshotGenericDependencyGraph SnapshotGenericDependencyGraphBuilder::Build(
+        SnapshotGenericDependencyIdentity root,
+        const SnapshotGenericDependencyDiscoverer& discoverer,
+        const SnapshotDependencyGraphLimits& limits)
+    {
+        SnapshotGenericDependencyGraph graph;
+        graph.root = std::move(root);
+        if (graph.root.resourceType.empty() || graph.root.assetId.empty() || !discoverer)
+        {
+            graph.error = "Generic dependency graph requires a typed root identity and discoverer.";
+            return graph;
+        }
+        if (limits.maxNodes == 0)
+        {
+            graph.error = "Generic dependency graph node limit must be greater than zero.";
+            return graph;
+        }
+
+        std::unordered_map<std::string, std::uint8_t> colors;
+        std::unordered_set<std::string> edgeKeys;
+        std::function<bool(const SnapshotGenericDependencyIdentity&, std::size_t)> visit =
+            [&](const SnapshotGenericDependencyIdentity& node, const std::size_t depth)
+        {
+            if (node.resourceType.empty() || node.assetId.empty())
+            {
+                graph.error = "Dependency discovery returned an identity with an empty type or asset ID.";
+                return false;
+            }
+            if (depth > limits.maxDepth)
+            {
+                graph.error = "Generic dependency graph exceeds the configured maximum traversal depth.";
+                return false;
+            }
+            const auto key = GenericNodeKey(node);
+            auto& color = colors[key];
+            if (color == 1)
+            {
+                graph.error = "Generic dependency graph contains a cycle.";
+                return false;
+            }
+            if (color == 2) return true;
+            if (graph.nodes.size() >= limits.maxNodes)
+            {
+                graph.error = "Generic dependency graph exceeds the configured node-count limit.";
+                return false;
+            }
+
+            color = 1;
+            graph.nodes.push_back(node);
+            std::vector<SnapshotGenericDependencyIdentity> dependencies;
+            try
+            {
+                if (!discoverer(node, dependencies, graph.error))
+                {
+                    if (graph.error.empty()) graph.error = "Generic dependency discovery failed.";
+                    return false;
+                }
+            }
+            catch (const std::exception& exception)
+            {
+                graph.error = std::string("Generic dependency discovery threw: ") + exception.what();
+                return false;
+            }
+            catch (...)
+            {
+                graph.error = "Generic dependency discovery threw an unknown exception.";
+                return false;
+            }
+
+            for (auto& dependency : dependencies)
+            {
+                const auto dependencyKey = GenericNodeKey(dependency);
+                const auto edgeKey = key + "->" + dependencyKey;
+                if (edgeKeys.insert(edgeKey).second)
+                    graph.edges.push_back({node, dependency});
+                if (!visit(dependency, depth + 1)) return false;
+            }
+            color = 2;
+            return true;
+        };
+
+        (void)visit(graph.root, 0);
+        return graph;
+    }
+
     bool SnapshotAssetDependencyGraph::ValidateGenericTopology(
         const std::vector<SnapshotGenericDependencyEdge>& edges,
         const SnapshotDependencyGraphLimits& limits, std::string& error)
