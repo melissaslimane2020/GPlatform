@@ -27,7 +27,7 @@ namespace GPlatform::Subsystems::Integrations
             RuntimeSubsystemOptions options);
 
         template<class ProcessInput, class Render>
-        [[nodiscard]] static FrameExecutionResult TickFrame(
+        [[nodiscard]] static Runtime::FrameExecutionResult TickFrame(
             Runtime::GameRuntime& runtime,
             double deltaSeconds,
             ProcessInput&& processInput,
