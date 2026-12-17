@@ -48,6 +48,32 @@ namespace GPlatform::Project
             return std::string(reinterpret_cast<const char*>(encoded.data()), encoded.size());
         }
 
+        bool IsSafeRelativePath(const std::filesystem::path& path)
+        {
+            if (path.empty() || path.is_absolute() || path.has_root_name() ||
+                path.has_root_directory()) return false;
+            const auto normalized = path.lexically_normal();
+            if (normalized.empty() || normalized == L".") return false;
+            for (const auto& component : normalized)
+                if (component == L".." || component == L".") return false;
+            return true;
+        }
+
+        bool IsWithinDirectory(const std::filesystem::path& directory,
+            const std::filesystem::path& candidate)
+        {
+            const auto relative = candidate.lexically_relative(directory);
+            return !relative.empty() && !relative.is_absolute() &&
+                *relative.begin() != L"..";
+        }
+
+        bool IsAssetRelativePath(const std::filesystem::path& assetDirectory,
+            const std::filesystem::path& candidate)
+        {
+            return IsSafeRelativePath(candidate) &&
+                IsWithinDirectory(assetDirectory.lexically_normal(),
+                    candidate.lexically_normal());
+        }
 
         std::string ComputeSha256(const std::filesystem::path& path)
         {
@@ -218,9 +244,17 @@ namespace GPlatform::Project
     {
         try
         {
-            const auto root = projectRoot / assetDirectory;
-            std::filesystem::create_directories(root);
-            const auto database = projectRoot / L".gplatform-assets";
+            if (projectRoot.empty() || !IsSafeRelativePath(assetDirectory)) return false;
+            std::error_code rootError;
+            const auto canonicalProjectRoot = std::filesystem::canonical(projectRoot, rootError);
+            if (rootError || !std::filesystem::is_directory(canonicalProjectRoot)) return false;
+            const auto normalizedAssetDirectory = assetDirectory.lexically_normal();
+            const auto requestedAssetRoot = canonicalProjectRoot / normalizedAssetDirectory;
+            std::filesystem::create_directories(requestedAssetRoot, rootError);
+            if (rootError) return false;
+            const auto root = std::filesystem::canonical(requestedAssetRoot, rootError);
+            if (rootError || !IsWithinDirectory(canonicalProjectRoot, root)) return false;
+            const auto database = canonicalProjectRoot / L".gplatform-assets";
             std::unordered_map<std::wstring, KnownAsset> known;
             RegistryNamespace registryNamespace{};
             std::error_code databaseError;
@@ -253,7 +287,9 @@ namespace GPlatform::Project
                     if (recordLine.empty() || recordLine[0] == '#') continue;
                     std::istringstream record(recordLine);
                     std::string path, id;
-                    if (!(record >> std::quoted(path) >> std::quoted(id))) continue;
+                    if (!(record >> std::quoted(path) >> std::quoted(id))) return false;
+                    const auto storedPath = PathFromUtf8(path);
+                    if (!IsAssetRelativePath(normalizedAssetDirectory, storedPath)) return false;
                     KnownAsset metadata{};
                     metadata.id = id;
                     unsigned storedType = 0;
@@ -262,7 +298,7 @@ namespace GPlatform::Project
                             ? static_cast<AssetType>(storedType) : AssetType::Unknown;
                         ReadMetadataTail(record, metadata.metadata);
                     }
-                    known.insert_or_assign(PathFromUtf8(path), std::move(metadata));
+                    known.insert_or_assign(storedPath.lexically_normal().generic_wstring(), std::move(metadata));
                 }
             }
 
@@ -275,8 +311,17 @@ namespace GPlatform::Project
             std::vector<AssetRecord> discovered;
             for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
             {
-                if (!entry.is_regular_file()) continue;
-                const auto relative = std::filesystem::relative(entry.path(), projectRoot);
+                std::error_code entryError;
+                const auto entryStatus = entry.symlink_status(entryError);
+                if (entryError) return false;
+                // Symlinks are deliberately excluded. In particular, a symlinked
+                // regular file must not make Scan index bytes outside the asset root.
+                if (std::filesystem::is_symlink(entryStatus)) continue;
+                if (!std::filesystem::is_regular_file(entryStatus)) continue;
+                const auto canonicalEntry = std::filesystem::canonical(entry.path(), entryError);
+                if (entryError || !IsWithinDirectory(root, canonicalEntry)) return false;
+                const auto relative = std::filesystem::relative(canonicalEntry, canonicalProjectRoot, entryError);
+                if (entryError || !IsAssetRelativePath(normalizedAssetDirectory, relative)) return false;
                 const auto key = relative.generic_wstring();
                 const auto it = known.find(key);
                 std::error_code metadataError;
@@ -334,7 +379,6 @@ namespace GPlatform::Project
                         << static_cast<unsigned>(metadata.type) << ' ' << metadata.sizeBytes << ' '
                         << metadata.modifiedTime;
                     WriteMetadataTail(file, metadata.metadata);
-                    file << ' ' << std::quoted(metadata.sha256);
                     file << '\n';
                 }
                 file.flush();
@@ -454,8 +498,14 @@ namespace GPlatform::Project
         Core::ResourceManager& resources) const
     {
         const auto* asset = FindById(id);
-        if (!asset || projectRoot.empty()) return {};
-        const auto absolutePath = projectRoot / asset->relativePath;
+        if (!asset || projectRoot.empty() || !IsSafeRelativePath(asset->relativePath)) return {};
+        std::error_code pathError;
+        const auto canonicalRoot = std::filesystem::canonical(projectRoot, pathError);
+        if (pathError) return {};
+        const auto canonicalAsset = std::filesystem::canonical(canonicalRoot / asset->relativePath, pathError);
+        if (pathError || !IsWithinDirectory(canonicalRoot, canonicalAsset) ||
+            !std::filesystem::is_regular_file(canonicalAsset)) return {};
+        const auto absolutePath = canonicalAsset;
         return resources.Load<std::vector<std::byte>>(absolutePath,
             [](const std::filesystem::path& path)
             {
