@@ -1,5 +1,7 @@
 #include "GPlatform/Project/AssetImport/CIRBinarySerializer.hpp"
+#include <algorithm>
 #include <bit>
+#include <iterator>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -34,7 +36,7 @@ CIRTransform transform(Reader&r){CIRTransform t;for(float&f:t.matrix)f=r.F();ret
 bool finite(const CIRVec3&v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
 bool finite(const CIRTransform&t){for(float f:t.matrix)if(!std::isfinite(f))return false;return true;}
 bool validate(const CIRDocument&d,const ImportLimits&l,std::string&why){
- if(d.schemaVersion!=CurrentSchemaVersion){why="Unsupported CIR schema version.";return false;}
+ if(d.schemaVersion!=CIRBinarySerializer::CurrentSchemaVersion){why="Unsupported CIR schema version.";return false;}
  if(d.nodes.size()>l.maxSceneNodes||d.meshes.size()>l.maxDependencies||d.materials.size()>l.maxMaterials||d.animations.size()>l.maxAnimations){why="CIR top-level element limit exceeded.";return false;}
  std::uint64_t vertices=0,indices=0,keys=0;
  for(std::size_t i=0;i<d.nodes.size();++i){const auto&n=d.nodes[i];if(n.parent>=static_cast<std::int32_t>(d.nodes.size())||n.parent==static_cast<std::int32_t>(i)||!finite(n.localTransform)){why="Invalid node parent or transform.";return false;}for(auto m:n.meshIndices)if(m>=d.meshes.size()){why="Node references a missing mesh.";return false;}for(auto c:n.children)if(c>=d.nodes.size()||d.nodes[c].parent!=static_cast<std::int32_t>(i)){why="Invalid child-node relationship.";return false;}}
