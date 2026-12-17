@@ -44,6 +44,42 @@ namespace GPlatform::Project
             return value.substr(first, last - first + 1);
         }
 
+        std::string StripHashComment(const std::string& line)
+        {
+            bool quoted = false;
+            char quote = 0;
+            bool escaped = false;
+            for (std::size_t i = 0; i < line.size(); ++i)
+            {
+                const char c = line[i];
+                if (escaped) { escaped = false; continue; }
+                if (c == '\\\\') { escaped = true; continue; }
+                if (quoted)
+                {
+                    if (c == quote) quoted = false;
+                    continue;
+                }
+                if (c == '"' || c == '\\'') { quoted = true; quote = c; continue; }
+                if (c == '#') return line.substr(0, i);
+            }
+            return line;
+        }
+
+        std::string StripShaderLineComment(const std::string& line)
+        {
+            bool quoted = false;
+            bool escaped = false;
+            for (std::size_t i = 0; i + 1 < line.size(); ++i)
+            {
+                const char c = line[i];
+                if (escaped) { escaped = false; continue; }
+                if (c == '\\\\' && quoted) { escaped = true; continue; }
+                if (c == '"') { quoted = !quoted; continue; }
+                if (!quoted && c == '/' && line[i + 1] == '/') return line.substr(0, i);
+            }
+            return line;
+        }
+
         bool ReadTextSecure(const std::filesystem::path& projectRoot,const std::filesystem::path& assetPath,
             const DependencyExtractorRegistry::FileReadCallback& read,std::stop_token cancellation,std::string& text,std::string& error)
         {
@@ -453,7 +489,8 @@ namespace GPlatform::Project
             while (std::getline(input, line))
             {
                 if(cancellation.stop_requested()){error="OBJ dependency scan cancelled";return false;}
-                std::istringstream stream(line); std::string directive;
+                const auto uncommented = StripHashComment(line);
+                std::istringstream stream(uncommented); std::string directive;
                 if (!(stream >> directive) || directive != "mtllib") continue;
                 std::string value; std::getline(stream, value);
                 value = Trim(value);
@@ -489,16 +526,20 @@ namespace GPlatform::Project
             while (std::getline(input, line))
             {
                 if(cancellation.stop_requested()){error="MTL dependency scan cancelled";return false;}
-                std::istringstream stream(line); std::string directive;
+                const auto uncommented = StripHashComment(line);
+                std::istringstream stream(uncommented); std::string directive;
                 if (!(stream >> directive) || !mapDirectives.contains(Lower(directive))) continue;
                 std::string remainder; std::getline(stream, remainder); remainder = Trim(remainder);
                 if (remainder.empty()) continue;
                 std::string filename;
-                if (remainder.front() == '"')
+                const auto quote = remainder.find('"');
+                if (quote != std::string::npos)
                 {
-                    const auto end = remainder.find('"', 1);
+                    const auto end = remainder.find('"', quote + 1);
                     if (end == std::string::npos) { error = "Malformed quoted MTL texture path"; return false; }
-                    filename = remainder.substr(1, end - 1);
+                    filename = remainder.substr(quote + 1, end - quote - 1);
+                    if (!Trim(remainder.substr(end + 1)).empty())
+                    { error = "Unexpected tokens after quoted MTL texture path."; return false; }
                 }
                 else
                 {
@@ -522,10 +563,19 @@ namespace GPlatform::Project
             while (std::getline(input, line))
             {
                 if(cancellation.stop_requested()){error="Shader dependency scan cancelled";return false;}
-                const auto first = line.find_first_not_of(" \t");
-                if (first == std::string::npos || line.compare(first, 8, "#include") != 0) continue;
-                auto value = Trim(line.substr(first + 8));
+                const auto uncommented = StripShaderLineComment(line);
+                const auto first = uncommented.find_first_not_of(" \t");
+                if (first == std::string::npos || uncommented.compare(first, 8, "#include") != 0) continue;
+                if (first + 8 < uncommented.size() &&
+                    !std::isspace(static_cast<unsigned char>(uncommented[first + 8]))) continue;
+                auto value = Trim(uncommented.substr(first + 8));
                 if (!value.empty() && value.front() == '<') continue; // System include.
+                if (value.empty() || value.front() != '"')
+                { error = "Macro-expanded or malformed shader includes are unsupported by lexical extraction."; return false; }
+                const auto end = value.find('"', 1);
+                if (end == std::string::npos || !Trim(value.substr(end + 1)).empty())
+                { error = "Malformed quoted shader include."; return false; }
+                value = value.substr(1, end - 1);
                 if (!AddReference(projectRoot, path, value, output, error)) return false;
             }
             if (input.bad()) { error = "Failed while reading shader asset"; return false; }
