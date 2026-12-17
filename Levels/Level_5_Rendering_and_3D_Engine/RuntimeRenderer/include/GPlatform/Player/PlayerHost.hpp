@@ -6,16 +6,14 @@
 
 #include <Windows.h>
 #include <atomic>
-#include <filesystem>
 #include <string>
 #include <thread>
 
 namespace GPlatform::Player
 {
-    // Owns the complete standalone Windows player session: COM apartment,
-    // package extraction, runtime, input, native window, renderer and message loop.
-    // Initialize/Run/Shutdown are deliberately split so an embedding host and
-    // lifecycle adapters can control the real player instead of duplicating PlayerMain.
+    // Owns the native Windows player surface: COM apartment, HWND, D3D11 renderer
+    // and frame/message pump. Runtime and Input are shared with their own lifecycle
+    // subsystem; this host never initializes or shuts down those services.
     class PlayerHost final
     {
     public:
