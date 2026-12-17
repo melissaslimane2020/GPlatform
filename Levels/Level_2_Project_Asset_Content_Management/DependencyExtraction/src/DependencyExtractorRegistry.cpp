@@ -130,6 +130,7 @@ namespace GPlatform::Project
             const auto text=std::string(requested);
             if(text.find("://")!=std::string::npos||text.starts_with("data:"))return false;
             const auto path=std::filesystem::u8path(text);
+            if(path.is_absolute()||path.has_root_name()||path.has_root_directory())return false;
             std::error_code ec;
             const auto canonicalRoot=std::filesystem::weakly_canonical(root,ec);
             if(ec)return false;
