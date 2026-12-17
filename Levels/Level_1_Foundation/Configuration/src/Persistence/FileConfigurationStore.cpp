@@ -232,7 +232,7 @@ public:
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Io, "Cannot inspect existing configuration: " + existsError.message(), path_);
         }
-        if (primaryExists) {
+        if (primaryExists && ReadOne(path_)) {
             std::error_code copyError;
             std::filesystem::copy_file(path_, backupTemporaryPath,
                                        std::filesystem::copy_options::overwrite_existing, copyError);
