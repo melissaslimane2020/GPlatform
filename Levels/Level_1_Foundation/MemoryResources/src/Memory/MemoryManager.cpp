@@ -31,12 +31,24 @@ MemoryResult MemoryManager::create_pool(std::string name,std::size_t block,std::
  const std::string category="pool:"+name;
  if(!governor_.set_category_limit(category,bytes))return MemoryResult::failure(MemoryErrorCode::InvalidArgument,"Pool quota cannot be reduced below active usage",name);
  auto reservation=governor_.try_reserve(category,bytes);
- if(!reservation)return MemoryResult::failure(MemoryErrorCode::Internal,"Resource quota rejected pool backing storage",name);
+ if(!reservation)return MemoryResult::failure(MemoryErrorCode::BudgetExceeded,"Resource quota rejected pool backing storage",name);
  std::unique_ptr<PoolAllocator> p;
- try{p=std::make_unique<PoolAllocator>(block,count,heap_);}catch(const std::exception& e){return MemoryResult::failure(MemoryErrorCode::Internal,e.what(),name);}
+ try {
+  p = std::make_unique<PoolAllocator>(block, count, heap_);
+ } catch (const std::bad_alloc& error) {
+  return MemoryResult::failure(MemoryErrorCode::OutOfMemory, error.what(), name);
+ } catch (const std::exception& error) {
+  return MemoryResult::failure(MemoryErrorCode::Internal, error.what(), name);
+ }
  std::lock_guard l(mutex_);
  if(pools_.contains(name))return MemoryResult::failure(MemoryErrorCode::AlreadyExists,"Pool already exists",name);
- pools_.emplace(std::move(name),PoolEntry{std::move(reservation),std::move(p)});
+ try {
+  pools_.emplace(std::move(name),PoolEntry{std::move(reservation),std::move(p)});
+ } catch (const std::bad_alloc& error) {
+  return MemoryResult::failure(MemoryErrorCode::OutOfMemory, error.what(), name);
+ } catch (const std::exception& error) {
+  return MemoryResult::failure(MemoryErrorCode::Internal, error.what(), name);
+ }
  return MemoryResult::success();
 }
 MemoryResult MemoryManager::create_arena(std::string name, std::size_t bytes) {
@@ -53,6 +65,8 @@ MemoryResult MemoryManager::create_arena(std::string name, std::size_t bytes) {
  std::unique_ptr<LinearArena> created;
  try {
   created = std::make_unique<LinearArena>(bytes, tracked_);
+ } catch (const std::bad_alloc& error) {
+  return MemoryResult::failure(MemoryErrorCode::OutOfMemory, error.what(), name);
  } catch (const std::exception& error) {
   return MemoryResult::failure(MemoryErrorCode::Internal, error.what(), name);
  }
