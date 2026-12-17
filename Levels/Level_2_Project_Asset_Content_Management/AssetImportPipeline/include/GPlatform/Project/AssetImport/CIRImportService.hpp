@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 namespace GPlatform::Project::AssetImport {
 class CIRImportService final {
@@ -31,6 +32,6 @@ private:
  DependencyAwareArtifactStore& m_artifacts;
  Core::JobSystem& m_jobs;
  mutable std::mutex m_mutex;
- std::vector<std::shared_ptr<ImportSession>> m_sessions;
+ std::unordered_map<std::string,std::shared_ptr<ImportSession>> m_sessions;
 };
 }
