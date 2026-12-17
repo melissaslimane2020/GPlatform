@@ -140,10 +140,12 @@ void ConfigurationService::AddProviderLayer(const ConfigurationProvider& provide
 }
 
 std::optional<ConfigurationValue> ConfigurationService::Resolve(const std::string& key) const {
+    ConfigurationResolver resolverSnapshot;
     {
         std::lock_guard lock(lifecycle_mutex_);
-        if (auto resolved = resolver_.Resolve(key)) return resolved;
+        resolverSnapshot = resolver_;
     }
+    if (auto resolved = resolverSnapshot.Resolve(key)) return resolved;
     auto path = ConfigurationPath::Parse(key);
     if (!path) return std::nullopt;
     return Get(path.Value());
