@@ -152,8 +152,14 @@ namespace GPlatform::Project
             if (count >= 12 && bytes[0] == 'F' && bytes[1] == 'O' && bytes[2] == 'R' && bytes[3] == 'M' &&
                 bytes[8] == 'A' && bytes[9] == 'I' && bytes[10] == 'F' && bytes[11] == 'F')
                 return MediaKind::Audio;
-            if (count >= 8 && bytes[4] == 'f' && bytes[5] == 't' && bytes[6] == 'y' && bytes[7] == 'p')
+            if (count >= 12 && bytes[4] == 'f' && bytes[5] == 't' && bytes[6] == 'y' && bytes[7] == 'p')
+            {
+                if ((bytes[8] == 'M' && bytes[9] == '4' &&
+                    (bytes[10] == 'A' || bytes[10] == 'B' || bytes[10] == 'P') && bytes[11] == ' ') ||
+                    (bytes[8] == 'm' && bytes[9] == '4' && bytes[10] == 'a' && bytes[11] == ' '))
+                    return MediaKind::Audio;
                 return MediaKind::Video;
+            }
             if (starts({0x1a,0x45,0xdf,0xa3}) ||
                 starts({0x30,0x26,0xb2,0x75,0x8e,0x66,0xcf,0x11,0xa6,0xd9,0x00,0xaa,0x00,0x62,0xce,0x6c}))
                 return MediaKind::Video;
