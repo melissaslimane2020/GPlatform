@@ -287,8 +287,9 @@ namespace GPlatform::Renderer
 
     void D3D11RenderCore::Shutdown() noexcept
     {
-        if (m_device) NotifyDeviceLost();
+        // Drain the GPU before resource owners release their device-bound objects.
         m_gpuLifetime.Shutdown();
+        if (m_device) NotifyDeviceLost();
         if (m_context) m_context->ClearState();
         m_depthState.Reset();
         m_depthView.Reset();
