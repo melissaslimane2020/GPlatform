@@ -61,7 +61,7 @@ The diagnostic message is intended for logs and tooling; callers should branch o
 `BuildRebindPlan()` captures one immutable Registry snapshot and produces a read-only preview for every input reference. The plan retains the source reference array, the snapshot generation and namespace, per-item resolution evidence, and only the unambiguous changes that would be applied.
 
 - The default is all-or-nothing: any unresolved or ambiguous reference blocks application. Callers must explicitly pass `allowPartial=true` to permit applying only the resolved subset.
-- `ApplyRebindPlan()` verifies that the active Registry generation and project namespace still match the plan and that the complete caller-owned reference array is unchanged at the field level from the captured source values. A stale snapshot or intervening caller edit rejects the operation without changing the array.
+- `ApplyRebindPlan()` verifies that the active Registry instance, generation, and project namespace still match the plan and that the complete caller-owned reference array is unchanged at the field level from the captured source values. A stale snapshot or intervening caller edit rejects the operation without changing the array.
 - Application is staged in a full copy and committed with a vector swap only after all validation and allocations complete. The plan retains both the original and applied images for rollback.
 - `UndoRebindPlan()` restores the exact original reference array only while the current array still matches the transaction's applied image. It refuses to overwrite edits made after commit.
 - Reapplying an already applied plan is rejected without destroying its undo state. No-op plans are represented explicitly and can be applied/undone safely.
