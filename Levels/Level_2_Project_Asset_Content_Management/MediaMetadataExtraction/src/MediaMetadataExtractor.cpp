@@ -115,6 +115,38 @@ namespace GPlatform::Project
             return result;
         }
 
+        bool MakeTypedMetadataValue(const PROPVARIANT& source, MetadataValue& value)
+        {
+            switch (source.vt)
+            {
+            case VT_LPWSTR:
+                value = WideToUtf8(source.pwszVal);
+                return !std::get<std::string>(value).empty();
+            case VT_BSTR:
+                value = WideToUtf8(source.bstrVal);
+                return !std::get<std::string>(value).empty();
+            case VT_I1: value = static_cast<std::int64_t>(source.cVal); return true;
+            case VT_I2: value = static_cast<std::int64_t>(source.iVal); return true;
+            case VT_I4: case VT_INT: value = static_cast<std::int64_t>(source.lVal); return true;
+            case VT_I8: value = static_cast<std::int64_t>(source.hVal.QuadPart); return true;
+            case VT_UI1: value = static_cast<std::uint64_t>(source.bVal); return true;
+            case VT_UI2: value = static_cast<std::uint64_t>(source.uiVal); return true;
+            case VT_UI4: case VT_UINT: value = static_cast<std::uint64_t>(source.ulVal); return true;
+            case VT_UI8: value = static_cast<std::uint64_t>(source.uhVal.QuadPart); return true;
+            case VT_R4: value = static_cast<double>(source.fltVal); return true;
+            case VT_R8: value = source.dblVal; return true;
+            case VT_BOOL: value = source.boolVal == VARIANT_TRUE; return true;
+            default: return false;
+            }
+        }
+
+        std::pair<std::string, std::string> SplitMetadataQuery(const std::string& query)
+        {
+            const auto separator = query.find_last_of('/');
+            if (separator == std::string::npos) return {{}, query};
+            return {query.substr(0, separator), query.substr(separator + 1)};
+        }
+
         std::string CodecName(REFGUID subtype)
         {
             if (subtype == MFVideoFormat_H264) return "H.264";
@@ -246,6 +278,15 @@ namespace GPlatform::Project
                                     {
                                         metadataBytes += tagBytes;
                                         metadata.metadataTags.emplace_back(key, encoded);
+                                        MetadataValue typedValue{};
+                                        if (MakeTypedMetadataValue(value, typedValue))
+                                        {
+                                            const auto [nameSpace, tagName] = SplitMetadataQuery(key);
+                                            metadata.typedMetadataTags.push_back({nameSpace, tagName,
+                                                std::to_string(value.vt), std::move(typedValue), encoded});
+                                        }
+                                        else
+                                            truncated = true;
                                     }
                                     else
                                         truncated = true;
@@ -451,6 +492,8 @@ namespace GPlatform::Project
             result.elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - started);
             return std::move(result);
         };
+
+        result.metadata.fieldProvenance = result.fieldProvenance;
 
         if (request.options.cancellation.stop_requested())
         {
