@@ -2,6 +2,7 @@
 
 #include "GPlatform/Project/AssetImport/ImportContracts.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
