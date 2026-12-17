@@ -6,6 +6,9 @@
 #include <wrl/client.h>
 
 #include <cassert>
+#include <iterator>
+#include <memory>
+#include <utility>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -78,11 +81,21 @@ namespace
         assert(SUCCEEDED(buffer.As(&retained)));
         buffer.Reset();
         assert(queue.Retire(std::move(retained)));
-        assert(queue.RetainedResourceCount() == 1);
+        bool cpuDestroyed = false;
+        auto cpuPayload = std::shared_ptr<int>(new int(42), [&](int* value)
+        {
+            cpuDestroyed = true;
+            delete value;
+        });
+        assert(queue.Retire(std::static_pointer_cast<void>(cpuPayload)));
+        cpuPayload.reset();
+        assert(!cpuDestroyed);
+        assert(queue.RetainedResourceCount() == 2);
 
         // Processing places D3D11_QUERY_EVENT after all previously submitted work.
         assert(queue.Process());
         assert(queue.WaitIdle(5000));
+        assert(cpuDestroyed);
         assert(queue.RetainedResourceCount() == 0);
         queue.Shutdown();
     }
