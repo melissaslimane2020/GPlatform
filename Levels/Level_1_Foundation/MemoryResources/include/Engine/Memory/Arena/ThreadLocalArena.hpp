@@ -19,6 +19,9 @@ public:
     explicit ThreadLocalArena(std::size_t capacity)
         : arena_(capacity), owner_(std::this_thread::get_id()) {}
 
+    ThreadLocalArena(std::size_t capacity, IAllocator& upstream)
+        : arena_(capacity, upstream), owner_(std::this_thread::get_id()) {}
+
     ThreadLocalArena(const ThreadLocalArena&) = delete;
     ThreadLocalArena& operator=(const ThreadLocalArena&) = delete;
 
