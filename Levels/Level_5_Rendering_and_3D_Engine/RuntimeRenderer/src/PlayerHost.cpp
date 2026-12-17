@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <exception>
 #include <system_error>
 
 namespace
@@ -161,6 +162,8 @@ namespace GPlatform::Player
             SetError("PlayerHost requires a module instance and a content path.");
             return false;
         }
+        try
+        {
         instance_ = instance;
         showCommand_ = showCommand;
         lastError_.clear();
@@ -218,6 +221,19 @@ namespace GPlatform::Player
         initialized_ = true;
         running_ = true;
         return true;
+        }
+        catch (const std::exception& error)
+        {
+            SetError(error.what());
+            Shutdown();
+            return false;
+        }
+        catch (...)
+        {
+            SetError("Unexpected exception while initializing PlayerHost.");
+            Shutdown();
+            return false;
+        }
     }
 
     int PlayerHost::Run()
