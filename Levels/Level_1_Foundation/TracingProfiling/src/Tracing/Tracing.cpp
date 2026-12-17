@@ -29,9 +29,9 @@ bool Tracer::EndSpan(const std::shared_ptr<Span>& span) {
     if (!span) return false;
     std::lock_guard lock(mutex_);
     bool expected = false;
-    if (!span->ended->compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return false;
+    if (!span->ended_->compare_exchange_strong(expected, true, std::memory_order_acq_rel)) return false;
     const auto end = std::chrono::steady_clock::now();
-    if (end < span->start) { span->ended->store(false, std::memory_order_release); return false; }
+    if (end < span->start) { span->ended_->store(false, std::memory_order_release); return false; }
     span->end = end;
     if (spans_.size() < capacity_) spans_.push_back(*span);
     else { spans_[nextWrite_] = *span; nextWrite_ = (nextWrite_ + 1) % capacity_; ++dropped_; }
