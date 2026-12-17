@@ -98,7 +98,7 @@ bool AssetImportFileWatcher::IsExcluded(const std::filesystem::path& relative) c
 
 void AssetImportFileWatcher::Run() noexcept
 {
-    std::array<std::byte,64U*1024U> buffer{};
+    alignas(FILE_NOTIFY_INFORMATION) std::array<std::byte,64U*1024U> buffer{};
     const HANDLE directory=static_cast<HANDLE>(m_directoryHandle);
     while(m_running.load(std::memory_order_acquire)) {
         DWORD bytes=0;
@@ -138,8 +138,9 @@ void AssetImportFileWatcher::Run() noexcept
         if(!batch.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(180));
         for(const auto& path:batch) {
             if(!m_running.load(std::memory_order_acquire)) break;
-            try { m_callback(std::filesystem::u8path(path)); } catch(...) {}
+            try { m_callback(std::filesystem::path(path)); } catch(...) {}
         }
     }
+    m_running.store(false,std::memory_order_release);
 }
 }
