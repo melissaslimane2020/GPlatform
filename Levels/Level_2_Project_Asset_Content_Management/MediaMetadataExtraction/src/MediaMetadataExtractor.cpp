@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cctype>
 #include <system_error>
+#include <fstream>
 #include <array>
 #include <iterator>
 #include <string>
@@ -71,6 +72,49 @@ namespace GPlatform::Project
             if (subtype == MFAudioFormat_WMAudioV9) return "WMA";
             return GuidName(subtype);
         }
+
+        MediaKind DetectMediaKindFromSignature(const std::filesystem::path& path)
+        {
+            std::array<unsigned char, 16> bytes{};
+            std::ifstream input(path, std::ios::binary);
+            if (!input) return MediaKind::Unknown;
+            input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            const auto count = static_cast<std::size_t>(input.gcount());
+            const auto starts = [&bytes, count](std::initializer_list<unsigned char> signature)
+            {
+                if (count < signature.size()) return false;
+                return std::equal(signature.begin(), signature.end(), bytes.begin());
+            };
+            if (starts({0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}) ||
+                starts({0xff, 0xd8, 0xff}) || starts({'G','I','F','8','7','a'}) ||
+                starts({'G','I','F','8','9','a'}) || starts({'B','M'}) ||
+                starts({'I','I',0x2a,0x00}) || starts({'M','M',0x00,0x2a}) ||
+                starts({0x00,0x00,0x01,0x00}))
+                return MediaKind::Image;
+            if (count >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F')
+            {
+                if (bytes[8] == 'W' && bytes[9] == 'A' && bytes[10] == 'V' && bytes[11] == 'E')
+                    return MediaKind::Audio;
+                if (bytes[8] == 'A' && bytes[9] == 'V' && bytes[10] == 'I' && bytes[11] == ' ')
+                    return MediaKind::Video;
+                if (bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P')
+                    return MediaKind::Image;
+            }
+            if (starts({'f','L','a','C'}) || starts({'O','g','g','S'}) ||
+                starts({'I','D','3'}) ||
+                (count >= 2 && bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0))
+                return MediaKind::Audio;
+            if (count >= 12 && bytes[0] == 'F' && bytes[1] == 'O' && bytes[2] == 'R' && bytes[3] == 'M' &&
+                bytes[8] == 'A' && bytes[9] == 'I' && bytes[10] == 'F' && bytes[11] == 'F')
+                return MediaKind::Audio;
+            if (count >= 8 && bytes[4] == 'f' && bytes[5] == 't' && bytes[6] == 'y' && bytes[7] == 'p')
+                return MediaKind::Video;
+            if (starts({0x1a,0x45,0xdf,0xa3}) ||
+                starts({0x30,0x26,0xb2,0x75,0x8e,0x66,0xcf,0x11,0xa6,0xd9,0x00,0xaa,0x00,0x62,0xce,0x6c}))
+                return MediaKind::Video;
+            return MediaKind::Unknown;
+        }
+
 
         void ReadImageMetadata(const std::filesystem::path& path, AssetMetadata& metadata)
         {
@@ -297,26 +341,14 @@ namespace GPlatform::Project
             return finish();
         }
 
-        MediaKind kind = request.declaredKind;
-        if (kind == MediaKind::Unknown)
-        {
-            auto extension = request.sourcePath.extension().string();
-            std::transform(extension.begin(), extension.end(), extension.begin(),
-                [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
-            if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
-                extension == ".bmp" || extension == ".tif" || extension == ".tiff" ||
-                extension == ".gif" || extension == ".ico" || extension == ".webp")
-                kind = MediaKind::Image;
-            else if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" ||
-                extension == ".flac" || extension == ".aac" || extension == ".m4a" ||
-                extension == ".wma" || extension == ".aiff")
-                kind = MediaKind::Audio;
-            else if (extension == ".mp4" || extension == ".mov" || extension == ".mkv" ||
-                extension == ".avi" || extension == ".wmv" || extension == ".webm" ||
-                extension == ".m4v")
-                kind = MediaKind::Video;
-        }
+        const MediaKind kind = DetectMediaKindFromSignature(request.sourcePath);
         result.detectedKind = kind;
+        if (kind != MediaKind::Unknown && request.declaredKind != MediaKind::Unknown &&
+            request.declaredKind != kind)
+        {
+            addDiagnostic(MetadataDiagnosticCode::DeclaredKindMismatch,
+                "The source signature disagrees with the caller's media-kind hint; the detected kind takes precedence.", false);
+        }
         if (kind == MediaKind::Unknown)
         {
             result.outcome = MetadataExtractionOutcome::Unsupported;
@@ -325,7 +357,6 @@ namespace GPlatform::Project
         }
 
         result.providerId = kind == MediaKind::Image ? "windows.wic.image" : "windows.media-foundation.audio-video";
-        result.providerVersion = "windows-sdk";
         if (request.options.cancellation.stop_requested())
         {
             result.outcome = MetadataExtractionOutcome::Cancelled;
@@ -360,7 +391,9 @@ namespace GPlatform::Project
                 continue;
             }
             const std::uint64_t tagBytes = static_cast<std::uint64_t>(tag.first.size()) + tag.second.size();
-            if (boundedTags.size() >= request.options.maximumTagCount ||
+            const bool oversizedIcc = tag.first == "ICC.ProfileHex" &&
+                tag.second.size() / 2U > request.options.maximumIccProfileBytes;
+            if (oversizedIcc || boundedTags.size() >= request.options.maximumTagCount ||
                 tag.second.size() > request.options.maximumTagValueBytes ||
                 tagBytes > request.options.maximumMetadataBytes -
                     std::min(usedBytes, request.options.maximumMetadataBytes))
