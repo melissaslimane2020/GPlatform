@@ -342,8 +342,9 @@ namespace GPlatform::Project
         {
             job.result.state = MediaJobState::Cancelled;
             job.result.error = "Cancelled before processing started.";
-            (void)PersistPendingJobsLocked();
         }
+        (void)PersistPendingJobsLocked();
+        m_condition.notify_all();
         return true;
     }
 
@@ -432,14 +433,16 @@ namespace GPlatform::Project
         for (const auto& [id, job] : m_jobs)
         {
             (void)id;
-            if (job->result.state == MediaJobState::Queued || job->result.state == MediaJobState::Running)
+            if ((job->result.state == MediaJobState::Queued || job->result.state == MediaJobState::Running) &&
+                !job->cancelled.load(std::memory_order_relaxed))
                 ++count;
         }
         output.write(reinterpret_cast<const char*>(&count), sizeof(count));
         for (const auto& [id, job] : m_jobs)
         {
             (void)id;
-            if (job->result.state != MediaJobState::Queued && job->result.state != MediaJobState::Running)
+            if ((job->result.state != MediaJobState::Queued && job->result.state != MediaJobState::Running) ||
+                job->cancelled.load(std::memory_order_relaxed))
                 continue;
             const auto relative = job->sourcePath.lexically_relative(m_projectRoot).generic_string();
             if (relative.empty() || relative.size() > 4096 || job->result.assetId.size() > 128)
