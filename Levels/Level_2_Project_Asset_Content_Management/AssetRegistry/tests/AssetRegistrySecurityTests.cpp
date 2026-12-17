@@ -86,11 +86,33 @@ int main()
             << indexedImage->sizeBytes << ' ' << indexedImage->modifiedTime
             << " 0 1 1 0 0 0 0 " << std::quoted(std::string()) << ' '
             << std::quoted(std::string()) << " 1 0 " << std::quoted(std::string())
-            << " 0 0 1 "
+            << " 0 0 6 "
             << std::quoted(std::string("urn:gplatform:test")) << ' '
-            << std::quoted(std::string("rating")) << ' '
-            << std::quoted(std::string("VT_UI4")) << " 2 42 "
-            << std::quoted(std::string("42")) << " 1 "
+            << std::quoted(std::string("title")) << ' '
+            << std::quoted(std::string("VT_LPWSTR")) << " 0 "
+            << std::quoted(std::string("hello")) << ' '
+            << std::quoted(std::string("hello")) << ' '
+            << std::quoted(std::string("urn:gplatform:test")) << ' '
+            << std::quoted(std::string("signed")) << ' '
+            << std::quoted(std::string("VT_I8")) << " 1 -7 "
+            << std::quoted(std::string("-7")) << ' '
+            << std::quoted(std::string("urn:gplatform:test")) << ' '
+            << std::quoted(std::string("unsigned")) << ' '
+            << std::quoted(std::string("VT_UI8")) << " 2 42 "
+            << std::quoted(std::string("42")) << ' '
+            << std::quoted(std::string("urn:gplatform:test")) << ' '
+            << std::quoted(std::string("ratio")) << ' '
+            << std::quoted(std::string("VT_R8")) << " 3 1.5 "
+            << std::quoted(std::string("1.5")) << ' '
+            << std::quoted(std::string("urn:gplatform:test")) << ' '
+            << std::quoted(std::string("enabled")) << ' '
+            << std::quoted(std::string("VT_BOOL")) << " 4 1 "
+            << std::quoted(std::string("true")) << ' '
+            << std::quoted(std::string("urn:gplatform:test")) << ' '
+            << std::quoted(std::string("profile")) << ' '
+            << std::quoted(std::string("VT_VECTOR|VT_UI1")) << " 5 "
+            << std::quoted(std::string("00ff")) << ' '
+            << std::quoted(std::string()) << " 1 "
             << std::quoted(std::string("image.width")) << ' '
             << std::quoted(std::string("test.provider")) << ' '
             << std::quoted(std::string("urn:gplatform:test")) << ' '
@@ -104,9 +126,17 @@ int main()
     Require(typedReload.Scan(root, L"Assets"),
         "AssetRegistry could not load and rewrite the v6 typed metadata record.");
     const auto* typedRecord = typedReload.FindByPath(L"Assets/nested/one-pixel.png");
-    Require(typedRecord && typedRecord->metadata.typedMetadataTags.size() == 1 &&
-        std::get<std::uint64_t>(typedRecord->metadata.typedMetadataTags.front().value) == 42,
-        "AssetRegistry did not preserve the typed unsigned metadata value.");
+    Require(typedRecord && typedRecord->metadata.typedMetadataTags.size() == 6,
+        "AssetRegistry did not preserve every typed metadata alternative.");
+    const auto& typedValues = typedRecord->metadata.typedMetadataTags;
+    Require(std::get<std::string>(typedValues[0].value) == "hello" &&
+        std::get<std::int64_t>(typedValues[1].value) == -7 &&
+        std::get<std::uint64_t>(typedValues[2].value) == 42 &&
+        std::get<double>(typedValues[3].value) == 1.5 &&
+        std::get<bool>(typedValues[4].value) &&
+        std::get<std::vector<std::uint8_t>>(typedValues[5].value) ==
+            std::vector<std::uint8_t>({0x00, 0xff}),
+        "AssetRegistry did not round-trip string, signed, unsigned, real, boolean and binary metadata values.");
     Require(typedRecord->metadata.fieldProvenance.size() == 1 &&
         typedRecord->metadata.fieldProvenance.front().providerId == "test.provider" &&
         typedRecord->metadata.fieldProvenance.front().fieldName == "image.width",
@@ -115,8 +145,8 @@ int main()
     Require(secondTypedReload.Scan(root, L"Assets"),
         "AssetRegistry could not reload its rewritten v6 metadata record.");
     const auto* secondTypedRecord = secondTypedReload.FindByPath(L"Assets/nested/one-pixel.png");
-    Require(secondTypedRecord && secondTypedRecord->metadata.typedMetadataTags.size() == 1 &&
-        std::get<std::uint64_t>(secondTypedRecord->metadata.typedMetadataTags.front().value) == 42 &&
+    Require(secondTypedRecord && secondTypedRecord->metadata.typedMetadataTags.size() == 6 &&
+        std::get<std::uint64_t>(secondTypedRecord->metadata.typedMetadataTags[2].value) == 42 &&
         secondTypedRecord->metadata.fieldProvenance.size() == 1,
         "Typed metadata and provenance were not stable across repeated registry serialization.");
 
