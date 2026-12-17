@@ -32,7 +32,7 @@ namespace GPlatform::Project
             if (path.empty() || path.is_absolute() || path.has_root_name() || path.has_root_directory())
                 return false;
             for (const auto& part : path)
-                if (part == "..") return false;
+                if (part == ".." || part == ".") return false;
             return true;
         }
 
