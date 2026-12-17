@@ -163,6 +163,7 @@ namespace GPlatform::Resources
         {
             (void)key;
             std::lock_guard entryLock(entry->mutex);
+            entry->consumerStop.request_stop();
             if (entry->state == ResourceState::Resident)
                 m_stats.cpuResidentBytes -= (std::min)(m_stats.cpuResidentBytes, entry->estimatedBytes);
             if (!entry->completed)
@@ -254,6 +255,9 @@ namespace GPlatform::Resources
         }
 
         { std::lock_guard entryLock(entry->mutex);
+        if (entry->consumerStop.stop_requested() && status.Succeeded())
+            status = {ResourceState::Cancelled, ResourceError::Cancelled,
+                "All consumers cancelled before resource publication."};
         entry->completed = true;
         entry->state = status.state;
         entry->error = status.error;
@@ -301,9 +305,26 @@ namespace GPlatform::Resources
                 item = m_queue.top();
                 m_queue.pop();
                 if (m_stats.queued) --m_stats.queued;
-                if (item.entry->key.projectEpoch != m_projectEpoch || item.entry->completed)
+                if (item.entry->key.projectEpoch != m_projectEpoch)
                     continue;
-                { std::lock_guard entryLock(item.entry->mutex); item.entry->state = ResourceState::Loading; }
+                bool cancelledBeforeStart = false;
+                {
+                    std::lock_guard entryLock(item.entry->mutex);
+                    if (item.entry->completed) continue;
+                    if (item.entry->consumerStop.stop_requested() || item.entry->activeConsumers == 0)
+                    {
+                        item.entry->completed = true;
+                        item.entry->state = ResourceState::Cancelled;
+                        item.entry->error = ResourceError::Cancelled;
+                        item.entry->message = "Resource request has no active consumers.";
+                        try { item.entry->promise.set_value(
+                            {item.entry->state, item.entry->error, item.entry->message}); } catch (...) {}
+                        cancelledBeforeStart = true;
+                    }
+                    else
+                        item.entry->state = ResourceState::Loading;
+                }
+                if (cancelledBeforeStart) continue;
                 ++m_stats.loading;
             }
 
@@ -311,13 +332,17 @@ namespace GPlatform::Resources
             std::shared_ptr<const void> payload;
             try
             {
-                if (m_stopSource.stop_requested())
-                    status = {ResourceState::Cancelled, ResourceError::Cancelled, "Resource loading was cancelled during shutdown."};
+                if (m_stopSource.stop_requested() || item.entry->consumerStop.stop_requested())
+                    status = {ResourceState::Cancelled, ResourceError::Cancelled, "Resource loading was cancelled before execution."};
                 else
                 {
-                    payload = item.loader(m_stopSource.get_token());
-                    if (!payload) status = {ResourceState::Failed, ResourceError::EmptyPayload, "Resource loader returned an empty payload."};
-                    else status = {ResourceState::Resident, ResourceError::None, {}};
+                    payload = item.loader(item.entry->consumerStop.get_token());
+                    if (item.entry->consumerStop.stop_requested())
+                        status = {ResourceState::Cancelled, ResourceError::Cancelled, "All consumers cancelled this resource request."};
+                    else if (!payload)
+                        status = {ResourceState::Failed, ResourceError::EmptyPayload, "Resource loader returned an empty payload."};
+                    else
+                        status = {ResourceState::Resident, ResourceError::None, {}};
                 }
             }
             catch (const std::exception& error)
@@ -340,6 +365,12 @@ namespace GPlatform::Resources
             if (m_stopping) return;
             m_stopping = true;
             m_stopSource.request_stop();
+            for (auto& [key, entry] : m_entries)
+            {
+                (void)key;
+                std::lock_guard entryLock(entry->mutex);
+                entry->consumerStop.request_stop();
+            }
             while (!m_queue.empty())
             {
                 auto entry = m_queue.top().entry;
