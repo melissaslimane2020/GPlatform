@@ -39,6 +39,8 @@ Result<void> ContinuousPerformanceIntelligence::establish_baseline(std::string_v
     const double center=median(samples); std::vector<double> deviations; deviations.reserve(samples.size());
     for(double x:samples) deviations.push_back(std::abs(x-center));
     std::lock_guard lock(mutex_); Key key{std::string(metric),std::string(env)};
+    if(baselines_.find(key)==baselines_.end() && baselines_.size()>=policy_.maximum_baselines)
+        return Result<void>::failure(ErrorCode::InvalidArgument,"Baseline cardinality limit reached");
     baselines_[key]=Baseline{center,median(std::move(deviations)),direction,samples.size()};
     windows_.erase(key); return Result<void>::success();
 }
