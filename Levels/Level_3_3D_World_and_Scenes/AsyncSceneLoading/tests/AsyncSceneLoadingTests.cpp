@@ -244,6 +244,114 @@ namespace
         (void)jobs.Shutdown();
         std::filesystem::remove(path, ignored);
     }
+
+    void TestRepeatedCancellationNeverPublishesCancelledCandidates()
+    {
+        using namespace GPlatform::Core;
+        const auto path = std::filesystem::temp_directory_path() / "GPlatform.AsyncSceneLoader.CancelRace.gscene";
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+
+        SceneManager source;
+        (void)source.NewScene(L"Cancellation Race Fixture");
+        Require(source.SaveCurrentSceneAs(path), "Could not create cancellation-race fixture.");
+
+        JobSystem jobs;
+        Require(jobs.Start(2), "Could not start workers for cancellation-race test.");
+        {
+            AsyncSceneLoader loader(jobs);
+            SceneManager destination;
+            auto& original = destination.NewScene(L"Cancellation Must Preserve This");
+            const auto originalId = original.id;
+
+            constexpr std::size_t iterations = 48;
+            for (std::size_t i = 0; i < iterations; ++i)
+            {
+                const auto id = loader.Request(path);
+                Require(loader.Cancel(id), "Cancellation lost before commit reservation.");
+                AsyncSceneLoadStatus status;
+                Require(loader.GetStatus(id, status) &&
+                    status.state == AsyncSceneLoadState::Cancelled,
+                    "Cancellation was not immediately observable.");
+
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                bool forgotten = false;
+                while (!forgotten && std::chrono::steady_clock::now() < deadline)
+                {
+                    (void)loader.Pump(destination);
+                    forgotten = loader.Forget(id);
+                    if (!forgotten) std::this_thread::yield();
+                }
+                Require(forgotten, "Cancelled worker did not become reclaimable.");
+                Require(destination.GetCurrentScene() &&
+                    destination.GetCurrentScene()->id == originalId,
+                    "A cancelled candidate replaced the active scene.");
+            }
+        }
+        (void)jobs.Shutdown();
+        std::filesystem::remove(path, ignored);
+    }
+
+    void TestConcurrentRequestAdmissionIsLinearizedWithShutdown()
+    {
+        using namespace GPlatform::Core;
+        const auto path = std::filesystem::temp_directory_path() / "GPlatform.AsyncSceneLoader.AdmissionRace.gscene";
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+
+        SceneManager source;
+        (void)source.NewScene(L"Admission Race Fixture");
+        Require(source.SaveCurrentSceneAs(path), "Could not create admission-race fixture.");
+
+        JobSystem jobs;
+        Require(jobs.Start(2), "Could not start workers for admission-race test.");
+        {
+            AsyncSceneLoader loader(jobs);
+            std::mutex acceptedMutex;
+            std::vector<std::uint64_t> accepted;
+            std::atomic<std::size_t> rejected{0};
+            std::vector<std::thread> producers;
+            for (std::size_t worker = 0; worker < 6; ++worker)
+            {
+                producers.emplace_back([&]
+                {
+                    for (std::size_t i = 0; i < 24; ++i)
+                    {
+                        try
+                        {
+                            const auto id = loader.Request(path);
+                            std::scoped_lock lock(acceptedMutex);
+                            accepted.push_back(id);
+                        }
+                        catch (const std::logic_error&)
+                        {
+                            rejected.fetch_add(1, std::memory_order_relaxed);
+                            return;
+                        }
+                    }
+                });
+            }
+
+            std::this_thread::yield();
+            loader.BeginShutdown();
+            for (auto& producer : producers) producer.join();
+
+            Require(rejected.load(std::memory_order_relaxed) > 0,
+                "Shutdown race did not reject producers after admission closed.");
+            Require(loader.WaitForDrain(std::chrono::seconds(15)),
+                "Concurrent requests did not drain before JobSystem shutdown.");
+            Require(loader.IsDrained(),
+                "Admission race left worker futures outstanding.");
+
+            std::scoped_lock lock(acceptedMutex);
+            for (const auto id : accepted)
+                Require(loader.Forget(id),
+                    "A request accepted before shutdown could not be reclaimed after drain.");
+        }
+        (void)jobs.Shutdown();
+        std::filesystem::remove(path, ignored);
+    }
+
 }
 
 int main()
@@ -253,7 +361,9 @@ int main()
         TestAsynchronousSceneLoadKeepsLiveSceneUntilOwnerThreadCommit();
         TestShutdownDrainClosesAdmissionAndReleasesCandidates();
         TestUnsavedSceneReplacementRequiresExplicitAuthorization();
-        std::cout << "PASS asynchronous scene loading, owner-thread commit, failure, cancellation, drain and replacement policy\n";
+        TestRepeatedCancellationNeverPublishesCancelledCandidates();
+        TestConcurrentRequestAdmissionIsLinearizedWithShutdown();
+        std::cout << "PASS asynchronous scene loading, owner-thread commit, failure, cancellation races, concurrent shutdown admission, drain and replacement policy\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& exception)
