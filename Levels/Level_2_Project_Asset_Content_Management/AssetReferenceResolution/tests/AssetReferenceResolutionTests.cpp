@@ -299,6 +299,7 @@ int main()
     const auto currentAlternate = std::find_if(registry.GetAssets().begin(), registry.GetAssets().end(),
         [](const AssetRecord& asset) { return asset.relativePath.filename() == "alternate.bin"; });
     Require(currentAlternate != registry.GetAssets().end());
+    const auto planCandidateGuid = currentAlternate->id;
     AssetReference planCandidate{"retired-plan-guid", AssetType::Unknown,
         "Assets/old-alternate.bin", currentAlternate->metadata.sha256};
     std::vector<AssetReference> transactionReferences{planCandidate, ambiguous};
@@ -322,7 +323,7 @@ int main()
     Require(partialPlan.entries.size() == 1);
     Require(resolver.ApplyRebindPlan(transactionReferences, partialPlan));
     Require(partialPlan.status == RebindPlanStatus::Applied);
-    Require(transactionReferences[0].assetGuid == original.id);
+    Require(transactionReferences[0].assetGuid == planCandidateGuid);
     Require(transactionReferences[0].registryNamespace == initialSnapshot->registryNamespace);
     Require(transactionReferences[1].assetGuid == transactionOriginal[1].assetGuid);
     Require(!resolver.ApplyRebindPlan(transactionReferences, partialPlan));
