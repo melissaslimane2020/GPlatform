@@ -35,7 +35,8 @@
 namespace GPlatform::Configuration {
 namespace {
 constexpr std::uintmax_t kMaximumConfigurationFileBytes = 16u * 1024u * 1024u;
-constexpr std::string_view kSnapshotHeader = "GPCS1\n";
+constexpr std::string_view kSnapshotHeaderV1 = "GPCS1\n";
+constexpr std::string_view kSnapshotHeader = "GPCS2\n";
 std::atomic<std::uint64_t> gTemporarySequence{0};
 std::mutex gFileSaveMutex;
 
@@ -163,22 +164,42 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
                                                                const std::string& path) {
     ConfigurationSnapshot snapshot;
     std::string_view payload(data);
-    if (payload.substr(0, kSnapshotHeader.size()) == kSnapshotHeader) {
-        const auto revisionStart = kSnapshotHeader.size();
-        const auto revisionEnd = payload.find('\n', revisionStart);
-        if (revisionEnd == std::string_view::npos || revisionEnd == revisionStart) {
+    const bool versionTwo = payload.substr(0, kSnapshotHeader.size()) == kSnapshotHeader;
+    const bool versionOne = payload.substr(0, kSnapshotHeaderV1.size()) == kSnapshotHeaderV1;
+    if (versionTwo || versionOne) {
+        const auto headerSize = versionTwo ? kSnapshotHeader.size() : kSnapshotHeaderV1.size();
+        auto lineStart = headerSize;
+        const auto revisionEnd = payload.find('\n', lineStart);
+        if (revisionEnd == std::string_view::npos || revisionEnd == lineStart) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
                 ConfigurationErrorCode::Corrupt, "Snapshot revision metadata is malformed", path);
         }
         std::uint64_t revision{};
-        const auto token = payload.substr(revisionStart, revisionEnd - revisionStart);
-        const auto parsed = std::from_chars(token.data(), token.data() + token.size(), revision);
-        if (parsed.ec != std::errc{} || parsed.ptr != token.data() + token.size()) {
+        const auto revisionToken = payload.substr(lineStart, revisionEnd - lineStart);
+        const auto revisionParsed = std::from_chars(revisionToken.data(), revisionToken.data() + revisionToken.size(), revision);
+        if (revisionParsed.ec != std::errc{} || revisionParsed.ptr != revisionToken.data() + revisionToken.size()) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
                 ConfigurationErrorCode::Corrupt, "Snapshot revision metadata is invalid", path);
         }
         snapshot.revision = revision;
-        payload.remove_prefix(revisionEnd + 1);
+        lineStart = revisionEnd + 1;
+        if (versionTwo) {
+            const auto versionEnd = payload.find('\n', lineStart);
+            if (versionEnd == std::string_view::npos || versionEnd == lineStart) {
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                    ConfigurationErrorCode::Corrupt, "Snapshot format version metadata is malformed", path);
+            }
+            unsigned formatVersion{};
+            const auto versionToken = payload.substr(lineStart, versionEnd - lineStart);
+            const auto versionParsed = std::from_chars(versionToken.data(), versionToken.data() + versionToken.size(), formatVersion);
+            if (versionParsed.ec != std::errc{} || versionParsed.ptr != versionToken.data() + versionToken.size() || formatVersion == 0) {
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                    ConfigurationErrorCode::Corrupt, "Snapshot format version metadata is invalid", path);
+            }
+            snapshot.format_version = formatVersion;
+            lineStart = versionEnd + 1;
+        }
+        payload.remove_prefix(lineStart);
     }
     ConfigurationDeserializer deserializer;
     auto values = deserializer.Deserialize(payload);
@@ -251,6 +272,8 @@ public:
 
         std::string data(kSnapshotHeader);
         data += std::to_string(snapshot.revision);
+        data.push_back('\n');
+        data += std::to_string(snapshot.format_version);
         data.push_back('\n');
         data += encoded.Value();
         if (data.size() > kMaximumConfigurationFileBytes) {
