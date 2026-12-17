@@ -19,20 +19,24 @@ namespace GPlatform::Resources
         SnapshotAssetKind kind = SnapshotAssetKind::Mesh;
         std::uint64_t estimatedCpuBytes = 0;
         std::uint64_t assetRevision = 0;
+        std::string variant;
     };
 
     struct SnapshotDependencyEdge final
     {
         std::string parentAssetId;
         SnapshotAssetKind parentKind = SnapshotAssetKind::Mesh;
+        std::string parentVariant;
         std::string dependencyAssetId;
         SnapshotAssetKind dependencyKind = SnapshotAssetKind::Material;
+        std::string dependencyVariant;
     };
 
     struct SnapshotMaterialBinding final
     {
         std::string materialName;
         std::string materialAssetId;
+        std::string materialVariant;
         std::string textureAssetId;
     };
 
@@ -45,7 +49,8 @@ namespace GPlatform::Resources
 
         [[nodiscard]] bool Valid() const noexcept { return error.empty(); }
         [[nodiscard]] const SnapshotDependencyNode* Find(
-            SnapshotAssetKind kind, const std::string& assetId) const noexcept;
+            SnapshotAssetKind kind, const std::string& assetId,
+            const std::string& variant = {}) const noexcept;
     };
 
     // Builds registry-backed dependency nodes from importer-discovered source paths.
@@ -64,6 +69,7 @@ namespace GPlatform::Resources
             std::shared_ptr<const Project::AssetRegistrySnapshot> snapshot,
             const std::filesystem::path& projectRoot,
             const Project::AssetRecord& materialRecord,
-            const Project::AssetImport::ImportLimits& limits = {});
+            const Project::AssetImport::ImportLimits& limits = {},
+            const std::string& materialVariant = {});
     };
 }
