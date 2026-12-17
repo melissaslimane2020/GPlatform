@@ -1,4 +1,5 @@
 #include "GPlatform/Project/AssetImport/CIR.hpp"
+#include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/AssetImport/SecureAssetPathResolver.hpp"
 
 #include <assimp/Importer.hpp>
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -221,5 +223,11 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
     }
     result.value=std::move(document);
     return result;
+}
+
+ImportResult<CIRDocument> AssetPipeline::ImportCIR(const std::filesystem::path& relativePath,
+    const std::filesystem::path& projectRoot,const ImportLimits& limits)
+{
+    return CIRInterchangeImporter::ImportAssimp(relativePath,projectRoot,limits);
 }
 }
