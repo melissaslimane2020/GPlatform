@@ -319,7 +319,7 @@ namespace GPlatform::Project
             if (plan.status == RebindPlanStatus::NoChanges) return true;
 
             if (!ProjectFileTransactionStore::Begin(root, transactionFiles,
-                snapshot->registryNamespace.projectId.value, snapshot->generation)) return false;
+                plan.registryNamespace.projectId.value, plan.registryGeneration)) return false;
 
             const std::vector<AssetReference> originalReferences = references;
             std::vector<std::pair<std::string, AssetReference>> originalTimelineReferences;
