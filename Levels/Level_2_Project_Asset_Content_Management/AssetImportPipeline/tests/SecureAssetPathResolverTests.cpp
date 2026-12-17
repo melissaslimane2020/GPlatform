@@ -220,6 +220,7 @@ int main(){
   {
    CIRImportService cirService(cirRegistry,cirStore,cirJobs);
    assert(cirService.IsWatching());
+   cirService.StopWatching(); // Keep the explicit dependency-scheduler assertions isolated.
    auto firstSession=cirService.ImportAsset("auto-asset","Assets/Models/auto.obj",GPlatform::Project::AssetType::Model);
    assert(firstSession);
    firstSession->Wait();
