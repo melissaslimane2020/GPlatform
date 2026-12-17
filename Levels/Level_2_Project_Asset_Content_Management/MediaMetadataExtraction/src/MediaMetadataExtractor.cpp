@@ -426,10 +426,12 @@ namespace GPlatform::Project
     // metadata as authoritative. Media Foundation/WIC failures leave fields empty.
     bool ExtractAssetMetadata(const std::filesystem::path& path, MediaKind kind, AssetMetadata& metadata)
     {
-        bool truncated = false;
-        bool cancelled = false;
-        return ExtractUsingProviders(path, kind, metadata, 4096, 16384,
-            4U * 1024U * 1024U, 8ULL * 1024ULL * 1024ULL, true, 256, std::stop_token{}, truncated, cancelled);
+        MetadataExtractionRequest request{};
+        request.sourcePath = path;
+        request.declaredKind = kind;
+        auto result = ExtractMetadata(request);
+        metadata = std::move(result.metadata);
+        return result.HasUsableMetadata();
     }
 
     MetadataExtractionResult ExtractMetadata(const MetadataExtractionRequest& request)
