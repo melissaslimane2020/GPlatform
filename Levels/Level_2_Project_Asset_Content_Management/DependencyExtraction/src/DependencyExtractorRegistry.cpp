@@ -179,8 +179,9 @@ namespace GPlatform::Project
         {
         public:
             SecureDependencyIOSystem(std::filesystem::path root,std::filesystem::path owner,
-                DependencyExtractorRegistry::FileReadCallback read)
-                :m_root(std::move(root)),m_owner(std::move(owner)),m_read(std::move(read)){}
+                DependencyExtractorRegistry::FileReadCallback read,std::stop_token cancellation)
+                :m_root(std::move(root)),m_owner(std::move(owner)),m_read(std::move(read)),
+                 m_cancellation(cancellation){}
             bool Exists(const char* file) const override {
                 std::filesystem::path relative;return ResolveAssimpDependency(m_root,m_owner,file,relative);
             }
