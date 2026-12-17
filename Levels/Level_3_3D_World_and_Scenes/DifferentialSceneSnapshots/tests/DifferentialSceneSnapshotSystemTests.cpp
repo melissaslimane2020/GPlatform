@@ -266,6 +266,30 @@ namespace
         std::filesystem::remove_all(directory, ignored);
     }
 
+
+    void TestOpeningStorageCannotDiscardTransientHistory()
+    {
+        WorldSerializer serializer = MakeSerializer();
+        DifferentialSceneSnapshotSystem snapshots(serializer);
+        Scene scene;
+        scene.id = "scene-open-order";
+        (void)scene.world.CreateEntity("Transient", 9200);
+        Require(snapshots.Capture(scene, "transient-baseline").success,
+            "Could not create transient history for open-order test.");
+
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("GPlatform.DifferentialSnapshots.OpenOrder." +
+             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::error_code ignored;
+        std::filesystem::remove_all(directory, ignored);
+        std::string error;
+        Require(!snapshots.OpenStorage(directory, &error),
+            "OpenStorage discarded an existing transient history.");
+        Require(snapshots.List(scene.id).size() == 1,
+            "Rejected OpenStorage modified the transient history.");
+        std::filesystem::remove_all(directory, ignored);
+    }
+
 }
 
 int main()
