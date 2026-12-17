@@ -31,6 +31,9 @@ class DoubleBufferedArena final {
 public:
     explicit DoubleBufferedArena(std::size_t capacity_per_buffer)
         : first_(capacity_per_buffer), second_(capacity_per_buffer) {}
+
+    DoubleBufferedArena(std::size_t capacity_per_buffer, IAllocator& upstream)
+        : first_(capacity_per_buffer, upstream), second_(capacity_per_buffer, upstream) {}
     DoubleBufferedArena(const DoubleBufferedArena&) = delete;
     DoubleBufferedArena& operator=(const DoubleBufferedArena&) = delete;
 
