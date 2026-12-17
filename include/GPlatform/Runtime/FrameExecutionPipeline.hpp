@@ -82,11 +82,11 @@ namespace GPlatform::Runtime
 
             try
             {
-                Diagnostics::SpanScope frameTrace(m_tracer, "Runtime.Frame");
+                ::GPlatform::Diagnostics::SpanScope frameTrace(m_tracer, "Runtime.Frame");
                 auto phaseStarted = std::chrono::steady_clock::now();
                 m_currentPhase = FramePhase::Input;
                 {
-                    Diagnostics::SpanScope inputTrace(m_tracer, "Runtime.Input");
+                    ::GPlatform::Diagnostics::SpanScope inputTrace(m_tracer, "Runtime.Input");
                     input.SetActiveContext(Input::InputContext::Game);
                     if (!std::invoke(std::forward<ProcessInput>(processInput), input))
                     {
@@ -101,7 +101,7 @@ namespace GPlatform::Runtime
                 phaseStarted = std::chrono::steady_clock::now();
                 m_currentPhase = FramePhase::Update;
                 {
-                    Diagnostics::SpanScope updateTrace(m_tracer, "Runtime.Update");
+                    ::GPlatform::Diagnostics::SpanScope updateTrace(m_tracer, "Runtime.Update");
                     std::invoke(std::forward<Update>(update), acceptedDelta);
                 }
 
@@ -114,14 +114,14 @@ namespace GPlatform::Runtime
                     phaseStarted = std::chrono::steady_clock::now();
                     m_currentPhase = FramePhase::ParallelTasks;
                     {
-                        Diagnostics::SpanScope tasksTrace(m_tracer, "Runtime.ParallelTasks");
+                        ::GPlatform::Diagnostics::SpanScope tasksTrace(m_tracer, "Runtime.ParallelTasks");
                         const Core::RuntimeTaskExecutionWrapper wrapTask =
                             [this](const std::string& taskName, std::function<void()> task)
                             {
-                                return Diagnostics::BindTraceContext(
+                                return ::GPlatform::Diagnostics::BindTraceContext(
                                     [this, taskName, task = std::move(task)]() mutable
                                     {
-                                        Diagnostics::SpanScope taskTrace(m_tracer,
+                                        ::GPlatform::Diagnostics::SpanScope taskTrace(m_tracer,
                                             std::string("Runtime.Task.") + taskName);
                                         task();
                                     });
@@ -134,14 +134,14 @@ namespace GPlatform::Runtime
                 phaseStarted = std::chrono::steady_clock::now();
                 m_currentPhase = FramePhase::Simulation;
                 {
-                    Diagnostics::SpanScope simulationTrace(m_tracer, "Runtime.Simulation");
+                    ::GPlatform::Diagnostics::SpanScope simulationTrace(m_tracer, "Runtime.Simulation");
                     result.timing = m_fixedLoop.Advance(safeDelta, world, scheduler, input,
                         [this, &render](double interpolationAlpha)
                         {
                             const auto renderStarted = std::chrono::steady_clock::now();
                             m_currentPhase = FramePhase::Render;
                             {
-                                Diagnostics::SpanScope renderTrace(m_tracer, "Runtime.Render");
+                                ::GPlatform::Diagnostics::SpanScope renderTrace(m_tracer, "Runtime.Render");
                                 std::invoke(std::forward<Render>(render), interpolationAlpha);
                             }
                             m_diagnostics.RecordPhase("Render", std::chrono::duration<double, std::milli>(
@@ -177,8 +177,8 @@ namespace GPlatform::Runtime
         [[nodiscard]] FramePhase GetCurrentPhase() const noexcept { return m_currentPhase; }
         [[nodiscard]] RuntimeDiagnostics& Diagnostics() noexcept { return m_diagnostics; }
         [[nodiscard]] const RuntimeDiagnostics& Diagnostics() const noexcept { return m_diagnostics; }
-        [[nodiscard]] Diagnostics::Tracer& TraceRecorder() noexcept { return m_tracer; }
-        [[nodiscard]] const Diagnostics::Tracer& TraceRecorder() const noexcept { return m_tracer; }
+        [[nodiscard]] ::GPlatform::Diagnostics::Tracer& TraceRecorder() noexcept { return m_tracer; }
+        [[nodiscard]] const ::GPlatform::Diagnostics::Tracer& TraceRecorder() const noexcept { return m_tracer; }
         [[nodiscard]] std::uint64_t GetFrameCount() const noexcept { return m_frameCount; }
         [[nodiscard]] bool IsExecuting() const noexcept { return m_executing; }
         [[nodiscard]] double GetAccumulatorSeconds() const noexcept
@@ -201,6 +201,6 @@ namespace GPlatform::Runtime
         FramePhase m_currentPhase = FramePhase::Idle;
         bool m_executing = false;
         RuntimeDiagnostics m_diagnostics;
-        Diagnostics::Tracer m_tracer{8192};
+        ::GPlatform::Diagnostics::Tracer m_tracer{8192};
     };
 }
