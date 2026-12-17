@@ -221,6 +221,14 @@ int main()
     Require(!result.diagnostics.empty() &&
         result.diagnostics.front().code == MetadataDiagnosticCode::InputTooLarge,
         "oversized input must have a specific diagnostic");
+    MetadataExtractionRequest invalidBudget{};
+    invalidBudget.sourcePath = unknown;
+    invalidBudget.options.maximumTagCount = 4097;
+    result = ExtractMetadata(invalidBudget);
+    Require(result.outcome == MetadataExtractionOutcome::InvalidInput &&
+        !result.diagnostics.empty() &&
+        result.diagnostics.front().code == MetadataDiagnosticCode::InvalidOptions,
+        "resource options above the hard persistence/security ceilings must be rejected");
 
     MetadataExtractionRequest imageHint{};
     imageHint.sourcePath = unknown;
