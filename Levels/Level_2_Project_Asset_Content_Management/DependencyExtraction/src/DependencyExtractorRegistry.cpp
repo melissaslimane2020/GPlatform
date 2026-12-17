@@ -619,8 +619,23 @@ namespace GPlatform::Project
         }
         if(!read) {error="Secure dependency extraction requires a pinned file reader";return false;}
         std::vector<AssetDependencyReference> extracted;
-        if(!found->second(projectRoot,assetPath,read,cancellation,extracted,error))
+        try
         {
+            if(!found->second(projectRoot,assetPath,read,cancellation,extracted,error))
+            {
+                dependencies.clear();
+                return false;
+            }
+        }
+        catch(const std::exception& exception)
+        {
+            error = std::string("Dependency extractor threw an exception: ") + exception.what();
+            dependencies.clear();
+            return false;
+        }
+        catch(...)
+        {
+            error = "Dependency extractor threw an unknown exception.";
             dependencies.clear();
             return false;
         }
@@ -649,8 +664,23 @@ namespace GPlatform::Project
             return false;
         }
         std::vector<AssetDependencyReference> extracted;
-        if(!legacy->second(projectRoot,assetPath,extracted,error))
+        try
         {
+            if(!legacy->second(projectRoot,assetPath,extracted,error))
+            {
+                dependencies.clear();
+                return false;
+            }
+        }
+        catch(const std::exception& exception)
+        {
+            error = std::string("Legacy dependency extractor threw an exception: ") + exception.what();
+            dependencies.clear();
+            return false;
+        }
+        catch(...)
+        {
+            error = "Legacy dependency extractor threw an unknown exception.";
             dependencies.clear();
             return false;
         }
