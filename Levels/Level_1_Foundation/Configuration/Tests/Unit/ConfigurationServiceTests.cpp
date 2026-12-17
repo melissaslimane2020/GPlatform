@@ -191,13 +191,15 @@ void TestConcurrentSavesUseIndependentTemporaryFiles() {
     std::filesystem::remove(filePath, cleanupError);
     std::filesystem::remove(filePath.string() + ".bak", cleanupError);
     auto store = CreateFileConfigurationStore(filePath.string());
+    auto secondStore = CreateFileConfigurationStore(filePath.string());
     std::vector<std::thread> writers;
     for (std::int64_t i = 1; i <= 8; ++i) {
-        writers.emplace_back([store, i] {
+        auto selectedStore = (i % 2 == 0) ? store : secondStore;
+        writers.emplace_back([selectedStore, i] {
             ConfigurationSnapshot snapshot;
             snapshot.revision = static_cast<std::uint64_t>(i);
             snapshot.values.emplace("writer", ConfigurationValue(i));
-            assert(store->Save(snapshot));
+            assert(selectedStore->Save(snapshot));
         });
     }
     for (auto& writer : writers) writer.join();
