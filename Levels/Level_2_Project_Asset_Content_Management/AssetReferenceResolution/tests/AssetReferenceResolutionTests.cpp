@@ -51,6 +51,17 @@ int main()
     Require(resolved.status == AssetReferenceStatus::ResolvedByGuid);
     Require(resolved.IsResolved() && resolved.asset.id == original.id);
 
+    SecureAssetHandle pinnedAsset;
+    AssetReferenceResolution openResolution;
+    Require(resolver.OpenResolvedAsset(direct, pinnedAsset, &openResolution));
+    Require(pinnedAsset.IsOpen());
+    Require(openResolution.status == AssetReferenceStatus::ResolvedByGuid);
+    std::vector<std::byte> openedBytes;
+    Require(pinnedAsset.ReadAll(openedBytes, 1024));
+    Require(std::string(reinterpret_cast<const char*>(openedBytes.data()), openedBytes.size()) ==
+        "stable-asset-payload");
+    pinnedAsset = SecureAssetHandle{};
+
     auto uppercaseDigest = direct;
     for (auto& ch : uppercaseDigest.contentSha256)
         if (ch >= 'a' && ch <= 'f') ch = static_cast<char>(ch - 'a' + 'A');
