@@ -1,58 +1,49 @@
 # GPlatform Resource Management Pipeline
 
-This directory is the canonical ownership boundary for runtime resource residency and renderer-resource lifetime coordination.
+This directory owns runtime CPU resource residency and coordinates the hand-off of ready CPU payloads to renderer-owned resource stores.
 
-## Current repository status
-
-The module now contains a real CPU-side runtime residency core in addition to its architecture documents. The core is compiled into `GPlatformRuntime` and has a dedicated test executable when `GPLATFORM_BUILD_TESTS=ON`. The implementation is deliberately a first safe slice: it does not yet claim renderer/GPU integration or full runtime-consumer adoption.
-
-## Implemented public CPU residency API
+## Implemented source
 
 - `include/GPlatform/Renderer/ResourceRuntimeCache.hpp`
 - `src/ResourceRuntimeCache.cpp`
-- Namespace: `GPlatform::Resources`
-- Main type: `ResourceRuntimeCache`
+- `include/GPlatform/Renderer/SnapshotAssetLoader.hpp`
+- `src/SnapshotAssetLoader.cpp`
 
-The cache provides:
-- A stable key containing asset ID, asset revision, importer version, project epoch, resource kind, and variant.
-- Explicit request states and stable error codes.
-- Bounded priority scheduling with worker threads and stop-token-aware loaders.
-- In-flight and resident request deduplication.
-- Shared-future completion and RAII `ResourceLease` ownership without exposing raw lifetime-sensitive pointers.
-- Project-epoch invalidation that prevents late results from being published into a newly opened project.
-- Estimated CPU-residency accounting, configurable budgets, and eviction only when the cache is the sole payload owner.
-- Retry after failed, cancelled, stale, or evicted entries.
-- Runtime counters for queue/load/residency, cache hits, deduplication, eviction, and stale completions.
+The cache provides bounded priority work scheduling, worker execution, request deduplication, immutable completion futures, RAII payload leases, project-epoch invalidation, retryable failures, estimated CPU residency accounting, and safe eviction when the cache is the sole payload owner.
 
-`ResourceRuntimeCache` is a CPU residency primitive. It is not yet the renderer's GPU resource owner, and the existing Level 5 `RuntimeAssetResolver` has not yet been migrated to this canonical module. The latter remains a synchronous consumer-side resolver and is explicitly a migration target, not evidence of this cache being integrated into frame rendering.
+## Snapshot-backed loading
 
-The module is compiled as part of `GPlatformRuntime`. A focused `GPlatformResourceRuntimeCacheTests` target is registered when `GPLATFORM_BUILD_TESTS=ON`.
+`SnapshotAssetLoader` consumes a retained `shared_ptr<const AssetRegistrySnapshot>`, a copied project root, an asset ID, a resource kind, and a stop token. It does not retain or call `GameRuntime`, `AssetRegistry`, `ResourceManager`, or renderer objects.
 
-## Responsibilities
+It resolves every primary source through `SecureAssetPathResolver`. Model loading dispatches to the existing native-mesh, OBJ, or interchange import functions. Material-library and diffuse-texture dependencies discovered from imported meshes are resolved through the same project sandbox before being parsed/decoded. Material and texture requests use the existing AssetImportPipeline import functions.
 
-- Discover model/material/texture and other supported resource references from runtime consumers.
-- Resolve stable asset IDs through the authoritative project asset services.
-- Coordinate asynchronous loading and reuse resident resources.
-- Track ownership, dependencies, revisions, and resource generations.
-- Coordinate renderer/GPU upload and safe release through renderer-owned APIs.
-- Enforce CPU/GPU memory budgets and safe eviction.
-- Invalidate stale residency on project changes, asset revisions, and graphics-device resets.
-- Expose diagnostics and measurable lifecycle state.
+## Runtime consumer integration
+
+Level 5's `RuntimeAssetResolver` now captures a runtime asset snapshot on the caller thread and submits model/material/texture work to `ResourceRuntimeCache`. Its per-frame synchronization path only:
+- enumerates referenced scene assets;
+- submits missing requests;
+- polls `TryStatus()` and acquires ready leases without waiting;
+- publishes completed CPU payloads to the renderer through its existing setter APIs;
+- removes resources no longer referenced by the scene.
+
+It no longer calls `GameRuntime::LoadModelAsset`, `LoadMaterialAsset`, or `LoadTextureAsset` from frame synchronization. The renderer setters remain the boundary for renderer-owned GPU resource creation.
+
+## Explicit limitations
+
+- The snapshot is captured on the runtime owner/caller thread. `GameRuntime` itself is not made generally thread-safe by this API.
+- The cache's CPU budget uses importer/source-size estimates, not measured allocator usage.
+- The current dependency handling covers model material-library and diffuse-texture dependencies. It is not yet a general dependency graph, and dependency leases are not independently tracked.
+- Per-consumer cancellation is not implemented. Dropping a resolver's pending handle does not cancel shared work.
+- GPU upload/destruction queues, explicit render-thread command dispatch, GPU fences, device-reset recovery, streaming, and GPU memory budgeting are not implemented by this change. Existing renderer setter calls remain responsible for their own GPU work.
+- No compile, CTest, runtime, GPU, sanitizer, or performance result is claimed for this revision.
 
 ## Ownership boundaries
 
-- `AssetRegistry` owns authoritative project asset identity and indexing.
-- `AssetImportPipeline` owns source-format decoding and conversion.
-- `AssetReferenceResolution` owns durable reference repair and validation.
-- `AssetCooking` owns offline target packaging/cooking.
-- `AsyncMediaProcessing` owns its media-analysis jobs and generated artifacts.
-- `ResourceManagementPipeline` owns runtime residency coordination and renderer-resource lifetime orchestration; it must not duplicate upstream services or renderer internals.
+- `AssetRegistry` owns project asset identity and immutable registry snapshots.
+- `AssetImportPipeline` owns source-format parsing and decoding.
+- `SecureAssetPathResolver` enforces project-root containment for source and dependency paths.
+- `ResourceManagementPipeline` owns asynchronous CPU residency, request deduplication, epoch invalidation, and leases.
+- Level 5 Renderer owns graphics API resources and GPU lifetime.
+- `AssetCooking` owns offline cooking and packaging.
 
-No competing authoritative runtime resolver or cache-lifetime coordinator may be introduced outside this directory.
-
-## Architecture constraints
-
-- Level 2 may depend on Level 2 and lower levels only; no higher-level dependency.
-- Same-level dependencies must use documented public contracts and remain acyclic.
-- All authoritative implementation and tests for this system belong under this module.
-- Never claim a capability is implemented or verified without source, integration, and test evidence.
+No second registry, importer, asset-reference repair service, cooker, or renderer implementation is introduced here.
