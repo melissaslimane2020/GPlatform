@@ -29,6 +29,8 @@ namespace GPlatform::Player
         [[nodiscard]] bool Start();
         void Stop() noexcept;
         [[nodiscard]] int Run();
+        // RequestStop is safe from another thread; Stop and Shutdown must run
+        // on the owning host thread after Run has returned.
         void RequestStop() noexcept;
         void Shutdown() noexcept;
 
