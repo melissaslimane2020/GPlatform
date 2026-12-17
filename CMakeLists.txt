@@ -98,17 +98,10 @@ add_subdirectory(Levels/Level_4_3D_Content_Creation_and_Editing/GeometryUndoRedo
 add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorCorrection)
 add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorGrading)
 add_subdirectory(Levels/Level_9_Screen_Recording_and_Content_Creation)
-add_subdirectory(src)
-
-# Level 5 owns the complete D3D11 render core, scene renderer and standalone player.
+# The platform D3D11 device target is independent of GameRuntime and must exist
+# before src creates the editor executable that consumes it.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore)
-add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ModelRendering)
-add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer)
-add_subdirectory(Levels/Level_1_Foundation/DependencyGraph/Subsystems/integrations)
-target_link_libraries(GPlatformPlayer PRIVATE GPlatformLevel1Foundation GPlatformSubsystemAdapters)
-if(TARGET GPlatformPlayerHostLifecycleTests)
-    target_link_libraries(GPlatformPlayerHostLifecycleTests PRIVATE GPlatformSubsystemAdapters)
-endif()
+add_subdirectory(src)
 add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandPermissionSystem)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformCommandPermissionSystem GPlatformTransactionalCommandExecution)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection GPlatformColorGrading GPlatformAudioVideoSynchronization)
