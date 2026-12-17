@@ -30,7 +30,8 @@ namespace GPlatform::Project
         HashUnavailable,
         InvalidRegistryContext,
         IoError,
-        Cancelled
+        Cancelled,
+        NamespaceMismatch
     };
 
     // A durable reference stores identity first and recovery hints second.
