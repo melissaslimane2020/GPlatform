@@ -1,0 +1,298 @@
+#include "GPlatform/Player/PlayerHost.hpp"
+
+#include "GPlatform/Project/AssetCooker.hpp"
+#include "GPlatform/Project/ProjectExportService.hpp"
+
+#include <shellapi.h>
+
+#include <chrono>
+#include <cstdlib>
+#include <system_error>
+
+namespace
+{
+    constexpr wchar_t PlayerClassName[] = L"GPlatform.Player.Window";
+    constexpr wchar_t PlayerTitle[] = L"GPlatform Player";
+
+    LRESULT CALLBACK PlayerWindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        auto* player = reinterpret_cast<GPlatform::Player::PlayerHost*>(
+            GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (message == WM_NCCREATE)
+        {
+            const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+            player = static_cast<GPlatform::Player::PlayerHost*>(create->lpCreateParams);
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(player));
+        }
+
+        if (player && (message == WM_KILLFOCUS || message == WM_ACTIVATEAPP))
+            player->Input().ProcessWin32Message(message, wParam, lParam);
+        if (player && message == WM_ACTIVATEAPP)
+            (void)player->Runtime().Audio().SetInterruptionActive(
+                GPlatform::Audio::AudioInterruptionReason::ApplicationFocusLost, wParam == FALSE);
+        if (player && message == WM_POWERBROADCAST)
+        {
+            if (wParam == PBT_APMSUSPEND)
+                (void)player->Runtime().Audio().SetInterruptionActive(
+                    GPlatform::Audio::AudioInterruptionReason::SystemSuspended, true);
+            else if (wParam == PBT_APM_RESUMEAUTOMATIC || wParam == PBT_APM_RESUMESUSPEND)
+                (void)player->Runtime().Audio().SetInterruptionActive(
+                    GPlatform::Audio::AudioInterruptionReason::SystemSuspended, false);
+        }
+
+        switch (message)
+        {
+        case WM_SIZE:
+            if (player && wParam != SIZE_MINIMIZED)
+                player->Renderer().Resize(LOWORD(lParam), HIWORD(lParam));
+            return 0;
+        case WM_DESTROY:
+            if (player) player->RequestStop();
+            PostQuitMessage(0);
+            return 0;
+        default:
+            if (player) player->Input().ProcessWin32Message(message, wParam, lParam);
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+    }
+
+    bool RegisterGameInput(GPlatform::Input::InputSystem& input)
+    {
+        using namespace GPlatform::Input;
+        return input.BindAction(InputContext::Game, "MoveForward", {InputDevice::Keyboard, 'W'}) &&
+            input.BindAction(InputContext::Game, "MoveBackward", {InputDevice::Keyboard, 'S'}) &&
+            input.BindAction(InputContext::Game, "MoveLeft", {InputDevice::Keyboard, 'A'}) &&
+            input.BindAction(InputContext::Game, "MoveRight", {InputDevice::Keyboard, 'D'}) &&
+            input.BindAction(InputContext::Game, "MoveUp", {InputDevice::Keyboard, VK_SPACE}) &&
+            input.BindAction(InputContext::Game, "MoveDown", {InputDevice::Keyboard, VK_CONTROL});
+    }
+
+    bool LoadGame(GPlatform::Runtime::GameRuntime& runtime, const std::filesystem::path& path)
+    {
+        if (path.extension() == L".gproj") return runtime.LoadProject(path);
+        if (path.extension() == L".gscene") return runtime.LoadScene(path);
+        return false;
+    }
+}
+
+namespace GPlatform::Player
+{
+    PlayerHost::~PlayerHost()
+    {
+        Shutdown();
+    }
+
+    void PlayerHost::SetError(std::string message)
+    {
+        lastError_.assign(message.begin(), message.end());
+    }
+
+    bool PlayerHost::LoadContent(const std::filesystem::path& requestedPath)
+    {
+        std::filesystem::path contentPath = requestedPath;
+        if (contentPath.extension() == L".gpack")
+        {
+            extractedPackageRoot_ = std::filesystem::temp_directory_path() /
+                (L"GPlatformPlayer-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                    std::to_wstring(GetTickCount64()));
+            std::string packageError;
+            if (!Project::AssetCooker::ExtractPackage(contentPath, extractedPackageRoot_, &packageError))
+            {
+                SetError(packageError.empty() ? "The selected project package could not be extracted." : packageError);
+                return false;
+            }
+
+            std::string manifestError;
+            if (!Project::ProjectExportService::VerifyEmbeddedManifest(extractedPackageRoot_, &manifestError))
+            {
+                SetError(manifestError.empty() ? "The embedded export manifest could not be verified." : manifestError);
+                return false;
+            }
+            contentPath = extractedPackageRoot_ / L"Project.gproj";
+        }
+
+        if (!LoadGame(runtime_, contentPath))
+        {
+            const auto runtimeError = runtime_.GetLastError();
+            SetError(runtimeError.empty() ? "The selected project or scene could not be loaded." : runtimeError);
+            return false;
+        }
+        return true;
+    }
+
+    bool PlayerHost::RegisterWindowClass(HINSTANCE instance)
+    {
+        WNDCLASSEXW windowClass{};
+        windowClass.cbSize = sizeof(windowClass);
+        windowClass.style = CS_HREDRAW | CS_VREDRAW;
+        windowClass.lpfnWndProc = PlayerWindowProcedure;
+        windowClass.hInstance = instance;
+        windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+        windowClass.lpszClassName = PlayerClassName;
+        if (!RegisterClassExW(&windowClass))
+        {
+            SetError("RegisterClassExW failed for the player window.");
+            return false;
+        }
+        classRegistered_ = true;
+        return true;
+    }
+
+    bool PlayerHost::Initialize(HINSTANCE instance, int showCommand,
+        const std::filesystem::path& contentPath)
+    {
+        if (initialized_) { SetError("PlayerHost is already initialized."); return false; }
+        if (!instance || contentPath.empty())
+        {
+            SetError("PlayerHost requires a module instance and a content path.");
+            return false;
+        }
+        instance_ = instance;
+        showCommand_ = showCommand;
+        lastError_.clear();
+
+        const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (FAILED(comResult))
+        {
+            SetError("COM apartment initialization failed.");
+            return false;
+        }
+        comInitialized_ = true;
+
+        if (!runtime_.Initialize({}, Core::ConfigurationProfile::Player))
+        {
+            SetError(runtime_.GetLastError().empty() ? "Runtime initialization failed." : runtime_.GetLastError());
+            Shutdown();
+            return false;
+        }
+        runtimeInitialized_ = true;
+
+        if (!LoadContent(contentPath) || !RegisterGameInput(input_) || !runtime_.Start(input_))
+        {
+            if (lastError_.empty())
+                SetError(runtime_.GetLastError().empty() ? "Player runtime could not start." : runtime_.GetLastError());
+            Shutdown();
+            return false;
+        }
+        runtimeStarted_ = true;
+        renderer_.SetVSync(runtime_.Config().GetBool("renderer.vsync", true));
+
+        if (!RegisterWindowClass(instance_))
+        {
+            Shutdown();
+            return false;
+        }
+
+        window_ = CreateWindowExW(0, PlayerClassName, PlayerTitle, WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720, nullptr, nullptr, instance_, this);
+        if (!window_)
+        {
+            SetError("CreateWindowExW failed for the player window.");
+            Shutdown();
+            return false;
+        }
+        if (!renderer_.Initialize(window_))
+        {
+            SetError("D3D11 runtime renderer initialization failed.");
+            Shutdown();
+            return false;
+        }
+        rendererInitialized_ = true;
+
+        ShowWindow(window_, showCommand_);
+        UpdateWindow(window_);
+        initialized_ = true;
+        running_ = true;
+        return true;
+    }
+
+    int PlayerHost::Run()
+    {
+        if (!initialized_ || !running_) return EXIT_FAILURE;
+
+        auto previousFrame = std::chrono::steady_clock::now();
+        MSG message{};
+        while (running_)
+        {
+            const auto now = std::chrono::steady_clock::now();
+            const double delta = std::chrono::duration<double>(now - previousFrame).count();
+            previousFrame = now;
+
+            const auto frame = runtime_.TickFrame(delta,
+                [&](Input::InputSystem&)
+                {
+                    // Drain platform messages in the runtime input phase.
+                    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+                    {
+                        if (message.message == WM_QUIT) running_ = false;
+                        TranslateMessage(&message);
+                        DispatchMessageW(&message);
+                    }
+                    return running_;
+                },
+                [&](double)
+                {
+                    renderer_.Render(runtime_.GetRuntimeScene(), &runtime_);
+                });
+
+            if (!running_) break;
+            if (!frame.completed)
+            {
+                SetError(frame.error.empty() ? "Frame execution failed." : frame.error);
+                running_ = false;
+                return EXIT_FAILURE;
+            }
+            Sleep(1);
+        }
+        return EXIT_SUCCESS;
+    }
+
+    void PlayerHost::RequestStop() noexcept
+    {
+        running_ = false;
+    }
+
+    void PlayerHost::Shutdown() noexcept
+    {
+        running_ = false;
+        if (rendererInitialized_)
+        {
+            renderer_.Shutdown();
+            rendererInitialized_ = false;
+        }
+        if (window_)
+        {
+            DestroyWindow(window_);
+            window_ = nullptr;
+        }
+        if (classRegistered_ && instance_)
+        {
+            UnregisterClassW(PlayerClassName, instance_);
+            classRegistered_ = false;
+        }
+        if (runtimeStarted_)
+        {
+            runtime_.Stop();
+            runtimeStarted_ = false;
+        }
+        if (runtimeInitialized_)
+        {
+            runtime_.Shutdown();
+            runtimeInitialized_ = false;
+        }
+        if (!extractedPackageRoot_.empty())
+        {
+            std::error_code cleanupError;
+            std::filesystem::remove_all(extractedPackageRoot_, cleanupError);
+            extractedPackageRoot_.clear();
+        }
+        if (comInitialized_)
+        {
+            CoUninitialize();
+            comInitialized_ = false;
+        }
+        initialized_ = false;
+        instance_ = nullptr;
+    }
+}
