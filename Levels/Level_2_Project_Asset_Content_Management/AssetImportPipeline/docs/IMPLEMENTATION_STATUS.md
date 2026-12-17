@@ -13,6 +13,6 @@
 - No format support claim is expanded by these contracts.
 
 ## Validation status
-- SecureAssetPathResolverTests.cpp covers project-file resolution, absolute/traversal/URI rejection, dependency containment, symlink escape rejection where supported, missing files, size limits, invalid roots, OBJ geometry import, geometry/material count budgets, and an Assimp glTF external-buffer traversal fixture.
+- SecureAssetPathResolverTests.cpp covers project-file resolution, absolute/traversal/URI rejection, dependency containment, symlink escape rejection where supported, missing files, size limits, invalid roots, OBJ geometry import, geometry/material count budgets, an Assimp glTF external-buffer traversal fixture, concave polygon triangulation area preservation, and JobSystem session completion/cooperative cancellation.
 - The test target is registered in the root CMake test configuration.
 - Build and tests have not been run in this environment. No runtime or platform validation is claimed.
