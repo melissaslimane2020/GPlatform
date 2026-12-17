@@ -588,7 +588,7 @@ namespace GPlatform::Project
 
     std::shared_ptr<TextureAsset> AssetPipeline::ImportTexture(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
-        AssetImport::SecureAssetFileReader reader(path.parent_path());
+        AssetImport::SecureAssetFileReader reader(path.parent_path().empty()?std::filesystem::current_path():path.parent_path());
         const auto encoded=reader.Read(path.filename(),limits);
         if(!encoded || encoded.value->empty()) return {};
         return DecodeTextureBytes(*encoded.value,path,limits);
