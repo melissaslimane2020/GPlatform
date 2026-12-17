@@ -54,7 +54,8 @@ Result<PerformanceAssessment> ContinuousPerformanceIntelligence::observe(const P
                                     policy_.noise_multiplier*1.4826*a.baseline_mad);
         const double delta=a.current_median-a.baseline_median;
         // A zero baseline uses absolute delta so exported values remain finite.
-        a.change_ratio=a.baseline_median==0?delta:delta/a.baseline_median;\n        if(!std::isfinite(a.change_ratio)) a.change_ratio=delta;
+        a.change_ratio=a.baseline_median==0?delta:delta/a.baseline_median;
+        if(!std::isfinite(a.change_ratio)) a.change_ratio=delta;
         const bool reg=base->second.direction==PerformanceDirection::HigherIsWorse?delta>floor:delta< -floor;
         a.status=reg?PerformanceStatus::Regression:PerformanceStatus::Healthy;
     }
