@@ -398,19 +398,40 @@ namespace GPlatform::Project
                 return false;
             const auto* manifest = project.GetManifest();
             if (!manifest) return false;
-            const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory());
+            std::error_code pathError;
+            const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory(), pathError);
+            if (pathError || root.empty()) return false;
+            const auto timelineFile = std::filesystem::weakly_canonical(timelinePath, pathError);
+            if (pathError || !IsWithinProject(root, timelineFile)) return false;
+            std::vector<std::filesystem::path> expectedFiles{
+                timelineFile.lexically_relative(root)};
+            std::unordered_set<std::wstring> uniqueExpected;
+            uniqueExpected.insert(expectedFiles.front().lexically_normal().generic_wstring());
+            std::vector<std::filesystem::path> canonicalSceneFiles;
+            canonicalSceneFiles.reserve(scenePaths.size());
+            for (std::size_t i = 0; i < scenePaths.size(); ++i)
+            {
+                if (!scenes[i]) return false;
+                const auto sceneFile = std::filesystem::weakly_canonical(scenePaths[i], pathError);
+                if (pathError || !IsWithinProject(root, sceneFile)) return false;
+                const auto relative = sceneFile.lexically_relative(root);
+                if (relative.empty() ||
+                    !uniqueExpected.insert(relative.lexically_normal().generic_wstring()).second)
+                    return false;
+                expectedFiles.push_back(relative);
+                canonicalSceneFiles.push_back(sceneFile);
+            }
             if (!ProjectFileTransactionStore::Recover(root) ||
-                !ProjectFileTransactionStore::UndoLast(root)) return false;
+                !ProjectFileTransactionStore::UndoLast(root, expectedFiles)) return false;
 
             Timeline::TimelineEngine candidateTimeline;
-            if (!Timeline::TimelineSerializer::Load(candidateTimeline, timelinePath)) return false;
+            if (!Timeline::TimelineSerializer::Load(candidateTimeline, timelineFile)) return false;
             std::vector<Scene::Scene> candidateScenes;
             candidateScenes.reserve(scenes.size());
             for (std::size_t i = 0; i < scenes.size(); ++i)
             {
-                if (!scenes[i]) return false;
                 Scene::Scene candidate;
-                if (!Scene::SceneSerializer::Load(candidate, scenePaths[i])) return false;
+                if (!Scene::SceneSerializer::Load(candidate, canonicalSceneFiles[i])) return false;
                 candidateScenes.push_back(std::move(candidate));
             }
             AssetRegistry candidateAssets;
