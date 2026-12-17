@@ -330,6 +330,13 @@ namespace GPlatform::Project
                 if (left.sourcePath != right.sourcePath) return left.sourcePath < right.sourcePath;
                 return left.sourceReference < right.sourceReference;
             });
+        if (timedOut.load(std::memory_order_relaxed))
+            return fail(MakeDiagnostic(DependencyDiagnosticCode::ResourceLimitExceeded,
+                "Dependency analysis exceeded its time budget while ordering the result."));
+        if (combinedCancellation.stop_requested())
+            return fail(MakeDiagnostic(DependencyDiagnosticCode::Cancelled,
+                "Dependency analysis was cancelled before result publication."),
+                DependencyAnalysisStatus::Cancelled);
         result.metrics.uniqueEdges = 0;
         for (const auto& [from, targets] : candidateGraph)
             result.metrics.uniqueEdges += targets.size();
