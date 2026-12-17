@@ -834,6 +834,22 @@ int main()
         GPlatform::Scene::SceneSerializer::Save(discoveredSceneB, discoveredSceneBPath),
         "Could not persist automatic discovery Scene fixtures.");
 
+    // Exceed the former 63-Scene limit: the transaction now contains 64 Scenes
+    // plus one Timeline, and discovery must include the nested files as well.
+    const auto bulkScenesDirectory = discoveredScenesDirectory / L"ZBatch";
+    std::filesystem::create_directories(bulkScenesDirectory, error);
+    Require(!error, "Could not create bulk Scene discovery directory.");
+    std::vector<std::filesystem::path> bulkScenePaths;
+    for (int sceneIndex = 0; sceneIndex < 62; ++sceneIndex)
+    {
+        GPlatform::Scene::Scene emptyScene;
+        const auto bulkPath = bulkScenesDirectory /
+            (L"Scene" + std::to_wstring(sceneIndex) + L".gscene");
+        Require(GPlatform::Scene::SceneSerializer::Save(emptyScene, bulkPath),
+            "Could not persist a bulk automatic-discovery Scene.");
+        bulkScenePaths.push_back(bulkPath);
+    }
+
     const auto discoveredTimelinePath = discoveredTimelineDirectory / L"Main.gtimeline";
     GPlatform::Timeline::TimelineEngine discoveredTimeline;
     Require(discoveredTimeline.SetDuration(10 * GPlatform::Timeline::TicksPerSecond),
@@ -862,6 +878,9 @@ int main()
     const auto beforeSceneA = readBytes(discoveredSceneAPath);
     const auto beforeSceneB = readBytes(discoveredSceneBPath);
     const auto beforeTimeline = readBytes(discoveredTimelinePath);
+    std::vector<std::string> beforeBulkScenes;
+    beforeBulkScenes.reserve(bulkScenePaths.size());
+    for (const auto& bulkPath : bulkScenePaths) beforeBulkScenes.push_back(readBytes(bulkPath));
     std::size_t savedDocumentCallbacks = 0;
     const bool injectedRebind = ProjectDocument::RebindAllProjectAssetReferences(
         discoveredProject, discoveredTimeline, discoveredAssets, discoveredTimelinePath,
@@ -876,6 +895,9 @@ int main()
         readBytes(discoveredSceneBPath) == beforeSceneB &&
         readBytes(discoveredTimelinePath) == beforeTimeline,
         "Mid-transaction rollback did not restore every Scene and Timeline file byte-for-byte.");
+    for (std::size_t i = 0; i < bulkScenePaths.size(); ++i)
+        Require(readBytes(bulkScenePaths[i]) == beforeBulkScenes[i],
+            "Mid-transaction rollback changed a Scene beyond the former 63-Scene limit.");
     const auto rolledBackDiscoveredTimeline = discoveredTimeline.Snapshot();
     Require(rolledBackDiscoveredTimeline.clips.size() == 1 &&
         rolledBackDiscoveredTimeline.clips.front().assetId == "legacy-discovered-guid" &&
