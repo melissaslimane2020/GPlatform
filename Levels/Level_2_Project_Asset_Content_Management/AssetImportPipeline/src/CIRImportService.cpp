@@ -4,7 +4,7 @@
 #include <utility>
 namespace GPlatform::Project::AssetImport {
 CIRImportService::CIRImportService(ImporterRegistry&i,DependencyAwareArtifactStore&a,Core::JobSystem&j)
- :m_importers(i),m_artifacts(a),m_jobs(j){}
+ :m_importers(i),m_artifacts(a),m_jobs(j){(void)StartWatching();}
 CIRImportService::~CIRImportService(){
  StopWatching();
  std::vector<std::shared_ptr<ImportSession>> sessions;
@@ -126,6 +126,10 @@ bool CIRImportService::StartWatching(){
  if(!watcher->Start())return false;
  m_watcher=std::move(watcher);
  return true;
+}
+bool CIRImportService::IsWatching()const{
+ std::scoped_lock lock(m_mutex);
+ return m_watcher&&m_watcher->IsRunning();
 }
 void CIRImportService::StopWatching()noexcept{
  std::unique_ptr<AssetImportFileWatcher> watcher;
