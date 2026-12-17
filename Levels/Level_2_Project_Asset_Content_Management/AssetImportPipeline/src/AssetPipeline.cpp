@@ -10,6 +10,7 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <assimp/IOStream.hpp>
+#include <assimp/ProgressHandler.hpp>
 #endif
 
 
@@ -204,6 +205,15 @@ namespace GPlatform::Project
             void Flush() override{}
         private:
             std::vector<std::byte> m_bytes;size_t m_offset=0;
+        };
+
+        class MeshCancellationProgressHandler final : public Assimp::ProgressHandler
+        {
+        public:
+            explicit MeshCancellationProgressHandler(std::stop_token token):m_token(token){}
+            bool Update(float) override { return !m_token.stop_requested(); }
+        private:
+            std::stop_token m_token;
         };
 
         class SandboxedAssimpIOSystem final : public Assimp::DefaultIOSystem
