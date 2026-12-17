@@ -191,9 +191,4 @@ PoolAllocator::Snapshot PoolAllocator::snapshot() const noexcept {
     return {capacity_, available_, capacity_ - available_, peak_used_,
             acquire_failures_, block_size_ * capacity_};
 }
-}
-PoolAllocator::~PoolAllocator(){if(storage_)::operator delete(storage_,std::align_val_t(alignof(std::max_align_t)));}
-void* PoolAllocator::allocate(std::size_t n,std::size_t a){if(!n||!a||n>block_size_||a>alignof(std::max_align_t)||(a&(a-1)))return nullptr;std::lock_guard l(mutex_);if(!free_)return nullptr;auto p=free_;free_=p->next;auto index=(reinterpret_cast<std::byte*>(p)-storage_)/block_size_;in_use_[index]=1;--available_;return p;}
-void PoolAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{if(!p||!storage_)return;auto b=reinterpret_cast<std::uintptr_t>(storage_),v=reinterpret_cast<std::uintptr_t>(p);if(v<b||v>=b+block_size_*capacity_||(v-b)%block_size_)return;std::lock_guard l(mutex_);auto index=(v-b)/block_size_;if(!in_use_[index])return;in_use_[index]=0;auto node=static_cast<Node*>(p);node->next=free_;free_=node;++available_;}
-std::size_t PoolAllocator::available()const noexcept{std::lock_guard l(mutex_);return available_;}
-}
+} // namespace Engine
