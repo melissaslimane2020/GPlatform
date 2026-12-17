@@ -213,9 +213,6 @@ namespace GPlatform::Project
             const auto canonicalRoot = std::filesystem::canonical(
                 m_manifestPath.parent_path(), error);
             if (error || canonicalRoot.empty()) return false;
-            const auto canonicalParent = std::filesystem::canonical(
-                m_manifestPath.parent_path(), error);
-            if (error || canonicalParent != canonicalRoot) return false;
             const auto status = std::filesystem::symlink_status(m_manifestPath, error);
             if (error && error != std::errc::no_such_file_or_directory) return false;
             if (!error && (std::filesystem::is_symlink(status) ||
