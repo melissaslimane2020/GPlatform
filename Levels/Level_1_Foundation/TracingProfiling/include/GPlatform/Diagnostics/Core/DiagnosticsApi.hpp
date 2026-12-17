@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -78,6 +79,17 @@ public:
 private:
     TraceContext previous_{};
 };
+
+template <typename Callable>
+auto BindTraceContext(Callable&& callable) {
+    using Function = std::decay_t<Callable>;
+    const auto token = CaptureTraceContext();
+    return [token, function = Function(std::forward<Callable>(callable))](auto&&... arguments) mutable
+        -> decltype(auto) {
+        ContextScope restore(token);
+        return std::invoke(function, std::forward<decltype(arguments)>(arguments)...);
+    };
+}
 
 class GPLATFORM_DIAGNOSTICS_API Tracer final {
 public:
