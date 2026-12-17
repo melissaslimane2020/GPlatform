@@ -5,6 +5,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <cstdint>
+#include <vector>
 
 namespace GPlatform::Project
 {
@@ -20,6 +22,9 @@ namespace GPlatform::Project
             const std::function<void(unsigned)>& progress) = 0;
         [[nodiscard]] virtual bool WriteImageThumbnail(const std::filesystem::path& source,
             const std::filesystem::path& destination, const std::atomic_bool& cancelled) = 0;
+        [[nodiscard]] virtual bool BuildAudioWaveform(const std::filesystem::path& source,
+            const std::filesystem::path& destination, const std::atomic_bool& cancelled,
+            std::uint64_t duration100ns, std::vector<float>& peaks, std::vector<float>& rms) = 0;
         [[nodiscard]] virtual bool WriteVideoThumbnail(const std::filesystem::path& source,
             const std::filesystem::path& destination, const std::atomic_bool& cancelled) = 0;
         [[nodiscard]] virtual bool PublishAtomically(const std::filesystem::path& temporary,
