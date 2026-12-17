@@ -3,7 +3,7 @@
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/ProjectExportService.hpp"
 
-#include <shellapi.h>
+#include <objbase.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -89,6 +89,8 @@ namespace GPlatform::Player
 
     bool PlayerHost::LoadContent(const std::filesystem::path& requestedPath)
     {
+        try
+        {
         std::filesystem::path contentPath = requestedPath;
         if (contentPath.extension() == L".gpack")
         {
@@ -118,6 +120,17 @@ namespace GPlatform::Player
             return false;
         }
         return true;
+        }
+        catch (const std::exception& error)
+        {
+            SetError(error.what());
+            return false;
+        }
+        catch (...)
+        {
+            SetError("Unexpected exception while preparing player content.");
+            return false;
+        }
     }
 
     bool PlayerHost::RegisterWindowClass(HINSTANCE instance)
