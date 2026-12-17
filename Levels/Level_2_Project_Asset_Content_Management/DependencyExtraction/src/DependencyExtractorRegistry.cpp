@@ -53,13 +53,13 @@ namespace GPlatform::Project
             {
                 const char c = line[i];
                 if (escaped) { escaped = false; continue; }
-                if (c == '\\\\') { escaped = true; continue; }
+                if (c == '\\') { escaped = true; continue; }
                 if (quoted)
                 {
                     if (c == quote) quoted = false;
                     continue;
                 }
-                if (c == '"' || c == '\\'') { quoted = true; quote = c; continue; }
+                if (c == '"' || c == '\'') { quoted = true; quote = c; continue; }
                 if (c == '#') return line.substr(0, i);
             }
             return line;
@@ -73,7 +73,7 @@ namespace GPlatform::Project
             {
                 const char c = line[i];
                 if (escaped) { escaped = false; continue; }
-                if (c == '\\\\' && quoted) { escaped = true; continue; }
+                if (c == '\\' && quoted) { escaped = true; continue; }
                 if (c == '"') { quoted = !quoted; continue; }
                 if (!quoted && c == '/' && line[i + 1] == '/') return line.substr(0, i);
             }
@@ -165,7 +165,7 @@ namespace GPlatform::Project
             if(!requested||!*requested)return false;
             const auto text=std::string(requested);
             if(text.find("://")!=std::string::npos||text.starts_with("data:"))return false;
-            if(text.find('\\\\')!=std::string::npos)return false;
+            if(text.find('\\')!=std::string::npos)return false;
             const auto path=std::filesystem::u8path(text);
             if(path.is_absolute()||path.has_root_name()||path.has_root_directory())return false;
             for(const auto& component:path)if(component==L"..")return false;
@@ -249,7 +249,7 @@ namespace GPlatform::Project
             const auto lower = Lower(value);
             if (lower.starts_with("data:")) return true;
             const auto colon = value.find(':');
-            const auto firstSeparator = value.find_first_of("/\\\\");
+            const auto firstSeparator = value.find_first_of("/\\");
             const bool hasUriScheme = colon != std::string::npos &&
                 (firstSeparator == std::string::npos || colon < firstSeparator) &&
                 colon > 0 && std::isalpha(static_cast<unsigned char>(value.front()));
@@ -292,7 +292,7 @@ namespace GPlatform::Project
                 std::isalpha(static_cast<unsigned char>(decoded[0])) && decoded[1] == ':')
             { error = "Drive-qualified dependency paths are not permitted."; return false; }
 
-            if (decoded.find('\\\\') != std::string::npos)
+            if (decoded.find('\\') != std::string::npos)
             { error = "Alternate backslash separators are not permitted in dependency URIs."; return false; }
             std::filesystem::path relative;
             try { relative = std::filesystem::u8path(decoded); }
