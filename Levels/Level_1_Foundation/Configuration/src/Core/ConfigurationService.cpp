@@ -1,15 +1,195 @@
 #include "GPlatform/Configuration/ConfigurationService.hpp"
 #include <vector>
+
 namespace GPlatform::Configuration {
-namespace {std::string Key(const ConfigurationPath& p){return p.ToString();}}
-ConfigurationService::ConfigurationService(std::shared_ptr<ConfigurationStore> s):store_(std::move(s)){}
-ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule r){auto path=r.path;auto def=r.default_value;auto added=schema_.AddRule(std::move(r));if(!added)return added;if(def)return Set(path,*def);return{};}
-ConfigurationResult<void> ConfigurationService::Set(const ConfigurationPath& p,ConfigurationValue v){if(p.Empty())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath,"Empty configuration path");auto tx=BeginTransaction();tx.Set(Key(p),std::move(v));return Commit(tx);}
-ConfigurationTransaction ConfigurationService::BeginTransaction()const{std::lock_guard l(mutex_);return ConfigurationTransaction(state_.revision);}
-std::optional<ConfigurationValue> ConfigurationService::Get(const ConfigurationPath& p)const{std::lock_guard l(mutex_);auto i=state_.values.find(Key(p));return i==state_.values.end()?std::nullopt:std::optional<ConfigurationValue>(i->second);}
-ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction& tx){ConfigurationSnapshot next;std::vector<ConfigurationChangedEvent> events;{std::lock_guard l(mutex_);if(tx.Committed())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,"Transaction already committed");if(tx.BaseRevision()!=state_.revision)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,"Configuration changed after this transaction began");next=state_;for(const auto& [k,v]:tx.Writes()){auto parsed=ConfigurationPath::Parse(k);if(!parsed)return parsed.Error();auto old=next.values.find(k);ConfigurationValue previous=old==next.values.end()?ConfigurationValue{}:old->second;if(v.IsNull())next.values.erase(k);else next.values.insert_or_assign(k,v);events.push_back({k,std::move(previous),v,next.revision+1});}auto valid=validator_.Validate(next.values,schema_);if(!valid){++diagnostics_.rejected_updates;diagnostics_.last_error=valid.Error().message;return valid;}++next.revision;state_=next;tx.MarkCommitted();diagnostics_.key_count=state_.values.size();}for(const auto& e:events)watcher_.Notify(e);return{};}
-ConfigurationResult<void> ConfigurationService::Load(){if(!store_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,"No configuration store is attached");auto loaded=store_->Load();if(!loaded)return loaded.Error();auto v=validator_.Validate(loaded.Value().values,schema_);if(!v)return v;std::lock_guard l(mutex_);state_=std::move(loaded.Value());diagnostics_.key_count=state_.values.size();return{};}
-ConfigurationResult<void> ConfigurationService::Save(){if(!store_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,"No configuration store is attached");return store_->Save(Snapshot());}
-ConfigurationSnapshot ConfigurationService::Snapshot()const{std::lock_guard l(mutex_);return state_;}
-ConfigurationDiagnostics ConfigurationService::Diagnostics()const{std::lock_guard l(mutex_);return diagnostics_;}
+namespace {
+std::string Key(const ConfigurationPath& path) { return path.ToString(); }
+}
+
+ConfigurationService::ConfigurationService(std::shared_ptr<ConfigurationStore> store)
+    : store_(std::move(store)) {}
+
+ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
+    auto path = rule.path;
+    auto defaultValue = rule.default_value;
+    auto added = schema_.AddRule(std::move(rule));
+    if (!added) return added;
+    if (defaultValue) return Set(path, *defaultValue);
+    return {};
+}
+
+ConfigurationResult<void> ConfigurationService::Set(const ConfigurationPath& path, ConfigurationValue value) {
+    if (path.Empty()) {
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath, "Empty configuration path");
+    }
+    auto transaction = BeginTransaction();
+    transaction.Set(Key(path), std::move(value));
+    return Commit(transaction);
+}
+
+ConfigurationTransaction ConfigurationService::BeginTransaction() const {
+    std::lock_guard lock(mutex_);
+    return ConfigurationTransaction(state_.revision);
+}
+
+std::optional<ConfigurationValue> ConfigurationService::Get(const ConfigurationPath& path) const {
+    std::lock_guard lock(mutex_);
+    const auto found = state_.values.find(Key(path));
+    return found == state_.values.end() ? std::nullopt : std::optional<ConfigurationValue>(found->second);
+}
+
+ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction& transaction) {
+    ConfigurationSnapshot next;
+    std::vector<ConfigurationChangedEvent> events;
+    {
+        std::lock_guard lock(mutex_);
+        if (transaction.Committed()) {
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict, "Transaction already committed");
+        }
+        if (transaction.BaseRevision() != state_.revision) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Conflict, "Configuration changed after this transaction began");
+        }
+        next = state_;
+        for (const auto& [key, value] : transaction.Writes()) {
+            auto parsed = ConfigurationPath::Parse(key);
+            if (!parsed) return parsed.Error();
+            const auto old = next.values.find(key);
+            ConfigurationValue previous = old == next.values.end() ? ConfigurationValue{} : old->second;
+            if (value.IsNull()) next.values.erase(key);
+            else next.values.insert_or_assign(key, value);
+            events.push_back({key, std::move(previous), value, next.revision + 1});
+        }
+        auto valid = validator_.Validate(next.values, schema_);
+        if (!valid) {
+            ++diagnostics_.rejected_updates;
+            diagnostics_.last_error = valid.Error().message;
+            return valid;
+        }
+        ++next.revision;
+        state_ = next;
+        transaction.MarkCommitted();
+        diagnostics_.key_count = state_.values.size();
+    }
+    for (const auto& event : events) watcher_.Notify(event);
+    return {};
+}
+
+ConfigurationResult<void> ConfigurationService::RegisterMigration(
+    unsigned fromVersion, std::function<ConfigurationResult<void>(ConfigurationSnapshot&)> migration) {
+    std::lock_guard lock(lifecycle_mutex_);
+    return migrations_.Register(fromVersion, std::move(migration));
+}
+
+ConfigurationResult<void> ConfigurationService::SetCurrentFormatVersion(unsigned version) {
+    if (version == 0) {
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
+                                                    "Configuration format version must be positive");
+    }
+    std::lock_guard lock(lifecycle_mutex_);
+    if (version < current_format_version_) {
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
+                                                    "Configuration format version cannot move backwards");
+    }
+    current_format_version_ = version;
+    return {};
+}
+
+ConfigurationResult<void> ConfigurationService::RegisterProfile(ConfigurationProfile profile) {
+    std::lock_guard lock(lifecycle_mutex_);
+    return profiles_.Put(std::move(profile));
+}
+
+ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::string& name) {
+    std::lock_guard lifecycleLock(lifecycle_mutex_);
+    const auto* selected = profiles_.Find(name);
+    if (!selected) {
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::NotFound,
+                                                    "Configuration profile was not found: " + name);
+    }
+    const auto values = selected->values;
+    const auto previousKeys = active_profile_keys_;
+    auto transaction = BeginTransaction();
+    for (const auto& key : previousKeys) transaction.Set(key, ConfigurationValue{});
+    std::vector<std::string> newKeys;
+    newKeys.reserve(values.size());
+    for (const auto& [key, value] : values) {
+        transaction.Set(key, value);
+        newKeys.push_back(key);
+    }
+    auto committed = Commit(transaction);
+    if (!committed) return committed;
+    active_profile_ = name;
+    active_profile_keys_ = std::move(newKeys);
+    return {};
+}
+
+void ConfigurationService::AddProviderLayer(const ConfigurationProvider& provider) {
+    std::lock_guard lock(lifecycle_mutex_);
+    resolver_.AddLayer(provider);
+}
+
+std::optional<ConfigurationValue> ConfigurationService::Resolve(const std::string& key) const {
+    {
+        std::lock_guard lock(lifecycle_mutex_);
+        if (auto resolved = resolver_.Resolve(key)) return resolved;
+    }
+    auto path = ConfigurationPath::Parse(key);
+    if (!path) return std::nullopt;
+    return Get(path.Value());
+}
+
+ConfigurationResult<void> ConfigurationService::Load() {
+    if (!store_) {
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,
+                                                    "No configuration store is attached");
+    }
+    auto loaded = store_->Load();
+    if (!loaded) return loaded.Error();
+
+    ConfigurationSnapshot candidate = std::move(loaded.Value());
+    unsigned targetVersion{};
+    {
+        std::lock_guard lock(lifecycle_mutex_);
+        targetVersion = current_format_version_;
+        auto migrated = migrations_.Migrate(candidate.format_version, targetVersion, candidate);
+        if (!migrated) return migrated;
+    }
+    auto valid = validator_.Validate(candidate.values, schema_);
+    if (!valid) return valid;
+
+    if (candidate.format_version != loaded.Value().format_version) {
+        auto persisted = store_->Save(candidate);
+        if (!persisted) return persisted;
+    }
+
+    {
+        std::lock_guard lock(mutex_);
+        if (candidate.revision < state_.revision) {
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,
+                                                        "Loaded configuration snapshot is older than in-memory state");
+        }
+        state_ = std::move(candidate);
+        diagnostics_.key_count = state_.values.size();
+    }
+    return {};
+}
+
+ConfigurationResult<void> ConfigurationService::Save() {
+    if (!store_) {
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,
+                                                    "No configuration store is attached");
+    }
+    return store_->Save(Snapshot());
+}
+
+ConfigurationSnapshot ConfigurationService::Snapshot() const {
+    std::lock_guard lock(mutex_);
+    return state_;
+}
+
+ConfigurationDiagnostics ConfigurationService::Diagnostics() const {
+    std::lock_guard lock(mutex_);
+    return diagnostics_;
+}
 }
