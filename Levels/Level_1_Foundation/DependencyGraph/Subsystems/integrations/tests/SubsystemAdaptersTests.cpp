@@ -23,7 +23,7 @@ int main()
         SubsystemRegistry registry;
         auto host = std::make_shared<Player::PlayerHost>();
         PlayerSubsystemOptions options;
-        options.instance = nullptr;
+        options.instance = GetModuleHandleW(nullptr);
         options.contentPath = std::filesystem::path{"invalid-project.gscene"};
         assert(PlayerSubsystemAdapter::Register(registry, host, options));
         LifecycleOrchestrator lifecycle{registry};
