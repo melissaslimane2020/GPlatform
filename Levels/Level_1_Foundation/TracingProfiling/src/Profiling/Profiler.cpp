@@ -11,8 +11,8 @@ double Quantile(std::vector<double>& sorted, double q) {
 }
 
 Profiler::Profiler(std::size_t maximumEntries, std::size_t samplesPerEntry)
-    : maximumEntries_((std::max)(std::size_t{1}, maximumEntries)),
-      samplesPerEntry_((std::max)(std::size_t{1}, samplesPerEntry)) {}
+    : maximumEntries_((std::min)((std::max)(std::size_t{1}, maximumEntries), std::size_t{4096})),
+      samplesPerEntry_((std::min)((std::max)(std::size_t{1}, samplesPerEntry), std::size_t{4096})) {}
 
 void Profiler::Record(std::string name, double milliseconds) {
     if (name.empty() || !std::isfinite(milliseconds) || milliseconds < 0.0) return;
