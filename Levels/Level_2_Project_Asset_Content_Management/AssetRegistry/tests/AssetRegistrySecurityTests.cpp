@@ -78,15 +78,15 @@ int main()
     // a typed unsigned tag and its provenance must survive two registry reloads.
     {
         std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
-        index << "# GPLATFORM_ASSET_INDEX 6\\n"
-            << std::quoted(registry.CaptureSnapshot()->registryNamespace.projectId.value) << '\\n';
+        index << "# GPLATFORM_ASSET_INDEX 6\n"
+            << std::quoted(registry.CaptureSnapshot()->registryNamespace.projectId.value) << '\n';
         index << std::quoted(std::string("Assets/nested/one-pixel.png")) << ' '
             << std::quoted(indexedImage->id) << ' '
             << static_cast<unsigned>(AssetType::Texture) << ' '
             << indexedImage->sizeBytes << ' ' << indexedImage->modifiedTime
             << " 0 1 1 0 0 0 0 " << std::quoted(std::string()) << ' '
             << std::quoted(std::string()) << " 1 0 " << std::quoted(std::string())
-            << " 0 0 0 1 "
+            << " 0 0 1 "
             << std::quoted(std::string("urn:gplatform:test")) << ' '
             << std::quoted(std::string("rating")) << ' '
             << std::quoted(std::string("VT_UI4")) << " 2 42 "
@@ -97,7 +97,7 @@ int main()
             << std::quoted(std::string("width")) << ' '
             << std::quoted(std::string("42")) << ' '
             << std::quoted(std::string("42")) << ' '
-            << std::quoted(std::string("pixels")) << " 0 0 0\\n";
+            << std::quoted(std::string("pixels")) << " 0 0 0\n";
         Require(static_cast<bool>(index), "Could not write v6 typed metadata fixture.");
     }
     AssetRegistry typedReload;
