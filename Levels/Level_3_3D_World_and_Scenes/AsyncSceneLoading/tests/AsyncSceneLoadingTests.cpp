@@ -75,6 +75,16 @@ namespace
                 status.state == AsyncSceneLoadState::Active && status.progress == 1.0f,
                 "Async request did not reach the completed state.");
             Require(loader.PendingCount() == 0, "Completed async request remains pending.");
+
+            bool wrongThreadRejected = false;
+            std::thread wrongThread([&]
+            {
+                try { (void)loader.Pump(destination); }
+                catch (const std::logic_error&) { wrongThreadRejected = true; }
+            });
+            wrongThread.join();
+            Require(wrongThreadRejected, "Pump accepted a caller other than the SceneManager owner thread.");
+
             Require(loader.Forget(requestId), "Completed async request could not be released.");
 
             SceneManager initiallyEmpty;
