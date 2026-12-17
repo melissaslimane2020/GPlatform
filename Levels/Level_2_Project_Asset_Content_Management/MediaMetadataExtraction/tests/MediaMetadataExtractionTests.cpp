@@ -156,6 +156,20 @@ int main()
             diagnostic.code == MetadataDiagnosticCode::ExtensionKindMismatch;
     Require(foundExtensionMismatch, "extension/signature mismatch must be diagnosed");
 
+    const auto linkedPng = root / "linked.png";
+    std::filesystem::create_symlink(png, linkedPng, error);
+    if (!error)
+    {
+        MetadataExtractionRequest linkedSource{};
+        linkedSource.sourcePath = linkedPng;
+        result = ExtractMetadata(linkedSource);
+        Require(result.outcome == MetadataExtractionOutcome::InvalidInput &&
+            !result.diagnostics.empty() &&
+            result.diagnostics.front().code == MetadataDiagnosticCode::SymbolicLinkRejected,
+            "the extraction boundary must reject final-component reparse/symlink sources");
+    }
+    error.clear();
+
     std::filesystem::remove_all(root, error);
     Require(!error, "test directory must be cleaned up");
     std::cout << "MediaMetadataExtraction contract tests passed\n";
