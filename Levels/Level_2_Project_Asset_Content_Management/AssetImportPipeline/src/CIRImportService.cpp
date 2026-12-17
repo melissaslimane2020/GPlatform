@@ -119,10 +119,16 @@ std::size_t CIRImportService::ActiveSessionCount()const{
 bool CIRImportService::StartWatching(){
  std::scoped_lock lock(m_mutex);
  if(m_watcher&&m_watcher->IsRunning())return true;
+ std::vector<std::filesystem::path> excluded;
+ const auto projectRoot=m_artifacts.ProjectRoot().lexically_normal();
+ const auto cacheRoot=m_artifacts.CacheRoot().lexically_normal();
+ const auto cacheRelative=cacheRoot.lexically_relative(projectRoot);
+ if(!cacheRelative.empty()&&!cacheRelative.is_absolute()&&cacheRelative!=std::filesystem::path(".")&&
+    *cacheRelative.begin()!=L"..") excluded.push_back(cacheRoot);
  auto watcher=std::make_unique<AssetImportFileWatcher>(
-  m_artifacts.ProjectRoot(),
+  projectRoot,
   [this](const std::filesystem::path& changed){(void)ScheduleReimportsForChangedDependency(changed);},
-  std::vector<std::filesystem::path>{m_artifacts.CacheRoot()});
+  std::move(excluded));
  if(!watcher->Start())return false;
  m_watcher=std::move(watcher);
  return true;
