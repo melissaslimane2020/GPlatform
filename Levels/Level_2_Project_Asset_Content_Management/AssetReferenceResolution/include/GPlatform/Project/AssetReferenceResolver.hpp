@@ -10,7 +10,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <vector>
 
 namespace GPlatform::Project
 {
@@ -90,9 +89,9 @@ namespace GPlatform::Project
         }
     };
 
-    // Resolves references against the current registry contents. Path validation here
-    // is a preflight only; consumers requiring TOCTOU resistance must use the secure-open
-    // secure-open API is integrated; a later path reopen is not protected against TOCTOU replacement.
+    // Resolves references against a stable Registry snapshot. Resolve() alone is a
+    // path-bearing preflight; consumers that read bytes must call OpenResolvedAsset()
+    // and retain its pinned handle rather than reopening AssetRecord::relativePath.
     class AssetReferenceResolver final
     {
     public:
