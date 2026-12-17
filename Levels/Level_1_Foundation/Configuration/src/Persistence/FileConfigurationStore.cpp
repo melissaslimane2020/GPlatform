@@ -15,6 +15,7 @@
 #include <limits>
 #include <string_view>
 #include <thread>
+#include <cerrno>
 #include <utility>
 
 #if defined(_WIN32)
@@ -27,6 +28,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 #endif
 
@@ -41,9 +43,64 @@ std::string UniqueSiblingPath(const std::string& target, std::string_view role) 
     const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto sequence = gTemporarySequence.fetch_add(1, std::memory_order_relaxed);
     const auto thread = std::hash<std::thread::id>{}(std::this_thread::get_id());
-    return target + "." + std::string(role) + "." + std::to_string(tick) + "." +
-           std::to_string(thread) + "." + std::to_string(sequence);
+#if defined(_WIN32)
+    const auto process = static_cast<std::uint64_t>(::GetCurrentProcessId());
+#else
+    const auto process = static_cast<std::uint64_t>(::getpid());
+#endif
+    return target + "." + std::string(role) + "." + std::to_string(process) + "." +
+           std::to_string(tick) + "." + std::to_string(thread) + "." + std::to_string(sequence);
 }
+
+class CrossProcessFileLock {
+#if defined(_WIN32)
+    HANDLE handle_{INVALID_HANDLE_VALUE};
+    OVERLAPPED overlapped_{};
+#else
+    int descriptor_{-1};
+#endif
+public:
+    explicit CrossProcessFileLock(const std::string& lockPath) {
+#if defined(_WIN32)
+        handle_ = ::CreateFileW(std::filesystem::path(lockPath).c_str(), GENERIC_READ | GENERIC_WRITE,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (handle_ != INVALID_HANDLE_VALUE &&
+            !::LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped_)) {
+            ::CloseHandle(handle_);
+            handle_ = INVALID_HANDLE_VALUE;
+        }
+#else
+        descriptor_ = ::open(lockPath.c_str(), O_CREAT | O_RDWR, 0600);
+        if (descriptor_ >= 0 && ::flock(descriptor_, LOCK_EX) != 0) {
+            ::close(descriptor_);
+            descriptor_ = -1;
+        }
+#endif
+    }
+    ~CrossProcessFileLock() {
+#if defined(_WIN32)
+        if (handle_ != INVALID_HANDLE_VALUE) {
+            ::UnlockFileEx(handle_, 0, MAXDWORD, MAXDWORD, &overlapped_);
+            ::CloseHandle(handle_);
+        }
+#else
+        if (descriptor_ >= 0) {
+            ::flock(descriptor_, LOCK_UN);
+            ::close(descriptor_);
+        }
+#endif
+    }
+    CrossProcessFileLock(const CrossProcessFileLock&) = delete;
+    CrossProcessFileLock& operator=(const CrossProcessFileLock&) = delete;
+    bool Acquired() const noexcept {
+#if defined(_WIN32)
+        return handle_ != INVALID_HANDLE_VALUE;
+#else
+        return descriptor_ >= 0;
+#endif
+    }
+};
 
 bool FlushFileToStorage(const std::filesystem::path& path, std::string& error) {
 #if defined(_WIN32)
@@ -184,6 +241,10 @@ public:
 
     ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
         std::lock_guard<std::mutex> saveLock(gFileSaveMutex);
+        CrossProcessFileLock processLock(path_ + ".lock");
+        if (!processLock.Acquired()) {
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, "Cannot acquire cross-process configuration lock", path_ + ".lock");
+        }
         ConfigurationSerializer serializer;
         auto encoded = serializer.Serialize(snapshot.values);
         if (!encoded) return encoded.Error();
@@ -271,6 +332,11 @@ public:
                     ConfigurationErrorCode::Io, "Cannot publish configuration backup: " + backupRenameError.message(), path_ + ".bak");
             }
 #endif
+            if (!FlushDirectory(std::filesystem::path(path_).parent_path(), flushError)) {
+                std::error_code ignored;
+                std::filesystem::remove(temporaryPath, ignored);
+                return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, flushError, std::filesystem::path(path_).parent_path().string());
+            }
         }
 
 #if defined(_WIN32)
