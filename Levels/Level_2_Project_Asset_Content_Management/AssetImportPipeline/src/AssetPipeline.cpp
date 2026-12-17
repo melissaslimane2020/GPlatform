@@ -1,4 +1,5 @@
 #include "GPlatform/Project/AssetPipeline.hpp"
+#include "GPlatform/Project/AssetImport/SecureAssetPathResolver.hpp"
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 
 #if GPLATFORM_HAS_ASSIMP
@@ -124,8 +125,14 @@ namespace GPlatform::Project
     {
         const auto* record = m_registry.FindById(assetId);
         if (!record || (record->type != AssetType::Model && record->type != AssetType::NativeMesh)) return {};
-        const auto absolutePath = m_projectRoot / record->relativePath;
-        return m_resources.Load<MeshAsset>(absolutePath, [this, record](const std::filesystem::path& path)
+        AssetImport::SecureAssetPathResolver pathResolver(m_projectRoot);
+        const AssetImport::ImportLimits importLimits{};
+        AssetImport::ResolvedAssetFile resolvedSource;
+        AssetImport::ImportDiagnostic pathDiagnostic;
+        if (!pathResolver.ResolveProjectFile(record->relativePath, importLimits, resolvedSource, pathDiagnostic))
+            return {};
+        const auto absolutePath = resolvedSource.absolutePath;
+        return m_resources.Load<MeshAsset>(absolutePath, [this, record, pathResolver, importLimits, absolutePath](const std::filesystem::path& path)
         {
             auto extension = path.extension().wstring();
             std::transform(extension.begin(), extension.end(), extension.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
@@ -136,7 +143,15 @@ namespace GPlatform::Project
             {
                 const auto materialPath = material.sourcePath;
                 if (materialPath.empty()) continue;
-                auto library = m_resources.Load<MaterialLibrary>(materialPath,
+                auto materialReference = materialPath;
+                if (materialReference.is_absolute())
+                    materialReference = materialReference.lexically_relative(absolutePath.parent_path());
+                AssetImport::ResolvedAssetFile resolvedMaterial;
+                AssetImport::ImportDiagnostic materialDiagnostic;
+                if (!pathResolver.ResolveDependencyFile(absolutePath, materialReference, importLimits,
+                    resolvedMaterial, materialDiagnostic))
+                    return std::shared_ptr<MeshAsset>{};
+                auto library = m_resources.Load<MaterialLibrary>(resolvedMaterial.absolutePath,
                     [](const std::filesystem::path& source) { return ImportMtlLibrary(source); });
                 if (!library) return std::shared_ptr<MeshAsset>{};
                 const auto found = std::find_if(library->materials.begin(), library->materials.end(),
@@ -146,9 +161,16 @@ namespace GPlatform::Project
                     material = *found;
                     if (!material.diffuseTexture.empty())
                     {
-                        auto texturePath = material.diffuseTexture;
-                        if (texturePath.is_absolute()) texturePath = texturePath.lexically_relative(m_projectRoot);
-                        if (const auto* textureRecord = m_registry.FindByPath(texturePath))
+                        auto textureReference = material.diffuseTexture;
+                        if (textureReference.is_absolute())
+                            textureReference = textureReference.lexically_relative(resolvedMaterial.absolutePath.parent_path());
+                        AssetImport::ResolvedAssetFile resolvedTexture;
+                        AssetImport::ImportDiagnostic textureDiagnostic;
+                        if (!pathResolver.ResolveDependencyFile(resolvedMaterial.absolutePath, textureReference,
+                            importLimits, resolvedTexture, textureDiagnostic))
+                            return std::shared_ptr<MeshAsset>{};
+                        const auto textureRelativePath = resolvedTexture.absolutePath.lexically_relative(pathResolver.ProjectRoot());
+                        if (const auto* textureRecord = m_registry.FindByPath(textureRelativePath))
                             (void)LoadTexture(textureRecord->id);
                     }
                 }
@@ -283,8 +305,13 @@ namespace GPlatform::Project
     {
         const auto* record = m_registry.FindById(assetId);
         if (!record || record->type != AssetType::Texture) return {};
-        const auto absolutePath = m_projectRoot / record->relativePath;
-        return m_resources.Load<TextureAsset>(absolutePath, [](const std::filesystem::path& path)
+        AssetImport::SecureAssetPathResolver pathResolver(m_projectRoot);
+        const AssetImport::ImportLimits importLimits{};
+        AssetImport::ResolvedAssetFile resolvedSource;
+        AssetImport::ImportDiagnostic pathDiagnostic;
+        if (!pathResolver.ResolveProjectFile(record->relativePath, importLimits, resolvedSource, pathDiagnostic))
+            return {};
+        return m_resources.Load<TextureAsset>(resolvedSource.absolutePath, [](const std::filesystem::path& path)
         {
             return ImportTexture(path);
         });
@@ -300,8 +327,13 @@ namespace GPlatform::Project
     std::shared_ptr<MaterialDefinition> AssetPipeline::LoadMaterial(
         const std::filesystem::path& relativePath) const
     {
-        const auto absolutePath = m_projectRoot / relativePath;
-        auto library = m_resources.Load<MaterialLibrary>(absolutePath,
+        AssetImport::SecureAssetPathResolver pathResolver(m_projectRoot);
+        const AssetImport::ImportLimits importLimits{};
+        AssetImport::ResolvedAssetFile resolvedSource;
+        AssetImport::ImportDiagnostic pathDiagnostic;
+        if (!pathResolver.ResolveProjectFile(relativePath, importLimits, resolvedSource, pathDiagnostic))
+            return {};
+        auto library = m_resources.Load<MaterialLibrary>(resolvedSource.absolutePath,
             [](const std::filesystem::path& path) { return ImportMtlLibrary(path); });
         if (!library || library->materials.empty()) return {};
         return std::shared_ptr<MaterialDefinition>(library, &library->materials.front());
