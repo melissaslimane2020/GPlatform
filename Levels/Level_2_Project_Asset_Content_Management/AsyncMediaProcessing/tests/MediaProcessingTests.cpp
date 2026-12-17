@@ -640,6 +640,9 @@ int main()
         };
         if (terminal(audioResult.state) && terminal(videoResult.state))
         {
+            Require(audioResult.state == GPlatform::Project::MediaJobState::Completed);
+            Require(videoResult.state == GPlatform::Project::MediaJobState::Completed);
+            Require(audioResult.attemptCount == 1 && videoResult.attemptCount == 1);
             Require(audioResult.waveformPath.empty());
             Require(videoResult.thumbnailPath.empty());
             Require(!audioResult.warnings.empty());
