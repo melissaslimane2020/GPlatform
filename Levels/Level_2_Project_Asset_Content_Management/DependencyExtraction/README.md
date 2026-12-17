@@ -14,6 +14,8 @@ The production target is `GPlatformDependencyExtraction`. Its public entry point
 - `DependencyExtractionService::Resolve(...)`: compatibility adapter for existing callers. It reads legacy `scene:` / `timeline:` root entries, delegates to `Analyze`, and merges graph edges only after a complete successful result. New consumers must use explicit root IDs.
 - `DependencyExtractorRegistry`: format dispatch and secure extractor callbacks. Extractor output is committed only on success. Cancellation is forwarded into parsers that support interruption.
 
+`AssetCooking/ProjectExportService` is migrated to this explicit API: it captures one immutable `AssetRegistrySnapshot`, supplies scene/timeline-selected root asset IDs, forwards its worker stop token, and consumes the returned graph. The legacy `Resolve` adapter remains for compatibility tests/callers, not for the current project-export path.
+
 The resolver uses iterative depth-first traversal. It validates every registered asset ID and on-disk path before traversal, rejects duplicate IDs and canonical paths, enforces project-root containment after symlink resolution, detects cycles, bounds assets/edges/references/depth/time, and never exposes a partial graph after failure or cancellation.
 
 ## Current format support
