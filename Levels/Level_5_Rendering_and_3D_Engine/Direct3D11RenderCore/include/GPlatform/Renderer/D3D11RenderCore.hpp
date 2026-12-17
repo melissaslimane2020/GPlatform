@@ -44,7 +44,7 @@ namespace GPlatform::Renderer
 
         [[nodiscard]] bool IsReady() const noexcept
         {
-            return m_device && m_context && m_swapChain && m_renderTarget && m_depthView && m_depthState;
+            return !m_deviceLost && m_device && m_context && m_swapChain && m_renderTarget && m_depthView && m_depthState;
         }
         [[nodiscard]] ID3D11Device* Device() const noexcept { return m_device.Get(); }
         [[nodiscard]] ID3D11DeviceContext* Context() const noexcept { return m_context.Get(); }
