@@ -91,13 +91,6 @@ namespace GPlatform::Project
         catch (...) { m_contextValid = false; }
     }
 
-    bool AssetReferenceResolver::IsSafeExistingAssetPath(
-        const std::filesystem::path& relativePath) const noexcept
-    {
-        return m_contextValid &&
-            ClassifyAssetPath(relativePath, m_projectRoot, m_assetRoot) == AssetPathState::Safe;
-    }
-
     AssetReferenceResolution AssetReferenceResolver::Resolve(
         const AssetReference& reference, const ResolutionPolicy& policy) const noexcept
     {
@@ -191,27 +184,19 @@ namespace GPlatform::Project
 
                     if (!guidConflict)
                     {
-                    const auto pathState = ClassifyAssetPath(byGuid->relativePath, m_projectRoot, m_assetRoot);
-                    if (pathState != AssetPathState::Safe)
-                    {
-                        result.status = pathState == AssetPathState::Unsafe ? AssetReferenceStatus::UnsafePath :
-                            (pathState == AssetPathState::Missing ? AssetReferenceStatus::Missing : AssetReferenceStatus::IoError);
+                        const auto pathState = ClassifyAssetPath(byGuid->relativePath, m_projectRoot, m_assetRoot);
+                        if (pathState != AssetPathState::Safe)
+                        {
+                            result.status = pathState == AssetPathState::Unsafe ? AssetReferenceStatus::UnsafePath :
+                                (pathState == AssetPathState::Missing ? AssetReferenceStatus::Missing : AssetReferenceStatus::IoError);
+                            return result;
+                        }
+                        result.status = AssetReferenceStatus::ResolvedByGuid;
+                        result.asset = *byGuid;
+                        result.candidateCount = 1;
                         return result;
                     }
-                    result.status = AssetReferenceStatus::ResolvedByGuid;
-                    result.asset = *byGuid;
-                    result.candidateCount = 1;
-                    return result;
-                    }
                 }
-            }
-
-            // An extant GUID with conflicting evidence is terminal unless a migration
-            // caller explicitly enables recovery after identity conflict.
-            if (guidConflict && !policy.allowRecoveryAfterGuidConflict)
-            {
-                result.status = AssetReferenceStatus::ContentMismatch;
-                return result;
             }
 
             if (policy.allowLegacyPath && !reference.lastKnownRelativePath.empty())
