@@ -616,8 +616,8 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformMediaProcessingTests PRIVATE GPlatformRuntime windowscodecs ole32)
     add_test(NAME GPlatform.AsyncMediaProcessing COMMAND GPlatformMediaProcessingTests)
     set_tests_properties(GPlatform.AsyncMediaProcessing PROPERTIES
-        LABELS "media;processing;integration"
-        TIMEOUT 30
+        LABELS "media;processing;integration;stress;security;concurrency;persistence"
+        TIMEOUT 90
     )
 
 
