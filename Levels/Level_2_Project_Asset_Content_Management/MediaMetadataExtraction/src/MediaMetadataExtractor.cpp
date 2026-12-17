@@ -307,7 +307,8 @@ namespace GPlatform::Project
                                 static_cast<UINT>(boundedText.size())))) {
                                 const auto key = WideToUtf8(query);
                                 const auto encoded = WideToUtf8(boundedText.data());
-                                const std::uint64_t tagBytes = static_cast<std::uint64_t>(key.size()) + encoded.size();
+                                const std::uint64_t tagBytes = static_cast<std::uint64_t>(key.size()) * 2ULL +
+                                    static_cast<std::uint64_t>(encoded.size()) * 2ULL + 64ULL;
                                 const std::uint64_t remaining = maximumMetadataBytes -
                                     std::min(metadataBytes, maximumMetadataBytes);
                                 if (key.empty())
@@ -370,7 +371,7 @@ namespace GPlatform::Project
                     const std::uint64_t encodedProfileBytes = static_cast<std::uint64_t>(profileBytes) * 2ULL;
                     const std::uint64_t profileTagBytes = std::string_view("ICC.ProfileHex").size() +
                         encodedProfileBytes + profileBytes +
-                        std::string_view("ICC.ProfileBytes").size() + 16ULL;
+                        std::string_view("ICC.ProfileBytes").size() + 80ULL;
                     const std::uint64_t remaining = maximumMetadataBytes -
                         std::min(metadataBytes, maximumMetadataBytes);
                     const auto retainedTagCount = metadata.metadataTags.size();
