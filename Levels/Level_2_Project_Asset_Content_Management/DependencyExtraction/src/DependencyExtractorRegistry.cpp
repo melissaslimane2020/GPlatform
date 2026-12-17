@@ -471,10 +471,10 @@ namespace GPlatform::Project
         });
         RegisterSecure(AssetType::Material,ExtractMtl);
         RegisterSecure(AssetType::Shader,ExtractShader);
-        // These formats have no nested file-reference semantics in the current
-        // project contract. Unknown is deliberately not registered: absence of a
-        // parser must never masquerade as a dependency-free asset. NativeMesh is
-        // handled by the Model extractor only when its type is explicitly Model.
+        // A standalone texture file has no nested project-file references.
+        // Audio, video, native-mesh and unknown types remain unsupported until
+        // their sidecar/container semantics have dedicated extractors.
+        RegisterSecure(AssetType::Texture,NoDependencies);
     }
 
     bool DependencyExtractorRegistry::Register(AssetType type,Extractor extractor)
