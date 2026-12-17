@@ -6,6 +6,8 @@
 | Background workers, queue and job lifecycle | `src/MediaProcessingService.cpp` |
 | Progress and cancellation | `src/MediaProcessingService.cpp` |
 | Thumbnail and waveform generation | `src/MediaProcessingService.cpp` |
+| Atomic artifact publication and content-derived output namespace | `src/MediaProcessingService.cpp` |
+| CTest integration and same-ID source replacement regression | `CMakeLists.txt`, `tests/MediaProcessingTests.cpp` |
 | Processing regression coverage | `tests/MediaProcessingTests.cpp` |
 | Runtime source and include integration | `CMakeLists.txt` |
 
