@@ -870,10 +870,7 @@ namespace GPlatform::Project
         try
         {
             if (plan.applied || plan.status == RebindPlanStatus::Applied)
-            {
-                plan.status = RebindPlanStatus::AlreadyApplied;
                 return false;
-            }
             if (plan.status != RebindPlanStatus::Ready &&
                 plan.status != RebindPlanStatus::NoChanges)
                 return false;
