@@ -414,6 +414,7 @@ namespace GPlatform::Project
                     handle = INVALID_HANDLE_VALUE;
                 }
                 resolved.status = status;
+                PopulateResolutionDiagnostics(resolved, reference);
                 if (resolution) *resolution = resolved;
                 return false;
             };
@@ -472,6 +473,13 @@ namespace GPlatform::Project
         catch (...)
         {
             if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+            if (resolution)
+            {
+                AssetReferenceResolution failed{};
+                failed.status = AssetReferenceStatus::IoError;
+                PopulateResolutionDiagnostics(failed, reference);
+                *resolution = std::move(failed);
+            }
             return false;
         }
     }
@@ -486,6 +494,7 @@ namespace GPlatform::Project
             {
                 AssetReferenceResolution failed{};
                 failed.status = AssetReferenceStatus::IoError;
+                PopulateResolutionDiagnostics(failed, reference);
                 return failed;
             }
             return ResolveAgainstSnapshot(reference, policy, *snapshot);
@@ -494,6 +503,7 @@ namespace GPlatform::Project
         {
             AssetReferenceResolution failed{};
             failed.status = AssetReferenceStatus::IoError;
+            PopulateResolutionDiagnostics(failed, reference);
             return failed;
         }
     }
@@ -784,6 +794,8 @@ namespace GPlatform::Project
                     AssetReferenceResolution cancelled{};
                     cancelled.status = AssetReferenceStatus::Cancelled;
                     cancelled.registryGeneration = snapshot->generation;
+                    cancelled.registryNamespace = snapshot->registryNamespace;
+                    PopulateResolutionDiagnostics(cancelled, references[results.size()]);
                     results.push_back(std::move(cancelled));
                 }
                 break;
