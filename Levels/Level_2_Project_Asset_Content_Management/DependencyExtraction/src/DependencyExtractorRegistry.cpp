@@ -471,8 +471,10 @@ namespace GPlatform::Project
         });
         RegisterSecure(AssetType::Material,ExtractMtl);
         RegisterSecure(AssetType::Shader,ExtractShader);
-        for(const auto type:{AssetType::Texture,AssetType::Audio,AssetType::NativeMesh,AssetType::Video,AssetType::Unknown})
-            RegisterSecure(type,NoDependencies);
+        // These formats have no nested file-reference semantics in the current
+        // project contract. Unknown is deliberately not registered: absence of a
+        // parser must never masquerade as a dependency-free asset. NativeMesh is
+        // handled by the Model extractor only when its type is explicitly Model.
     }
 
     bool DependencyExtractorRegistry::Register(AssetType type,Extractor extractor)
@@ -516,7 +518,7 @@ namespace GPlatform::Project
 
     bool DependencyExtractorRegistry::Extract(AssetType type,const std::filesystem::path& projectRoot,
         const std::filesystem::path& assetPath,std::vector<AssetDependencyReference>& dependencies,
-        std::string& error) const
+        std::string& error,std::stop_token cancellation) const
     {
         const auto secure=std::find_if(m_secureExtractors.begin(),m_secureExtractors.end(),
             [&](const auto& item){return item.first==type;});
@@ -524,7 +526,7 @@ namespace GPlatform::Project
             const FileReadCallback read=[projectRoot](const auto& relative,auto& bytes,auto& readError) {
                 return ReadPinnedFile(projectRoot,relative,bytes,readError);
             };
-            return ExtractSecure(type,projectRoot,assetPath,read,dependencies,error);
+            return ExtractSecure(type,projectRoot,assetPath,read,dependencies,error,cancellation);
         }
         const auto legacy=std::find_if(m_extractors.begin(),m_extractors.end(),
             [&](const auto& item){return item.first==type;});
