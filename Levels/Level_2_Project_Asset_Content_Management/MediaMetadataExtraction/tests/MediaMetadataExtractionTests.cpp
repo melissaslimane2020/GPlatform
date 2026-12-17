@@ -77,6 +77,37 @@ int main()
         result.detectedKind == MediaKind::Unknown,
         "declared kind is a hint and cannot override unknown source bytes");
 
+    const auto png = root / "one-pixel.png";
+    constexpr unsigned char pngBytes[] = {
+        0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,
+        0x00,0x00,0x00,0x0d,0x49,0x48,0x44,0x52,
+        0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,
+        0x08,0x06,0x00,0x00,0x00,0x1f,0x15,0xc4,0x89,
+        0x00,0x00,0x00,0x0b,0x49,0x44,0x41,0x54,
+        0x78,0x9c,0x63,0x60,0x00,0x02,0x00,0x00,0x05,0x00,0x01,
+        0xa5,0x6a,0x45,0x3d,0x00,0x00,0x00,0x00,0x49,0x45,0x4e,0x44,
+        0xae,0x42,0x60,0x82
+    };
+    {
+        std::ofstream file(png, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(pngBytes), sizeof(pngBytes));
+    }
+    MetadataExtractionRequest validImage{};
+    validImage.sourcePath = png;
+    validImage.declaredKind = MediaKind::Video; // Deliberately incorrect hint.
+    result = ExtractMetadata(validImage);
+    Require(result.detectedKind == MediaKind::Image,
+        "PNG signature must determine the actual media kind");
+    Require(result.outcome == MetadataExtractionOutcome::Success &&
+        result.metadata.imageMetadataAvailable,
+        "WIC must extract metadata from the valid one-pixel PNG fixture");
+    Require(result.metadata.width == 1 && result.metadata.height == 1,
+        "WIC must report the fixture's exact dimensions");
+    bool foundMismatch = false;
+    for (const auto& diagnostic : result.diagnostics)
+        foundMismatch = foundMismatch || diagnostic.code == MetadataDiagnosticCode::DeclaredKindMismatch;
+    Require(foundMismatch, "a mismatching declared kind must be reported");
+
     std::filesystem::remove_all(root, error);
     Require(!error, "test directory must be cleaned up");
     std::cout << "MediaMetadataExtraction contract tests passed\n";
