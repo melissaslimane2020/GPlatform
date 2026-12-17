@@ -60,6 +60,8 @@ int main()
 
         PlayerSubsystemOptions playerOptions;
         playerOptions.instance = GetModuleHandleW(nullptr);
+        playerOptions.runtime = runtime;
+        playerOptions.input = input;
         playerOptions.runtimeSubsystemId = runtimeOptions.id;
         assert(PlayerSubsystemAdapter::Register(registry, player, playerOptions));
 
