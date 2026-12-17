@@ -6,7 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
-#include <vector>
+#include <vector>\n#include <utility>
 
 namespace
 {
@@ -46,12 +46,31 @@ int main()
     Require(initialSnapshot && initialSnapshot->generation > 0);
     Require(initialSnapshot->FindById(original.id) != nullptr);
     const auto initialGeneration = initialSnapshot->generation;
+    Require(initialSnapshot->registryNamespace.IsValid());
+
+    AssetRegistry reopenedRegistry;
+    Require(reopenedRegistry.Scan(root, "Assets"));
+    const auto reopenedSnapshot = reopenedRegistry.CaptureSnapshot();
+    Require(reopenedSnapshot->registryNamespace == initialSnapshot->registryNamespace);
 
     AssetReference direct{original.id, original.type, original.relativePath, original.metadata.sha256};
+    direct.registryNamespace = initialSnapshot->registryNamespace;
     auto resolved = resolver.Resolve(direct);
     Require(resolved.registryGeneration == initialGeneration);
     Require(resolved.status == AssetReferenceStatus::ResolvedByGuid);
     Require(resolved.IsResolved() && resolved.asset.id == original.id);
+
+    AssetReference foreignProject = direct;
+    foreignProject.registryNamespace.projectId.value = "00000000-0000-4000-8000-000000000001";
+    Require(resolver.Resolve(foreignProject).status == AssetReferenceStatus::NamespaceMismatch);
+
+    AssetReference legacyReference = direct;
+    legacyReference.registryNamespace = {};
+    Require(resolver.Resolve(legacyReference).IsResolved());
+    ResolutionPolicy rejectLegacyNamespace{};
+    rejectLegacyNamespace.allowLegacyNamespace = false;
+    Require(resolver.Resolve(legacyReference, rejectLegacyNamespace).status ==
+        AssetReferenceStatus::NamespaceMismatch);
 
     SecureAssetHandle pinnedAsset;
     AssetReferenceResolution openResolution;
@@ -155,6 +174,7 @@ int main()
     Require(stale.assetGuid == resolved.asset.id);
     Require(stale.lastKnownRelativePath == resolved.asset.relativePath);
     Require(stale.contentSha256 == original.metadata.sha256);
+    Require(stale.registryNamespace == initialSnapshot->registryNamespace);
 
     // Content identity alone is not enough to choose between duplicate files.
     Write(root / "Assets" / "infantry-copy.bin", "stable-asset-payload");
@@ -214,6 +234,33 @@ int main()
     Require(cancelledResults[1].status == AssetReferenceStatus::Cancelled);
     Require(cancelledResults[2].status == AssetReferenceStatus::Cancelled);
     Require(cancelledResults[1].registryGeneration == batchResults[1].registryGeneration);
+
+    // A v4 project index is upgraded in place without discarding its legacy
+    // records; the generated ProjectId is then stable across subsequent scans.
+    const auto legacyRoot = root.parent_path() / "gplatform-asset-reference-legacy-index";
+    std::filesystem::remove_all(legacyRoot, cleanup);
+    std::filesystem::create_directories(legacyRoot / "Assets");
+    Write(legacyRoot / "Assets" / "legacy.bin", "legacy-payload");
+    {
+        std::ofstream legacyIndex(legacyRoot / ".gplatform-assets", std::ios::binary | std::ios::trunc);
+        Require(static_cast<bool>(legacyIndex));
+        legacyIndex << "# GPLATFORM_ASSET_INDEX 4\\n";
+    }
+    AssetRegistry migratedRegistry;
+    Require(migratedRegistry.Scan(legacyRoot, "Assets"));
+    const auto migratedSnapshot = migratedRegistry.CaptureSnapshot();
+    Require(migratedSnapshot->registryNamespace.IsValid());
+    Require(migratedSnapshot->assets.size() == 1);
+    AssetRegistry migratedAgain;
+    Require(migratedAgain.Scan(legacyRoot, "Assets"));
+    Require(migratedAgain.CaptureSnapshot()->registryNamespace == migratedSnapshot->registryNamespace);
+    {
+        std::ifstream migratedIndex(legacyRoot / ".gplatform-assets", std::ios::binary);
+        std::string versionLine;
+        Require(static_cast<bool>(std::getline(migratedIndex, versionLine)));
+        Require(versionLine == "# GPLATFORM_ASSET_INDEX 5");
+    }
+    std::filesystem::remove_all(legacyRoot, cleanup);
 
     std::filesystem::remove_all(root, cleanup);
     return 0;
