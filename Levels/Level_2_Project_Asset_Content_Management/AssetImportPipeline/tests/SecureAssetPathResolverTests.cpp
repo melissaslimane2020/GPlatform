@@ -334,6 +334,7 @@ int main(){
   assert(!resolver.ResolveProjectFile("Assets/Models/escape.obj",limits,resolved,diagnostic));
   assert(diagnostic.code==ImportError::PathOutsideProject);
   assert(!secureReader.Read("Assets/Models/escape.obj"));
+  assert(!GPlatform::Project::AssetPipeline::ImportObj(root/"Assets"/"Models"/"escape.obj"));
  }
  limits.maxSourceFileBytes=4;
  assert(!resolver.ResolveProjectFile("Assets/Models/mesh.obj",limits,resolved,diagnostic));
