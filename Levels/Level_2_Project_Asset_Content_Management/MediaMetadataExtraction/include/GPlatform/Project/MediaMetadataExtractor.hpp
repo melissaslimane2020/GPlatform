@@ -43,8 +43,6 @@ namespace GPlatform::Project
         UnsupportedKind,
         DeclaredKindMismatch,
         ExtensionKindMismatch,
-        ProviderUnavailable,
-        NoMetadataAvailable,
         MetadataTruncated,
         ProviderDurationExceeded,
         InvalidMetadataValue,
@@ -112,7 +110,6 @@ namespace GPlatform::Project
         MetadataExtractionOutcome outcome = MetadataExtractionOutcome::Failed;
         std::uint32_t schemaVersion = CurrentSchemaVersion;
         std::string providerId;
-        std::string providerVersion;
         MediaKind detectedKind = MediaKind::Unknown;
         AssetMetadata metadata;
         std::vector<MetadataDiagnostic> diagnostics;
