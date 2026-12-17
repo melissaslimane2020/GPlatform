@@ -260,9 +260,9 @@ namespace GPlatform::Project
                 if (error) return false;
                 if (!entry.beforeExists) continue;
                 entry.beforeHash = Sha256(target);
-                if (entry.beforeHash.size() != 64 ||
-                    !CopyAndFlush(target, directory / L"before" / (std::to_wstring(i) + L".bin")))
-                    return false;
+                const auto backup = directory / L"before" / (std::to_wstring(i) + L".bin");
+                if (entry.beforeHash.size() != 64 || !CopyAndFlush(target, backup) ||
+                    Sha256(backup) != entry.beforeHash) return false;
             }
             return true;
         }
@@ -280,9 +280,9 @@ namespace GPlatform::Project
                 if (error) return false;
                 if (!entry.afterExists) continue;
                 entry.afterHash = Sha256(target);
-                if (entry.afterHash.size() != 64 ||
-                    !CopyAndFlush(target, directory / L"after" / (std::to_wstring(i) + L".bin")))
-                    return false;
+                const auto backup = directory / L"after" / (std::to_wstring(i) + L".bin");
+                if (entry.afterHash.size() != 64 || !CopyAndFlush(target, backup) ||
+                    Sha256(backup) != entry.afterHash) return false;
             }
             return true;
         }
