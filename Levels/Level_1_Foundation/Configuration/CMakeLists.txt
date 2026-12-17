@@ -25,6 +25,8 @@ add_library(GPlatformConfiguration
     src/Platform/Android/AndroidSecretProtector.cpp
 )
 add_library(GPlatform::Configuration ALIAS GPlatformConfiguration)
+# Level 1's composition target consumes this stable module-owned alias.
+add_library(GPlatformLevel1Configuration ALIAS GPlatformConfiguration)
 set_target_properties(GPlatformConfiguration PROPERTIES EXPORT_NAME Configuration POSITION_INDEPENDENT_CODE ON)
 target_compile_features(GPlatformConfiguration PUBLIC cxx_std_20)
 target_link_libraries(GPlatformConfiguration PUBLIC Threads::Threads)
@@ -43,7 +45,7 @@ endif()
 
 option(GPLATFORM_CONFIGURATION_BUILD_TESTS "Build configuration tests" OFF)
 option(GPLATFORM_CONFIGURATION_BUILD_EXAMPLES "Build examples" OFF)
-if(GPLATFORM_CONFIGURATION_BUILD_TESTS)
+if(GPLATFORM_CONFIGURATION_BUILD_TESTS OR GPLATFORM_BUILD_TESTS)
     enable_testing()
     add_subdirectory(Tests)
 endif()
