@@ -2,7 +2,7 @@
 
 ## Implemented and connected
 
-- `AssetPipeline` remains the runtime-facing facade for OBJ, MTL, legacy Assimp mesh import, native GPlatform meshes, and WIC image decoding.
+- `AssetPipeline` remains the runtime-facing facade for OBJ, MTL, legacy Assimp mesh import, native GPlatform meshes, and portable STB-backed image decoding.
 - `ImportContracts.hpp` defines typed results/diagnostics and caller-configurable per-source, decoded-image, geometry, material, dependency, CIR working-set estimate, elapsed-time, scene-node, animation, bone, morph-target and animation-key limits. The CIR memory limit accounts for estimated converted output allocations, not Assimp's own peak memory.
 - `SecureAssetPathResolver` canonicalizes project roots and candidate files, rejects traversal and out-of-root dependencies, follows filesystem links before containment checks, requires regular files, and checks per-source byte limits. Assimp external reads use a resolver-backed IO adapter.
 - OBJ, native mesh and legacy Assimp paths enforce geometry bounds and finite-value validation. OBJ MTL references are deferred until the runtime facade has resolved them securely.
@@ -25,7 +25,7 @@
 - Legacy parser failures are not all surfaced through detailed typed diagnostics. CIR has structured stage diagnostics for key validation/limit failures, but parser diagnostics and byte/line offsets are not yet normalized for every format.
 - The current importer registry probes by extension; content sniffing, importer sandbox isolation, per-format capability refinement, plugin loading/unloading lifecycle and versioned importer settings are not implemented.
 - `IImageDecoder` / `ImageDecoderRegistry` and a portable STB adapter are implemented and used by AssetPipeline for file and compressed embedded textures. The adapter supports PNG/JPEG/BMP/TGA/GIF/PSD/HDR/PIC/PNM and emits bounded RGBA8. The overall GPlatformRuntime CMake still has Windows/MSVC-only requirements outside this module; a full non-Windows engine build is not available from the current project configuration.
-- ImportSession cancellation is cooperative at the operation boundary; the existing synchronous OBJ/Assimp/WIC decoders are not yet broken into cancellable stages.
+- ImportSession cancellation is cooperative at the operation boundary; the existing synchronous OBJ/Assimp/STB decoders are not yet broken into cancellable stages.
 
 ## Tests and validation
 
