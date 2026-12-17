@@ -116,7 +116,14 @@ namespace
             (void)loader.Pump(destination);
             Require(destination.GetCurrentScene()->id == sourceId,
                 "Cancelled asynchronous load replaced the active scene.");
-            Require(loader.Forget(cancelledRequest), "Cancelled async request could not be released.");
+            const auto forgetDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            bool forgotten = false;
+            while (!forgotten && std::chrono::steady_clock::now() < forgetDeadline)
+            {
+                forgotten = loader.Forget(cancelledRequest);
+                if (!forgotten) std::this_thread::yield();
+            }
+            Require(forgotten, "Cancelled async request could not be released after its worker completed.");
         }
         (void)jobs.Shutdown();
         std::filesystem::remove(path, ignored);
