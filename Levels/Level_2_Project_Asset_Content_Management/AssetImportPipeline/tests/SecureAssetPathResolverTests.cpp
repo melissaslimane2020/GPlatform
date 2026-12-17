@@ -6,6 +6,7 @@
 #include "GPlatform/Project/AssetImport/DependencyAwareArtifactStore.hpp"
 #include "GPlatform/Project/AssetImport/CIRBinarySerializer.hpp"
 #include "GPlatform/Project/AssetImport/CIRImportService.hpp"
+#include "GPlatform/Project/AssetImport/AssetImportFileWatcher.hpp"
 #include "GPlatform/Project/AssetImport/ImageDecoder.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 #include <algorithm>
@@ -170,6 +171,27 @@ int main(){
  assert(std::memcmp(loadedBlob.value->data(),shaPayload.data(),3)==0);
  assert(contentStore.Contains(*storedHash.value));
  assert(contentStore.Erase(*storedHash.value));
+
+ // Manifest-rooted GC retains committed artifacts and removes unreachable blobs.
+ DependencyAwareArtifactStore gcStore(root,root/"GarbageCollectionCache");
+ assert(gcStore.IsReady());
+ const auto gcSource=gcStore.Capture("Assets/Models/triangle.obj");
+ assert(gcSource);
+ AssetImportManifest gcManifest;
+ gcManifest.assetId="gc-live-asset";gcManifest.importerId="gc-test";gcManifest.source=*gcSource.value;
+ std::string liveBytes="manifest-referenced-payload",orphanBytes="orphan-payload";
+ const auto liveSpan=std::as_bytes(std::span(liveBytes.data(),liveBytes.size()));
+ const auto orphanSpan=std::as_bytes(std::span(orphanBytes.data(),orphanBytes.size()));
+ std::vector<ArtifactPayload> gcPayloads{{"scene.cir",std::vector<std::byte>(liveSpan.begin(),liveSpan.end())}};
+ assert(gcStore.Commit(gcManifest,gcPayloads));
+ ContentAddressedStore gcBlobWriter(root/"GarbageCollectionCache"/"blobs");
+ const auto orphanHash=gcBlobWriter.Put(orphanSpan);
+ assert(orphanHash);
+ const auto gcReport=gcStore.CollectGarbage();
+ assert(gcReport && gcReport.value->removed==1 && gcReport.value->bytesFreed==orphanBytes.size());
+ assert(gcStore.ReadArtifact("gc-live-asset","scene.cir"));
+ assert(!gcBlobWriter.Get(*orphanHash.value));
+
  ImporterRegistry importerRegistry;
  auto assimpImporter=CreateAssimpCIRImporter();
  assert(importerRegistry.Register(assimpImporter));
@@ -248,6 +270,27 @@ int main(){
    assert(thirdMaterial!=thirdManifest.value->artifacts.end() && !(thirdMaterial->hash==secondMaterialHash));
    const auto thirdArtifact=cirStore.ReadArtifact("auto-asset","scene.cir");
    assert(thirdArtifact && CIRBinarySerializer::Deserialize(*thirdArtifact.value));
+
+   // The independent recursive watcher must trigger the same real reimport path.
+   const auto thirdTexture=std::find_if(thirdManifest.value->artifacts.begin(),thirdManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Textures/auto.png";});
+   assert(thirdTexture!=thirdManifest.value->artifacts.end());
+   const auto thirdTextureHash=thirdTexture->hash;
+   assert(cirService.StartWatching());
+   WriteFile(root/"Assets"/"Textures"/"auto.png","texture-changed-by-native-watcher");
+   const auto watchDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(8);
+   bool watcherPublished=false;
+   while(std::chrono::steady_clock::now()<watchDeadline) {
+    const auto watchedManifest=cirStore.Load("auto-asset");
+    if(watchedManifest) {
+     const auto watchedTexture=std::find_if(watchedManifest.value->artifacts.begin(),watchedManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Textures/auto.png";});
+     if(watchedTexture!=watchedManifest.value->artifacts.end() && !(watchedTexture->hash==thirdTextureHash) && cirStore.IsFresh("auto-asset")) {
+      watcherPublished=true;break;
+     }
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+   }
+   cirService.StopWatching();
+   assert(watcherPublished);
   }
   assert(cirJobs.Shutdown().completed);
  }
