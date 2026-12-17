@@ -25,6 +25,7 @@ add_library(GPlatformRuntime STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/ImporterRegistry.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/ContentAddressedStore.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/DependencyAwareArtifactStore.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/ImageDecoder.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/ImportSession.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/SecureAssetPathResolver.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/src/RuntimePluginManager.cpp
@@ -83,6 +84,10 @@ else()
     message(FATAL_ERROR "Assimp was found but exported neither assimp::assimp nor assimp target.")
 endif()
 target_compile_definitions(GPlatformRuntime PRIVATE GPLATFORM_HAS_ASSIMP=1)
+
+# stb_image is the portable image-decoding backend used by AssetImportPipeline.
+find_path(GPLATFORM_STB_IMAGE_INCLUDE_DIR NAMES stb_image.h REQUIRED)
+target_include_directories(GPlatformRuntime PRIVATE ${GPLATFORM_STB_IMAGE_INCLUDE_DIR})
 
 # System 104 owns conditional directive parsing and scene-state evaluation.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/ConditionalCommandExecution
