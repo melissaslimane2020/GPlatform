@@ -68,6 +68,8 @@ int main()
     assert(graph.Valid());
     assert(graph.nodes.size() == 3);
     assert(graph.edges.size() == 4);
+    assert(graph.genericEdges.size() == 4);
+    assert(graph.genericNodes.size() == 4);
     assert(graph.Find(SnapshotAssetKind::Material, "material-id", "First"));
     assert(graph.Find(SnapshotAssetKind::Material, "material-id", "Second"));
     assert(graph.Find(SnapshotAssetKind::Texture, "texture-id"));
@@ -106,6 +108,8 @@ int main()
     assert(embeddedGraph.Valid());
     assert(embeddedGraph.nodes.size() == 2);
     assert(embeddedGraph.edges.size() == 2);
+    assert(embeddedGraph.genericNodes.size() == 3);
+    assert(embeddedGraph.genericEdges.size() == 2);
     const auto* embeddedMaterialNode = embeddedGraph.Find(
         SnapshotAssetKind::Material, "embedded-material:mesh-id:0", "embedded");
     const auto* embeddedTextureNode = embeddedGraph.Find(
