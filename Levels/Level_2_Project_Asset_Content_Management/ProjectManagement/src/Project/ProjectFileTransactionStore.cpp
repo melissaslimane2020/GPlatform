@@ -14,7 +14,7 @@ namespace GPlatform::Project
 {
     namespace
     {
-        enum class JournalState { Prepared, Committed, Undone };
+        enum class JournalState { Prepared, Committed, Undone, Undoing };
 
         struct JournalEntry
         {
@@ -175,7 +175,7 @@ namespace GPlatform::Project
             unsigned version = 0, state = 0;
             std::size_t count = 0;
             if (!(input >> signature >> version) || signature != "GPLATFORM_PROJECT_TXN" || version != 1 ||
-                !(input >> key >> state) || key != "state" || state > 2 ||
+                !(input >> key >> state) || key != "state" || state > 3 ||
                 !(input >> key >> count) || key != "count" || count == 0 || count > 64)
                 return false;
             Journal candidate;
@@ -337,12 +337,6 @@ namespace GPlatform::Project
         {
             if (projectRoot.empty() || relativeFiles.empty() || relativeFiles.size() > 64 ||
                 !Recover(projectRoot)) return false;
-            const auto directory = CurrentPath(projectRoot);
-            std::error_code error;
-            if (std::filesystem::exists(directory, error) || error) return false;
-            std::filesystem::create_directories(directory, error);
-            if (error) return false;
-
             Journal journal;
             for (const auto& path : relativeFiles)
             {
@@ -352,6 +346,12 @@ namespace GPlatform::Project
                     if (existing.relativePath == normalized) return false;
                 journal.entries.push_back({normalized});
             }
+
+            const auto directory = CurrentPath(projectRoot);
+            std::error_code error;
+            if (std::filesystem::exists(directory, error) || error) return false;
+            std::filesystem::create_directories(directory, error);
+            if (error) return false;
             if (!CaptureBefore(projectRoot, directory, journal) ||
                 !AtomicWriteJournal(directory, journal))
             {
@@ -397,6 +397,12 @@ namespace GPlatform::Project
             }
             if (journal.state == JournalState::Committed)
                 return PromoteCommitted(projectRoot);
+            if (journal.state == JournalState::Undoing)
+            {
+                if (!RestoreBefore(projectRoot, directory, journal)) return false;
+                journal.state = JournalState::Undone;
+                return AtomicWriteJournal(directory, journal);
+            }
             std::filesystem::remove_all(directory, error);
             return !error;
         }
@@ -411,6 +417,8 @@ namespace GPlatform::Project
             Journal journal;
             if (!ReadJournal(directory, journal) || journal.state != JournalState::Committed ||
                 !MatchesAfter(projectRoot, journal)) return false;
+            journal.state = JournalState::Undoing;
+            if (!AtomicWriteJournal(directory, journal)) return false;
             if (!RestoreBefore(projectRoot, directory, journal)) return false;
             journal.state = JournalState::Undone;
             return AtomicWriteJournal(directory, journal);
