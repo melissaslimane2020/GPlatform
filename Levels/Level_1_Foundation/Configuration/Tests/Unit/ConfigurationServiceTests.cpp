@@ -151,6 +151,9 @@ void TestFileStoreCanReplaceExistingConfiguration() {
     ConfigurationSnapshot second;
     second.revision = 2;
     second.format_version = 2;
+    second.active_profile = "desktop";
+    second.value_sources.emplace("generation", "profile:desktop");
+    second.value_sources.emplace("nested", "runtime");
     second.values.emplace("generation", ConfigurationValue(std::int64_t{2}));
     second.values.emplace("nested", ConfigurationValue(ConfigurationValue::Array{true, 3.5, "value"}));
     assert(store->Save(second));
@@ -160,11 +163,16 @@ void TestFileStoreCanReplaceExistingConfiguration() {
     assert(loaded.Value().values == second.values);
     assert(loaded.Value().revision == 2);
     assert(loaded.Value().format_version == 2);
+    assert(loaded.Value().active_profile == "desktop");
+    assert(loaded.Value().value_sources.at("generation") == "profile:desktop");
+    assert(loaded.Value().value_sources.at("nested") == "runtime");
     ConfigurationRecovery recovery;
     const auto directRecovery = recovery.Recover(filePath.string(), filePath.string() + ".bak");
     assert(directRecovery);
     assert(directRecovery.Value().revision == 2);
     assert(directRecovery.Value().format_version == 2);
+    assert(directRecovery.Value().active_profile == "desktop");
+    assert(directRecovery.Value().value_sources == second.value_sources);
     {
         std::ofstream corrupt(filePath, std::ios::binary | std::ios::trunc);
         corrupt << "truncated snapshot";
