@@ -18,12 +18,17 @@ This document distinguishes code that exists from capabilities that remain unava
 - SceneProfiler reuses a bounded percentile scratch buffer, uses nth_element for P95, and labels its memory estimate as scene-owned CPU bytes while retaining the old field as a compatibility alias.
 - A CTest contract executable is registered when GPLATFORM_BUILD_TESTS is enabled. It covers API headers, lifecycle, context propagation, JobSystem/EventBus/MemoryResources adapters, bounded retention, telemetry, metrics and exporter escaping.
 - `Runtime::FrameExecutionPipeline` now records canonical nested spans for the frame, input, update, optional parallel-task phase, fixed-step simulation and render; the frame pipeline exposes its bounded trace recorder for inspection.
+- `GameRuntime` delegates `TickFrame` through `GameSessionController::AdvanceFrame` into `FrameExecutionPipeline::Execute`; lifecycle spans now cover runtime initialize/project/scene load/start/tick/stop/shutdown and session start/advance/stop. The session and facade expose the same pipeline-owned tracer.
+- `RuntimeTaskCoordinator::Execute` accepts an optional task wrapper. The frame pipeline uses it to bind the active trace context before worker submission and record a child span per runtime task; the worker context is restored after each task.
+- The GameSessionController public header now has a stable module-owned include path and is included in the runtime target's build/install interface.
+- Runtime API contract tests now exercise facade-to-session-to-frame delegation, task execution on a worker, parent trace identity, and worker context cleanup. These are registered assertions, not verified test results.
 
 ## Not yet implemented / not claimed
 
 - No native OS CPU stack-sampling backend is implemented. Scoped CPU timing is not sampling.
 - No GPU timestamp-query or GPU-memory backend is implemented.
-- The `GameRuntime` facade/session lifecycle is not yet verified end-to-end against the instrumented `FrameExecutionPipeline`; startup, stop/shutdown and per-runtime-task child spans remain outstanding. The current change instruments the frame pipeline contract, not every Runtime lifecycle boundary.
+- The new facade/session/task tracing path has contract assertions but has not been built or executed in the required Windows toolchain; runtime correctness and overhead therefore remain unverified.
+- Runtime scheduler systems are represented by aggregate per-system timing in `RuntimeDiagnostics`; individual ECS system spans and plugin callback spans are not yet emitted into the canonical trace.
 - The legacy Engine::TraceRecorder remains a separate compatibility implementation; migration to a single canonical recorder is not complete.
 - Perfetto and metrics JSON exporters are not implemented.
 - Canonical and legacy JSON exporters have escaping/lifecycle contract assertions, but no independent JSON parser integration test has been run.
@@ -33,7 +38,7 @@ This document distinguishes code that exists from capabilities that remain unava
 ## Required next work
 
 1. Migrate existing Engine/Core trace consumers to the canonical API after a complete reference audit.
-2. Verify `GameRuntime::TickFrame` delegates through the instrumented frame pipeline, then trace initialization/start/stop/shutdown and propagate parent context into RuntimeTaskCoordinator worker jobs; add facade-level end-to-end tests.
+2. Build and execute the Runtime facade/session/task integration tests in the configured Windows toolchain; then add individual ECS-system and runtime-plugin spans and measure tracing overhead. CPU Sampling remains blocked until this validation is complete.
 3. Add a platform-native sampling backend and report Unsupported where the OS/backend is unavailable.
 4. Implement asynchronous GPU timestamp adapters in renderer-owned code and report CPU/GPU timings separately.
 5. Add Perfetto/metrics exporters and validate Chrome Trace output with an independent parser.
