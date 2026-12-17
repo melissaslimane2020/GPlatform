@@ -101,7 +101,7 @@ public:
         std::shared_ptr<void> retired;
         {
             std::lock_guard lock(mutex_);
-            if (!handle || handle.index >= slots_.size()) {
+            if (!handle || handle.registry_id != registry_id_ || handle.index >= slots_.size()) {
                 return false;
             }
 
