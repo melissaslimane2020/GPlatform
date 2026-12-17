@@ -16,6 +16,7 @@ add_library(GPlatformRuntime STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectRecoveryService.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/src/AssetRegistry.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/src/AssetReferenceResolver.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/src/ResourceRuntimeCache.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/MediaFoundationDecoder/src/MediaFoundationDecoder.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackScheduler.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/src/Timeline/TimelineVisualEffectsEngine.cpp
@@ -136,6 +137,20 @@ if(MSVC)
     endif()
 else()
     message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
+endif()
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformResourceRuntimeCacheTests
+        ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/tests/ResourceRuntimeCacheTests.cpp
+        ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/src/ResourceRuntimeCache.cpp
+    )
+    target_include_directories(GPlatformResourceRuntimeCacheTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/include
+    )
+    target_compile_features(GPlatformResourceRuntimeCacheTests PRIVATE cxx_std_20)
+    target_compile_options(GPlatformResourceRuntimeCacheTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.ResourceRuntimeCache COMMAND GPlatformResourceRuntimeCacheTests)
+    set_tests_properties(GPlatform.ResourceRuntimeCache PROPERTIES LABELS "resources;runtime;cache;concurrency;lifecycle")
 endif()
 
 # Export both independent audio and runtime targets as one relocatable package.
