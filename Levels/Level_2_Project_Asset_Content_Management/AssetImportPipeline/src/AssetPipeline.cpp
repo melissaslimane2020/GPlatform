@@ -66,6 +66,18 @@ namespace GPlatform::Project
             return !error && size <= limits.maxSourceFileBytes;
         }
 
+        std::shared_ptr<TextureAsset> DecodeTextureBytes(std::span<const std::byte> encoded,
+            const std::filesystem::path& sourcePath,const AssetImport::ImportLimits& limits)
+        {
+            AssetImport::ImageDecoderRegistry decoders;
+            const auto decoded=decoders.Decode(encoded,{limits.maxSourceFileBytes,limits.maxDecodedImageBytes,limits.maxImageDimension});
+            if(!decoded) return {};
+            auto texture=std::make_shared<TextureAsset>();
+            texture->width=decoded.value->width; texture->height=decoded.value->height;
+            texture->rgba8=decoded.value->rgba8; texture->sourcePath=sourcePath;
+            return texture;
+        }
+
         struct Vec2 { double x = 0.0, y = 0.0; };
 
         double Cross2D(const Vec2& a, const Vec2& b, const Vec2& c) noexcept
@@ -512,10 +524,14 @@ namespace GPlatform::Project
         AssetImport::ImportDiagnostic pathDiagnostic;
         if (!pathResolver.ResolveProjectFile(record->relativePath, importLimits, resolvedSource, pathDiagnostic))
             return {};
-        auto texture = m_resources.Load<TextureAsset>(resolvedSource.absolutePath, [importLimits](const std::filesystem::path& path)
-        {
-            return ImportTexture(path, importLimits);
-        });
+        auto texture = m_resources.Load<TextureAsset>(resolvedSource.absolutePath,
+            [projectRoot=m_projectRoot,relativePath=record->relativePath,importLimits](const std::filesystem::path& cachePath)
+            {
+                AssetImport::SecureAssetFileReader reader(projectRoot);
+                const auto encoded=reader.Read(relativePath,importLimits);
+                if(!encoded) return std::shared_ptr<TextureAsset>{};
+                return DecodeTextureBytes(*encoded.value,cachePath,importLimits);
+            });
         if (!texture || texture->width > importLimits.maxImageDimension ||
             texture->height > importLimits.maxImageDimension ||
             texture->rgba8.size() > importLimits.maxDecodedImageBytes)
@@ -556,13 +572,7 @@ namespace GPlatform::Project
         if(!input) return {};
         std::vector<std::byte> encoded(static_cast<std::size_t>(size));
         if(!input.read(reinterpret_cast<char*>(encoded.data()),static_cast<std::streamsize>(encoded.size()))) return {};
-        AssetImport::ImageDecoderRegistry decoders;
-        const auto decoded=decoders.Decode(encoded,{limits.maxSourceFileBytes,limits.maxDecodedImageBytes,limits.maxImageDimension});
-        if(!decoded) return {};
-        auto texture=std::make_shared<TextureAsset>();
-        texture->width=decoded.value->width; texture->height=decoded.value->height;
-        texture->rgba8=decoded.value->rgba8; texture->sourcePath=path;
-        return texture;
+        return DecodeTextureBytes(encoded,path,limits);
     }
 
     std::shared_ptr<MaterialLibrary> AssetPipeline::ImportMtlLibrary(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
