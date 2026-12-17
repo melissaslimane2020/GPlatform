@@ -1,6 +1,7 @@
 #pragma once
 #include "Engine/Memory/Allocator.hpp"
 #include "Engine/Memory/MemoryConfig.hpp"
+#include "Engine/Memory/LinearArena.hpp"
 #include "Engine/Core/Error.hpp"
 #include <limits>
 #include <map>
@@ -24,6 +25,7 @@ private:
  TrackingAllocator tracked_;
  struct CategorizedAllocation { AllocationRecord record; EngineResourceGovernor::Reservation reservation; };
  std::map<std::string,PoolEntry,std::less<>> pools_;
+ std::map<std::string,std::unique_ptr<LinearArena>,std::less<>> arenas_;
  mutable std::mutex mutex_;
  mutable std::mutex categorized_mutex_;
  std::unordered_map<void*,CategorizedAllocation> categorized_live_;
@@ -46,6 +48,8 @@ public:
  bool set_category_limit(std::string category,std::size_t bytes){return governor_.set_category_limit(std::move(category),bytes);}
  EngineResourceGovernor::Snapshot resource_snapshot()const{return governor_.snapshot();}
  Result<void> create_pool(std::string name,std::size_t block_size,std::size_t blocks);
+ Result<void> create_arena(std::string name,std::size_t bytes=0);
+ LinearArena* arena(std::string_view name)noexcept;
  PoolAllocator* pool(std::string_view name)noexcept;
  std::optional<PoolSnapshot> pool_snapshot(std::string_view name)const;
  void* allocate_from_pool(std::string_view name,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t))noexcept;
