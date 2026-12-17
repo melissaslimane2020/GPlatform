@@ -508,6 +508,29 @@ namespace GPlatform::Resources
             !builder.AddTexture(materialRecord, SnapshotAssetKind::Material,
                 resolvedMaterial.absolutePath, material->diffuseTexture, binding.textureAssetId, materialVariant))
             return std::move(builder.graph);
+
+        std::vector<SnapshotGenericDependencyEdge> topology;
+        topology.reserve(builder.graph.edges.size());
+        for (const auto& edge : builder.graph.edges)
+        {
+            const auto typeName = [](SnapshotAssetKind kind)
+            {
+                switch (kind)
+                {
+                case SnapshotAssetKind::Mesh: return "mesh";
+                case SnapshotAssetKind::Material: return "material";
+                case SnapshotAssetKind::Texture: return "texture";
+                }
+                return "unknown";
+            };
+            topology.push_back({
+                {typeName(edge.parentKind), edge.parentAssetId, edge.parentVariant},
+                {typeName(edge.dependencyKind), edge.dependencyAssetId, edge.dependencyVariant}});
+        }
+        std::string topologyError;
+        if (!SnapshotAssetDependencyGraph::ValidateGenericTopology(topology,
+            {static_cast<std::size_t>(limits.maxDependencies) + 1, 64}, topologyError))
+            builder.graph.error = std::move(topologyError);
         return std::move(builder.graph);
     }
 }
