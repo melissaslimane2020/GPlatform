@@ -4,11 +4,14 @@
 |---|---|
 | Public job and snapshot contract | `include/GPlatform/Project/MediaProcessingService.hpp` |
 | Background workers, queue and job lifecycle | `src/MediaProcessingService.cpp` |
+| Injectable platform backend contract | `include/GPlatform/Project/IMediaProcessingBackend.hpp` |
+| Windows BCrypt, WIC, Media Foundation decode, and atomic publication | `src/WindowsMediaProcessingBackend.cpp` |
 | Progress and cancellation | `src/MediaProcessingService.cpp` |
-| Thumbnail and waveform generation | `src/MediaProcessingService.cpp` |
+| Artifact orchestration and cache lookup | `src/MediaProcessingService.cpp` |
+| Image/video thumbnails and decoded audio waveforms | `src/WindowsMediaProcessingBackend.cpp` |
 | Atomic artifact publication and content-derived output namespace | `src/MediaProcessingService.cpp` |
 | Cache lookup, hit accounting, LRU touch, and quota eviction | `include/GPlatform/Project/MediaArtifactCache.hpp`, `src/MediaArtifactCache.cpp` |
-| CTest integration and same-ID source replacement regression | `CMakeLists.txt`, `tests/MediaProcessingTests.cpp` |
+| CTest integration and same-ID source replacement and generated-AVI video-thumbnail regressions | `CMakeLists.txt`, `tests/MediaProcessingTests.cpp` |
 | Processing regression coverage | `tests/MediaProcessingTests.cpp` |
 | Runtime source and include integration | `CMakeLists.txt` |
 
