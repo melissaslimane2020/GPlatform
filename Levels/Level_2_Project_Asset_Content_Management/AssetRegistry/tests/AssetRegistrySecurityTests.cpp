@@ -119,7 +119,8 @@ int main()
         std::get<std::uint64_t>(secondTypedRecord->metadata.typedMetadataTags.front().value) == 42 &&
         secondTypedRecord->metadata.fieldProvenance.size() == 1,
         "Typed metadata and provenance were not stable across repeated registry serialization.");
-\n    const auto* indexed = registry.FindByPath(L"Assets/nested/asset.bin");
+
+    const auto* indexed = registry.FindByPath(L"Assets/nested/asset.bin");
     Require(indexed != nullptr, "Asset under the configured root was not indexed.");
     const std::string stableId = indexed->id;
 
