@@ -128,7 +128,10 @@ void AssetImportFileWatcher::Run() noexcept
             }
             break;
         }
-        if(bytes==0) continue;
+        if(bytes==0) {
+            try { m_callback({}); } catch(...) {}
+            continue;
+        }
 
         std::unordered_set<std::wstring> batch;
         std::size_t offset=0;
