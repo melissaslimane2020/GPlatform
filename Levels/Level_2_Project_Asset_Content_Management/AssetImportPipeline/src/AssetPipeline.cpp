@@ -596,7 +596,7 @@ namespace GPlatform::Project
 
     std::shared_ptr<MaterialLibrary> AssetPipeline::ImportMtlLibrary(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
-        AssetImport::SecureAssetFileReader reader(path.parent_path());
+        AssetImport::SecureAssetFileReader reader(path.parent_path().empty()?std::filesystem::current_path():path.parent_path());
         const auto sourceBytes=reader.Read(path.filename(),limits);
         if(!sourceBytes) return {};
         const std::string sourceText(reinterpret_cast<const char*>(sourceBytes.value->data()),sourceBytes.value->size());
@@ -623,7 +623,7 @@ namespace GPlatform::Project
     std::shared_ptr<MaterialDefinition> AssetPipeline::ImportMtl(
         const std::filesystem::path& path, const std::string& requestedName)
     {
-        AssetImport::SecureAssetFileReader reader(path.parent_path());
+        AssetImport::SecureAssetFileReader reader(path.parent_path().empty()?std::filesystem::current_path():path.parent_path());
         const auto sourceBytes=reader.Read(path.filename());
         if(!sourceBytes) return {};
         const std::string sourceText(reinterpret_cast<const char*>(sourceBytes.value->data()),sourceBytes.value->size());
@@ -670,7 +670,7 @@ namespace GPlatform::Project
 
     std::shared_ptr<MeshAsset> AssetPipeline::ImportObj(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
-        AssetImport::SecureAssetFileReader reader(path.parent_path());
+        AssetImport::SecureAssetFileReader reader(path.parent_path().empty()?std::filesystem::current_path():path.parent_path());
         const auto sourceBytes=reader.Read(path.filename(),limits);
         if(!sourceBytes) return {};
         const std::string sourceText(reinterpret_cast<const char*>(sourceBytes.value->data()),sourceBytes.value->size());
