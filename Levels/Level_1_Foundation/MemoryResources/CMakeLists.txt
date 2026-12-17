@@ -17,10 +17,7 @@ target_compile_features(GPlatformLevel1MemoryResources PUBLIC cxx_std_20)
 target_include_directories(GPlatformLevel1MemoryResources
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../Engine/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../../../Engine/include
 )
 target_link_libraries(GPlatformLevel1MemoryResources PUBLIC Threads::Threads)
 set_target_properties(GPlatformLevel1MemoryResources PROPERTIES
@@ -49,8 +46,6 @@ install(TARGETS GPlatformLevel1MemoryResources EXPORT EngineMemoryTargets
 # so do not export a header whose dependency closure is absent from this package.
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     PATTERN "GPlatform/Scene/WorldResourceOwnership.hpp" EXCLUDE)
-install(FILES ../../../Engine/include/Engine/Core/Error.hpp
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Engine/Core)
 install(EXPORT EngineMemoryTargets
     FILE EngineMemoryTargets.cmake
     NAMESPACE EngineMemory::
