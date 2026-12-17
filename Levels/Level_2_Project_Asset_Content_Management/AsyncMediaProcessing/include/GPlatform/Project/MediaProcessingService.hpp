@@ -19,7 +19,7 @@
 namespace GPlatform::Project
 {
     enum class MediaJobState : std::uint8_t { Queued, Running, Completed, Failed, Cancelled };
-enum class MediaJobPriority : std::uint8_t { Low = 0, Normal = 1, High = 2, Critical = 3 };
+    enum class MediaJobPriority : std::uint8_t { Low = 0, Normal = 1, High = 2, Critical = 3 };
 
     struct MediaProcessingSnapshot
     {
