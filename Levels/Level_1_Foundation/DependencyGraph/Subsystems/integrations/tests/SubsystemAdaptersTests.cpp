@@ -5,11 +5,11 @@
 #include "GPlatform/Project/ProjectManifest.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Timeline/TimelineSerializer.hpp"
 
 #include <cassert>
 #include <chrono>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <thread>
 
@@ -115,11 +115,8 @@ int main()
         manifest.name = L"Subsystem Adapter Cooker Test";
         manifest.startTimeline = L"Timelines/Main.gtimeline";
         assert(manifest.Save(manifestPath));
-        {
-            std::ofstream timeline(root / L"Timelines" / L"Main.gtimeline", std::ios::binary);
-            assert(timeline);
-            timeline << "GPlatform cooker adapter integration fixture";
-        }
+        Timeline::TimelineEngine timeline;
+        assert(Timeline::TimelineSerializer::Save(timeline, root / L"Timelines" / L"Main.gtimeline"));
         Scene::Scene scene;
         assert(Scene::SceneSerializer::Save(scene, root / L"Scenes" / L"Main.gscene"));
 
@@ -143,9 +140,30 @@ int main()
         assert(std::filesystem::is_regular_file(packagePath));
         assert(Project::AssetCooker::ExtractPackage(packagePath, extractedPath));
         assert(std::filesystem::is_regular_file(extractedPath / L"Project.gproj"));
+        assert(std::filesystem::is_regular_file(extractedPath / L"GPlatformExportManifest.json"));
         assert(lifecycle.Stop());
         assert(lifecycle.Shutdown());
         assert(job->Snapshot().state == CookerJobState::Shutdown);
+
+        // The production Runtime adapter must accept the exact package produced
+        // by the Cooker adapter, verify its embedded export manifest, and load it.
+        {
+            SubsystemRegistry runtimeRegistry;
+            auto runtime = std::make_shared<Runtime::GameRuntime>();
+            auto input = std::make_shared<Input::InputSystem>();
+            RuntimeSubsystemOptions runtimeOptions;
+            runtimeOptions.contentPath = packagePath;
+            assert(RuntimeSubsystemAdapter::Register(runtimeRegistry, runtime, input, runtimeOptions));
+            LifecycleOrchestrator runtimeLifecycle{runtimeRegistry};
+            assert(runtimeLifecycle.Initialize("windows"));
+            assert(runtime->GetState() == Runtime::GameRuntimeState::SceneLoaded);
+            assert(runtimeLifecycle.Start());
+            assert(runtime->GetState() == Runtime::GameRuntimeState::Playing);
+            assert(runtimeLifecycle.Stop());
+            assert(runtimeLifecycle.Shutdown());
+            assert(runtime->GetState() == Runtime::GameRuntimeState::Uninitialized);
+        }
+
         std::filesystem::remove_all(root, cleanupError);
     }
 
