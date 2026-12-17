@@ -5,6 +5,7 @@
 #include <system_error>
 #include <array>
 #include <limits>
+#include <iterator>
 #include <stdexcept>
 #include <utility>
 #include <Windows.h>
