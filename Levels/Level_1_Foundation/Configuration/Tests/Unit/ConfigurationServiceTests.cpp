@@ -394,6 +394,68 @@ void TestFileStoreRejectsStaleAndConflictingWriters() {
     std::filesystem::remove(filePath.string() + ".lock", cleanupError);
 }
 
+#if !defined(_WIN32)
+void TestAbruptProcessTerminationAtEverySaveBoundaryRecoversCommittedSnapshot() {
+    const std::vector<ConfigurationSaveStage> stages{
+        ConfigurationSaveStage::TemporaryCreated,
+        ConfigurationSaveStage::TemporaryWritten,
+        ConfigurationSaveStage::TemporaryFlushed,
+        ConfigurationSaveStage::BackupCopied,
+        ConfigurationSaveStage::BackupFlushed,
+        ConfigurationSaveStage::BackupPublished,
+        ConfigurationSaveStage::BackupDirectoryFlushed,
+        ConfigurationSaveStage::PrimaryReplaced,
+        ConfigurationSaveStage::PrimaryDirectoryFlushed
+    };
+    std::size_t index = 0;
+    for (const auto stage : stages) {
+        const auto filePath = std::filesystem::temp_directory_path() /
+            ("gplatform_configuration_crash_recovery_" + std::to_string(index++) + ".gpc");
+        std::error_code cleanupError;
+        std::filesystem::remove(filePath, cleanupError);
+        std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+        std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+        auto initialStore = CreateFileConfigurationStore(filePath.string());
+        ConfigurationSnapshot initial;
+        initial.revision = 1;
+        initial.values.emplace("generation", ConfigurationValue(std::int64_t{1}));
+        assert(initialStore->Save(initial));
+
+        const pid_t child = ::fork();
+        assert(child >= 0);
+        if (child == 0) {
+            auto crashingStore = CreateFileConfigurationStore(filePath.string(),
+                [stage](ConfigurationSaveStage current) {
+                    if (current == stage) ::_exit(77);
+                    return false;
+                });
+            ConfigurationSnapshot replacement;
+            replacement.revision = 2;
+            replacement.values.emplace("generation", ConfigurationValue(std::int64_t{2}));
+            const auto result = crashingStore->Save(replacement);
+            ::_exit(result ? 0 : 78);
+        }
+        int status = 0;
+        assert(::waitpid(child, &status, 0) == child);
+        assert(WIFEXITED(status) && WEXITSTATUS(status) == 77);
+
+        auto recoveryStore = CreateFileConfigurationStore(filePath.string());
+        const auto recovered = recoveryStore->Load();
+        assert(recovered);
+        const bool replacementWasPublished =
+            stage == ConfigurationSaveStage::PrimaryReplaced ||
+            stage == ConfigurationSaveStage::PrimaryDirectoryFlushed;
+        assert(recovered.Value().revision == (replacementWasPublished ? 2u : 1u));
+        assert(std::get<std::int64_t>(recovered.Value().values.at("generation").Data()) ==
+               (replacementWasPublished ? 2 : 1));
+
+        std::filesystem::remove(filePath, cleanupError);
+        std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+        std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+    }
+}
+#endif
+
 void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
     const auto missingParent = std::filesystem::temp_directory_path() /
                                "gplatform_configuration_missing_parent" / "settings.gpc";
@@ -493,6 +555,7 @@ int main() {
     TestConcurrentSavesUseIndependentTemporaryFiles();
 #if !defined(_WIN32)
     TestConcurrentProcessSavesRemainReadable();
+    TestAbruptProcessTerminationAtEverySaveBoundaryRecoversCommittedSnapshot();
 #endif
     TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
     TestFileStoreRejectsStaleAndConflictingWriters();
