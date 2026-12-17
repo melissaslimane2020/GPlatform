@@ -127,6 +127,13 @@ namespace GPlatform::Project
 
         for (std::size_t i = 0; i < request.assets.size(); ++i)
         {
+            if (timedOut.load(std::memory_order_relaxed))
+                return fail(MakeDiagnostic(DependencyDiagnosticCode::ResourceLimitExceeded,
+                    "Dependency analysis exceeded the configured time budget while validating the registry."));
+            if (combinedCancellation.stop_requested())
+                return fail(MakeDiagnostic(DependencyDiagnosticCode::Cancelled,
+                    "Dependency analysis was cancelled while validating the registry."),
+                    DependencyAnalysisStatus::Cancelled);
             const auto& asset = request.assets[i];
             if (asset.id.empty())
                 return fail(MakeDiagnostic(DependencyDiagnosticCode::InvalidAssetId,
@@ -340,6 +347,8 @@ namespace GPlatform::Project
             error = "Export cancelled";
             return false;
         }
+        if (roots.empty())
+            return true;
         DependencyAnalysisRequest request;
         request.projectRoot = projectRoot;
         request.assets = assets;
