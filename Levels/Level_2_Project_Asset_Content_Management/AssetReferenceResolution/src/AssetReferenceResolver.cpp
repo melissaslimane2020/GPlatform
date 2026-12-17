@@ -173,6 +173,116 @@ namespace GPlatform::Project
             }
         }
 
+
+        void PopulateResolutionDiagnostics(AssetReferenceResolution& result,
+            const AssetReference& reference) noexcept
+        {
+            try
+            {
+                result.provenance.registryGeneration = result.registryGeneration;
+                result.provenance.registryNamespace = result.registryNamespace;
+                result.provenance.requestedGuid = reference.assetGuid;
+                result.provenance.requestedRelativePath = reference.lastKnownRelativePath.generic_string();
+                if (const auto digest = NormalizeSha256(reference.contentSha256))
+                    result.provenance.requestedSha256 = *digest;
+                else
+                    result.provenance.requestedSha256 = reference.contentSha256;
+                result.provenance.candidateCount = result.candidateCount;
+                if (result.IsResolved())
+                {
+                    result.provenance.matchedGuid = result.asset.id;
+                    result.provenance.matchedRelativePath = result.asset.relativePath.generic_string();
+                    if (const auto digest = NormalizeSha256(result.asset.metadata.sha256))
+                        result.provenance.matchedSha256 = *digest;
+                }
+
+                AssetResolutionDiagnostic diagnostic{};
+                switch (result.status)
+                {
+                case AssetReferenceStatus::ResolvedByGuid:
+                    diagnostic.code = AssetResolutionDiagnosticCode::ResolvedByGuid;
+                    diagnostic.severity = AssetResolutionDiagnosticSeverity::Info;
+                    diagnostic.message = "Resolved by persistent asset GUID.";
+                    diagnostic.recoveryAction = "No recovery required.";
+                    break;
+                case AssetReferenceStatus::ResolvedByPath:
+                    diagnostic.code = AssetResolutionDiagnosticCode::ResolvedByLegacyPath;
+                    diagnostic.severity = AssetResolutionDiagnosticSeverity::Warning;
+                    diagnostic.message = "Resolved through the legacy relative-path fallback.";
+                    diagnostic.recoveryAction = "Rebind the reference to persist the current GUID and project namespace.";
+                    break;
+                case AssetReferenceStatus::RecoveredByContent:
+                    diagnostic.code = AssetResolutionDiagnosticCode::RecoveredByContent;
+                    diagnostic.severity = AssetResolutionDiagnosticSeverity::Warning;
+                    diagnostic.message = "Recovered by a unique verified SHA-256 content match.";
+                    diagnostic.recoveryAction = "Review the recovered asset and rebind the reference to its current GUID and path.";
+                    break;
+                case AssetReferenceStatus::Missing:
+                    diagnostic.code = AssetResolutionDiagnosticCode::ReferenceMissing;
+                    diagnostic.message = "No matching asset was found using the enabled resolution strategies.";
+                    diagnostic.recoveryAction = "Restore the asset or provide a current GUID, safe path, or verified SHA-256 digest.";
+                    break;
+                case AssetReferenceStatus::Ambiguous:
+                    diagnostic.code = AssetResolutionDiagnosticCode::MultipleContentCandidates;
+                    diagnostic.message = "More than one safe asset matches the supplied content digest.";
+                    diagnostic.recoveryAction = "Disambiguate the reference explicitly; do not automatically rebind.";
+                    break;
+                case AssetReferenceStatus::TypeMismatch:
+                    diagnostic.code = AssetResolutionDiagnosticCode::ExpectedTypeMismatch;
+                    diagnostic.message = "Matching identity evidence conflicts with the expected asset type.";
+                    diagnostic.recoveryAction = "Verify the expected type or correct the reference; recovery across a GUID conflict requires explicit policy opt-in.";
+                    break;
+                case AssetReferenceStatus::ContentMismatch:
+                    diagnostic.code = AssetResolutionDiagnosticCode::ContentIdentityMismatch;
+                    diagnostic.message = "The asset identity was found, but its verified content digest differs.";
+                    diagnostic.recoveryAction = "Treat the reference as stale or tampered; verify the intended asset before enabling migration recovery.";
+                    break;
+                case AssetReferenceStatus::UnsafePath:
+                    diagnostic.code = AssetResolutionDiagnosticCode::UnsafeReferencePath;
+                    diagnostic.message = "The reference path is unsafe or resolves outside the configured asset root.";
+                    diagnostic.recoveryAction = "Use a normalized project-relative path inside the asset directory and remove reparse-point escapes.";
+                    break;
+                case AssetReferenceStatus::HashMalformed:
+                    diagnostic.code = AssetResolutionDiagnosticCode::InvalidContentHash;
+                    diagnostic.message = "The supplied SHA-256 value is not exactly 64 hexadecimal characters.";
+                    diagnostic.recoveryAction = "Replace it with a valid SHA-256 digest or clear it only for an intentionally legacy reference.";
+                    break;
+                case AssetReferenceStatus::HashUnavailable:
+                    diagnostic.code = AssetResolutionDiagnosticCode::RegistryContentHashUnavailable;
+                    diagnostic.message = "The registry does not contain a usable SHA-256 digest for the candidate.";
+                    diagnostic.recoveryAction = "Rescan the asset registry and verify that content hashing completed.";
+                    break;
+                case AssetReferenceStatus::InvalidRegistryContext:
+                    diagnostic.code = AssetResolutionDiagnosticCode::InvalidRegistryContext;
+                    diagnostic.message = "The resolver root or captured registry namespace is invalid.";
+                    diagnostic.recoveryAction = "Configure an existing project root and asset directory, then scan the registry.";
+                    break;
+                case AssetReferenceStatus::IoError:
+                    diagnostic.code = AssetResolutionDiagnosticCode::RegistryIoFailure;
+                    diagnostic.message = "An I/O or unexpected processing failure prevented a reliable resolution decision.";
+                    diagnostic.recoveryAction = "Inspect filesystem permissions and registry state, then retry.";
+                    break;
+                case AssetReferenceStatus::Cancelled:
+                    diagnostic.code = AssetResolutionDiagnosticCode::OperationCancelled;
+                    diagnostic.severity = AssetResolutionDiagnosticSeverity::Warning;
+                    diagnostic.message = "Resolution was not attempted because the batch was cancelled.";
+                    diagnostic.recoveryAction = "Retry the item in a new validation batch.";
+                    break;
+                case AssetReferenceStatus::NamespaceMismatch:
+                    diagnostic.code = AssetResolutionDiagnosticCode::ProjectNamespaceMismatch;
+                    diagnostic.message = "The reference belongs to a different project namespace or legacy namespaces are disallowed.";
+                    diagnostic.recoveryAction = "Use the reference with its originating project or perform an explicit, reviewed migration.";
+                    break;
+                }
+                result.diagnostics.clear();
+                result.diagnostics.push_back(std::move(diagnostic));
+            }
+            catch (...)
+            {
+                result.diagnostics.clear();
+            }
+        }
+
         enum class AssetPathState { Safe, Missing, Unsafe, IoError };
 
         AssetPathState ClassifyAssetPath(const std::filesystem::path& relativePath,
@@ -394,6 +504,11 @@ namespace GPlatform::Project
     {
         AssetReferenceResolution result{};
         result.registryGeneration = snapshot.generation;
+        const auto finalize = [&]() noexcept
+        {
+            PopulateResolutionDiagnostics(result, reference);
+            return finalize();
+        };
         try
         {
             result.registryNamespace = snapshot.registryNamespace;
@@ -491,6 +606,7 @@ namespace GPlatform::Project
                             return result;
                         }
                         result.status = AssetReferenceStatus::ResolvedByGuid;
+                        result.provenance.path = AssetResolutionPath::Guid;
                         result.asset = *byGuid;
                         result.candidateCount = 1;
                         return result;
@@ -540,6 +656,7 @@ namespace GPlatform::Project
                         return result;
                     }
                     result.status = AssetReferenceStatus::ResolvedByPath;
+                    result.provenance.path = AssetResolutionPath::LegacyPath;
                     result.asset = *byPath;
                     result.candidateCount = 1;
                     return result;
@@ -574,6 +691,7 @@ namespace GPlatform::Project
                 if (result.candidateCount == 1)
                 {
                     result.status = AssetReferenceStatus::RecoveredByContent;
+                    result.provenance.path = AssetResolutionPath::ContentSha256;
                     return result;
                 }
                 if (result.candidateCount > 1)
