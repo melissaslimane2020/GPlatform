@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+#include <new>
 namespace Engine {
 MemoryManager::MemoryManager(std::size_t limit)
  :MemoryManager(MemoryConfig{limit}){}
@@ -73,7 +74,13 @@ MemoryResult MemoryManager::create_arena(std::string name, std::size_t bytes) {
  std::lock_guard lock(mutex_);
  if (arenas_.contains(name))
   return MemoryResult::failure(MemoryErrorCode::AlreadyExists, "Arena already exists", name);
- arenas_.emplace(std::move(name), std::move(created));
+ try {
+  arenas_.emplace(std::move(name), std::move(created));
+ } catch (const std::bad_alloc& error) {
+  return MemoryResult::failure(MemoryErrorCode::OutOfMemory, error.what(), name);
+ } catch (const std::exception& error) {
+  return MemoryResult::failure(MemoryErrorCode::Internal, error.what(), name);
+ }
  return MemoryResult::success();
 }
 
