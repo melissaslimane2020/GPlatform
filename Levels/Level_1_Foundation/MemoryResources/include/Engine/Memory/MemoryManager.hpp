@@ -3,12 +3,17 @@
 #include "Engine/Memory/MemoryConfig.hpp"
 #include "Engine/Memory/MemoryErrors.hpp"
 #include "Engine/Memory/LinearArena.hpp"
+#include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 namespace Engine {
 class MemoryManager {
 public:
