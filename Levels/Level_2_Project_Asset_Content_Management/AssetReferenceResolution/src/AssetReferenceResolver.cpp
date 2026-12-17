@@ -45,7 +45,7 @@ namespace GPlatform::Project
 
             auto rootText = root.lexically_normal().native();
             auto finalText = std::filesystem::path(finalPath).lexically_normal().native();
-            while (rootText.size() > 1 && (rootText.back() == L'\\\\' || rootText.back() == L'/'))
+            while (rootText.size() > 1 && (rootText.back() == L'\\' || rootText.back() == L'/'))
                 rootText.pop_back();
             if (finalText.size() <= rootText.size() ||
                 rootText.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
@@ -53,7 +53,7 @@ namespace GPlatform::Project
             if (CompareStringOrdinal(finalText.data(), static_cast<int>(rootText.size()),
                 rootText.data(), static_cast<int>(rootText.size()), TRUE) != CSTR_EQUAL)
                 return false;
-            return finalText[rootText.size()] == L'\\\\' || finalText[rootText.size()] == L'/';
+            return finalText[rootText.size()] == L'\\' || finalText[rootText.size()] == L'/';
         }
 
         std::optional<std::string> HashOpenHandle(HANDLE handle) noexcept
