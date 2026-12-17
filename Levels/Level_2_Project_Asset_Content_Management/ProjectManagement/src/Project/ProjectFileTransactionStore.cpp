@@ -1,0 +1,432 @@
+#include "GPlatform/Project/ProjectFileTransactionStore.hpp"
+
+#include <Windows.h>
+#include <bcrypt.h>
+
+#include <array>
+#include <fstream>
+#include <iomanip>
+#include <string>
+#include <system_error>
+#include <utility>
+
+namespace GPlatform::Project
+{
+    namespace
+    {
+        enum class JournalState { Prepared, Committed, Undone };
+
+        struct JournalEntry
+        {
+            std::filesystem::path relativePath;
+            bool beforeExists = false;
+            std::string beforeHash;
+            bool afterExists = false;
+            std::string afterHash;
+        };
+
+        struct Journal
+        {
+            JournalState state = JournalState::Prepared;
+            std::vector<JournalEntry> entries;
+        };
+
+        std::filesystem::path TransactionRoot(const std::filesystem::path& root)
+        {
+            return root / L".gplatform" / L"transactions";
+        }
+
+        std::filesystem::path CurrentPath(const std::filesystem::path& root)
+        {
+            return TransactionRoot(root) / L"current";
+        }
+
+        std::filesystem::path LastPath(const std::filesystem::path& root)
+        {
+            return TransactionRoot(root) / L"last";
+        }
+
+        std::string ToUtf8(const std::filesystem::path& value)
+        {
+            const auto encoded = value.generic_u8string();
+            return std::string(reinterpret_cast<const char*>(encoded.data()), encoded.size());
+        }
+
+        std::filesystem::path FromUtf8(const std::string& value)
+        {
+            const std::u8string encoded(reinterpret_cast<const char8_t*>(value.data()), value.size());
+            return std::filesystem::path(encoded);
+        }
+
+        bool SafeRelative(const std::filesystem::path& value)
+        {
+            if (value.empty() || value.is_absolute() || value.has_root_name() ||
+                value.has_root_directory()) return false;
+            const auto normalized = value.lexically_normal();
+            if (normalized.empty() || normalized == L".") return false;
+            for (const auto& part : normalized)
+                if (part == L".." || part == L".") return false;
+            return true;
+        }
+
+        bool FlushFile(const std::filesystem::path& path)
+        {
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE) return false;
+            const bool ok = FlushFileBuffers(file) != FALSE;
+            CloseHandle(file);
+            return ok;
+        }
+
+        std::string Sha256(const std::filesystem::path& path)
+        {
+            BCRYPT_ALG_HANDLE algorithm = nullptr;
+            BCRYPT_HASH_HANDLE hash = nullptr;
+            DWORD objectLength = 0, returned = 0;
+            std::vector<UCHAR> object;
+            std::array<UCHAR, 32> digest{};
+            if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
+                return {};
+            const auto close = [&]()
+            {
+                if (hash) BCryptDestroyHash(hash);
+                if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+            };
+            if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH,
+                reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &returned, 0) < 0 ||
+                objectLength == 0)
+            {
+                close();
+                return {};
+            }
+            object.resize(objectLength);
+            if (BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) < 0)
+            {
+                close();
+                return {};
+            }
+            std::ifstream input(path, std::ios::binary);
+            if (!input)
+            {
+                close();
+                return {};
+            }
+            std::array<char, 1024 * 1024> buffer{};
+            while (input)
+            {
+                input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                const auto count = input.gcount();
+                if (count > 0 && BCryptHashData(hash,
+                    reinterpret_cast<PUCHAR>(buffer.data()), static_cast<ULONG>(count), 0) < 0)
+                {
+                    close();
+                    return {};
+                }
+            }
+            if (!input.eof() || BCryptFinishHash(hash, digest.data(),
+                static_cast<ULONG>(digest.size()), 0) < 0)
+            {
+                close();
+                return {};
+            }
+            close();
+            static constexpr char digits[] = "0123456789abcdef";
+            std::string result(64, '0');
+            for (std::size_t i = 0; i < digest.size(); ++i)
+            {
+                result[i * 2] = digits[digest[i] >> 4];
+                result[i * 2 + 1] = digits[digest[i] & 0x0f];
+            }
+            return result;
+        }
+
+        bool AtomicWriteJournal(const std::filesystem::path& directory, const Journal& journal)
+        {
+            const auto path = directory / L"journal.txt";
+            const auto temporary = directory / L"journal.tmp";
+            {
+                std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+                if (!output) return false;
+                output << "GPLATFORM_PROJECT_TXN 1\n";
+                output << "state " << static_cast<unsigned>(journal.state) << '\n';
+                output << "count " << journal.entries.size() << '\n';
+                for (const auto& entry : journal.entries)
+                {
+                    output << "file " << std::quoted(ToUtf8(entry.relativePath)) << ' '
+                        << (entry.beforeExists ? 1 : 0) << ' '
+                        << std::quoted(entry.beforeHash) << ' '
+                        << (entry.afterExists ? 1 : 0) << ' '
+                        << std::quoted(entry.afterHash) << '\n';
+                }
+                output.flush();
+                if (!output) return false;
+            }
+            if (!FlushFile(temporary)) return false;
+            return MoveFileExW(temporary.c_str(), path.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+        }
+
+        bool ReadJournal(const std::filesystem::path& directory, Journal& journal)
+        {
+            std::ifstream input(directory / L"journal.txt", std::ios::binary);
+            std::string signature, key;
+            unsigned version = 0, state = 0;
+            std::size_t count = 0;
+            if (!(input >> signature >> version) || signature != "GPLATFORM_PROJECT_TXN" || version != 1 ||
+                !(input >> key >> state) || key != "state" || state > 2 ||
+                !(input >> key >> count) || key != "count" || count == 0 || count > 64)
+                return false;
+            Journal candidate;
+            candidate.state = static_cast<JournalState>(state);
+            candidate.entries.reserve(count);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                std::string encodedPath, beforeHash, afterHash;
+                unsigned beforeExists = 0, afterExists = 0;
+                if (!(input >> key >> std::quoted(encodedPath) >> beforeExists >>
+                    std::quoted(beforeHash) >> afterExists >> std::quoted(afterHash)) ||
+                    key != "file" || beforeExists > 1 || afterExists > 1)
+                    return false;
+                auto relative = FromUtf8(encodedPath);
+                if (!SafeRelative(relative)) return false;
+                if ((beforeExists && beforeHash.size() != 64) ||
+                    (afterExists && afterHash.size() != 64)) return false;
+                candidate.entries.push_back({relative.lexically_normal(),
+                    beforeExists != 0, std::move(beforeHash),
+                    afterExists != 0, std::move(afterHash)});
+            }
+            std::string trailing;
+            if (input >> trailing) return false;
+            journal = std::move(candidate);
+            return true;
+        }
+
+        bool ResolveTarget(const std::filesystem::path& root,
+            const std::filesystem::path& relative, std::filesystem::path& target)
+        {
+            if (!SafeRelative(relative)) return false;
+            std::error_code error;
+            const auto canonicalRoot = std::filesystem::canonical(root, error);
+            if (error) return false;
+            const auto parent = (canonicalRoot / relative).parent_path();
+            std::filesystem::create_directories(parent, error);
+            if (error) return false;
+            const auto canonicalParent = std::filesystem::canonical(parent, error);
+            if (error) return false;
+            const auto relativeParent = canonicalParent.lexically_relative(canonicalRoot);
+            if (relativeParent.empty() || relativeParent.is_absolute() ||
+                *relativeParent.begin() == L"..") return false;
+            target = canonicalParent / relative.filename();
+            return true;
+        }
+
+        bool CopyAndFlush(const std::filesystem::path& source,
+            const std::filesystem::path& destination)
+        {
+            std::error_code error;
+            std::filesystem::create_directories(destination.parent_path(), error);
+            if (error || !CopyFileW(source.c_str(), destination.c_str(), FALSE)) return false;
+            return FlushFile(destination);
+        }
+
+        bool CaptureBefore(const std::filesystem::path& root,
+            const std::filesystem::path& directory, Journal& journal)
+        {
+            for (std::size_t i = 0; i < journal.entries.size(); ++i)
+            {
+                auto& entry = journal.entries[i];
+                std::filesystem::path target;
+                if (!ResolveTarget(root, entry.relativePath, target)) return false;
+                std::error_code error;
+                entry.beforeExists = std::filesystem::is_regular_file(target, error);
+                if (error) return false;
+                if (!entry.beforeExists) continue;
+                entry.beforeHash = Sha256(target);
+                if (entry.beforeHash.size() != 64 ||
+                    !CopyAndFlush(target, directory / L"before" / (std::to_wstring(i) + L".bin")))
+                    return false;
+            }
+            return true;
+        }
+
+        bool CaptureAfter(const std::filesystem::path& root,
+            const std::filesystem::path& directory, Journal& journal)
+        {
+            for (std::size_t i = 0; i < journal.entries.size(); ++i)
+            {
+                auto& entry = journal.entries[i];
+                std::filesystem::path target;
+                if (!ResolveTarget(root, entry.relativePath, target)) return false;
+                std::error_code error;
+                entry.afterExists = std::filesystem::is_regular_file(target, error);
+                if (error) return false;
+                if (!entry.afterExists) continue;
+                entry.afterHash = Sha256(target);
+                if (entry.afterHash.size() != 64 ||
+                    !CopyAndFlush(target, directory / L"after" / (std::to_wstring(i) + L".bin")))
+                    return false;
+            }
+            return true;
+        }
+
+        bool RestoreBefore(const std::filesystem::path& root,
+            const std::filesystem::path& directory, const Journal& journal)
+        {
+            for (std::size_t i = 0; i < journal.entries.size(); ++i)
+            {
+                const auto& entry = journal.entries[i];
+                std::filesystem::path target;
+                if (!ResolveTarget(root, entry.relativePath, target)) return false;
+                if (!entry.beforeExists)
+                {
+                    std::error_code error;
+                    std::filesystem::remove(target, error);
+                    if (error) return false;
+                    continue;
+                }
+                const auto backup = directory / L"before" / (std::to_wstring(i) + L".bin");
+                if (Sha256(backup) != entry.beforeHash) return false;
+                auto staged = target;
+                staged += L".gptxn.restore";
+                if (!CopyAndFlush(backup, staged) ||
+                    !MoveFileExW(staged.c_str(), target.c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                {
+                    DeleteFileW(staged.c_str());
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        bool MatchesAfter(const std::filesystem::path& root, const Journal& journal)
+        {
+            for (const auto& entry : journal.entries)
+            {
+                std::filesystem::path target;
+                if (!ResolveTarget(root, entry.relativePath, target)) return false;
+                std::error_code error;
+                const bool exists = std::filesystem::is_regular_file(target, error);
+                if (error || exists != entry.afterExists) return false;
+                if (exists && Sha256(target) != entry.afterHash) return false;
+            }
+            return true;
+        }
+
+        bool PromoteCommitted(const std::filesystem::path& root)
+        {
+            const auto current = CurrentPath(root);
+            const auto last = LastPath(root);
+            std::error_code error;
+            if (std::filesystem::exists(last, error))
+            {
+                if (error) return false;
+                std::filesystem::remove_all(last, error);
+                if (error) return false;
+            }
+            return MoveFileExW(current.c_str(), last.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+        }
+    }
+
+    bool ProjectFileTransactionStore::Begin(const std::filesystem::path& projectRoot,
+        const std::vector<std::filesystem::path>& relativeFiles) noexcept
+    {
+        try
+        {
+            if (projectRoot.empty() || relativeFiles.empty() || relativeFiles.size() > 64 ||
+                !Recover(projectRoot)) return false;
+            const auto directory = CurrentPath(projectRoot);
+            std::error_code error;
+            if (std::filesystem::exists(directory, error) || error) return false;
+            std::filesystem::create_directories(directory, error);
+            if (error) return false;
+
+            Journal journal;
+            for (const auto& path : relativeFiles)
+            {
+                if (!SafeRelative(path)) return false;
+                const auto normalized = path.lexically_normal();
+                for (const auto& existing : journal.entries)
+                    if (existing.relativePath == normalized) return false;
+                journal.entries.push_back({normalized});
+            }
+            if (!CaptureBefore(projectRoot, directory, journal) ||
+                !AtomicWriteJournal(directory, journal))
+            {
+                std::filesystem::remove_all(directory, error);
+                return false;
+            }
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectFileTransactionStore::Commit(const std::filesystem::path& projectRoot) noexcept
+    {
+        try
+        {
+            const auto directory = CurrentPath(projectRoot);
+            Journal journal;
+            if (!ReadJournal(directory, journal) || journal.state != JournalState::Prepared ||
+                !CaptureAfter(projectRoot, directory, journal)) return false;
+            journal.state = JournalState::Committed;
+            if (!AtomicWriteJournal(directory, journal)) return false;
+            return PromoteCommitted(projectRoot);
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectFileTransactionStore::Recover(const std::filesystem::path& projectRoot) noexcept
+    {
+        try
+        {
+            if (projectRoot.empty()) return false;
+            const auto directory = CurrentPath(projectRoot);
+            std::error_code error;
+            if (!std::filesystem::exists(directory, error)) return !error;
+            if (error) return false;
+            Journal journal;
+            if (!ReadJournal(directory, journal)) return false;
+            if (journal.state == JournalState::Prepared)
+            {
+                if (!RestoreBefore(projectRoot, directory, journal)) return false;
+                std::filesystem::remove_all(directory, error);
+                return !error;
+            }
+            if (journal.state == JournalState::Committed)
+                return PromoteCommitted(projectRoot);
+            std::filesystem::remove_all(directory, error);
+            return !error;
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectFileTransactionStore::UndoLast(const std::filesystem::path& projectRoot) noexcept
+    {
+        try
+        {
+            const auto directory = LastPath(projectRoot);
+            Journal journal;
+            if (!ReadJournal(directory, journal) || journal.state != JournalState::Committed ||
+                !MatchesAfter(projectRoot, journal)) return false;
+            if (!RestoreBefore(projectRoot, directory, journal)) return false;
+            journal.state = JournalState::Undone;
+            return AtomicWriteJournal(directory, journal);
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectFileTransactionStore::HasPending(const std::filesystem::path& projectRoot) noexcept
+    {
+        try
+        {
+            std::error_code error;
+            return !projectRoot.empty() &&
+                std::filesystem::is_regular_file(CurrentPath(projectRoot) / L"journal.txt", error) &&
+                !error;
+        }
+        catch (...) { return false; }
+    }
+}
