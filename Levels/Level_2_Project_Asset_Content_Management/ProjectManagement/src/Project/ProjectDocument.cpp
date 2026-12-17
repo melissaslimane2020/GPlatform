@@ -89,14 +89,9 @@ namespace GPlatform::Project
             // written and their post-images have been hashed and copied.
             if (ProjectFileTransactionStore::Commit(root)) return true;
 
-            // A crash/failure between writing COMMITTED and promoting the journal
-            // is resolved by Recover(). A PREPARED journal instead restores pre-images.
-            if (ProjectFileTransactionStore::Recover(root))
-            {
-                std::error_code pendingError;
-                if (!ProjectFileTransactionStore::HasPending(root) && !pendingError)
-                    return true;
-            }
+            // Commit returns false only while the journal is still PREPARED or
+            // its COMMITTED marker could not be made durable. Restore all pre-images.
+            (void)rollback();
             return false;
         }
         catch (...) { return false; }
