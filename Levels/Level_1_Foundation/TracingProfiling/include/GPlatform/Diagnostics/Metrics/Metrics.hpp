@@ -85,6 +85,7 @@ class Histogram final : public MetricBase {
 public:
     Histogram(MetricDescriptor descriptor, std::vector<double> upperBounds)
         : MetricBase(std::move(descriptor)), upperBounds_(std::move(upperBounds)) {
+        if (upperBounds_.size() > 256) throw std::invalid_argument("Histogram supports at most 256 explicit bounds");
         if (std::any_of(upperBounds_.begin(), upperBounds_.end(),
             [](double value) { return !std::isfinite(value); }))
             throw std::invalid_argument("Histogram bounds must be finite");
@@ -145,7 +146,7 @@ private:
 class MetricRegistry final {
 public:
     explicit MetricRegistry(std::size_t maximumMetrics = 1024)
-        : maximumMetrics_((std::max)(std::size_t{1}, maximumMetrics)) {}
+        : maximumMetrics_((std::min)((std::max)(std::size_t{1}, maximumMetrics), std::size_t{4096})) {}
 
     [[nodiscard]] std::shared_ptr<Counter> GetOrCreateCounter(MetricDescriptor descriptor) {
         return GetOrCreate<Counter>(std::move(descriptor));
