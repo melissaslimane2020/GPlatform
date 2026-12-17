@@ -66,6 +66,10 @@ int main()
         "AssetRegistry stored incorrect image dimensions from MediaMetadataExtraction.");
     Require(indexedImage->metadata.sha256.size() == 64,
         "AssetRegistry, not the metadata extractor, must assign the SHA-256 content identity.");
+    AssetMetadata compatibilityMetadata{};
+    Require(ExtractAssetMetadata(imagePath, AssetType::Texture, compatibilityMetadata) &&
+        compatibilityMetadata.width == 1 && compatibilityMetadata.height == 1,
+        "AssetRegistry must retain the legacy AssetType extraction adapter during migration.");
     const auto* indexed = registry.FindByPath(L"Assets/nested/asset.bin");
     Require(indexed != nullptr, "Asset under the configured root was not indexed.");
     const std::string stableId = indexed->id;
