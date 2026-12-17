@@ -1,6 +1,8 @@
 #pragma once
 #include "Engine/Memory/Allocator.hpp"
 #include <memory_resource>
+#include <memory>
+#include <stdexcept>
 #include <new>
 namespace Engine {
 // Adapts an Engine allocator to standard C++ PMR containers. The allocator must outlive every container using this resource.
