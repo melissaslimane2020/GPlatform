@@ -55,4 +55,4 @@ Call `core.GpuLifetime().Enqueue(...)` from producer threads for operations that
 
 ### Verification status
 
-`GPlatformD3D11GpuLifetimeTests` is registered when `GPLATFORM_BUILD_TESTS=ON`. It covers worker-thread submission ordering, render-thread execution, CPU/GPU retention through an event-query fence, wrong-thread rejection, injected device-loss transition, and WARP device recreation callbacks. These tests have been added but have **not** been built or run in this change. Injected device loss validates the recovery state machine; it is not a substitute for physical driver-removal testing on hardware.
+`GPlatformD3D11GpuLifetimeTests` is registered when `GPLATFORM_BUILD_TESTS=ON`. It covers worker-thread submission ordering, render-thread execution, CPU/GPU retention through an event-query fence, wrong-thread rejection, injected device-loss transition, and device recreation callbacks through the core's hardware-first/WARP-fallback path. These tests have been added but have **not** been built or run in this change. Injected device loss validates the recovery state machine; it is not a substitute for physical driver-removal testing on hardware.
