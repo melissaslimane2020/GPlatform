@@ -57,6 +57,13 @@ namespace GPlatform::Project
             return result.position != 0;
         }
 
+        bool IsSourceWithinLimit(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
+        {
+            std::error_code error;
+            const auto size = std::filesystem::file_size(path, error);
+            return !error && size <= limits.maxSourceFileBytes;
+        }
+
         bool ResolveIndex(const int objIndex, const std::size_t count, std::size_t& resolved) noexcept
         {
             const long long index = objIndex > 0 ? static_cast<long long>(objIndex) - 1
@@ -67,14 +74,14 @@ namespace GPlatform::Project
         }
 
 #if GPLATFORM_HAS_ASSIMP
-        std::shared_ptr<TextureAsset> DecodeEmbeddedTexture(const aiTexture& embedded)
+        std::shared_ptr<TextureAsset> DecodeEmbeddedTexture(const aiTexture& embedded, const AssetImport::ImportLimits& limits)
         {
             auto texture = std::make_shared<TextureAsset>();
             if (embedded.mHeight > 0)
             {
                 if (!embedded.pcData || embedded.mWidth == 0 || embedded.mHeight == 0) return {};
                 const std::uint64_t bytes = static_cast<std::uint64_t>(embedded.mWidth) * embedded.mHeight * 4;
-                if (bytes > 256ULL * 1024ULL * 1024ULL) return {};
+                if (bytes > limits.maxDecodedImageBytes) return {};
                 texture->width = embedded.mWidth;
                 texture->height = embedded.mHeight;
                 texture->rgba8.resize(static_cast<std::size_t>(bytes));
@@ -88,7 +95,7 @@ namespace GPlatform::Project
                 return texture;
             }
             if (!embedded.pcData || embedded.mWidth == 0 ||
-                embedded.mWidth > 256U * 1024U * 1024U || embedded.mWidth > (std::numeric_limits<DWORD>::max)())
+                embedded.mWidth > limits.maxSourceFileBytes || embedded.mWidth > (std::numeric_limits<DWORD>::max)())
                 return {};
             using Microsoft::WRL::ComPtr;
             std::vector<BYTE> encoded(embedded.mWidth);
@@ -105,9 +112,9 @@ namespace GPlatform::Project
             if (FAILED(decoder->GetFrame(0, &frame))) return {};
             UINT width = 0, height = 0;
             if (FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 ||
-                width > 16384 || height > 16384) return {};
+                width > limits.maxImageDimension || height > limits.maxImageDimension) return {};
             const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
-            if (byteCount > 256ULL * 1024ULL * 1024ULL) return {};
+            if (byteCount > limits.maxDecodedImageBytes) return {};
             ComPtr<IWICFormatConverter> converter;
             if (FAILED(factory->CreateFormatConverter(&converter)) ||
                 FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
@@ -142,7 +149,7 @@ namespace GPlatform::Project
             return result;
         }
 
-        auto mesh = LoadModel(assetId);
+        auto mesh = LoadModel(assetId, limits);
         if (!mesh)
         {
             result.AddDiagnostic({AssetImport::DiagnosticSeverity::Error, AssetImport::ImportStage::Parse,
@@ -154,12 +161,12 @@ namespace GPlatform::Project
         return result;
     }
 
-    std::shared_ptr<MeshAsset> AssetPipeline::LoadModel(const std::string& assetId) const
+    std::shared_ptr<MeshAsset> AssetPipeline::LoadModel(const std::string& assetId, const AssetImport::ImportLimits& limits) const
     {
         const auto* record = m_registry.FindById(assetId);
         if (!record || (record->type != AssetType::Model && record->type != AssetType::NativeMesh)) return {};
         AssetImport::SecureAssetPathResolver pathResolver(m_projectRoot);
-        const AssetImport::ImportLimits importLimits{};
+        const AssetImport::ImportLimits importLimits = limits;
         AssetImport::ResolvedAssetFile resolvedSource;
         AssetImport::ImportDiagnostic pathDiagnostic;
         if (!pathResolver.ResolveProjectFile(record->relativePath, importLimits, resolvedSource, pathDiagnostic))
@@ -169,8 +176,8 @@ namespace GPlatform::Project
         {
             auto extension = path.extension().wstring();
             std::transform(extension.begin(), extension.end(), extension.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
-            auto mesh = record->type == AssetType::NativeMesh ? ImportNativeMesh(path)
-                : (extension == L".obj" ? ImportObj(path) : ImportInterchange(path));
+            auto mesh = record->type == AssetType::NativeMesh ? ImportNativeMesh(path, importLimits)
+                : (extension == L".obj" ? ImportObj(path, importLimits) : ImportInterchange(path, importLimits));
             if (!mesh) return std::shared_ptr<MeshAsset>{};
             for (auto& material : mesh->materials)
             {
@@ -209,17 +216,17 @@ namespace GPlatform::Project
 
                     const auto textureRelativePath = resolvedTexture.absolutePath.lexically_relative(pathResolver.ProjectRoot());
                     if (const auto* textureRecord = m_registry.FindByPath(textureRelativePath))
-                        (void)LoadTexture(textureRecord->id);
+                        (void)LoadTexture(textureRecord->id, importLimits);
                 }
             }
             return mesh;
         });
     }
 
-    std::shared_ptr<MeshAsset> AssetPipeline::ImportNativeMesh(const std::filesystem::path& path)
+    std::shared_ptr<MeshAsset> AssetPipeline::ImportNativeMesh(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
         Modeling::Mesh nativeMesh;
-        if (!Modeling::MeshSerializer::Load(nativeMesh, path)) return {};
+        if (!IsSourceWithinLimit(path, limits) || !Modeling::MeshSerializer::Load(nativeMesh, path)) return {};
         auto result = std::make_shared<MeshAsset>();
         result->sourcePath = path;
         result->vertices.reserve(nativeMesh.vertices.size());
@@ -250,9 +257,10 @@ namespace GPlatform::Project
         return result->vertices.empty() || result->indices.empty() ? std::shared_ptr<MeshAsset>{} : result;
     }
 
-    std::shared_ptr<MeshAsset> AssetPipeline::ImportInterchange(const std::filesystem::path& path)
+    std::shared_ptr<MeshAsset> AssetPipeline::ImportInterchange(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
 #if GPLATFORM_HAS_ASSIMP
+        if (!IsSourceWithinLimit(path, limits)) return {};
         Assimp::Importer importer;
         const aiScene* scene = importer.ReadFile(path.string(),
             aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_JoinIdenticalVertices |
@@ -281,7 +289,7 @@ namespace GPlatform::Project
                     {
                         const auto embeddedIndex = static_cast<unsigned long>(std::stoul(texture.C_Str() + 1));
                         if (embeddedIndex < scene->mNumTextures && scene->mTextures[embeddedIndex])
-                            material.embeddedDiffuseTexture = DecodeEmbeddedTexture(*scene->mTextures[embeddedIndex]);
+                            material.embeddedDiffuseTexture = DecodeEmbeddedTexture(*scene->mTextures[embeddedIndex], limits);
                     }
                     catch (...) {}
                 }
@@ -338,34 +346,34 @@ namespace GPlatform::Project
 #endif
     }
 
-    std::shared_ptr<TextureAsset> AssetPipeline::LoadTexture(const std::string& assetId) const
+    std::shared_ptr<TextureAsset> AssetPipeline::LoadTexture(const std::string& assetId, const AssetImport::ImportLimits& limits) const
     {
         const auto* record = m_registry.FindById(assetId);
         if (!record || record->type != AssetType::Texture) return {};
         AssetImport::SecureAssetPathResolver pathResolver(m_projectRoot);
-        const AssetImport::ImportLimits importLimits{};
+        const AssetImport::ImportLimits importLimits = limits;
         AssetImport::ResolvedAssetFile resolvedSource;
         AssetImport::ImportDiagnostic pathDiagnostic;
         if (!pathResolver.ResolveProjectFile(record->relativePath, importLimits, resolvedSource, pathDiagnostic))
             return {};
-        return m_resources.Load<TextureAsset>(resolvedSource.absolutePath, [](const std::filesystem::path& path)
+        return m_resources.Load<TextureAsset>(resolvedSource.absolutePath, [importLimits](const std::filesystem::path& path)
         {
-            return ImportTexture(path);
+            return ImportTexture(path, importLimits);
         });
     }
 
-    std::shared_ptr<MaterialDefinition> AssetPipeline::LoadMaterialById(const std::string& assetId) const
+    std::shared_ptr<MaterialDefinition> AssetPipeline::LoadMaterialById(const std::string& assetId, const AssetImport::ImportLimits& limits) const
     {
         const auto* record = m_registry.FindById(assetId);
         if (!record || record->type != AssetType::Material) return {};
-        return LoadMaterial(record->relativePath);
+        return LoadMaterial(record->relativePath, limits);
     }
 
     std::shared_ptr<MaterialDefinition> AssetPipeline::LoadMaterial(
-        const std::filesystem::path& relativePath) const
+        const std::filesystem::path& relativePath, const AssetImport::ImportLimits& limits) const
     {
         AssetImport::SecureAssetPathResolver pathResolver(m_projectRoot);
-        const AssetImport::ImportLimits importLimits{};
+        const AssetImport::ImportLimits importLimits = limits;
         AssetImport::ResolvedAssetFile resolvedSource;
         AssetImport::ImportDiagnostic pathDiagnostic;
         if (!pathResolver.ResolveProjectFile(relativePath, importLimits, resolvedSource, pathDiagnostic))
@@ -376,8 +384,9 @@ namespace GPlatform::Project
         return std::shared_ptr<MaterialDefinition>(library, &library->materials.front());
     }
 
-    std::shared_ptr<TextureAsset> AssetPipeline::ImportTexture(const std::filesystem::path& path)
+    std::shared_ptr<TextureAsset> AssetPipeline::ImportTexture(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
+        if (!IsSourceWithinLimit(path, limits)) return {};
         using Microsoft::WRL::ComPtr;
         ComPtr<IWICImagingFactory> factory;
         if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
@@ -472,8 +481,9 @@ namespace GPlatform::Project
         return material;
     }
 
-    std::shared_ptr<MeshAsset> AssetPipeline::ImportObj(const std::filesystem::path& path)
+    std::shared_ptr<MeshAsset> AssetPipeline::ImportObj(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
+        if (!IsSourceWithinLimit(path, limits)) return {};
         std::ifstream input(path);
         if (!input) return {};
         std::vector<Vec3> positions;
