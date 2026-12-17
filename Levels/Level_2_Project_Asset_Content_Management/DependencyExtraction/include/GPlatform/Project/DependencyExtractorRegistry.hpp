@@ -7,6 +7,7 @@
 #include <functional>
 #include <string>
 #include <utility>
+#include <stop_token>
 #include <vector>
 
 namespace GPlatform::Project
@@ -28,7 +29,7 @@ namespace GPlatform::Project
         using FileReadCallback = std::function<bool(const std::filesystem::path& projectRelativePath,
             std::vector<std::byte>& bytes, std::string& error)>;
         using SecureExtractor = std::function<bool(const std::filesystem::path& projectRoot,
-            const std::filesystem::path& assetPath, const FileReadCallback& read,
+            const std::filesystem::path& assetPath, const FileReadCallback& read, std::stop_token cancellation,
             std::vector<AssetDependencyReference>&, std::string&)>;
 
         DependencyExtractorRegistry();
@@ -41,7 +42,8 @@ namespace GPlatform::Project
         // It deliberately fails if only an unsafe legacy extractor is registered.
         [[nodiscard]] bool ExtractSecure(AssetType type, const std::filesystem::path& projectRoot,
             const std::filesystem::path& assetPath, const FileReadCallback& read,
-            std::vector<AssetDependencyReference>& dependencies, std::string& error) const;
+            std::vector<AssetDependencyReference>& dependencies, std::string& error,
+            std::stop_token cancellation = {}) const;
 
     private:
         std::vector<std::pair<AssetType, Extractor>> m_extractors;
