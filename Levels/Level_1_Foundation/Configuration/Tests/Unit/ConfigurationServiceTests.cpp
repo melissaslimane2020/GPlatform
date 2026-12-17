@@ -9,6 +9,8 @@
 #include <string>
 #include <system_error>
 #include <string_view>
+#include <thread>
+#include <vector>
 
 using namespace GPlatform::Configuration;
 
@@ -150,8 +152,17 @@ void TestFileStoreCanReplaceExistingConfiguration() {
     const auto loaded = store->Load();
     assert(loaded);
     assert(loaded.Value().values == second.values);
-
+    assert(loaded.Value().revision == 2);
+    {
+        std::ofstream corrupt(filePath, std::ios::binary | std::ios::trunc);
+        corrupt << "truncated snapshot";
+    }
+    const auto recovered = store->Load();
+    assert(recovered);
+    assert(recovered.Value().revision == 1);
+    assert(recovered.Value().values.at("generation") == ConfigurationValue(std::int64_t{1}));
     std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
 }
 
 void TestFileStoreRejectsOversizedInputBeforeParsing() {
@@ -172,6 +183,47 @@ void TestFileStoreRejectsOversizedInputBeforeParsing() {
     std::filesystem::remove(filePath, cleanupError);
 }
 
+
+void TestConcurrentSavesUseIndependentTemporaryFiles() {
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "gplatform_configuration_concurrent_test.gpc";
+    std::error_code cleanupError;
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+    auto store = CreateFileConfigurationStore(filePath.string());
+    std::vector<std::thread> writers;
+    for (std::int64_t i = 1; i <= 8; ++i) {
+        writers.emplace_back([store, i] {
+            ConfigurationSnapshot snapshot;
+            snapshot.revision = static_cast<std::uint64_t>(i);
+            snapshot.values.emplace("writer", ConfigurationValue(i));
+            assert(store->Save(snapshot));
+        });
+    }
+    for (auto& writer : writers) writer.join();
+    const auto loaded = store->Load();
+    assert(loaded);
+    assert(loaded.Value().revision >= 1 && loaded.Value().revision <= 8);
+    const auto writer = std::get<std::int64_t>(loaded.Value().values.at("writer").Data());
+    assert(writer >= 1 && writer <= 8);
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+}
+
+void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
+    const auto missingParent = std::filesystem::temp_directory_path() /
+                               "gplatform_configuration_missing_parent" / "settings.gpc";
+    std::error_code cleanupError;
+    std::filesystem::remove_all(missingParent.parent_path(), cleanupError);
+    auto store = CreateFileConfigurationStore(missingParent.string());
+    ConfigurationSnapshot snapshot;
+    snapshot.revision = 9;
+    snapshot.values.emplace("must-not-appear", ConfigurationValue(true));
+    const auto saved = store->Save(snapshot);
+    assert(!saved);
+    assert(!std::filesystem::exists(missingParent));
+}
+
 void TestNonFiniteNumbersCannotBeSerialized() {
     ConfigurationValue::Object values;
     values.emplace("not-a-number", ConfigurationValue(std::numeric_limits<double>::quiet_NaN()));
@@ -189,6 +241,8 @@ int main() {
     TestLegacyV1ConfigurationRemainsReadable();
     TestFileStoreCanReplaceExistingConfiguration();
     TestFileStoreRejectsOversizedInputBeforeParsing();
+    TestConcurrentSavesUseIndependentTemporaryFiles();
+    TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
     TestNonFiniteNumbersCannotBeSerialized();
     return 0;
 }
