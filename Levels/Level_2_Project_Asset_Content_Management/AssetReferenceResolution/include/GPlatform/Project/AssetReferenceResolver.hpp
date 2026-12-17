@@ -2,13 +2,17 @@
 
 #include "GPlatform/Project/AssetRegistry.hpp"
 
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace GPlatform::Project
 {
+    // Existing values remain in their original order for source/serialized compatibility.
     enum class AssetReferenceStatus : std::uint8_t
     {
         ResolvedByGuid,
@@ -18,12 +22,15 @@ namespace GPlatform::Project
         Ambiguous,
         TypeMismatch,
         ContentMismatch,
-        UnsafePath
+        UnsafePath,
+        HashMalformed,
+        HashUnavailable,
+        InvalidRegistryContext,
+        IoError
     };
 
     // A durable reference stores identity first and recovery hints second.
-    // contentSha256 is optional for legacy references; when present it is
-    // mandatory evidence for path/content recovery.
+    // SHA-256 is optional for legacy references; when present it is mandatory evidence.
     struct AssetReference
     {
         std::string assetGuid;
@@ -31,6 +38,18 @@ namespace GPlatform::Project
         std::filesystem::path lastKnownRelativePath;
         std::string contentSha256;
     };
+
+    // Conservative by default: an existing GUID with conflicting evidence is terminal.
+    // Recovery is permitted only after the primary GUID is absent, unless an explicit
+    // migration caller opts into recovery after an identity conflict.
+    struct ResolutionPolicy
+    {
+        bool allowLegacyPath = true;
+        bool allowContentRecovery = true;
+        bool allowRecoveryAfterGuidConflict = false;
+    };
+
+    [[nodiscard]] std::optional<std::string> NormalizeSha256(std::string_view value) noexcept;
 
     struct AssetReferenceResolution
     {
@@ -46,9 +65,9 @@ namespace GPlatform::Project
         }
     };
 
-    // Resolves stale references against the project's current registry snapshot.
-    // It never guesses between duplicate-content candidates and never accepts
-    // absolute/traversal paths or files outside the project asset directory.
+    // Resolves references against the current registry contents. Path validation here
+    // is a preflight only; consumers requiring TOCTOU resistance must use the secure-open
+    // contract added by the platform adapter before reading the asset.
     class AssetReferenceResolver final
     {
     public:
@@ -56,24 +75,26 @@ namespace GPlatform::Project
             std::filesystem::path projectRoot,
             std::filesystem::path assetDirectory);
 
-        [[nodiscard]] AssetReferenceResolution Resolve(const AssetReference& reference) const noexcept;
+        [[nodiscard]] bool IsContextValid() const noexcept { return m_contextValid; }
 
-        // Updates the durable GUID/path/hash only after an unambiguous successful
-        // resolution. On failure the input reference is left untouched.
+        [[nodiscard]] AssetReferenceResolution Resolve(const AssetReference& reference,
+            const ResolutionPolicy& policy = {}) const noexcept;
+
         [[nodiscard]] bool ResolveAndRebind(AssetReference& reference,
-            AssetReferenceResolution* resolution = nullptr) const noexcept;
+            AssetReferenceResolution* resolution = nullptr,
+            const ResolutionPolicy& policy = {}) const noexcept;
 
         [[nodiscard]] std::vector<AssetReferenceResolution> Validate(
-            const std::vector<AssetReference>& references) const;
+            const std::vector<AssetReference>& references,
+            const ResolutionPolicy& policy = {}) const;
 
     private:
         [[nodiscard]] bool IsSafeExistingAssetPath(
             const std::filesystem::path& relativePath) const noexcept;
-        [[nodiscard]] bool Matches(const AssetRecord& asset,
-            const AssetReference& reference) const noexcept;
 
         const AssetRegistry& m_registry;
         std::filesystem::path m_projectRoot;
         std::filesystem::path m_assetRoot;
+        bool m_contextValid = false;
     };
 }
