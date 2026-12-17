@@ -21,6 +21,16 @@
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
 
 
+## 2026-12-17 — Snapshot-backed asynchronous runtime loading
+
+- Added `SnapshotAssetLoader`, which loads model/material/texture CPU payloads using a retained immutable `AssetRegistrySnapshot` and copied project root. It never dereferences mutable `GameRuntime`, `AssetRegistry`, or `ResourceManager` state from a worker.
+- Added sandbox-validated material-library and diffuse-texture dependency resolution for imported meshes, reusing the existing `AssetPipeline` import functions.
+- Added `GameRuntime::CaptureAssetSnapshot()` to capture the registry snapshot, project root, and asset revision on the runtime owner thread.
+- Migrated Level 5 `RuntimeAssetResolver` to submit `ResourceRuntimeCache` requests and poll non-blocking status during frame synchronization; synchronous `Load*Asset` calls were removed from that frame path.
+- Added explicit resolver-held `ResourceLease` objects so cache eviction cannot drop the CPU residency lease while renderer-owned resources are still referenced.
+- Registered `SnapshotAssetLoader.cpp` in `GPlatformRuntime`.
+- Build, CTest, runtime, GPU, sanitizer, and benchmark execution remain unverified and are not claimed.
+
 ## 2026-12-17
 
 - Added the first implemented CPU runtime residency core: typed resource keys/states/errors, bounded priority worker queue, in-flight deduplication, shared-future requests, RAII leases, project-epoch invalidation, retryable failures, CPU budget accounting, and safe eviction of unleased payloads.
