@@ -115,7 +115,18 @@ namespace GPlatform::Runtime
                     m_currentPhase = FramePhase::ParallelTasks;
                     {
                         Diagnostics::SpanScope tasksTrace(m_tracer, "Runtime.ParallelTasks");
-                        result.parallelTasks = taskCoordinator->Execute(*jobSystem);
+                        const Core::RuntimeTaskExecutionWrapper wrapTask =
+                            [this](const std::string& taskName, std::function<void()> task)
+                            {
+                                return Diagnostics::BindTraceContext(
+                                    [this, taskName, task = std::move(task)]() mutable
+                                    {
+                                        Diagnostics::SpanScope taskTrace(m_tracer,
+                                            std::string("Runtime.Task.") + taskName);
+                                        task();
+                                    });
+                            };
+                        result.parallelTasks = taskCoordinator->Execute(*jobSystem, wrapTask);
                     }
                     m_diagnostics.RecordPhase("ParallelTasks", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - phaseStarted).count());
                 }
