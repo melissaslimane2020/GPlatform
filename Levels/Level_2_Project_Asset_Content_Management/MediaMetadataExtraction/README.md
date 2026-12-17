@@ -15,6 +15,7 @@ MediaMetadataExtraction is the authoritative Level 2 owner of the media metadata
 - Duration overrun is detected after a synchronous provider returns. It is not a hard provider interruption.
 - SHA-256 remains owned and computed by AssetRegistry. The extractor never invents or overwrites it.
 - The old bool adapter remains available to existing callers, now taking the module-owned MediaKind.
+- AssetRegistry's existing security test now includes a WIC-backed PNG integration fixture and verifies registry-owned SHA-256 assignment; provenance remains available on direct typed results and is not yet persisted by AssetRegistry.
 
 ## Public contract
 
