@@ -47,8 +47,14 @@ AssetImportFileWatcher::~AssetImportFileWatcher() { Stop(); }
 
 bool AssetImportFileWatcher::Start()
 {
-    std::scoped_lock lock(m_mutex);
+    std::unique_lock lock(m_mutex);
     if(m_running.load(std::memory_order_acquire)) return true;
+    if(m_thread.joinable()) {
+        auto previous=std::move(m_thread);
+        lock.unlock();
+        previous.join();
+        lock.lock();
+    }
     if(m_root.empty() || !m_callback) return false;
     HANDLE directory=CreateFileW(m_root.c_str(),FILE_LIST_DIRECTORY,
         FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
