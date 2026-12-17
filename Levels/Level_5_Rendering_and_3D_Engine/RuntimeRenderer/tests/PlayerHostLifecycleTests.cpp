@@ -24,6 +24,8 @@ int main()
         assert(host.Runtime().GetState() == GPlatform::Runtime::GameRuntimeState::Uninitialized);
 
         assert(host.Run() == EXIT_FAILURE);
+        host.RequestStop();
+        assert(!host.IsRunning());
         host.Shutdown();
         host.Shutdown(); // shutdown is idempotent
     }
