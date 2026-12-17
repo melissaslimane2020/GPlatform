@@ -473,7 +473,10 @@ namespace GPlatform::Project
             const aiMaterial* source = scene->mMaterials[materialIndex];
             MaterialDefinition material;
             aiString name;
-            if (AI_SUCCESS == source->Get(AI_MATKEY_NAME, name)) material.name = name.C_Str();
+            if (AI_SUCCESS == source->Get(AI_MATKEY_NAME, name) && name.length > 0)
+                material.name = name.C_Str();
+            else
+                material.name = "Material_" + std::to_string(materialIndex);
             aiColor3D diffuse(1.0f, 1.0f, 1.0f);
             if (AI_SUCCESS == source->Get(AI_MATKEY_COLOR_DIFFUSE, diffuse))
                 material.diffuseColor = {diffuse.r, diffuse.g, diffuse.b};
