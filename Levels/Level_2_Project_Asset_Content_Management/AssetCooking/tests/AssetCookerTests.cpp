@@ -36,6 +36,38 @@ namespace
         return output.good();
     }
 
+    bool WriteVersionThreePackage(const std::filesystem::path& package, bool corruptDigest)
+    {
+        std::ofstream output(package, std::ios::binary | std::ios::trunc);
+        if (!output) return false;
+        constexpr std::array<char, 8> magic{'G','P','A','C','K','0','1','\\0'};
+        constexpr std::uint32_t version = 3;
+        constexpr std::uint32_t entryCount = 1;
+        const std::string entryPath = "Assets/version-three.bin";
+        const std::string payload = "version-three-payload";
+        const std::string digest = corruptDigest
+            ? std::string(64, '0')
+            : "669e202014fb0bde14e986c12b6f7d8680d1afc294cde77abd07f50d0e097687";
+        const auto pathSize = static_cast<std::uint32_t>(entryPath.size());
+        const auto payloadSize = static_cast<std::uint64_t>(payload.size());
+        constexpr std::array<char, 4> manifestMarker{'G','P','M','F'};
+        constexpr std::uint64_t emptyManifestSize = 0;
+        const std::string emptyManifestDigest =
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        output.write(magic.data(), static_cast<std::streamsize>(magic.size()));
+        if (!WriteValue(output, version) || !WriteValue(output, entryCount) ||
+            !WriteValue(output, pathSize) || !WriteValue(output, payloadSize))
+            return false;
+        output.write(digest.data(), static_cast<std::streamsize>(digest.size()));
+        output.write(entryPath.data(), static_cast<std::streamsize>(entryPath.size()));
+        output.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+        if (!WriteValue(output, manifestMarker) || !WriteValue(output, emptyManifestSize))
+            return false;
+        output.write(emptyManifestDigest.data(), static_cast<std::streamsize>(emptyManifestDigest.size()));
+        output.flush();
+        return output.good();
+    }
+
     std::filesystem::path MakeTestRoot()
     {
         const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -80,6 +112,27 @@ int main()
     { cleanup(); return 10; }
     if (!ReadEquals(versionTwoOutput / "Assets/version-two.bin", "version-two-payload"))
     { cleanup(); return 11; }
+
+    const auto versionThreePackage = root / "version-three.gpack";
+    const auto versionThreeOutput = root / "version-three-output";
+    if (!WriteVersionThreePackage(versionThreePackage, false))
+    { cleanup(); return 12; }
+    error.clear();
+    if (!GPlatform::Project::AssetCooker::ExtractPackage(versionThreePackage, versionThreeOutput, &error))
+    { cleanup(); return 13; }
+    if (!ReadEquals(versionThreeOutput / "Assets/version-three.bin", "version-three-payload"))
+    { cleanup(); return 14; }
+
+    const auto corruptVersionThreePackage = root / "corrupt-version-three.gpack";
+    const auto corruptVersionThreeOutput = root / "corrupt-version-three-output";
+    if (!WriteVersionThreePackage(corruptVersionThreePackage, true))
+    { cleanup(); return 15; }
+    error.clear();
+    if (GPlatform::Project::AssetCooker::ExtractPackage(
+        corruptVersionThreePackage, corruptVersionThreeOutput, &error))
+    { cleanup(); return 16; }
+    if (std::filesystem::exists(corruptVersionThreeOutput))
+    { cleanup(); return 17; }
 
     const auto traversalPackage = root / "traversal.gpack";
     const auto traversalOutput = root / "traversal-output";
