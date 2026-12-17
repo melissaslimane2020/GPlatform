@@ -33,7 +33,7 @@ Result<void> MemoryManager::create_pool(std::string name,std::size_t block,std::
  auto reservation=governor_.try_reserve(category,bytes);
  if(!reservation)return Result<void>::failure(ErrorCode::Internal,"Resource quota rejected pool backing storage",name);
  std::unique_ptr<PoolAllocator> p;
- try{p=std::make_unique<PoolAllocator>(block,count);}catch(const std::exception& e){return Result<void>::failure(ErrorCode::Internal,e.what(),name);}
+ try{p=std::make_unique<PoolAllocator>(block,count,heap_);}catch(const std::exception& e){return Result<void>::failure(ErrorCode::Internal,e.what(),name);}
  std::lock_guard l(mutex_);
  if(pools_.contains(name))return Result<void>::failure(ErrorCode::AlreadyExists,"Pool already exists",name);
  pools_.emplace(std::move(name),PoolEntry{std::move(reservation),std::move(p)});
@@ -62,6 +62,16 @@ std::size_t MemoryManager::live_bytes()const{
 }
 std::vector<std::pair<void*,AllocationRecord>> MemoryManager::leaks()const{
  auto result=tracked_.leaks();std::lock_guard l(categorized_mutex_);result.reserve(result.size()+categorized_live_.size());for(const auto& [p,a]:categorized_live_)result.emplace_back(p,a.record);return result;
+}
+std::optional<MemoryManager::PoolSnapshot>
+MemoryManager::pool_snapshot(std::string_view name) const {
+ std::lock_guard lock(mutex_);
+ auto it = pools_.find(name);
+ if (it == pools_.end()) return std::nullopt;
+ const auto stats = it->second.allocator->snapshot();
+ return PoolSnapshot{it->first, stats.backing_bytes, stats.capacity_blocks,
+  stats.available_blocks, stats.in_use_blocks, stats.peak_in_use_blocks,
+  stats.acquire_failures};
 }
 PoolAllocator* MemoryManager::pool(std::string_view name)noexcept{std::lock_guard l(mutex_);auto i=pools_.find(name);return i==pools_.end()?nullptr:i->second.allocator.get();}
 void* MemoryManager::allocate_from_pool(std::string_view name,std::size_t n,std::size_t a)noexcept{auto* p=pool(name);return p?p->allocate(n,a):nullptr;}
