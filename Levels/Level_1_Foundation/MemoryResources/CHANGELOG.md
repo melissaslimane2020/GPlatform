@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Connected MemoryConfig global budget/default arena capacity and max resource count to the concrete managers; removed unused diagnostics switches.
 - Added process-unique registry identity to typed resource handles and reject cross-registry get/destroy operations.
 - Backed Governor reservations with a shared accounting control block so reservations can safely outlive the governor facade; snapshots now distinguish cumulative and active reservations.
 - Registered MemoryModule, BudgetAllocator, MemoryIntegration, and MemorySafety executables with CTest and kept assertions enabled in Release configurations.
