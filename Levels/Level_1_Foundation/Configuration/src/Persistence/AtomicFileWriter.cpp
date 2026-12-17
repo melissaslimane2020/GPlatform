@@ -79,7 +79,7 @@ bool FlushFile(const std::filesystem::path& path) {
     ::CloseHandle(handle);
     return ok;
 #else
-    const int fd = ::open(path.c_str(), O_RDONLY);
+    const int fd = ::open(path.c_str(), O_RDWR);
     if (fd < 0) return false;
     const int result = ::fsync(fd);
     ::close(fd);
