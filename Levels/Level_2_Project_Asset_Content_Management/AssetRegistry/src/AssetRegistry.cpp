@@ -49,7 +49,7 @@ namespace GPlatform::Project
 
     namespace
     {
-        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 5";
+        constexpr char IndexHeader[] = "# GPLATFORM_ASSET_INDEX 6";
 
         std::wstring PathFromUtf8(const std::string& value)
         {
@@ -136,7 +136,40 @@ namespace GPlatform::Project
             AssetMetadata metadata;
         };
 
-        void ReadMetadataTail(std::istringstream& record, AssetMetadata& metadata)
+        std::string EncodeBytes(const std::vector<std::uint8_t>& bytes)
+        {
+            static constexpr char digits[] = "0123456789abcdef";
+            std::string encoded(bytes.size() * 2, '\0');
+            for (std::size_t i = 0; i < bytes.size(); ++i)
+            {
+                encoded[i * 2] = digits[bytes[i] >> 4];
+                encoded[i * 2 + 1] = digits[bytes[i] & 0x0f];
+            }
+            return encoded;
+        }
+
+        bool DecodeBytes(const std::string& encoded, std::vector<std::uint8_t>& bytes)
+        {
+            if ((encoded.size() & 1U) != 0 || encoded.size() > 8U * 1024U * 1024U) return false;
+            const auto digit = [](char value) -> int
+            {
+                if (value >= '0' && value <= '9') return value - '0';
+                if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+                if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+                return -1;
+            };
+            bytes.resize(encoded.size() / 2);
+            for (std::size_t i = 0; i < bytes.size(); ++i)
+            {
+                const int high = digit(encoded[i * 2]);
+                const int low = digit(encoded[i * 2 + 1]);
+                if (high < 0 || low < 0) return false;
+                bytes[i] = static_cast<std::uint8_t>((high << 4) | low);
+            }
+            return true;
+        }
+
+        void ReadMetadataTail(std::istringstream& record, AssetMetadata& metadata, bool extended)
         {
             unsigned image = 0, media = 0;
             record >> metadata.duration100ns >> metadata.width >> metadata.height
@@ -144,29 +177,103 @@ namespace GPlatform::Project
                 >> metadata.audioSampleRate >> metadata.audioChannels >> metadata.audioBitsPerSample
                 >> std::quoted(metadata.videoCodec) >> std::quoted(metadata.audioCodec)
                 >> image >> media;
-            if (record) {
-                metadata.imageMetadataAvailable = image != 0;
-                metadata.mediaMetadataAvailable = media != 0;
-                if (record >> std::quoted(metadata.sha256)) {
-                    std::size_t tagCount = 0;
-                    if (record >> tagCount && tagCount <= 4096) {
-                        for (std::size_t i = 0; i < tagCount; ++i) {
-                            std::string key, value;
-                            if (!(record >> std::quoted(key) >> std::quoted(value))) break;
-                            metadata.metadataTags.emplace_back(std::move(key), std::move(value));
-                        }
-                    }
-                    std::size_t streamCount = 0;
-                    if (record >> streamCount && streamCount <= 4096) {
-                        for (std::size_t i = 0; i < streamCount; ++i) {
-                            MediaStreamMetadata stream{};
-                            if (!(record >> stream.streamIndex >> std::quoted(stream.majorType) >> std::quoted(stream.codec)
-                                >> stream.width >> stream.height >> stream.frameRateNumerator >> stream.frameRateDenominator
-                                >> stream.sampleRate >> stream.channels >> stream.bitsPerSample)) break;
-                            metadata.streams.push_back(std::move(stream));
-                        }
-                    }
+            if (!record) return;
+            metadata.imageMetadataAvailable = image != 0;
+            metadata.mediaMetadataAvailable = media != 0;
+            if (!(record >> std::quoted(metadata.sha256))) return;
+            std::size_t tagCount = 0;
+            if (!(record >> tagCount) || tagCount > 4096) return;
+            for (std::size_t i = 0; i < tagCount; ++i)
+            {
+                std::string key, value;
+                if (!(record >> std::quoted(key) >> std::quoted(value))) return;
+                metadata.metadataTags.emplace_back(std::move(key), std::move(value));
+            }
+            std::size_t streamCount = 0;
+            if (!(record >> streamCount) || streamCount > 4096) return;
+            for (std::size_t i = 0; i < streamCount; ++i)
+            {
+                MediaStreamMetadata stream{};
+                if (!(record >> stream.streamIndex >> std::quoted(stream.majorType) >> std::quoted(stream.codec)
+                    >> stream.width >> stream.height >> stream.frameRateNumerator >> stream.frameRateDenominator
+                    >> stream.sampleRate >> stream.channels >> stream.bitsPerSample)) return;
+                metadata.streams.push_back(std::move(stream));
+            }
+            if (!extended) return;
+
+            std::size_t typedCount = 0;
+            if (!(record >> typedCount) || typedCount > 4096) return;
+            for (std::size_t i = 0; i < typedCount; ++i)
+            {
+                MetadataTag tag{};
+                unsigned type = 0;
+                if (!(record >> std::quoted(tag.nameSpace) >> std::quoted(tag.key) >>
+                    std::quoted(tag.sourceType) >> type)) return;
+                switch (type)
+                {
+                case 0:
+                {
+                    std::string value;
+                    if (!(record >> std::quoted(value))) return;
+                    tag.value = std::move(value);
+                    break;
                 }
+                case 1:
+                {
+                    std::int64_t value = 0;
+                    if (!(record >> value)) return;
+                    tag.value = value;
+                    break;
+                }
+                case 2:
+                {
+                    std::uint64_t value = 0;
+                    if (!(record >> value)) return;
+                    tag.value = value;
+                    break;
+                }
+                case 3:
+                {
+                    double value = 0;
+                    if (!(record >> value)) return;
+                    tag.value = value;
+                    break;
+                }
+                case 4:
+                {
+                    unsigned value = 0;
+                    if (!(record >> value) || value > 1) return;
+                    tag.value = value != 0;
+                    break;
+                }
+                case 5:
+                {
+                    std::string encoded;
+                    std::vector<std::uint8_t> value;
+                    if (!(record >> std::quoted(encoded)) || !DecodeBytes(encoded, value)) return;
+                    tag.value = std::move(value);
+                    break;
+                }
+                default: return;
+                }
+                if (!(record >> std::quoted(tag.rawText))) return;
+                metadata.typedMetadataTags.push_back(std::move(tag));
+            }
+
+            std::size_t provenanceCount = 0;
+            if (!(record >> provenanceCount) || provenanceCount > 8192) return;
+            for (std::size_t i = 0; i < provenanceCount; ++i)
+            {
+                MetadataFieldProvenance field{};
+                unsigned status = 0, hasStream = 0;
+                if (!(record >> std::quoted(field.fieldName) >> std::quoted(field.providerId)
+                    >> std::quoted(field.sourceNamespace) >> std::quoted(field.sourceKey)
+                    >> std::quoted(field.rawValue) >> std::quoted(field.normalizedValue)
+                    >> std::quoted(field.unit) >> status >> hasStream >> field.sourceStreamIndex) ||
+                    status > static_cast<unsigned>(MetadataFieldStatus::Invalid) || hasStream > 1) return;
+                field.status = static_cast<MetadataFieldStatus>(status);
+                field.hasSourceStreamIndex = hasStream != 0;
+                metadata.fieldProvenance.push_back(std::move(field));
             }
         }
 
@@ -188,7 +295,35 @@ namespace GPlatform::Project
                     << ' ' << stream.width << ' ' << stream.height << ' ' << stream.frameRateNumerator
                     << ' ' << stream.frameRateDenominator << ' ' << stream.sampleRate << ' ' << stream.channels
                     << ' ' << stream.bitsPerSample;
+
+            file << ' ' << metadata.typedMetadataTags.size();
+            for (const auto& tag : metadata.typedMetadataTags)
+            {
+                file << ' ' << std::quoted(tag.nameSpace) << ' ' << std::quoted(tag.key)
+                    << ' ' << std::quoted(tag.sourceType) << ' ' << tag.value.index() << ' ';
+                std::visit([&file](const auto& value)
+                {
+                    using T = std::decay_t<decltype(value)>;
+                    if constexpr (std::is_same_v<T, std::string>)
+                        file << std::quoted(value);
+                    else if constexpr (std::is_same_v<T, std::vector<std::uint8_t>>)
+                        file << std::quoted(EncodeBytes(value));
+                    else if constexpr (std::is_same_v<T, bool>)
+                        file << (value ? 1 : 0);
+                    else
+                        file << value;
+                }, tag.value);
+                file << ' ' << std::quoted(tag.rawText);
+            }
+            file << ' ' << metadata.fieldProvenance.size();
+            for (const auto& field : metadata.fieldProvenance)
+                file << ' ' << std::quoted(field.fieldName) << ' ' << std::quoted(field.providerId)
+                    << ' ' << std::quoted(field.sourceNamespace) << ' ' << std::quoted(field.sourceKey)
+                    << ' ' << std::quoted(field.rawValue) << ' ' << std::quoted(field.normalizedValue)
+                    << ' ' << std::quoted(field.unit) << ' ' << static_cast<unsigned>(field.status)
+                    << ' ' << (field.hasSourceStreamIndex ? 1 : 0) << ' ' << field.sourceStreamIndex;
         }
+
     }
 
     const AssetRecord* AssetRegistrySnapshot::FindById(const std::string& id) const noexcept
@@ -282,8 +417,10 @@ namespace GPlatform::Project
                 std::string recordLine;
                 if (!std::getline(file, recordLine)) return false;
 
+                const std::string previousHeader = "# GPLATFORM_ASSET_INDEX 5";
                 const std::string legacyHeader = "# GPLATFORM_ASSET_INDEX 4";
-                if (recordLine == IndexHeader)
+                const bool extendedMetadata = recordLine == IndexHeader;
+                if (extendedMetadata || recordLine == previousHeader)
                 {
                     if (!std::getline(file, recordLine)) return false;
                     std::istringstream identity(recordLine);
@@ -311,7 +448,7 @@ namespace GPlatform::Project
                     if (record >> storedType >> metadata.sizeBytes >> metadata.modifiedTime) {
                         metadata.type = storedType <= static_cast<unsigned>(AssetType::Video)
                             ? static_cast<AssetType>(storedType) : AssetType::Unknown;
-                        ReadMetadataTail(record, metadata.metadata);
+                        ReadMetadataTail(record, metadata.metadata, extendedMetadata);
                     }
                     known.insert_or_assign(storedPath.lexically_normal().generic_wstring(), std::move(metadata));
                 }
