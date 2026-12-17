@@ -5,6 +5,14 @@
 #include "GPlatform/Scene/WorldHierarchyManager.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <mutex>
+#include <set>
+#include <system_error>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -53,6 +61,7 @@ namespace GPlatform::Scene
             if (scene.id.empty()) return Failure("Cannot snapshot a scene without a stable ID.");
             if (snapshotId.empty()) return Failure("Snapshot ID cannot be empty.");
 
+            std::scoped_lock lock(m_mutex);
             auto& history = m_histories[scene.id];
             if (history.byId.count(snapshotId))
                 return Failure("Snapshot ID already exists in this scene history.");
@@ -74,12 +83,17 @@ namespace GPlatform::Scene
             stored.info.parentSnapshotId = history.snapshots.empty()
                 ? std::string{} : history.snapshots.back().info.id;
             stored.info.sourceCursor = stats.toCursor;
-            stored.info.checksum = Hash(output.str());
+            const std::string payload = output.str();
+            stored.info.checksum = Hash(payload);
             stored.info.changedEntities = stats.changedEntities;
             stored.info.deletedEntities = stats.deletedEntities;
-            stored.info.payloadBytes = output.str().size();
+            stored.info.payloadBytes = payload.size();
             stored.info.baseline = history.snapshots.empty();
-            stored.delta = output.str();
+            stored.delta = payload;
+
+            std::string storageError;
+            if (!m_storageDirectory.empty() && !WriteSnapshotFile(stored, storageError))
+                return Failure("Could not durably publish snapshot: " + storageError);
 
             history.cursor = stats.toCursor;
             history.sourceWorldId = scene.world.GetWorldId();
@@ -92,6 +106,7 @@ namespace GPlatform::Scene
         [[nodiscard]] bool Restore(Scene& destination, const std::string& snapshotId,
             std::string* error = nullptr) const
         {
+            std::scoped_lock lock(m_mutex);
             try
             {
                 if (!m_serializer) throw std::runtime_error("Snapshot system has no world serializer.");
@@ -157,6 +172,7 @@ namespace GPlatform::Scene
         [[nodiscard]] std::vector<DifferentialSceneSnapshotInfo> List(
             const std::string& sceneId) const
         {
+            std::scoped_lock lock(m_mutex);
             std::vector<DifferentialSceneSnapshotInfo> result;
             const auto found = m_histories.find(sceneId);
             if (found == m_histories.end()) return result;
@@ -169,6 +185,7 @@ namespace GPlatform::Scene
         [[nodiscard]] bool RemoveLeaf(const std::string& sceneId,
             const std::string& snapshotId, std::string* error = nullptr)
         {
+            std::scoped_lock lock(m_mutex);
             const auto found = m_histories.find(sceneId);
             if (found == m_histories.end() || found->second.snapshots.empty())
             {
@@ -200,7 +217,124 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool ClearHistory(const std::string& sceneId) noexcept
         {
-            return m_histories.erase(sceneId) != 0;
+            std::scoped_lock lock(m_mutex);
+            const auto found = m_histories.find(sceneId);
+            if (found == m_histories.end()) return false;
+            if (!m_storageDirectory.empty())
+            {
+                std::error_code ec;
+                for (const auto& snapshot : found->second.snapshots)
+                {
+                    std::filesystem::remove(SnapshotPath(snapshot.info.sceneId, snapshot.info.id), ec);
+                    if (ec) return false;
+                }
+            }
+            m_histories.erase(found);
+            return true;
+        }
+
+        // Opens an existing durable store. Every committed .gssnap file is parsed
+        // and verified before any in-memory history is replaced. Temporary files
+        // are treated as uncommitted writes and removed during recovery.
+        [[nodiscard]] bool OpenStorage(const std::filesystem::path& directory,
+            std::string* error = nullptr)
+        {
+            std::scoped_lock lock(m_mutex);
+            try
+            {
+                if (directory.empty()) throw std::runtime_error("Snapshot storage directory is empty.");
+                std::error_code ec;
+                std::filesystem::create_directories(directory, ec);
+                if (ec) throw std::runtime_error("Cannot create snapshot storage directory: " + ec.message());
+
+                std::map<std::string, std::vector<StoredSnapshot>> recovered;
+                for (std::filesystem::directory_iterator it(directory, ec), end; it != end && !ec; it.increment(ec))
+                {
+                    if (!it->is_regular_file(ec) || ec) continue;
+                    const auto extension = it->path().extension().string();
+                    if (extension == ".tmp")
+                    {
+                        std::filesystem::remove(it->path(), ec);
+                        if (ec) throw std::runtime_error("Cannot remove abandoned snapshot temporary file: " + ec.message());
+                        continue;
+                    }
+                    if (extension != ".gssnap") continue;
+                    StoredSnapshot snapshot;
+                    std::string readError;
+                    if (!ReadSnapshotFile(it->path(), snapshot, readError))
+                        throw std::runtime_error("Invalid snapshot file '" + it->path().filename().string() + "': " + readError);
+                    recovered[snapshot.info.sceneId].push_back(std::move(snapshot));
+                }
+                if (ec) throw std::runtime_error("Cannot enumerate snapshot storage: " + ec.message());
+
+                std::map<std::string, History> rebuilt;
+                for (auto& entry : recovered)
+                {
+                    auto& records = entry.second;
+                    std::map<std::string, StoredSnapshot> byId;
+                    for (auto& record : records)
+                    {
+                        if (!byId.emplace(record.info.id, std::move(record)).second)
+                            throw std::runtime_error("Duplicate snapshot ID in durable scene history.");
+                    }
+                    auto root = byId.end();
+                    for (auto it = byId.begin(); it != byId.end(); ++it)
+                    {
+                        if (it->second.info.parentSnapshotId.empty())
+                        {
+                            if (root != byId.end()) throw std::runtime_error("Durable history contains multiple baseline roots.");
+                            root = it;
+                        }
+                    }
+                    if (root == byId.end() || !root->second.info.baseline)
+                        throw std::runtime_error("Durable history has no baseline root.");
+
+                    History history;
+                    std::string parent;
+                    std::uint64_t previousCursor = 0;
+                    while (history.snapshots.size() < byId.size())
+                    {
+                        auto next = byId.end();
+                        for (auto it = byId.begin(); it != byId.end(); ++it)
+                        {
+                            if (it->second.info.parentSnapshotId == parent &&
+                                (parent.empty() ? it->second.info.baseline : !it->second.info.baseline))
+                            {
+                                if (next != byId.end()) throw std::runtime_error("Durable history branches are not supported by the linear-chain API.");
+                                next = it;
+                            }
+                        }
+                        if (next == byId.end()) throw std::runtime_error("Durable history has a missing parent or cycle.");
+                        if (!history.snapshots.empty() && next->second.info.sourceCursor < previousCursor)
+                            throw std::runtime_error("Durable snapshot cursor moved backwards.");
+                        previousCursor = next->second.info.sourceCursor;
+                        parent = next->second.info.id;
+                        history.byId.emplace(parent, history.snapshots.size());
+                        history.snapshots.push_back(std::move(next->second));
+                        byId.erase(next);
+                    }
+                    history.cursor = previousCursor;
+                    history.sourceWorldId = 0; // Reopened histories are restore-only until a new capture baseline is explicitly started.
+                    history.initialized = true;
+                    rebuilt.emplace(entry.first, std::move(history));
+                }
+
+                m_histories = std::move(rebuilt);
+                m_storageDirectory = std::filesystem::absolute(directory);
+                if (error) error->clear();
+                return true;
+            }
+            catch (const std::exception& exception)
+            {
+                if (error) *error = exception.what();
+                return false;
+            }
+        }
+
+        [[nodiscard]] std::filesystem::path StorageDirectory() const
+        {
+            std::scoped_lock lock(m_mutex);
+            return m_storageDirectory;
         }
 
     private:
@@ -219,7 +353,168 @@ namespace GPlatform::Scene
         };
 
         const WorldSerializer* m_serializer = nullptr;
+        mutable std::mutex m_mutex;
+        std::filesystem::path m_storageDirectory;
         std::map<std::string, History> m_histories;
+
+        static constexpr std::uint64_t MaxSnapshotPayloadBytes = 256ull * 1024ull * 1024ull;
+        static constexpr std::uint32_t MaxMetadataStringBytes = 4096;
+        static constexpr std::uint32_t FileFormatVersion = 1;
+
+        [[nodiscard]] static std::filesystem::path SnapshotPath(
+            const std::string& sceneId, const std::string& snapshotId)
+        {
+            static constexpr char digits[] = "0123456789abcdef";
+            std::string name;
+            const auto appendHex = [&](const std::string& value)
+            {
+                for (const unsigned char byte : value)
+                {
+                    name.push_back(digits[byte >> 4]);
+                    name.push_back(digits[byte & 0x0f]);
+                }
+            };
+            appendHex(sceneId);
+            name.push_back('.');
+            appendHex(snapshotId);
+            name += ".gssnap";
+            return name;
+        }
+
+        template<class T>
+        [[nodiscard]] static bool WriteInteger(std::ostream& stream, T value)
+        {
+            static_assert(std::is_unsigned_v<T>);
+            for (std::size_t i = 0; i < sizeof(T); ++i)
+            {
+                const char byte = static_cast<char>((value >> (i * 8)) & 0xffu);
+                stream.put(byte);
+            }
+            return static_cast<bool>(stream);
+        }
+
+        template<class T>
+        [[nodiscard]] static bool ReadInteger(std::istream& stream, T& value)
+        {
+            static_assert(std::is_unsigned_v<T>);
+            value = 0;
+            for (std::size_t i = 0; i < sizeof(T); ++i)
+            {
+                const int byte = stream.get();
+                if (byte == std::char_traits<char>::eof()) return false;
+                value |= static_cast<T>(static_cast<unsigned char>(byte)) << (i * 8);
+            }
+            return true;
+        }
+
+        [[nodiscard]] static bool WriteString(std::ostream& stream, const std::string& value)
+        {
+            if (value.size() > MaxMetadataStringBytes ||
+                !WriteInteger(stream, static_cast<std::uint32_t>(value.size()))) return false;
+            stream.write(value.data(), static_cast<std::streamsize>(value.size()));
+            return static_cast<bool>(stream);
+        }
+
+        [[nodiscard]] static bool ReadString(std::istream& stream, std::string& value)
+        {
+            std::uint32_t size = 0;
+            if (!ReadInteger(stream, size) || size > MaxMetadataStringBytes) return false;
+            value.resize(size);
+            stream.read(value.data(), static_cast<std::streamsize>(size));
+            return static_cast<bool>(stream);
+        }
+
+        [[nodiscard]] bool WriteSnapshotFile(const StoredSnapshot& snapshot, std::string& error) const
+        {
+            if (snapshot.delta.size() > MaxSnapshotPayloadBytes)
+            {
+                error = "Snapshot payload exceeds the 256 MiB storage limit.";
+                return false;
+            }
+            const auto finalPath = m_storageDirectory / SnapshotPath(snapshot.info.sceneId, snapshot.info.id);
+            const auto tempPath = finalPath.string() + "." +
+                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
+            {
+                std::ofstream output(tempPath, std::ios::binary | std::ios::out | std::ios::trunc);
+                if (!output) { error = "Cannot create temporary snapshot file."; return false; }
+                static constexpr char magic[8] = {'G','P','S','S','N','A','P','1'};
+                output.write(magic, sizeof(magic));
+                const bool headerOk = WriteInteger(output, FileFormatVersion) &&
+                    WriteString(output, snapshot.info.sceneId) &&
+                    WriteString(output, snapshot.info.id) &&
+                    WriteString(output, snapshot.info.parentSnapshotId) &&
+                    WriteInteger(output, snapshot.info.sourceCursor) &&
+                    WriteInteger(output, snapshot.info.checksum) &&
+                    WriteInteger(output, static_cast<std::uint64_t>(snapshot.info.changedEntities)) &&
+                    WriteInteger(output, static_cast<std::uint64_t>(snapshot.info.deletedEntities)) &&
+                    WriteInteger(output, static_cast<std::uint64_t>(snapshot.delta.size())) &&
+                    WriteInteger(output, static_cast<std::uint8_t>(snapshot.info.baseline ? 1 : 0));
+                if (!headerOk) { error = "Could not write snapshot envelope."; output.close(); std::filesystem::remove(tempPath); return false; }
+                output.write(snapshot.delta.data(), static_cast<std::streamsize>(snapshot.delta.size()));
+                output.flush();
+                if (!output) { error = "Snapshot payload write or flush failed."; output.close(); std::filesystem::remove(tempPath); return false; }
+            }
+            std::error_code ec;
+            if (std::filesystem::exists(finalPath, ec))
+            {
+                std::filesystem::remove(tempPath, ec);
+                error = "Snapshot file already exists; refusing to overwrite immutable history.";
+                return false;
+            }
+            std::filesystem::rename(tempPath, finalPath, ec);
+            if (ec)
+            {
+                std::filesystem::remove(tempPath);
+                error = "Atomic snapshot publication rename failed: " + ec.message();
+                return false;
+            }
+            return true;
+        }
+
+        [[nodiscard]] static bool ReadSnapshotFile(const std::filesystem::path& path,
+            StoredSnapshot& snapshot, std::string& error)
+        {
+            std::error_code ec;
+            const auto fileSize = std::filesystem::file_size(path, ec);
+            if (ec || fileSize > MaxSnapshotPayloadBytes + 32ull * MaxMetadataStringBytes + 128ull)
+            { error = "File size is unavailable or exceeds the configured limit."; return false; }
+            std::ifstream input(path, std::ios::binary);
+            if (!input) { error = "Cannot open snapshot file."; return false; }
+            char magic[8]{};
+            input.read(magic, sizeof(magic));
+            static constexpr char expected[8] = {'G','P','S','S','N','A','P','1'};
+            if (!input || !std::equal(std::begin(magic), std::end(magic), std::begin(expected)))
+            { error = "Invalid snapshot magic."; return false; }
+            std::uint32_t version = 0;
+            std::uint64_t changed = 0, deleted = 0, payloadSize = 0;
+            std::uint8_t baseline = 0;
+            if (!ReadInteger(input, version) || version != FileFormatVersion ||
+                !ReadString(input, snapshot.info.sceneId) ||
+                !ReadString(input, snapshot.info.id) ||
+                !ReadString(input, snapshot.info.parentSnapshotId) ||
+                !ReadInteger(input, snapshot.info.sourceCursor) ||
+                !ReadInteger(input, snapshot.info.checksum) ||
+                !ReadInteger(input, changed) || !ReadInteger(input, deleted) ||
+                !ReadInteger(input, payloadSize) || !ReadInteger(input, baseline))
+            { error = "Unsupported format version or malformed snapshot envelope."; return false; }
+            if (snapshot.info.sceneId.empty() || snapshot.info.id.empty() ||
+                baseline > 1 || payloadSize > MaxSnapshotPayloadBytes ||
+                changed > std::numeric_limits<std::size_t>::max() ||
+                deleted > std::numeric_limits<std::size_t>::max() ||
+                payloadSize != fileSize - static_cast<std::uint64_t>(input.tellg()))
+            { error = "Snapshot metadata or payload length is outside valid bounds."; return false; }
+            snapshot.info.changedEntities = static_cast<std::size_t>(changed);
+            snapshot.info.deletedEntities = static_cast<std::size_t>(deleted);
+            snapshot.info.payloadBytes = static_cast<std::size_t>(payloadSize);
+            snapshot.info.baseline = baseline != 0;
+            snapshot.delta.resize(static_cast<std::size_t>(payloadSize));
+            input.read(snapshot.delta.data(), static_cast<std::streamsize>(payloadSize));
+            if (!input || Hash(snapshot.delta) != snapshot.info.checksum)
+            { error = "Snapshot payload is truncated or its FNV-1a checksum does not match."; return false; }
+            if (input.peek() != std::char_traits<char>::eof())
+            { error = "Snapshot file contains trailing bytes."; return false; }
+            return true;
+        }
 
         [[nodiscard]] static std::uint64_t Hash(const std::string& bytes) noexcept
         {
