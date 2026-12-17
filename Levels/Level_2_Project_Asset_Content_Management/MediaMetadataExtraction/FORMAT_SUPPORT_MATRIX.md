@@ -24,6 +24,12 @@ This matrix describes implemented signature routing and provider paths. It does 
 
 ## Not implemented here
 
-PDF/Office documents, 3D metadata, full EXIF/IPTC/XMP typed parsing, complete container validation, all codec profiles, per-stream bitrate/duration, color/HDR, language/disposition, orientation normalization, and animated frame timing are not implemented by this module.
+PDF/Office documents, 3D metadata, complete EXIF/IPTC/XMP schema coverage and namespace-specific semantic mapping, complete container validation, all codec profiles, reliable per-stream duration, full ICC tag-table interpretation, HDR mastering-display/light-level metadata, language/disposition, and animated frame timing are not implemented by this module. The current source adds bounded field-specific normalization for exposed WIC orientation/date/text tags, ICC header descriptors, and Media Foundation bitrate/channel-mask/color-transfer attributes; this is partial coverage, not full metadata standard conformance.
 
 A signature match selects a provider but is not a complete structural validation. Provider success and expected metadata must be demonstrated by Windows fixtures before a format is promoted to verified support.
+
+## Engineering harnesses
+
+- `GPLATFORM_MEDIA_METADATA_BUILD_FUZZER`: opt-in Clang/libFuzzer harness. It writes bounded fuzz inputs to isolated temporary files and exercises signature routing plus the selected WIC/Media Foundation provider. Run only on an isolated Windows fuzz worker with a disposable corpus.
+- `GPLATFORM_MEDIA_METADATA_ENABLE_SANITIZERS`: opt-in AddressSanitizer and, with Clang, UndefinedBehaviorSanitizer instrumentation.
+- `GPLATFORM_MEDIA_METADATA_BUILD_BENCHMARKS`: opt-in repeatable benchmark against a caller-supplied real media file. It reports elapsed time and usable-result counts; it does not embed synthetic performance claims.
