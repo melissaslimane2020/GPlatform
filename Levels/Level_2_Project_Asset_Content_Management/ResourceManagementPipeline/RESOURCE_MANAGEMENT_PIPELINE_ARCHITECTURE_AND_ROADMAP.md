@@ -14,7 +14,10 @@ The following implementation has now been added on `main`:
 
 - `ResourceRuntimeCache` implements bounded worker scheduling, in-flight/resident deduplication, request futures, leases, project-epoch invalidation, retryable failures, estimated CPU budgeting, and safe cache eviction.
 - `SnapshotAssetLoader` consumes an immutable `AssetRegistrySnapshot` and copied project root. It does not access mutable `GameRuntime`, `AssetRegistry`, or `ResourceManager` state from workers.
-- Snapshot loading uses the existing `SecureAssetPathResolver` and `AssetPipeline` static import functions for native meshes, OBJ, interchange models, MTL material libraries, diffuse textures, materials, and textures.
+- Snapshot loading uses the existing `SecureAssetPathResolver` and `AssetPipeline` static import functions for native meshes, OBJ, interchange models, named MTL material variants, diffuse textures, materials, and textures.
+- `SnapshotAssetDependencyGraphBuilder` discovers sandbox-validated, registry-backed Mesh -> named Material variant -> Texture edges on cache workers. Missing or incorrectly typed indexed dependencies fail graph construction.
+- Material variants and texture assets use independent `ResourceRuntimeCache` keys. Parent-scoped lease sets retain shared dependencies per parent, while cache request deduplication shares one load across consumers.
+- Mesh draw batches carry material-variant and texture asset IDs. Renderer setters now bind independently uploaded texture views and do not invoke the texture importer synchronously from `SetMaterialAsset` or external-texture handling in `UploadModel`.
 - `GameRuntime::CaptureAssetSnapshot()` captures the root path, registry snapshot, and runtime asset revision on the caller thread.
 - Level 5 `RuntimeAssetResolver` now submits cache requests and polls only non-blocking `TryStatus()` / `TryAcquire()` during synchronization. It publishes ready CPU payloads to the renderer through existing setters and does not call the synchronous `GameRuntime::Load*Asset` methods in the frame path.
 - The Level 2 runtime target compiles `SnapshotAssetLoader.cpp`.
@@ -23,10 +26,12 @@ The following implementation has now been added on `main`:
 
 - The renderer's existing setter methods remain the GPU integration boundary. This change does not introduce an explicit GPU upload/destruction queue, render-thread command queue, upload budget, fences, or device-reset recovery.
 - The snapshot is safe to retain after capture, but `GameRuntime` itself remains owner-thread-affine and is not generally thread-safe.
-- Model dependency loading currently resolves material-library and diffuse-texture dependencies. A general dependency graph and independently counted dependency leases remain unimplemented.
+- OBJ/MTL material variants and indexed diffuse textures have independent nodes and parent leases. Interchange material definitions embedded only inside FBX/glTF import results still lack standalone registry identity; external indexed textures are separated.
+- Per-consumer cancellation is not implemented; dropping a pending resolver reference does not cancel shared cache work.
+- The renderer still performs GPU object creation through its existing setter calls on the caller/render thread. A bounded GPU upload/destruction queue, fence-based retirement, and device-reset recovery remain unimplemented.
 - Per-consumer cancellation is not implemented; removing a pending resolver reference does not cancel shared cache work.
 - CPU memory accounting remains estimate-based, not allocator-measured. GPU budgeting, streaming, diagnostics UI, and performance benchmarks remain future work.
-- Source files and CMake wiring have been updated, but no Configure, Build, CTest, runtime, GPU, sanitizer, or benchmark execution is claimed for this revision.
+- Source files, CMake wiring, and focused dependency graph tests have been added, but no Configure, Build, CTest, runtime, GPU, sanitizer, or benchmark execution is claimed for this revision.
 
 ## 1. Executive assessment
 
@@ -342,4 +347,4 @@ Do not jump to streaming or optimization before the lifecycle, ownership, and re
 
 The module has a clear intended responsibility in the Level 2 architecture, and its README describes a useful first slice: scene-reference discovery, GUID resolution, residency reuse, release of unreferenced resources, revision invalidation, and failed-load tracking. However, the reviewed folder currently contains documentation only, and its named header/source entry points are absent from the directory listing.
 
-The correct next step is **not** to add more descriptive claims to the README. It is to audit the existing Core and renderer ownership APIs, then implement and test the runtime lifecycle in this canonical module. The roadmap above defines the target quality bar: safe lifetime management, async deduplication, dependency correctness, GPU-thread discipline, memory budgets, recovery, streaming, observability, and verified Desktop/Android integration.
+The next implementation priorities are to promote embedded Interchange materials into stable independently addressable resources, add per-consumer cancellation without cancelling shared work, introduce a bounded GPU upload/destruction queue with fence-safe retirement, and verify the new CPU dependency lifecycle with the registered tests. Build, CTest, and runtime behavior remain unverified until those checks are run.
