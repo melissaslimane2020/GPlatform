@@ -144,6 +144,13 @@ int main()
     Require(ProjectDocument::Save(manager, timeline, assets, timelinePath),
         "Second coordinated ProjectDocument save failed.");
 
+    // Simulate a crash after COMMITTED was flushed but before the journal
+    // directory was promoted from current to last.
+    const auto transactionDirectory = root / L".gplatform" / L"transactions";
+    std::filesystem::rename(transactionDirectory / L"last",
+        transactionDirectory / L"current", error);
+    Require(!error, "Could not stage the committed-but-unpromoted crash fixture.");
+
     // Simulate a fresh application session: load the committed transaction, then
     // undo it using only the durable journal and persisted project files.
     ProjectManager restartedProject;
