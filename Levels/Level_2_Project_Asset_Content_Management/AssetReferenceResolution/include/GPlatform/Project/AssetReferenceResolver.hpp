@@ -137,6 +137,7 @@ namespace GPlatform::Project
     struct AssetResolutionProvenance
     {
         AssetResolutionPath path = AssetResolutionPath::None;
+        std::vector<AssetResolutionPath> attemptedPaths;
         std::uint64_t registryGeneration = 0;
         RegistryNamespace registryNamespace;
         std::string requestedGuid;
