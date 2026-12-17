@@ -9,7 +9,7 @@ namespace GPlatform::Resources
         std::shared_ptr<const Project::AssetRegistrySnapshot> snapshot,
         std::filesystem::path projectRoot, const std::string& assetId,
         SnapshotAssetKind kind, std::stop_token cancellation,
-        const Project::AssetImport::ImportLimits& limits)
+        const Project::AssetImport::ImportLimits& limits, const std::string& variant)
     {
         if (!snapshot || assetId.empty() || projectRoot.empty() || cancellation.stop_requested())
             return {};
@@ -57,6 +57,7 @@ namespace GPlatform::Resources
                     [&](const Project::MaterialDefinition& material) { return material.name == binding.materialName; });
                 if (found == mesh->materials.end()) continue;
                 found->materialAssetId = binding.materialAssetId;
+                found->materialAssetVariant = binding.materialVariant;
                 found->diffuseTextureAssetId = binding.textureAssetId;
             }
             result->dependencies = std::move(dependencyGraph);
@@ -69,13 +70,14 @@ namespace GPlatform::Resources
         case SnapshotAssetKind::Material:
         {
             if (record->type != Project::AssetType::Material) return {};
-            auto material = Project::AssetPipeline::ImportMtl(resolved.absolutePath);
+            auto material = Project::AssetPipeline::ImportMtl(resolved.absolutePath, variant);
             if (!material || cancellation.stop_requested()) return {};
             material->sourcePath = resolved.absolutePath;
             auto dependencyGraph = SnapshotAssetDependencyGraphBuilder::BuildMaterial(
-                snapshot, resolver.ProjectRoot(), *record, limits);
+                snapshot, resolver.ProjectRoot(), *record, limits, variant);
             if (!dependencyGraph.Valid() || cancellation.stop_requested()) return {};
             material->materialAssetId = record->id;
+            material->materialAssetVariant = variant;
             if (!dependencyGraph.materialBindings.empty())
                 material->diffuseTextureAssetId = dependencyGraph.materialBindings.front().textureAssetId;
             result->dependencies = std::move(dependencyGraph);
