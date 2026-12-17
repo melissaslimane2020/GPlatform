@@ -23,6 +23,7 @@ else()
 endif()
 install(TARGETS GPlatformLevel1TracingProfiling EXPORT GPlatformRuntimeTargets)
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY Engine/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformTracingProfilingContractTests
