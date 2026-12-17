@@ -116,6 +116,10 @@ int main()
         "WIC must extract metadata from the valid one-pixel PNG fixture");
     Require(result.metadata.width == 1 && result.metadata.height == 1,
         "WIC must report the fixture's exact dimensions");
+    Require(result.providerId == "windows.wic.image" &&
+        result.schemaVersion == MetadataExtractionResult::CurrentSchemaVersion &&
+        result.sourceSizeBytes == sizeof(pngBytes) && result.elapsed.count() > 0,
+        "typed result must report provider identity, schema, source size and elapsed time");
     bool foundWidthProvenance = false;
     for (const auto& field : result.fieldProvenance)
         foundWidthProvenance = foundWidthProvenance ||
