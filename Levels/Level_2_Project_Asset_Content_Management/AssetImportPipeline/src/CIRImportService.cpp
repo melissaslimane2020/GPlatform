@@ -61,9 +61,20 @@ ImportResult<CIRDocument> CIRImportService::ImportAndPublish(
  if(cancelled()){cancelResult(ImportStage::Publish,"CIR import cancelled before artifact publication.");return out;}
  AssetImportManifest manifest;manifest.assetId=assetId;manifest.importerId=matches.front().importerId;
  manifest.importerVersion=1;manifest.source=*source.value;manifest.dependencies=*dependencies.value;
- ArtifactPayload payload;payload.logicalName="scene.cir";payload.bytes=std::move(*bytes.value);
- progress(4,5,"Atomically publish CIR artifact manifest");
- const auto committed=m_artifacts.Commit(std::move(manifest),{payload});
+ std::vector<ArtifactPayload> payloads;
+ ArtifactPayload scenePayload;scenePayload.logicalName="scene.cir";scenePayload.bytes=std::move(*bytes.value);
+ payloads.push_back(std::move(scenePayload));
+ for(const auto& dependency:*dependencies.value){
+  if(cancelled()){cancelResult(ImportStage::Publish,"CIR import cancelled while staging dependency artifacts.");return out;}
+  auto dependencyBytes=m_artifacts.ReadSource(dependency.relativePath);
+  if(!dependencyBytes){out.diagnostics=std::move(dependencyBytes.diagnostics);return out;}
+  ArtifactPayload dependencyPayload;
+  dependencyPayload.logicalName="dependency/"+dependency.relativePath.generic_string();
+  dependencyPayload.bytes=std::move(*dependencyBytes.value);
+  payloads.push_back(std::move(dependencyPayload));
+ }
+ progress(4,5,"Atomically publish CIR and dependency artifacts");
+ const auto committed=m_artifacts.Commit(std::move(manifest),payloads);
  if(!committed){out.diagnostics=committed.diagnostics;return out;}
  out.value=std::move(*imported.value);
  progress(5,5,"CIR artifacts committed");
