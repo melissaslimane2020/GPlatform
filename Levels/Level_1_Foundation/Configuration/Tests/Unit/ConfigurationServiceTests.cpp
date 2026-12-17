@@ -189,6 +189,34 @@ void TestFileStoreCanReplaceExistingConfiguration() {
     std::filesystem::remove(filePath.string() + ".bak", cleanupError);
 }
 
+void TestGpcs2SnapshotsRemainReadableAfterGpcs3Upgrade() {
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "gplatform_configuration_gpcs2_compatibility_test.gpc";
+    ConfigurationValue::Object values;
+    values.emplace("legacy", ConfigurationValue(std::string("kept")));
+    ConfigurationSerializer serializer;
+    const auto encoded = serializer.Serialize(values);
+    assert(encoded);
+    {
+        std::ofstream file(filePath, std::ios::binary | std::ios::trunc);
+        file << "GPCS2\n7\n3\n" << encoded.Value();
+    }
+    auto store = CreateFileConfigurationStore(filePath.string());
+    const auto loaded = store->Load();
+    assert(loaded);
+    assert(loaded.Value().revision == 7);
+    assert(loaded.Value().format_version == 3);
+    assert(loaded.Value().active_profile.empty());
+    assert(loaded.Value().value_sources.empty());
+    ConfigurationRecovery recovery;
+    const auto recovered = recovery.Recover(filePath.string(), filePath.string() + ".missing-backup");
+    assert(recovered);
+    assert(recovered.Value().revision == 7);
+    assert(recovered.Value().values == values);
+    std::error_code cleanupError;
+    std::filesystem::remove(filePath, cleanupError);
+}
+
 void TestFileStoreRejectsOversizedInputBeforeParsing() {
     const auto filePath = std::filesystem::temp_directory_path() /
                           "gplatform_configuration_oversized_test.gpc";
@@ -582,6 +610,7 @@ int main() {
     TestMalformedDocumentsAreRejected();
     TestLegacyV1ConfigurationRemainsReadable();
     TestFileStoreCanReplaceExistingConfiguration();
+    TestGpcs2SnapshotsRemainReadableAfterGpcs3Upgrade();
     TestFileStoreRejectsOversizedInputBeforeParsing();
     TestConcurrentSavesUseIndependentTemporaryFiles();
 #if !defined(_WIN32)
