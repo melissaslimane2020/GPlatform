@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -117,19 +118,29 @@ struct ProfileEntry {
     double totalMs{0.0};
     double minMs{0.0};
     double maxMs{0.0};
+    double p50Ms{0.0};
+    double p90Ms{0.0};
+    double p95Ms{0.0};
+    double p99Ms{0.0};
 };
 struct ProfileSnapshot {
     std::map<std::string, ProfileEntry, std::less<>> entries;
+    std::uint64_t droppedEntries{0};
+    std::uint64_t droppedSamples{0};
 };
 
 class GPLATFORM_DIAGNOSTICS_API Profiler final {
 public:
+    explicit Profiler(std::size_t maximumEntries = 512, std::size_t samplesPerEntry = 2048);
     void Record(std::string name, double milliseconds);
     [[nodiscard]] ProfileSnapshot Snapshot() const;
     void Reset();
 private:
+    const std::size_t maximumEntries_;
+    const std::size_t samplesPerEntry_;
     mutable std::mutex mutex_;
     ProfileSnapshot data_{};
+    std::map<std::string, std::deque<double>, std::less<>> samples_;
 };
 
 class GPLATFORM_DIAGNOSTICS_API ProfileScope final {
