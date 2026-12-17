@@ -83,10 +83,8 @@ std::string ContinuousPerformanceIntelligence::export_csv() const {
         return escaped;
     };
     std::ostringstream out;
-    out << "# schema_version=1
-";
-    out << "metric,environment,status,baseline_median,current_median,baseline_mad,change_ratio,current_samples,timestamp_ns
-";
+    out << "# schema_version=1\n";
+    out << "metric,environment,status,baseline_median,current_median,baseline_mad,change_ratio,current_samples,timestamp_ns\n";
     for (const auto& assessment : rows) {
         out << csv(assessment.metric) << ',' << csv(assessment.environment) << ','
             << (assessment.status == PerformanceStatus::Regression ? "regression" :
@@ -96,8 +94,7 @@ std::string ContinuousPerformanceIntelligence::export_csv() const {
             << ',' << assessment.baseline_mad
             << ',' << assessment.change_ratio
             << ',' << assessment.current_samples
-            << ',' << assessment.timestamp_ns << '
-';
+            << ',' << assessment.timestamp_ns << '\n';
     }
     return out.str();
 }
