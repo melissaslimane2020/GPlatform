@@ -428,7 +428,6 @@ public:
                 std::filesystem::remove(temporaryPath, ignored);
                 return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, flushError, std::filesystem::path(path_).parent_path().string());
             }
-            }
             injected = Checkpoint(ConfigurationSaveStage::BackupDirectoryFlushed);
             if (!injected) return injected;
         }
