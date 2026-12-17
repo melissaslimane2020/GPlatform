@@ -3,6 +3,8 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <exception>
 #include <cctype>
 #include <fstream>
 #include <iterator>
@@ -202,9 +204,14 @@ namespace GPlatform::Project
             if (value.empty()) { error = "Dependency URI is empty."; return false; }
             const auto lower = Lower(value);
             if (lower.starts_with("data:")) return true;
-            if (lower.find("://") != std::string::npos || value.starts_with("//") ||
-                value.starts_with("\\\\"))
-            { error = "External network dependency is not packageable: " + value; return false; }
+            const auto colon = value.find(':');
+            const auto firstSeparator = value.find_first_of("/\\\\");
+            const bool hasUriScheme = colon != std::string::npos &&
+                (firstSeparator == std::string::npos || colon < firstSeparator) &&
+                colon > 0 && std::isalpha(static_cast<unsigned char>(value.front()));
+            if (hasUriScheme || lower.find("://") != std::string::npos ||
+                value.starts_with("//") || value.starts_with("\\\\"))
+            { error = "External URI schemes and network dependencies are not packageable: " + value; return false; }
 
             // URI fragments identify a subresource, not a different project file.
             if (const auto fragment = value.find('#'); fragment != std::string::npos)
@@ -258,6 +265,8 @@ namespace GPlatform::Project
                 projectRelative.has_root_name() || projectRelative.has_root_directory() ||
                 *projectRelative.begin() == L"..")
             { error = "Dependency reference escapes the project root: " + value; return false; }
+            if (output.size() >= 100000)
+            { error = "Extractor reference count exceeds the hard per-file limit."; return false; }
             output.push_back({ projectRelative.lexically_normal(), value });
             return true;
         }
