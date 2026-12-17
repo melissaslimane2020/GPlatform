@@ -26,7 +26,7 @@ The following implementation has now been added on `main`:
 
 - The renderer's existing setter methods remain the GPU integration boundary. This change does not introduce an explicit GPU upload/destruction queue, render-thread command queue, upload budget, fences, or device-reset recovery.
 - The snapshot is safe to retain after capture, but `GameRuntime` itself remains owner-thread-affine and is not generally thread-safe.
-- OBJ/MTL material variants and indexed diffuse textures have independent nodes and parent leases. Interchange material definitions embedded only inside FBX/glTF import results still lack standalone registry identity; external indexed textures are separated.
+- The implemented graph currently covers Mesh -> named MTL Material variant -> Texture, plus direct Mesh -> Texture edges. General recursive dependency types and arbitrary cycle detection are not yet implemented. Interchange material definitions embedded only inside FBX/glTF import results still lack standalone registry identity; external indexed textures are separated.
 - Per-consumer cancellation is not implemented; dropping a pending resolver reference does not cancel shared cache work.
 - The renderer still performs GPU object creation through its existing setter calls on the caller/render thread. A bounded GPU upload/destruction queue, fence-based retirement, and device-reset recovery remain unimplemented.
 - CPU memory accounting remains estimate-based, not allocator-measured. GPU budgeting, streaming, diagnostics UI, and performance benchmarks remain future work.
