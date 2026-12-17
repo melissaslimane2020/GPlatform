@@ -160,9 +160,10 @@ int main()
     for (const auto& stream : result.metadata.streams)
         foundAudioStream = foundAudioStream ||
             (stream.majorType == "Audio" && stream.sampleRate == 8000 &&
-             stream.channels == 1 && stream.bitsPerSample == 16);
+             stream.channels == 1 && stream.bitsPerSample == 16 &&
+             stream.duration100ns == 1000000);
     Require(foundAudioStream,
-        "Media Foundation must retain audio properties on the enumerated stream record");
+        "Media Foundation must retain PCM properties and the independently measured 100 ms stream duration");
 
     const auto aviPath = root / "single-frame.avi";
     WriteBytes(aviPath, MakeUncompressedAvi());
@@ -179,9 +180,10 @@ int main()
     bool foundVideoStream = false;
     for (const auto& stream : result.metadata.streams)
         foundVideoStream = foundVideoStream ||
-            (stream.majorType == "Video" && stream.width == 1 && stream.height == 1);
+            (stream.majorType == "Video" && stream.width == 1 && stream.height == 1 &&
+             stream.duration100ns == 10000000);
     Require(foundVideoStream,
-        "Media Foundation stream inventory must retain the AVI video stream identity and dimensions");
+        "Media Foundation stream inventory must retain AVI dimensions and the independently measured one-second stream duration");
     bool foundVideoStreamProvenance = false;
     for (const auto& field : result.metadata.fieldProvenance)
         foundVideoStreamProvenance = foundVideoStreamProvenance ||
