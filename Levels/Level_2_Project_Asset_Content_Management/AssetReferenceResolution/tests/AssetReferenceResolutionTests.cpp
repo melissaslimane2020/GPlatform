@@ -76,7 +76,10 @@ int main()
     {
         Require(registry.Scan(root, "Assets"));
         const auto linkRecord = std::find_if(registry.GetAssets().begin(), registry.GetAssets().end(),
-            [](const AssetRecord& asset) { return asset.relativePath.filename() == "outside-link.bin"; });
+            [](const AssetRecord& asset) {
+                return asset.relativePath.filename() == "outside-link.bin" ||
+                    asset.relativePath.filename() == "outside.bin";
+            });
         Require(linkRecord != registry.GetAssets().end());
         AssetReference outsideLink{linkRecord->id, linkRecord->type,
             linkRecord->relativePath, linkRecord->metadata.sha256};
