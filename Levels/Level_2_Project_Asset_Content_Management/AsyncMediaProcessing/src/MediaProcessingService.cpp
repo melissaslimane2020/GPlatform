@@ -450,11 +450,13 @@ namespace GPlatform::Project
             const auto relative = job->sourcePath.lexically_relative(m_projectRoot).generic_string();
             if (relative.empty() || relative.size() > 4096 || job->result.assetId.size() > 128)
             { output.close(); std::error_code ignored; std::filesystem::remove(temporary, ignored); return false; }
+            const auto jobId = job->result.jobId;
             const auto idLength = static_cast<std::uint16_t>(job->result.assetId.size());
             const auto pathLength = static_cast<std::uint16_t>(relative.size());
             const auto priority = static_cast<std::uint8_t>(job->priority);
             const auto attempts = job->attemptCount;
             const auto sequence = job->sequence;
+            output.write(reinterpret_cast<const char*>(&jobId), sizeof(jobId));
             output.write(reinterpret_cast<const char*>(&idLength), sizeof(idLength));
             output.write(reinterpret_cast<const char*>(&pathLength), sizeof(pathLength));
             output.write(reinterpret_cast<const char*>(&priority), sizeof(priority));
@@ -499,16 +501,18 @@ namespace GPlatform::Project
         std::uint64_t maximumId = 0;
         for (std::uint32_t i = 0; i < count; ++i)
         {
+            std::uint64_t jobId = 0;
             std::uint16_t idLength = 0, pathLength = 0;
             std::uint8_t priority = 0;
             std::uint32_t attempts = 0;
             std::uint64_t sequence = 0;
+            input.read(reinterpret_cast<char*>(&jobId), sizeof(jobId));
             input.read(reinterpret_cast<char*>(&idLength), sizeof(idLength));
             input.read(reinterpret_cast<char*>(&pathLength), sizeof(pathLength));
             input.read(reinterpret_cast<char*>(&priority), sizeof(priority));
             input.read(reinterpret_cast<char*>(&attempts), sizeof(attempts));
             input.read(reinterpret_cast<char*>(&sequence), sizeof(sequence));
-            if (!input || idLength == 0 || idLength > 128 || pathLength == 0 ||
+            if (!input || jobId == 0 || idLength == 0 || idLength > 128 || pathLength == 0 ||
                 pathLength > 4096 || priority > static_cast<std::uint8_t>(MediaJobPriority::Critical) ||
                 attempts >= 3 || sequence == 0) return false;
             std::string assetId(idLength, '\0'), relativeText(pathLength, '\0');
@@ -528,7 +532,7 @@ namespace GPlatform::Project
             job->attemptCount = attempts;
             job->sequence = sequence;
             job->nextAttemptAt = std::chrono::steady_clock::now();
-            job->result.jobId = nextId++;
+            job->result.jobId = jobId;
             job->result.assetId = std::move(assetId);
             job->result.state = MediaJobState::Queued;
             job->result.priority = job->priority;
