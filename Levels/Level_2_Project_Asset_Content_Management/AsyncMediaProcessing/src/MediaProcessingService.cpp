@@ -291,35 +291,38 @@ namespace GPlatform::Project
 
     std::uint64_t MediaProcessingService::Enqueue(const AssetRecord& asset, MediaJobPriority priority)
     {
-        if (!IsSafeAssetId(asset.id)) return 0;
+        std::scoped_lock lock(m_mutex);
+        if (!m_accepting || m_stopping || !IsSafeAssetId(asset.id) ||
+            static_cast<unsigned>(priority) > static_cast<unsigned>(MediaJobPriority::Critical) ||
+            m_jobs.size() >= 4096 || m_queue.size() >= 1024) return 0;
         std::error_code error;
         const auto source = std::filesystem::weakly_canonical(m_projectRoot / asset.relativePath, error);
         if (error || !IsWithin(source, m_assetRoot) ||
             !std::filesystem::is_regular_file(source, error) || error) return 0;
 
+        for (const auto& [existingId, existing] : m_jobs)
+            if (existing->result.assetId == asset.id &&
+                (existing->result.state == MediaJobState::Queued ||
+                 existing->result.state == MediaJobState::Running))
+                return existingId;
+
         auto job = std::make_shared<Job>();
         job->sourcePath = source;
+        job->result.jobId = m_nextJobId++;
+        if (job->result.jobId == 0) job->result.jobId = m_nextJobId++;
+        job->result.assetId = asset.id;
+        job->result.state = MediaJobState::Queued;
+        job->priority = priority;
+        job->result.priority = priority;
+        job->sequence = m_nextSequence++;
+        job->nextAttemptAt = std::chrono::steady_clock::now();
+        m_jobs.emplace(job->result.jobId, job);
+        m_queue.push_back(job);
+        if (!PersistPendingJobsLocked())
         {
-            std::scoped_lock lock(m_mutex);
-            if (!m_accepting || m_stopping || m_jobs.size() >= 4096 || m_queue.size() >= 1024) return 0;
-            for (const auto& [existingId, existing] : m_jobs)
-            {
-                if (existing->result.assetId == asset.id &&
-                    (existing->result.state == MediaJobState::Queued ||
-                     existing->result.state == MediaJobState::Running))
-                    return existingId;
-            }
-            job->result.jobId = m_nextJobId++;
-            if (job->result.jobId == 0) job->result.jobId = m_nextJobId++;
-            job->result.assetId = asset.id;
-            job->result.state = MediaJobState::Queued;
-            job->priority = priority;
-            job->result.priority = priority;
-            job->sequence = m_nextSequence++;
-            job->nextAttemptAt = std::chrono::steady_clock::now();
-            m_jobs.emplace(job->result.jobId, job);
-            m_queue.push_back(job);
-            if (!PersistPendingJobsLocked()) { m_jobs.erase(job->result.jobId); m_queue.pop_back(); return 0; }
+            m_queue.pop_back();
+            m_jobs.erase(job->result.jobId);
+            return 0;
         }
         m_condition.notify_one();
         return job->result.jobId;
