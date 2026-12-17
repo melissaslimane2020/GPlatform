@@ -16,7 +16,7 @@ namespace GPlatform::Renderer
     {
     public:
         explicit D3D11VideoFramePresenter(D3D11RenderCore& core) noexcept : m_core(core) {}
-        ~D3D11VideoFramePresenter() = default;
+        ~D3D11VideoFramePresenter();
         D3D11VideoFramePresenter(const D3D11VideoFramePresenter&) = delete;
         D3D11VideoFramePresenter& operator=(const D3D11VideoFramePresenter&) = delete;
 
@@ -31,6 +31,7 @@ namespace GPlatform::Renderer
     private:
         struct Vertex { float position[3]; float uv[2]; };
         [[nodiscard]] bool CreateFrameTexture(std::uint32_t width, std::uint32_t height) noexcept;
+        void ReleaseGpuObjects(bool deferUntilFence) noexcept;
 
         D3D11RenderCore& m_core;
         Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
@@ -44,5 +45,6 @@ namespace GPlatform::Renderer
         std::uint32_t m_width = 0;
         std::uint32_t m_height = 0;
         bool m_initialized = false;
+        std::uint64_t m_deviceCallbackToken = 0;
     };
 }
