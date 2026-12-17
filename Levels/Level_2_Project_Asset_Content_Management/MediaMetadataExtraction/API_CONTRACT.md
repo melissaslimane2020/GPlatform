@@ -13,7 +13,7 @@ The request owns a source path, an optional declared MediaKind hint, and extract
 - Unsupported: bounded signature inspection did not identify an implemented media kind.
 - InvalidInput: path, source type, or input-size validation failed.
 - Cancelled: cancellation was observed at a cooperative checkpoint.
-- TimedOut: the synchronous provider returned after the requested duration budget. This is post-hoc deadline reporting, not preemption.
+- TimedOut: total extraction elapsed time exceeded the requested duration budget. This is classified after synchronous provider calls return; it is post-hoc deadline reporting, not preemption.
 - Failed: the selected Windows provider did not produce usable metadata.
 
 ## Input and output limits
