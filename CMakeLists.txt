@@ -506,6 +506,16 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformProjectPersistenceTests PRIVATE GPlatformRuntime ole32)
     add_test(NAME GPlatform.ProjectPersistence COMMAND GPlatformProjectPersistenceTests)
 
+    add_executable(GPlatformAssetImportSecurityTests
+        Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/tests/SecureAssetPathResolverTests.cpp
+    )
+    target_include_directories(GPlatformAssetImportSecurityTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/include"
+    )
+    target_compile_options(GPlatformAssetImportSecurityTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAssetImportSecurityTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.AssetImportSecurity COMMAND GPlatformAssetImportSecurityTests)
+
     add_executable(GPlatformTimelineEngineTests Levels/Level_8_Video_Editing_Studio/TimelineClips/tests/TimelineEngineTests.cpp)
     target_include_directories(GPlatformTimelineEngineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineEngineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
