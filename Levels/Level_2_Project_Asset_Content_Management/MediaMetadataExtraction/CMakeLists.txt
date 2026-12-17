@@ -53,7 +53,7 @@ option(GPLATFORM_MEDIA_METADATA_ENABLE_SANITIZERS "Enable supported compiler san
 if(GPLATFORM_MEDIA_METADATA_ENABLE_SANITIZERS)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(GPlatformMediaMetadataExtraction PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-        target_link_options(GPlatformMediaMetadataExtraction PRIVATE -fsanitize=address,undefined)
+        target_link_options(GPlatformMediaMetadataExtraction INTERFACE -fsanitize=address,undefined)
     elseif(MSVC)
         target_compile_options(GPlatformMediaMetadataExtraction PRIVATE /fsanitize=address)
     else()
