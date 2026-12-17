@@ -67,6 +67,31 @@ int main()
     Require(manager.IsOpen() && manager.GetManifestPath() == activePath,
         "Failed project open replaced the active project.");
 
+    // Create must refuse to merge into a non-empty destination and preserve
+    // both the existing user data and the currently active project session.
+    const auto occupiedRoot = root / L"OccupiedProject";
+    std::filesystem::create_directories(occupiedRoot, error);
+    Require(!error, "Could not create occupied-project fixture directory.");
+    const auto occupiedMarker = occupiedRoot / L"keep.txt";
+    {
+        std::ofstream marker(occupiedMarker, std::ios::binary | std::ios::trunc);
+        marker << "preserve existing user data";
+        Require(static_cast<bool>(marker), "Could not create occupied-project marker.");
+    }
+    const auto activeBeforeRejectedCreate = manager.GetManifestPath();
+    Require(!manager.Create(occupiedRoot / L"Occupied.gproj", L"Must not overwrite"),
+        "Project creation unexpectedly merged into a non-empty destination.");
+    Require(std::filesystem::is_regular_file(occupiedMarker) &&
+        manager.IsOpen() && manager.GetManifestPath() == activeBeforeRejectedCreate,
+        "Rejected project creation damaged existing data or changed the active session.");
+
+    // The manager now validates startup Timeline existence and parsing at Open.
+    // Materialize the selected startup Timeline before reopening this manifest.
+    GPlatform::Timeline::TimelineEngine selectedStartupTimeline;
+    const auto selectedStartupPath = root / L"Timelines" / L"Cut.gtimeline";
+    Require(GPlatform::Timeline::TimelineSerializer::Save(selectedStartupTimeline, selectedStartupPath),
+        "Could not create selected startup Timeline fixture.");
+
     ProjectManager reopened;
     Require(reopened.Open(manifestPath), "Saved project could not be reopened.");
     const auto* restored = reopened.GetManifest();
