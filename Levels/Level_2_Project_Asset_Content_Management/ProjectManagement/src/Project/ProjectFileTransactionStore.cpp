@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iomanip>
 #include <mutex>
+#include <unordered_set>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -479,15 +480,39 @@ namespace GPlatform::Project
         catch (...) { return false; }
     }
 
-    bool ProjectFileTransactionStore::UndoLast(const std::filesystem::path& projectRoot) noexcept
+    bool ProjectFileTransactionStore::UndoLast(
+        const std::filesystem::path& projectRoot) noexcept
+    {
+        return UndoLast(projectRoot, {});
+    }
+
+    bool ProjectFileTransactionStore::UndoLast(
+        const std::filesystem::path& projectRoot,
+        const std::vector<std::filesystem::path>& expectedRelativeFiles) noexcept
     {
         try
         {
             const std::lock_guard<std::recursive_mutex> lock(TransactionMutex());
             const auto directory = LastPath(projectRoot);
             Journal journal;
-            if (!ReadJournal(directory, journal) || journal.state != JournalState::Committed ||
-                !MatchesAfter(projectRoot, journal)) return false;
+            if (!ReadJournal(directory, journal) || journal.state != JournalState::Committed)
+                return false;
+            if (!expectedRelativeFiles.empty())
+            {
+                if (expectedRelativeFiles.size() != journal.entries.size()) return false;
+                std::unordered_set<std::wstring> expected;
+                for (const auto& path : expectedRelativeFiles)
+                {
+                    if (!IsSafeRelative(path) ||
+                        !expected.insert(path.lexically_normal().generic_wstring()).second)
+                        return false;
+                }
+                for (const auto& entry : journal.entries)
+                    if (expected.erase(entry.relativePath.lexically_normal().generic_wstring()) != 1)
+                        return false;
+                if (!expected.empty()) return false;
+            }
+            if (!MatchesAfter(projectRoot, journal)) return false;
             journal.state = JournalState::Undoing;
             if (!AtomicWriteJournal(directory, journal)) return false;
             if (!RestoreBefore(projectRoot, directory, journal)) return false;
