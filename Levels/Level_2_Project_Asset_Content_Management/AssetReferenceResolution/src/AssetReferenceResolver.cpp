@@ -464,7 +464,7 @@ namespace GPlatform::Project
                 }
             }
 
-            if (policy.allowLegacyPath && !reference.lastKnownRelativePath.empty())
+            if (!guidConflict && policy.allowLegacyPath && !reference.lastKnownRelativePath.empty())
             {
                 if (const auto* byPath = snapshot.FindByPath(reference.lastKnownRelativePath))
                 {
