@@ -1,20 +1,18 @@
 #pragma once
-#include "GPlatform/Project/AssetPipeline.hpp"
-#include "GPlatform/Project/AssetImport/SecureAssetPathResolver.hpp"
+#include "GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp"
 #include <memory>
 #include <stop_token>
 #include <variant>
 
 namespace GPlatform::Resources
 {
-    enum class SnapshotAssetKind : std::uint8_t { Mesh, Material, Texture };
-
     struct SnapshotLoadedAsset final
     {
         SnapshotAssetKind kind = SnapshotAssetKind::Mesh;
         std::variant<std::shared_ptr<const Project::MeshAsset>,
             std::shared_ptr<const Project::MaterialDefinition>,
             std::shared_ptr<const Project::TextureAsset>> value;
+        SnapshotAssetDependencyGraph dependencies;
     };
 
     // Owns only immutable registry data and a value-copy of the project root.
