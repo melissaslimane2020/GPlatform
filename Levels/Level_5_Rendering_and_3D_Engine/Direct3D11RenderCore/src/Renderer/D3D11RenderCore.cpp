@@ -1,20 +1,26 @@
 #include "GPlatform/Renderer/D3D11RenderCore.hpp"
 
 #include <iterator>
+#include <utility>
 
 namespace GPlatform::Renderer
 {
     bool D3D11RenderCore::Initialize(const HWND window, const UINT width, const UINT height) noexcept
     {
         if (!window || m_device || width == 0 || height == 0) return false;
+        m_window = window;
         m_width = width;
         m_height = height;
         if (!CreateDeviceAndSwapChain(window, width, height) ||
-            !CreateBackBufferTarget() || !CreateDepthTarget())
+            !CreateBackBufferTarget() || !CreateDepthTarget() ||
+            !m_gpuLifetime.Initialize(m_device.Get(), m_context.Get()))
         {
             Shutdown();
             return false;
         }
+        m_deviceLost = false;
+        m_deviceFailureReason = S_OK;
+        ++m_deviceGeneration;
         return true;
     }
 
@@ -94,7 +100,19 @@ namespace GPlatform::Renderer
         m_depthView.Reset();
         m_depthState.Reset();
         m_depthTexture.Reset();
-        if (FAILED(m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0))) return false;
+        const HRESULT resizeResult = m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+        if (FAILED(resizeResult))
+        {
+            if (resizeResult == DXGI_ERROR_DEVICE_REMOVED || resizeResult == DXGI_ERROR_DEVICE_RESET ||
+                resizeResult == DXGI_ERROR_DEVICE_HUNG)
+            {
+                m_deviceLost = true;
+                m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : resizeResult;
+                for (auto& callback : m_resourceCallbacks) if (callback.onLost) callback.onLost();
+                m_gpuLifetime.AbandonDevice();
+            }
+            return false;
+        }
         m_width = width;
         m_height = height;
         return CreateBackBufferTarget() && CreateDepthTarget();
@@ -148,11 +166,48 @@ namespace GPlatform::Renderer
 
     void D3D11RenderCore::Present(const bool vsync) noexcept
     {
-        if (m_swapChain) (void)m_swapChain->Present(vsync ? 1U : 0U, 0);
+        if (!IsReady() || m_deviceLost) return;
+        if (!m_gpuLifetime.Process())
+        {
+            const HRESULT reason = m_device ? m_device->GetDeviceRemovedReason() : DXGI_ERROR_DEVICE_REMOVED;
+            if (FAILED(reason))
+            {
+                m_deviceLost = true;
+                m_deviceFailureReason = reason;
+                for (auto& callback : m_resourceCallbacks) if (callback.onLost) callback.onLost();
+                m_gpuLifetime.AbandonDevice();
+                return;
+            }
+        }
+        const HRESULT result = m_swapChain->Present(vsync ? 1U : 0U, 0);
+        if (result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET ||
+            result == DXGI_ERROR_DEVICE_HUNG)
+        {
+            m_deviceLost = true;
+            m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : result;
+            for (auto& callback : m_resourceCallbacks) if (callback.onLost) callback.onLost();
+            m_gpuLifetime.AbandonDevice();
+        }
     }
 
-    void D3D11RenderCore::Shutdown() noexcept
+    void D3D11RenderCore::RegisterDeviceResourceCallbacks(
+        std::function<void()> onLost,
+        std::function<bool(ID3D11Device*, std::uint64_t)> onRestored)
     {
+        if (onLost || onRestored)
+            m_resourceCallbacks.push_back({std::move(onLost), std::move(onRestored)});
+    }
+
+    bool D3D11RenderCore::RecoverDevice() noexcept
+    {
+        if (!m_deviceLost || !m_window) return false;
+        for (auto& callback : m_resourceCallbacks)
+        {
+            try { if (callback.onLost) callback.onLost(); }
+            catch (...) { return false; }
+        }
+
+        m_gpuLifetime.AbandonDevice();
         if (m_context) m_context->ClearState();
         m_depthState.Reset();
         m_depthView.Reset();
@@ -161,6 +216,56 @@ namespace GPlatform::Renderer
         m_swapChain.Reset();
         m_context.Reset();
         m_device.Reset();
+
+        if (!CreateDeviceAndSwapChain(m_window, m_width, m_height) ||
+            !CreateBackBufferTarget() || !CreateDepthTarget() ||
+            !m_gpuLifetime.Initialize(m_device.Get(), m_context.Get()))
+        {
+            m_deviceLost = true;
+            m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : E_FAIL;
+            return false;
+        }
+
+        ++m_deviceGeneration;
+        for (auto& callback : m_resourceCallbacks)
+        {
+            try
+            {
+                if (callback.onRestored && !callback.onRestored(m_device.Get(), m_deviceGeneration))
+                {
+                    m_deviceLost = true;
+                    m_deviceFailureReason = E_FAIL;
+                    m_gpuLifetime.AbandonDevice();
+                    return false;
+                }
+            }
+            catch (...)
+            {
+                m_deviceLost = true;
+                m_deviceFailureReason = E_FAIL;
+                m_gpuLifetime.AbandonDevice();
+                return false;
+            }
+        }
+        m_deviceLost = false;
+        m_deviceFailureReason = S_OK;
+        return true;
+    }
+
+    void D3D11RenderCore::Shutdown() noexcept
+    {
+        m_gpuLifetime.Shutdown();
+        if (m_context) m_context->ClearState();
+        m_depthState.Reset();
+        m_depthView.Reset();
+        m_depthTexture.Reset();
+        m_renderTarget.Reset();
+        m_swapChain.Reset();
+        m_context.Reset();
+        m_device.Reset();
+        m_window = nullptr;
+        m_deviceLost = false;
+        m_deviceFailureReason = S_OK;
         m_width = m_height = 1;
     }
 }
