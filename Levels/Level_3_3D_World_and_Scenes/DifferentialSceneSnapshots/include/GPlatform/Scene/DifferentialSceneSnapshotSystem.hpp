@@ -293,6 +293,11 @@ namespace GPlatform::Scene
             try
             {
                 if (directory.empty()) throw std::runtime_error("Snapshot storage directory is empty.");
+                if (!m_storageDirectory.empty())
+                    throw std::runtime_error("Snapshot storage is already open on this facade.");
+                for (const auto& entry : m_histories)
+                    if (!entry.second.snapshots.empty())
+                        throw std::runtime_error("OpenStorage must run before capture; refusing to discard in-memory history.");
                 std::error_code ec;
                 std::filesystem::create_directories(directory, ec);
                 if (ec) throw std::runtime_error("Cannot create snapshot storage directory: " + ec.message());
@@ -563,6 +568,7 @@ namespace GPlatform::Scene
             if (snapshot.info.sceneId.empty() || snapshot.info.id.empty() ||
                 snapshot.info.sceneId.size() > MaxStableIdBytes ||
                 snapshot.info.id.size() > MaxStableIdBytes ||
+                snapshot.info.parentSnapshotId.size() > MaxStableIdBytes ||
                 baseline > 1 || payloadSize > MaxSnapshotPayloadBytes ||
                 changed > std::numeric_limits<std::size_t>::max() ||
                 deleted > std::numeric_limits<std::size_t>::max() ||
