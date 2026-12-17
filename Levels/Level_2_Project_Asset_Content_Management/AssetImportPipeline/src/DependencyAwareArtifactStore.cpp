@@ -284,6 +284,16 @@ ImportResult<std::vector<DependencyFileStamp>> DependencyAwareArtifactStore::Dis
     std::unordered_set<std::wstring> visited;
     std::vector<DependencyFileStamp> dependencies;
     DependencyExtractorRegistry extractors;
+    const DependencyExtractorRegistry::FileReadCallback readPinned=
+        [this,&limits](const std::filesystem::path& relative,std::vector<std::byte>& bytes,std::string& readError) {
+            auto read=m_reader.Read(relative,limits);
+            if(!read) {
+                readError=read.diagnostics.empty()?"Secure dependency read failed":read.diagnostics.front().message;
+                return false;
+            }
+            bytes=std::move(*read.value);
+            return true;
+        };
     for(std::size_t cursor=0;cursor<queue.size();++cursor) {
         const auto current=queue[cursor];
         const auto key=current.path.generic_wstring();
