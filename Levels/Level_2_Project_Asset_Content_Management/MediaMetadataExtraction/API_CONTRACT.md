@@ -4,7 +4,7 @@
 
     MetadataExtractionResult ExtractMetadata(const MetadataExtractionRequest& request);
 
-The request owns a source path, an optional declared MediaKind hint, and extraction options. The extractor returns a value-owned result. It does not mutate the source or compute content identity. providerVersion remains empty until the exact Windows component/provider version can be queried reliably; the API does not fabricate one.
+The request owns a source path, an optional declared MediaKind hint, and extraction options. The extractor returns a value-owned result. It does not mutate the source or compute content identity. The result reports the provider identity and schema version; exact Windows component version reporting is not yet part of the contract.
 
 ## Outcomes
 
