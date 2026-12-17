@@ -124,10 +124,36 @@ namespace GPlatform::Renderer
     {
         if (!CheckThread()) return false;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMilliseconds);
+        bool idleFenceSubmitted = false;
         do
         {
             if (!Process()) return false;
-            if (PendingWorkCount() == 0 && InFlightBatchCount() == 0 && RetainedResourceCount() == 0)
+
+            if (!idleFenceSubmitted)
+            {
+                std::lock_guard lock(m_mutex);
+                if (m_work.empty() && m_retire.empty() && m_retireCpu.empty() && m_inFlight.empty())
+                {
+                    // Fence even an otherwise empty queue: callers use WaitIdle before
+                    // resize/shutdown to cover direct-context draws submitted outside
+                    // the queue as well.
+                    m_context->End(m_completionQuery.Get());
+                    try
+                    {
+                        m_inFlight.emplace_back();
+                        idleFenceSubmitted = true;
+                    }
+                    catch (...)
+                    {
+                        while (m_context->GetData(m_completionQuery.Get(), nullptr, 0, 0) == S_FALSE)
+                            Sleep(1);
+                        idleFenceSubmitted = true;
+                    }
+                }
+            }
+
+            if (idleFenceSubmitted && PendingWorkCount() == 0 &&
+                InFlightBatchCount() == 0 && RetainedResourceCount() == 0)
                 return true;
             Sleep(1);
         } while (std::chrono::steady_clock::now() < deadline);
