@@ -11,7 +11,7 @@ This matrix describes implemented signature routing and provider paths. It does 
 | TIFF | Little-/big-endian TIFF magic | WIC | First-frame dimensions and exposed metadata | Pending |
 | ICO | ICO magic | WIC | First-frame dimensions and exposed metadata | Pending |
 | WebP | RIFF/WEBP | WIC | Decoder-dependent first-frame dimensions and exposed metadata | Pending |
-| WAV | RIFF/WAVE | Media Foundation | Duration and exposed audio stream properties | Pending |
+| WAV | RIFF/WAVE | Media Foundation | Duration and exposed audio stream properties | Generated PCM WAV integration fixture added; execution pending |
 | FLAC | fLaC | Media Foundation | Duration and exposed audio stream properties | Pending |
 | Ogg | OggS | Media Foundation | Duration and exposed audio stream properties | Pending |
 | M4A | ISO BMFF ftyp with M4A/M4B/M4P brand | Media Foundation | Duration and exposed audio stream properties | Pending |
