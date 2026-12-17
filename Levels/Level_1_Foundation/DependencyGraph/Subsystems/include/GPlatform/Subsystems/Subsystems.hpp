@@ -64,7 +64,7 @@ class SubsystemDiagnostics{mutable std::mutex mutex_;std::vector<SubsystemFailur
 class SubsystemMetrics{mutable std::mutex mutex_;std::map<SubsystemId,SubsystemMetric>metrics_;public:void Add(const SubsystemId&,std::chrono::nanoseconds,std::chrono::nanoseconds,std::chrono::nanoseconds,std::chrono::nanoseconds,bool);std::vector<SubsystemMetric>Snapshot()const;};
 class SubsystemSnapshotStore{public:static std::vector<SubsystemSnapshot>Capture(const SubsystemRegistry&,const std::map<SubsystemId,LifecycleState>&);};
 class StartupTransaction{std::vector<SubsystemId>done_;public:void Commit(const SubsystemId&i){done_.push_back(i);}const auto&Completed()const{return done_;}};
-class RollbackManager{public:static void Rollback(const SubsystemRegistry&,const StartupTransaction&)noexcept;};
+class RollbackManager{public:static std::vector<SubsystemError> Rollback(const SubsystemRegistry&,const StartupTransaction&);};
 class ShutdownCoordinator{public:static void Shutdown(const SubsystemRegistry&,const std::vector<SubsystemId>&,std::map<SubsystemId,LifecycleState>&)noexcept;};
 class SubsystemRecovery{public:static Result<void>Quarantine(const SubsystemId&,std::map<SubsystemId,LifecycleState>&);static Result<void>Reset(const SubsystemId&,std::map<SubsystemId,LifecycleState>&);};
 class LifecycleOrchestrator {
