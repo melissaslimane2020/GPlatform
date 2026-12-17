@@ -47,11 +47,11 @@ namespace GPlatform::Renderer
         {
             return !m_deviceLost && m_device && m_context && m_swapChain && m_renderTarget && m_depthView && m_depthState;
         }
-        [[nodiscard]] ID3D11Device* Device() const noexcept { return m_device.Get(); }
-        [[nodiscard]] ID3D11DeviceContext* Context() const noexcept { return m_context.Get(); }
-        [[nodiscard]] ID3D11RenderTargetView* RenderTarget() const noexcept { return m_renderTarget.Get(); }
-        [[nodiscard]] ID3D11DepthStencilView* DepthTarget() const noexcept { return m_depthView.Get(); }
-        [[nodiscard]] ID3D11DepthStencilState* DepthState() const noexcept { return m_depthState.Get(); }
+        [[nodiscard]] ID3D11Device* Device() const noexcept { return m_deviceLost ? nullptr : m_device.Get(); }
+        [[nodiscard]] ID3D11DeviceContext* Context() const noexcept { return m_deviceLost ? nullptr : m_context.Get(); }
+        [[nodiscard]] ID3D11RenderTargetView* RenderTarget() const noexcept { return m_deviceLost ? nullptr : m_renderTarget.Get(); }
+        [[nodiscard]] ID3D11DepthStencilView* DepthTarget() const noexcept { return m_deviceLost ? nullptr : m_depthView.Get(); }
+        [[nodiscard]] ID3D11DepthStencilState* DepthState() const noexcept { return m_deviceLost ? nullptr : m_depthState.Get(); }
 
     private:
         void NotifyDeviceLost() noexcept;
