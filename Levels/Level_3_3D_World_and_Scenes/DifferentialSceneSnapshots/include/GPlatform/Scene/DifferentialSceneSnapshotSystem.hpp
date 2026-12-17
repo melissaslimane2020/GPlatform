@@ -324,7 +324,8 @@ namespace GPlatform::Scene
                     std::map<std::string, StoredSnapshot> byId;
                     for (auto& record : records)
                     {
-                        if (!byId.emplace(record.info.id, std::move(record)).second)
+                        const std::string stableId = record.info.id;
+                        if (!byId.emplace(stableId, std::move(record)).second)
                             throw std::runtime_error("Duplicate snapshot ID in durable scene history.");
                     }
                     auto root = byId.end();
