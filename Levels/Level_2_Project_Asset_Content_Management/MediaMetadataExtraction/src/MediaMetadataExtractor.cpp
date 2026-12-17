@@ -15,6 +15,7 @@
 #include <array>
 #include <iterator>
 #include <string>
+#include <utility>
 
 namespace GPlatform::Project
 {
@@ -483,6 +484,7 @@ namespace GPlatform::Project
                 truncated = true;
                 return;
             }
+            if (status != MetadataFieldStatus::Present) value.clear();
             const std::uint64_t recordBytes = field.size() + sourceNamespace.size() +
                 sourceKey.size() + value.size() * 2ULL + unit.size() + result.providerId.size();
             const std::uint64_t remaining = request.options.maximumMetadataBytes -
