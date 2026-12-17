@@ -207,7 +207,7 @@ int main()
             "A successfully migrated v5 index must be rewritten using v6.");
     }
 
-    const auto* indexed = typedReload.FindByPath(L"Assets/nested/asset.bin");
+    const auto* indexed = legacyV5Reload.FindByPath(L"Assets/nested/asset.bin");
     Require(indexed != nullptr, "Asset under the configured root was not indexed.");
     const std::string stableId = indexed->id;
 
