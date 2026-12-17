@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cctype>
 #include <cwchar>
 #include <system_error>
@@ -134,8 +135,12 @@ namespace GPlatform::Project
             case VT_UI2: value = static_cast<std::uint64_t>(source.uiVal); return true;
             case VT_UI4: case VT_UINT: value = static_cast<std::uint64_t>(source.ulVal); return true;
             case VT_UI8: value = static_cast<std::uint64_t>(source.uhVal.QuadPart); return true;
-            case VT_R4: value = static_cast<double>(source.fltVal); return true;
-            case VT_R8: value = source.dblVal; return true;
+            case VT_R4:
+                if (!std::isfinite(source.fltVal)) return false;
+                value = static_cast<double>(source.fltVal); return true;
+            case VT_R8:
+                if (!std::isfinite(source.dblVal)) return false;
+                value = source.dblVal; return true;
             case VT_BOOL: value = source.boolVal == VARIANT_TRUE; return true;
             default: return false;
             }
