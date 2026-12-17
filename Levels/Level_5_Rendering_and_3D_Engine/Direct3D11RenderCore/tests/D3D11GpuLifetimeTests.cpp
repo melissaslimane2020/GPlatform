@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 
 #include <cassert>
+#include <array>
 #include <iterator>
 #include <memory>
 #include <utility>
@@ -75,19 +76,25 @@ namespace
         D3D11_BUFFER_DESC description{};
         description.ByteWidth = 256;
         description.Usage = D3D11_USAGE_DEFAULT;
+        description.BindFlags = D3D11_BIND_VERTEX_BUFFER;
         ComPtr<ID3D11Buffer> buffer;
         assert(SUCCEEDED(device->CreateBuffer(&description, nullptr, &buffer)));
+        auto cpuPayload = std::make_shared<std::array<std::uint32_t, 64>>();
+        cpuPayload->fill(42);
+        // This update is submitted to the immediate context before the retirement fence.
+        context->UpdateSubresource(buffer.Get(), 0, nullptr, cpuPayload->data(), 0, 0);
         ComPtr<IUnknown> retained;
         assert(SUCCEEDED(buffer.As(&retained)));
         buffer.Reset();
         assert(queue.Retire(std::move(retained)));
         bool cpuDestroyed = false;
-        auto cpuPayload = std::shared_ptr<int>(new int(42), [&](int* value)
+        auto trackedCpuPayload = std::shared_ptr<void>(cpuPayload, [&](void* value)
         {
             cpuDestroyed = true;
-            delete value;
+            delete static_cast<std::array<std::uint32_t, 64>*>(value);
         });
-        assert(queue.Retire(std::static_pointer_cast<void>(cpuPayload)));
+        cpuPayload.reset();
+        assert(queue.Retire(std::move(trackedCpuPayload)));
         cpuPayload.reset();
         assert(!cpuDestroyed);
         assert(queue.RetainedResourceCount() == 2);
