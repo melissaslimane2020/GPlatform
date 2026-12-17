@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added stream-scoped Media Foundation duration queries using the resolved source-reader stream identifier.
+- Added bounded per-stream Media Foundation sample scans, measuring each stream's end time independently from sample timestamps and sample durations; incomplete scans do not publish partial durations.
 - Extended the AssetRegistry persistence contract to v7, retaining v4/v5/v6 readers and persisting per-stream bitrate, channel mask, duration, color attributes and HDR transfer classification.
 - Expanded registry persistence coverage with four distinct audio/video stream records and independent durations, codecs, dimensions, bitrates and channel layouts.
 
