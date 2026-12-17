@@ -233,6 +233,7 @@ namespace GPlatform::Project
             std::vector<std::function<bool(const AssetReference&)>> sceneBindings;
             std::vector<std::size_t> timelineReferenceIndices;
             std::vector<std::string> timelineClipIds;
+            std::vector<AssetReference> originalTimelineStoredReferences;
             auto appendReference = [&](AssetReference reference, const std::string& legacyGuid,
                 AssetType expectedType, std::function<bool()> validator,
                 std::function<bool(const AssetReference&)> binding) -> bool
@@ -372,6 +373,7 @@ namespace GPlatform::Project
                 }
                 else if (reference.assetGuid != clip.assetId) return false;
                 if (reference.expectedType == AssetType::Unknown) reference.expectedType = expected;
+                originalTimelineStoredReferences.push_back(clip.assetReference);
                 references.push_back(std::move(reference));
                 sceneValidators.emplace_back();
                 sceneBindings.emplace_back();
@@ -392,7 +394,7 @@ namespace GPlatform::Project
             originalTimelineReferences.reserve(timelineReferenceIndices.size());
             for (std::size_t i = 0; i < timelineReferenceIndices.size(); ++i)
                 originalTimelineReferences.emplace_back(timelineClipIds[i],
-                    originalReferences[timelineReferenceIndices[i]]);
+                    originalTimelineStoredReferences[i]);
             std::vector<bool> originalDirty;
             originalDirty.reserve(scenes.size());
             for (const auto* scene : scenes) originalDirty.push_back(scene->dirty);
