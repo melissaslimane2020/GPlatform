@@ -19,13 +19,15 @@ The 2026-12-16 assessment below remains the historical baseline. The following i
 - Advanced the extraction schema to version 2. Added MetadataValue alternatives for string, signed/unsigned integer, double, boolean and binary bytes; WIC preserves supported PROPVARIANT values and records the native VARTYPE, with a safe string fallback for unsupported variants. ICC profiles are also retained as bounded typed binary data.
 - Added bounded signature routing for the implemented image/audio/video families. Extensions and caller-declared kinds are hints; known mismatches are diagnosed. Unknown signatures are not guessed from extensions.
 - Added a read-only source handle, final-component reparse-point rejection, regular-file checks and an input-byte limit.
+- Added hard request ceilings aligned with AssetRegistry persistence limits; caller budgets above those ceilings are rejected before opening the source.
 - Bounded WIC tag enumeration and fixed-buffer PROPVARIANT string conversion; bounded ICC retention, Media Foundation stream enumeration, provenance field count, per-value bytes and aggregate returned metadata/provenance bytes.
 - Added cooperative cancellation checks between WIC tag and Media Foundation stream operations. Added deterministic Media Foundation source shutdown. Synchronous provider calls remain non-preemptible.
 - Added structural validation for incomplete frame-rate rationals and one-sided video dimensions; invalid source values are preserved with Invalid field status and the overall result becomes Partial.
 - Kept SHA-256 exclusively in AssetRegistry. The extractor leaves the hash field empty. AssetRegistry uses the typed result and retains a consumer-owned AssetType compatibility adapter.
 - Moved MetadataFieldProvenance into the shared MediaMetadata model and included it in AssetMetadata. AssetRegistry now writes typed metadata and provenance in index v6, reads v5/v4 indexes, and re-extracts legacy records that have no provenance.
 - Added module contract/security tests with a valid 1x1 PNG fixture, malformed/truncated and misleading-extension cases, input bounds, cancellation, symlink/reparse-point rejection, directory rejection, provenance and partial-result assertions. Extended the AssetRegistry security test with a WIC extraction fixture, exact SHA-256 assertion and legacy adapter assertion.
-- Added a registry persistence round-trip test for all six MetadataValue alternatives and field provenance. Added generated valid PCM WAV and uncompressed single-frame AVI fixtures for Media Foundation audio/video integration assertions; execution remains pending.
+- Added a PNG tEXt fixture for WIC typed-string extraction and aggregate typed-value budget enforcement. Added a registry persistence round-trip test for all six MetadataValue alternatives and field provenance. Added generated valid PCM WAV and uncompressed single-frame AVI fixtures for Media Foundation audio/video integration assertions; execution remains pending.
+- Media Foundation stream inventory now maps presentation descriptor entries through IMFStreamDescriptor::GetStreamIdentifier before querying the Source Reader.
 
 ### Not yet verified
 
