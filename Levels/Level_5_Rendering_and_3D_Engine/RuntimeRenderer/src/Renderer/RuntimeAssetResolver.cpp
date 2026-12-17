@@ -40,6 +40,8 @@ namespace GPlatform::Renderer
                 m_pending.clear();
                 m_leases.clear();
                 m_modelDependencies.clear();
+        m_materialDependencies.clear();
+                m_materialDependencies.clear();
                 m_dependencyPending.clear();
                 m_dependencyLeases.clear();
                 m_dependencyPublished.clear();
@@ -106,8 +108,14 @@ namespace GPlatform::Renderer
             for (auto it = m_modelDependencies.begin(); it != m_modelDependencies.end();)
             {
                 if (models.contains(it->first)) { ++it; continue; }
-                m_dependencyLeases.erase(it->first);
+                m_dependencyLeases.erase(RequestKey(Resources::SnapshotAssetKind::Mesh, it->first));
                 it = m_modelDependencies.erase(it);
+            }
+            for (auto it = m_materialDependencies.begin(); it != m_materialDependencies.end();)
+            {
+                if (materials.contains(it->first)) { ++it; continue; }
+                m_dependencyLeases.erase(RequestKey(Resources::SnapshotAssetKind::Material, it->first));
+                it = m_materialDependencies.erase(it);
             }
 
             bool allResolved = true;
@@ -191,13 +199,31 @@ namespace GPlatform::Renderer
                     return renderer.SetModelAsset(id, *value);
                 });
 
-            std::unordered_set<std::string> activeDependencyKeys;
-            for (const auto& modelId : models)
+            for (const auto& materialId : materials)
             {
-                const auto graphIt = m_modelDependencies.find(modelId);
-                if (graphIt == m_modelDependencies.end()) continue;
-                auto& parentLeases = m_dependencyLeases[modelId];
-                for (const auto& dependency : graphIt->second.nodes)
+                if (m_materialDependencies.contains(materialId)) continue;
+                const auto* record = snapshot.registry->FindById(materialId);
+                if (!record)
+                {
+                    allResolved = false;
+                    continue;
+                }
+                auto graph = Resources::SnapshotAssetDependencyGraphBuilder::BuildMaterial(
+                    snapshot.registry, snapshot.projectRoot, *record);
+                if (!graph.Valid())
+                {
+                    allResolved = false;
+                    continue;
+                }
+                m_materialDependencies.emplace(materialId, std::move(graph));
+            }
+
+            std::unordered_set<std::string> activeDependencyKeys;
+            const auto processDependencyGraph = [&](const std::string& parentKey,
+                const Resources::SnapshotAssetDependencyGraph& graph)
+            {
+                auto& parentLeases = m_dependencyLeases[parentKey];
+                for (const auto& dependency : graph.nodes)
                 {
                     const auto dependencyKey = RequestKey(dependency.kind, dependency.assetId);
                     activeDependencyKeys.insert(dependencyKey);
@@ -275,6 +301,19 @@ namespace GPlatform::Renderer
                     }
                     m_dependencyPending.erase(pending);
                 }
+            };
+
+            for (const auto& modelId : models)
+            {
+                const auto graphIt = m_modelDependencies.find(modelId);
+                if (graphIt != m_modelDependencies.end())
+                    processDependencyGraph(RequestKey(Resources::SnapshotAssetKind::Mesh, modelId), graphIt->second);
+            }
+            for (const auto& materialId : materials)
+            {
+                const auto graphIt = m_materialDependencies.find(materialId);
+                if (graphIt != m_materialDependencies.end())
+                    processDependencyGraph(RequestKey(Resources::SnapshotAssetKind::Material, materialId), graphIt->second);
             }
 
             for (auto it = m_dependencyPending.begin(); it != m_dependencyPending.end();)
