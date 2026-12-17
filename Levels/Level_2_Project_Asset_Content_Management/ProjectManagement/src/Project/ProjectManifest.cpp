@@ -55,6 +55,20 @@ namespace GPlatform::Project
     {
         try
         {
+            const auto isSafeRelative = [](const std::wstring& text)
+            {
+                const std::filesystem::path value(text);
+                if (value.empty() || value.is_absolute() || value.has_root_name() ||
+                    value.has_root_directory()) return false;
+                const auto normalized = value.lexically_normal();
+                if (normalized.empty() || normalized == L".") return false;
+                for (const auto& component : normalized)
+                    if (component == L".." || component == L".") return false;
+                return text.size() <= 32767;
+            };
+            if (path.empty() || !IsCanonicalGuid(id) || name.empty() || name.size() > 1024 ||
+                !isSafeRelative(startScene) || !isSafeRelative(assetDirectory) ||
+                !isSafeRelative(startTimeline)) return false;
             const auto temporary = path.wstring() + L".tmp";
             {
                 std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
