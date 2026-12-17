@@ -9,6 +9,7 @@
 #include <cassert>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <thread>
 
@@ -99,11 +100,18 @@ int main()
         std::filesystem::remove_all(root, cleanupError);
         std::filesystem::create_directories(root / L"Assets");
         std::filesystem::create_directories(root / L"Scenes");
+        std::filesystem::create_directories(root / L"Timelines");
 
         Project::ProjectManifest manifest;
         manifest.id = "subsystem-adapter-cooker-test";
         manifest.name = L"Subsystem Adapter Cooker Test";
+        manifest.startTimeline = L"Timelines/Main.gtimeline";
         assert(manifest.Save(manifestPath));
+        {
+            std::ofstream timeline(root / L"Timelines" / L"Main.gtimeline", std::ios::binary);
+            assert(timeline);
+            timeline << "GPlatform cooker adapter integration fixture";
+        }
         Scene::Scene scene;
         assert(Scene::SceneSerializer::Save(scene, root / L"Scenes" / L"Main.gscene"));
 
