@@ -26,6 +26,7 @@ void Profiler::Record(std::string name, double milliseconds) {
         found = data_.entries.emplace(name, ProfileEntry{}).first;
     }
     auto& entry = found->second;
+    if (!std::isfinite(entry.totalMs + milliseconds)) { ++data_.droppedSamples; return; }
     if (entry.calls == 0) { entry.minMs = milliseconds; entry.maxMs = milliseconds; }
     else { entry.minMs = (std::min)(entry.minMs, milliseconds); entry.maxMs = (std::max)(entry.maxMs, milliseconds); }
     ++entry.calls;
