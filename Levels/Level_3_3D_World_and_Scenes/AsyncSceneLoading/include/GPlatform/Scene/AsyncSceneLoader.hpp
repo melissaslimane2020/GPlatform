@@ -58,7 +58,10 @@ namespace GPlatform::Scene
         ~AsyncSceneLoader()
         {
             BeginShutdown();
-            (void)WaitForDrain(std::chrono::seconds(30));
+            // A worker cannot synchronously drain a queue that may contain work
+            // requiring that same worker to make progress.
+            if (m_jobs.CurrentWorkerIndex() == Core::JobSystem::ExternalThreadIndex)
+                (void)WaitForDrain(std::chrono::seconds(30));
         }
 
         AsyncSceneLoader(const AsyncSceneLoader&) = delete;
@@ -73,18 +76,21 @@ namespace GPlatform::Scene
             request->path = path;
             request->progress.store(0.02f, std::memory_order_release);
 
-            // Admission, ID allocation, registry insertion and JobSystem submission
-            // form one transaction with BeginShutdown().
-            std::scoped_lock admissionLock(m_requestsMutex);
-            if (!m_accepting)
-                throw std::logic_error("AsyncSceneLoader is shutting down and rejects new requests.");
-            if (m_nextRequestId == 0)
-                throw std::overflow_error("Async scene request identifier space is exhausted.");
-            request->id = m_nextRequestId;
-            m_nextRequestId = (m_nextRequestId == std::numeric_limits<std::uint64_t>::max())
-                ? 0 : m_nextRequestId + 1;
-            if (!m_requests.emplace(request->id, request).second)
-                throw std::logic_error("Duplicate asynchronous scene request identifier.");
+            // Serialize admission against shutdown, but do not hold the registry
+            // mutex while JobSystem submission can apply queue back-pressure.
+            std::scoped_lock admissionLock(m_admissionMutex);
+            {
+                std::scoped_lock registryLock(m_requestsMutex);
+                if (!m_accepting)
+                    throw std::logic_error("AsyncSceneLoader is shutting down and rejects new requests.");
+                if (m_nextRequestId == 0)
+                    throw std::overflow_error("Async scene request identifier space is exhausted.");
+                request->id = m_nextRequestId;
+                m_nextRequestId = (m_nextRequestId == std::numeric_limits<std::uint64_t>::max())
+                    ? 0 : m_nextRequestId + 1;
+                if (!m_requests.emplace(request->id, request).second)
+                    throw std::logic_error("Duplicate asynchronous scene request identifier.");
+            }
 
             try
             {
@@ -126,6 +132,7 @@ namespace GPlatform::Scene
             }
             catch (...)
             {
+                std::scoped_lock registryLock(m_requestsMutex);
                 m_requests.erase(request->id);
                 throw;
             }
@@ -153,6 +160,7 @@ namespace GPlatform::Scene
         // protects Request() through successful JobSystem submission.
         void BeginShutdown() noexcept
         {
+            std::scoped_lock admissionLock(m_admissionMutex);
             std::scoped_lock lock(m_requestsMutex);
             m_accepting = false;
             for (const auto& [id, request] : m_requests)
@@ -180,6 +188,8 @@ namespace GPlatform::Scene
         [[nodiscard]] bool WaitForDrain(std::chrono::milliseconds timeout) noexcept
         {
             BeginShutdown();
+            if (m_jobs.CurrentWorkerIndex() != Core::JobSystem::ExternalThreadIndex)
+                return false;
             const auto deadline = std::chrono::steady_clock::now() + timeout;
             std::scoped_lock pumpLock(m_pumpMutex);
             std::vector<std::shared_ptr<RequestRecord>> requests;
@@ -446,6 +456,7 @@ namespace GPlatform::Scene
         }
 
         Core::JobSystem& m_jobs;
+        std::mutex m_admissionMutex;
         mutable std::mutex m_requestsMutex;
         std::map<std::uint64_t, std::shared_ptr<RequestRecord>> m_requests;
         std::uint64_t m_nextRequestId = 1; // Protected by m_requestsMutex; zero means exhausted.
