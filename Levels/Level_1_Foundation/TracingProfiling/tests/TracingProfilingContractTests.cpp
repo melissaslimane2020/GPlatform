@@ -108,13 +108,13 @@ int main() {
     assert(telemetry.Snapshot().events.empty());
 
     Engine::TraceRecorder legacyExporter;
-    std::string unsafeName = "quote\\"line\\ncontrol";
+    std::string unsafeName = "quote\"line\ncontrol";
     unsafeName.push_back(static_cast<char>(1));
     legacyExporter.add(unsafeName, 2000, 1000, std::this_thread::get_id());
     const auto json = legacyExporter.to_chrome_trace_json();
-    assert(json.find("\\\\") != std::string::npos);
-    assert(json.find("\\\\n") != std::string::npos);
-    assert(json.find("\\\\u0001") != std::string::npos);
-    assert(json.find("\\\"dur\\":0") != std::string::npos);
+    assert(json.find("\\\"") != std::string::npos);
+    assert(json.find("\\n") != std::string::npos);
+    assert(json.find("\\u0001") != std::string::npos);
+    assert(json.find("\"dur\":0") != std::string::npos);
     return 0;
 }
