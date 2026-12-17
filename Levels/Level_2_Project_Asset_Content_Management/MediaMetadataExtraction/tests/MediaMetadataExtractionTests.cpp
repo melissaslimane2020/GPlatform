@@ -5,6 +5,8 @@
 #include <fstream>
 #include <iostream>
 #include <stop_token>
+#include <cstdint>
+#include <vector>
 
 namespace
 {
@@ -16,6 +18,62 @@ namespace
             std::exit(EXIT_FAILURE);
         }
     }
+    using Bytes = std::vector<std::uint8_t>;
+    void FourCC(Bytes& out, const char* value) { out.insert(out.end(), value, value + 4); }
+    void U16(Bytes& out, std::uint16_t value)
+    { out.push_back(static_cast<std::uint8_t>(value)); out.push_back(static_cast<std::uint8_t>(value >> 8)); }
+    void U32(Bytes& out, std::uint32_t value)
+    { for (unsigned shift = 0; shift < 32; shift += 8) out.push_back(static_cast<std::uint8_t>(value >> shift)); }
+    void Chunk(Bytes& out, const char* id, const Bytes& payload)
+    {
+        FourCC(out, id); U32(out, static_cast<std::uint32_t>(payload.size()));
+        out.insert(out.end(), payload.begin(), payload.end());
+        if ((payload.size() & 1U) != 0) out.push_back(0);
+    }
+    void List(Bytes& out, const char* type, const Bytes& children)
+    {
+        Bytes payload; FourCC(payload, type);
+        payload.insert(payload.end(), children.begin(), children.end());
+        Chunk(out, "LIST", payload);
+    }
+    Bytes MakePcmWave()
+    {
+        Bytes format; U16(format, 1); U16(format, 1); U32(format, 8000);
+        U32(format, 16000); U16(format, 2); U16(format, 16);
+        Bytes samples(1600, 0), wave;
+        FourCC(wave, "WAVE"); Chunk(wave, "fmt ", format); Chunk(wave, "data", samples);
+        Bytes riff; FourCC(riff, "RIFF"); U32(riff, static_cast<std::uint32_t>(wave.size()));
+        riff.insert(riff.end(), wave.begin(), wave.end()); return riff;
+    }
+    Bytes MakeUncompressedAvi()
+    {
+        Bytes avih;
+        U32(avih, 1000000); U32(avih, 4); U32(avih, 0); U32(avih, 0x10);
+        U32(avih, 1); U32(avih, 0); U32(avih, 1); U32(avih, 4);
+        U32(avih, 1); U32(avih, 1); for (int i = 0; i < 4; ++i) U32(avih, 0);
+        Bytes strh; FourCC(strh, "vids"); FourCC(strh, "DIB ");
+        U32(strh, 0); U16(strh, 0); U16(strh, 0); U32(strh, 0);
+        U32(strh, 1); U32(strh, 1); U32(strh, 0); U32(strh, 1);
+        U32(strh, 4); U32(strh, 0xffffffff); U32(strh, 0);
+        U16(strh, 0); U16(strh, 0); U16(strh, 1); U16(strh, 1);
+        Bytes strf; U32(strf, 40); U32(strf, 1); U32(strf, 1);
+        U16(strf, 1); U16(strf, 24); U32(strf, 0); U32(strf, 4);
+        U32(strf, 0); U32(strf, 0); U32(strf, 0); U32(strf, 0);
+        Bytes streamList; Chunk(streamList, "strh", strh); Chunk(streamList, "strf", strf);
+        Bytes headerList; Chunk(headerList, "avih", avih); List(headerList, "strl", streamList);
+        Bytes frame{0, 0, 255, 0}, movieList; Chunk(movieList, "00db", frame);
+        Bytes avi; FourCC(avi, "AVI "); List(avi, "hdrl", headerList); List(avi, "movi", movieList);
+        Bytes index; FourCC(index, "00db"); U32(index, 0x10); U32(index, 4); U32(index, 4);
+        Chunk(avi, "idx1", index);
+        Bytes riff; FourCC(riff, "RIFF"); U32(riff, static_cast<std::uint32_t>(avi.size()));
+        riff.insert(riff.end(), avi.begin(), avi.end()); return riff;
+    }
+    void WriteBytes(const std::filesystem::path& path, const Bytes& bytes)
+    {
+        std::ofstream file(path, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+
 }
 
 int main()
@@ -50,6 +108,39 @@ int main()
         std::ofstream file(unknown, std::ios::binary);
         file << "not a media signature";
     }
+
+    const auto wavePath = root / "tone.wav";
+    WriteBytes(wavePath, MakePcmWave());
+    MetadataExtractionRequest audioRequest{};
+    audioRequest.sourcePath = wavePath;
+    audioRequest.declaredKind = MediaKind::Audio;
+    result = ExtractMetadata(audioRequest);
+    Require(result.detectedKind == MediaKind::Audio &&
+        result.outcome == MetadataExtractionOutcome::Success &&
+        result.metadata.mediaMetadataAvailable,
+        "Media Foundation must inspect the generated valid PCM WAV fixture");
+    Require(result.metadata.audioSampleRate == 8000 &&
+        result.metadata.audioChannels == 1 && result.metadata.audioBitsPerSample == 16,
+        "Media Foundation must report exact PCM WAV sample rate, channel count and precision");
+
+    const auto aviPath = root / "single-frame.avi";
+    WriteBytes(aviPath, MakeUncompressedAvi());
+    MetadataExtractionRequest videoRequest{};
+    videoRequest.sourcePath = aviPath;
+    videoRequest.declaredKind = MediaKind::Video;
+    result = ExtractMetadata(videoRequest);
+    Require(result.detectedKind == MediaKind::Video &&
+        result.outcome == MetadataExtractionOutcome::Success &&
+        result.metadata.mediaMetadataAvailable,
+        "Media Foundation must inspect the generated valid uncompressed AVI fixture");
+    Require(result.metadata.width == 1 && result.metadata.height == 1,
+        "Media Foundation must report exact dimensions from the single-frame AVI fixture");
+    bool foundVideoStream = false;
+    for (const auto& stream : result.metadata.streams)
+        foundVideoStream = foundVideoStream ||
+            (stream.majorType == "Video" && stream.width == 1 && stream.height == 1);
+    Require(foundVideoStream,
+        "Media Foundation stream inventory must retain the AVI video stream identity and dimensions");
 
     MetadataExtractionRequest unsupported{};
     unsupported.sourcePath = unknown;
