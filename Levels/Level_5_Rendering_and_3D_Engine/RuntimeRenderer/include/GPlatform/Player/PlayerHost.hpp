@@ -8,6 +8,7 @@
 #include <atomic>
 #include <filesystem>
 #include <string>
+#include <thread>
 
 namespace GPlatform::Player
 {
@@ -28,6 +29,9 @@ namespace GPlatform::Player
             const std::filesystem::path& contentPath);
         [[nodiscard]] bool Start();
         void Stop() noexcept;
+        // Advances one real Windows message/input/simulation/render frame.
+        // This is the non-blocking entry point for embedding hosts and subsystem loops.
+        [[nodiscard]] bool PumpFrame(double frameDeltaSeconds);
         [[nodiscard]] int Run();
         // RequestStop is safe from another thread; Stop and Shutdown must run
         // on the owning host thread after Run has returned.
@@ -45,12 +49,15 @@ namespace GPlatform::Player
     private:
         [[nodiscard]] bool LoadContent(const std::filesystem::path& contentPath);
         [[nodiscard]] bool RegisterWindowClass(HINSTANCE instance);
+        [[nodiscard]] bool IsOwnerThread() const noexcept;
         void SetError(std::string message);
 
         Runtime::GameRuntime runtime_;
         Input::InputSystem input_;
         Renderer::D3D11RuntimeRenderer renderer_;
         HINSTANCE instance_ = nullptr;
+        std::wstring windowClassName_;
+        std::thread::id ownerThread_{};
         HWND window_ = nullptr;
         std::filesystem::path extractedPackageRoot_;
         std::wstring lastError_;
