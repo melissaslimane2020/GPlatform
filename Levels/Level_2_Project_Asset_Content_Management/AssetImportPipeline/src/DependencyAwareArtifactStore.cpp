@@ -357,6 +357,18 @@ ImportResult<AssetImportManifest> DependencyAwareArtifactStore::Commit(
         if(!blob) {result.diagnostics=std::move(blob.diagnostics);return result;}
         manifest.artifacts.push_back({artifact.logicalName,*blob.value,artifact.bytes.size()});
     }
+    // Re-read all inputs after staging immutable blobs and immediately before the
+    // atomic manifest swap. A changed input must never publish a stale artifact set.
+    source=m_reader.Capture(manifest.source.relativePath,limits);
+    if(!source||source.value->hash!=manifest.source.hash) {
+        result.AddDiagnostic(Error(ImportStage::Validate,ImportError::InvalidSourceData,manifest.source.relativePath,"Source changed while artifacts were being staged."));return result;
+    }
+    for(const auto& dependency:manifest.dependencies) {
+        const auto current=m_reader.Capture(dependency.relativePath,limits);
+        if(!current||current.value->hash!=dependency.hash) {
+            result.AddDiagnostic(Error(ImportStage::Validate,ImportError::DependencyRejected,dependency.relativePath,"Dependency changed while artifacts were being staged."));return result;
+        }
+    }
     const auto path=ManifestPath(manifest.assetId);
     if(path.empty()||!WriteManifestAtomically(path,manifest)) {
         result.AddDiagnostic(Error(ImportStage::Publish,ImportError::ImportFailed,path,"Atomic import manifest commit failed; staged blobs remain unreferenced and invisible."));return result;
@@ -380,7 +392,12 @@ bool DependencyAwareArtifactStore::IsFresh(const std::string& assetId,const Impo
         return current&&current.value->hash==stamp.hash&&current.value->sizeBytes==stamp.sizeBytes;
     };
     if(!check(manifest.value->source))return false;
-    return std::all_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),check);
+    if(!std::all_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),check))return false;
+    for(const auto& artifact:manifest.value->artifacts) {
+        const auto bytes=m_blobs.Get(artifact.hash,artifact.sizeBytes);
+        if(!bytes||bytes.value->size()!=artifact.sizeBytes)return false;
+    }
+    return true;
 }
 
 std::vector<std::string> DependencyAwareArtifactStore::FindInvalidatedDependents(
@@ -391,7 +408,13 @@ std::vector<std::string> DependencyAwareArtifactStore::FindInvalidatedDependents
     for(std::filesystem::directory_iterator it(m_cacheRoot/"manifests",error),end;!error&&it!=end;it.increment(error)) {
         if(!it->is_regular_file(error)||error||it->path().extension()!=L".manifest")continue;
         const auto manifest=ReadManifest(it->path());if(!manifest)continue;
-        const auto same=[&](const DependencyFileStamp& stamp){return stamp.relativePath.lexically_normal()==changedRelativePath.lexically_normal();};
+        const auto same=[&](const DependencyFileStamp& stamp){
+            auto a=stamp.relativePath.lexically_normal().generic_wstring();
+            auto b=changedRelativePath.lexically_normal().generic_wstring();
+            std::transform(a.begin(),a.end(),a.begin(),[](wchar_t c){return static_cast<wchar_t>(std::towlower(c));});
+            std::transform(b.begin(),b.end(),b.begin(),[](wchar_t c){return static_cast<wchar_t>(std::towlower(c));});
+            return a==b;
+        };
         const bool isSource=same(manifest.value->source);
         const bool depends=std::any_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),same);
         if(isSource||depends) {
