@@ -1122,21 +1122,31 @@ namespace GPlatform::Timeline
             for (const auto& [clipId, reference] : references)
             {
                 if (clipId.empty() || !ids.insert(clipId).second ||
-                    reference.assetGuid.empty() || reference.assetGuid.size() > 1024 ||
                     static_cast<std::uint8_t>(reference.expectedType) >
                         static_cast<std::uint8_t>(Project::AssetType::Video) ||
                     (!reference.registryNamespace.projectId.value.empty() &&
                         !reference.registryNamespace.IsValid())) return false;
-                if (!reference.contentSha256.empty())
+                if (reference.assetGuid.empty())
                 {
-                    if (reference.contentSha256.size() != 64) return false;
-                    for (const unsigned char ch : reference.contentSha256)
-                        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+                    if (reference.expectedType != Project::AssetType::Unknown ||
+                        !reference.lastKnownRelativePath.empty() ||
+                        !reference.contentSha256.empty() ||
+                        !reference.registryNamespace.projectId.value.empty()) return false;
                 }
-                const auto& path = reference.lastKnownRelativePath;
-                if (path.is_absolute() || path.has_root_name() || path.has_root_directory()) return false;
-                for (const auto& part : path)
-                    if (part == L"." || part == L"..") return false;
+                else
+                {
+                    if (reference.assetGuid.size() > 1024) return false;
+                    if (!reference.contentSha256.empty())
+                    {
+                        if (reference.contentSha256.size() != 64) return false;
+                        for (const unsigned char ch : reference.contentSha256)
+                            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+                    }
+                    const auto& path = reference.lastKnownRelativePath;
+                    if (path.is_absolute() || path.has_root_name() || path.has_root_directory()) return false;
+                    for (const auto& part : path)
+                        if (part == L"." || part == L"..") return false;
+                }
             }
             return Mutate([&](TimelineState& state)
             {
@@ -1151,7 +1161,7 @@ namespace GPlatform::Timeline
                 {
                     const auto found = std::find_if(state.clips.begin(), state.clips.end(),
                         [&](const Clip& clip) { return clip.id == clipId; });
-                    found->assetId = reference.assetGuid;
+                    if (!reference.assetGuid.empty()) found->assetId = reference.assetGuid;
                     found->assetReference = reference;
                 }
                 return true;
