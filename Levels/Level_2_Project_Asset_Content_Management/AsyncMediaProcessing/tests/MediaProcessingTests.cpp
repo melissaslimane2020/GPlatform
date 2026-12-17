@@ -487,14 +487,12 @@ int main()
     auto* persistenceGate = persistenceBackend.get();
     GPlatform::Project::MediaProcessingService beforeRestart(std::move(persistenceBackend));
     Require(beforeRestart.Start(persistenceRoot, fs::path(L"Assets"), 1));
-    std::vector<std::uint64_t> persistedIds;
     for (std::size_t i = 0; i < persistedAssets.size(); ++i)
     {
         const auto priority = i % 3 == 0 ? GPlatform::Project::MediaJobPriority::High :
             GPlatform::Project::MediaJobPriority::Normal;
         const auto id = beforeRestart.Enqueue(persistedAssets[i], priority);
         Require(id != 0);
-        persistedIds.push_back(id);
         if (i == 0) persistenceGate->WaitForFirstJob();
     }
     std::thread stopPersistence([&beforeRestart] { beforeRestart.Shutdown(); });
@@ -608,6 +606,8 @@ int main()
         {
             Require(audioResult.waveformPath.empty());
             Require(videoResult.thumbnailPath.empty());
+            Require(!audioResult.warnings.empty());
+            Require(!videoResult.warnings.empty());
             break;
         }
         Require(std::chrono::steady_clock::now() < malformedDeadline);
