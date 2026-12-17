@@ -62,3 +62,13 @@ Project packaging/cooking is owned by ProjectManagement and is not part of this 
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+
+## CIR, importer registry and content-addressed blobs
+
+- `AssetImport/CIR.hpp` defines a versioned canonical in-memory document with scene nodes/transforms, PBR material channels, mesh geometry, four normalized skin influences per vertex, inverse-bind bone matrices, morph deltas, and animation channels.
+- `CIRInterchangeImporter::ImportAssimp` converts Assimp scene output without pre-transforming the hierarchy. It preserves source mesh indices, node parent/child links, local transforms, material factors/texture references, skin weights, morph deltas and animation keys. It applies aggregate geometry, node, animation, morph/bone, memory-estimate and elapsed-time checks.
+- `AssetPipeline::ImportCIR` exposes that conversion through the asset pipeline. `ImporterRegistry` provides thread-safe registration, extension probing, ordered importer selection, capability discovery and dispatch; the built-in Assimp adapter is created by `CreateAssimpCIRImporter`.
+- `ContentAddressedStore` computes SHA-256 with Windows CNG, writes blobs under their digest, flushes a unique temporary file and publishes with a same-volume atomic rename, and verifies the digest again on reads.
+
+The blob store is a verified byte store, not yet a serialized CIR artifact cache. Persistent dependency manifests, reverse dependency invalidation, source-to-artifact mapping, reimport scheduling, and atomic multi-artifact/dependency transactions are still outstanding. Assimp's parse call itself cannot be interrupted by the current elapsed-time budget; the limit is checked immediately after parse and between conversion stages. The CIR working-set counter estimates the converted representation, not Assimp's internal peak allocation.
