@@ -2,9 +2,10 @@
 #include "GPlatform/Configuration/ConfigurationSerializer.hpp"
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <utility>
 #include <limits>
 
 #if defined(_WIN32)
