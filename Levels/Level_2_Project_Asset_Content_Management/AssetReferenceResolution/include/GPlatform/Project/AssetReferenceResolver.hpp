@@ -176,7 +176,6 @@ namespace GPlatform::Project
         InvalidSnapshot,
         StaleRegistry,
         StaleReferences,
-        AlreadyApplied,
         Applied,
         Undone
     };
