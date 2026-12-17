@@ -9,6 +9,7 @@ namespace GPlatform::Resources
 {
     struct ResourceRequest::Entry
     {
+        mutable std::mutex mutex;
         ResourceKey key;
         ResourceState state = ResourceState::Queued;
         ResourceError error = ResourceError::None;
@@ -119,6 +120,7 @@ namespace GPlatform::Resources
         for (auto& [key, entry] : m_entries)
         {
             (void)key;
+            std::lock_guard entryLock(entry->mutex);
             if (entry->state == ResourceState::Resident)
                 m_stats.cpuResidentBytes -= (std::min)(m_stats.cpuResidentBytes, entry->estimatedBytes);
             if (!entry->completed)
@@ -171,6 +173,7 @@ namespace GPlatform::Resources
             for (auto it = m_entries.begin(); it != m_entries.end(); ++it)
             {
                 const auto& entry = it->second;
+                std::lock_guard entryLock(entry->mutex);
                 if (entry->state != ResourceState::Resident || !entry->payload || entry->payload.use_count() != 1)
                     continue;
                 if (candidate == m_entries.end() || entry->lastUse < candidate->second->lastUse)
@@ -178,9 +181,10 @@ namespace GPlatform::Resources
             }
             if (candidate == m_entries.end()) break;
             auto& entry = candidate->second;
-            m_stats.cpuResidentBytes -= (std::min)(m_stats.cpuResidentBytes, entry->estimatedBytes);
-            entry->payload.reset();
-            entry->state = ResourceState::Evicted;
+            { std::lock_guard entryLock(entry->mutex);
+              m_stats.cpuResidentBytes -= (std::min)(m_stats.cpuResidentBytes, entry->estimatedBytes);
+              entry->payload.reset(); entry->state = ResourceState::Evicted; }
+            if (m_stats.resident) --m_stats.resident;
             ++m_stats.evictions;
             m_entries.erase(candidate);
         }
@@ -206,6 +210,7 @@ namespace GPlatform::Resources
             return;
         }
 
+        { std::lock_guard entryLock(entry->mutex);
         entry->completed = true;
         entry->state = status.state;
         entry->error = status.error;
@@ -224,6 +229,12 @@ namespace GPlatform::Resources
         {
             if (status.state == ResourceState::Failed) ++m_stats.failed;
             entry->payload.reset();
+        } }
+        if (status.Succeeded()) {
+            TrimLocked();
+            std::lock_guard entryLock(entry->mutex);
+            if (entry->state == ResourceState::Evicted)
+                status = {ResourceState::Failed, ResourceError::BudgetExhausted, "Resource exceeds the CPU budget and could not be safely retained."};
         }
         try { entry->promise.set_value(status); } catch (...) {}
     }
@@ -242,7 +253,7 @@ namespace GPlatform::Resources
                 if (m_stats.queued) --m_stats.queued;
                 if (item.entry->key.projectEpoch != m_projectEpoch || item.entry->completed)
                     continue;
-                item.entry->state = ResourceState::Loading;
+                { std::lock_guard entryLock(item.entry->mutex); item.entry->state = ResourceState::Loading; }
                 ++m_stats.loading;
             }
 
@@ -285,6 +296,7 @@ namespace GPlatform::Resources
                 m_queue.pop();
                 if (!entry->completed)
                 {
+                    std::lock_guard entryLock(entry->mutex);
                     entry->completed = true;
                     entry->state = ResourceState::Cancelled;
                     entry->error = ResourceError::Cancelled;
