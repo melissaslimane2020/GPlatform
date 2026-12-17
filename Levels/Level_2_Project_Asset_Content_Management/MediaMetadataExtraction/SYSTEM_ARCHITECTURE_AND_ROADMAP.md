@@ -35,7 +35,7 @@ The 2026-12-16 assessment below remains the historical baseline. The following i
 ### Remaining implementation gaps
 
 - Complete EXIF/IPTC/XMP namespace mapping and field-specific normalization rules, ICC profile descriptor parsing, and complete color/orientation/multi-frame metadata.
-- Complete Media Foundation stream index mapping qualification, bitrate, channel layout, per-stream duration, rotation, language, color/HDR and codec profile data.
+- Runtime qualification of Media Foundation stream identifier mapping, plus bitrate, channel layout, per-stream duration, rotation, language, color/HDR and codec profile data.
 - Full diagnostics association on registry records and exact Windows component/provider version reporting.
 - Project-root canonical path policy, parent reparse/hardlink policy, file-change/hash snapshot consistency, complete decoder-internal allocation limits and true preemptive provider deadlines.
 - Full Windows COM/MF lifecycle and concurrency qualification.
