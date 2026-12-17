@@ -250,6 +250,8 @@ namespace GPlatform::Project
                                     else
                                         truncated = true;
                                 }
+                                else if (boundedText[0] != L'\\0')
+                                    truncated = true; // Non-empty source text that failed strict UTF-8 conversion.
                             }
                             else
                                 truncated = true;
