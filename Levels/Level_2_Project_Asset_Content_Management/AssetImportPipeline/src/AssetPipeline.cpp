@@ -588,23 +588,19 @@ namespace GPlatform::Project
 
     std::shared_ptr<TextureAsset> AssetPipeline::ImportTexture(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
-        if(!IsSourceWithinLimit(path,limits)) return {};
-        std::error_code error;
-        const auto size=std::filesystem::file_size(path,error);
-        if(error||size==0||size>limits.maxSourceFileBytes||
-           size>static_cast<std::uintmax_t>((std::numeric_limits<std::size_t>::max)())) return {};
-        std::ifstream input(path,std::ios::binary);
-        if(!input) return {};
-        std::vector<std::byte> encoded(static_cast<std::size_t>(size));
-        if(!input.read(reinterpret_cast<char*>(encoded.data()),static_cast<std::streamsize>(encoded.size()))) return {};
-        return DecodeTextureBytes(encoded,path,limits);
+        AssetImport::SecureAssetFileReader reader(path.parent_path());
+        const auto encoded=reader.Read(path.filename(),limits);
+        if(!encoded || encoded.value->empty()) return {};
+        return DecodeTextureBytes(*encoded.value,path,limits);
     }
 
     std::shared_ptr<MaterialLibrary> AssetPipeline::ImportMtlLibrary(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
-        if (!IsSourceWithinLimit(path, limits)) return {};
-        std::ifstream input(path);
-        if (!input) return {};
+        AssetImport::SecureAssetFileReader reader(path.parent_path());
+        const auto sourceBytes=reader.Read(path.filename(),limits);
+        if(!sourceBytes) return {};
+        const std::string sourceText(reinterpret_cast<const char*>(sourceBytes.value->data()),sourceBytes.value->size());
+        std::istringstream input(sourceText);
         auto library = std::make_shared<MaterialLibrary>();
         library->sourcePath = path;
         std::string line;
@@ -627,8 +623,11 @@ namespace GPlatform::Project
     std::shared_ptr<MaterialDefinition> AssetPipeline::ImportMtl(
         const std::filesystem::path& path, const std::string& requestedName)
     {
-        std::ifstream input(path);
-        if (!input) return {};
+        AssetImport::SecureAssetFileReader reader(path.parent_path());
+        const auto sourceBytes=reader.Read(path.filename());
+        if(!sourceBytes) return {};
+        const std::string sourceText(reinterpret_cast<const char*>(sourceBytes.value->data()),sourceBytes.value->size());
+        std::istringstream input(sourceText);
         auto material = std::make_shared<MaterialDefinition>();
         material->sourcePath = path;
         bool found = requestedName.empty();
@@ -671,9 +670,11 @@ namespace GPlatform::Project
 
     std::shared_ptr<MeshAsset> AssetPipeline::ImportObj(const std::filesystem::path& path, const AssetImport::ImportLimits& limits)
     {
-        if (!IsSourceWithinLimit(path, limits)) return {};
-        std::ifstream input(path);
-        if (!input) return {};
+        AssetImport::SecureAssetFileReader reader(path.parent_path());
+        const auto sourceBytes=reader.Read(path.filename(),limits);
+        if(!sourceBytes) return {};
+        const std::string sourceText(reinterpret_cast<const char*>(sourceBytes.value->data()),sourceBytes.value->size());
+        std::istringstream input(sourceText);
         std::vector<Vec3> positions;
         std::vector<Vec3> normals;
         std::vector<std::array<float, 2>> texcoords;
