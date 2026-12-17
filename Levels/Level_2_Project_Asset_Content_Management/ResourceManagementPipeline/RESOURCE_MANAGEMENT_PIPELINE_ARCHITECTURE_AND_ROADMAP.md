@@ -27,12 +27,12 @@ The following implementation has now been added on `main`:
 
 - The renderer's existing setter methods remain the GPU integration boundary. This change does not introduce an explicit GPU upload/destruction queue, render-thread command queue, upload budget, fences, or device-reset recovery.
 - The snapshot is safe to retain after capture, but `GameRuntime` itself remains owner-thread-affine and is not generally thread-safe.
-- The generic graph topology validator supports arbitrary resource type identities and detects cycles, excessive depth, and excessive node count. However, automatic typed discovery/load adapters beyond Mesh, Material, and Texture (for example skeletons, animations, shaders, audio, and plugin resources) remain unimplemented.
+- The recursive generic graph builder supports arbitrary resource-type identities through discovery callbacks, with shared-node deduplication, cycle detection, longest-path depth enforcement, and node-count limits. Automatic typed source-discovery/load adapters beyond Mesh, Material, and Texture (for example skeletons, animations, shaders, audio, and plugin resources) remain unimplemented.
 - FBX/glTF embedded materials and embedded images are now separate runtime cache nodes with deterministic identities derived from the parent mesh asset ID and importer material index. They are not persistent AssetRegistry records because they have no standalone source asset.
 - Per-consumer cancellation is now implemented at the cache request-subscription level. Resolver map erasure releases its subscription; a shared loader continues while any other subscription remains.
 - The renderer still performs GPU object creation through its existing setter calls on the caller/render thread. A bounded GPU upload/destruction queue, fence-based retirement, and device-reset recovery remain unimplemented.
 - CPU memory accounting remains estimate-based, not allocator-measured. GPU budgeting, streaming, diagnostics UI, and performance benchmarks remain future work.
-- Source files, CMake wiring, and focused dependency graph tests have been added, but no Configure, Build, CTest, runtime, GPU, sanitizer, or benchmark execution is claimed for this revision.
+- Source files, CMake wiring, focused graph/cache tests, and a CPU-only dependency lifecycle integration test have been added, but no Configure, Build, CTest, runtime, GPU, sanitizer, or benchmark execution is claimed for this revision.
 
 ## 1. Executive assessment
 
@@ -40,7 +40,7 @@ The Resource Management Pipeline must be the runtime layer that turns project as
 
 At the initial review revision, this directory contained only documentation. That assessment is historical and has been superseded by the implementation status update above. The module now contains the CPU residency cache and immutable-snapshot loader. The Level 5 runtime consumer has also been migrated to non-blocking cache requests, while renderer GPU lifetime remains owned by Level 5.
 
-**Current assessment:** asynchronous CPU loading, snapshot-backed dependency discovery, variant-aware material/texture residency, and parent-scoped dependency leases now exist in source and build wiring. Compilation and execution are still unverified; automatic discovery for additional resource families, GPU upload orchestration, device recovery, and other roadmap items remain open.
+**Current assessment:** asynchronous CPU loading, recursive generic dependency traversal, cycle/depth/node validation, independent FBX/glTF material and embedded-texture cache nodes, per-consumer cancellation, variant-aware MTL residency, and parent-scoped dependency leases now exist in source and build wiring. Compilation and execution are still unverified; automatic discovery for additional resource families, GPU upload orchestration, device recovery, and other roadmap items remain open.
 
 ## 2. What this system owns
 
