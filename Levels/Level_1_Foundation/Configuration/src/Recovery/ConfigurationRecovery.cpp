@@ -14,6 +14,7 @@ namespace {
 constexpr std::uintmax_t kMaximumRecoveryFileBytes = 16u * 1024u * 1024u;
 constexpr std::string_view kHeaderV1 = "GPCS1\n";
 constexpr std::string_view kHeaderV2 = "GPCS2\n";
+constexpr std::string_view kHeaderV3 = "GPCS3\n";
 
 ConfigurationResult<ConfigurationSnapshot> ReadRecoveryCandidate(const std::string& path) {
     std::error_code sizeError;
@@ -43,38 +44,50 @@ ConfigurationResult<ConfigurationSnapshot> ReadRecoveryCandidate(const std::stri
 
     ConfigurationSnapshot snapshot;
     std::string_view payload(data);
+    const bool v3 = payload.substr(0, kHeaderV3.size()) == kHeaderV3;
     const bool v2 = payload.substr(0, kHeaderV2.size()) == kHeaderV2;
     const bool v1 = payload.substr(0, kHeaderV1.size()) == kHeaderV1;
-    if (v1 || v2) {
-        std::size_t cursor = v2 ? kHeaderV2.size() : kHeaderV1.size();
+    if (v1 || v2 || v3) {
+        std::size_t cursor = v3 ? kHeaderV3.size() : (v2 ? kHeaderV2.size() : kHeaderV1.size());
         const auto revisionEnd = payload.find('\n', cursor);
-        if (revisionEnd == std::string_view::npos || revisionEnd == cursor) {
-            return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Corrupt, "Recovery revision metadata is malformed", path);
-        }
+        if (revisionEnd == std::string_view::npos || revisionEnd == cursor)
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Recovery revision metadata is malformed", path);
         const auto revisionText = payload.substr(cursor, revisionEnd - cursor);
-        const auto revisionResult = std::from_chars(revisionText.data(), revisionText.data() + revisionText.size(),
-                                                    snapshot.revision);
-        if (revisionResult.ec != std::errc{} || revisionResult.ptr != revisionText.data() + revisionText.size()) {
-            return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Corrupt, "Recovery revision metadata is invalid", path);
-        }
+        const auto revisionResult = std::from_chars(revisionText.data(), revisionText.data() + revisionText.size(), snapshot.revision);
+        if (revisionResult.ec != std::errc{} || revisionResult.ptr != revisionText.data() + revisionText.size())
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Recovery revision metadata is invalid", path);
         cursor = revisionEnd + 1;
-        if (v2) {
+        if (v2 || v3) {
             const auto versionEnd = payload.find('\n', cursor);
-            if (versionEnd == std::string_view::npos || versionEnd == cursor) {
-                return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                    ConfigurationErrorCode::Corrupt, "Recovery format version is malformed", path);
-            }
+            if (versionEnd == std::string_view::npos || versionEnd == cursor)
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Recovery format version is malformed", path);
             const auto versionText = payload.substr(cursor, versionEnd - cursor);
-            const auto versionResult = std::from_chars(versionText.data(), versionText.data() + versionText.size(),
-                                                        snapshot.format_version);
-            if (versionResult.ec != std::errc{} || versionResult.ptr != versionText.data() + versionText.size() ||
-                snapshot.format_version == 0) {
-                return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                    ConfigurationErrorCode::Corrupt, "Recovery format version is invalid", path);
-            }
+            const auto versionResult = std::from_chars(versionText.data(), versionText.data() + versionText.size(), snapshot.format_version);
+            if (versionResult.ec != std::errc{} || versionResult.ptr != versionText.data() + versionText.size() || snapshot.format_version == 0)
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Recovery format version is invalid", path);
             cursor = versionEnd + 1;
+        }
+        if (v3) {
+            const auto sizeEnd = payload.find('\n', cursor);
+            if (sizeEnd == std::string_view::npos || sizeEnd == cursor)
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Recovery metadata length is malformed", path);
+            std::size_t metadataSize{};
+            const auto sizeText = payload.substr(cursor, sizeEnd - cursor);
+            const auto sizeResult = std::from_chars(sizeText.data(), sizeText.data() + sizeText.size(), metadataSize);
+            cursor = sizeEnd + 1;
+            if (sizeResult.ec != std::errc{} || sizeResult.ptr != sizeText.data() + sizeText.size() ||
+                metadataSize > kMaximumRecoveryFileBytes || metadataSize > payload.size() - cursor)
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Recovery metadata length is invalid", path);
+            ConfigurationDeserializer metadataDeserializer;
+            auto metadata = metadataDeserializer.Deserialize(payload.substr(cursor, metadataSize));
+            if (!metadata) return metadata.Error();
+            for (const auto& [key, value] : metadata.Value()) {
+                const auto* textValue = std::get_if<std::string>(&value.Data());
+                if (!textValue) return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Recovery metadata value is not a string", path);
+                if (key == "active_profile") snapshot.active_profile = *textValue;
+                else if (key.rfind("source:", 0) == 0) snapshot.value_sources.emplace(key.substr(7), *textValue);
+            }
+            cursor += metadataSize;
         }
         payload.remove_prefix(cursor);
     }
