@@ -5,6 +5,7 @@
 #include "GPlatform/Scene/SceneSerializer.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <mutex>
 #include <system_error>
@@ -31,6 +32,58 @@ namespace
     {
         static std::recursive_mutex mutex;
         return mutex;
+    }
+
+    bool DiscoverProjectScenes(const std::filesystem::path& root,
+        const std::filesystem::path& assetDirectory,
+        std::vector<std::filesystem::path>& sceneFiles)
+    {
+        sceneFiles.clear();
+        std::error_code error;
+        const auto canonicalRoot = std::filesystem::canonical(root, error);
+        if (error) return false;
+        const auto canonicalAssets = std::filesystem::weakly_canonical(
+            canonicalRoot / assetDirectory, error);
+        if (error || !IsWithinProject(canonicalRoot, canonicalAssets)) return false;
+
+        std::filesystem::recursive_directory_iterator iterator(canonicalRoot,
+            std::filesystem::directory_options::skip_permission_denied, error), end;
+        if (error) return false;
+        while (iterator != end)
+        {
+            const auto entry = *iterator;
+            const auto status = entry.symlink_status(error);
+            if (error) { error.clear(); iterator.increment(error); if (error) return false; continue; }
+            if (std::filesystem::is_symlink(status))
+            {
+                if (entry.is_directory(error)) iterator.disable_recursion_pending();
+                error.clear();
+            }
+            else if (std::filesystem::is_directory(status))
+            {
+                const auto name = entry.path().filename().wstring();
+                if (name == L".gplatform" || name == L".git" || entry.path() == canonicalAssets)
+                    iterator.disable_recursion_pending();
+            }
+            else if (std::filesystem::is_regular_file(status))
+            {
+                auto extension = entry.path().extension().string();
+                std::transform(extension.begin(), extension.end(), extension.begin(),
+                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                if (extension == ".gscene")
+                {
+                    const auto canonicalFile = std::filesystem::canonical(entry.path(), error);
+                    if (error || !IsWithinProject(canonicalRoot, canonicalFile) ||
+                        !std::filesystem::is_regular_file(canonicalFile, error) || error) return false;
+                    sceneFiles.push_back(canonicalFile);
+                }
+            }
+            iterator.increment(error);
+            if (error) return false;
+        }
+        std::sort(sceneFiles.begin(), sceneFiles.end());
+        sceneFiles.erase(std::unique(sceneFiles.begin(), sceneFiles.end()), sceneFiles.end());
+        return sceneFiles.size() <= 4095;
     }
 
     template<class Action>
@@ -193,7 +246,7 @@ namespace GPlatform::Project
         {
             const std::lock_guard<std::recursive_mutex> lock(ProjectDocumentMutex());
             if (!project.IsOpen() || timelinePath.empty() || scenes.size() != scenePaths.size() ||
-                scenes.size() > 63) return false;
+                scenes.size() > 4095) return false;
             const auto* manifest = project.GetManifest();
             if (!manifest) return false;
 
@@ -474,16 +527,52 @@ namespace GPlatform::Project
             }
 
             if (!Timeline::TimelineSerializer::Save(timeline, timelineFile)) return fail();
+            if (afterDocumentSaved && !afterDocumentSaved(0, timelineFile)) return fail();
             for (std::size_t i = 0; i < scenes.size(); ++i)
             {
-                const auto sceneFile = std::filesystem::weakly_canonical(scenePaths[i]);
-                if (!Scene::SceneSerializer::Save(*scenes[i], sceneFile)) return fail();
+                std::error_code sceneError;
+                const auto sceneCandidate = scenePaths[i].is_absolute() ? scenePaths[i] : root / scenePaths[i];
+                const auto sceneFile = std::filesystem::weakly_canonical(sceneCandidate, sceneError);
+                if (sceneError || !Scene::SceneSerializer::Save(*scenes[i], sceneFile)) return fail();
+                if (afterDocumentSaved && !afterDocumentSaved(i + 1, sceneFile)) return fail();
             }
             if (!ProjectFileTransactionStore::Commit(root)) return fail();
 
             for (auto* scene : scenes) scene->dirty = false;
             rollbackGuard.Release();
             return true;
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectDocument::RebindAllProjectAssetReferences(ProjectManager& project,
+        Timeline::TimelineEngine& timeline, AssetRegistry& assets,
+        const std::filesystem::path& timelinePath, bool allowPartial,
+        const std::function<bool(std::size_t, const std::filesystem::path&)>& afterDocumentSaved) noexcept
+    {
+        try
+        {
+            if (!project.IsOpen()) return false;
+            const auto* manifest = project.GetManifest();
+            if (!manifest) return false;
+            std::error_code error;
+            const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory(), error);
+            if (error || root.empty()) return false;
+            std::vector<std::filesystem::path> paths;
+            if (!DiscoverProjectScenes(root, manifest->assetDirectory, paths)) return false;
+            std::vector<Scene::Scene> ownedScenes;
+            ownedScenes.reserve(paths.size());
+            for (const auto& path : paths)
+            {
+                Scene::Scene scene;
+                if (!Scene::SceneSerializer::Load(scene, path)) return false;
+                ownedScenes.push_back(std::move(scene));
+            }
+            std::vector<Scene::Scene*> scenePointers;
+            scenePointers.reserve(ownedScenes.size());
+            for (auto& scene : ownedScenes) scenePointers.push_back(&scene);
+            return RebindAssetReferences(project, timeline, assets, scenePointers, paths,
+                timelinePath, allowPartial, afterDocumentSaved);
         }
         catch (...) { return false; }
     }
@@ -549,6 +638,36 @@ namespace GPlatform::Project
                 *scenes[i] = std::move(candidateScenes[i]);
             assets = std::move(candidateAssets);
             return true;
+        }
+        catch (...) { return false; }
+    }
+
+    bool ProjectDocument::UndoLastProjectAssetRebind(ProjectManager& project,
+        Timeline::TimelineEngine& timeline, AssetRegistry& assets,
+        const std::filesystem::path& timelinePath) noexcept
+    {
+        try
+        {
+            if (!project.IsOpen()) return false;
+            const auto* manifest = project.GetManifest();
+            if (!manifest) return false;
+            std::error_code error;
+            const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory(), error);
+            if (error || root.empty()) return false;
+            std::vector<std::filesystem::path> paths;
+            if (!DiscoverProjectScenes(root, manifest->assetDirectory, paths)) return false;
+            std::vector<Scene::Scene> ownedScenes;
+            ownedScenes.reserve(paths.size());
+            for (const auto& path : paths)
+            {
+                Scene::Scene scene;
+                if (!Scene::SceneSerializer::Load(scene, path)) return false;
+                ownedScenes.push_back(std::move(scene));
+            }
+            std::vector<Scene::Scene*> scenePointers;
+            scenePointers.reserve(ownedScenes.size());
+            for (auto& scene : ownedScenes) scenePointers.push_back(&scene);
+            return UndoLastAssetRebind(project, timeline, assets, scenePointers, paths, timelinePath);
         }
         catch (...) { return false; }
     }
