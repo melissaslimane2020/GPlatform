@@ -112,6 +112,17 @@ int main()
              field.unit == "pixels" && field.providerId == "windows.wic.image");
     Require(foundWidthProvenance,
         "image dimensions must include field-level provider provenance");
+    MetadataExtractionRequest boundedResult = validImage;
+    boundedResult.options.maximumMetadataBytes = 1;
+    result = ExtractMetadata(boundedResult);
+    Require(result.outcome == MetadataExtractionOutcome::Partial &&
+        result.metadata.imageMetadataAvailable,
+        "metadata budget exhaustion must preserve usable fields and report a partial result");
+    bool foundTruncation = false;
+    for (const auto& diagnostic : result.diagnostics)
+        foundTruncation = foundTruncation ||
+            diagnostic.code == MetadataDiagnosticCode::MetadataTruncated;
+    Require(foundTruncation, "metadata budget exhaustion must be diagnosable");
     bool foundMismatch = false;
     for (const auto& diagnostic : result.diagnostics)
         foundMismatch = foundMismatch || diagnostic.code == MetadataDiagnosticCode::DeclaredKindMismatch;
