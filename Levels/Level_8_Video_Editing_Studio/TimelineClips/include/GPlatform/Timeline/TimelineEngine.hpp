@@ -1112,6 +1112,50 @@ namespace GPlatform::Timeline
         }
         // Attach the Registry-owned durable identity to an existing clip.
         // assetId remains the legacy/runtime GUID field and is kept synchronized.
+        // Atomically update a batch of clip references as one undoable Timeline edit.
+        [[nodiscard]] bool SetClipAssetReferences(
+            const std::vector<std::pair<std::string, Project::AssetReference>>& references)
+        {
+            if (references.empty()) return true;
+            std::unordered_set<std::string> ids;
+            for (const auto& [clipId, reference] : references)
+            {
+                if (clipId.empty() || !ids.insert(clipId).second ||
+                    reference.assetGuid.empty() || reference.assetGuid.size() > 1024 ||
+                    static_cast<std::uint8_t>(reference.expectedType) >
+                        static_cast<std::uint8_t>(Project::AssetType::Video) ||
+                    (!reference.registryNamespace.projectId.value.empty() &&
+                        !reference.registryNamespace.IsValid())) return false;
+                if (!reference.contentSha256.empty())
+                {
+                    if (reference.contentSha256.size() != 64) return false;
+                    for (const unsigned char ch : reference.contentSha256)
+                        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+                }
+                const auto& path = reference.lastKnownRelativePath;
+                if (path.is_absolute() || path.has_root_name() || path.has_root_directory()) return false;
+                for (const auto& part : path)
+                    if (part == L"." || part == L"..") return false;
+            }
+            return Mutate([&](TimelineState& state)
+            {
+                for (const auto& [clipId, reference] : references)
+                {
+                    const auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                        [&](const Clip& clip) { return clip.id == clipId; });
+                    if (found == state.clips.end()) return false;
+                }
+                for (const auto& [clipId, reference] : references)
+                {
+                    const auto found = std::find_if(state.clips.begin(), state.clips.end(),
+                        [&](const Clip& clip) { return clip.id == clipId; });
+                    found->assetId = reference.assetGuid;
+                    found->assetReference = reference;
+                }
+                return true;
+            });
+        }
+
         [[nodiscard]] bool SetClipAssetReference(const std::string& clipId,
             Project::AssetReference reference)
         {
