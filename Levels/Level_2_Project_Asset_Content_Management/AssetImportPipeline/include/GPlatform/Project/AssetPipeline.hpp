@@ -3,6 +3,7 @@
 #include "GPlatform/Core/ResourceManager.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
+#include "GPlatform/Project/AssetImport/ImportContracts.hpp""
 
 #include <array>
 #include <cstdint>
@@ -71,6 +72,8 @@ namespace GPlatform::Project
             : m_registry(registry), m_resources(resources), m_projectRoot(std::move(projectRoot)) {}
 
         [[nodiscard]] std::shared_ptr<MeshAsset> LoadModel(const std::string& assetId) const;
+        [[nodiscard]] AssetImport::ImportResult<std::shared_ptr<MeshAsset>> LoadModelWithDiagnostics(
+            const std::string& assetId, const AssetImport::ImportLimits& limits = {}) const;
         [[nodiscard]] std::shared_ptr<TextureAsset> LoadTexture(const std::string& assetId) const;
         [[nodiscard]] std::shared_ptr<MaterialDefinition> LoadMaterial(
             const std::filesystem::path& relativePath) const;
