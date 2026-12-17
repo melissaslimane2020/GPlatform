@@ -87,6 +87,24 @@ void TestMalformedDocumentsAreRejected() {
     assert(!deserializer.Deserialize("GPC2\ns5:abc"));
 }
 
+void TestLegacyV1ConfigurationRemainsReadable() {
+    constexpr std::string_view legacy =
+        "# GPlatform Configuration v1\n"
+        "enabled=b:true\n"
+        "count=i:17\n"
+        "ratio=d:0.125\n"
+        "label=s:line 1\\0aline\\3d2\n"
+        "unset=n:\n";
+    ConfigurationDeserializer deserializer;
+    const auto decoded = deserializer.Deserialize(legacy);
+    assert(decoded);
+    assert(std::get<bool>(decoded.Value().at("enabled").Data()));
+    assert(std::get<std::int64_t>(decoded.Value().at("count").Data()) == 17);
+    assert(std::get<double>(decoded.Value().at("ratio").Data()) == 0.125);
+    assert(std::get<std::string>(decoded.Value().at("label").Data()) == "line 1\nline=2");
+    assert(decoded.Value().at("unset").IsNull());
+}
+
 void TestNonFiniteNumbersCannotBeSerialized() {
     ConfigurationValue::Object values;
     values.emplace("not-a-number", ConfigurationValue(std::numeric_limits<double>::quiet_NaN()));
@@ -100,6 +118,7 @@ int main() {
     TestTransactionAndSnapshot();
     TestNestedLosslessSerializationRoundTrip();
     TestMalformedDocumentsAreRejected();
+    TestLegacyV1ConfigurationRemainsReadable();
     TestNonFiniteNumbersCannotBeSerialized();
     return 0;
 }
