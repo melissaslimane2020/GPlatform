@@ -37,7 +37,7 @@ namespace GPlatform::Project
         }
 
         bool IsFinalHandlePathWithin(const std::filesystem::path& root,
-            std::wstring finalPath) noexcept
+            const std::filesystem::path& expectedPath, std::wstring finalPath) noexcept
         {
             try
             {
@@ -47,6 +47,7 @@ namespace GPlatform::Project
                     finalPath.erase(0, 4);
 
                 auto rootText = root.lexically_normal().native();
+                auto expectedText = expectedPath.lexically_normal().native();
                 auto finalText = std::filesystem::path(finalPath).lexically_normal().native();
                 while (rootText.size() > 1 && (rootText.back() == L'\\' || rootText.back() == L'/'))
                     rootText.pop_back();
@@ -56,7 +57,11 @@ namespace GPlatform::Project
                 if (CompareStringOrdinal(finalText.data(), static_cast<int>(rootText.size()),
                     rootText.data(), static_cast<int>(rootText.size()), TRUE) != CSTR_EQUAL)
                     return false;
-                return finalText[rootText.size()] == L'\\' || finalText[rootText.size()] == L'/';
+                if (finalText[rootText.size()] != L'\\' && finalText[rootText.size()] != L'/')
+                    return false;
+                return expectedText.size() == finalText.size() &&
+                    CompareStringOrdinal(expectedText.data(), static_cast<int>(expectedText.size()),
+                        finalText.data(), static_cast<int>(finalText.size()), TRUE) == CSTR_EQUAL;
             }
             catch (...) { return false; }
         }
@@ -311,10 +316,15 @@ namespace GPlatform::Project
 
             const auto expectedDigest = NormalizeSha256(resolved.asset.metadata.sha256);
             if (!expectedDigest) return fail(AssetReferenceStatus::HashUnavailable);
-            if (!HasNoReparseComponents(m_projectRoot, resolved.asset.relativePath))
+            const auto absolutePath = m_projectRoot / resolved.asset.relativePath;
+            std::error_code canonicalError;
+            const auto expectedCanonicalPath = std::filesystem::canonical(absolutePath, canonicalError);
+            if (canonicalError)
+                return fail(AssetReferenceStatus::IoError);
+            if (!IsWithin(expectedCanonicalPath, m_assetRoot) ||
+                !HasNoReparseComponents(m_projectRoot, resolved.asset.relativePath))
                 return fail(AssetReferenceStatus::UnsafePath);
 
-            const auto absolutePath = m_projectRoot / resolved.asset.relativePath;
             handle = CreateFileW(absolutePath.c_str(), GENERIC_READ, FILE_SHARE_READ,
                 nullptr, OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN,
@@ -334,7 +344,7 @@ namespace GPlatform::Project
             if (finalLength == 0 || finalLength >= finalPath.size())
                 return fail(AssetReferenceStatus::IoError);
             finalPath.resize(finalLength);
-            if (!IsFinalHandlePathWithin(m_assetRoot, std::move(finalPath)))
+            if (!IsFinalHandlePathWithin(m_assetRoot, expectedCanonicalPath, std::move(finalPath)))
                 return fail(AssetReferenceStatus::UnsafePath);
 
             const auto actualDigest = HashOpenHandle(handle);
