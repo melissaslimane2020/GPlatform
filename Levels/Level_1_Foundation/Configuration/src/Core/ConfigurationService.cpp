@@ -41,6 +41,11 @@ std::optional<ConfigurationValue> ConfigurationService::Get(const ConfigurationP
 }
 
 ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction& transaction) {
+    return CommitInternal(transaction, nullptr);
+}
+
+ConfigurationResult<void> ConfigurationService::CommitInternal(
+    ConfigurationTransaction& transaction, std::vector<ConfigurationChangedEvent>* deferredEvents) {
     ConfigurationSnapshot next;
     std::vector<ConfigurationChangedEvent> events;
     {
@@ -78,7 +83,8 @@ ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction&
         transaction.MarkCommitted();
         diagnostics_.key_count = state_.values.size();
     }
-    for (const auto& event : events) watcher_.Notify(event);
+    if (deferredEvents) *deferredEvents = std::move(events);
+    else for (const auto& event : events) watcher_.Notify(event);
     return {};
 }
 
@@ -108,7 +114,7 @@ ConfigurationResult<void> ConfigurationService::RegisterProfile(ConfigurationPro
 }
 
 ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::string& name) {
-    std::lock_guard activationLock(profile_activation_mutex_);
+    std::unique_lock activationLock(profile_activation_mutex_);
     ConfigurationValue::Object values;
     std::vector<std::string> previousKeys;
     {
@@ -130,7 +136,8 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
         transaction.Set(key, value);
         newKeys.push_back(key);
     }
-    auto committed = Commit(transaction);
+    std::vector<ConfigurationChangedEvent> deferredEvents;
+    auto committed = CommitInternal(transaction, &deferredEvents);
     if (!committed) return committed;
     {
         std::lock_guard stateLock(mutex_);
@@ -143,6 +150,8 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
         active_profile_ = name;
         active_profile_keys_ = std::move(newKeys);
     }
+    activationLock.unlock();
+    for (const auto& event : deferredEvents) watcher_.Notify(event);
     return {};
 }
 
