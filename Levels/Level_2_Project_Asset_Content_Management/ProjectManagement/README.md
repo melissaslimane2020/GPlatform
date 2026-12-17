@@ -34,7 +34,17 @@ After Timeline serialization, AssetRegistry scanning and manifest persistence al
 
 This protocol provides crash-recoverable coordinated replacement, not a claim that multiple filesystem paths are natively atomic. The journal and backups live inside the project under `.gplatform/transactions`; retain this directory with the project if post-restart Undo is required.
 
-**Current boundary:** this transaction covers the files currently owned by `ProjectDocument::Save()`. It does not yet make scene-component asset GUIDs into full `AssetReference` records or persist `RebindPlan` entries. Scene serialization still stores those component references as GUIDs. That integration remains a separate required step and must use the existing AssetRegistry as the only asset index.
+## Durable AssetReference rebinding across Scene and Timeline
+
+The canonical `Project::AssetReference` value now lives in `include/GPlatform/Project/AssetReference.hpp` and is shared by AssetRegistry/Resolver, Scene components and Timeline clips. Scene model, material, texture and audio-source components retain their legacy GUID fields for runtime/source compatibility while carrying the complete reference metadata. Timeline clips likewise retain `assetId` and keep it synchronized with their durable reference.
+
+Scene schema v9 writes typed `ASSET_REFERENCE` records containing GUID, expected asset type, project-relative last-known path, SHA-256 and Registry ProjectId. Timeline binary schema v5 stores the same identity fields per clip. Older Scene schemas and Timeline versions remain readable; GUID-only records are upgraded in memory when a rebind operation collects them.
+
+`ProjectDocument::RebindAssetReferences()` is the integrated operation. It refreshes the authoritative AssetRegistry, collects references from the supplied Scene objects and Timeline clips, builds one `RebindPlan` against one Registry snapshot, and refuses unresolved references unless the caller explicitly enables partial rebinding. The plan is applied to the actual component/clip owners, then every affected Scene file and the Timeline file is saved under one `ProjectFileTransactionStore` journal. A failed save restores the in-memory references and the disk pre-images.
+
+`ProjectDocument::UndoLastAssetRebind()` requires the exact Timeline and Scene file set that participated in the last transaction. It restores the durable pre-images only when their committed post-image hashes still match, then reloads the restored documents. This supports Undo after application restart and prevents accidentally undoing an unrelated ProjectDocument transaction.
+
+The operation currently accepts at most 63 Scene documents plus one Timeline document per transaction, matching the transaction store's 64-file bound. Scene paths and the Timeline path must be project-relative after canonicalization. AssetRegistry remains the only owner of the asset index; this workflow stores references in their owning Scene/Timeline documents and does not create a parallel asset database.
 
 ## GPlatform level architecture and canonical placement
 
