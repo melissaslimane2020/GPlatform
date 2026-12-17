@@ -148,6 +148,69 @@ namespace GPlatform::Project
             return result;
         }
 
+        class Sha256Hasher final
+        {
+        public:
+            ~Sha256Hasher()
+            {
+                if (m_hash) BCryptDestroyHash(m_hash);
+                if (m_algorithm) BCryptCloseAlgorithmProvider(m_algorithm, 0);
+            }
+
+            bool Initialize()
+            {
+                if (BCryptOpenAlgorithmProvider(&m_algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
+                    return false;
+                DWORD returned = 0;
+                if (BCryptGetProperty(m_algorithm, BCRYPT_OBJECT_LENGTH,
+                    reinterpret_cast<PUCHAR>(&m_objectLength), sizeof(m_objectLength), &returned, 0) < 0 ||
+                    m_objectLength == 0)
+                    return false;
+                m_object.resize(m_objectLength);
+                return BCryptCreateHash(m_algorithm, &m_hash, m_object.data(), m_objectLength,
+                    nullptr, 0, 0) >= 0;
+            }
+
+            bool Update(const char* bytes, std::size_t size)
+            {
+                while (size != 0)
+                {
+                    const auto chunk = static_cast<ULONG>((std::min<std::size_t>)(size,
+                        (std::numeric_limits<ULONG>::max)()));
+                    if (BCryptHashData(m_hash,
+                        const_cast<PUCHAR>(reinterpret_cast<const UCHAR*>(bytes)), chunk, 0) < 0)
+                        return false;
+                    bytes += chunk;
+                    size -= chunk;
+                }
+                return true;
+            }
+
+            bool Finish(std::string& result)
+            {
+                std::array<UCHAR, 32> digest{};
+                if (!m_hash || BCryptFinishHash(m_hash, digest.data(),
+                    static_cast<ULONG>(digest.size()), 0) < 0)
+                    return false;
+                constexpr char digits[] = "0123456789abcdef";
+                result.resize(Sha256HexBytes);
+                for (std::size_t i = 0; i < digest.size(); ++i)
+                {
+                    result[i * 2] = digits[digest[i] >> 4];
+                    result[i * 2 + 1] = digits[digest[i] & 15];
+                }
+                BCryptDestroyHash(m_hash);
+                m_hash = nullptr;
+                return true;
+            }
+
+        private:
+            BCRYPT_ALG_HANDLE m_algorithm = nullptr;
+            BCRYPT_HASH_HANDLE m_hash = nullptr;
+            DWORD m_objectLength = 0;
+            std::vector<UCHAR> m_object;
+        };
+
         bool CollectTree(const std::filesystem::path& root, const std::filesystem::path& directory,
             std::set<std::filesystem::path>& files)
         {
@@ -267,27 +330,63 @@ namespace GPlatform::Project
                 const auto fileSize = std::filesystem::file_size(absolute);
                 if (fileSize > MaximumEntryBytes)
                 { SetError(error, "Package entry exceeds the supported size limit"); return false; }
-                const auto digest = ComputeSha256(absolute);
-                if (digest.size() != Sha256HexBytes)
-                { SetError(error, "Could not compute SHA-256 for package entry"); return false; }
                 const auto pathSize = static_cast<std::uint32_t>(encodedPath.size());
                 if (!WriteValue(output, pathSize) || !WriteValue(output, fileSize))
                 { SetError(error, "Could not write package entry header"); return false; }
-                output.write(digest.data(), static_cast<std::streamsize>(digest.size()));
+
+                // Version 3 stores a digest before the path. Reserve that field and
+                // back-patch it after hashing the exact byte stream written below.
+                // Version 2 has no per-entry digest field in its reader contract.
+                const bool hasEntryDigest = packageVersion >= PackageVersion;
+                const auto digestPosition = output.tellp();
+                if (digestPosition == std::streampos(-1))
+                { SetError(error, "Could not locate package entry digest field"); return false; }
+                if (hasEntryDigest)
+                {
+                    const std::array<char, Sha256HexBytes> emptyDigest{};
+                    output.write(emptyDigest.data(), static_cast<std::streamsize>(emptyDigest.size()));
+                }
                 output.write(encodedPath.data(), static_cast<std::streamsize>(encodedPath.size()));
+                if (!output) { SetError(error, "Could not write package entry metadata"); return false; }
+
                 std::ifstream input(absolute, std::ios::binary);
                 if (!input) { SetError(error, "Could not read a project file"); return false; }
+                Sha256Hasher hasher;
+                if (hasEntryDigest && !hasher.Initialize())
+                { SetError(error, "Could not initialize SHA-256 for package entry"); return false; }
+
                 std::uint64_t remaining = fileSize;
                 while (remaining > 0)
                 {
                     const auto chunk = static_cast<std::streamsize>((std::min<std::uint64_t>)(remaining, buffer.size()));
                     input.read(buffer.data(), chunk);
                     if (input.gcount() != chunk) { SetError(error, "Project file changed or was truncated while cooking"); return false; }
+                    if (hasEntryDigest && !hasher.Update(buffer.data(), static_cast<std::size_t>(chunk)))
+                    { SetError(error, "Could not hash the package entry bytes"); return false; }
                     output.write(buffer.data(), chunk);
                     if (!output) { SetError(error, "Could not write package data"); return false; }
                     remaining -= static_cast<std::uint64_t>(chunk);
                     completedBytes += static_cast<std::uint64_t>(chunk);
                     if (options.onProgress && !options.onProgress(completedBytes, totalBytes)) { SetError(error, "Export cancelled"); return false; }
+                }
+
+                if (input.peek() != std::char_traits<char>::eof())
+                { SetError(error, "Project file grew while cooking; source snapshot is inconsistent"); return false; }
+                if (input.bad())
+                { SetError(error, "Could not finish reading project file"); return false; }
+
+                if (hasEntryDigest)
+                {
+                    std::string digest;
+                    if (!hasher.Finish(digest))
+                    { SetError(error, "Could not finalize SHA-256 for package entry"); return false; }
+                    const auto payloadEnd = output.tellp();
+                    if (payloadEnd == std::streampos(-1))
+                    { SetError(error, "Could not locate package payload end"); return false; }
+                    output.seekp(digestPosition);
+                    output.write(digest.data(), static_cast<std::streamsize>(digest.size()));
+                    output.seekp(payloadEnd);
+                    if (!output) { SetError(error, "Could not commit package entry digest"); return false; }
                 }
             }
             if (!options.embeddedManifestJson.empty())
