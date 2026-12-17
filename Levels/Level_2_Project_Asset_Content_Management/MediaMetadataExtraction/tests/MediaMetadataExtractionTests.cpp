@@ -74,6 +74,40 @@ namespace
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     }
 
+    void AppendBigEndian(Bytes& out, std::uint32_t value)
+    {
+        out.push_back(static_cast<std::uint8_t>(value >> 24));
+        out.push_back(static_cast<std::uint8_t>(value >> 16));
+        out.push_back(static_cast<std::uint8_t>(value >> 8));
+        out.push_back(static_cast<std::uint8_t>(value));
+    }
+
+    std::uint32_t PngCrc32(const Bytes& bytes)
+    {
+        std::uint32_t crc = 0xffffffffU;
+        for (const auto byte : bytes)
+        {
+            crc ^= byte;
+            for (int bit = 0; bit < 8; ++bit)
+                crc = (crc >> 1) ^ (0xedb88320U & (0U - (crc & 1U)));
+        }
+        return crc ^ 0xffffffffU;
+    }
+
+    Bytes MakePngWithText(const unsigned char* original, std::size_t originalSize)
+    {
+        Bytes result(original, original + originalSize - 12); // Keep IEND as the final chunk.
+        const std::string text = std::string("Title", 5) + '\0' + "Typed metadata sample";
+        Bytes chunkData;
+        FourCC(chunkData, "tEXt");
+        chunkData.insert(chunkData.end(), text.begin(), text.end());
+        AppendBigEndian(result, static_cast<std::uint32_t>(text.size()));
+        result.insert(result.end(), chunkData.begin(), chunkData.end());
+        AppendBigEndian(result, PngCrc32(chunkData));
+        result.insert(result.end(), original + originalSize - 12, original + originalSize);
+        return result;
+    }
+
 }
 
 int main()
@@ -222,6 +256,22 @@ int main()
         "WIC must extract metadata from the valid one-pixel PNG fixture");
     Require(result.metadata.width == 1 && result.metadata.height == 1,
         "WIC must report the fixture's exact dimensions");
+    const auto taggedPng = root / "typed-text.png";
+    WriteBytes(taggedPng, MakePngWithText(pngBytes, sizeof(pngBytes)));
+    MetadataExtractionRequest typedImageRequest = validImage;
+    typedImageRequest.sourcePath = taggedPng;
+    result = ExtractMetadata(typedImageRequest);
+    Require(result.outcome == MetadataExtractionOutcome::Success &&
+        !result.metadata.typedMetadataTags.empty(),
+        "WIC must expose a PNG tEXt property through the typed metadata contract");
+    bool foundTypedTitle = false;
+    for (const auto& tag : result.metadata.typedMetadataTags)
+        foundTypedTitle = foundTypedTitle ||
+            (tag.key.find("Title") != std::string::npos &&
+             std::holds_alternative<std::string>(tag.value) &&
+             std::get<std::string>(tag.value) == "Typed metadata sample");
+    Require(foundTypedTitle,
+        "WIC must preserve the PNG tEXt value as a typed string metadata tag");
     Require(result.providerId == "windows.wic.image" &&
         result.schemaVersion == MetadataExtractionResult::CurrentSchemaVersion &&
         result.sourceSizeBytes == sizeof(pngBytes) && result.elapsed.count() > 0,
