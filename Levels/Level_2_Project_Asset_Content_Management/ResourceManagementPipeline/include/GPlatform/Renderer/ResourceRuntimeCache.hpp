@@ -8,6 +8,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <queue>
 #include <stop_token>
 #include <string>
@@ -74,6 +75,8 @@ namespace GPlatform::Resources
     public:
         ResourceRequest() = default;
         [[nodiscard]] bool Valid() const noexcept { return m_status.valid(); }
+        [[nodiscard]] bool IsReady() const noexcept;
+        [[nodiscard]] std::optional<ResourceStatus> TryStatus() const;
         [[nodiscard]] ResourceStatus Status() const;
         [[nodiscard]] ResourceLease TryAcquire() const noexcept;
         [[nodiscard]] std::uint64_t RequestId() const noexcept { return m_requestId; }
