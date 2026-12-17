@@ -161,10 +161,16 @@ int main()
 
     // With no remaining subscribers, cancellation reaches the active loader.
     std::atomic<bool> soloLoadStarted{false};
+    std::atomic<bool> stopCallbackRan{false};
     auto soloConsumer = cache.Request(
         ResourceKey{"solo-cancel-resource", 1, 1, 5, ResourceKind::Texture, {}}, sizeof(int),
         [&](std::stop_token token) -> std::shared_ptr<const void>
         {
+            std::stop_callback callback(token, [&]
+            {
+                (void)cache.GetStats(); // Re-enter the cache from a stop callback.
+                stopCallbackRan.store(true);
+            });
             soloLoadStarted.store(true);
             while (!token.stop_requested()) std::this_thread::sleep_for(1ms);
             return {};
@@ -180,6 +186,7 @@ int main()
         if (!soloStatus) std::this_thread::sleep_for(1ms);
     }
     assert(soloStatus && soloStatus->state == ResourceState::Cancelled);
+    assert(stopCallbackRan.load());
 
     // A new consumer arriving after the previous final consumer cancelled must
     // start a fresh request rather than attach to an already-stopped worker.
