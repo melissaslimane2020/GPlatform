@@ -133,7 +133,7 @@ int main()
     Require(resolver.Resolve(unsafe).status == AssetReferenceStatus::UnsafePath);
 
     // Batch validation reports one result per input without mutating references.
-    const std::vector<AssetReference> batch{direct, ambiguous, unsafe};
+    const std::vector<AssetReference> batch{stale, ambiguous, unsafe};
     const auto batchResults = resolver.Validate(batch);
     Require(batchResults.size() == batch.size());
     Require(batchResults[0].registryGeneration == batchResults[1].registryGeneration);
