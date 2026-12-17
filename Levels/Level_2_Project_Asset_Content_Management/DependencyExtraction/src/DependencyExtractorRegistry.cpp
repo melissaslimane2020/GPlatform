@@ -596,19 +596,29 @@ namespace GPlatform::Project
     {
         const auto found=std::find_if(m_secureExtractors.begin(),m_secureExtractors.end(),
             [&](const auto& item){return item.first==type;});
+        error.clear();
+        dependencies.clear();
         if(found==m_secureExtractors.end()) {
             error="No pinned-reader dependency extractor is registered for this asset type";
             return false;
         }
         if(!read) {error="Secure dependency extraction requires a pinned file reader";return false;}
-        dependencies.clear();
-        return found->second(projectRoot,assetPath,read,cancellation,dependencies,error);
+        std::vector<AssetDependencyReference> extracted;
+        if(!found->second(projectRoot,assetPath,read,cancellation,extracted,error))
+        {
+            dependencies.clear();
+            return false;
+        }
+        dependencies.swap(extracted);
+        return true;
     }
 
     bool DependencyExtractorRegistry::Extract(AssetType type,const std::filesystem::path& projectRoot,
         const std::filesystem::path& assetPath,std::vector<AssetDependencyReference>& dependencies,
         std::string& error,std::stop_token cancellation) const
     {
+        error.clear();
+        dependencies.clear();
         const auto secure=std::find_if(m_secureExtractors.begin(),m_secureExtractors.end(),
             [&](const auto& item){return item.first==type;});
         if(secure!=m_secureExtractors.end()) {
@@ -623,7 +633,13 @@ namespace GPlatform::Project
             error="No dependency extractor registered for asset type";
             return false;
         }
-        dependencies.clear();
-        return legacy->second(projectRoot,assetPath,dependencies,error);
+        std::vector<AssetDependencyReference> extracted;
+        if(!legacy->second(projectRoot,assetPath,extracted,error))
+        {
+            dependencies.clear();
+            return false;
+        }
+        dependencies.swap(extracted);
+        return true;
     }
 }
