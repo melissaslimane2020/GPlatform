@@ -58,6 +58,8 @@ int main()
     Require(pinnedAsset.IsOpen());
     Require(openResolution.status == AssetReferenceStatus::ResolvedByGuid);
     std::vector<std::byte> openedBytes;
+    Require(!pinnedAsset.ReadAll(openedBytes, 4));
+    Require(openedBytes.empty());
     Require(pinnedAsset.ReadAll(openedBytes, 1024));
     Require(std::string(reinterpret_cast<const char*>(openedBytes.data()), openedBytes.size()) ==
         "stable-asset-payload");
