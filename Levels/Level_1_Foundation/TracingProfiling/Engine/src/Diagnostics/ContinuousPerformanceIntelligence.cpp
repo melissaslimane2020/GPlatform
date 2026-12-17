@@ -53,7 +53,8 @@ Result<PerformanceAssessment> ContinuousPerformanceIntelligence::observe(const P
         const double floor=std::max(std::abs(a.baseline_median)*policy_.regression_threshold,
                                     policy_.noise_multiplier*1.4826*a.baseline_mad);
         const double delta=a.current_median-a.baseline_median;
-        a.change_ratio=a.baseline_median==0?(delta==0?0:std::numeric_limits<double>::infinity()):delta/a.baseline_median;
+        // A zero baseline uses absolute delta so exported values remain finite.
+        a.change_ratio=a.baseline_median==0?delta:delta/a.baseline_median;
         const bool reg=base->second.direction==PerformanceDirection::HigherIsWorse?delta>floor:delta< -floor;
         a.status=reg?PerformanceStatus::Regression:PerformanceStatus::Healthy;
     }
@@ -63,10 +64,32 @@ Result<PerformanceAssessment> ContinuousPerformanceIntelligence::observe(const P
 std::vector<PerformanceAssessment> ContinuousPerformanceIntelligence::snapshot() const {std::lock_guard lock(mutex_);return history_;}
 std::uint64_t ContinuousPerformanceIntelligence::dropped_history() const {std::lock_guard lock(mutex_);return dropped_history_;}
 std::string ContinuousPerformanceIntelligence::export_csv() const {
-    auto rows=snapshot(); std::ostringstream out;out<<"metric,environment,status,baseline_median,current_median,baseline_mad,change_ratio,current_samples,timestamp_ns\n";
-    for(const auto& a:rows) out<<std::quoted(a.metric)<<','<<std::quoted(a.environment)<<','
-      <<(a.status==PerformanceStatus::Regression?"regression":a.status==PerformanceStatus::Healthy?"healthy":"insufficient")
-      <<','<<std::setprecision(17)<<a.baseline_median<<','<<a.current_median<<','<<a.baseline_mad<<','<<a.change_ratio<<','<<a.current_samples<<','<<a.timestamp_ns<<'\n';
+    const auto rows = snapshot();
+    const auto csv = [](std::string_view value) {
+        std::string escaped;
+        escaped.reserve(value.size() + 2);
+        escaped.push_back('"');
+        for (char ch : value) {
+            if (ch == '"') escaped.push_back('"');
+            escaped.push_back(ch);
+        }
+        escaped.push_back('"');
+        return escaped;
+    };
+    std::ostringstream out;
+    out << "# schema_version=1\n";
+    out << "metric,environment,status,baseline_median,current_median,baseline_mad,change_ratio,current_samples,timestamp_ns\n";
+    for (const auto& assessment : rows) {
+        out << csv(assessment.metric) << ',' << csv(assessment.environment) << ','
+            << (assessment.status == PerformanceStatus::Regression ? "regression" :
+                assessment.status == PerformanceStatus::Healthy ? "healthy" : "insufficient")
+            << ',' << std::setprecision(17) << assessment.baseline_median
+            << ',' << assessment.current_median
+            << ',' << assessment.baseline_mad
+            << ',' << assessment.change_ratio
+            << ',' << assessment.current_samples
+            << ',' << assessment.timestamp_ns << '\n';
+    }
     return out.str();
 }
 void ContinuousPerformanceIntelligence::reset_observations(){std::lock_guard lock(mutex_);windows_.clear();history_.clear();dropped_history_=0;}
