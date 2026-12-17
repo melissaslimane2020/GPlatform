@@ -291,6 +291,40 @@ void TestConcurrentProcessSavesRemainReadable() {
 #endif
 
 
+
+void TestPrimaryReplacementFailureFallsBackToPreviousBackup() {
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "gplatform_configuration_replace_failure_test.gpc";
+    const auto backupPath = std::filesystem::path(filePath.string() + ".bak");
+    std::error_code cleanupError;
+    std::filesystem::remove_all(filePath, cleanupError);
+    std::filesystem::remove(backupPath, cleanupError);
+
+    auto backupStore = CreateFileConfigurationStore(backupPath.string());
+    ConfigurationSnapshot previous;
+    previous.revision = 31;
+    previous.values.emplace("recovered", ConfigurationValue(true));
+    assert(backupStore->Save(previous));
+
+    std::filesystem::create_directory(filePath);
+    auto store = CreateFileConfigurationStore(filePath.string());
+    ConfigurationSnapshot replacement;
+    replacement.revision = 32;
+    replacement.values.emplace("recovered", ConfigurationValue(false));
+    const auto failed = store->Save(replacement);
+    assert(!failed);
+
+    const auto recovered = store->Load();
+    assert(recovered);
+    assert(recovered.Value().revision == 31);
+    assert(std::get<bool>(recovered.Value().values.at("recovered").Data()));
+
+    std::filesystem::remove_all(filePath, cleanupError);
+    std::filesystem::remove(backupPath, cleanupError);
+    std::filesystem::remove(backupPath.string() + ".lock", cleanupError);
+    std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+}
+
 void TestBackupPublicationFailurePreservesPrimarySnapshot() {
     const auto filePath = std::filesystem::temp_directory_path() /
                           "gplatform_configuration_backup_failure_test.gpc";
@@ -424,6 +458,7 @@ int main() {
 #endif
     TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
     TestBackupPublicationFailurePreservesPrimarySnapshot();
+    TestPrimaryReplacementFailureFallsBackToPreviousBackup();
     TestProfileActivationAndResolverLifecycle();
     TestLoadRunsAndPersistsRegisteredMigrations();
     TestNonFiniteNumbersCannotBeSerialized();
