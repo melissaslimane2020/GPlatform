@@ -25,7 +25,6 @@
 #include <system_error>
 #include <string_view>
 #include <utility>
-#include <cstring>
 
 namespace GPlatform::Project
 {
@@ -342,6 +341,7 @@ namespace GPlatform::Project
             std::uint32_t dependencyCount = 0;
             for (const auto& libraryPath : mesh->materialLibraryPaths)
             {
+                if(cancellation.stop_requested()) return std::shared_ptr<MeshAsset>{};
                 if (++dependencyCount > importLimits.maxDependencies)
                     return std::shared_ptr<MeshAsset>{};
                 auto libraryReference = libraryPath;
@@ -368,6 +368,7 @@ namespace GPlatform::Project
 
             for (auto& material : mesh->materials)
             {
+                if(cancellation.stop_requested()) return std::shared_ptr<MeshAsset>{};
                 if (material.diffuseTexture.empty()) continue;
                 if (++dependencyCount > importLimits.maxDependencies)
                     return std::shared_ptr<MeshAsset>{};
@@ -553,6 +554,7 @@ namespace GPlatform::Project
         (void)path;
         (void)limits;
         (void)projectRoot;
+        (void)cancellation;
         return {};
 #endif
     }
