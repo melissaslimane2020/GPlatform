@@ -1,16 +1,14 @@
 # Changelog
 
-## 2026-12-16
-- Established MediaMetadataExtraction as the sole owner of media metadata value types and decoder-backed extraction.
-- Moved the extractor implementation out of MediaLibrary.
-- Split shared metadata value types from the Asset Registry declaration to avoid cyclic ownership.
-- Registered the module with the runtime build.
+## 2026-12-17
 
-## GPlatform level architecture and canonical placement
-
-- **Dependency direction:** Level 2 may depend on systems in Level 2 and all lower levels (Levels 1 through 1). No level may depend on a higher level.
-- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
-- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
-- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
-- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
-- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+- Added the missing module-owned CMakeLists.txt with GPlatformMediaMetadataExtraction and GPlatform::MediaMetadataExtraction.
+- Linked the module target into GPlatformRuntime and included it in the runtime install/export set.
+- Removed the extractor's compile-time dependency on AssetRegistry's AssetType by introducing module-owned MediaKind.
+- Added typed extraction requests, options, outcomes, diagnostics, schema version, provider identity, elapsed time and resource metrics.
+- Added signature-based media-kind detection; declared media kind is now only a hint.
+- Added read-only/reparse-point checks, source-size limits, bounded metadata publication and bounded ICC retention.
+- Kept SHA-256 computation and ownership in AssetRegistry.
+- Migrated AssetRegistry to the typed extraction API while preserving its existing metadata persistence and hash flow.
+- Added module-owned contract/input-boundary tests and a real WIC 1x1 PNG fixture.
+- Build and test execution remain pending on the supported Windows/MSVC toolchain.
