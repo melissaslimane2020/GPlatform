@@ -27,7 +27,7 @@ namespace GPlatform::Project
             const std::filesystem::path& assetPath,
             std::vector<AssetDependencyReference>&, std::string&)>;
         using FileReadCallback = std::function<bool(const std::filesystem::path& projectRelativePath,
-            std::vector<std::byte>& bytes, std::string& error)>;
+            std::vector<std::byte>& bytes, std::string& error, std::stop_token cancellation)>;
         using SecureExtractor = std::function<bool(const std::filesystem::path& projectRoot,
             const std::filesystem::path& assetPath, const FileReadCallback& read, std::stop_token cancellation,
             std::vector<AssetDependencyReference>&, std::string&)>;
