@@ -12,12 +12,47 @@
 #include <unordered_set>
 #include <limits>
 #include <string_view>
+#include <span>
 
 namespace GPlatform::Project::AssetImport
 {
 namespace
 {
     std::atomic<std::uint64_t> g_manifestSequence{0};
+
+    class CacheMutationLock final
+    {
+    public:
+        explicit CacheMutationLock(const std::filesystem::path& root)
+        {
+            std::error_code error;
+            const auto normalized=std::filesystem::absolute(root,error).lexically_normal().wstring();
+            if(error) return;
+            const auto bytes=std::as_bytes(std::span(normalized.data(),normalized.size()));
+            const auto digest=ContentHash::Compute(bytes);
+            if(!digest) return;
+            std::wstring name=L"Local\\GPlatformAssetImportCache_";
+            const auto hex=digest.value->Hex();
+            name.append(hex.begin(),hex.end());
+            m_handle=CreateMutexW(nullptr,FALSE,name.c_str());
+            if(!m_handle) return;
+            const DWORD wait=WaitForSingleObject(m_handle,INFINITE);
+            m_acquired=wait==WAIT_OBJECT_0||wait==WAIT_ABANDONED;
+            if(!m_acquired) { CloseHandle(m_handle);m_handle=nullptr; }
+        }
+        CacheMutationLock(const CacheMutationLock&)=delete;
+        CacheMutationLock& operator=(const CacheMutationLock&)=delete;
+        ~CacheMutationLock()
+        {
+            if(m_acquired) ReleaseMutex(m_handle);
+            if(m_handle) CloseHandle(m_handle);
+        }
+        [[nodiscard]] bool Acquired() const noexcept { return m_acquired; }
+    private:
+        HANDLE m_handle=nullptr;
+        bool m_acquired=false;
+    };
+
     ImportDiagnostic Error(ImportStage stage,ImportError code,const std::filesystem::path& path,const char* message)
     { return {DiagnosticSeverity::Error,stage,code,path,message,0,0}; }
 
@@ -477,7 +512,13 @@ ImportResult<std::vector<std::byte>> DependencyAwareArtifactStore::ReadArtifact(
 ImportResult<BlobCollectionReport> DependencyAwareArtifactStore::CollectGarbage()
 {
     std::scoped_lock lock(m_mutex);
+    CacheMutationLock cacheLock(m_cacheRoot);
     ImportResult<BlobCollectionReport> result;
+    if(!cacheLock.Acquired()) {
+        result.AddDiagnostic(Error(ImportStage::Publish,ImportError::ImportFailed,m_cacheRoot,
+            "Could not acquire the cross-process artifact-cache collection lock."));
+        return result;
+    }
     if(!m_ready) {
         result.AddDiagnostic(Error(ImportStage::Publish,ImportError::ImportFailed,m_cacheRoot,
             "Blob collection requires a ready artifact store."));
@@ -521,7 +562,10 @@ ImportResult<BlobCollectionReport> DependencyAwareArtifactStore::CollectGarbage(
 bool DependencyAwareArtifactStore::Invalidate(const std::string& assetId)
 {
     if(assetId.empty()) return false;
-    std::scoped_lock lock(m_mutex);std::error_code error;
+    std::scoped_lock lock(m_mutex);
+    CacheMutationLock cacheLock(m_cacheRoot);
+    if(!cacheLock.Acquired()) return false;
+    std::error_code error;
     return std::filesystem::remove(ManifestPath(assetId),error)&&!error;
 }
 }
