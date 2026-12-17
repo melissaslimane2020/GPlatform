@@ -22,8 +22,8 @@ The resolver uses iterative depth-first traversal. It validates every registered
 
 | Asset type / format | Status | Actual behavior |
 |---|---|---|
-| Model / glTF 2.0 JSON | Implemented, bounded | nlohmann JSON parsing, glTF 2.0 asset metadata and buffer/image structure checks, URI discovery including nested extension objects, data URI exclusion, secure local-path resolution. |
-| Model / GLB 2.0 | Implemented, bounded | Header/version/total-length checks, aligned chunk boundaries, JSON-first ordering, one optional BIN chunk, duplicate/out-of-order/unknown chunk rejection, shared glTF JSON validation. |
+| Model / glTF 2.0 JSON | Partial, bounded | nlohmann JSON parsing, glTF 2.0 asset metadata and buffer/image structure checks, URI discovery including nested extension objects, data URI exclusion, secure local-path resolution. |
+| Model / GLB 2.0 | Partial, bounded | Header/version/total-length checks, aligned chunk boundaries, JSON-first ordering, one optional BIN chunk, duplicate/out-of-order/unknown chunk rejection, shared glTF JSON validation. |
 | Model / OBJ | Partial | Discovers `mtllib` references with quoted names, multiple whitespace-separated names, and `#` comment handling. Full OBJ grammar, line continuation, and escaped-space behavior are not claimed. |
 | Material / MTL | Partial | Discovers common texture-map directives, handles common leading map options, quoted filenames, and `#` comments. Complete option arity and every MTL extension are not claimed. |
 | Model / Assimp-supported formats, including FBX | Partial | Uses Assimp with a project-root-pinned IO handler; collects external material texture references and validates embedded texture indices. Exact coverage depends on the linked Assimp version. |
