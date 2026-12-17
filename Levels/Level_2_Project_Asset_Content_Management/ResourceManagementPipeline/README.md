@@ -8,6 +8,8 @@ This directory owns runtime CPU resource residency and coordinates the hand-off 
 - `src/ResourceRuntimeCache.cpp`
 - `include/GPlatform/Renderer/SnapshotAssetLoader.hpp`
 - `src/SnapshotAssetLoader.cpp`
+- `include/GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp`
+- `src/SnapshotAssetDependencyGraph.cpp`
 
 The cache provides bounded priority work scheduling, worker execution, request deduplication, immutable completion futures, RAII payload leases, project-epoch invalidation, retryable failures, estimated CPU residency accounting, and safe eviction when the cache is the sole payload owner.
 
@@ -15,7 +17,7 @@ The cache provides bounded priority work scheduling, worker execution, request d
 
 `SnapshotAssetLoader` consumes a retained `shared_ptr<const AssetRegistrySnapshot>`, a copied project root, an asset ID, a resource kind, and a stop token. It does not retain or call `GameRuntime`, `AssetRegistry`, `ResourceManager`, or renderer objects.
 
-It resolves every primary source through `SecureAssetPathResolver`. Model loading dispatches to the existing native-mesh, OBJ, or interchange import functions. Material-library and diffuse-texture dependencies discovered from imported meshes are resolved through the same project sandbox before being parsed/decoded. Material and texture requests use the existing AssetImportPipeline import functions.
+It resolves every primary source through `SecureAssetPathResolver`. Model loading dispatches to the existing native-mesh, OBJ, or interchange import functions. Mesh and material loads build a registry-backed dependency graph on cache workers. OBJ material libraries become independent Material nodes, and diffuse images become independent Texture nodes. Every edge is resolved through `SecureAssetPathResolver` and matched to the immutable registry snapshot; missing or incorrectly typed registry dependencies fail graph construction instead of silently becoming embedded resources. Texture bytes are no longer decoded as part of mesh loading.
 
 ## Runtime consumer integration
 
@@ -26,15 +28,16 @@ Level 5's `RuntimeAssetResolver` now captures a runtime asset snapshot on the ca
 - publishes completed CPU payloads to the renderer through its existing setter APIs;
 - removes resources no longer referenced by the scene.
 
-It no longer calls `GameRuntime::LoadModelAsset`, `LoadMaterialAsset`, or `LoadTextureAsset` from frame synchronization. The renderer setters remain the boundary for renderer-owned GPU resource creation.
+It no longer calls `GameRuntime::LoadModelAsset`, `LoadMaterialAsset`, or `LoadTextureAsset` from frame synchronization. Dependency requests are submitted through the same `ResourceRuntimeCache` keys as direct scene references, so shared dependencies deduplicate across parent meshes and standalone scene components. Each parent retains a separate lease for every dependency it uses; removing one parent releases only that parent's leases. The renderer setters remain the boundary for renderer-owned GPU resource creation.
 
 ## Explicit limitations
 
 - The snapshot is captured on the runtime owner/caller thread. `GameRuntime` itself is not made generally thread-safe by this API.
 - The cache's CPU budget uses importer/source-size estimates, not measured allocator usage.
-- The current dependency handling covers model material-library and diffuse-texture dependencies. It is not yet a general dependency graph, and dependency leases are not independently tracked.
+- Registry-backed OBJ/MTL material and diffuse-texture dependencies are independent cache entries with parent-scoped leases. Interchange materials that exist only inside an imported FBX/glTF scene remain part of that mesh payload because the registry has no independent asset identity for those embedded material definitions; external textures are still separated when indexed.
 - Per-consumer cancellation is not implemented. Dropping a resolver's pending handle does not cancel shared work.
 - GPU upload/destruction queues, explicit render-thread command dispatch, GPU fences, device-reset recovery, streaming, and GPU memory budgeting are not implemented by this change. Existing renderer setter calls remain responsible for their own GPU work.
+- Focused dependency graph tests cover shared texture deduplication, material-to-texture edges, missing registry dependencies, and dependency-count limits. They were added but have not been compiled or executed.
 - No compile, CTest, runtime, GPU, sanitizer, or performance result is claimed for this revision.
 
 ## Ownership boundaries
