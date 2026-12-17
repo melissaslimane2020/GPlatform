@@ -41,7 +41,9 @@ int main()
     Require(resolver.IsContextValid());
     AssetReferenceResolver invalidResolver(registry, root / "missing-project", "Assets");
     Require(!invalidResolver.IsContextValid());
-    Require(invalidResolver.Resolve({}).status == AssetReferenceStatus::InvalidRegistryContext);
+    const auto invalidContextResult = invalidResolver.Resolve({});
+    Require(invalidContextResult.status == AssetReferenceStatus::InvalidRegistryContext);
+    Require(invalidContextResult.diagnostics.front().code == AssetResolutionDiagnosticCode::InvalidRegistryContext);
 
     const auto initialSnapshot = registry.CaptureSnapshot();
     Require(initialSnapshot && initialSnapshot->generation > 0);
@@ -161,7 +163,9 @@ int main()
 
     AssetReference guidTypeConflict = direct;
     guidTypeConflict.expectedType = AssetType::Texture;
-    Require(resolver.Resolve(guidTypeConflict).status == AssetReferenceStatus::TypeMismatch);
+    const auto typeMismatchResult = resolver.Resolve(guidTypeConflict);
+    Require(typeMismatchResult.status == AssetReferenceStatus::TypeMismatch);
+    Require(typeMismatchResult.diagnostics.front().code == AssetResolutionDiagnosticCode::ExpectedTypeMismatch);
     guidTypeConflict.contentSha256.clear();
     ResolutionPolicy noDigestMigration{};
     noDigestMigration.allowRecoveryAfterGuidConflict = true;
@@ -169,7 +173,9 @@ int main()
         AssetReferenceStatus::TypeMismatch);
     AssetReference guidContentConflict = direct;
     guidContentConflict.contentSha256 = std::string(64, '0');
-    Require(resolver.Resolve(guidContentConflict).status == AssetReferenceStatus::ContentMismatch);
+    const auto contentMismatchResult = resolver.Resolve(guidContentConflict);
+    Require(contentMismatchResult.status == AssetReferenceStatus::ContentMismatch);
+    Require(contentMismatchResult.diagnostics.front().code == AssetResolutionDiagnosticCode::ContentIdentityMismatch);
     AssetReference pathWrongType{"deleted-guid", AssetType::Texture, original.relativePath, {}};
     Require(resolver.Resolve(pathWrongType).status == AssetReferenceStatus::TypeMismatch);
 
@@ -242,11 +248,15 @@ int main()
     ResolutionPolicy strictPolicy{};
     strictPolicy.allowLegacyPath = false;
     strictPolicy.allowContentRecovery = false;
-    Require(resolver.Resolve(ambiguous, strictPolicy).status == AssetReferenceStatus::Missing);
+    const auto strictMissingResult = resolver.Resolve(ambiguous, strictPolicy);
+    Require(strictMissingResult.status == AssetReferenceStatus::Missing);
+    Require(strictMissingResult.diagnostics.front().code == AssetResolutionDiagnosticCode::ReferenceMissing);
 
     // Traversal and absolute paths are rejected before registry lookup.
     AssetReference unsafe{"", AssetType::Unknown, "../outside.bin", {}};
-    Require(resolver.Resolve(unsafe).status == AssetReferenceStatus::UnsafePath);
+    const auto unsafeResult = resolver.Resolve(unsafe);
+    Require(unsafeResult.status == AssetReferenceStatus::UnsafePath);
+    Require(unsafeResult.diagnostics.front().code == AssetResolutionDiagnosticCode::UnsafeReferencePath);
     unsafe.lastKnownRelativePath = root / "outside.bin";
     Require(resolver.Resolve(unsafe).status == AssetReferenceStatus::UnsafePath);
 
