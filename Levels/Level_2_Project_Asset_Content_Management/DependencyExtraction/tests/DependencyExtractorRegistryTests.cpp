@@ -117,9 +117,9 @@ int main()
     // OBJ/MTL quoted paths, map options, and comments are parsed as references.
     {
         std::ofstream obj(root / "quoted.obj");
-        obj << "# mtllib ignored.mtl\\nmtllib \\"materials with space.mtl\\" # trailing comment\\n";
+        obj << "# mtllib ignored.mtl\nmtllib \"materials with space.mtl\" # trailing comment\n";
         std::ofstream mtl(root / "materials with space.mtl");
-        mtl << "newmtl sample\\nmap_Kd -s 1 1 1 \\"textures/albedo.png\\" # texture comment\\n";
+        mtl << "newmtl sample\nmap_Kd -s 1 1 1 \"textures/albedo.png\" # texture comment\n";
     }
     dependencies.clear();
     error.clear();
@@ -134,8 +134,8 @@ int main()
 
     // Quoted shader includes with trailing line comments are recognized.
     std::filesystem::create_directories(root / "include");
-    std::ofstream(root / "include/common.hlsl") << "float4 Common();\\n";
-    std::ofstream(root / "surface.hlsl") << "#include \\"include/common.hlsl\\" // local include\\n";
+    std::ofstream(root / "include/common.hlsl") << "float4 Common();\n";
+    std::ofstream(root / "surface.hlsl") << "#include \"include/common.hlsl\" // local include\n";
     dependencies.clear();
     error.clear();
     assert(registry.Extract(AssetType::Shader, root, root / "surface.hlsl", dependencies, error));
