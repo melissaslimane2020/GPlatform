@@ -32,7 +32,7 @@ The result includes bounded field provenance for the fields currently exposed by
 
 ## Compatibility
 
-ExtractAssetMetadata(path, MediaKind, AssetMetadata&) remains a bool adapter. The old AssetRegistry AssetType is deliberately not part of this module's public headers.
+ExtractAssetMetadata(path, MediaKind, AssetMetadata&) remains a module-local bool adapter. The former AssetType overload is retained by AssetRegistry itself in AssetRegistry.hpp/.cpp and delegates to MediaKind; the old registry type is deliberately not part of this module's public headers.
 
 ## SHA-256
 
