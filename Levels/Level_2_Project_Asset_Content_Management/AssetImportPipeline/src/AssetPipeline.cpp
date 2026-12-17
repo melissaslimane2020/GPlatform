@@ -645,27 +645,16 @@ namespace GPlatform::Project
         }
 
         if (mesh->vertices.empty() || mesh->indices.empty()) return {};
-        for (const auto& library : materialLibraries)
+        mesh->materialLibraryPaths = std::move(materialLibraries);
+        for (const auto& range : mesh->materialRanges)
         {
-            std::ifstream mtl(library);
-            if (!mtl) return {};
-            std::string materialLine;
-            std::string materialName;
-            while (std::getline(mtl, materialLine))
-            {
-                std::istringstream row(materialLine);
-                std::string command;
-                row >> command;
-                if (command == "newmtl")
-                {
-                    row >> materialName;
-                    if (std::any_of(mesh->materials.begin(), mesh->materials.end(),
-                        [&](const MaterialDefinition& item) { return item.name == materialName; })) continue;
-                    if (mesh->materials.size() >= limits.maxMaterials) return {};
-                    if (auto material = ImportMtl(library, materialName))
-                        mesh->materials.push_back(std::move(*material));
-                }
-            }
+            if (range.materialName.empty() || std::any_of(mesh->materials.begin(), mesh->materials.end(),
+                [&](const MaterialDefinition& material) { return material.name == range.materialName; }))
+                continue;
+            MaterialDefinition material;
+            material.name = range.materialName;
+            mesh->materials.push_back(std::move(material));
+            if (mesh->materials.size() > limits.maxMaterials) return {};
         }
         return mesh;
     }
