@@ -7,6 +7,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 
 namespace
 {
@@ -158,7 +159,7 @@ namespace
         Scene source;
         source.id = "scene-durable-roundtrip";
         const EntityId entity = source.world.CreateEntity("Persistent Entity", 9001);
-        source.world.AddComponent<TransformComponent>(entity, TransformComponent{});
+        (void)source.world.AddComponent<TransformComponent>(entity, TransformComponent{});
         {
             DifferentialSceneSnapshotSystem writer(serializer);
             std::string error;
