@@ -90,6 +90,7 @@ namespace GPlatform::Runtime
         [[nodiscard]] bool Initialize(const std::filesystem::path& configurationPath = {},
             Core::ConfigurationProfile defaultProfile = Core::ConfigurationProfile::Editor)
         {
+            Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.Initialize");
             if (m_stateMachine.Current() != GameRuntimeState::Uninitialized) return false;
             SetState(GameRuntimeState::Initializing);
 
@@ -149,6 +150,7 @@ namespace GPlatform::Runtime
 
         [[nodiscard]] bool LoadProject(const std::filesystem::path& manifestPath)
         {
+            Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.LoadProject");
             if (m_stateMachine.Current() == GameRuntimeState::Uninitialized || m_stateMachine.Current() == GameRuntimeState::Playing)
                 return Fail("Runtime must be initialized and stopped before loading a project.");
 
@@ -184,6 +186,7 @@ namespace GPlatform::Runtime
 
         [[nodiscard]] bool LoadScene(const std::filesystem::path& scenePath)
         {
+            Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.LoadScene");
             if (m_stateMachine.Current() == GameRuntimeState::Uninitialized || m_stateMachine.Current() == GameRuntimeState::Playing)
                 return Fail("Runtime must be initialized and stopped before loading a scene.");
 
@@ -208,6 +211,7 @@ namespace GPlatform::Runtime
         // Editor integration: run an isolated snapshot of the editor-authored scene.
         [[nodiscard]] bool Start(const Scene::Scene* sourceScene, Input::InputSystem& input)
         {
+            Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.Start");
             if (m_stateMachine.Current() == GameRuntimeState::Uninitialized || m_stateMachine.Current() == GameRuntimeState::Playing)
                 return Fail("Runtime is not ready to start.");
             if (!m_session.Start(sourceScene, input, &m_events))
@@ -231,6 +235,7 @@ namespace GPlatform::Runtime
         [[nodiscard]] FrameExecutionResult TickFrame(double frameDeltaSeconds,
             ProcessInput&& processInput, Render&& render)
         {
+            Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.TickFrame");
             if (m_stateMachine.Current() != GameRuntimeState::Playing || !m_activeInput)
             {
                 FrameExecutionResult result{};
@@ -265,6 +270,7 @@ namespace GPlatform::Runtime
 
         void Stop() noexcept
         {
+            Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.Stop");
             if (m_stateMachine.Current() != GameRuntimeState::Playing) return;
             ReleaseRuntimeAudioSources();
             if (m_activeInput) m_session.Stop(*m_activeInput);
@@ -275,6 +281,7 @@ namespace GPlatform::Runtime
 
         void Shutdown() noexcept
         {
+            Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.Shutdown");
             if (m_stateMachine.Current() == GameRuntimeState::Uninitialized) return;
             Stop();
             SetState(GameRuntimeState::ShuttingDown);
@@ -323,6 +330,8 @@ namespace GPlatform::Runtime
         [[nodiscard]] Core::RuntimeTaskCoordinator& Tasks() noexcept { return m_tasks; }
         [[nodiscard]] RuntimeDiagnostics& Diagnostics() noexcept { return m_session.Diagnostics(); }
         [[nodiscard]] const RuntimeDiagnostics& Diagnostics() const noexcept { return m_session.Diagnostics(); }
+        [[nodiscard]] Diagnostics::Tracer& TraceRecorder() noexcept { return m_session.TraceRecorder(); }
+        [[nodiscard]] const Diagnostics::Tracer& TraceRecorder() const noexcept { return m_session.TraceRecorder(); }
         [[nodiscard]] RuntimeTelemetrySnapshot GetTelemetrySnapshot() const { return m_session.Diagnostics().Snapshot(); }
         [[nodiscard]] RuntimeContext GetContext() noexcept
         {
