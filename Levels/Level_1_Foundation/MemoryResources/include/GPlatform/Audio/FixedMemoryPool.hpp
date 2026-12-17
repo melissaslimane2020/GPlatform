@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <new>
 #include <thread>
 
@@ -162,6 +163,7 @@ public:
     // Reset closes the operation gate only when no callback operation is active.
     // It refuses to free storage while any block remains checked out.
     [[nodiscard]] bool Reset() noexcept {
+        std::lock_guard controlLock(m_controlMutex);
         std::uint64_t expected = 0;
         if (!m_operationGate.compare_exchange_strong(expected, ClosedBit,
             std::memory_order_acq_rel, std::memory_order_acquire)) return false;
@@ -220,6 +222,7 @@ private:
     [[nodiscard]] bool InitializeInternal(std::size_t blockSize,
         std::size_t blockCount, std::size_t alignment,
         Engine::IAllocator* upstream) noexcept {
+        std::lock_guard controlLock(m_controlMutex);
         if (blockSize == 0 || blockCount == 0 || blockCount > MaxBlocks ||
             alignment < alignof(void*) || (alignment & (alignment - 1)) != 0)
             return false;
@@ -274,6 +277,7 @@ private:
     }
 
     void CloseAndRelease() noexcept {
+        std::lock_guard controlLock(m_controlMutex);
         m_operationGate.fetch_or(ClosedBit, std::memory_order_acq_rel);
         while ((m_operationGate.load(std::memory_order_acquire) & ActiveMask) != 0)
             std::this_thread::yield();
@@ -288,6 +292,7 @@ private:
     std::size_t m_alignment{};
     std::size_t m_capacity{};
     Engine::IAllocator* m_upstream{};
+    std::mutex m_controlMutex; // control-thread serialization; never touched by callback operations
     std::atomic<std::uint64_t> m_used{0};
     mutable std::atomic<std::uint64_t> m_operationGate{0};
 };
