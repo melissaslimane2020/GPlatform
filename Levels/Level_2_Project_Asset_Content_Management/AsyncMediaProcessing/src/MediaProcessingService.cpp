@@ -424,6 +424,125 @@ namespace GPlatform::Project
         m_artifactCache.Shutdown();
     }
 
+    bool MediaProcessingService::PersistPendingJobsLocked()
+    {
+        if (m_persistencePath.empty() || !m_backend) return false;
+        auto temporary = m_persistencePath;
+        temporary += ".tmp";
+        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+        if (!output) return false;
+        constexpr char magic[8] = { 'G','P','M','J','O','B','0','1' };
+        output.write(magic, sizeof(magic));
+        output.write(reinterpret_cast<const char*>(&m_nextJobId), sizeof(m_nextJobId));
+        std::uint32_t count = 0;
+        for (const auto& [id, job] : m_jobs)
+        {
+            (void)id;
+            if (job->result.state == MediaJobState::Queued || job->result.state == MediaJobState::Running)
+                ++count;
+        }
+        output.write(reinterpret_cast<const char*>(&count), sizeof(count));
+        for (const auto& [id, job] : m_jobs)
+        {
+            (void)id;
+            if (job->result.state != MediaJobState::Queued && job->result.state != MediaJobState::Running)
+                continue;
+            const auto relative = job->sourcePath.lexically_relative(m_projectRoot).generic_string();
+            if (relative.empty() || relative.size() > 4096 || job->result.assetId.size() > 128)
+            { output.close(); std::error_code ignored; std::filesystem::remove(temporary, ignored); return false; }
+            const auto idLength = static_cast<std::uint16_t>(job->result.assetId.size());
+            const auto pathLength = static_cast<std::uint16_t>(relative.size());
+            const auto priority = static_cast<std::uint8_t>(job->priority);
+            const auto attempts = job->attemptCount;
+            const auto sequence = job->sequence;
+            output.write(reinterpret_cast<const char*>(&idLength), sizeof(idLength));
+            output.write(reinterpret_cast<const char*>(&pathLength), sizeof(pathLength));
+            output.write(reinterpret_cast<const char*>(&priority), sizeof(priority));
+            output.write(reinterpret_cast<const char*>(&attempts), sizeof(attempts));
+            output.write(reinterpret_cast<const char*>(&sequence), sizeof(sequence));
+            output.write(job->result.assetId.data(), idLength);
+            output.write(relative.data(), pathLength);
+            if (!output) break;
+        }
+        output.flush();
+        const bool written = static_cast<bool>(output);
+        output.close();
+        if (!written || !m_backend->PublishAtomically(temporary, m_persistencePath))
+        {
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+            return false;
+        }
+        return true;
+    }
+
+    bool MediaProcessingService::LoadPendingJobsLocked()
+    {
+        std::error_code error;
+        const auto status = std::filesystem::symlink_status(m_persistencePath, error);
+        if (error == std::errc::no_such_file_or_directory) return true;
+        if (error || std::filesystem::is_symlink(status) ||
+            !std::filesystem::is_regular_file(status)) return false;
+        const auto fileSize = std::filesystem::file_size(m_persistencePath, error);
+        if (error || fileSize > 8U * 1024U * 1024U) return false;
+        std::ifstream input(m_persistencePath, std::ios::binary);
+        if (!input) return false;
+        char magic[8]{};
+        std::uint64_t nextId = 1;
+        std::uint32_t count = 0;
+        input.read(magic, sizeof(magic));
+        input.read(reinterpret_cast<char*>(&nextId), sizeof(nextId));
+        input.read(reinterpret_cast<char*>(&count), sizeof(count));
+        constexpr char expected[8] = { 'G','P','M','J','O','B','0','1' };
+        if (!input || std::memcmp(magic, expected, sizeof(expected)) != 0 ||
+            nextId == 0 || count > 1024) return false;
+        std::uint64_t maximumId = 0;
+        for (std::uint32_t i = 0; i < count; ++i)
+        {
+            std::uint16_t idLength = 0, pathLength = 0;
+            std::uint8_t priority = 0;
+            std::uint32_t attempts = 0;
+            std::uint64_t sequence = 0;
+            input.read(reinterpret_cast<char*>(&idLength), sizeof(idLength));
+            input.read(reinterpret_cast<char*>(&pathLength), sizeof(pathLength));
+            input.read(reinterpret_cast<char*>(&priority), sizeof(priority));
+            input.read(reinterpret_cast<char*>(&attempts), sizeof(attempts));
+            input.read(reinterpret_cast<char*>(&sequence), sizeof(sequence));
+            if (!input || idLength == 0 || idLength > 128 || pathLength == 0 ||
+                pathLength > 4096 || priority > static_cast<std::uint8_t>(MediaJobPriority::Critical) ||
+                attempts >= 3 || sequence == 0) return false;
+            std::string assetId(idLength, '\0'), relativeText(pathLength, '\0');
+            input.read(assetId.data(), idLength);
+            input.read(relativeText.data(), pathLength);
+            if (!input || !IsSafeAssetId(assetId)) return false;
+            const std::filesystem::path relative = std::filesystem::u8path(relativeText);
+            if (relative.empty() || relative.is_absolute() || relative.has_root_name()) return false;
+            for (const auto& component : relative)
+                if (component == L".." || component == L".") return false;
+            const auto source = std::filesystem::weakly_canonical(m_projectRoot / relative, error);
+            if (error || !IsWithin(source, m_assetRoot) ||
+                !std::filesystem::is_regular_file(source, error) || error) { error.clear(); continue; }
+            auto job = std::make_shared<Job>();
+            job->sourcePath = source;
+            job->priority = static_cast<MediaJobPriority>(priority);
+            job->attemptCount = attempts;
+            job->sequence = sequence;
+            job->nextAttemptAt = std::chrono::steady_clock::now();
+            job->result.jobId = nextId++;
+            job->result.assetId = std::move(assetId);
+            job->result.state = MediaJobState::Queued;
+            job->result.priority = job->priority;
+            job->result.attemptCount = attempts;
+            m_jobs.emplace(job->result.jobId, job);
+            m_queue.push_back(job);
+            maximumId = (std::max)(maximumId, job->result.jobId);
+            m_nextSequence = (std::max)(m_nextSequence, sequence + 1);
+        }
+        if (input.peek() != std::char_traits<char>::eof()) return false;
+        m_nextJobId = (std::max)(nextId, maximumId + 1);
+        return true;
+    }
+
     void MediaProcessingService::WorkerLoop() noexcept
     {
         constexpr std::uint32_t maximumAttempts = 3;
