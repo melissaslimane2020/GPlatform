@@ -217,8 +217,13 @@ int main()
     const auto* secondTypedRecord = secondTypedReload.FindByPath(L"Assets/nested/one-pixel.png");
     Require(secondTypedRecord && secondTypedRecord->metadata.typedMetadataTags.size() == 6 &&
         std::get<std::uint64_t>(secondTypedRecord->metadata.typedMetadataTags[2].value) == 42 &&
-        secondTypedRecord->metadata.fieldProvenance.size() == 1,
-        "Typed metadata and provenance were not stable across repeated registry serialization.");
+        secondTypedRecord->metadata.fieldProvenance.size() == 1 &&
+        secondTypedRecord->metadata.streams.size() == 4 &&
+        secondTypedRecord->metadata.streams[0].duration100ns == 123456789 &&
+        secondTypedRecord->metadata.streams[1].duration100ns == 222222222 &&
+        secondTypedRecord->metadata.streams[2].duration100ns == 333333333 &&
+        secondTypedRecord->metadata.streams[3].duration100ns == 444444444,
+        "Typed metadata, provenance and independent stream durations were not stable across repeated registry serialization.");
     // A v5 record has no typed-tag/provenance suffix. It must still load,
     // then re-extract because it has no provenance, and be rewritten as v6.
     {
