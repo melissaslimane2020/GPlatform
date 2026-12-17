@@ -10,6 +10,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -87,6 +88,7 @@ public:
         std::lock_guard lock(mutex_);
         const auto bucket = static_cast<std::size_t>(
             std::upper_bound(upperBounds_.begin(), upperBounds_.end(), value) - upperBounds_.begin());
+        if (!std::isfinite(sum_ + value)) return false;
         ++bucketCounts_[bucket];
         if (count_ == 0) min_ = max_ = value;
         else { min_ = (std::min)(min_, value); max_ = (std::max)(max_, value); }
