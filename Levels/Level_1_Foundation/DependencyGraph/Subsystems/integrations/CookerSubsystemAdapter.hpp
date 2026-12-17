@@ -1,16 +1,13 @@
 #pragma once
 
 #include "GPlatform/Project/AssetCooker.hpp"
+#include "GPlatform/Project/ProjectExportService.hpp"
 #include "GPlatform/Subsystems/Subsystems.hpp"
 
-#include <atomic>
-#include <condition_variable>
-#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <utility>
 
 namespace GPlatform::Subsystems::Integrations
@@ -36,17 +33,18 @@ namespace GPlatform::Subsystems::Integrations
     struct CookerJobSnapshot
     {
         CookerJobState state = CookerJobState::Created;
-        std::uint64_t completedBytes = 0;
-        std::uint64_t totalBytes = 0;
+        double progress = 0.0;
+        std::string message;
         std::string error;
     };
 
-    // Owns one cancellable asynchronous package-cooking operation.
+    // Owns the complete dependency-aware ProjectExportService operation.
+    // Export runs asynchronously; Stop requests cancellation and joins its worker.
     class CookerJob final
     {
     public:
         explicit CookerJob(CookerJobOptions options) : options_(std::move(options)) {}
-        ~CookerJob();
+        ~CookerJob() = default;
 
         CookerJob(const CookerJob&) = delete;
         CookerJob& operator=(const CookerJob&) = delete;
@@ -59,15 +57,12 @@ namespace GPlatform::Subsystems::Integrations
         [[nodiscard]] const SubsystemId& Id() const noexcept { return options_.id; }
 
     private:
-        void Execute(std::stop_token stopToken) noexcept;
-
         CookerJobOptions options_;
         mutable std::mutex mutex_;
-        std::jthread worker_;
-        std::atomic_bool cancelRequested_{false};
-        CookerJobState state_ = CookerJobState::Created;
-        std::uint64_t completedBytes_ = 0;
-        std::uint64_t totalBytes_ = 0;
+        Project::ProjectExportService exportService_;
+        bool initialized_ = false;
+        bool started_ = false;
+        bool shutdown_ = false;
         std::string error_;
     };
 
