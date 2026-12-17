@@ -115,10 +115,7 @@ namespace GPlatform::Renderer
             if (resizeResult == DXGI_ERROR_DEVICE_REMOVED || resizeResult == DXGI_ERROR_DEVICE_RESET ||
                 resizeResult == DXGI_ERROR_DEVICE_HUNG)
             {
-                m_deviceLost = true;
-                m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : resizeResult;
-                NotifyDeviceLost();
-                m_gpuLifetime.AbandonDevice();
+                (void)ReportDeviceFailure(resizeResult);
             }
             return false;
         }
@@ -193,10 +190,22 @@ namespace GPlatform::Renderer
             result == DXGI_ERROR_DEVICE_HUNG)
         {
             m_deviceLost = true;
-            m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : result;
-            NotifyDeviceLost();
-            m_gpuLifetime.AbandonDevice();
+            (void)ReportDeviceFailure(result);
         }
+    }
+
+    bool D3D11RenderCore::ReportDeviceFailure(const HRESULT reason) noexcept
+    {
+        if (reason != DXGI_ERROR_DEVICE_REMOVED && reason != DXGI_ERROR_DEVICE_RESET &&
+            reason != DXGI_ERROR_DEVICE_HUNG)
+            return false;
+        if (m_deviceLost) return true;
+        const HRESULT removedReason = m_device ? m_device->GetDeviceRemovedReason() : S_OK;
+        m_deviceFailureReason = FAILED(removedReason) ? removedReason : reason;
+        m_deviceLost = true;
+        NotifyDeviceLost();
+        m_gpuLifetime.AbandonDevice();
+        return true;
     }
 
     void D3D11RenderCore::RegisterDeviceResourceCallbacks(
