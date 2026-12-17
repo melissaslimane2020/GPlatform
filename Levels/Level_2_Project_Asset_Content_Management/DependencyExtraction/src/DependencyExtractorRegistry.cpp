@@ -322,7 +322,7 @@ namespace GPlatform::Project
         }
 
         bool ExtractObj(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
-            const DependencyExtractorRegistry::FileReadCallback& read,
+            const DependencyExtractorRegistry::FileReadCallback& read,std::stop_token cancellation,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::string text;
@@ -354,7 +354,7 @@ namespace GPlatform::Project
         }
 
         bool ExtractMtl(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
-            const DependencyExtractorRegistry::FileReadCallback& read,
+            const DependencyExtractorRegistry::FileReadCallback& read,std::stop_token cancellation,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::string text;
@@ -391,7 +391,7 @@ namespace GPlatform::Project
         }
 
         bool ExtractShader(const std::filesystem::path& projectRoot, const std::filesystem::path& path,
-            const DependencyExtractorRegistry::FileReadCallback& read,
+            const DependencyExtractorRegistry::FileReadCallback& read,std::stop_token cancellation,
             std::vector<AssetDependencyReference>& output, std::string& error)
         {
             std::string text;
