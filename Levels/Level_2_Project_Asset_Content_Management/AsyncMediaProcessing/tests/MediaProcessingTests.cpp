@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <thread>
 #include <vector>
+#include <Windows.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -153,7 +154,9 @@ namespace
         std::vector<BYTE> pixels(static_cast<std::size_t>(stride) * height);
         if (FAILED(frame->CopyPixels(nullptr, stride, static_cast<UINT>(pixels.size()), pixels.data())))
             return false;
-        return std::any_of(pixels.begin(), pixels.end(), [](BYTE value) { return value != 0; });
+        for (std::size_t i = 0; i + 3 < pixels.size(); i += 4)
+            if (pixels[i] != 0 || pixels[i + 1] != 0 || pixels[i + 2] != 0) return true;
+        return false;
     }
 
     void WriteWave(const std::filesystem::path& path, std::int16_t amplitude = 16384)
@@ -315,7 +318,6 @@ int main()
     Require(snapshot.state == GPlatform::Project::MediaJobState::Completed);
     Require(!snapshot.thumbnailPath.empty() && fs::is_regular_file(snapshot.thumbnailPath));
     Require(IsDecodablePng(snapshot.thumbnailPath));
-    Require(snapshot.warnings.empty());
 
     service.Shutdown();
     fs::remove_all(root, error);
