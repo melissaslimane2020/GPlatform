@@ -203,6 +203,10 @@ int main()
     resolved = resolver.Resolve(stale);
     Require(resolved.status == AssetReferenceStatus::RecoveredByContent);
     Require(resolved.provenance.path == AssetResolutionPath::ContentSha256);
+    Require(resolved.provenance.attemptedPaths.size() == 3);
+    Require(resolved.provenance.attemptedPaths[0] == AssetResolutionPath::Guid);
+    Require(resolved.provenance.attemptedPaths[1] == AssetResolutionPath::LegacyPath);
+    Require(resolved.provenance.attemptedPaths[2] == AssetResolutionPath::ContentSha256);
     Require(resolved.provenance.requestedGuid == stale.assetGuid);
     Require(resolved.provenance.matchedGuid == resolved.asset.id);
     Require(resolved.diagnostics.front().code == AssetResolutionDiagnosticCode::RecoveredByContent);
