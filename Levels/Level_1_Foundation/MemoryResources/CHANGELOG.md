@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added an external install-consumer CTest that installs only the EngineMemory component, compiles every installed public header independently, and links/runs the installed package.
 - Removed the MemoryResources build/install dependency on the Level 6 EngineRuntime Error.hpp by introducing the Level 1-owned MemoryResult/MemoryErrorCode contract.
 - Connected MemoryConfig global budget/default arena capacity and max resource count to the concrete managers, including manager-owned arenas charged through tracking and governance; removed unused diagnostics switches.
 - Added upstream allocator injection for Linear/Stack/Frame/DoubleBuffered/ThreadLocal arenas and PoolAllocator; MemoryManager now owns governed default-sized arenas and reports pool current/peak block and byte use plus exhaustion attempts.
