@@ -740,3 +740,18 @@ The media job service depends on the injectable `IMediaProcessingBackend` contra
 Video jobs decode the first available video sample as RGB32, validate the decoded dimensions and buffer length, convert the frame to BGRA, scale the longest edge to at most 512 pixels, encode PNG, and publish it atomically into the content-addressed artifact cache. The integration test generates a small uncompressed AVI file, processes it through the real worker service, and reopens the thumbnail with WIC to validate that it is a decodable PNG.
 
 The test is registered as `GPlatform.AsyncMediaProcessing`. It has not been run as part of this change, so runtime codec availability and successful test execution remain to be confirmed on the target Windows environment.
+
+
+## 26. Implemented scheduler, retry and persistent recovery
+
+The service now exposes four job priorities (Low, Normal, High, Critical). The worker scheduler selects the highest-priority ready item and retains FIFO ordering for equal priorities. A retry waiting for its backoff deadline does not prevent other ready work from being dispatched.
+
+Transient SHA-256/backend failures and caught execution exceptions may be retried, with at most three total attempts and 250ms/500ms exponential delays. Decoder rejection of malformed media remains a non-retryable warning/result path, avoiding repeated work on deterministic invalid inputs.
+
+Pending and in-flight job descriptors are stored atomically in the project-root journal `.gplatform-media-jobs.bin`. The versioned binary format retains job ID, asset ID, relative source path, priority, attempt count, sequence, and remaining retry delay. A Running entry recovered after a crash is queued again. Journal input is bounded (8 MiB, 1024 jobs), validates IDs and enum/range values, rejects duplicate job IDs and unsafe paths, and verifies that source files resolve inside the configured asset root.
+
+Graceful Shutdown now pauses the service: queued work is preserved, and currently executing work is allowed to complete. Explicitly cancelled jobs are omitted from recovery. Completed/failed/cancelled history and finished snapshots are not persisted.
+
+The integration test source now covers deterministic priority ordering through an injected gated backend, two transient hash failures followed by success, queued-job recovery with stable IDs, multi-worker pressure and cancellation, traversal rejection, malformed WAV/AVI handling, corrupt journal rejection, and video thumbnail PNG validation.
+
+**Verification remains NOT_RUN:** no local Windows build, CTest execution, or runtime test has been performed for this implementation.
