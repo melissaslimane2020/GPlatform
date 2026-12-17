@@ -110,6 +110,10 @@ int main(){
  const auto decodedPpm=imageDecoders.Decode(ppmBytes);
  assert(decodedPpm && decodedPpm.value->width==1 && decodedPpm.value->height==1);
  assert(decodedPpm.value->rgba8.size()==4 && decodedPpm.value->rgba8[0]==255 && decodedPpm.value->rgba8[3]==255);
+ WriteFile(root/"Assets"/"Textures"/"portable.ppm",ppm);
+ const auto importedTexture=AssetPipeline::ImportTexture(root/"Assets"/"Textures"/"portable.ppm");
+ assert(importedTexture && importedTexture->width==1 && importedTexture->height==1 &&
+        importedTexture->rgba8.size()==4 && importedTexture->rgba8[0]==255);
  ImageDecodeLimits tinyImageBudget; tinyImageBudget.maxDimension=0;
  assert(!imageDecoders.Decode(ppmBytes,tinyImageBudget));
  SecureAssetFileReader secureReader(root);
