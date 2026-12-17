@@ -1,6 +1,7 @@
 #include "GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp"
 
 #include <algorithm>
+#include <exception>
 #include <functional>
 #include <queue>
 #include <unordered_map>
