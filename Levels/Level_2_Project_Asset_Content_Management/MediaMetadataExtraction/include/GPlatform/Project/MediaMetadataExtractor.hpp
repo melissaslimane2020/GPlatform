@@ -60,6 +60,7 @@ namespace GPlatform::Project
         std::uint64_t maximumInputBytes = 512ULL * 1024ULL * 1024ULL;
         std::uint64_t maximumMetadataBytes = 8ULL * 1024ULL * 1024ULL;
         std::uint32_t maximumTagCount = 4096;
+        std::uint32_t maximumStreamCount = 256;
         std::uint32_t maximumTagValueBytes = 16384;
         std::uint32_t maximumIccProfileBytes = 4U * 1024U * 1024U;
         std::chrono::milliseconds maximumDuration{30000};
