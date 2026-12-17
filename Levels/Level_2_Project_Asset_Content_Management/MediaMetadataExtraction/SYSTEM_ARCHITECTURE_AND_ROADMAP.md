@@ -16,13 +16,16 @@ The 2026-12-16 assessment below remains the historical baseline. The following i
 - Added the missing module-owned CMake target, public alias, source registration and test registration. GPlatformRuntime links the module target; the extractor source is no longer compiled into Runtime as a second copy. The module target is part of the runtime install/export set.
 - Replaced the extractor's AssetRegistry-owned AssetType dependency with module-owned MediaKind, including AudioVideo for ambiguous containers. Kept the AssetType compatibility overload in AssetRegistry itself.
 - Added MetadataExtractionRequest, MetadataExtractionOptions, MetadataExtractionResult, typed outcomes, diagnostics, schema version, provider identity, elapsed/resource metrics and field-level provenance for currently exposed WIC/MF fields.
+- Advanced the extraction schema to version 2. Added MetadataValue alternatives for string, signed/unsigned integer, double, boolean and binary bytes; WIC preserves supported PROPVARIANT values and records the native VARTYPE, with a safe string fallback for unsupported variants. ICC profiles are also retained as bounded typed binary data.
 - Added bounded signature routing for the implemented image/audio/video families. Extensions and caller-declared kinds are hints; known mismatches are diagnosed. Unknown signatures are not guessed from extensions.
 - Added a read-only source handle, final-component reparse-point rejection, regular-file checks and an input-byte limit.
 - Bounded WIC tag enumeration and fixed-buffer PROPVARIANT string conversion; bounded ICC retention, Media Foundation stream enumeration, provenance field count, per-value bytes and aggregate returned metadata/provenance bytes.
 - Added cooperative cancellation checks between WIC tag and Media Foundation stream operations. Added deterministic Media Foundation source shutdown. Synchronous provider calls remain non-preemptible.
 - Added structural validation for incomplete frame-rate rationals and one-sided video dimensions; invalid source values are preserved with Invalid field status and the overall result becomes Partial.
 - Kept SHA-256 exclusively in AssetRegistry. The extractor leaves the hash field empty. AssetRegistry uses the typed result and retains a consumer-owned AssetType compatibility adapter.
+- Moved MetadataFieldProvenance into the shared MediaMetadata model and included it in AssetMetadata. AssetRegistry now writes typed metadata and provenance in index v6, reads v5/v4 indexes, and re-extracts legacy records that have no provenance.
 - Added module contract/security tests with a valid 1x1 PNG fixture, malformed/truncated and misleading-extension cases, input bounds, cancellation, symlink/reparse-point rejection, directory rejection, provenance and partial-result assertions. Extended the AssetRegistry security test with a WIC extraction fixture, exact SHA-256 assertion and legacy adapter assertion.
+- Added a registry persistence round-trip test for all six MetadataValue alternatives and field provenance. Added generated valid PCM WAV and uncompressed single-frame AVI fixtures for Media Foundation audio/video integration assertions; execution remains pending.
 
 ### Not yet verified
 
@@ -31,13 +34,13 @@ The 2026-12-16 assessment below remains the historical baseline. The following i
 
 ### Remaining implementation gaps
 
-- Typed PROPVARIANT metadata values, complete EXIF/IPTC/XMP normalization, ICC descriptor data and complete color/orientation/multi-frame metadata.
-- Complete Media Foundation stream index mapping, bitrate, channel layout, per-stream duration, rotation, language, color/HDR and codec profile data.
-- Per-field provenance persistence through AssetRegistry, full diagnostics association on registry records, and provider-version reporting.
+- Complete EXIF/IPTC/XMP namespace mapping and field-specific normalization rules, ICC profile descriptor parsing, and complete color/orientation/multi-frame metadata.
+- Complete Media Foundation stream index mapping qualification, bitrate, channel layout, per-stream duration, rotation, language, color/HDR and codec profile data.
+- Full diagnostics association on registry records and exact Windows component/provider version reporting.
 - Project-root canonical path policy, parent reparse/hardlink policy, file-change/hash snapshot consistency, complete decoder-internal allocation limits and true preemptive provider deadlines.
 - Full Windows COM/MF lifecycle and concurrency qualification.
 - PDF/Office and 3D providers, batch integration through Level 1 scheduling, cache, progress, telemetry and broader import/browser consumers.
-- Audio/video positive fixtures, malformed-media corpus, fuzzing, benchmarks, install consumer build, and verified format support promotion.
+- Runtime execution of the new WAV/AVI fixtures on Windows/MSVC, broader audio/video positive fixtures, malformed-media corpus, fuzzing, benchmarks, install consumer build, and verified format support promotion.
 
 No placeholder providers or empty future source files were added. The format matrix intentionally marks runtime verification as pending.
 
