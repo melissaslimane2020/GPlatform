@@ -182,47 +182,50 @@ namespace GPlatform::Project
                 : (extension == L".obj" ? ImportObj(path, importLimits) : ImportInterchange(path, importLimits));
             if (!mesh) return std::shared_ptr<MeshAsset>{};
             std::uint32_t dependencyCount = 0;
-            for (auto& material : mesh->materials)
+            for (const auto& libraryPath : mesh->materialLibraryPaths)
             {
-                std::filesystem::path materialSource = absolutePath;
-                if (!material.sourcePath.empty())
-                {
-                    if (++dependencyCount > importLimits.maxDependencies) return std::shared_ptr<MeshAsset>{};
-                    auto materialReference = material.sourcePath;
-                    if (materialReference.is_absolute())
-                        materialReference = materialReference.lexically_relative(absolutePath.parent_path());
-                    AssetImport::ResolvedAssetFile resolvedMaterial;
-                    AssetImport::ImportDiagnostic materialDiagnostic;
-                    if (!pathResolver.ResolveDependencyFile(absolutePath, materialReference, importLimits,
-                        resolvedMaterial, materialDiagnostic))
-                        return std::shared_ptr<MeshAsset>{};
+                if (++dependencyCount > importLimits.maxDependencies)
+                    return std::shared_ptr<MeshAsset>{};
+                auto libraryReference = libraryPath;
+                if (libraryReference.is_absolute())
+                    libraryReference = libraryReference.lexically_relative(absolutePath.parent_path());
+                AssetImport::ResolvedAssetFile resolvedLibrary;
+                AssetImport::ImportDiagnostic libraryDiagnostic;
+                if (!pathResolver.ResolveDependencyFile(absolutePath, libraryReference, importLimits,
+                    resolvedLibrary, libraryDiagnostic))
+                    return std::shared_ptr<MeshAsset>{};
 
-                    auto library = m_resources.Load<MaterialLibrary>(resolvedMaterial.absolutePath,
-                        [importLimits](const std::filesystem::path& source) { return ImportMtlLibrary(source, importLimits); });
-                    if (!library) return std::shared_ptr<MeshAsset>{};
+                auto library = m_resources.Load<MaterialLibrary>(resolvedLibrary.absolutePath,
+                    [importLimits](const std::filesystem::path& source) { return ImportMtlLibrary(source, importLimits); });
+                if (!library) return std::shared_ptr<MeshAsset>{};
+                for (auto& material : mesh->materials)
+                {
+                    if (!material.sourcePath.empty()) continue;
                     const auto found = std::find_if(library->materials.begin(), library->materials.end(),
                         [&](const MaterialDefinition& candidate) { return candidate.name == material.name; });
                     if (found != library->materials.end())
                         material = *found;
-                    materialSource = resolvedMaterial.absolutePath;
                 }
+            }
 
-                if (!material.diffuseTexture.empty())
-                {
-                    if (++dependencyCount > importLimits.maxDependencies) return std::shared_ptr<MeshAsset>{};
-                    auto textureReference = material.diffuseTexture;
-                    if (textureReference.is_absolute())
-                        textureReference = textureReference.lexically_relative(materialSource.parent_path());
-                    AssetImport::ResolvedAssetFile resolvedTexture;
-                    AssetImport::ImportDiagnostic textureDiagnostic;
-                    if (!pathResolver.ResolveDependencyFile(materialSource, textureReference, importLimits,
-                        resolvedTexture, textureDiagnostic))
-                        return std::shared_ptr<MeshAsset>{};
+            for (auto& material : mesh->materials)
+            {
+                if (material.diffuseTexture.empty()) continue;
+                if (++dependencyCount > importLimits.maxDependencies)
+                    return std::shared_ptr<MeshAsset>{};
+                const auto materialSource = material.sourcePath.empty() ? absolutePath : material.sourcePath;
+                auto textureReference = material.diffuseTexture;
+                if (textureReference.is_absolute())
+                    textureReference = textureReference.lexically_relative(materialSource.parent_path());
+                AssetImport::ResolvedAssetFile resolvedTexture;
+                AssetImport::ImportDiagnostic textureDiagnostic;
+                if (!pathResolver.ResolveDependencyFile(materialSource, textureReference, importLimits,
+                    resolvedTexture, textureDiagnostic))
+                    return std::shared_ptr<MeshAsset>{};
 
-                    const auto textureRelativePath = resolvedTexture.absolutePath.lexically_relative(pathResolver.ProjectRoot());
-                    if (const auto* textureRecord = m_registry.FindByPath(textureRelativePath))
-                        (void)LoadTexture(textureRecord->id, importLimits);
-                }
+                const auto textureRelativePath = resolvedTexture.absolutePath.lexically_relative(pathResolver.ProjectRoot());
+                if (const auto* textureRecord = m_registry.FindByPath(textureRelativePath))
+                    (void)LoadTexture(textureRecord->id, importLimits);
             }
             return mesh;
         });
