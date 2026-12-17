@@ -243,7 +243,7 @@ int main()
         TestAsynchronousSceneLoadKeepsLiveSceneUntilOwnerThreadCommit();
         TestShutdownDrainClosesAdmissionAndReleasesCandidates();
         TestUnsavedSceneReplacementRequiresExplicitAuthorization();
-        std::cout << "PASS asynchronous scene loading, owner-thread commit, failure and cancellation\n";
+        std::cout << "PASS asynchronous scene loading, owner-thread commit, failure, cancellation, drain and replacement policy\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& exception)
