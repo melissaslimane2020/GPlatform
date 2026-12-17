@@ -18,7 +18,7 @@ The request owns a source path, an optional declared MediaKind hint, and extract
 
 ## Input and output limits
 
-Defaults are 512 MiB maximum source size, 8 MiB aggregate retained tag bytes, 4096 metadata tags, 16 KiB per ordinary tag value, and 4 MiB ICC profile bytes. Callers can lower or raise these limits. ICC hex payloads use the dedicated ICC byte limit.
+Defaults are 512 MiB maximum source size, 8 MiB aggregate retained metadata and provenance bytes, 4096 metadata tags, 256 streams, 8192 provenance fields, 16 KiB per ordinary tag value, and 4 MiB ICC profile bytes. Callers can lower or raise these limits. ICC hex payloads use the dedicated ICC byte limit.
 
 The provider may read decoder-internal structures beyond the returned metadata budget. The current WIC/MF APIs are synchronous; the duration budget is checked after provider return and cancellation cannot interrupt a blocked provider call.
 
