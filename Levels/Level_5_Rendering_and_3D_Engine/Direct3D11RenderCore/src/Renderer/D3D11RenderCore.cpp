@@ -19,6 +19,7 @@ namespace GPlatform::Renderer
             return false;
         }
         m_deviceLost = false;
+        m_resourcesNotifiedLost = false;
         m_deviceFailureReason = S_OK;
         ++m_deviceGeneration;
         return true;
@@ -26,6 +27,8 @@ namespace GPlatform::Renderer
 
     void D3D11RenderCore::NotifyDeviceLost() noexcept
     {
+        if (m_resourcesNotifiedLost) return;
+        m_resourcesNotifiedLost = true;
         for (auto& callback : m_resourceCallbacks)
         {
             try { if (callback.onLost) callback.onLost(); }
@@ -235,6 +238,7 @@ namespace GPlatform::Renderer
         }
 
         ++m_deviceGeneration;
+        m_resourcesNotifiedLost = false;
         for (auto& callback : m_resourceCallbacks)
         {
             try
@@ -243,6 +247,7 @@ namespace GPlatform::Renderer
                 {
                     m_deviceLost = true;
                     m_deviceFailureReason = E_FAIL;
+                    NotifyDeviceLost();
                     m_gpuLifetime.AbandonDevice();
                     return false;
                 }
@@ -251,11 +256,13 @@ namespace GPlatform::Renderer
             {
                 m_deviceLost = true;
                 m_deviceFailureReason = E_FAIL;
+                NotifyDeviceLost();
                 m_gpuLifetime.AbandonDevice();
                 return false;
             }
         }
         m_deviceLost = false;
+        m_resourcesNotifiedLost = false;
         m_deviceFailureReason = S_OK;
         return true;
     }
