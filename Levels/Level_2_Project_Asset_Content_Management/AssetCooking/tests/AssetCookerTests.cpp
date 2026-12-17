@@ -18,13 +18,12 @@ namespace
     }
 
     bool WriteLegacyPackage(const std::filesystem::path& package,
-        const std::string& entryPath, const std::string& payload)
+        const std::string& entryPath, const std::string& payload, std::uint32_t version = 1)
     {
         std::ofstream output(package, std::ios::binary | std::ios::trunc);
         if (!output) return false;
         constexpr std::array<char, 8> magic{'G','P','A','C','K','0','1','\\0'};
         output.write(magic.data(), static_cast<std::streamsize>(magic.size()));
-        constexpr std::uint32_t version = 1;
         constexpr std::uint32_t entryCount = 1;
         const auto pathSize = static_cast<std::uint32_t>(entryPath.size());
         const auto payloadSize = static_cast<std::uint64_t>(payload.size());
@@ -70,6 +69,17 @@ int main()
     { cleanup(); return 2; }
     if (!ReadEquals(validOutput / "Assets/payload.bin", "asset-cooking-round-trip"))
     { cleanup(); return 3; }
+
+    // Version 2 intentionally has no embedded manifest or per-entry digest.
+    const auto versionTwoPackage = root / "version-two.gpack";
+    const auto versionTwoOutput = root / "version-two-output";
+    if (!WriteLegacyPackage(versionTwoPackage, "Assets/version-two.bin", "version-two-payload", 2))
+    { cleanup(); return 9; }
+    error.clear();
+    if (!GPlatform::Project::AssetCooker::ExtractPackage(versionTwoPackage, versionTwoOutput, &error))
+    { cleanup(); return 10; }
+    if (!ReadEquals(versionTwoOutput / "Assets/version-two.bin", "version-two-payload"))
+    { cleanup(); return 11; }
 
     const auto traversalPackage = root / "traversal.gpack";
     const auto traversalOutput = root / "traversal-output";
