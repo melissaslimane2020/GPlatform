@@ -40,7 +40,7 @@ AssetRegistry owns asset identity, persistence, indexing and SHA-256. It maps it
 - Signature detection recognizes a bounded initial set of image/audio/video signatures. It is not a complete container parser and does not prove that a file is well-formed.
 - WIC currently reads the first frame. Full multi-frame inventory, typed EXIF/IPTC/XMP, orientation normalization and complete color metadata remain incomplete.
 - Media Foundation currently reports the properties present in the implementation; bitrate, channel layout, per-stream duration, color/HDR, rotation and language are not yet complete.
-- Provenance is provider-level in the result. Full per-field raw/normalized provenance and typed tag values remain outstanding.
+- Per-field provenance and typed tag values are implemented for currently exposed WIC/MF fields. Field-specific normalization, full EXIF/IPTC/XMP mapping and complete stream provenance remain incomplete.
 - Provider calls are synchronous. Cancellation and duration limits cannot interrupt a blocked WIC/MF call.
 - Format fixture tests are source code only until run on the supported Windows/MSVC toolchain.
 
