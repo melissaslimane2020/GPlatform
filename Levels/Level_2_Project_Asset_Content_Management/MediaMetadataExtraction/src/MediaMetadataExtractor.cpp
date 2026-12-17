@@ -430,8 +430,9 @@ namespace GPlatform::Project
         request.sourcePath = path;
         request.declaredKind = kind;
         auto result = ExtractMetadata(request);
+        const bool hasUsableMetadata = result.HasUsableMetadata();
         metadata = std::move(result.metadata);
-        return result.HasUsableMetadata();
+        return hasUsableMetadata;
     }
 
     MetadataExtractionResult ExtractMetadata(const MetadataExtractionRequest& request)
