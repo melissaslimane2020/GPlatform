@@ -113,6 +113,8 @@ int main()
     const Diagnostics::Span* parallelSpan = nullptr;
     const Diagnostics::Span* taskSpan = nullptr;
     bool sawInitialize = false;
+    bool sawLoadProject = false;
+    bool sawLoadScene = false;
     bool sawStart = false;
     bool sawTickFrame = false;
     bool sawSessionStart = false;
@@ -121,6 +123,8 @@ int main()
     {
         if (!span.IsEnded()) continue;
         if (span.name == "Runtime.Initialize") sawInitialize = true;
+        else if (span.name == "Runtime.LoadProject") sawLoadProject = true;
+        else if (span.name == "Runtime.LoadScene") sawLoadScene = true;
         else if (span.name == "Runtime.Start") sawStart = true;
         else if (span.name == "Runtime.TickFrame") sawTickFrame = true;
         else if (span.name == "Runtime.Session.Start") sawSessionStart = true;
@@ -129,11 +133,20 @@ int main()
         else if (span.name == "Runtime.ParallelTasks") parallelSpan = &span;
         else if (span.name == "Runtime.Task.trace-propagation") taskSpan = &span;
     }
-    Require(sawInitialize && sawStart && sawTickFrame && sawSessionStart && sawSessionAdvance);
+    Require(sawInitialize && sawLoadProject && sawLoadScene && sawStart &&
+        sawTickFrame && sawSessionStart && sawSessionAdvance);
     Require(frameSpan && parallelSpan && taskSpan);
     Require(taskSpan->context.traceId.value == frameSpan->context.traceId.value);
     Require(taskSpan->context.parentSpanId == parallelSpan->context.spanId);
     runtime.Stop();
+    bool sawRuntimeStop = false;
+    bool sawSessionStop = false;
+    for (const auto& span : runtime.TraceRecorder().Snapshot())
+    {
+        if (span.name == "Runtime.Stop" && span.IsEnded()) sawRuntimeStop = true;
+        if (span.name == "Runtime.Session.Stop" && span.IsEnded()) sawSessionStop = true;
+    }
+    Require(sawRuntimeStop && sawSessionStop);
     Require(runtime.GetState() == Runtime::GameRuntimeState::SceneLoaded);
     Require(runtime.GetStateTransitionCount() == 5);
     Require(input.GetActiveContext() == Input::InputContext::Editor);
