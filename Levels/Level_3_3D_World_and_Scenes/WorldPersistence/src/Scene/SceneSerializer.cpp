@@ -83,7 +83,10 @@ namespace
         const std::string& legacyGuid)
     {
         using namespace GPlatform::Project;
-        if (reference.assetGuid.empty()) return true;
+        if (reference.assetGuid.empty())
+            return reference.expectedType == AssetType::Unknown &&
+                reference.lastKnownRelativePath.empty() && reference.contentSha256.empty() &&
+                reference.registryNamespace.projectId.value.empty();
         if (reference.assetGuid != legacyGuid ||
             static_cast<std::uint8_t>(reference.expectedType) > static_cast<std::uint8_t>(AssetType::Video))
             return false;
