@@ -372,7 +372,7 @@ namespace GPlatform::Project
         using Clock = std::chrono::steady_clock;
         const auto started = Clock::now();
         MetadataExtractionResult result{};
-        result.detectedKind = request.declaredKind;
+        result.detectedKind = MediaKind::Unknown;
 
         auto addDiagnostic = [&result](MetadataDiagnosticCode code, std::string message, bool error)
         {
