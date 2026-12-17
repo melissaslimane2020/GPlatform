@@ -507,8 +507,14 @@ namespace GPlatform::Resources
             for (const auto& child : children) ++incoming[child];
         }
         std::unordered_map<std::string, std::uint8_t> colors;
-        std::function<bool(const std::string&)> visit = [&](const std::string& node)
+        std::function<bool(const std::string&, std::size_t)> visit =
+            [&](const std::string& node, const std::size_t depth)
         {
+            if (depth > limits.maxDepth)
+            {
+                error = "Dependency graph exceeds the configured maximum traversal depth.";
+                return false;
+            }
             auto& color = colors[node];
             if (color == 1)
             {
@@ -520,12 +526,12 @@ namespace GPlatform::Resources
             const auto found = adjacency.find(node);
             if (found != adjacency.end())
                 for (const auto& child : found->second)
-                    if (!visit(child)) return false;
+                    if (!visit(child, depth + 1)) return false;
             color = 2;
             return true;
         };
         for (const auto& node : nodes)
-            if (colors[node] == 0 && !visit(node)) return false;
+            if (colors[node] == 0 && !visit(node, 0)) return false;
 
         // Kahn traversal computes the longest path, not merely the first DFS path,
         // so a shared node reached by both short and long paths cannot hide a depth violation.
