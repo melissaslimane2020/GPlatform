@@ -34,3 +34,12 @@
 - Added SHA-256 content-addressed blob storage using Windows CNG, atomic same-volume temporary-file publication, and hash-verified reads.
 - Added CIR aggregate conversion budgets for memory estimates, elapsed-time checkpoints and scene/animation/skin/morph complexity. Assimp parsing itself remains non-interruptible and its internal peak memory is not included in the estimate.
 - Persistent dependency graph/invalidation, serialized CIR cache artifacts and multi-artifact transactions remain outstanding. Build/tests have not been run.
+
+## 2026-12-17 — CIR and import infrastructure tranche
+
+- Added the CIR schema and Assimp converter, preserving scene hierarchy, local transforms, PBR factors/texture references, mesh geometry, skin weights/inverse bind, morph deltas and animation channels; exposed it through `AssetPipeline::ImportCIR`.
+- Added a thread-safe `IAssetImporter` / `ImporterRegistry` implementation with extension probing, confidence ordering, capability discovery and dispatch, including a built-in Assimp CIR adapter.
+- Added Windows CNG SHA-256 and a content-addressed blob store with atomic temporary-file publication and hash-verified reads.
+- Added per-import CIR time checkpoints and estimated output-memory/scene complexity limits.
+- Registered the new sources and extended tests for registry behavior and SHA-256 blob round-tripping. Tests remain unexecuted; no build/runtime validation is claimed.
+- Still outstanding: serialized artifact cache and dependency invalidation/reimport, multi-artifact atomic transactions, handle-pinned TOCTOU defense, full stage diagnostics, non-Windows image decoders, and fine-grained parser cancellation.
