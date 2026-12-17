@@ -90,8 +90,8 @@ int main()
         "AssetRegistry must retain the legacy AssetType extraction adapter during migration.");
     Require(compatibilityMetadata.sha256.empty(),
         "the extractor must not compute or imply content identity outside AssetRegistry.");
-    // Exercise the v6 on-disk contract independently of provider tag availability:
-    // a typed unsigned tag and its provenance must survive two registry reloads.
+    // Exercise the v7 on-disk contract independently of provider availability:
+    // multiple audio/video streams must retain their own duration and technical fields.
     {
         std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
         index << "# GPLATFORM_ASSET_INDEX 7\n"
@@ -105,12 +105,31 @@ int main()
             << " 1 "
             << std::quoted(EncodeFixtureString("legacy")) << ' '
             << std::quoted(EncodeFixtureString(std::string("legacy") + '\n' + "value"))
-            << " 1 7 "
+            << " 4 7 "
+            // Video stream 2: UHD/HDR-style metadata and its own duration.
             << "2 " << std::quoted(std::string("Video")) << ' '
             << std::quoted(std::string("H.265")) << " 1920 1080 30 1 0 0 0 "
             << "8000000 0 123456789 " << std::quoted(std::string("BT.2020")) << ' '
             << std::quoted(std::string("PQ")) << ' ' << std::quoted(std::string("BT.2020")) << ' '
-            << std::quoted(std::string("Full")) << " 1 6 "
+            << std::quoted(std::string("Full")) << " 1 "
+            // Audio stream 3: stereo AAC with a different duration and bitrate.
+            << "3 " << std::quoted(std::string("Audio")) << ' '
+            << std::quoted(std::string("AAC")) << " 0 0 0 0 48000 2 16 "
+            << "192000 3 222222222 " << std::quoted(std::string()) << ' '
+            << std::quoted(std::string()) << ' ' << std::quoted(std::string()) << ' '
+            << std::quoted(std::string()) << " 0 "
+            // Audio stream 4: 5.1 PCM, independent channel mask and duration.
+            << "4 " << std::quoted(std::string("Audio")) << ' '
+            << std::quoted(std::string("PCM")) << " 0 0 0 0 44100 6 24 "
+            << "640000 63 333333333 " << std::quoted(std::string()) << ' '
+            << std::quoted(std::string()) << ' ' << std::quoted(std::string()) << ' '
+            << std::quoted(std::string()) << " 0 "
+            // Video stream 5: distinct dimensions, codec and duration.
+            << "5 " << std::quoted(std::string("Video")) << ' '
+            << std::quoted(std::string("H.264")) << " 1280 720 25 1 0 0 0 "
+            << "5000000 0 444444444 " << std::quoted(std::string("BT.709")) << ' '
+            << std::quoted(std::string("BT.709")) << ' ' << std::quoted(std::string("BT.709")) << ' '
+            << std::quoted(std::string("Limited")) << " 0 6 "
             << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
             << std::quoted(EncodeFixtureString("title")) << ' '
             << std::quoted(EncodeFixtureString("VT_LPWSTR")) << " 0 "
@@ -144,25 +163,41 @@ int main()
             << std::quoted(EncodeFixtureString("42")) << ' '
             << std::quoted(EncodeFixtureString("42")) << ' '
             << std::quoted(EncodeFixtureString("pixels")) << " 0 0 0\n";
-        Require(static_cast<bool>(index), "Could not write v6 typed metadata fixture.");
+        Require(static_cast<bool>(index), "Could not write v7 typed metadata fixture.");
     }
     AssetRegistry typedReload;
     Require(typedReload.Scan(root, L"Assets"),
-        "AssetRegistry could not load and rewrite the v6 typed metadata record.");
+        "AssetRegistry could not load and rewrite the v7 typed metadata record.");
     const auto* typedRecord = typedReload.FindByPath(L"Assets/nested/one-pixel.png");
     Require(typedRecord && typedRecord->metadata.typedMetadataTags.size() == 6 &&
         typedRecord->metadata.metadataTags.size() == 1 &&
         typedRecord->metadata.metadataTags.front().second == "legacy\nvalue",
         "AssetRegistry did not preserve typed alternatives and line-safe legacy tag strings.");
-    Require(typedRecord->metadata.streams.size() == 1 &&
-        typedRecord->metadata.streams.front().streamIndex == 2 &&
-        typedRecord->metadata.streams.front().majorType == "Video" &&
-        typedRecord->metadata.streams.front().duration100ns == 123456789 &&
-        typedRecord->metadata.streams.front().averageBitrate == 8000000 &&
-        typedRecord->metadata.streams.front().colorPrimaries == "BT.2020" &&
-        typedRecord->metadata.streams.front().transferFunction == "PQ" &&
-        typedRecord->metadata.streams.front().hdrTransfer,
-        "AssetRegistry v7 did not round-trip independent stream duration and video properties.");
+    Require(typedRecord->metadata.streams.size() == 4 &&
+        typedRecord->metadata.streams[0].streamIndex == 2 &&
+        typedRecord->metadata.streams[0].majorType == "Video" &&
+        typedRecord->metadata.streams[0].duration100ns == 123456789 &&
+        typedRecord->metadata.streams[0].averageBitrate == 8000000 &&
+        typedRecord->metadata.streams[0].colorPrimaries == "BT.2020" &&
+        typedRecord->metadata.streams[0].transferFunction == "PQ" &&
+        typedRecord->metadata.streams[0].hdrTransfer &&
+        typedRecord->metadata.streams[1].streamIndex == 3 &&
+        typedRecord->metadata.streams[1].duration100ns == 222222222 &&
+        typedRecord->metadata.streams[1].sampleRate == 48000 &&
+        typedRecord->metadata.streams[1].channels == 2 &&
+        typedRecord->metadata.streams[1].averageBitrate == 192000 &&
+        typedRecord->metadata.streams[1].channelMask == 3 &&
+        typedRecord->metadata.streams[2].streamIndex == 4 &&
+        typedRecord->metadata.streams[2].duration100ns == 333333333 &&
+        typedRecord->metadata.streams[2].sampleRate == 44100 &&
+        typedRecord->metadata.streams[2].channels == 6 &&
+        typedRecord->metadata.streams[2].channelMask == 63 &&
+        typedRecord->metadata.streams[3].streamIndex == 5 &&
+        typedRecord->metadata.streams[3].duration100ns == 444444444 &&
+        typedRecord->metadata.streams[3].width == 1280 &&
+        typedRecord->metadata.streams[3].height == 720 &&
+        !typedRecord->metadata.streams[3].hdrTransfer,
+        "AssetRegistry v7 mixed stream durations or failed to preserve stream-specific audio/video fields.");
     const auto& typedValues = typedRecord->metadata.typedMetadataTags;
     Require(std::get<std::string>(typedValues[0].value) == "hello\nworld" &&
         std::get<std::int64_t>(typedValues[1].value) == -7 &&
