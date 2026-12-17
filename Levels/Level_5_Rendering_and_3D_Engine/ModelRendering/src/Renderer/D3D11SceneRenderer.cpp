@@ -182,15 +182,14 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
         resource.diffuse[1] = material->diffuseColor[1];
         resource.diffuse[2] = material->diffuseColor[2];
         resource.diffuse[3] = material->opacity;
-        if (!material->diffuseTextureAssetId.empty())
-        {
-            m_materialTextureAssetIds.insert_or_assign(guid, material->diffuseTextureAssetId);
-            const auto texture = m_gpuTextureAssets.find(material->diffuseTextureAssetId);
-            if (texture != m_gpuTextureAssets.end()) resource.texture = texture->second;
-        }
-
         try
         {
+            if (!material->diffuseTextureAssetId.empty())
+            {
+                m_materialTextureAssetIds.insert_or_assign(guid, material->diffuseTextureAssetId);
+                const auto texture = m_gpuTextureAssets.find(material->diffuseTextureAssetId);
+                if (texture != m_gpuTextureAssets.end()) resource.texture = texture->second;
+            }
             const auto inserted = m_gpuMaterials.emplace(guid, std::move(resource));
             if (!inserted.second) return true;
             for (auto& [modelId, model] : m_gpuModels)
