@@ -15,7 +15,7 @@ This directory is the sole authoritative location for the Game Session Controlle
 
 ## Canonical implementation
 
-- `GameSessionController.hpp`
+- `include/GPlatform/Runtime/GameSessionController.hpp`
 
 The controller implementation is header-only. The editor scene remains the source document; the runtime scene is a separately loaded snapshot owned by the active session.
 
