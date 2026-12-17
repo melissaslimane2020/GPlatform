@@ -2,11 +2,11 @@
 #include <system_error>
 namespace GPlatform::Project::AssetImport {
 namespace {
-void SetDiagnostic(ImportDiagnostic& d, ImportError code, const std::filesystem::path& path, const char* message) noexcept {
+void SetDiagnostic(ImportDiagnostic& d, ImportError code, const std::filesystem::path& path, const char* message) {
  d.severity=DiagnosticSeverity::Error; d.stage=ImportStage::PathResolution; d.code=code; d.sourcePath=path;
  try { d.message=message; } catch (...) {}
 }
-bool HasParentTraversal(const std::filesystem::path& path) noexcept {
+bool HasParentTraversal(const std::filesystem::path& path) {
  for (const auto& component:path) if (component=="..") return true;
  return false;
 }
@@ -18,7 +18,7 @@ SecureAssetPathResolver::SecureAssetPathResolver(std::filesystem::path root) {
  std::error_code ec; m_canonicalRoot=std::filesystem::canonical(std::move(root),ec);
  if(ec || !std::filesystem::is_directory(m_canonicalRoot,ec) || ec) m_canonicalRoot.clear();
 }
-bool SecureAssetPathResolver::IsContained(const std::filesystem::path& path) const noexcept {
+bool SecureAssetPathResolver::IsContained(const std::filesystem::path& path) const {
  if(m_canonicalRoot.empty() || path.empty()) return false;
  std::error_code ec; auto current=path;
  while(!current.empty()) {
@@ -28,7 +28,7 @@ bool SecureAssetPathResolver::IsContained(const std::filesystem::path& path) con
  return false;
 }
 bool SecureAssetPathResolver::ResolveProjectFile(const std::filesystem::path& relative,
- const ImportLimits& limits, ResolvedAssetFile& result, ImportDiagnostic& diagnostic) const noexcept {
+ const ImportLimits& limits, ResolvedAssetFile& result, ImportDiagnostic& diagnostic) const {
  if(relative.empty()) { SetDiagnostic(diagnostic,ImportError::InvalidRequest,relative,"Asset path is empty."); return false; }
  if(relative.is_absolute() || relative.has_root_name() || relative.has_root_directory() || LooksLikeUri(relative)) {
   SetDiagnostic(diagnostic,ImportError::AbsolutePathRejected,relative,"Absolute, rooted, UNC, and URI asset paths are not permitted."); return false;
@@ -40,7 +40,7 @@ bool SecureAssetPathResolver::ResolveProjectFile(const std::filesystem::path& re
 }
 bool SecureAssetPathResolver::ResolveDependencyFile(const std::filesystem::path& parentSource,
  const std::filesystem::path& dependency, const ImportLimits& limits,
- ResolvedAssetFile& result, ImportDiagnostic& diagnostic) const noexcept {
+ ResolvedAssetFile& result, ImportDiagnostic& diagnostic) const {
  if(parentSource.empty() || dependency.empty()) {
   SetDiagnostic(diagnostic,ImportError::InvalidRequest,dependency,"Dependency path and parent source are required."); return false;
  }
@@ -55,7 +55,7 @@ bool SecureAssetPathResolver::ResolveDependencyFile(const std::filesystem::path&
 }
 bool SecureAssetPathResolver::ResolveCandidate(const std::filesystem::path& candidate,
  const std::filesystem::path& diagnosticPath, const ImportLimits& limits,
- ResolvedAssetFile& result, ImportDiagnostic& diagnostic) const noexcept {
+ ResolvedAssetFile& result, ImportDiagnostic& diagnostic) const {
  std::error_code ec; const auto canonical=std::filesystem::canonical(candidate,ec);
  if(ec) { SetDiagnostic(diagnostic,ImportError::SourceNotFound,diagnosticPath,"Asset source does not exist or cannot be canonicalized."); return false; }
  if(!IsContained(canonical)) { SetDiagnostic(diagnostic,ImportError::PathOutsideProject,diagnosticPath,"Resolved asset path escapes the project sandbox."); return false; }
