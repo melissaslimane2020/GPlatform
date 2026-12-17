@@ -1,6 +1,7 @@
 #pragma once
 #include "ConfigurationValue.hpp"
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 
