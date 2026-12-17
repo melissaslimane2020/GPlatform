@@ -2,6 +2,8 @@
 
 ## Unreleased
 - Connected MemoryConfig global budget/default arena capacity and max resource count to the concrete managers, including manager-owned arenas charged through tracking and governance; removed unused diagnostics switches.
+- Added upstream allocator injection for Linear/Stack/Frame/DoubleBuffered/ThreadLocal arenas and PoolAllocator; MemoryManager now owns governed default-sized arenas and reports pool current/peak block and byte use plus exhaustion attempts.
+- Hardened FixedMemoryPool lifecycle with a callback-operation gate, serialized control operations, and optional governed backing allocation; callback acquire/release remain bounded and allocation-free.
 - Added process-unique registry identity to typed resource handles and reject cross-registry get/destroy operations.
 - Backed Governor reservations with a shared accounting control block so reservations can safely outlive the governor facade; snapshots now distinguish cumulative and active reservations.
 - Registered MemoryModule, BudgetAllocator, MemoryIntegration, and MemorySafety executables with CTest and kept assertions enabled in Release configurations.
