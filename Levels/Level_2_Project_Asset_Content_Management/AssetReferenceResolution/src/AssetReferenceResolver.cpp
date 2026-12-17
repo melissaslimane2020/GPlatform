@@ -785,7 +785,11 @@ namespace GPlatform::Project
         if (!snapshot)
         {
             results.resize(references.size());
-            for (auto& result : results) result.status = AssetReferenceStatus::IoError;
+            for (std::size_t i = 0; i < results.size(); ++i)
+            {
+                results[i].status = AssetReferenceStatus::IoError;
+                PopulateResolutionDiagnostics(results[i], references[i]);
+            }
             return results;
         }
 
