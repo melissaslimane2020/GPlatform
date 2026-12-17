@@ -3,6 +3,12 @@
 #include <algorithm>
 #include <cctype>
 #include <system_error>
+#include <array>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+#include <Windows.h>
+#include <bcrypt.h>
 
 namespace GPlatform::Project
 {
@@ -27,6 +33,91 @@ namespace GPlatform::Project
             for (const auto& part : path)
                 if (part == "..") return false;
             return true;
+        }
+
+        bool IsFinalHandlePathWithin(const std::filesystem::path& root,
+            std::wstring finalPath) noexcept
+        {
+            if (finalPath.rfind(L"\\\\?\\UNC\\", 0) == 0)
+                finalPath = L"\\\\" + finalPath.substr(8);
+            else if (finalPath.rfind(L"\\\\?\\", 0) == 0)
+                finalPath.erase(0, 4);
+
+            auto rootText = root.lexically_normal().native();
+            auto finalText = std::filesystem::path(finalPath).lexically_normal().native();
+            while (rootText.size() > 1 && (rootText.back() == L'\\\\' || rootText.back() == L'/'))
+                rootText.pop_back();
+            if (finalText.size() <= rootText.size() ||
+                rootText.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+                return false;
+            if (CompareStringOrdinal(finalText.data(), static_cast<int>(rootText.size()),
+                rootText.data(), static_cast<int>(rootText.size()), TRUE) != CSTR_EQUAL)
+                return false;
+            return finalText[rootText.size()] == L'\\\\' || finalText[rootText.size()] == L'/';
+        }
+
+        std::optional<std::string> HashOpenHandle(HANDLE handle) noexcept
+        {
+            BCRYPT_ALG_HANDLE algorithm = nullptr;
+            BCRYPT_HASH_HANDLE hash = nullptr;
+            try
+            {
+                DWORD objectLength = 0, resultLength = 0;
+                std::vector<UCHAR> object;
+                std::array<UCHAR, 32> digest{};
+                if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
+                    return std::nullopt;
+                if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH,
+                    reinterpret_cast<PUCHAR>(&objectLength), sizeof(objectLength), &resultLength, 0) < 0 ||
+                    objectLength == 0)
+                {
+                    BCryptCloseAlgorithmProvider(algorithm, 0);
+                    return std::nullopt;
+                }
+                object.resize(objectLength);
+                if (BCryptCreateHash(algorithm, &hash, object.data(), objectLength, nullptr, 0, 0) < 0)
+                {
+                    BCryptCloseAlgorithmProvider(algorithm, 0);
+                    return std::nullopt;
+                }
+
+                LARGE_INTEGER zero{};
+                if (!SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN))
+                    throw std::system_error(static_cast<int>(GetLastError()), std::system_category());
+                std::array<UCHAR, 256 * 1024> buffer{};
+                for (;;)
+                {
+                    DWORD read = 0;
+                    if (!ReadFile(handle, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr))
+                        throw std::system_error(static_cast<int>(GetLastError()), std::system_category());
+                    if (read == 0) break;
+                    if (BCryptHashData(hash, buffer.data(), read, 0) < 0)
+                        throw std::runtime_error("BCryptHashData failed for the opened asset handle");
+                }
+                if (BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) < 0)
+                    throw std::runtime_error("BCryptFinishHash failed for the opened asset handle");
+                if (!SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN))
+                    throw std::system_error(static_cast<int>(GetLastError()), std::system_category());
+
+                static constexpr char digits[] = "0123456789abcdef";
+                std::string output(digest.size() * 2, '0');
+                for (std::size_t i = 0; i < digest.size(); ++i)
+                {
+                    output[i * 2] = digits[digest[i] >> 4];
+                    output[i * 2 + 1] = digits[digest[i] & 0x0f];
+                }
+                BCryptDestroyHash(hash);
+                BCryptCloseAlgorithmProvider(algorithm, 0);
+                return output;
+            }
+            catch (...)
+            {
+                if (hash) BCryptDestroyHash(hash);
+                if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+                LARGE_INTEGER zero{};
+                (void)SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN);
+                return std::nullopt;
+            }
         }
 
         enum class AssetPathState { Safe, Missing, Unsafe, IoError };
@@ -89,6 +180,141 @@ namespace GPlatform::Project
             m_contextValid = true;
         }
         catch (...) { m_contextValid = false; }
+    }
+
+    SecureAssetHandle::~SecureAssetHandle()
+    {
+        if (m_handle) CloseHandle(reinterpret_cast<HANDLE>(m_handle));
+    }
+
+    SecureAssetHandle::SecureAssetHandle(SecureAssetHandle&& other) noexcept
+        : m_handle(std::exchange(other.m_handle, nullptr))
+    {
+    }
+
+    SecureAssetHandle& SecureAssetHandle::operator=(SecureAssetHandle&& other) noexcept
+    {
+        if (this == &other) return *this;
+        if (m_handle) CloseHandle(reinterpret_cast<HANDLE>(m_handle));
+        m_handle = std::exchange(other.m_handle, nullptr);
+        return *this;
+    }
+
+    bool SecureAssetHandle::ReadAll(std::vector<std::byte>& output,
+        std::size_t maximumBytes) const noexcept
+    {
+        output.clear();
+        if (!m_handle) return false;
+        const auto handle = reinterpret_cast<HANDLE>(m_handle);
+        LARGE_INTEGER size{};
+        if (!GetFileSizeEx(handle, &size) || size.QuadPart < 0 ||
+            static_cast<unsigned long long>(size.QuadPart) > maximumBytes ||
+            static_cast<unsigned long long>(size.QuadPart) > output.max_size())
+            return false;
+        try
+        {
+            output.resize(static_cast<std::size_t>(size.QuadPart));
+            LARGE_INTEGER zero{};
+            if (!SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN)) { output.clear(); return false; }
+            std::size_t offset = 0;
+            while (offset < output.size())
+            {
+                const auto remaining = output.size() - offset;
+                const DWORD request = static_cast<DWORD>(std::min<std::size_t>(remaining, 1024 * 1024));
+                DWORD read = 0;
+                if (!ReadFile(handle, output.data() + offset, request, &read, nullptr) || read == 0)
+                {
+                    output.clear();
+                    (void)SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN);
+                    return false;
+                }
+                offset += read;
+            }
+            return SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN) != FALSE;
+        }
+        catch (...) { output.clear(); return false; }
+    }
+
+    bool AssetReferenceResolver::OpenResolvedAsset(const AssetReference& reference,
+        SecureAssetHandle& output, AssetReferenceResolution* resolution,
+        const ResolutionPolicy& policy) const noexcept
+    {
+        auto resolved = Resolve(reference, policy);
+        if (!resolved.IsResolved())
+        {
+            if (resolution) *resolution = resolved;
+            return false;
+        }
+
+        const auto expectedDigest = NormalizeSha256(resolved.asset.metadata.sha256);
+        if (!expectedDigest)
+        {
+            resolved.status = AssetReferenceStatus::HashUnavailable;
+            if (resolution) *resolution = resolved;
+            return false;
+        }
+
+        const auto absolutePath = m_projectRoot / resolved.asset.relativePath;
+        HANDLE handle = CreateFileW(absolutePath.c_str(), GENERIC_READ, FILE_SHARE_READ,
+            nullptr, OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN,
+            nullptr);
+        if (handle == INVALID_HANDLE_VALUE)
+        {
+            resolved.status = AssetReferenceStatus::IoError;
+            if (resolution) *resolution = resolved;
+            return false;
+        }
+
+        FILE_ATTRIBUTE_TAG_INFO attributes{};
+        if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &attributes, sizeof(attributes)) ||
+            (attributes.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 ||
+            GetFileType(handle) != FILE_TYPE_DISK)
+        {
+            CloseHandle(handle);
+            resolved.status = AssetReferenceStatus::UnsafePath;
+            if (resolution) *resolution = resolved;
+            return false;
+        }
+
+        std::wstring finalPath(32768, L'\\0');
+        const DWORD finalLength = GetFinalPathNameByHandleW(handle, finalPath.data(),
+            static_cast<DWORD>(finalPath.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+        if (finalLength == 0 || finalLength >= finalPath.size())
+        {
+            CloseHandle(handle);
+            resolved.status = AssetReferenceStatus::IoError;
+            if (resolution) *resolution = resolved;
+            return false;
+        }
+        finalPath.resize(finalLength);
+        if (!IsFinalHandlePathWithin(m_assetRoot, std::move(finalPath)))
+        {
+            CloseHandle(handle);
+            resolved.status = AssetReferenceStatus::UnsafePath;
+            if (resolution) *resolution = resolved;
+            return false;
+        }
+
+        const auto actualDigest = HashOpenHandle(handle);
+        if (!actualDigest)
+        {
+            CloseHandle(handle);
+            resolved.status = AssetReferenceStatus::IoError;
+            if (resolution) *resolution = resolved;
+            return false;
+        }
+        if (*actualDigest != *expectedDigest)
+        {
+            CloseHandle(handle);
+            resolved.status = AssetReferenceStatus::ContentMismatch;
+            if (resolution) *resolution = resolved;
+            return false;
+        }
+
+        output = SecureAssetHandle(handle);
+        if (resolution) *resolution = resolved;
+        return true;
     }
 
     AssetReferenceResolution AssetReferenceResolver::Resolve(
