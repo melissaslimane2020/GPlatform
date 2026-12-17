@@ -3,6 +3,10 @@
 #include <d3d11.h>
 #include <dxgi.h>
 #include <wrl/client.h>
+#include "GPlatform/Renderer/D3D11GpuLifetime.hpp"
+#include <cstdint>
+#include <functional>
+#include <vector>
 
 namespace GPlatform::Renderer
 {
@@ -20,6 +24,13 @@ namespace GPlatform::Renderer
         [[nodiscard]] bool Resize(UINT width, UINT height) noexcept;
         [[nodiscard]] bool BeginFrame(const float clearColor[4]) noexcept;
         void Present(bool vsync) noexcept;
+        [[nodiscard]] bool RecoverDevice() noexcept;
+        void RegisterDeviceResourceCallbacks(std::function<void()> onLost,
+            std::function<bool(ID3D11Device*, std::uint64_t)> onRestored);
+        [[nodiscard]] D3D11GpuLifetime& GpuLifetime() noexcept { return m_gpuLifetime; }
+        [[nodiscard]] bool IsDeviceLost() const noexcept { return m_deviceLost; }
+        [[nodiscard]] HRESULT DeviceFailureReason() const noexcept { return m_deviceFailureReason; }
+        [[nodiscard]] std::uint64_t DeviceGeneration() const noexcept { return m_deviceGeneration; }
         void Shutdown() noexcept;
 
         [[nodiscard]] bool CreateBuffer(const D3D11_BUFFER_DESC& description,
@@ -54,5 +65,16 @@ namespace GPlatform::Renderer
         Microsoft::WRL::ComPtr<ID3D11DepthStencilState> m_depthState;
         UINT m_width = 1;
         UINT m_height = 1;
+        HWND m_window = nullptr;
+        bool m_deviceLost = false;
+        HRESULT m_deviceFailureReason = S_OK;
+        std::uint64_t m_deviceGeneration = 0;
+        D3D11GpuLifetime m_gpuLifetime;
+        struct DeviceResourceCallbacks
+        {
+            std::function<void()> onLost;
+            std::function<bool(ID3D11Device*, std::uint64_t)> onRestored;
+        };
+        std::vector<DeviceResourceCallbacks> m_resourceCallbacks;
     };
 }
