@@ -7,6 +7,16 @@
 #include <iterator>
 #include <limits>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 namespace GPlatform::Configuration {
 namespace {
 constexpr std::uintmax_t kMaximumConfigurationFileBytes = 16u * 1024u * 1024u;
@@ -75,6 +85,20 @@ public:
             }
         }
 
+#if defined(_WIN32)
+        const std::filesystem::path temporaryFile(temporaryPath);
+        const std::filesystem::path destinationFile(path_);
+        if (!::MoveFileExW(temporaryFile.c_str(), destinationFile.c_str(),
+                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            const auto error = ::GetLastError();
+            std::error_code cleanupError;
+            std::filesystem::remove(temporaryPath, cleanupError);
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Io,
+                "Atomic configuration replacement failed with Win32 error " + std::to_string(error),
+                path_);
+        }
+#else
         std::error_code renameError;
         std::filesystem::rename(temporaryPath, path_, renameError);
         if (renameError) {
@@ -83,6 +107,7 @@ public:
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Io, renameError.message(), path_);
         }
+#endif
         return ConfigurationResult<void>::Success();
     }
 };
