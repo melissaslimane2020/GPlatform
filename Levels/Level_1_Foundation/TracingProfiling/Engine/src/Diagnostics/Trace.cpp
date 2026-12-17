@@ -1,11 +1,78 @@
 #include "Engine/Diagnostics/Trace.hpp"
+
+#include <algorithm>
 #include <functional>
+#include <iomanip>
 #include <sstream>
+
 namespace Engine {
-void TraceRecorder::add(std::string n,std::uint64_t b,std::uint64_t e,std::thread::id t){std::lock_guard l(mutex_);spans_.push_back({std::move(n),b,e,t});}
-std::vector<TraceSpan> TraceRecorder::snapshot()const{std::lock_guard l(mutex_);return spans_;}
-void TraceRecorder::clear(){std::lock_guard l(mutex_);spans_.clear();}
-std::string TraceRecorder::to_chrome_trace_json()const{auto s=snapshot();std::ostringstream o;o<<"{\"traceEvents\":[";bool first=true;for(auto& x:s){if(!first)o<<',';first=false;auto tid=std::hash<std::thread::id>{}(x.thread);o<<"{\"name\":\"";for(char c:x.name){if(c=='\\'||c=='\"')o<<'\\';if(c>=32)o<<c;}o<<"\",\"ph\":\"X\",\"ts\":"<<x.begin_ns/1000.0<<",\"dur\":"<<(x.end_ns-x.begin_ns)/1000.0<<",\"pid\":1,\"tid\":"<<tid<<'}';}o<<"]}";return o.str();}
-TraceScope::TraceScope(TraceRecorder& r,std::string n):recorder_(&r),name_(std::move(n)){begin_=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
-TraceScope::~TraceScope(){auto end=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());recorder_->add(std::move(name_),begin_,end,std::this_thread::get_id());}
+namespace {
+std::string EscapeJson(std::string_view value) {
+    std::ostringstream out;
+    out << std::hex << std::setfill('0');
+    for (const unsigned char ch : value) {
+        switch (ch) {
+        case '"': out << "\\\""; break;
+        case '\\': out << "\\\\"; break;
+        case '\b': out << "\\b"; break;
+        case '\f': out << "\\f"; break;
+        case '\n': out << "\\n"; break;
+        case '\r': out << "\\r"; break;
+        case '\t': out << "\\t"; break;
+        default:
+            if (ch < 0x20) out << "\\u" << std::setw(4) << static_cast<unsigned int>(ch);
+            else out << static_cast<char>(ch);
+            break;
+        }
+    }
+    return out.str();
+}
+}
+
+void TraceRecorder::add(std::string name, std::uint64_t begin, std::uint64_t end, std::thread::id thread) {
+    std::lock_guard lock(mutex_);
+    spans_.push_back({std::move(name), begin, end, thread});
+}
+
+std::vector<TraceSpan> TraceRecorder::snapshot() const {
+    std::lock_guard lock(mutex_);
+    return spans_;
+}
+
+void TraceRecorder::clear() {
+    std::lock_guard lock(mutex_);
+    spans_.clear();
+}
+
+std::string TraceRecorder::to_chrome_trace_json() const {
+    const auto spans = snapshot();
+    std::ostringstream out;
+    out << "{\"traceEvents\":[";
+    bool first = true;
+    for (const auto& span : spans) {
+        if (!first) out << ',';
+        first = false;
+        const auto duration = span.end_ns >= span.begin_ns ? span.end_ns - span.begin_ns : 0;
+        const auto threadId = static_cast<std::uint64_t>(std::hash<std::thread::id>{}(span.thread));
+        out << "{\"name\":\"" << EscapeJson(span.name)
+            << "\",\"ph\":\"X\",\"ts\":"
+            << std::setprecision(17) << (static_cast<double>(span.begin_ns) / 1000.0)
+            << ",\"dur\":" << (static_cast<double>(duration) / 1000.0)
+            << ",\"pid\":1,\"tid\":" << threadId << '}';
+    }
+    out << "]}";
+    return out.str();
+}
+
+TraceScope::TraceScope(TraceRecorder& recorder, std::string name)
+    : recorder_(&recorder), name_(std::move(name)) {
+    begin_ = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+TraceScope::~TraceScope() {
+    const auto end = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+    if (recorder_) recorder_->add(std::move(name_), begin_, end, std::this_thread::get_id());
+}
 }
