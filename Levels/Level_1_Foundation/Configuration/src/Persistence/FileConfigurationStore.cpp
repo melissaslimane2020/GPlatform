@@ -4,7 +4,6 @@
 
 #include <atomic>
 #include <charconv>
-#include <cerrno>
 #include <functional>
 #include <mutex>
 #include <system_error>
@@ -120,7 +119,7 @@ bool FlushFileToStorage(const std::filesystem::path& path, std::string& error) {
     }
     return true;
 #else
-    const int fd = ::open(path.c_str(), O_RDONLY);
+    const int fd = ::open(path.c_str(), O_RDWR);
     if (fd < 0) {
         error = "open failed while flushing temporary configuration";
         return false;
