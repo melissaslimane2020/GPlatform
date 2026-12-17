@@ -1,5 +1,6 @@
 #include "GPlatform/Subsystems/Subsystems.hpp"
 #include "PlayerSubsystemAdapter.hpp"
+#include "RuntimeSubsystemAdapter.hpp"
 
 #include <shellapi.h>
 
@@ -13,11 +14,15 @@ namespace
 {
     constexpr wchar_t PlayerTitle[] = L"GPlatform Player";
 
-    void ShowPlayerError(const std::shared_ptr<GPlatform::Player::PlayerHost>& player)
+    void ShowPlayerError(
+        const std::shared_ptr<GPlatform::Player::PlayerHost>& player,
+        const std::shared_ptr<GPlatform::Runtime::GameRuntime>& runtime)
     {
-        const std::wstring message = player && !player->LastError().empty()
-            ? player->LastError()
-            : L"The player could not be initialized.";
+        std::wstring message = L"The player could not be initialized.";
+        if (player && !player->LastError().empty())
+            message = player->LastError();
+        else if (runtime && !runtime->GetLastError().empty())
+            message.assign(runtime->GetLastError().begin(), runtime->GetLastError().end());
         MessageBoxW(player ? player->Window() : nullptr, message.c_str(), PlayerTitle, MB_OK | MB_ICONERROR);
     }
 }
@@ -42,29 +47,39 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     using namespace GPlatform::Subsystems;
     using namespace GPlatform::Subsystems::Integrations;
 
-    auto player = std::make_shared<Player::PlayerHost>();
+    auto runtime = std::make_shared<Runtime::GameRuntime>();
+    auto input = std::make_shared<Input::InputSystem>();
+    auto player = std::make_shared<Player::PlayerHost>(runtime, input);
     SubsystemRegistry registry;
-    PlayerSubsystemOptions options;
-    options.instance = instance;
-    options.showCommand = showCommand;
-    options.contentPath = contentPath;
 
-    if (!PlayerSubsystemAdapter::Register(registry, player, std::move(options)))
+    RuntimeSubsystemOptions runtimeOptions;
+    runtimeOptions.contentPath = contentPath;
+    if (!RuntimeSubsystemAdapter::Register(registry, runtime, input, runtimeOptions))
     {
-        ShowPlayerError(player);
+        ShowPlayerError(player, runtime);
+        return EXIT_FAILURE;
+    }
+
+    PlayerSubsystemOptions playerOptions;
+    playerOptions.instance = instance;
+    playerOptions.showCommand = showCommand;
+    playerOptions.runtimeSubsystemId = runtimeOptions.id;
+    if (!PlayerSubsystemAdapter::Register(registry, player, std::move(playerOptions)))
+    {
+        ShowPlayerError(player, runtime);
         return EXIT_FAILURE;
     }
 
     LifecycleOrchestrator lifecycle{registry};
     if (!lifecycle.Initialize("windows"))
     {
-        ShowPlayerError(player);
-        player->Shutdown();
+        ShowPlayerError(player, runtime);
+        (void)lifecycle.Shutdown();
         return EXIT_FAILURE;
     }
     if (!lifecycle.Start())
     {
-        ShowPlayerError(player);
+        ShowPlayerError(player, runtime);
         (void)lifecycle.Shutdown();
         return EXIT_FAILURE;
     }
@@ -86,7 +101,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         if (player->IsRunning()) Sleep(1);
     }
 
-    if (frameFailed) ShowPlayerError(player);
+    if (frameFailed) ShowPlayerError(player, runtime);
     (void)lifecycle.Stop();
     (void)lifecycle.Shutdown();
     return frameFailed ? EXIT_FAILURE : EXIT_SUCCESS;
