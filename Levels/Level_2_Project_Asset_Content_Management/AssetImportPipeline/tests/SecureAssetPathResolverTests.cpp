@@ -214,7 +214,8 @@ int main(){
    corruptedCIR.front()=std::byte{0};
    assert(!CIRBinarySerializer::Deserialize(corruptedCIR));
    const auto firstTexture=std::find_if(firstManifest.value->artifacts.begin(),firstManifest.value->artifacts.end(),[](const auto&a){return a.logicalName=="dependency/Assets/Textures/auto.png";});
-   assert(firstTexture!=firstManifest.value->artifacts.end());\n   const auto firstTextureHash=firstTexture->hash;
+   assert(firstTexture!=firstManifest.value->artifacts.end());
+   const auto firstTextureHash=firstTexture->hash;
    WriteFile(root/"Assets"/"Textures"/"auto.png","texture-changed-content");
    const auto scheduled=cirService.ScheduleReimportsForChangedDependency("Assets/Textures/auto.png");
    assert(scheduled.size()==1 && scheduled.front()=="auto-asset");
