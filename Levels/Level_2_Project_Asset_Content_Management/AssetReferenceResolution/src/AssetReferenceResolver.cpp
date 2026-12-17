@@ -188,6 +188,10 @@ namespace GPlatform::Project
                 else
                     result.provenance.requestedSha256 = reference.contentSha256;
                 result.provenance.candidateCount = result.candidateCount;
+                if (result.provenance.path == AssetResolutionPath::None &&
+                    result.status != AssetReferenceStatus::Missing &&
+                    result.status != AssetReferenceStatus::Ambiguous)
+                    result.provenance.path = AssetResolutionPath::Rejected;
                 if (result.IsResolved())
                 {
                     result.provenance.matchedGuid = result.asset.id;
@@ -517,7 +521,7 @@ namespace GPlatform::Project
         const auto finalize = [&]() noexcept
         {
             PopulateResolutionDiagnostics(result, reference);
-            return result;
+            return std::move(result);
         };
         try
         {
@@ -570,6 +574,7 @@ namespace GPlatform::Project
             AssetReferenceStatus guidConflictStatus = AssetReferenceStatus::Missing;
             if (!reference.assetGuid.empty())
             {
+                result.provenance.attemptedPaths.push_back(AssetResolutionPath::Guid);
                 if (const auto* byGuid = snapshot.FindById(reference.assetGuid))
                 {
                     if (reference.expectedType != AssetType::Unknown &&
@@ -633,6 +638,7 @@ namespace GPlatform::Project
 
             if (!guidConflict && policy.allowLegacyPath && !reference.lastKnownRelativePath.empty())
             {
+                result.provenance.attemptedPaths.push_back(AssetResolutionPath::LegacyPath);
                 if (const auto* byPath = snapshot.FindByPath(reference.lastKnownRelativePath))
                 {
                     if (reference.expectedType != AssetType::Unknown &&
@@ -675,6 +681,7 @@ namespace GPlatform::Project
 
             if (policy.allowContentRecovery && digest)
             {
+                result.provenance.attemptedPaths.push_back(AssetResolutionPath::ContentSha256);
                 bool typeMismatch = false;
                 bool unsafeCandidate = false;
                 bool ioFailure = false;
