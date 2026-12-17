@@ -170,6 +170,9 @@ namespace GPlatform::Project
         if (request.rootAssetIds.empty())
             return fail(MakeDiagnostic(DependencyDiagnosticCode::MissingRootAsset,
                 "At least one explicit root asset ID is required."));
+        if (request.rootAssetIds.size() > request.options.maxAssets)
+            return fail(MakeDiagnostic(DependencyDiagnosticCode::ResourceLimitExceeded,
+                "Root asset count exceeds the configured asset maximum."));
 
         std::vector<std::string> roots = request.rootAssetIds;
         std::sort(roots.begin(), roots.end());
