@@ -1,6 +1,5 @@
 #include "CookerSubsystemAdapter.hpp"
 
-#include <exception>
 #include <system_error>
 #include <utility>
 
@@ -12,26 +11,41 @@ namespace GPlatform::Subsystems::Integrations
         {
             return SubsystemError{code, std::move(message), id.value};
         }
-    }
 
-    CookerJob::~CookerJob()
-    {
-        Shutdown();
+        CookerJobState ConvertState(Project::ExportJobStatus status)
+        {
+            switch (status)
+            {
+            case Project::ExportJobStatus::Queued:
+            case Project::ExportJobStatus::Validating:
+            case Project::ExportJobStatus::ResolvingDependencies:
+            case Project::ExportJobStatus::Cooking:
+                return CookerJobState::Running;
+            case Project::ExportJobStatus::Completed:
+                return CookerJobState::Succeeded;
+            case Project::ExportJobStatus::Failed:
+                return CookerJobState::Failed;
+            case Project::ExportJobStatus::Cancelled:
+                return CookerJobState::Cancelled;
+            case Project::ExportJobStatus::Idle:
+            default:
+                return CookerJobState::Ready;
+            }
+        }
     }
 
     bool CookerJob::Initialize()
     {
         std::lock_guard lock(mutex_);
-        if (state_ != CookerJobState::Created)
+        if (initialized_ || shutdown_)
         {
-            error_ = "Cooker job can only be initialized once.";
+            error_ = "Cooker job cannot be initialized in its current state.";
             return false;
         }
-        if (options_.manifestPath.empty() || options_.packagePath.empty() ||
-            options_.manifestPath == options_.packagePath)
+        if (!options_.id.valid() || options_.manifestPath.empty() ||
+            options_.packagePath.empty() || options_.manifestPath == options_.packagePath)
         {
-            error_ = "Cooker job requires distinct manifest and package paths.";
-            state_ = CookerJobState::Failed;
+            error_ = "Cooker job requires a valid subsystem ID and distinct manifest/package paths.";
             return false;
         }
 
@@ -39,7 +53,6 @@ namespace GPlatform::Subsystems::Integrations
         if (!std::filesystem::is_regular_file(options_.manifestPath, filesystemError) || filesystemError)
         {
             error_ = filesystemError ? filesystemError.message() : "Project manifest does not exist.";
-            state_ = CookerJobState::Failed;
             return false;
         }
 
@@ -50,106 +63,58 @@ namespace GPlatform::Subsystems::Integrations
             if (filesystemError)
             {
                 error_ = "Could not create package output directory: " + filesystemError.message();
-                state_ = CookerJobState::Failed;
                 return false;
             }
         }
 
-        state_ = CookerJobState::Ready;
+        initialized_ = true;
         error_.clear();
-        completedBytes_ = totalBytes_ = 0;
-        cancelRequested_.store(false, std::memory_order_release);
         return true;
     }
 
     bool CookerJob::Start()
     {
         std::lock_guard lock(mutex_);
-        if (state_ != CookerJobState::Ready)
+        if (!initialized_ || started_ || shutdown_)
         {
-            error_ = "Cooker job must be initialized and ready before Start.";
+            error_ = "Cooker job must be initialized exactly once before Start.";
             return false;
         }
-
-        completedBytes_ = totalBytes_ = 0;
-        error_.clear();
-        cancelRequested_.store(false, std::memory_order_release);
-        state_ = CookerJobState::Running;
         try
         {
-            worker_ = std::jthread([this](std::stop_token stopToken) { Execute(stopToken); });
+            if (!exportService_.StartExport(options_.manifestPath, options_.packagePath))
+            {
+                const auto snapshot = exportService_.Snapshot();
+                error_ = snapshot.error.empty() ? "ProjectExportService rejected the export request." : snapshot.error;
+                return false;
+            }
+            started_ = true;
+            error_.clear();
+            return true;
         }
         catch (const std::exception& exception)
         {
-            state_ = CookerJobState::Failed;
             error_ = exception.what();
             return false;
         }
         catch (...)
         {
-            state_ = CookerJobState::Failed;
-            error_ = "Could not create the cooker worker thread.";
+            error_ = "Unexpected exception while starting ProjectExportService.";
             return false;
-        }
-        return true;
-    }
-
-    void CookerJob::Execute(std::stop_token stopToken) noexcept
-    {
-        Project::AssetCookOptions options;
-        options.onProgress = [this, stopToken](std::uint64_t completed, std::uint64_t total)
-        {
-            {
-                std::lock_guard lock(mutex_);
-                completedBytes_ = completed;
-                totalBytes_ = total;
-            }
-            return !stopToken.stop_requested() &&
-                !cancelRequested_.load(std::memory_order_acquire);
-        };
-
-        std::string cookError;
-        const bool succeeded = Project::AssetCooker::CookProject(
-            options_.manifestPath, options_.packagePath, options, &cookError);
-
-        std::lock_guard lock(mutex_);
-        completedBytes_ = succeeded ? totalBytes_ : completedBytes_;
-        if (succeeded)
-        {
-            state_ = CookerJobState::Succeeded;
-            error_.clear();
-        }
-        else if (stopToken.stop_requested() || cancelRequested_.load(std::memory_order_acquire))
-        {
-            state_ = CookerJobState::Cancelled;
-            error_ = cookError.empty() ? "Package cooking was cancelled." : std::move(cookError);
-        }
-        else
-        {
-            state_ = CookerJobState::Failed;
-            error_ = cookError.empty() ? "Package cooking failed without an error message." : std::move(cookError);
         }
     }
 
     void CookerJob::Stop() noexcept
     {
-        cancelRequested_.store(true, std::memory_order_release);
-        std::jthread worker;
+        bool shouldWait = false;
         {
             std::lock_guard lock(mutex_);
-            if (worker_.joinable())
-            {
-                worker_.request_stop();
-                worker = std::move(worker_);
-            }
+            shouldWait = started_ && !shutdown_;
         }
-        if (worker.joinable()) worker.join();
-
-        std::lock_guard lock(mutex_);
-        if (state_ == CookerJobState::Running)
+        if (shouldWait)
         {
-            state_ = CookerJobState::Cancelled;
-            error_ = "Package cooking was cancelled.";
+            exportService_.Cancel();
+            exportService_.Wait();
         }
     }
 
@@ -157,13 +122,35 @@ namespace GPlatform::Subsystems::Integrations
     {
         Stop();
         std::lock_guard lock(mutex_);
-        state_ = CookerJobState::Shutdown;
+        shutdown_ = true;
     }
 
     CookerJobSnapshot CookerJob::Snapshot() const
     {
-        std::lock_guard lock(mutex_);
-        return CookerJobSnapshot{state_, completedBytes_, totalBytes_, error_};
+        bool initialized = false;
+        bool started = false;
+        bool shutdown = false;
+        std::string error;
+        {
+            std::lock_guard lock(mutex_);
+            initialized = initialized_;
+            started = started_;
+            shutdown = shutdown_;
+            error = error_;
+        }
+
+        if (shutdown) return {CookerJobState::Shutdown, 0.0, "Cooker job shut down.", error};
+        if (!error.empty() && !started) return {CookerJobState::Failed, 0.0, error, error};
+        if (!initialized) return {CookerJobState::Created, 0.0, {}, error};
+        if (!started) return {CookerJobState::Ready, 0.0, "Cooker job ready.", error};
+
+        const auto exportSnapshot = exportService_.Snapshot();
+        return {
+            ConvertState(exportSnapshot.status),
+            exportSnapshot.progress,
+            exportSnapshot.message,
+            exportSnapshot.error
+        };
     }
 
     Result<void> CookerSubsystemAdapter::Register(
@@ -182,7 +169,7 @@ namespace GPlatform::Subsystems::Integrations
         SubsystemDescriptor descriptor;
         descriptor.id = job->Id();
         descriptor.version = {1, 0, 0};
-        descriptor.description = "Owns and runs a cancellable asynchronous .gpack cooking operation.";
+        descriptor.description = "Owns the dependency-aware asynchronous ProjectExportService workflow.";
         descriptor.lifecycle.initialize = [job, id = descriptor.id]() -> Result<void>
         {
             if (!job->Initialize())
