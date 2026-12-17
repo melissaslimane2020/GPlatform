@@ -247,14 +247,6 @@ namespace GPlatform::Project
             { error = "Dependency URI is not valid UTF-8."; return false; }
             if (relative.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
             { error = "Unsafe absolute dependency reference: " + value; return false; }
-            for (const auto& component : relative)
-                if (component == "." || component == "..")
-                {
-                    // Parent traversal is only accepted when the final canonical target
-                    // remains inside the project root; containment is checked below.
-                    continue;
-                }
-
             std::error_code ec;
             const auto canonicalRoot = std::filesystem::canonical(projectRoot, ec);
             if (ec) { error = "Could not canonicalize project root"; return false; }
