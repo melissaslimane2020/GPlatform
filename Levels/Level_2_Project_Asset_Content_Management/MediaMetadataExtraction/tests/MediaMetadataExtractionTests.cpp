@@ -170,6 +170,14 @@ int main()
     }
     error.clear();
 
+    MetadataExtractionRequest directorySource{};
+    directorySource.sourcePath = root;
+    result = ExtractMetadata(directorySource);
+    Require(result.outcome == MetadataExtractionOutcome::InvalidInput &&
+        !result.diagnostics.empty() &&
+        result.diagnostics.front().code == MetadataDiagnosticCode::NotRegularFile,
+        "directories must be rejected as media sources");
+
     std::filesystem::remove_all(root, error);
     Require(!error, "test directory must be cleaned up");
     std::cout << "MediaMetadataExtraction contract tests passed\n";
