@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
+#include <utility>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -34,7 +36,30 @@ class DependencyGraphBuilder{public:static Result<SubsystemDependencyGraph>Build
 class DependencyValidator{public:static Result<void>Validate(const std::vector<SubsystemDescriptor>&,std::string_view,const std::set<std::string>&);};
 class TopologicalSorter{public:static Result<std::vector<SubsystemId>>Sort(const SubsystemDependencyGraph&);};
 class DependencyResolver{public:static Result<DependencyPlan>Resolve(const SubsystemRegistry&,std::string_view platform={},const std::set<std::string>&capabilities={});};
-class SubsystemObserver{public:virtual~SubsystemObserver()=default;virtual void OnStateChanged(const SubsystemId&,LifecycleState,LifecycleState){}virtual void OnFailure(const SubsystemFailure&){}};
+struct SubsystemObserverCallbacks {
+ std::function<void(const SubsystemId&,LifecycleState,LifecycleState)> state_changed;
+ std::function<void(const SubsystemFailure&)> failure;
+};
+struct ObserverSubscriptionState {
+ mutable std::mutex mutex;
+ std::map<std::uint64_t,SubsystemObserverCallbacks> callbacks;
+ std::uint64_t next_id{1};
+};
+class ObserverSubscription {
+ std::weak_ptr<ObserverSubscriptionState> state_;
+ std::uint64_t id_{};
+ ObserverSubscription(std::weak_ptr<ObserverSubscriptionState> s,std::uint64_t id):state_(std::move(s)),id_(id){}
+ friend class LifecycleOrchestrator;
+public:
+ ObserverSubscription()=default;
+ ObserverSubscription(const ObserverSubscription&)=delete;
+ ObserverSubscription& operator=(const ObserverSubscription&)=delete;
+ ObserverSubscription(ObserverSubscription&& other) noexcept:state_(std::move(other.state_)),id_(std::exchange(other.id_,0)){}
+ ObserverSubscription& operator=(ObserverSubscription&& other) noexcept {if(this!=&other){Reset();state_=std::move(other.state_);id_=std::exchange(other.id_,0);}return *this;}
+ ~ObserverSubscription(){Reset();}
+ void Reset() noexcept {if(!id_)return;if(auto s=state_.lock()){std::lock_guard lock(s->mutex);s->callbacks.erase(id_);}id_=0;state_.reset();}
+ explicit operator bool()const noexcept{return id_!=0&&!state_.expired();}
+};
 class SubsystemDiagnostics{mutable std::mutex mutex_;std::vector<SubsystemFailure>failures_;std::uint64_t sequence_{};public:void Record(const SubsystemId&,const SubsystemError&);std::vector<SubsystemFailure>Failures()const;void Clear();};
 class SubsystemMetrics{mutable std::mutex mutex_;std::map<SubsystemId,SubsystemMetric>metrics_;public:void Add(const SubsystemId&,std::chrono::nanoseconds,std::chrono::nanoseconds,std::chrono::nanoseconds,std::chrono::nanoseconds,bool);std::vector<SubsystemMetric>Snapshot()const;};
 class SubsystemSnapshotStore{public:static std::vector<SubsystemSnapshot>Capture(const SubsystemRegistry&,const std::map<SubsystemId,LifecycleState>&);};
@@ -42,7 +67,32 @@ class StartupTransaction{std::vector<SubsystemId>done_;public:void Commit(const 
 class RollbackManager{public:static void Rollback(const SubsystemRegistry&,const StartupTransaction&)noexcept;};
 class ShutdownCoordinator{public:static void Shutdown(const SubsystemRegistry&,const std::vector<SubsystemId>&,std::map<SubsystemId,LifecycleState>&)noexcept;};
 class SubsystemRecovery{public:static Result<void>Quarantine(const SubsystemId&,std::map<SubsystemId,LifecycleState>&);static Result<void>Reset(const SubsystemId&,std::map<SubsystemId,LifecycleState>&);};
-class LifecycleOrchestrator{SubsystemRegistry&registry_;mutable std::mutex mutex_;DependencyPlan plan_;std::map<SubsystemId,LifecycleState>states_;std::vector<SubsystemObserver*>observers_;SubsystemDiagnostics diagnostics_;SubsystemMetrics metrics_;bool initialized_{},running_{},registry_lease_{};void ChangeState(const SubsystemId&,LifecycleState);public:explicit LifecycleOrchestrator(SubsystemRegistry&r):registry_(r){}Result<DependencyPlan>Initialize(std::string_view platform={},const std::set<std::string>&capabilities={});Result<void>Start();Result<void>Stop();Result<void>Shutdown();Result<void>Recover(const SubsystemId&);LifecycleState State(const SubsystemId&)const;std::vector<SubsystemSnapshot>Snapshot()const;const SubsystemDiagnostics&Diagnostics()const{return diagnostics_;}const SubsystemMetrics&Metrics()const{return metrics_;}void AddObserver(SubsystemObserver*);void RemoveObserver(SubsystemObserver*);};
+class LifecycleOrchestrator {
+ SubsystemRegistry& registry_;
+ mutable std::mutex mutex_;
+ DependencyPlan plan_;
+ std::map<SubsystemId,LifecycleState> states_;
+ std::shared_ptr<ObserverSubscriptionState> observers_{std::make_shared<ObserverSubscriptionState>()};
+ std::vector<std::function<void()>> pending_notifications_;
+ SubsystemDiagnostics diagnostics_;
+ SubsystemMetrics metrics_;
+ bool initialized_{},running_{},registry_lease_{};
+ void ChangeState(const SubsystemId&,LifecycleState);
+ void QueueFailure(const SubsystemFailure&);
+ void DispatchNotifications();
+public:
+ explicit LifecycleOrchestrator(SubsystemRegistry&r):registry_(r){}
+ Result<DependencyPlan> Initialize(std::string_view platform={},const std::set<std::string>&capabilities={});
+ Result<void> Start();
+ Result<void> Stop();
+ Result<void> Shutdown();
+ Result<void> Recover(const SubsystemId&);
+ LifecycleState State(const SubsystemId&)const;
+ std::vector<SubsystemSnapshot> Snapshot()const;
+ const SubsystemDiagnostics& Diagnostics()const{return diagnostics_;}
+ const SubsystemMetrics& Metrics()const{return metrics_;}
+ ObserverSubscription Subscribe(SubsystemObserverCallbacks);
+};
 class SubsystemConfiguration{std::map<std::string,std::string>values_;public:void Set(std::string,std::string);std::optional<std::string>Get(std::string_view)const;const auto&Values()const{return values_;}};
 class SubsystemQuery{public:static std::vector<SubsystemDescriptor>ByPlatform(const SubsystemRegistry&,std::string_view,const std::set<std::string>&capabilities={});};
 class SubsystemFactory{public:using Creator=std::function<Result<SubsystemDescriptor>()>;Result<void>Register(std::string,Creator);Result<SubsystemDescriptor>Create(std::string_view)const;private:std::map<std::string,Creator>creators_;};
