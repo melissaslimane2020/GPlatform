@@ -175,6 +175,22 @@ int main()
     assert(!registry.Extract(AssetType::Model, root, root / "unsafe.gltf", dependencies, error));
     assert(!error.empty());
 
+    AssetRecord unsafeAsset{ "unsafe-guid", "unsafe.gltf", AssetType::Model };
+    request.assets = { unsafeAsset };
+    request.rootAssetIds = { unsafeAsset.id };
+    const auto unsafeResult = service.Analyze(request);
+    assert(!unsafeResult.Succeeded());
+    assert(unsafeResult.diagnostics.front().code == DependencyDiagnosticCode::UnsafeReference);
+
+    std::stop_source cancellation;
+    cancellation.request_stop();
+    request.assets = { model, buffer };
+    request.rootAssetIds = { model.id };
+    request.cancellation = cancellation.get_token();
+    const auto cancelled = service.Analyze(request);
+    assert(cancelled.status == DependencyAnalysisStatus::Cancelled);
+    assert(cancelled.graph.empty());
+
     assert(!registry.Register(AssetType::Model, {}));
     std::filesystem::remove_all(root, ec);
     return 0;
