@@ -24,6 +24,19 @@ namespace
         output.write(value.data(), static_cast<std::streamsize>(value.size()));
         Require(static_cast<bool>(output), "Could not write test fixture.");
     }
+
+    std::string EncodeFixtureString(const std::string& value)
+    {
+        static constexpr char digits[] = "0123456789abcdef";
+        std::string encoded(value.size() * 2, '\0');
+        for (std::size_t i = 0; i < value.size(); ++i)
+        {
+            const auto byte = static_cast<unsigned char>(value[i]);
+            encoded[i * 2] = digits[byte >> 4];
+            encoded[i * 2 + 1] = digits[byte & 0x0f];
+        }
+        return encoded;
+    }
 }
 
 int main()
@@ -90,39 +103,39 @@ int main()
             << " 0 1 1 0 0 0 0 " << std::quoted(std::string()) << ' '
             << std::quoted(std::string()) << " 1 0 " << std::quoted(std::string())
             << " 0 0 6 "
-            << std::quoted(std::string("urn:gplatform:test")) << ' '
-            << std::quoted(std::string("title")) << ' '
-            << std::quoted(std::string("VT_LPWSTR")) << " 0 "
-            << std::quoted(std::string("hello")) << ' '
-            << std::quoted(std::string("hello")) << ' '
-            << std::quoted(std::string("urn:gplatform:test")) << ' '
-            << std::quoted(std::string("signed")) << ' '
-            << std::quoted(std::string("VT_I8")) << " 1 -7 "
-            << std::quoted(std::string("-7")) << ' '
-            << std::quoted(std::string("urn:gplatform:test")) << ' '
-            << std::quoted(std::string("unsigned")) << ' '
-            << std::quoted(std::string("VT_UI8")) << " 2 42 "
-            << std::quoted(std::string("42")) << ' '
-            << std::quoted(std::string("urn:gplatform:test")) << ' '
-            << std::quoted(std::string("ratio")) << ' '
-            << std::quoted(std::string("VT_R8")) << " 3 1.2345678901234567 "
-            << std::quoted(std::string("1.2345678901234567")) << ' '
-            << std::quoted(std::string("urn:gplatform:test")) << ' '
-            << std::quoted(std::string("enabled")) << ' '
-            << std::quoted(std::string("VT_BOOL")) << " 4 1 "
-            << std::quoted(std::string("true")) << ' '
-            << std::quoted(std::string("urn:gplatform:test")) << ' '
-            << std::quoted(std::string("profile")) << ' '
-            << std::quoted(std::string("VT_VECTOR|VT_UI1")) << " 5 "
+            << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
+            << std::quoted(EncodeFixtureString("title")) << ' '
+            << std::quoted(EncodeFixtureString("VT_LPWSTR")) << " 0 "
+            << std::quoted(EncodeFixtureString("hello")) << ' '
+            << std::quoted(EncodeFixtureString("hello")) << ' '
+            << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
+            << std::quoted(EncodeFixtureString("signed")) << ' '
+            << std::quoted(EncodeFixtureString("VT_I8")) << " 1 -7 "
+            << std::quoted(EncodeFixtureString("-7")) << ' '
+            << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
+            << std::quoted(EncodeFixtureString("unsigned")) << ' '
+            << std::quoted(EncodeFixtureString("VT_UI8")) << " 2 42 "
+            << std::quoted(EncodeFixtureString("42")) << ' '
+            << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
+            << std::quoted(EncodeFixtureString("ratio")) << ' '
+            << std::quoted(EncodeFixtureString("VT_R8")) << " 3 1.2345678901234567 "
+            << std::quoted(EncodeFixtureString("1.2345678901234567")) << ' '
+            << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
+            << std::quoted(EncodeFixtureString("enabled")) << ' '
+            << std::quoted(EncodeFixtureString("VT_BOOL")) << " 4 1 "
+            << std::quoted(EncodeFixtureString("true")) << ' '
+            << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
+            << std::quoted(EncodeFixtureString("profile")) << ' '
+            << std::quoted(EncodeFixtureString("VT_VECTOR|VT_UI1")) << " 5 "
             << std::quoted(std::string("00ff")) << ' '
             << std::quoted(std::string()) << " 1 "
-            << std::quoted(std::string("image.width")) << ' '
-            << std::quoted(std::string("test.provider")) << ' '
-            << std::quoted(std::string("urn:gplatform:test")) << ' '
-            << std::quoted(std::string("width")) << ' '
-            << std::quoted(std::string("42")) << ' '
-            << std::quoted(std::string("42")) << ' '
-            << std::quoted(std::string("pixels")) << " 0 0 0\n";
+            << std::quoted(EncodeFixtureString("image.width")) << ' '
+            << std::quoted(EncodeFixtureString("test.provider")) << ' '
+            << std::quoted(EncodeFixtureString("urn:gplatform:test")) << ' '
+            << std::quoted(EncodeFixtureString("width")) << ' '
+            << std::quoted(EncodeFixtureString("42")) << ' '
+            << std::quoted(EncodeFixtureString("42")) << ' '
+            << std::quoted(EncodeFixtureString("pixels")) << " 0 0 0\n";
         Require(static_cast<bool>(index), "Could not write v6 typed metadata fixture.");
     }
     AssetRegistry typedReload;
