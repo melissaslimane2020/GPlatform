@@ -561,6 +561,101 @@ void TestWindowsAbruptProcessTerminationAtEverySaveBoundary(const std::string& e
 }
 #endif
 
+void TestInjectedSaveErrorsRecoverTheLastCommittedGenerationAtEveryBoundary() {
+    const std::vector<ConfigurationSaveStage> stages{
+        ConfigurationSaveStage::TemporaryCreated,
+        ConfigurationSaveStage::TemporaryWritten,
+        ConfigurationSaveStage::TemporaryFlushed,
+        ConfigurationSaveStage::BackupCopied,
+        ConfigurationSaveStage::BackupFlushed,
+        ConfigurationSaveStage::BackupPublished,
+        ConfigurationSaveStage::BackupDirectoryFlushed,
+        ConfigurationSaveStage::PrimaryReplaced,
+        ConfigurationSaveStage::PrimaryDirectoryFlushed
+    };
+    std::size_t index = 0;
+    for (const auto stage : stages) {
+        const auto filePath = std::filesystem::temp_directory_path() /
+            ("gplatform_configuration_injected_failure_" + std::to_string(index++) + ".gpc");
+        std::error_code cleanupError;
+        std::filesystem::remove(filePath, cleanupError);
+        std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+        std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+
+        auto initialStore = CreateFileConfigurationStore(filePath.string());
+        ConfigurationSnapshot initial;
+        initial.revision = 1;
+        initial.values.emplace("generation", ConfigurationValue(std::int64_t{1}));
+        assert(initialStore->Save(initial));
+
+        auto failingStore = CreateFileConfigurationStore(filePath.string(),
+            [stage](ConfigurationSaveStage current) { return current == stage; });
+        ConfigurationSnapshot replacement;
+        replacement.revision = 2;
+        replacement.values.emplace("generation", ConfigurationValue(std::int64_t{2}));
+        const auto failed = failingStore->Save(replacement);
+        assert(!failed);
+        assert(failed.Error().code == ConfigurationErrorCode::Io);
+
+        auto recoveryStore = CreateFileConfigurationStore(filePath.string());
+        const auto recovered = recoveryStore->Load();
+        assert(recovered);
+        const bool replacementWasPublished =
+            stage == ConfigurationSaveStage::PrimaryReplaced ||
+            stage == ConfigurationSaveStage::PrimaryDirectoryFlushed;
+        assert(recovered.Value().revision == (replacementWasPublished ? 2u : 1u));
+        assert(std::get<std::int64_t>(recovered.Value().values.at("generation").Data()) ==
+               (replacementWasPublished ? 2 : 1));
+
+        std::filesystem::remove(filePath, cleanupError);
+        std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+        std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+        const auto prefix = filePath.filename().string();
+        for (const auto& entry : std::filesystem::directory_iterator(filePath.parent_path())) {
+            const auto name = entry.path().filename().string();
+            if (name.rfind(prefix + ".tmp.", 0) == 0 || name.rfind(prefix + ".bak.tmp.", 0) == 0)
+                std::filesystem::remove(entry.path(), cleanupError);
+        }
+    }
+}
+
+void TestCorruptPrimaryRecoversGpcs3ProfileAndProvenanceFromBackup() {
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "gplatform_configuration_corrupt_primary_gpcs3_test.gpc";
+    std::error_code cleanupError;
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+    std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+    auto store = CreateFileConfigurationStore(filePath.string());
+
+    ConfigurationSnapshot first;
+    first.revision = 10;
+    first.active_profile = "desktop";
+    first.value_sources.emplace("quality", "profile:desktop");
+    first.values.emplace("quality", ConfigurationValue(std::string("high")));
+    assert(store->Save(first));
+
+    ConfigurationSnapshot second = first;
+    second.revision = 11;
+    second.values.insert_or_assign("quality", ConfigurationValue(std::string("ultra")));
+    assert(store->Save(second));
+
+    {
+        std::ofstream corrupt(filePath, std::ios::binary | std::ios::trunc);
+        corrupt << "GPCS3\\ncorrupt-primary";
+    }
+    const auto recovered = store->Load();
+    assert(recovered);
+    assert(recovered.Value().revision == 10);
+    assert(recovered.Value().active_profile == "desktop");
+    assert(recovered.Value().value_sources.at("quality") == "profile:desktop");
+    assert(std::get<std::string>(recovered.Value().values.at("quality").Data()) == "high");
+
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+    std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+}
+
 void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
     const auto missingParent = std::filesystem::temp_directory_path() /
                                "gplatform_configuration_missing_parent" / "settings.gpc";
@@ -748,6 +843,8 @@ int main(int argc, char** argv) {
     assert(executableLength > 0 && executableLength < MAX_PATH);
     TestWindowsAbruptProcessTerminationAtEverySaveBoundary(executablePath);
 #endif
+    TestInjectedSaveErrorsRecoverTheLastCommittedGenerationAtEveryBoundary();
+    TestCorruptPrimaryRecoversGpcs3ProfileAndProvenanceFromBackup();
     TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
     TestFileStoreRejectsStaleAndConflictingWriters();
     TestBackupPublicationFailurePreservesPrimarySnapshot();
