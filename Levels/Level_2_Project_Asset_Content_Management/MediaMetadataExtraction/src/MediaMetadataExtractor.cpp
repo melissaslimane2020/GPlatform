@@ -339,7 +339,7 @@ namespace GPlatform::Project
 
             // Enumerate every stream reported by the source's presentation descriptor.
             if (streamCount > maximumStreamCount) truncated = true;
-            const DWORD boundedStreamCount = std::min<DWORD>(streamCount, maximumStreamCount);
+            const DWORD boundedStreamCount = std::min(streamCount, static_cast<DWORD>(maximumStreamCount));
             for (DWORD streamIndex = 0; streamIndex < boundedStreamCount; ++streamIndex) {
                 if (cancellation.stop_requested()) { cancelled = true; return; }
                 ComPtr<IMFMediaType> nativeType;
