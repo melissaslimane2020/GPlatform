@@ -238,13 +238,18 @@ namespace GPlatform::Project
                                 const std::uint64_t tagBytes = static_cast<std::uint64_t>(key.size()) + encoded.size();
                                 const std::uint64_t remaining = maximumMetadataBytes -
                                     std::min(metadataBytes, maximumMetadataBytes);
-                                if (!key.empty() && !encoded.empty() && encoded.size() <= maximumTagValueBytes &&
-                                    tagBytes <= remaining) {
-                                    metadataBytes += tagBytes;
-                                    metadata.metadataTags.emplace_back(key, encoded);
-                                }
-                                else
+                                if (key.empty())
                                     truncated = true;
+                                else if (!encoded.empty())
+                                {
+                                    if (encoded.size() <= maximumTagValueBytes && tagBytes <= remaining)
+                                    {
+                                        metadataBytes += tagBytes;
+                                        metadata.metadataTags.emplace_back(key, encoded);
+                                    }
+                                    else
+                                        truncated = true;
+                                }
                             }
                             else
                                 truncated = true;
