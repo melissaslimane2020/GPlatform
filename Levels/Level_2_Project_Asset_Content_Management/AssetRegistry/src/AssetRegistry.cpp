@@ -14,6 +14,7 @@
 #include <shared_mutex>
 #include <unordered_map>
 #include <utility>
+#include <type_traits>
 
 namespace GPlatform::Project
 {
@@ -491,7 +492,8 @@ namespace GPlatform::Project
                 AssetMetadata assetMetadata{};
                 const bool unchanged = it != known.end() &&
                     it->second.sizeBytes == safeSize && it->second.modifiedTime == timestamp;
-                if (unchanged && (it->second.metadata.imageMetadataAvailable || it->second.metadata.mediaMetadataAvailable))
+                if (unchanged && (it->second.metadata.imageMetadataAvailable || it->second.metadata.mediaMetadataAvailable) &&
+                    !it->second.metadata.fieldProvenance.empty())
                     assetMetadata = it->second.metadata;
                 else if (assetType == AssetType::Texture || assetType == AssetType::Audio ||
                     assetType == AssetType::Video)
