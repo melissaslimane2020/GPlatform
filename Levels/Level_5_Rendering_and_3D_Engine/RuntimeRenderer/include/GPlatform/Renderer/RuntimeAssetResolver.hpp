@@ -2,6 +2,7 @@
 
 #include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
 #include "GPlatform/Renderer/ResourceRuntimeCache.hpp"
+#include "GPlatform/Renderer/SnapshotAssetLoader.hpp"
 #include "GPlatform/Runtime/GameRuntime.hpp"
 
 #include <cstdint>
@@ -33,6 +34,7 @@ namespace GPlatform::Renderer
         std::uint64_t m_projectEpoch = 1;
         bool m_hasSnapshot = false;
         std::unordered_map<std::string, Resources::ResourceRequest> m_pending;
+        std::unordered_map<std::string, Resources::ResourceLease> m_leases;
         std::unordered_set<std::string> m_loadedModels, m_failedModels;
         std::unordered_set<std::string> m_loadedMaterials, m_failedMaterials;
         std::unordered_set<std::string> m_loadedTextures, m_failedTextures;
