@@ -38,23 +38,23 @@ configure_file(
 )
 
 install(TARGETS GPlatformLevel1MemoryResources EXPORT EngineMemoryTargets
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT EngineMemory
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 # WorldResourceOwnership is an in-tree Scene lifecycle integration. It depends
 # on WorldLifecycleManager owned outside the standalone EngineMemory package,
 # so do not export a header whose dependency closure is absent from this package.
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT EngineMemory
     PATTERN "GPlatform/Scene/WorldResourceOwnership.hpp" EXCLUDE)
 install(EXPORT EngineMemoryTargets
     FILE EngineMemoryTargets.cmake
     NAMESPACE EngineMemory::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/EngineMemory
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/EngineMemory COMPONENT EngineMemory
 )
 install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/EngineMemoryConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/EngineMemoryConfigVersion.cmake
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/EngineMemory
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/EngineMemory COMPONENT EngineMemory
 )
 
 if(GPLATFORM_BUILD_TESTS)
