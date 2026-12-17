@@ -613,8 +613,12 @@ if(GPLATFORM_BUILD_TESTS)
     target_include_directories(GPlatformMediaProcessingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformMediaProcessingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformMediaProcessingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformMediaProcessingTests PRIVATE GPlatformRuntime)
-    add_test(NAME GPlatform.MediaProcessing COMMAND GPlatformMediaProcessingTests)
+    target_link_libraries(GPlatformMediaProcessingTests PRIVATE GPlatformRuntime windowscodecs ole32)
+    add_test(NAME GPlatform.AsyncMediaProcessing COMMAND GPlatformMediaProcessingTests)
+    set_tests_properties(GPlatform.AsyncMediaProcessing PROPERTIES
+        LABELS "media;processing;integration"
+        TIMEOUT 30
+    )
 
 
     add_executable(GPlatformSceneCommandParserTests
