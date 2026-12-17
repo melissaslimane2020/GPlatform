@@ -266,6 +266,24 @@ public:
         if (!processLock.Acquired()) {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, "Cannot acquire cross-process configuration lock", path_ + ".lock");
         }
+
+        auto current = ReadOne(path_);
+        if (!current) current = ReadOne(path_ + ".bak");
+        if (current) {
+            if (snapshot.revision < current.Value().revision) {
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Conflict, "Refusing to overwrite a newer persisted snapshot", path_);
+            }
+            if (snapshot.revision == current.Value().revision) {
+                if (snapshot.values != current.Value().values ||
+                    snapshot.format_version != current.Value().format_version) {
+                    return ConfigurationResult<void>::Failure(
+                        ConfigurationErrorCode::Conflict, "Snapshot revision is already used by different persisted data", path_);
+                }
+                return ConfigurationResult<void>::Success();
+            }
+        }
+
         ConfigurationSerializer serializer;
         auto encoded = serializer.Serialize(snapshot.values);
         if (!encoded) return encoded.Error();
