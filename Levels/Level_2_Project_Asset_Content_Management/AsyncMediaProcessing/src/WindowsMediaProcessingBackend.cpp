@@ -1,4 +1,5 @@
 #include "GPlatform/Project/IMediaProcessingBackend.hpp"
+#include "GPlatform/Media/MediaFoundationDecoder.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -92,6 +93,89 @@ namespace GPlatform::Project
         class WindowsMediaProcessingBackend final : public IMediaProcessingBackend
         {
         public:
+        bool BuildAudioWaveform(const std::filesystem::path& source,
+            const std::filesystem::path& destination, const std::atomic_bool& cancelled,
+            std::uint64_t duration100ns, std::vector<float>& peaks, std::vector<float>& rms) override
+        {
+            using namespace GPlatform::Media;
+            MediaFoundationDecoder decoder;
+            DecoderConfig config;
+            config.kind = DecoderStreamKind::Audio;
+            config.queueCapacity = 16;
+            config.audioOutputSampleRate = 0;
+            config.audioOutputChannels = 0;
+            if (!decoder.Open(source, config)) return false;
+            if (duration100ns == 0) { decoder.Close(); return false; }
+            constexpr std::size_t bucketCount = 512;
+            peaks.assign(bucketCount, 0.0f);
+            rms.assign(bucketCount, 0.0f);
+            std::vector<double> squareSums(bucketCount, 0.0);
+            std::vector<std::uint64_t> sampleCounts(bucketCount, 0);
+            std::uint32_t sampleRate = 0, channels = 0;
+            std::uint64_t observedEnd100ns = 0;
+            DecodedSample decoded;
+            while (!cancelled.load(std::memory_order_relaxed))
+            {
+                if (!decoder.WaitPopSample(decoded, std::chrono::milliseconds(250)))
+                {
+                    const auto status = decoder.GetStatus();
+                    if (status.state == DecoderState::EndOfStream || status.state == DecoderState::Closed) break;
+                    if (status.state == DecoderState::Failed) { decoder.Close(); return false; }
+                    continue;
+                }
+                if (decoded.kind != DecoderStreamKind::Audio || decoded.sampleRate == 0 ||
+                    decoded.channels == 0 || decoded.channels > 32 ||
+                    decoded.data.empty() || decoded.data.size() % (sizeof(float) * decoded.channels) != 0)
+                { decoder.Close(); return false; }
+                sampleRate = decoded.sampleRate;
+                channels = decoded.channels;
+                const auto frames = decoded.data.size() / (sizeof(float) * channels);
+                const auto blockDuration = decoded.duration > 0 ? static_cast<std::uint64_t>(decoded.duration) :
+                    static_cast<std::uint64_t>((static_cast<long double>(frames) * 10000000.0L) / sampleRate);
+                observedEnd100ns = (std::max)(observedEnd100ns,
+                    static_cast<std::uint64_t>(decoded.presentationTime) + blockDuration);
+                const auto totalDuration = duration100ns ? duration100ns : observedEnd100ns;
+                const auto* values = reinterpret_cast<const float*>(decoded.data.data());
+                for (std::size_t frame = 0; frame < frames; ++frame)
+                {
+                    const auto time = static_cast<std::uint64_t>(decoded.presentationTime) +
+                        static_cast<std::uint64_t>((static_cast<long double>(frame) * 10000000.0L) / sampleRate);
+                    const auto bucket = static_cast<std::size_t>(std::min<std::uint64_t>(
+                        bucketCount - 1, totalDuration ? (time * bucketCount) / totalDuration : 0));
+                    for (std::uint32_t channel = 0; channel < channels; ++channel)
+                    {
+                        const float value = values[frame * channels + channel];
+                        if (!std::isfinite(value)) continue;
+                        peaks[bucket] = (std::max)(peaks[bucket], std::abs(value));
+                        squareSums[bucket] += static_cast<double>(value) * value;
+                        ++sampleCounts[bucket];
+                    }
+                }
+            }
+            const auto finalStatus = decoder.GetStatus();
+            decoder.Close();
+            if (cancelled.load(std::memory_order_relaxed)) { peaks.clear(); rms.clear(); return false; }
+            if (finalStatus.state == DecoderState::Failed || sampleRate == 0 || channels == 0)
+            { peaks.clear(); rms.clear(); return false; }
+            for (std::size_t i = 0; i < bucketCount; ++i)
+                rms[i] = sampleCounts[i] ? static_cast<float>(std::sqrt(squareSums[i] / sampleCounts[i])) : 0.0f;
+            const auto duration = duration100ns ? duration100ns : observedEnd100ns;
+            std::ofstream output(destination, std::ios::binary | std::ios::trunc);
+            if (!output) { peaks.clear(); rms.clear(); return false; }
+            constexpr char magic[] = "GPLATFORM_WAVEFORM_2";
+            output.write(magic, sizeof(magic));
+            const auto count = static_cast<std::uint32_t>(bucketCount);
+            output.write(reinterpret_cast<const char*>(&sampleRate), sizeof(sampleRate));
+            output.write(reinterpret_cast<const char*>(&channels), sizeof(channels));
+            output.write(reinterpret_cast<const char*>(&duration), sizeof(duration));
+            output.write(reinterpret_cast<const char*>(&count), sizeof(count));
+            output.write(reinterpret_cast<const char*>(peaks.data()), static_cast<std::streamsize>(peaks.size() * sizeof(float)));
+            output.write(reinterpret_cast<const char*>(rms.data()), static_cast<std::streamsize>(rms.size() * sizeof(float)));
+            if (!output) { peaks.clear(); rms.clear(); return false; }
+            return true;
+        }
+
+
             bool ComputeSha256(const std::filesystem::path& path, const std::atomic_bool& cancelled,
                 std::string& output, const std::function<void(unsigned)>& progress) override
             {
