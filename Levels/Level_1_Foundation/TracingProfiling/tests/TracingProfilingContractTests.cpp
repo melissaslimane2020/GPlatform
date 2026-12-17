@@ -135,5 +135,31 @@ int main() {
     assert(json.find("\\n") != std::string::npos);
     assert(json.find("\\u0001") != std::string::npos);
     assert(json.find("\"dur\":0") != std::string::npos);
+
+    MetricRegistry registry(3);
+    auto calls = registry.GetOrCreateCounter({"gplatform.jobs.completed", "Completed jobs", "count"});
+    auto active = registry.GetOrCreateGauge({"gplatform.jobs.active", "Active jobs", "count"});
+    auto latency = registry.GetOrCreateHistogram({"gplatform.job.latency", "Job latency", "ms"}, {10.0, 1.0, 5.0});
+    assert(calls && active && latency);
+    calls->Add();
+    calls->Add(4);
+    assert(calls->Value() == 5);
+    assert(active->Set(2.5));
+    assert(active->Add(0.5));
+    assert(active->Value() == 3.0);
+    assert(!active->Set(std::numeric_limits<double>::infinity()));
+    assert(latency->Record(0.5));
+    assert(latency->Record(3.0));
+    assert(latency->Record(8.0));
+    assert(latency->Record(12.0));
+    const auto histogram = latency->Snapshot();
+    assert(histogram.count == 4);
+    assert(histogram.sum == 23.5);
+    assert(histogram.min == 0.5 && histogram.max == 12.0);
+    assert(latency->Quantile(0.5).value() == 5.0);
+    assert(!latency->Quantile(0.9).has_value());
+    assert(registry.Size() == 3);
+    assert(!registry.GetOrCreateCounter({"gplatform.extra", "", "count"}));
+    assert(!registry.GetOrCreateGauge({"gplatform.jobs.completed", "", "count"}));
     return 0;
 }
