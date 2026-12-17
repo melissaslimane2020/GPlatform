@@ -117,6 +117,30 @@ namespace GPlatform::Project
             return result;
         }
 
+        std::string PropVariantTypeName(VARTYPE type)
+        {
+            switch (type)
+            {
+            case VT_LPWSTR: return "VT_LPWSTR";
+            case VT_BSTR: return "VT_BSTR";
+            case VT_I1: return "VT_I1";
+            case VT_I2: return "VT_I2";
+            case VT_I4: return "VT_I4";
+            case VT_INT: return "VT_INT";
+            case VT_I8: return "VT_I8";
+            case VT_UI1: return "VT_UI1";
+            case VT_UI2: return "VT_UI2";
+            case VT_UI4: return "VT_UI4";
+            case VT_UINT: return "VT_UINT";
+            case VT_UI8: return "VT_UI8";
+            case VT_R4: return "VT_R4";
+            case VT_R8: return "VT_R8";
+            case VT_BOOL: return "VT_BOOL";
+            case (VT_VECTOR | VT_UI1): return "VT_VECTOR|VT_UI1";
+            default: return "VARTYPE:" + std::to_string(type);
+            }
+        }
+
         bool MakeTypedMetadataValue(const PROPVARIANT& source, MetadataValue& value)
         {
             switch (source.vt)
@@ -289,14 +313,14 @@ namespace GPlatform::Project
                                         {
                                             const auto [nameSpace, tagName] = SplitMetadataQuery(key);
                                             metadata.typedMetadataTags.push_back({nameSpace, tagName,
-                                                std::to_string(value.vt), std::move(typedValue), encoded});
+                                                PropVariantTypeName(value.vt), std::move(typedValue), encoded});
                                         }
                                         else
                                         {
                                             // Unsupported PROPVARIANT kinds retain their safe text view
                                             // without pretending that the original native type was decoded.
                                             metadata.typedMetadataTags.push_back({SplitMetadataQuery(key).first,
-                                                SplitMetadataQuery(key).second, std::to_string(value.vt),
+                                                SplitMetadataQuery(key).second, PropVariantTypeName(value.vt),
                                                 encoded, encoded});
                                         }
                                     }
