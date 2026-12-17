@@ -11,6 +11,10 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 using namespace GPlatform::Configuration;
 
@@ -212,6 +216,59 @@ void TestConcurrentSavesUseIndependentTemporaryFiles() {
     std::filesystem::remove(filePath.string() + ".bak", cleanupError);
 }
 
+
+#if !defined(_WIN32)
+void TestConcurrentProcessSavesRemainReadable() {
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "gplatform_configuration_process_concurrent_test.gpc";
+    std::error_code cleanupError;
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+    const pid_t first = ::fork();
+    assert(first >= 0);
+    if (first == 0) {
+        auto store = CreateFileConfigurationStore(filePath.string());
+        for (std::int64_t i = 1; i <= 12; ++i) {
+            ConfigurationSnapshot snapshot;
+            snapshot.revision = static_cast<std::uint64_t>(i);
+            snapshot.values.emplace("process", ConfigurationValue(std::string("first")));
+            snapshot.values.emplace("iteration", ConfigurationValue(i));
+            if (!store->Save(snapshot)) ::_exit(10);
+        }
+        ::_exit(0);
+    }
+    const pid_t second = ::fork();
+    assert(second >= 0);
+    if (second == 0) {
+        auto store = CreateFileConfigurationStore(filePath.string());
+        for (std::int64_t i = 1; i <= 12; ++i) {
+            ConfigurationSnapshot snapshot;
+            snapshot.revision = static_cast<std::uint64_t>(100 + i);
+            snapshot.values.emplace("process", ConfigurationValue(std::string("second")));
+            snapshot.values.emplace("iteration", ConfigurationValue(i));
+            if (!store->Save(snapshot)) ::_exit(11);
+        }
+        ::_exit(0);
+    }
+    int firstStatus = 0;
+    int secondStatus = 0;
+    assert(::waitpid(first, &firstStatus, 0) == first);
+    assert(::waitpid(second, &secondStatus, 0) == second);
+    assert(WIFEXITED(firstStatus) && WEXITSTATUS(firstStatus) == 0);
+    assert(WIFEXITED(secondStatus) && WEXITSTATUS(secondStatus) == 0);
+
+    auto store = CreateFileConfigurationStore(filePath.string());
+    const auto primary = store->Load();
+    assert(primary);
+    assert(primary.Value().revision == 12 || primary.Value().revision == 112);
+    assert(primary.Value().values.find("process") != primary.Value().values.end());
+
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+    std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+}
+#endif
+
 void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
     const auto missingParent = std::filesystem::temp_directory_path() /
                                "gplatform_configuration_missing_parent" / "settings.gpc";
@@ -244,6 +301,9 @@ int main() {
     TestFileStoreCanReplaceExistingConfiguration();
     TestFileStoreRejectsOversizedInputBeforeParsing();
     TestConcurrentSavesUseIndependentTemporaryFiles();
+#if !defined(_WIN32)
+    TestConcurrentProcessSavesRemainReadable();
+#endif
     TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
     TestNonFiniteNumbersCannotBeSerialized();
     return 0;
