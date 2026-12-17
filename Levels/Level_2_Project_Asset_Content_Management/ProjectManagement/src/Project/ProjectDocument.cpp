@@ -233,6 +233,7 @@ namespace GPlatform::Project
             std::vector<std::function<bool(const AssetReference&)>> sceneBindings;
             std::vector<std::size_t> timelineReferenceIndices;
             std::vector<std::string> timelineClipIds;
+            std::vector<std::string> originalTimelineAssetIds;
             std::vector<AssetReference> originalTimelineStoredReferences;
             auto appendReference = [&](AssetReference reference, const std::string& legacyGuid,
                 AssetType expectedType, std::function<bool()> validator,
@@ -373,6 +374,7 @@ namespace GPlatform::Project
                 }
                 else if (reference.assetGuid != clip.assetId) return false;
                 if (reference.expectedType == AssetType::Unknown) reference.expectedType = expected;
+                originalTimelineAssetIds.push_back(clip.assetId);
                 originalTimelineStoredReferences.push_back(clip.assetReference);
                 references.push_back(std::move(reference));
                 sceneValidators.emplace_back();
@@ -390,11 +392,11 @@ namespace GPlatform::Project
             if (plan.status == RebindPlanStatus::NoChanges) return true;
 
             const std::vector<AssetReference> originalReferences = references;
-            std::vector<std::pair<std::string, AssetReference>> originalTimelineReferences;
+            std::vector<Timeline::ClipAssetReferenceUpdate> originalTimelineReferences;
             originalTimelineReferences.reserve(timelineReferenceIndices.size());
             for (std::size_t i = 0; i < timelineReferenceIndices.size(); ++i)
-                originalTimelineReferences.emplace_back(timelineClipIds[i],
-                    originalTimelineStoredReferences[i]);
+                originalTimelineReferences.push_back({timelineClipIds[i],
+                    originalTimelineAssetIds[i], originalTimelineStoredReferences[i]});
             std::vector<bool> originalDirty;
             originalDirty.reserve(scenes.size());
             for (const auto* scene : scenes) originalDirty.push_back(scene->dirty);
@@ -437,14 +439,22 @@ namespace GPlatform::Project
             for (std::size_t i = 0; i < references.size(); ++i)
                 if (sceneBindings[i] && !sceneBindings[i](references[i])) return fail();
 
-            std::vector<std::pair<std::string, AssetReference>> updatedTimelineReferences;
+            std::vector<Timeline::ClipAssetReferenceUpdate> updatedTimelineReferences;
             updatedTimelineReferences.reserve(timelineReferenceIndices.size());
             bool timelineChanged = false;
             for (std::size_t i = 0; i < timelineReferenceIndices.size(); ++i)
             {
                 const auto index = timelineReferenceIndices[i];
-                updatedTimelineReferences.emplace_back(timelineClipIds[i], references[index]);
-                if (references[index] != originalReferences[index]) timelineChanged = true;
+                AssetReference updatedReference = references[index];
+                if (updatedReference == originalReferences[index])
+                    updatedReference = originalTimelineStoredReferences[i];
+                const std::string updatedAssetId = updatedReference.assetGuid.empty()
+                    ? originalTimelineAssetIds[i] : updatedReference.assetGuid;
+                if (updatedAssetId != originalTimelineAssetIds[i] ||
+                    updatedReference != originalTimelineStoredReferences[i])
+                    timelineChanged = true;
+                updatedTimelineReferences.push_back({timelineClipIds[i],
+                    updatedAssetId, std::move(updatedReference)});
             }
             if (timeline.Revision() != timelineRevision) return fail();
             if (timelineChanged)
