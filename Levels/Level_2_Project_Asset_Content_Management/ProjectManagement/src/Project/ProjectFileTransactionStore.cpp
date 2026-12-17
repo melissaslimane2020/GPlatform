@@ -1,4 +1,5 @@
 #include "GPlatform/Project/ProjectFileTransactionStore.hpp"
+#include "GPlatform/Core/Guid.hpp"
 
 #include <Windows.h>
 #include <bcrypt.h>
@@ -28,6 +29,9 @@ namespace GPlatform::Project
 
         struct Journal
         {
+            std::string transactionId;
+            std::string registryProjectId;
+            std::uint64_t registryGeneration = 0;
             JournalState state = JournalState::Prepared;
             std::vector<JournalEntry> entries;
         };
@@ -162,6 +166,9 @@ namespace GPlatform::Project
                 std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
                 if (!output) return false;
                 output << "GPLATFORM_PROJECT_TXN 1\n";
+                output << "id " << std::quoted(journal.transactionId) << '\n';
+                output << "registry " << std::quoted(journal.registryProjectId) << '\n';
+                output << "generation " << journal.registryGeneration << '\n';
                 output << "state " << static_cast<unsigned>(journal.state) << '\n';
                 output << "count " << journal.entries.size() << '\n';
                 for (const auto& entry : journal.entries)
@@ -186,11 +193,15 @@ namespace GPlatform::Project
             std::string signature, key;
             unsigned version = 0, state = 0;
             std::size_t count = 0;
+            Journal candidate;
             if (!(input >> signature >> version) || signature != "GPLATFORM_PROJECT_TXN" || version != 1 ||
+                !(input >> key >> std::quoted(candidate.transactionId)) || key != "id" ||
+                candidate.transactionId.size() != 36 ||
+                !(input >> key >> std::quoted(candidate.registryProjectId)) || key != "registry" ||
+                !(input >> key >> candidate.registryGeneration) || key != "generation" ||
                 !(input >> key >> state) || key != "state" || state > 3 ||
                 !(input >> key >> count) || key != "count" || count == 0 || count > 64)
                 return false;
-            Journal candidate;
             candidate.state = static_cast<JournalState>(state);
             candidate.entries.reserve(count);
             for (std::size_t i = 0; i < count; ++i)
@@ -347,7 +358,8 @@ namespace GPlatform::Project
     }
 
     bool ProjectFileTransactionStore::Begin(const std::filesystem::path& projectRoot,
-        const std::vector<std::filesystem::path>& relativeFiles) noexcept
+        const std::vector<std::filesystem::path>& relativeFiles,
+        const std::string& registryProjectId, std::uint64_t registryGeneration) noexcept
     {
         try
         {
@@ -355,6 +367,11 @@ namespace GPlatform::Project
             if (projectRoot.empty() || relativeFiles.empty() || relativeFiles.size() > 64 ||
                 !Recover(projectRoot)) return false;
             Journal journal;
+            journal.transactionId = Core::NewGuid();
+            journal.registryProjectId = registryProjectId;
+            journal.registryGeneration = registryGeneration;
+            if (journal.transactionId.size() != 36 ||
+                (!registryProjectId.empty() && registryProjectId.size() != 36)) return false;
             for (const auto& path : relativeFiles)
             {
                 if (!SafeRelative(path)) return false;
