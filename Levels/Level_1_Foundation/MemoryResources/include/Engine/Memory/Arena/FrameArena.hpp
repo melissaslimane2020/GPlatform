@@ -20,6 +20,8 @@ class FrameArena final {
 
 public:
     explicit FrameArena(std::size_t capacity) : arena_(capacity) {}
+    FrameArena(std::size_t capacity, IAllocator& upstream)
+        : arena_(capacity, upstream) {}
     FrameArena(const FrameArena&) = delete;
     FrameArena& operator=(const FrameArena&) = delete;
 
