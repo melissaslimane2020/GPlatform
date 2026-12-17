@@ -3,6 +3,7 @@ add_library(GPlatformLevel1TracingProfiling
     src/Profiling/Profiler.cpp
     src/Telemetry/Telemetry.cpp
     Engine/src/Diagnostics/Profiler.cpp
+    Engine/src/Diagnostics/Trace.cpp
     Engine/src/Diagnostics/ContinuousPerformanceIntelligence.cpp
 )
 add_library(GPlatform::Level1::TracingProfiling ALIAS GPlatformLevel1TracingProfiling)
