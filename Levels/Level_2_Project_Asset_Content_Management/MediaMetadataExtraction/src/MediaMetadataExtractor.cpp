@@ -519,25 +519,65 @@ namespace GPlatform::Project
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_YUV_MATRIX, &value))) stream.yuvMatrix = std::to_string(value);
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, &value))) stream.nominalRange = std::to_string(value);
 
-                // Duration belongs to the stream, not necessarily to the media source.
-                // Query by the actual stream identifier obtained from the descriptor.
-                PROPVARIANT streamDuration;
-                PropVariantInit(&streamDuration);
-                if (SUCCEEDED(reader->GetPresentationAttribute(streamIndex, MF_PD_DURATION, &streamDuration)))
-                {
-                    if (streamDuration.vt == VT_UI8)
-                        stream.duration100ns = streamDuration.uhVal.QuadPart;
-                    else if (streamDuration.vt == VT_I8 && streamDuration.hVal.QuadPart >= 0)
-                        stream.duration100ns = static_cast<std::uint64_t>(streamDuration.hVal.QuadPart);
-                }
-                PropVariantClear(&streamDuration);
-
                 metadata.averageBitrate = std::max(metadata.averageBitrate, stream.averageBitrate);
                 metadata.audioChannelMask |= stream.channelMask;
                 metadata.streams.push_back(std::move(stream));
             }
             if (!metadata.streams.empty()) metadata.mediaMetadataAvailable = true;
             if (cancellation.stop_requested()) { cancelled = true; return; }
+
+            // MF_PD_DURATION is a presentation-descriptor attribute, not a stream
+            // descriptor attribute. Measure each stream independently by consuming
+            // that stream's samples and taking max(timestamp + sample duration).
+            // A duration is published only after EOS, so a bounded partial scan is
+            // never mistaken for a complete stream duration.
+            constexpr std::uint32_t HardMaximumDurationSamplesPerStream = 1000000;
+            for (auto& stream : metadata.streams)
+            {
+                if (cancellation.stop_requested()) { cancelled = true; return; }
+                if (FAILED(reader->SetStreamSelection(stream.streamIndex, TRUE))) continue;
+                std::uint64_t measuredEnd = 0;
+                bool reachedEndOfStream = false;
+                bool everySampleHasDuration = true;
+                std::uint32_t sampleCount = 0;
+                while (sampleCount < HardMaximumDurationSamplesPerStream)
+                {
+                    if (cancellation.stop_requested()) { cancelled = true; return; }
+                    DWORD actualStreamIndex = 0, streamFlags = 0;
+                    LONGLONG timestamp = 0;
+                    ComPtr<IMFSample> sample;
+                    const HRESULT readResult = reader->ReadSample(stream.streamIndex, 0,
+                        &actualStreamIndex, &streamFlags, &timestamp, &sample);
+                    if (FAILED(readResult) || actualStreamIndex != stream.streamIndex) break;
+                    if (sample)
+                    {
+                        ++sampleCount;
+                        LONGLONG sampleDuration = 0;
+                        if (timestamp >= 0 && SUCCEEDED(sample->GetSampleDuration(&sampleDuration)) &&
+                            sampleDuration >= 0)
+                        {
+                            const auto start = static_cast<std::uint64_t>(timestamp);
+                            const auto length = static_cast<std::uint64_t>(sampleDuration);
+                            const auto end = length > (std::numeric_limits<std::uint64_t>::max)() - start
+                                ? (std::numeric_limits<std::uint64_t>::max)() : start + length;
+                            measuredEnd = std::max(measuredEnd, end);
+                        }
+                        else
+                        {
+                            everySampleHasDuration = false;
+                        }
+                    }
+                    if ((streamFlags & MF_SOURCE_READERF_ENDOFSTREAM) != 0)
+                    {
+                        reachedEndOfStream = true;
+                        break;
+                    }
+                }
+                if (!reachedEndOfStream && sampleCount >= HardMaximumDurationSamplesPerStream)
+                    truncated = true;
+                if (reachedEndOfStream && everySampleHasDuration && sampleCount != 0)
+                    stream.duration100ns = measuredEnd;
+            }
 
             PROPVARIANT duration;
             PropVariantInit(&duration);
