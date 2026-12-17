@@ -22,7 +22,7 @@ namespace
     {
         std::ofstream output(package, std::ios::binary | std::ios::trunc);
         if (!output) return false;
-        constexpr std::array<char, 8> magic{'G','P','A','C','K','0','1','\\0'};
+        constexpr std::array<char, 8> magic{'G','P','A','C','K','0','1','\0'};
         output.write(magic.data(), static_cast<std::streamsize>(magic.size()));
         constexpr std::uint32_t entryCount = 1;
         const auto pathSize = static_cast<std::uint32_t>(entryPath.size());
