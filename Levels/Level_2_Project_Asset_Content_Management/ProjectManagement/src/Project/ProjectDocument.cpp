@@ -201,7 +201,8 @@ namespace GPlatform::Project
             const auto root = std::filesystem::weakly_canonical(project.GetRootDirectory(), error);
             if (error || root.empty()) return false;
             const auto timelineFile = std::filesystem::weakly_canonical(timelinePath, error);
-            if (error || !IsWithinProject(root, timelineFile)) return false;
+            if (error || !IsWithinProject(root, timelineFile) ||
+                !std::filesystem::is_regular_file(timelineFile, error) || error) return false;
             const auto assetRoot = std::filesystem::weakly_canonical(
                 root / manifest->assetDirectory, error);
             if (error || !IsWithinProject(root, assetRoot)) return false;
@@ -219,7 +220,8 @@ namespace GPlatform::Project
             {
                 if (!scenes[i]) return false;
                 const auto sceneFile = std::filesystem::weakly_canonical(scenePaths[i], error);
-                if (error || !IsWithinProject(root, sceneFile)) return false;
+                if (error || !IsWithinProject(root, sceneFile) ||
+                    !std::filesystem::is_regular_file(sceneFile, error) || error) return false;
                 const auto relative = sceneFile.lexically_relative(root);
                 if (relative.empty() || !uniquePaths.insert(relative.lexically_normal().generic_wstring()).second)
                     return false;
