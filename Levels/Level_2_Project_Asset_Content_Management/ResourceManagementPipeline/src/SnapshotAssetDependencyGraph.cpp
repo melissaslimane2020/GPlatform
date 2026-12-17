@@ -159,6 +159,7 @@ namespace GPlatform::Resources
                     snapshot->generation, "embedded"};
                 materialNode.embeddedMaterial = std::move(material);
                 graph.nodes.push_back(std::move(materialNode));
+                const auto materialNodeIndex = graph.nodes.size() - 1;
                 if (++dependencyCount > limits.maxDependencies)
                 {
                     graph.error = "Dependency graph exceeds the configured dependency-count limit.";
@@ -193,9 +194,9 @@ namespace GPlatform::Resources
                         SnapshotAssetKind::Texture, "embedded", "embedded");
                     binding.textureAssetId = textureId;
                     auto copy = std::make_shared<Project::MaterialDefinition>(
-                        *graph.nodes[graph.nodes.size() - 2].embeddedMaterial);
+                        *graph.nodes[materialNodeIndex].embeddedMaterial);
                     copy->diffuseTextureAssetId = textureId;
-                    graph.nodes[graph.nodes.size() - 2].embeddedMaterial = std::move(copy);
+                    graph.nodes[materialNodeIndex].embeddedMaterial = std::move(copy);
                 }
                 else if (!source.diffuseTexture.empty())
                 {
@@ -203,9 +204,9 @@ namespace GPlatform::Resources
                         source.diffuseTexture, binding.textureAssetId))
                         return false;
                     auto copy = std::make_shared<Project::MaterialDefinition>(
-                        *graph.nodes[graph.nodes.size() - 1].embeddedMaterial);
+                        *graph.nodes[materialNodeIndex].embeddedMaterial);
                     copy->diffuseTextureAssetId = binding.textureAssetId;
-                    graph.nodes[graph.nodes.size() - 1].embeddedMaterial = std::move(copy);
+                    graph.nodes[materialNodeIndex].embeddedMaterial = std::move(copy);
                 }
                 return true;
             }
