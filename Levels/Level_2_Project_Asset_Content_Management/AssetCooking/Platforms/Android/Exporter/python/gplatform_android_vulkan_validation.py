@@ -222,8 +222,9 @@ def _write_setting(adb: Path, serial: str, key: str, value: str | None) -> None:
 
 
 def _validate_previous_settings(original: dict) -> None:
-    require(isinstance(original, dict) and set(original) == set(SETTINGS),
-            "Session does not contain a complete GPU debug settings snapshot")
+    require(isinstance(original, dict) and set(original) == set(SETTINGS)
+            and all(isinstance(original[key], str) for key in SETTINGS),
+            "Session does not contain a complete, valid GPU debug settings snapshot")
     enable = original["enable_gpu_debug_layers"]
     require(enable in ("0", "1", "null", ""),
             "Saved enable_gpu_debug_layers value is invalid")
@@ -291,7 +292,8 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
     require(existing.returncode != 0,
             "A layer binary already exists in the target app's private storage; refusing to overwrite user data")
     running = _adb(adb, serial, "shell", "pidof", package, timeout=12, check=False)
-    require(not running.stdout.strip(),
+    require("not found" not in (running.stdout + running.stderr).lower()
+            and not running.stdout.strip(),
             "Stop the target application before staging or changing Vulkan layer settings")
     previous = _snapshot_settings(adb, serial)
     _validate_previous_settings(previous)
@@ -336,7 +338,8 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
                            timeout=15, check=False)
         require(verify_file.returncode == 0,
                 "The validation layer binary was not readable from the target app's private storage")
-        _adb(adb, serial, "shell", "rm", "-f", remote_temp, timeout=15, check=False)
+        remove_temp = _adb(adb, serial, "shell", "rm", "-f", remote_temp, timeout=15, check=False)
+        require(remove_temp.returncode == 0, "Could not remove the temporary ADB staging file")
         push_attempted = False
         desired = {
             "enable_gpu_debug_layers": "1",
@@ -373,7 +376,8 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
             if copy_attempted:
                 _remove_app_private_layer(adb, serial, package)
             if push_attempted:
-                _adb(adb, serial, "shell", "rm", "-f", remote_temp, timeout=15, check=False)
+                remove_temp = _adb(adb, serial, "shell", "rm", "-f", remote_temp, timeout=15, check=False)
+                require(remove_temp.returncode == 0, "Could not remove the temporary ADB staging file during rollback")
             session["localLayerFileInstalled"] = False
             session["cleanup"] = "restored"
             session["state"] = "aborted"
@@ -409,7 +413,8 @@ def end_session(project_dir: Path, serial: str, session_path: Path) -> dict:
     adb, _ = _toolchain_adb(project_dir)
     running = _adb(adb, serial, "shell", "pidof", session["targetPackage"],
                    timeout=12, check=False)
-    require(not running.stdout.strip(),
+    require("not found" not in (running.stdout + running.stderr).lower()
+            and not running.stdout.strip(),
             "Close the target application before restoring settings and removing its private validation layer")
     session["state"] = "restoring"
     _atomic_json(session_path, session)
@@ -417,8 +422,9 @@ def end_session(project_dir: Path, serial: str, session_path: Path) -> dict:
     if session.get("localLayerFileInstalled"):
         _remove_app_private_layer(adb, serial, session["targetPackage"])
     remote_temp = session.get("remoteTemporaryFile")
-    if isinstance(remote_temp, str) and remote_temp.startswith("/data/local/tmp/gplatform-vulkan-validation-"):
-        _adb(adb, serial, "shell", "rm", "-f", remote_temp, timeout=15, check=False)
+    if isinstance(remote_temp, str):
+        remove_temp = _adb(adb, serial, "shell", "rm", "-f", remote_temp, timeout=15, check=False)
+        require(remove_temp.returncode == 0, "Could not remove the temporary ADB staging file during session cleanup")
     session["localLayerFileInstalled"] = False
     session["state"] = "complete"
     session["cleanup"] = "settings-restored-and-private-layer-removed"
