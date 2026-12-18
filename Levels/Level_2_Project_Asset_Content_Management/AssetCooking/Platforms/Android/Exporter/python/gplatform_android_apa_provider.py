@@ -29,7 +29,7 @@ METRICS_SCHEMA = "gplatform.android-apa-metrics.v1"
 PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
 SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
-REVISION_RE = re.compile(r"^[0-9a-fA-F]{40}|[0-9a-fA-F]{64}$")
+REVISION_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
 
 
 class ApaError(RuntimeError):
@@ -158,6 +158,9 @@ def _verified_deployment(path: Path, serial: str, build: dict[str, Any]) -> dict
             or provenance.get("artifactSha256") != build["artifactSha256"]
             or artifact.get("variant") != "profile" or provenance.get("variant") != "profile"):
         raise ApaError("DeploymentBuildMismatch", "Deployment APK is not the verified Profile build selected for APA.")
+    metadata = artifact.get("metadata")
+    if isinstance(metadata, dict) and metadata.get("packageId") not in (None, build["applicationId"]):
+        raise ApaError("DeploymentPackageMismatch", "Deployment report package ID differs from the verified Profile build.")
     session_id = report.get("deploymentSessionId")
     if not isinstance(session_id, str) or not session_id:
         raise ApaError("DeploymentIdentityMissing", "Deployment report has no session identity.")
@@ -239,7 +242,7 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str, apa_pa
     output.mkdir(parents=True, exist_ok=True)
     session_id = str(uuid.uuid4())
     session_path = output / f"apa-session-{session_id}.json"
-    before = _device_snapshot(adb, serial, package, output, "before")
+    before = _device_snapshot(adb, serial, package, output, session_id + "-before")
     session = {
         "schema": SCHEMA, "sessionId": session_id, "status": "prepared",
         "createdAtUtc": utc_now(), "finishedAtUtc": None,
@@ -290,11 +293,13 @@ def complete_session(session_path: Path, serial: str, trace_path: Path,
         relative = trace.relative_to(workspace)
     except ValueError as exc:
         raise ApaError("TraceOutsideWorkspace", "Perfetto trace must be stored inside the APA session workspace.") from exc
+    if trace.suffix.lower() not in (".pftrace", ".perfetto-trace", ".trace"):
+        raise ApaError("TraceFormatUnsupported", "APA trace must use a recognized Perfetto trace extension.")
     if not trace.is_file() or trace.stat().st_size <= 0:
         raise ApaError("TraceMissing", "A non-empty Perfetto trace exported by APA is required.")
     adb, _ = _toolchain_adb(project_dir)
     package = session["application"]["packageName"]
-    after = _device_snapshot(adb, serial, package, workspace, "after")
+    after = _device_snapshot(adb, serial, package, workspace, session["sessionId"] + "-after")
     session["capture"] = {"format": "Perfetto trace", "path": relative.as_posix(),
                           "sha256": sha256_file(trace), "sizeBytes": trace.stat().st_size,
                           "completedAtUtc": utc_now()}
