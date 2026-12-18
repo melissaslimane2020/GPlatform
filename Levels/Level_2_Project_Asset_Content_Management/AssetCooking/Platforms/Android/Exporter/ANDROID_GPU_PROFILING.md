@@ -58,12 +58,15 @@ before capture; the session records this as pending/not performed.
 ```bash
 python gplatform_android_gpu_profiling.py --project-dir <generated-project> begin \
   --serial <adb-serial> --package com.example.game --agi <path-to-agi> \
-  --output <profiling-workspace> --build-id <build-id> --export-id <export-id> \
-  --git-revision <git-sha> --backend Vulkan --scenario-id scene_city_day \
-  --variant profile
+  --output <profiling-workspace> \
+  --build-report <generated-project>/build-report/android-profile-apk-report.json \
+  --backend Vulkan --scenario-id scene_city_day --variant profile
 ```
 
-The command writes `agi-session-<uuid>.json`. Keep the report and trace outside
+The command verifies the Profile build report, APK SHA-256/size, package ID,
+debuggable manifest, source revision and device minSdk compatibility, then derives
+Build ID, Export ID and Git revision from that report. The command writes
+`agi-session-<uuid>.json`. Keep the report and trace outside
 the Git working tree by default. The tool does not install or launch the game,
 start capture through UI automation, or guess at AGI CLI arguments. Open AGI
 with the recorded executable:
