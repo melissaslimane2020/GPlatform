@@ -201,7 +201,14 @@ struct AndroidAssetCloser {
     if (!IsSafeShaderAssetPath(artifact.assetPath))
         return fail(AndroidShaderLoadError::InvalidAssetPath,
                     "Shader asset path must remain inside the packaged shaders/ directory.");
-    if (!IsStableShaderId(artifact.id) || !IsSha256Hex(artifact.sha256) ||
+    constexpr std::string_view pathPrefix = "shaders/";
+    constexpr std::string_view pathSuffix = ".spv";
+    const bool pathMatchesId = artifact.assetPath.size() == pathPrefix.size() +
+            artifact.id.size() + pathSuffix.size() &&
+        artifact.assetPath.substr(0, pathPrefix.size()) == pathPrefix &&
+        artifact.assetPath.substr(pathPrefix.size(), artifact.id.size()) == artifact.id &&
+        artifact.assetPath.substr(pathPrefix.size() + artifact.id.size()) == pathSuffix;
+    if (!IsStableShaderId(artifact.id) || !pathMatchesId || !IsSha256Hex(artifact.sha256) ||
         artifact.sizeBytes < 20 || artifact.sizeBytes > 16u * 1024u * 1024u ||
         artifact.sizeBytes % 4u != 0 ||
         artifact.targetEnvironment.empty() || artifact.spirvVersion.empty() ||
