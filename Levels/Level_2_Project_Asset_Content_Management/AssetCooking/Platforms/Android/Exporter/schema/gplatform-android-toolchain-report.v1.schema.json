@@ -194,6 +194,9 @@
           },
           "vendorPolicy": {
             "type": "string"
+          },
+          "diagnosticCode": {
+            "type": "string"
           }
         },
         "additionalProperties": false
