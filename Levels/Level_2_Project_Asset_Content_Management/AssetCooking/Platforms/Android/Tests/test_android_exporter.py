@@ -154,6 +154,8 @@ class AndroidExporterTests(unittest.TestCase):
         android_manifest = (output / "app/src/main/AndroidManifest.xml").read_text()
         self.assertIn('android.app.lib_name" android:value="gplatform_android_game"', android_manifest)
         self.assertTrue((output / "app/src/main/cpp/CMakeLists.txt").is_file())
+        generated_cmake = (output / "app/src/main/cpp/CMakeLists.txt").read_text()
+        self.assertIn("AndroidAssetProvider.cpp", generated_cmake)
         host = (output / "app/src/main/cpp/GameActivityHost.cpp").read_text()
         self.assertIn("APP_CMD_INIT_WINDOW", host)
         self.assertIn("surfaceGeneration", host)
