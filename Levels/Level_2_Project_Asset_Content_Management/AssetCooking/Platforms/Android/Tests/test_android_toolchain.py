@@ -100,6 +100,9 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(lock["ndk"]["version"], "28.2.13676358")
         self.assertEqual(lock["cmake"]["version"], "3.31.6")
         self.assertEqual(lock["sdk"]["buildTools"], "36.0.0")
+        self.assertEqual(lock["androidStudio"]["maximumVersion"], "2026.2.3")
+        self.assertTrue(resolver._within_version_range("9.4.7", "9.4.0", "9.4.x"))
+        self.assertFalse(resolver._within_version_range("9.5.0", "9.4.0", "9.4.x"))
         self.assertGreaterEqual(
             resolver._version_tuple(lock["androidStudio"]["minimumVersion"]),
             (2026, 1, 4),
