@@ -340,9 +340,7 @@ namespace GPlatform::Renderer
             return 0;
         }
         case WM_CAPTURECHANGED:
-            self->m_orbitDragging = false; self->m_modelDragging = false; self->m_boxSelecting = false; self->m_dragAxis = -1;
-            self->m_rightClickCandidate = false; self->m_rightButtonDragged = false;
-            self->m_entityTransformDragging = false; self->m_entityTransformAxis = -1;
+            self->CancelActiveInteraction();
             return 0;
         case WM_MOUSEMOVE:
             if (self->m_orbitDragging)
@@ -519,16 +517,10 @@ namespace GPlatform::Renderer
         m_deviceResourceCallbackId = m_core.RegisterDeviceResourceCallbacks(
             [this]() noexcept
             {
+                CancelActiveInteraction();
                 m_editorOverlayConstantBuffer.Reset();
                 m_hasPickMatrices = false;
                 m_sceneForPicking = nullptr;
-                m_modelDragging = false;
-                m_boxSelecting = false;
-                m_entityTransformDragging = false;
-                m_orbitDragging = false;
-                m_dragAxis = -1;
-                m_entityTransformAxis = -1;
-                m_rightClickCandidate = false;
             },
             [this](ID3D11Device* device, std::uint64_t) noexcept
             {
@@ -803,6 +795,33 @@ namespace GPlatform::Renderer
 
     bool D3D11Viewport::CreateDeviceAndSwapChain() noexcept { return m_core.Initialize(m_window,m_width,m_height); }
 
+    void D3D11Viewport::CancelActiveInteraction() noexcept
+    {
+        if (m_modelDragging && m_modelingMesh)
+        {
+            *m_modelingMesh = m_dragBefore;
+            m_editableMeshDirty = true;
+        }
+        if (m_entityTransformDragging && m_sceneForPicking &&
+            m_sceneForPicking->world.FindEntity(m_selectedSceneEntity))
+        {
+            if (auto* transform = m_sceneForPicking->world.GetComponent<Scene::TransformComponent>(m_selectedSceneEntity))
+            {
+                *transform = m_entityTransformBefore;
+                m_sceneForPicking->world.NotifyEntityChanged(m_selectedSceneEntity);
+                m_sceneForPicking->world.NotifyComponentChanged<Scene::TransformComponent>(m_selectedSceneEntity);
+            }
+        }
+        m_orbitDragging = false;
+        m_modelDragging = false;
+        m_boxSelecting = false;
+        m_dragAxis = -1;
+        m_entityTransformDragging = false;
+        m_entityTransformAxis = -1;
+        m_rightClickCandidate = false;
+        m_rightButtonDragged = false;
+    }
+
     
 
     
@@ -1018,6 +1037,7 @@ namespace GPlatform::Renderer
 
     void D3D11Viewport::Destroy() noexcept
     {
+        CancelActiveInteraction();
         m_sceneForPicking = nullptr;
         m_hasPickMatrices = false;
         m_modelingMesh = nullptr;
