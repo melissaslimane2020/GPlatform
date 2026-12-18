@@ -45,7 +45,10 @@ python gplatform_android_adb.py --project-dir <generated-project> deploy \
   --report <profiling-workspace>/android-profile-deployment.json
 ```
 
-The deployment report must finish with `runtime-ready` and prove the selected
+For this gated workflow the orchestrator force-stops only the selected package
+before install/launch (without clearing its data), starts Logcat at the current
+end of the buffer, and correlates both readiness markers to the newly observed
+PID. The deployment report must finish with `runtime-ready` and prove the selected
 serial, APK hash, successful install verification, first presented surface
 frame and Runtime ready marker. Use that exact package ID for profiling below.
 
