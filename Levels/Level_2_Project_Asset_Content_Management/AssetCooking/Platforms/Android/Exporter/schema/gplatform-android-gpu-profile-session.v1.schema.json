@@ -283,7 +283,8 @@
         "artifactSizeBytes",
         "minSdk",
         "targetSdk",
-        "applicationId"
+        "applicationId",
+        "buildReportSha256"
       ],
       "properties": {
         "buildId": {
@@ -317,6 +318,10 @@
         "applicationId": {
           "type": "string",
           "minLength": 1
+        },
+        "buildReportSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       }
     },
