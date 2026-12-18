@@ -183,7 +183,8 @@ def _device_gpu_metadata(adb: Path, serial: str) -> dict[str, str | None]:
 
 
 def preflight(project_dir: Path | None, serial: str, package: str,
-              agi_path: Path | None, agi_version: str | None = None) -> dict[str, Any]:
+              agi_path: Path | None, agi_version: str | None = None,
+              expected_min_sdk: int | None = None) -> dict[str, Any]:
     if not re.fullmatch(r"[A-Za-z0-9._:-]{1,160}", serial or ""):
         raise ProfilingError("InvalidDeviceSerial", "A single explicit ADB serial is required.", "preflight")
     if not PACKAGE_RE.fullmatch(package or ""):
@@ -200,6 +201,8 @@ def preflight(project_dir: Path | None, serial: str, package: str,
     device = device_details(adb, serial)
     if device["apiLevel"] < 30:
         raise ProfilingError("DeviceApiUnsupported", "AGI profiling requires Android 11 / API 30 or newer.", "preflight")
+    if expected_min_sdk is not None and device["apiLevel"] < expected_min_sdk:
+        raise ProfilingError("DeviceApiTooLow", f"Device API {device['apiLevel']} is below Profile APK minSdk {expected_min_sdk}.", "preflight")
     package_path = _adb(adb, serial, "shell", "pm", "path", package, timeout=15, check=False)
     if package_path.returncode != 0 or "package:" not in package_path.stdout:
         raise ProfilingError("ApplicationNotInstalled", f"Package {package} is not installed on the selected device.", "preflight")
@@ -225,22 +228,63 @@ def preflight(project_dir: Path | None, serial: str, package: str,
     }
 
 
+def _load_profile_build_report(path: Path, package: str) -> dict[str, Any]:
+    report_path = path.expanduser().resolve()
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ProfilingError("BuildReportUnreadable", f"Cannot read verified Profile build report: {exc}") from exc
+    if not isinstance(report, dict) or report.get("schema") != "gplatform.android-build-report.v1" or report.get("status") != "verified":
+        raise ProfilingError("BuildReportUnverified", "A verified GPlatform Android build report is required.")
+    if report.get("variant") != "profile" or report.get("artifactKind") != "apk":
+        raise ProfilingError("ProfileBuildRequired", "Profiling requires a verified Profile APK build report.")
+    build_id, export_id = report.get("buildId"), report.get("exportId")
+    revision = report.get("sourceRevision")
+    if not isinstance(build_id, str) or not re.fullmatch(r"[0-9a-f]{24}", build_id):
+        raise ProfilingError("BuildIdentityInvalid", "Profile build report has no valid buildId.")
+    if not isinstance(export_id, str) or not export_id.strip():
+        raise ProfilingError("ExportIdentityInvalid", "Profile build report has no exportId.")
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", revision):
+        raise ProfilingError("SourceRevisionInvalid", "Profile build report must bind a 40- or 64-character Git revision.")
+    artifact = report.get("artifact")
+    if not isinstance(artifact, dict) or artifact.get("kind") != "apk":
+        raise ProfilingError("BuildReportArtifactMissing", "Profile build report has no APK artifact.")
+    policy = artifact.get("manifestPolicy")
+    if not isinstance(policy, dict) or policy.get("applicationId") != package or policy.get("debuggable") is not True:
+        raise ProfilingError("ProfileManifestPolicyMismatch", "Profile APK package ID must match and its final manifest must be debuggable.")
+    min_sdk, target_sdk = policy.get("minSdk"), policy.get("targetSdk")
+    if not isinstance(min_sdk, int) or not isinstance(target_sdk, int) or min_sdk < 1 or target_sdk < min_sdk:
+        raise ProfilingError("ProfileSdkPolicyInvalid", "Profile APK minSdk/targetSdk policy is invalid.")
+    artifact_path = Path(str(artifact.get("path", ""))).expanduser().resolve()
+    expected_hash = artifact.get("sha256")
+    expected_size = artifact.get("sizeBytes")
+    if not artifact_path.is_file() or not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
+        raise ProfilingError("ProfileArtifactMissing", "Profile APK path or SHA-256 is invalid.")
+    if sha256_file(artifact_path) != expected_hash or artifact_path.stat().st_size != expected_size:
+        raise ProfilingError("ProfileArtifactIntegrityMismatch", "Profile APK no longer matches the verified build report hash/size.")
+    return {
+        "buildId": build_id, "exportId": export_id, "sourceRevision": revision.lower(),
+        "artifactSha256": expected_hash, "artifactSizeBytes": expected_size,
+        "minSdk": min_sdk, "targetSdk": target_sdk, "applicationId": package,
+    }
+
+
 def begin_session(*, project_dir: Path | None, serial: str, package: str,
-                  agi_path: Path | None, output: Path, build_id: str,
-                  export_id: str, git_revision: str, backend: str,
-                  scenario_id: str, variant: str, agi_version: str | None = None,
+                  agi_path: Path | None, output: Path, build_report: Path,
+                  backend: str, scenario_id: str, variant: str,
+                  agi_version: str | None = None,
                   configure_validation_layer: bool = False,
                   agi_layer_abi: str = "arm64v8a") -> dict[str, Any]:
     if variant != "profile":
         raise ProfilingError("ProfileVariantRequired", "GPU profiling sessions must use the dedicated profile variant.")
-    for label, value in (("buildId", build_id), ("exportId", export_id), ("gitRevision", git_revision), ("scenarioId", scenario_id)):
-        if not isinstance(value, str) or not value.strip() or len(value) > 160:
-            raise ProfilingError("InvalidSessionIdentity", f"{label} must be a non-empty identifier of at most 160 characters.")
+    build_identity = _load_profile_build_report(build_report, package)
+    if not isinstance(scenario_id, str) or not scenario_id.strip() or len(scenario_id) > 160:
+        raise ProfilingError("InvalidSessionIdentity", "scenarioId must be a non-empty identifier of at most 160 characters.")
     if backend not in ("Vulkan", "OpenGLES"):
         raise ProfilingError("UnsupportedGraphicsBackend", "Backend must be Vulkan or OpenGLES.")
     if agi_layer_abi not in ("arm64v8a", "armeabi-v7a", "x86", "x86_64"):
         raise ProfilingError("InvalidAgLayerAbi", "Unsupported AGI layer ABI.")
-    report = preflight(project_dir, serial, package, agi_path, agi_version)
+    report = preflight(project_dir, serial, package, agi_path, agi_version, build_identity["minSdk"])
     adb, _ = _toolchain_adb(project_dir)
     session_id = str(uuid.uuid4())
     output = output.expanduser().resolve()
@@ -249,8 +293,9 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str,
     session: dict[str, Any] = {
         "schema": SCHEMA, "sessionId": session_id, "status": "prepared",
         "createdAtUtc": utc_now(), "finishedAtUtc": None,
-        "application": {"packageName": package, "buildId": build_id, "exportId": export_id,
-                        "gitRevision": git_revision, "variant": variant},
+        "application": {"packageName": package, "buildId": build_identity["buildId"], "exportId": build_identity["exportId"],
+                        "gitRevision": build_identity["sourceRevision"], "variant": variant},
+        "build": build_identity,
         "capture": {"graphicsApi": backend, "type": "frame", "scenarioId": scenario_id,
                     "frameIndex": None, "capturePath": "manual-in-AGI"},
         "device": report["device"],
@@ -377,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     doctor.add_argument("--agi", type=Path)
     doctor.add_argument("--agi-version")
     begin = sub.add_parser("begin", help="Create a profile session; optional Vulkan validation-layer settings are journaled.")
-    for name in ("serial", "package", "output", "build-id", "export-id", "git-revision", "backend", "scenario-id"):
+    for name in ("serial", "package", "output", "build-report", "backend", "scenario-id"):
         begin.add_argument("--" + name, required=True)
     begin.add_argument("--agi", type=Path)
     begin.add_argument("--agi-version")
@@ -405,8 +450,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "begin":
             result = begin_session(
                 project_dir=args.project_dir, serial=args.serial, package=args.package,
-                agi_path=args.agi, output=args.output, build_id=args.build_id,
-                export_id=args.export_id, git_revision=args.git_revision,
+                agi_path=args.agi, output=args.output, build_report=args.build_report,
                 backend=args.backend, scenario_id=args.scenario_id, variant=args.variant,
                 agi_version=args.agi_version,
                 configure_validation_layer=args.configure_validation_layer,
