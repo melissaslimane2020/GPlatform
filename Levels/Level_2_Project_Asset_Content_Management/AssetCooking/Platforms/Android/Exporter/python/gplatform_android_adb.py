@@ -299,7 +299,8 @@ def _pid(adb: Path, serial: str, package: str) -> str | None:
 def deploy(apk: Path, *, serial: str, package: str, component: str,
            expected_sha256: str, output: Path, project_dir: Path | None = None,
            min_sdk: int | None = None, export_id: str | None = None,
-           build_id: str | None = None, replace: bool = True,
+           build_id: str | None = None, variant: str | None = None,
+           expected_cert_sha256: str | None = None, replace: bool = True,
            log_capture: bool = True, timeout: int = 180) -> dict:
     session = str(uuid.uuid4())
     started = _utc()
@@ -362,7 +363,20 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         if requested_component != manifest_component:
             raise AdbError("LaunchComponentMismatch", f"Requested Activity {requested_component} differs from manifest launcher {manifest_component}.", stage="ValidatingArtifact")
         signature = verify_signature(apk, apksigner, java)
+        if variant not in (None, "debug", "profile", "release"):
+            raise AdbError("InvalidBuildVariant", "Build variant must be debug, profile or release.", stage="ValidatingArtifact")
+        if variant == "release" and not expected_cert_sha256:
+            raise AdbError("SigningCertificatePinRequired", "Release deployment requires the expected signing certificate SHA-256 from the export/build manifest.", stage="ValidatingArtifact")
+        if expected_cert_sha256 is not None:
+            if not re.fullmatch(r"[0-9a-fA-F]{64}", expected_cert_sha256):
+                raise AdbError("InvalidSigningCertificatePin", "Expected signing certificate pin must be 64 hexadecimal characters.", stage="ValidatingArtifact")
+            if signature["certificateSha256"] != expected_cert_sha256.lower():
+                raise AdbError("SigningCertificateMismatch", "APK signer does not match the expected manifest certificate SHA-256.", stage="ValidatingArtifact")
+            signature["approvedCertificatePin"] = "matched"
+        else:
+            signature["approvedCertificatePin"] = "not-supplied"
         artifact["metadata"] = metadata
+        artifact["variant"] = variant
         artifact["signature"] = signature
         _device_compatible(device, artifact, metadata)
         report["artifact"] = artifact
@@ -527,6 +541,8 @@ def main(argv=None) -> int:
     deploy_p.add_argument("--min-sdk", type=int)
     deploy_p.add_argument("--export-id")
     deploy_p.add_argument("--build-id")
+    deploy_p.add_argument("--variant", choices=("debug", "profile", "release"))
+    deploy_p.add_argument("--expected-cert-sha256")
     deploy_p.add_argument("--report", type=Path, required=True)
     deploy_p.add_argument("--no-replace", action="store_true")
     deploy_p.add_argument("--no-logcat", action="store_true")
@@ -561,6 +577,7 @@ def main(argv=None) -> int:
                             component=args.activity, expected_sha256=args.sha256,
                             output=args.report, project_dir=args.project_dir,
                             min_sdk=args.min_sdk, export_id=args.export_id, build_id=args.build_id,
+                            variant=args.variant, expected_cert_sha256=args.expected_cert_sha256,
                             replace=not args.no_replace, log_capture=not args.no_logcat,
                             timeout=args.timeout)
             print(json.dumps(result, indent=2, ensure_ascii=False))
