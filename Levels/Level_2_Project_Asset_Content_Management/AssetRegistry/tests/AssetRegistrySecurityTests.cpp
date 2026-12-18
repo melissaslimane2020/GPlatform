@@ -349,6 +349,12 @@ int main()
     const auto* caseInsensitiveLookup = registry.FindByPath(L"assets/NESTED/ASSET.BIN");
     Require(caseInsensitiveLookup && caseInsensitiveLookup->id == stableId,
         "Asset path reindexing did not normalize path identity consistently.");
+    std::string uppercaseId = stableId;
+    for (auto& character : uppercaseId)
+        if (character >= 'a' && character <= 'f') character = static_cast<char>(character - 'a' + 'A');
+    const auto* caseInsensitiveIdLookup = registry.FindById(uppercaseId);
+    Require(caseInsensitiveIdLookup && caseInsensitiveIdLookup->id == stableId,
+        "GUID lookup treated hexadecimal letter casing as a different asset identity.");
     const auto duplicateAssetPath = root / L"Assets" / L"nested" / L"asset-copy.bin";
     WriteFile(duplicateAssetPath, "stable asset bytes");
     Require(registry.Scan(root, L"Assets"),
