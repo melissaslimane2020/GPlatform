@@ -81,6 +81,8 @@ namespace GPlatform::Project::AssetImport
         [[nodiscard]] bool IsFresh(const std::string& assetId,const ImportLimits& limits={}) const;
         [[nodiscard]] bool IsFresh(const std::string& assetId,const std::string& importerId,
             std::uint32_t importerVersion,const ImportLimits& limits={}) const;
+        // Scans complete input identities so newly introduced dependency edges
+        // are not missed; pass current importer versions to invalidate stale tools.
         [[nodiscard]] std::vector<std::string> FindInvalidatedDependents(
             const std::filesystem::path& changedRelativePath,
             const std::optional<std::unordered_map<std::string,std::uint32_t>>& currentImporterVersions=std::nullopt,
