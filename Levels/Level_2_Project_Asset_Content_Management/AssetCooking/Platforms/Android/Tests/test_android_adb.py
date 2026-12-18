@@ -78,7 +78,10 @@ class AdbContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "capture.png"
             completed = subprocess.CompletedProcess(["adb"], 0, stdout=png, stderr=b"")
-            with mock.patch.object(adb.subprocess, "run", return_value=completed) as run:
+            with mock.patch.object(adb.subprocess, "run", return_value=completed) as run, \
+                 mock.patch.object(adb, "device_details", return_value={
+                    "serial": "serial-123", "manufacturer": "Example", "model": "Phone",
+                    "apiLevel": 35, "abis": ["arm64-v8a"], "hardware": "example"}):
                 result = adb.capture_screenshot(Path("adb"), "serial-123", output)
             self.assertEqual(run.call_args.args[0], ["adb", "-s", "serial-123", "exec-out", "screencap", "-p"])
             self.assertFalse(run.call_args.kwargs["shell"])
@@ -86,13 +89,20 @@ class AdbContractTests(unittest.TestCase):
             self.assertEqual(result["height"], 3)
             self.assertEqual(result["sha256"], hashlib.sha256(png).hexdigest())
             self.assertEqual(output.read_bytes(), png)
-            self.assertEqual(list(Path(directory).iterdir()), [output])
+            sidecar = Path(str(output) + ".capture.json")
+            metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+            self.assertEqual(metadata["schema"], "gplatform.android-screenshot.v1")
+            self.assertEqual(metadata["serialRef"], result["serialRef"])
+            self.assertEqual(metadata["device"]["model"], "Phone")
+            self.assertEqual(set(item.name for item in Path(directory).iterdir()),
+                             {output.name, sidecar.name})
 
     def test_screenshot_capture_rejects_non_png_and_invalid_serial(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "capture.png"
             completed = subprocess.CompletedProcess(["adb"], 0, stdout=b"not a PNG", stderr=b"")
-            with mock.patch.object(adb.subprocess, "run", return_value=completed):
+            with mock.patch.object(adb.subprocess, "run", return_value=completed), \
+                 mock.patch.object(adb, "device_details", return_value={"serial": "serial-123"}):
                 with self.assertRaises(adb.AdbError) as error:
                     adb.capture_screenshot(Path("adb"), "serial-123", output)
             self.assertEqual(error.exception.code, "ScreenshotInvalidPng")
