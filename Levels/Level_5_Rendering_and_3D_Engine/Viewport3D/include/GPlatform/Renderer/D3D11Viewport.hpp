@@ -7,6 +7,7 @@
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Modeling/Geometry/Mesh.hpp"
+#include "GPlatform/Modeling/Geometry/UndoRedoStack.hpp"
 #include "GPlatform/Renderer/D3D11RenderCore.hpp"
 #include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
 #include "GPlatform/Renderer/D3D11VideoFramePresenter.hpp"
