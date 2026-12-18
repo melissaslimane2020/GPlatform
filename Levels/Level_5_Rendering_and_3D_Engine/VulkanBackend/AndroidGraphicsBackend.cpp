@@ -15,6 +15,29 @@
 #include <GLES3/gl3.h>
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
+#if defined(GPLATFORM_GPU_PROFILING)
+#include <android/trace.h>
+#endif
+
+namespace {
+class ScopedAndroidTraceSection final {
+public:
+ explicit ScopedAndroidTraceSection(const char* name) noexcept {
+#if defined(GPLATFORM_GPU_PROFILING)
+  ATrace_beginSection(name);
+#else
+  (void)name;
+#endif
+ }
+ ~ScopedAndroidTraceSection() noexcept {
+#if defined(GPLATFORM_GPU_PROFILING)
+  ATrace_endSection();
+#endif
+ }
+ ScopedAndroidTraceSection(const ScopedAndroidTraceSection&) = delete;
+ ScopedAndroidTraceSection& operator=(const ScopedAndroidTraceSection&) = delete;
+};
+} // namespace
 
 namespace GPlatform::Renderer::Android {
 struct AndroidGraphicsBackend::Impl {
@@ -293,10 +316,17 @@ bool AndroidGraphicsBackend::Resize(ANativeWindow* w) noexcept {
  const bool prefer=m_impl->api==GraphicsApi::Vulkan;return Initialize(w,prefer);
 }
 bool AndroidGraphicsBackend::PresentClear(float r,float g,float b,float a) noexcept {
- if(m_impl->api==GraphicsApi::OpenGLES){if(!eglMakeCurrent(m_impl->display,m_impl->eglSurface,m_impl->eglSurface,m_impl->eglContext)){m_impl->error="eglMakeCurrent lost the surface.";return false;}glViewport(0,0,ANativeWindow_getWidth(m_impl->window),ANativeWindow_getHeight(m_impl->window));glClearColor(r,g,b,a);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);if(!eglSwapBuffers(m_impl->display,m_impl->eglSurface)){m_impl->error="eglSwapBuffers failed; surface recreation is required.";return false;}return true;}
+ ScopedAndroidTraceSection frameTrace("GPlatform.Renderer.PresentClear");
+ if(m_impl->api==GraphicsApi::OpenGLES){
+  ScopedAndroidTraceSection glesTrace("GPlatform.Renderer.GLES.PresentClear");if(!eglMakeCurrent(m_impl->display,m_impl->eglSurface,m_impl->eglSurface,m_impl->eglContext)){m_impl->error="eglMakeCurrent lost the surface.";return false;}glViewport(0,0,ANativeWindow_getWidth(m_impl->window),ANativeWindow_getHeight(m_impl->window));glClearColor(r,g,b,a);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);if(!eglSwapBuffers(m_impl->display,m_impl->eglSurface)){m_impl->error="eglSwapBuffers failed; surface recreation is required.";return false;}return true;}
  if(m_impl->api!=GraphicsApi::Vulkan)return false;
- auto& x=*m_impl;VkResult vr=vkWaitForFences(x.device,1,&x.fence,VK_TRUE,UINT64_MAX);if(vr!=VK_SUCCESS){x.SetError("vkWaitForFences",vr);x.api=GraphicsApi::None;return false;}
- std::uint32_t index=0;vr=vkAcquireNextImageKHR(x.device,x.swapchain,UINT64_MAX,x.acquired,VK_NULL_HANDLE,&index);if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkAcquireNextImageKHR",vr);x.api=GraphicsApi::None;return false;}
+ auto& x=*m_impl;
+ ScopedAndroidTraceSection vulkanTrace("GPlatform.Renderer.Vulkan.PresentClear");
+ VkResult vr=vkWaitForFences(x.device,1,&x.fence,VK_TRUE,UINT64_MAX);if(vr!=VK_SUCCESS){x.SetError("vkWaitForFences",vr);x.api=GraphicsApi::None;return false;}
+ std::uint32_t index=0;
+ { ScopedAndroidTraceSection acquireTrace("GPlatform.Renderer.Vulkan.AcquireImage");
+  vr=vkAcquireNextImageKHR(x.device,x.swapchain,UINT64_MAX,x.acquired,VK_NULL_HANDLE,&index); }
+ if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkAcquireNextImageKHR",vr);x.api=GraphicsApi::None;return false;}
  vr=vkResetCommandBuffer(x.command,0);if(vr!=VK_SUCCESS){x.SetError("vkResetCommandBuffer",vr);x.api=GraphicsApi::None;return false;}VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};bi.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;vr=vkBeginCommandBuffer(x.command,&bi);if(vr!=VK_SUCCESS){x.SetError("vkBeginCommandBuffer",vr);x.api=GraphicsApi::None;return false;}
  VkImageMemoryBarrier toDst{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};toDst.oldLayout=x.layouts[index];toDst.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;toDst.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toDst.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toDst.image=x.images[index];toDst.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};toDst.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
  vkCmdPipelineBarrier(x.command,x.layouts[index]==VK_IMAGE_LAYOUT_UNDEFINED?VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT:VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&toDst);
@@ -314,8 +344,13 @@ bool AndroidGraphicsBackend::PresentClear(float r,float g,float b,float a) noexc
  if(x.beginDebugLabel&&x.endDebugLabel){x.endDebugLabel(x.command);x.endDebugLabel(x.command);}
 #endif
  vkCmdPipelineBarrier(x.command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,0,nullptr,1,&toPresent);vr=vkEndCommandBuffer(x.command);if(vr!=VK_SUCCESS){x.SetError("vkEndCommandBuffer",vr);x.api=GraphicsApi::None;return false;}
- vr=vkResetFences(x.device,1,&x.fence);if(vr!=VK_SUCCESS){x.SetError("vkResetFences",vr);x.api=GraphicsApi::None;return false;}const VkPipelineStageFlags waitStage=VK_PIPELINE_STAGE_TRANSFER_BIT;VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};si.waitSemaphoreCount=1;si.pWaitSemaphores=&x.acquired;si.pWaitDstStageMask=&waitStage;si.commandBufferCount=1;si.pCommandBuffers=&x.command;si.signalSemaphoreCount=1;si.pSignalSemaphores=&x.presented[index];vr=vkQueueSubmit(x.queue,1,&si,x.fence);if(vr!=VK_SUCCESS){x.SetError("vkQueueSubmit",vr);x.api=GraphicsApi::None;return false;}
- VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&x.presented[index];pi.swapchainCount=1;pi.pSwapchains=&x.swapchain;pi.pImageIndices=&index;vr=vkQueuePresentKHR(x.queue,&pi);x.layouts[index]=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkQueuePresentKHR",vr);x.api=GraphicsApi::None;return false;}return true;
+ vr=vkResetFences(x.device,1,&x.fence);if(vr!=VK_SUCCESS){x.SetError("vkResetFences",vr);x.api=GraphicsApi::None;return false;}const VkPipelineStageFlags waitStage=VK_PIPELINE_STAGE_TRANSFER_BIT;VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};si.waitSemaphoreCount=1;si.pWaitSemaphores=&x.acquired;si.pWaitDstStageMask=&waitStage;si.commandBufferCount=1;si.pCommandBuffers=&x.command;si.signalSemaphoreCount=1;si.pSignalSemaphores=&x.presented[index];{ ScopedAndroidTraceSection submitTrace("GPlatform.Renderer.Vulkan.QueueSubmit");
+  vr=vkQueueSubmit(x.queue,1,&si,x.fence); }
+ if(vr!=VK_SUCCESS){x.SetError("vkQueueSubmit",vr);x.api=GraphicsApi::None;return false;}
+ VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&x.presented[index];pi.swapchainCount=1;pi.pSwapchains=&x.swapchain;pi.pImageIndices=&index;
+ { ScopedAndroidTraceSection presentTrace("GPlatform.Renderer.Vulkan.QueuePresent");
+  vr=vkQueuePresentKHR(x.queue,&pi); }
+ x.layouts[index]=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkQueuePresentKHR",vr);x.api=GraphicsApi::None;return false;}return true;
 }
 void AndroidGraphicsBackend::Shutdown() noexcept {if(!m_impl)return;m_impl->DestroyVulkan();m_impl->DestroyGles();if(m_impl->window){ANativeWindow_release(m_impl->window);m_impl->window=nullptr;}m_impl->api=GraphicsApi::None;m_impl->caps={};}
 GraphicsApi AndroidGraphicsBackend::Api()const noexcept{return m_impl->api;}
