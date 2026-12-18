@@ -4,7 +4,7 @@ The host-side generator extends the existing AssetCooking owner. It is not a sec
 
 ## Executable components
 
-- python/compose_android_export_manifest.py: converts the existing Level 2 gplatform.export-manifest.v1 output plus an Android profile into gplatform.android-export.v1. It preserves the Level 2 dependency closure and calculates its canonical digest.
+- python/compose_android_export_manifest.py: converts the existing Level 2 gplatform.export-manifest.v1 output plus a versioned Android profile into gplatform.android-export.v1. It preserves the Level 2 dependency closure, calculates its canonical digest, and fingerprints Project.gproj plus all packaged Scene/Timeline documents.
 - python/gplatform_android_exporter.py: validates the versioned export manifest, verifies SHA-256/byte sizes, rejects path traversal and ABI-map mismatches, stages a standalone Gradle application project atomically, copies only declared assets/native libraries/shaders, writes device-side runtime/shader manifests, reports toolchain readiness and optionally opens Android Studio.
 - schema/gplatform-android-export-manifest.v1.schema.json: JSON Schema 2020-12 for gplatform.android-export.v1.
 - ../Tests/test_android_exporter.py: host-side contract/generator tests using Python 3.10+ standard library only.
@@ -15,7 +15,7 @@ First compose the Android manifest from the existing Level 2 project export and 
 
 python compose_android_export_manifest.py <GPlatformExportManifest.json> <android-profile.json> --asset-root <workspace/assets> --output <workspace/android-export.json>
 
-The export workspace must contain assets/, native/ and shaders/ beneath the Android manifest directory. The Android profile points to nativeArtifactsRoot=native and shaderArtifactsRoot=shaders.
+The export workspace must contain assets/, native/ and shaders/ beneath the Android manifest directory. assets/ is the extracted project root and must contain Project.gproj, Scenes/*.gscene and Timelines/*.gtimeline. The Android profile points to nativeArtifactsRoot=native and shaderArtifactsRoot=shaders. The generated runtime manifest gives each asset, project document, shader and native library its packagedPath.
 
 Then generate the standalone Gradle project:
 
@@ -34,7 +34,7 @@ ANDROID_STUDIO may point to the executable or installation directory. Otherwise 
 - nativeLibraries ABI keys must exactly equal android.abis; every ABI must contain at least one native library.
 - Each native library declares role and ownerLevel: runtime/6, renderer/5, audio/7, platform/2.
 - Shader backend must equal the selected renderer backend.
-- Every asset/native/shader artifact has a SHA-256 digest; asset records also carry byte size and dependency IDs.
+- Every asset/native/shader/project-content artifact has a SHA-256 digest; asset and project-content records also carry byte size. Asset records preserve dependency IDs; contentDocuments include Project.gproj, all scene documents and all timeline documents.
 - dependencyClosureSha256 is SHA-256 of UTF-8 bytes for newline-joined lexicographically sorted records. Each record is NUL-joined assetId, path, decimal sizeBytes, sha256, and comma-joined sorted dependency IDs.
 - Integration identities are explicit for Levels 2, 5, 6, 7 and 10. No implementation detail is inferred from filenames.
 
