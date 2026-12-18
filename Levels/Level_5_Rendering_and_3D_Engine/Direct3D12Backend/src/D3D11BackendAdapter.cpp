@@ -10,7 +10,7 @@ bool D3D11BackendAdapter::CreateBuffer(const BackendBufferDesc& d,const void* in
  if (!IsReady() || !m_core.GpuLifetime().IsRenderThread() || !output || d.size==0 ||
      d.size>static_cast<std::size_t>((std::numeric_limits<UINT>::max)())) return false;
  D3D11_BUFFER_DESC desc{}; desc.ByteWidth=static_cast<UINT>(d.size);
- desc.Usage=D3D11_USAGE_DYNAMIC; desc.BindFlags=0; desc.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
+ desc.Usage=D3D11_USAGE_DYNAMIC; desc.BindFlags=D3D11_BIND_VERTEX_BUFFER | D3D11_BIND_INDEX_BUFFER; desc.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
  D3D11_SUBRESOURCE_DATA data{}; data.pSysMem=initialData;
  Microsoft::WRL::ComPtr<ID3D11Buffer> buffer;
  if (!m_core.CreateBuffer(desc,initialData?&data:nullptr,&buffer)) return false;
