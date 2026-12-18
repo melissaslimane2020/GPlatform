@@ -1,92 +1,104 @@
 #include "GPlatform/Modeling/Geometry/MeshOperations.hpp"
-#include "GPlatform/Modeling/Geometry/Mesh.hpp"
+#include "GPlatform/Modeling/Geometry/PrimitiveFactory.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
-namespace {
-void Require(bool value) { if (!value) std::abort(); }
-bool SameMesh(const GPlatform::Modeling::Mesh& a, const GPlatform::Modeling::Mesh& b)
+#include <limits>
+#include <unordered_map>
+
+namespace
 {
-    if (a.vertices.size() != b.vertices.size() || a.edges.size() != b.edges.size() ||
-        a.faces.size() != b.faces.size() || a.indices != b.indices ||
-        a.selectedVertices != b.selectedVertices || a.selectedEdges != b.selectedEdges ||
-        a.selectedFaces != b.selectedFaces) return false;
-    for (std::size_t i = 0; i < a.vertices.size(); ++i)
-    {
-        const auto& x = a.vertices[i].position;
-        const auto& y = b.vertices[i].position;
-        if (x.x != y.x || x.y != y.y || x.z != y.z) return false;
-    }
-    for (std::size_t i = 0; i < a.faces.size(); ++i)
-        if (a.faces[i].vertices != b.faces[i].vertices) return false;
-    for (std::size_t i = 0; i < a.edges.size(); ++i)
-        if (!(a.edges[i] == b.edges[i])) return false;
+using namespace GPlatform::Modeling;
+void Require(bool value){if(!value)std::abort();}
+bool Same(const Vec3&a,const Vec3&b){return a.x==b.x&&a.y==b.y&&a.z==b.z;}
+bool Same(const Mesh&a,const Mesh&b)
+{
+    if(a.name!=b.name||a.vertices.size()!=b.vertices.size()||a.edges!=b.edges||a.indices!=b.indices||
+       a.selectedVertices!=b.selectedVertices||a.selectedEdges!=b.selectedEdges||a.selectedFaces!=b.selectedFaces||
+       a.faces.size()!=b.faces.size()||a.selectionMode!=b.selectionMode)return false;
+    for(std::size_t i=0;i<a.vertices.size();++i)
+        if(!Same(a.vertices[i].position,b.vertices[i].position)||!Same(a.vertices[i].normal,b.vertices[i].normal))return false;
+    for(std::size_t i=0;i<a.faces.size();++i)
+        if(a.faces[i].vertices!=b.faces[i].vertices||!Same(a.faces[i].normal,b.faces[i].normal))return false;
     return true;
 }
-GPlatform::Modeling::Mesh MakeCube()
+std::unordered_map<std::uint64_t,std::size_t> EdgeUse(const Mesh&m)
 {
-    using namespace GPlatform::Modeling;
-    Mesh mesh;
-    mesh.vertices = {
-        {{-1,-1,-1},{}}, {{1,-1,-1},{}}, {{1,1,-1},{}}, {{-1,1,-1},{}},
-        {{-1,-1,1},{}}, {{1,-1,1},{}}, {{1,1,1},{}}, {{-1,1,1},{}}
-    };
-    mesh.faces = {
-        {{0,3,2,1},{}}, {{4,5,6,7},{}}, {{0,1,5,4},{}},
-        {{3,7,6,2},{}}, {{0,4,7,3},{}}, {{1,2,6,5},{}}
-    };
-    mesh.RebuildTopology();
-    return mesh;
+    std::unordered_map<std::uint64_t,std::size_t> uses;
+    for(const auto&f:m.faces)for(std::size_t i=0;i<f.vertices.size();++i)
+    {
+        auto a=f.vertices[i],b=f.vertices[(i+1)%f.vertices.size()];
+        if(a>b)std::swap(a,b);
+        ++uses[(static_cast<std::uint64_t>(a)<<32)|b];
+    }
+    return uses;
+}
+bool ClosedManifold(const Mesh&m)
+{
+    const auto uses=EdgeUse(m);
+    return !uses.empty()&&std::all_of(uses.begin(),uses.end(),[](const auto&e){return e.second==2;});
+}
+bool FiniteMesh(const Mesh&m)
+{
+    for(const auto&v:m.vertices)
+        if(!std::isfinite(v.position.x)||!std::isfinite(v.position.y)||!std::isfinite(v.position.z)||
+           !std::isfinite(v.normal.x)||!std::isfinite(v.normal.y)||!std::isfinite(v.normal.z))return false;
+    for(const auto&f:m.faces)
+        if(!std::isfinite(f.normal.x)||!std::isfinite(f.normal.y)||!std::isfinite(f.normal.z))return false;
+    return true;
+}
+template<class Operation>void RequireAtomicFailure(Mesh&m,Operation operation)
+{
+    const Mesh before=m;Require(!operation());Require(Same(m,before));
 }
 }
 int main()
 {
     using namespace GPlatform::Modeling;
-    auto extruded = MakeCube();
-    extruded.SelectFace(1);
-    Require(MeshOperations::ExtrudeFaces(extruded, 0.5f));
-    Require(extruded.Validate() && extruded.faces.size() == 10);
+    auto extruded=PrimitiveFactory::Cube();extruded.SelectFace(1);
+    Require(MeshOperations::ExtrudeFaces(extruded,0.5f));
+    Require(extruded.Validate()&&extruded.faces.size()==10&&ClosedManifold(extruded)&&FiniteMesh(extruded));
 
-    auto inset = MakeCube();
-    inset.SelectFace(1);
-    Require(MeshOperations::InsetFaces(inset, 0.2f));
-    Require(inset.Validate() && inset.faces.size() == 10);
+    auto inset=PrimitiveFactory::Cube();inset.SelectFace(1);
+    Require(MeshOperations::InsetFaces(inset,0.2f));
+    Require(inset.Validate()&&inset.faces.size()==10&&ClosedManifold(inset)&&FiniteMesh(inset));
 
-    auto loopCut = MakeCube();
-    loopCut.SelectFace(1);
-    Require(MeshOperations::LoopCut(loopCut));
-    Require(loopCut.Validate() && loopCut.faces.size() == 7);
+    auto cut=PrimitiveFactory::Cube();cut.SelectFace(1);
+    Require(MeshOperations::LoopCut(cut));
+    Require(cut.Validate()&&cut.faces.size()==7&&ClosedManifold(cut)&&FiniteMesh(cut));
 
-    auto bevel = MakeCube();
-    bevel.SelectEdge(0);
-    const auto before = bevel;
-    const bool applied = MeshOperations::BevelSelectedEdges(bevel, 0.1f);
-    if (applied) Require(bevel.Validate());
-    else Require(bevel.vertices.size() == before.vertices.size() && bevel.faces.size() == before.faces.size());
+    auto composite=PrimitiveFactory::Cube();composite.SelectFace(1);
+    Require(MeshOperations::ExtrudeFaces(composite,0.25f)&&ClosedManifold(composite));
+    composite.SelectFace(0);
+    Require(MeshOperations::InsetFaces(composite,0.15f)&&ClosedManifold(composite));
+    composite.SelectFace(0);
+    Require(MeshOperations::LoopCut(composite,0.4f)&&ClosedManifold(composite)&&FiniteMesh(composite));
 
-    auto invalid = MakeCube();
-    invalid.SelectFace(1);
-    const auto invalidBefore = invalid;
-    Require(!MeshOperations::ExtrudeFaces(invalid, 0.0f));
-    Require(invalid.vertices.size() == invalidBefore.vertices.size() && invalid.faces.size() == invalidBefore.faces.size());
+    auto bevel=PrimitiveFactory::Cube();bevel.SelectEdge(0);
+    const bool bevelApplied=MeshOperations::BevelSelectedEdges(bevel,0.1f);
+    if(bevelApplied)Require(bevel.Validate()&&ClosedManifold(bevel)&&FiniteMesh(bevel));
+    else Require(ClosedManifold(bevel));
 
-    // Nested operations must preserve the mesh invariants after every committed step.
-    auto nested = MakeCube();
-    nested.SelectFace(1);
-    Require(MeshOperations::ExtrudeFaces(nested, 0.25f));
-    Require(nested.Validate());
-    Require(!nested.selectedFaces.empty());
-    Require(MeshOperations::InsetFaces(nested, 0.15f));
-    Require(nested.Validate());
-    nested.SelectFace(0);
-    Require(MeshOperations::LoopCut(nested, 0.4f));
-    Require(nested.Validate());
-
-    // A failed inner operation must not damage the already committed outer result.
-    const auto committed = nested;
-    nested.SelectFace(0);
-    const auto selected = nested;
-    Require(!MeshOperations::LoopCut(nested, 0.0f));
-    Require(SameMesh(nested, selected));
-    Require(nested.Validate());
-    Require(committed.vertices.size() == nested.vertices.size());
+    auto badFace=PrimitiveFactory::Cube();badFace.selectedFaces.push_back(static_cast<std::uint32_t>(badFace.faces.size()+2));
+    RequireAtomicFailure(badFace,[&]{return MeshOperations::ExtrudeFaces(badFace,0.5f);});
+    auto badEdge=PrimitiveFactory::Cube();badEdge.selectedEdges.push_back(static_cast<std::uint32_t>(badEdge.edges.size()+1));
+    RequireAtomicFailure(badEdge,[&]{return MeshOperations::BevelSelectedEdges(badEdge,0.1f);});
+    auto badExtrude=PrimitiveFactory::Cube();badExtrude.SelectFace(1);
+    RequireAtomicFailure(badExtrude,[&]{return MeshOperations::ExtrudeFaces(badExtrude,std::numeric_limits<float>::infinity());});
+    RequireAtomicFailure(badExtrude,[&]{return MeshOperations::ExtrudeFaces(badExtrude,0.0f);});
+    auto badInset=PrimitiveFactory::Cube();badInset.SelectFace(1);
+    RequireAtomicFailure(badInset,[&]{return MeshOperations::InsetFaces(badInset,0.0f);});
+    RequireAtomicFailure(badInset,[&]{return MeshOperations::InsetFaces(badInset,1.0f);});
+    auto badCut=PrimitiveFactory::Cube();badCut.SelectFace(1);
+    RequireAtomicFailure(badCut,[&]{return MeshOperations::LoopCut(badCut,std::numeric_limits<float>::quiet_NaN());});
+    auto multiCut=PrimitiveFactory::Cube();multiCut.SelectFace(1);multiCut.SelectFace(3,true);
+    RequireAtomicFailure(multiCut,[&]{return MeshOperations::LoopCut(multiCut);});
+    auto adjacentExtrude=PrimitiveFactory::Cube();adjacentExtrude.SelectFace(0);adjacentExtrude.SelectFace(1,true);
+    RequireAtomicFailure(adjacentExtrude,[&]{return MeshOperations::ExtrudeFaces(adjacentExtrude,0.2f);});
+    auto adjacentInset=PrimitiveFactory::Cube();adjacentInset.SelectFace(0);adjacentInset.SelectFace(1,true);
+    RequireAtomicFailure(adjacentInset,[&]{return MeshOperations::InsetFaces(adjacentInset,0.2f);});
+    auto empty=PrimitiveFactory::Cube();
+    RequireAtomicFailure(empty,[&]{return MeshOperations::ExtrudeFaces(empty,0.2f);});
     return 0;
 }
