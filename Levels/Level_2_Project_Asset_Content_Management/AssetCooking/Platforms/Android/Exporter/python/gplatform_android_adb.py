@@ -210,8 +210,12 @@ def verify_apk_metadata(apk: Path, aapt2: Path, expected_package: str,
             "launchableActivity": launchable.group(1) if launchable else None}
 
 
-def verify_signature(apk: Path, apksigner: Path) -> dict:
-    result = _run([str(apksigner), "verify", "--verbose", "--print-certs", str(apk)], timeout=45)
+def verify_signature(apk: Path, apksigner: Path, java: Path | None = None) -> dict:
+    command = ([str(java), "-jar", str(apksigner)] if apksigner.suffix.lower() == ".jar" and java
+               else [str(apksigner)])
+    if apksigner.suffix.lower() == ".jar" and java is None:
+        raise AdbError("JdkUnavailable", "Windows apksigner.jar requires the locked JDK Java launcher.", stage="ValidatingArtifact")
+    result = _run(command + ["verify", "--verbose", "--print-certs", str(apk)], timeout=45)
     output = result.stdout + result.stderr
     match = re.search(r"certificate SHA-256 digest:\s*([0-9a-f]{64})", output, re.I)
     if not match:
@@ -248,7 +252,7 @@ def _launch_component(package: str, component: str) -> str:
         activity = right
     else:
         activity = component
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.$]*", activity):
+    if not re.fullmatch(r"(?:\.[A-Za-z_]|[A-Za-z_])[A-Za-z0-9_.$]*", activity):
         raise AdbError("InvalidLaunchComponent", "Launch activity contains unsupported characters.", stage="ValidatingArtifact")
     return package + "/" + activity
 
@@ -305,10 +309,12 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         paths = bt.get("executablePaths", {})
         aapt2 = Path(paths["aapt2"]) if paths.get("aapt2") else None
         apksigner = Path(paths["apksigner"]) if paths.get("apksigner") else None
+        jdk = next((x for x in toolchain["components"] if x.get("name") == "gradle-jdk"), {})
+        java = Path(jdk["resolvedPath"]) if jdk.get("resolvedPath") else None
         if not aapt2 or not aapt2.is_file() or not apksigner or not apksigner.is_file():
             raise AdbError("BuildToolsUnavailable", "Locked SDK Build-Tools aapt2/apksigner are required for APK metadata and signature validation.", stage="ValidatingArtifact")
         metadata = verify_apk_metadata(apk, aapt2, package, min_sdk)
-        signature = verify_signature(apk, apksigner)
+        signature = verify_signature(apk, apksigner, java)
         artifact["metadata"] = metadata
         artifact["signature"] = signature
         _device_compatible(device, artifact, metadata)
@@ -416,18 +422,21 @@ def stop_application(adb: Path, serial: str, package: str) -> dict:
 
 def transfer(adb: Path, serial: str, operation: str, local: Path, device_path: str,
              expected_sha256: str | None = None) -> dict:
-    if not local.is_file():
-        raise AdbError("TransferFileMissing", "Local transfer file does not exist.", stage="Transfer")
     if operation not in ("push", "pull"):
         raise AdbError("UnsupportedTransfer", "Only push/pull are supported.", stage="Transfer")
     if not device_path.startswith("/sdcard/Android/data/") and not device_path.startswith("/data/local/tmp/gplatform-test/"):
         raise AdbError("DevicePathNotAllowed", "Transfers are limited to app-scoped external storage or the GPlatform test-fixture directory.", stage="Transfer")
-    if ".." in Path(device_path).parts or "\x00" in device_path:
-        raise AdbError("UnsafeDevicePath", "Device path traversal is not allowed.", stage="Transfer")
+    if not re.fullmatch(r"/[A-Za-z0-9._/-]+", device_path) or ".." in Path(device_path).parts:
+        raise AdbError("UnsafeDevicePath", "Device path contains unsupported characters or traversal.", stage="Transfer")
     if operation == "push":
+        if not local.is_file():
+            raise AdbError("TransferFileMissing", "Local push file does not exist.", stage="Transfer")
         result = _adb(adb, serial, "push", str(local.resolve()), device_path, timeout=180)
         return {"operation": "push", "exitCode": result.returncode, "sha256": _sha256(local)}
+    local.parent.mkdir(parents=True, exist_ok=True)
     result = _adb(adb, serial, "pull", device_path, str(local.resolve()), timeout=180)
+    if not local.is_file():
+        raise AdbError("TransferOutputMissing", "ADB pull completed without creating the requested local file.", stage="Transfer")
     digest = _sha256(local)
     if expected_sha256 and digest != expected_sha256:
         raise AdbError("TransferHashMismatch", "Pulled file SHA-256 differs from expected value.", stage="Transfer")
