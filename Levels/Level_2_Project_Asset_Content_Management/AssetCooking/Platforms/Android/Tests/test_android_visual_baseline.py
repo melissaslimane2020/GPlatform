@@ -37,7 +37,10 @@ def sidecar(path: Path, serial_ref="1234567890abcdef") -> None:
         "device": {"manufacturer": "Example", "model": "Phone",
                    "androidRelease": "15", "apiLevel": 35,
                    "abis": ["arm64-v8a"], "hardware": "example"},
-        "serialRef": serial_ref, "capturedAtUtc": "2026-12-18T00:00:00Z",
+        "serialRef": serial_ref, "scenarioId": "main-menu",
+        "display": {"rotation": 0, "accelerometerRotation": "1",
+                    "wmSize": "Physical size: 2x1", "wmDensity": "Physical density: 320"},
+        "capturedAtUtc": "2026-12-18T00:00:00Z",
     }), encoding="utf-8")
 
 
