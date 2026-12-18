@@ -372,6 +372,72 @@ bool AndroidGraphicsBackend::PresentClear(float r,float g,float b,float a) noexc
 }
 
 namespace {
+constexpr std::uint32_t kSha256RoundConstants[64] = {
+ 0x428a2f98u,0x71374491u,0xb5c0fbcfu,0xe9b5dba5u,0x3956c25bu,0x59f111f1u,0x923f82a4u,0xab1c5ed5u,
+ 0xd807aa98u,0x12835b01u,0x243185beu,0x550c7dc3u,0x72be5d74u,0x80deb1feu,0x9bdc06a7u,0xc19bf174u,
+ 0xe49b69c1u,0xefbe4786u,0x0fc19dc6u,0x240ca1ccu,0x2de92c6fu,0x4a7484aau,0x5cb0a9dcu,0x76f988dau,
+ 0x983e5152u,0xa831c66du,0xb00327c8u,0xbf597fc7u,0xc6e00bf3u,0xd5a79147u,0x06ca6351u,0x14292967u,
+ 0x27b70a85u,0x2e1b2138u,0x4d2c6dfcu,0x53380d13u,0x650a7354u,0x766a0abbu,0x81c2c92eu,0x92722c85u,
+ 0xa2bfe8a1u,0xa81a664bu,0xc24b8b70u,0xc76c51a3u,0xd192e819u,0xd6990624u,0xf40e3585u,0x106aa070u,
+ 0x19a4c116u,0x1e376c08u,0x2748774cu,0x34b0bcb5u,0x391c0cb3u,0x4ed8aa4au,0x5b9cca4fu,0x682e6ff3u,
+ 0x748f82eeu,0x78a5636fu,0x84c87814u,0x8cc70208u,0x90befffau,0xa4506cebu,0xbef9a3f7u,0xc67178f2u
+};
+constexpr std::uint32_t RotateRight(std::uint32_t value,unsigned shift) noexcept {
+ return (value>>shift)|(value<<(32u-shift));
+}
+void Sha256Transform(std::uint32_t state[8],const std::uint8_t block[64]) noexcept {
+ std::uint32_t words[64]{};
+ for(std::size_t i=0;i<16;++i)
+  words[i]=(static_cast<std::uint32_t>(block[i*4])<<24u)|
+           (static_cast<std::uint32_t>(block[i*4+1])<<16u)|
+           (static_cast<std::uint32_t>(block[i*4+2])<<8u)|
+           static_cast<std::uint32_t>(block[i*4+3]);
+ for(std::size_t i=16;i<64;++i){
+  const auto s0=RotateRight(words[i-15],7)^RotateRight(words[i-15],18)^(words[i-15]>>3u);
+  const auto s1=RotateRight(words[i-2],17)^RotateRight(words[i-2],19)^(words[i-2]>>10u);
+  words[i]=words[i-16]+s0+words[i-7]+s1;
+ }
+ auto a=state[0],b=state[1],c=state[2],d=state[3],e=state[4],f=state[5],g=state[6],h=state[7];
+ for(std::size_t i=0;i<64;++i){
+  const auto sum1=RotateRight(e,6)^RotateRight(e,11)^RotateRight(e,25);
+  const auto choose=(e&f)^(~e&g);
+  const auto temp1=h+sum1+choose+kSha256RoundConstants[i]+words[i];
+  const auto sum0=RotateRight(a,2)^RotateRight(a,13)^RotateRight(a,22);
+  const auto majority=(a&b)^(a&c)^(b&c);
+  const auto temp2=sum0+majority;
+  h=g;g=f;f=e;e=d+temp1;d=c;c=b;b=a;a=temp1+temp2;
+ }
+ state[0]+=a;state[1]+=b;state[2]+=c;state[3]+=d;
+ state[4]+=e;state[5]+=f;state[6]+=g;state[7]+=h;
+}
+void ComputeSha256Hex(const void* data,std::size_t length,char output[65]) noexcept {
+ std::uint32_t state[8]={0x6a09e667u,0xbb67ae85u,0x3c6ef372u,0xa54ff53au,
+                         0x510e527fu,0x9b05688cu,0x1f83d9abu,0x5be0cd19u};
+ const auto* bytes=static_cast<const std::uint8_t*>(data);
+ const std::size_t fullBlocks=length/64u;
+ for(std::size_t i=0;i<fullBlocks;++i)Sha256Transform(state,bytes+i*64u);
+ std::uint8_t tail[128]{};
+ const std::size_t remainder=length%64u;
+ if(remainder)std::memcpy(tail,bytes+fullBlocks*64u,remainder);
+ tail[remainder]=0x80u;
+ const std::size_t paddedBytes=remainder<56u?64u:128u;
+ const std::uint64_t bitLength=static_cast<std::uint64_t>(length)*8u;
+ for(std::size_t i=0;i<8;++i)tail[paddedBytes-1u-i]=static_cast<std::uint8_t>(bitLength>>(i*8u));
+ Sha256Transform(state,tail);
+ if(paddedBytes==128u)Sha256Transform(state,tail+64u);
+ constexpr char hex[]="0123456789abcdef";
+ for(std::size_t i=0;i<8;++i)for(std::size_t j=0;j<4;++j){
+  const auto byte=static_cast<std::uint8_t>(state[i]>>(24u-j*8u));
+  output[(i*4u+j)*2u]=hex[byte>>4u];
+  output[(i*4u+j)*2u+1u]=hex[byte&0x0fu];
+ }
+ output[64]='\0';
+}
+bool Sha256Matches(const void* data,std::size_t length,const char* expected) noexcept {
+ if(!data||!expected||std::strlen(expected)!=64)return false;
+ char actual[65]{};ComputeSha256Hex(data,length,actual);
+ return std::strcmp(actual,expected)==0;
+}
 bool CopyShaderDiagnostic(const char* message, char* destination,
                           std::uint32_t capacity, std::uint32_t* requiredBytes) noexcept {
  if(!message)message="";
@@ -412,16 +478,22 @@ bool CompileGlesStage(GLenum type,const char* source,std::size_t bytes,GLuint& s
 }
 }
 bool AndroidGraphicsBackend::CompileOpenGLESProgram(const char* vertexSource,std::size_t vertexBytes,
- const char* fragmentSource,std::size_t fragmentBytes,std::uint32_t* program,
+ const char* fragmentSource,std::size_t fragmentBytes,const char* expectedVertexSha256,
+ const char* expectedFragmentSha256,std::uint32_t* program,
  char* diagnostic,std::uint32_t diagnosticCapacity,std::uint32_t* requiredBytes) noexcept {
  try {
  if(program)*program=0;
  if(requiredBytes)*requiredBytes=0;
- if(!m_impl||!program||!vertexSource||!fragmentSource||vertexBytes==0||fragmentBytes==0||
+ if(!m_impl||!program||!vertexSource||!fragmentSource||!expectedVertexSha256||!expectedFragmentSha256||vertexBytes==0||fragmentBytes==0||
     vertexBytes>4u*1024u*1024u||fragmentBytes>4u*1024u*1024u||
     vertexBytes>static_cast<std::size_t>(std::numeric_limits<GLint>::max())||fragmentBytes>static_cast<std::size_t>(std::numeric_limits<GLint>::max())||
     std::memchr(vertexSource,'\0',vertexBytes)||std::memchr(fragmentSource,'\0',fragmentBytes)) {
   CopyShaderDiagnostic("Invalid GLES shader source arguments or source size.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ if(!Sha256Matches(vertexSource,vertexBytes,expectedVertexSha256)||
+    !Sha256Matches(fragmentSource,fragmentBytes,expectedFragmentSha256)) {
+  CopyShaderDiagnostic("GLES shader source SHA-256 mismatch.",diagnostic,diagnosticCapacity,requiredBytes);
   return false;
  }
  if(m_impl->api!=GraphicsApi::OpenGLES||m_impl->eglContext==EGL_NO_CONTEXT||
@@ -489,13 +561,17 @@ void AndroidGraphicsBackend::DestroyOpenGLESProgram(std::uint32_t program) noexc
  m_impl->glesPrograms.erase(found);
 }
 bool AndroidGraphicsBackend::CreateVulkanShaderModule(const void* spirvBytes,std::size_t byteCount,
- const char* targetEnvironment,std::uint64_t* moduleHandle,char* diagnostic,
+ const char* targetEnvironment,const char* expectedSha256,std::uint64_t* moduleHandle,char* diagnostic,
  std::uint32_t diagnosticCapacity,std::uint32_t* requiredBytes) noexcept {
  if(moduleHandle)*moduleHandle=0;
  if(requiredBytes)*requiredBytes=0;
- if(!m_impl||!moduleHandle||!spirvBytes||!targetEnvironment||byteCount<20||
+ if(!m_impl||!moduleHandle||!spirvBytes||!targetEnvironment||!expectedSha256||byteCount<20||
     byteCount>16u*1024u*1024u||byteCount%4u!=0) {
   CopyShaderDiagnostic("Invalid SPIR-V shader module arguments or byte count.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ if(!Sha256Matches(spirvBytes,byteCount,expectedSha256)) {
+  CopyShaderDiagnostic("SPIR-V artifact SHA-256 mismatch.",diagnostic,diagnosticCapacity,requiredBytes);
   return false;
  }
  if(m_impl->api!=GraphicsApi::Vulkan||m_impl->device==VK_NULL_HANDLE||m_impl->physical==VK_NULL_HANDLE) {
