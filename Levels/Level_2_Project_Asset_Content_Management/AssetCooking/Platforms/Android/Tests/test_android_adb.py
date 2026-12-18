@@ -92,6 +92,15 @@ class AdbContractTests(unittest.TestCase):
             adb.port_mapping(Path("adb"), "device", "forward", "add", 5037, 80)
         self.assertEqual(error.exception.code, "InvalidPort")
 
+
+    def test_logcat_redacts_secrets_and_email_addresses(self):
+        raw = b"password=hunter2 authorization:BearerSecret user@example.com ordinary message"
+        cleaned, count = adb._redact_logcat(raw)
+        self.assertNotIn(b"hunter2", cleaned)
+        self.assertNotIn(b"user@example.com", cleaned)
+        self.assertIn(b"<redacted>", cleaned)
+        self.assertGreaterEqual(count, 3)
+
     def test_invalid_serial_is_rejected_before_subprocess(self):
         with mock.patch.object(adb, "_run") as run:
             with self.assertRaises(adb.AdbError):
