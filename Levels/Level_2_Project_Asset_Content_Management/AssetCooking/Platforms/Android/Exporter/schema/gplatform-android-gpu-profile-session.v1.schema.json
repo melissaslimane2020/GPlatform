@@ -18,7 +18,8 @@
     "deviceSettings",
     "artifacts",
     "cleanup",
-    "sessionFile"
+    "sessionFile",
+    "captureReady"
   ],
   "properties": {
     "schema": {
@@ -31,7 +32,7 @@
     "status": {
       "enum": [
         "prepared",
-        "capturing",
+        "ready",
         "trace-ready",
         "failed",
         "cleanup-required"
@@ -183,6 +184,17 @@
         },
         "reason": {
           "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "validatedAtUtc": {
+          "type": "string",
+          "format": "date-time"
         }
       },
       "additionalProperties": true
@@ -254,6 +266,9 @@
     },
     "agiLaunch": {
       "type": "object"
+    },
+    "captureReady": {
+      "type": "boolean"
     }
   }
 }
