@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -421,6 +423,72 @@ int main()
     replacement.Close();
     replacement.Close();
     if (scopedSync.Stats().consumers != 0) return 46;
+
+    // Closing from another thread waits for an in-flight callback. The
+    // callback gate prevents a second invocation after Close returns.
+    SceneManager inFlightScenes;
+    Scene& inFlightScene = inFlightScenes.NewScene(L"In-flight Subscription Close");
+    SystemScheduler inFlightScheduler;
+    SceneRuntimeSynchronization inFlightSync;
+    std::mutex callbackMutex;
+    std::condition_variable callbackCondition;
+    bool callbackEntered = false;
+    bool releaseCallback = false;
+    bool runSecondDispatch = false;
+    int inFlightCalls = 0;
+    auto inFlightSubscription = inFlightSync.Subscribe("in-flight-consumer",
+        [&](const World&, const SceneRuntimeSyncContext&)
+        {
+            ++inFlightCalls;
+            std::unique_lock<std::mutex> lock(callbackMutex);
+            callbackEntered = true;
+            callbackCondition.notify_all();
+            callbackCondition.wait(lock, [&] { return releaseCallback; });
+        });
+    std::thread dispatchThread([&]
+    {
+        inFlightScheduler.Update(inFlightScene.world, 1.0f / 60.0f);
+        std::unique_lock<std::mutex> lock(callbackMutex);
+        callbackCondition.wait(lock, [&] { return runSecondDispatch; });
+        lock.unlock();
+        inFlightScheduler.Update(inFlightScene.world, 1.0f / 60.0f);
+    });
+    {
+        std::unique_lock<std::mutex> lock(callbackMutex);
+        callbackCondition.wait(lock, [&] { return callbackEntered; });
+    }
+    std::thread callbackReleaser([&]
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        {
+            std::lock_guard<std::mutex> lock(callbackMutex);
+            releaseCallback = true;
+        }
+        callbackCondition.notify_all();
+    });
+    inFlightSubscription.Close();
+    callbackReleaser.join();
+    {
+        std::lock_guard<std::mutex> lock(callbackMutex);
+        runSecondDispatch = true;
+    }
+    callbackCondition.notify_all();
+    dispatchThread.join();
+    if (inFlightCalls != 1 || inFlightSubscription.IsOpen() ||
+        inFlightSync.Stats().consumers != 0) return 47;
+
+    // Close also releases callback captures immediately rather than retaining
+    // them until the next dispatch frame.
+    std::weak_ptr<int> capturedLifetime;
+    {
+        auto lifetime = std::make_shared<int>(7);
+        capturedLifetime = lifetime;
+        auto captureSubscription = scopedSync.Subscribe("capture-release",
+            [lifetime](const World&, const SceneRuntimeSyncContext&) {});
+        lifetime.reset();
+        captureSubscription.Close();
+    }
+    if (!capturedLifetime.expired()) return 48;
 
     std::cout << "Scene runtime synchronization tests passed.\n";
     return 0;
