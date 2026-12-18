@@ -248,37 +248,81 @@ public final class GPlatformGameActivity extends GameActivity {{
 }}
 ''')
         write(cpp / "GameActivityHost.cpp", '''#include <game-activity/native_app_glue/android_native_app_glue.h>
+#include <android/choreographer.h>
 #include <android/log.h>
+#include <android/native_window.h>
+#include <dlfcn.h>
 #include <cstdint>
 
 namespace {
 constexpr char kLogTag[] = "GPlatformAndroidHost";
-struct HostLifecycle final {
- bool started{false};
+using RendererCreate = void* (*)();
+using RendererDestroy = void (*)(void*);
+using RendererAttach = int32_t (*)(void*, ANativeWindow*, int32_t);
+using RendererDetach = void (*)(void*);
+using RendererPresent = int32_t (*)(void*, float, float, float, float);
+using RendererError = const char* (*)(void*);
+struct HostState final {
+ android_app* app{};
+ AChoreographer* choreographer{};
+ void* rendererLibrary{};
+ void* renderer{};
+ RendererDestroy destroyRenderer{};
+ RendererAttach attachWindow{};
+ RendererDetach detachWindow{};
+ RendererPresent presentClear{};
+ RendererError lastError{};
  bool resumed{false};
- bool focused{false};
  bool surfaceAvailable{false};
- std::uint64_t surfaceGeneration{0};
+ bool framePosted{false};
 };
-void on_app_command(android_app* app, std::int32_t command) {
- auto* state = static_cast<HostLifecycle*>(app->userData);
- if (!state) {
-  __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Lifecycle callback without host state.");
+void post_frame(HostState* state);
+void on_frame(long frameTimeNanos, void* context) {
+ auto* state = static_cast<HostState*>(context);
+ if (!state) return;
+ state->framePosted = false;
+ if (!state->app || state->app->destroyRequested || !state->resumed ||
+     !state->surfaceAvailable || !state->renderer || !state->presentClear) return;
+ if (!state->presentClear(state->renderer, 0.025f, 0.035f, 0.055f, 1.0f)) {
+  const char* error = state->lastError ? state->lastError(state->renderer) : "renderer present failed";
+  __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Renderer presentation stopped: %s", error ? error : "unknown error");
   return;
  }
+ post_frame(state);
+}
+void post_frame(HostState* state) {
+ if (!state || state->framePosted || !state->resumed || !state->surfaceAvailable ||
+     !state->renderer || !state->choreographer) return;
+ state->framePosted = true;
+ AChoreographer_postFrameCallback(state->choreographer, on_frame, state);
+}
+void on_app_command(android_app* app, std::int32_t command) {
+ auto* state = static_cast<HostState*>(app->userData);
+ if (!state) return;
  switch (command) {
- case APP_CMD_START: state->started = true; break;
- case APP_CMD_RESUME: state->started = true; state->resumed = true; break;
- case APP_CMD_PAUSE: state->resumed = false; break;
- case APP_CMD_STOP: state->resumed = false; state->started = false; state->focused = false; break;
- case APP_CMD_GAINED_FOCUS: state->focused = true; break;
- case APP_CMD_LOST_FOCUS: state->focused = false; break;
- case APP_CMD_INIT_WINDOW:
-  if (!state->surfaceAvailable && state->surfaceGeneration != UINT64_MAX) ++state->surfaceGeneration;
-  state->surfaceAvailable = app->window != nullptr;
+ case APP_CMD_RESUME:
+  state->resumed = true;
+  post_frame(state);
   break;
- case APP_CMD_TERM_WINDOW: state->surfaceAvailable = false; break;
- default: break;
+ case APP_CMD_PAUSE:
+ case APP_CMD_STOP:
+  state->resumed = false;
+  break;
+ case APP_CMD_INIT_WINDOW:
+  if (app->window && state->renderer && state->attachWindow) {
+   state->surfaceAvailable = state->attachWindow(state->renderer, app->window, 1) != 0;
+   if (!state->surfaceAvailable) {
+    const char* error = state->lastError ? state->lastError(state->renderer) : "renderer attach failed";
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Native window attach failed: %s", error ? error : "unknown error");
+   } else post_frame(state);
+  }
+  break;
+ case APP_CMD_TERM_WINDOW:
+  state->surfaceAvailable = false;
+  if (state->renderer && state->detachWindow) state->detachWindow(state->renderer);
+  break;
+ default:
+  break;
  }
 }
 } // namespace
@@ -286,22 +330,41 @@ void on_app_command(android_app* app, std::int32_t command) {
 extern "C" void android_main(android_app* app) {
  if (!app) return;
  app_dummy();
- HostLifecycle lifecycle{};
- app->userData = &lifecycle;
+ HostState state{};
+ state.app = app;
+ state.choreographer = AChoreographer_getInstance();
+ state.rendererLibrary = dlopen("libgplatform_renderer.so", RTLD_NOW | RTLD_LOCAL);
+ if (state.rendererLibrary) {
+  auto create = reinterpret_cast<RendererCreate>(dlsym(state.rendererLibrary, "gplatform_android_renderer_create"));
+  state.destroyRenderer = reinterpret_cast<RendererDestroy>(dlsym(state.rendererLibrary, "gplatform_android_renderer_destroy"));
+  state.attachWindow = reinterpret_cast<RendererAttach>(dlsym(state.rendererLibrary, "gplatform_android_renderer_attach_window"));
+  state.detachWindow = reinterpret_cast<RendererDetach>(dlsym(state.rendererLibrary, "gplatform_android_renderer_detach_window"));
+  state.presentClear = reinterpret_cast<RendererPresent>(dlsym(state.rendererLibrary, "gplatform_android_renderer_present_clear"));
+  state.lastError = reinterpret_cast<RendererError>(dlsym(state.rendererLibrary, "gplatform_android_renderer_last_error"));
+  if (create && state.destroyRenderer && state.attachWindow && state.detachWindow && state.presentClear)
+   state.renderer = create();
+ }
+ app->userData = &state;
  app->onAppCmd = on_app_command;
- __android_log_print(ANDROID_LOG_INFO, kLogTag,
-     "GameActivity lifecycle host initialized; engine session/renderer/audio composition remains a separate contract.");
+ android_app_set_key_event_filter(app, nullptr);
+ android_app_set_motion_event_filter(app, nullptr);
+ if (!state.renderer)
+  __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Level 5 renderer artifact/libgplatform_renderer.so is missing or does not expose the required ABI.");
  while (app->destroyRequested == 0) {
   int events = 0;
   android_poll_source* source = nullptr;
   const int result = ALooper_pollOnce(-1, nullptr, &events, reinterpret_cast<void**>(&source));
   if (result >= 0 && source) source->process(app, source);
  }
+ state.resumed = false;
+ state.surfaceAvailable = false;
+ if (state.renderer && state.destroyRenderer) state.destroyRenderer(state.renderer);
+ if (state.rendererLibrary) dlclose(state.rendererLibrary);
  app->onAppCmd = nullptr;
  app->userData = nullptr;
 }
 ''')
-        cmake = ['cmake_minimum_required(VERSION 3.22.1)', 'project(GPlatformExport LANGUAGES C CXX)', 'if(NOT ANDROID)', ' message(FATAL_ERROR "Use the Android NDK CMake toolchain")', 'endif()', 'find_package(game-activity REQUIRED CONFIG)', 'add_library(gplatform_android_game SHARED GameActivityHost.cpp)', 'target_compile_features(gplatform_android_game PRIVATE cxx_std_20)', 'target_link_libraries(gplatform_android_game PRIVATE game-activity::game-activity_static android log)']
+        cmake = ['cmake_minimum_required(VERSION 3.22.1)', 'project(GPlatformExport LANGUAGES C CXX)', 'if(NOT ANDROID)', ' message(FATAL_ERROR "Use the Android NDK CMake toolchain")', 'endif()', 'find_package(game-activity REQUIRED CONFIG)', 'add_library(gplatform_android_game SHARED GameActivityHost.cpp)', 'target_compile_features(gplatform_android_game PRIVATE cxx_std_20)', 'target_link_libraries(gplatform_android_game PRIVATE game-activity::game-activity_static android log dl)']
         for abi, libs in m["nativeLibraries"].items():
             for lib in libs:
                 target = re.sub(r"[^A-Za-z0-9_]", "_", lib["name"][:-3])
