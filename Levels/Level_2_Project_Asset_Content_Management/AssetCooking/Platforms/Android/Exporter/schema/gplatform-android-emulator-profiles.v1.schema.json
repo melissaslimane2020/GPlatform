@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/android-emulator-profiles.v1.schema.json",
+  "title": "GPlatform Android Emulator Profile Catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "catalogVersion", "policy", "profiles"],
+  "properties": {
+    "schema": { "const": "gplatform.android-emulator-profiles.v1" },
+    "catalogVersion": { "type": "integer", "minimum": 1 },
+    "policy": { "type": "string", "minLength": 1 },
+    "profiles": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["profileId", "purpose", "avdName", "minimumApi", "systemImagePackage", "graphics", "executionMode", "snapshotPolicy", "suite"],
+        "properties": {
+          "profileId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" },
+          "purpose": { "type": "string", "minLength": 1 },
+          "avdName": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" },
+          "minimumApi": { "type": "integer", "minimum": 1 },
+          "systemImagePackage": { "type": "string", "pattern": "^system-images;android-[0-9]+;[A-Za-z0-9_.-]+;(arm64-v8a|x86_64|x86)$" },
+          "deviceId": { "type": "string" },
+          "screen": { "type": "object", "required": ["width", "height", "density"], "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 }, "density": { "type": "integer", "minimum": 1 } }, "additionalProperties": false },
+          "graphics": { "type": "object", "required": ["gpu"], "properties": { "gpu": { "enum": ["auto", "host", "software"] }, "requiredApi": { "type": "string" }, "vulkan": { "type": "string" } }, "additionalProperties": false },
+          "executionMode": { "enum": ["interactive", "headless"] },
+          "snapshotPolicy": { "type": "string" },
+          "suite": { "type": "string" }
+        }
+      }
+    }
+  }
+}
