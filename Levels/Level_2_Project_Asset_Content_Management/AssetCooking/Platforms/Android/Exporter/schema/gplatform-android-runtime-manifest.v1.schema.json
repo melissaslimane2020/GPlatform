@@ -1,0 +1,477 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/android-runtime-manifest.v1.schema.json",
+  "title": "GPlatform Android Runtime Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "exportId",
+    "project",
+    "entrySceneId",
+    "runtimeApiVersion",
+    "renderer",
+    "android",
+    "androidHost",
+    "nativeLibraries",
+    "assets",
+    "contentDocuments",
+    "shaderArtifacts",
+    "integration"
+  ],
+  "properties": {
+    "schema": {
+      "const": "gplatform.android-runtime-manifest.v1"
+    },
+    "exportId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "entrySceneId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runtimeApiVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "renderer": {
+      "type": "object",
+      "required": [
+        "backend",
+        "requiredCapabilities"
+      ],
+      "properties": {
+        "backend": {
+          "enum": [
+            "vulkan",
+            "opengles"
+          ]
+        },
+        "requiredCapabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "android": {
+      "type": "object",
+      "required": [
+        "applicationId",
+        "abis"
+      ],
+      "properties": {
+        "applicationId": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"
+        },
+        "abis": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "androidHost": {
+      "type": "object",
+      "required": [
+        "abiVersion",
+        "assetProviderApiVersion",
+        "runtimeLibrary",
+        "gameActivityVersion",
+        "runtimeManifestProviderPath"
+      ],
+      "properties": {
+        "abiVersion": {
+          "const": 1
+        },
+        "assetProviderApiVersion": {
+          "const": 1
+        },
+        "runtimeLibrary": {
+          "const": "libgplatform_runtime.so"
+        },
+        "gameActivityVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "runtimeManifestProviderPath": {
+          "const": "gplatform-runtime-manifest.json"
+        }
+      },
+      "additionalProperties": false
+    },
+    "nativeLibraries": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "arm64-v8a",
+          "armeabi-v7a",
+          "x86",
+          "x86_64"
+        ]
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "artifactId",
+            "name",
+            "path",
+            "sha256",
+            "sizeBytes",
+            "role",
+            "ownerLevel",
+            "packagedPath"
+          ],
+          "properties": {
+            "artifactId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "role": {
+              "enum": [
+                "runtime",
+                "renderer",
+                "audio",
+                "platform"
+              ]
+            },
+            "ownerLevel": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 11
+            },
+            "packagedPath": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": true
+        }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "required": [
+        "dependencyClosureSha256",
+        "dependencies"
+      ],
+      "properties": {
+        "dependencyClosureSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "assetId",
+              "path",
+              "sha256",
+              "sizeBytes",
+              "packagedPath"
+            ],
+            "properties": {
+              "assetId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "sizeBytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "packagedPath": {
+                "type": "string",
+                "minLength": 1
+              },
+              "dependencies": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "contentDocuments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "documentId",
+          "type",
+          "path",
+          "sha256",
+          "sizeBytes",
+          "packagedPath"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "enum": [
+              "project",
+              "scene",
+              "timeline"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "packagedPath": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "shaderArtifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "backend",
+          "target",
+          "targetEnvironment",
+          "sourceHash",
+          "compiler",
+          "compilerVersion",
+          "path",
+          "sha256",
+          "sizeBytes",
+          "stage",
+          "entryPoint",
+          "requiredCapabilities"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          },
+          "backend": {
+            "enum": [
+              "vulkan",
+              "opengles"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetEnvironment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceHash": {
+            "$ref": "#/$defs/sha256"
+          },
+          "compiler": {
+            "type": "string",
+            "minLength": 1
+          },
+          "compilerVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^shaders/[A-Za-z0-9_.-]+\\.(spv|glsl)$"
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16777216
+          },
+          "stage": {
+            "type": "string",
+            "minLength": 1
+          },
+          "entryPoint": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requiredCapabilities": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "spirvVersion": {
+            "type": "string"
+          },
+          "interfaceContractSchema": {
+            "const": "gplatform.shader-interface-contract.v1"
+          },
+          "engineShaderAbiVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "interfaceHash": {
+            "$ref": "#/$defs/sha256"
+          },
+          "interfaceContractSha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "compilerBinarySha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "validatorBinarySha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "reflectorBinarySha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "reflection": {
+            "type": "object"
+          },
+          "language": {
+            "const": "glsl-es"
+          },
+          "languageVersion": {
+            "const": "300 es"
+          },
+          "validationLevel": {
+            "const": "source-policy-only"
+          },
+          "runtimeCompilationRequired": {
+            "const": true
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "backend": {
+                  "const": "vulkan"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "spirvVersion",
+                "interfaceContractSchema",
+                "engineShaderAbiVersion",
+                "interfaceHash",
+                "interfaceContractSha256",
+                "compilerBinarySha256",
+                "validatorBinarySha256",
+                "reflectorBinarySha256",
+                "reflection"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "backend": {
+                  "const": "opengles"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "language",
+                "languageVersion",
+                "validationLevel",
+                "runtimeCompilationRequired"
+              ]
+            }
+          }
+        ],
+        "additionalProperties": true
+      }
+    },
+    "integration": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}
