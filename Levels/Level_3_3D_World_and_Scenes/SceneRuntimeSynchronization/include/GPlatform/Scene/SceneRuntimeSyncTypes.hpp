@@ -2,6 +2,7 @@
 
 #include "GPlatform/Scene/World.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <chrono>
 #include <cstdint>
@@ -22,6 +23,92 @@ namespace GPlatform::Scene
         WorldIdentityChanged,
         JournalGap,
         ConsumerLagExceeded
+    };
+
+    enum class SceneRuntimeSyncFailureKind : std::uint8_t
+    {
+        None,
+        Cancelled,
+        DeadlineExceeded,
+        ConsumerException,
+        NonStandardException,
+        RetryableFailure,
+        PermanentFailure
+    };
+
+    // Copyable cancellation token. The source owns the mutable state; callbacks
+    // may poll this token from any thread without touching dispatcher state.
+    class SceneRuntimeSyncCancellation final
+    {
+    public:
+        SceneRuntimeSyncCancellation() = default;
+
+        [[nodiscard]] bool IsCancellationRequested() const noexcept
+        {
+            return m_state && m_state->load(std::memory_order_acquire);
+        }
+
+    private:
+        friend class SceneRuntimeSyncCancellationSource;
+        explicit SceneRuntimeSyncCancellation(std::shared_ptr<const std::atomic_bool> state)
+            : m_state(std::move(state)) {}
+        std::shared_ptr<const std::atomic_bool> m_state;
+    };
+
+    class SceneRuntimeSyncCancellationSource final
+    {
+    public:
+        SceneRuntimeSyncCancellationSource()
+            : m_state(std::make_shared<std::atomic_bool>(false)) {}
+
+        [[nodiscard]] SceneRuntimeSyncCancellation Token() const noexcept
+        {
+            return SceneRuntimeSyncCancellation(m_state);
+        }
+
+        void Cancel() noexcept
+        {
+            m_state->store(true, std::memory_order_release);
+        }
+
+        void Reset()
+        {
+            m_state = std::make_shared<std::atomic_bool>(false);
+        }
+
+    private:
+        std::shared_ptr<std::atomic_bool> m_state;
+    };
+
+    struct SceneRuntimeSyncDeadline
+    {
+        using Clock = std::chrono::steady_clock;
+        Clock::time_point timePoint = Clock::time_point::max();
+
+        [[nodiscard]] bool IsSet() const noexcept
+        {
+            return timePoint != Clock::time_point::max();
+        }
+
+        [[nodiscard]] bool IsExpired() const noexcept
+        {
+            return IsSet() && Clock::now() >= timePoint;
+        }
+
+        [[nodiscard]] Clock::duration Remaining() const noexcept
+        {
+            if (!IsSet()) return Clock::duration::max();
+            const auto now = Clock::now();
+            return now >= timePoint ? Clock::duration::zero() : timePoint - now;
+        }
+    };
+
+    struct SceneRuntimeSyncConsumerOptions
+    {
+        // Zero disables the deadline. A deadline is cooperative: synchronous
+        // callbacks must poll context.deadline or return promptly.
+        std::chrono::nanoseconds timeout = std::chrono::nanoseconds::zero();
+        SceneRuntimeSyncCancellation cancellation;
     };
 
     // A snapshot is an immutable, owned payload captured at one exact World
@@ -88,6 +175,8 @@ namespace GPlatform::Scene
         std::uint64_t firstSequence = 0;
         std::uint64_t lastSequence = 0;
         bool hasSequenceRange = false;
+        SceneRuntimeSyncCancellation cancellation;
+        SceneRuntimeSyncDeadline deadline;
     };
 
     struct SceneRuntimeSyncRetentionPolicy
@@ -111,6 +200,10 @@ namespace GPlatform::Scene
         std::uint64_t totalConsumerDurationNanoseconds = 0;
         std::uint64_t maxConsumerDurationNanoseconds = 0;
         std::uint64_t journalDroppedRecords = 0;
+        std::uint64_t cancelledDeliveries = 0;
+        std::uint64_t deadlineExceededDeliveries = 0;
+        std::uint64_t retryableConsumerFailures = 0;
+        std::uint64_t permanentConsumerFailures = 0;
         std::size_t journalRetainedRecords = 0;
     };
 }
