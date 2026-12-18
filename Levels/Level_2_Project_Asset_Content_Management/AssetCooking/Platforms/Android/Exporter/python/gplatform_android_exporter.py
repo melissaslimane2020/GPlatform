@@ -172,8 +172,12 @@ def validate(m, path):
                     "shader artifact sizeBytes does not match its file")
         if "targetEnvironment" in shader:
             require(shader["targetEnvironment"] == shader["target"], "shader target and targetEnvironment disagree")
-            require(shader["targetEnvironment"] in ("vulkan1.0", "vulkan1.1", "vulkan1.2", "vulkan1.3"),
-                    "shader targetEnvironment is unsupported")
+            if shader.get("backend") == "vulkan":
+                require(shader["targetEnvironment"] in ("vulkan1.0", "vulkan1.1", "vulkan1.2", "vulkan1.3"),
+                        "Vulkan shader targetEnvironment is unsupported")
+            elif shader.get("backend") == "opengles":
+                require(shader["targetEnvironment"] == "opengles3.0",
+                        "OpenGL ES shader targetEnvironment is unsupported")
         if "spirvVersion" in shader:
             require(shader["spirvVersion"] in ("spv1.0", "spv1.3", "spv1.4", "spv1.5", "spv1.6"),
                     "shader SPIR-V version is unsupported")
