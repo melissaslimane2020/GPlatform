@@ -1,0 +1,20 @@
+# وثائق تكامل Android Studio مع GPlatform
+
+هذا المجلد هو المرجع الهندسي لتكامل Android Studio مع منصة تصدير ألعاب Android في GPlatform.
+
+## ترتيب القراءة
+
+1. [00 - الدليل الرئيسي: إدخال Android Studio وتحويله إلى بيئة إنتاج احترافية](00_Android_Studio_Integration_and_Production_Guide.md)
+2. [01 - المعمارية وحدود المسؤوليات والتفاعل بين المستويات](01_Architecture_and_Level_Integration.md)
+3. [02 - تثبيت الأدوات وإدارة SDK وNDK وJDK وCMake وGradle](02_Toolchain_Installation_and_Version_Governance.md)
+4. [03 - فتح المشاريع ومزامنة Gradle والبناء والتصدير](03_Project_Import_Sync_Build_and_Export.md)
+5. [04 - التصحيح والتنميط وتحليل الأعطال والأداء](04_Debugging_Profiling_and_Diagnostics.md)
+6. [05 - ربط GameActivity وNative Runtime والرسوميات](05_GameActivity_Native_Runtime_and_Rendering.md)
+7. [06 - معايير الإنتاج والأمان والتوافق والنشر](06_Production_Quality_Security_and_Release.md)
+8. [07 - خطة التنفيذ والقبول والتحقق](07_Implementation_Roadmap_and_Acceptance.md)
+
+## مبدأ أساسي
+
+Android Studio هو IDE لتطوير وفحص وبناء وتصحيح تطبيق Android. ليس محرك ألعاب، ولا يستبدل GPlatform Runtime أو Renderer أو Asset Cooker أو Exporter. Gradle/AGP هما مسار البناء الرسمي، وNDK/CMake يبنيان المكونات native، بينما Android Studio يوفر واجهة احترافية لهذه الأنظمة.
+
+هذه الوثائق تصف المعمارية المطلوبة وخطة الوصول إلى الإنتاج. وجود الوثائق أو فتح مشروع في Android Studio لا يعني أن تصدير ألعاب GPlatform أصبح مكتملاً.
