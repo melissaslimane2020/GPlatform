@@ -149,11 +149,15 @@ class VulkanValidationSessionTests(unittest.TestCase):
                 if tail[:1] == ("cp",):
                     state["app_layer_exists"] = True
                     return subprocess.CompletedProcess(["adb"], 0, "", "")
+                if tail[:1] == ("chmod",):
+                    return subprocess.CompletedProcess(["adb"], 0, "", "")
                 if tail[:1] == ("rm",):
                     state["app_layer_exists"] = False
                     return subprocess.CompletedProcess(["adb"], 0, "", "")
             if args[:2] == ("shell", "rm"):
                 return subprocess.CompletedProcess(["adb"], 0, "", "")
+            if args[:3] == ("shell", "dumpsys", "package"):
+                return subprocess.CompletedProcess(["adb"], 0, "primaryCpuAbi=arm64-v8a\\n", "")
             if args[:2] == ("shell", "pidof"):
                 return subprocess.CompletedProcess(["adb"], 1, "", "")
             if args[:2] == ("shell", "settings"):
