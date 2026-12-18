@@ -184,6 +184,7 @@ def _sdk_config_candidates(host):
 
 
 def _sdk_from_studio_config(host):
+    home = Path.home()
     for config in _sdk_config_candidates(host):
         try:
             root = ET.parse(config).getroot()
