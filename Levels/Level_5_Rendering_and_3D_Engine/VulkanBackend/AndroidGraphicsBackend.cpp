@@ -61,7 +61,7 @@ struct AndroidGraphicsBackend::Impl {
    std::uint32_t qcount=0;vkGetPhysicalDeviceQueueFamilyProperties(candidate,&qcount,nullptr);
    std::vector<VkQueueFamilyProperties> queues(qcount);vkGetPhysicalDeviceQueueFamilyProperties(candidate,&qcount,queues.data());
    for(std::uint32_t q=0;q<qcount;++q){VkBool32 supported=VK_FALSE;
-    if(queues[q].queueCount&&vkGetPhysicalDeviceSurfaceSupportKHR(candidate,q,surface,&supported)==VK_SUCCESS&&supported){physical=candidate;queueFamily=q;break;}}
+    if(queues[q].queueCount&&(queues[q].queueFlags&VK_QUEUE_GRAPHICS_BIT)&&vkGetPhysicalDeviceSurfaceSupportKHR(candidate,q,surface,&supported)==VK_SUCCESS&&supported){physical=candidate;queueFamily=q;break;}}
    if(physical)break;
   }
   if(!physical){error="No Vulkan queue family supports Android surface presentation.";return false;}
@@ -87,7 +87,7 @@ struct AndroidGraphicsBackend::Impl {
    VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
   if(!(sc.supportedCompositeAlpha&sw.compositeAlpha)){error="No supported Vulkan composite-alpha mode.";return false;}sw.presentMode=VK_PRESENT_MODE_FIFO_KHR;sw.clipped=VK_TRUE;
   vr=vkCreateSwapchainKHR(device,&sw,nullptr,&swapchain);if(vr!=VK_SUCCESS){SetError("vkCreateSwapchainKHR",vr);return false;}
-  vkGetSwapchainImagesKHR(device,swapchain,&imageCount,nullptr);images.resize(imageCount);vkGetSwapchainImagesKHR(device,swapchain,&imageCount,images.data());layouts.assign(imageCount,VK_IMAGE_LAYOUT_UNDEFINED);
+  vr=vkGetSwapchainImagesKHR(device,swapchain,&imageCount,nullptr);if(vr!=VK_SUCCESS||imageCount==0){SetError("vkGetSwapchainImagesKHR(count)",vr);return false;}images.resize(imageCount);vr=vkGetSwapchainImagesKHR(device,swapchain,&imageCount,images.data());if(vr!=VK_SUCCESS){SetError("vkGetSwapchainImagesKHR(data)",vr);return false;}layouts.assign(imageCount,VK_IMAGE_LAYOUT_UNDEFINED);
   VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};pci.queueFamilyIndex=queueFamily;pci.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   vr=vkCreateCommandPool(device,&pci,nullptr,&commandPool);if(vr!=VK_SUCCESS){SetError("vkCreateCommandPool",vr);return false;}
   VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};cai.commandPool=commandPool;cai.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;cai.commandBufferCount=1;
@@ -140,7 +140,7 @@ bool AndroidGraphicsBackend::PresentClear(float r,float g,float b,float a) noexc
  VkClearColorValue color{{r,g,b,a}};VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};vkCmdClearColorImage(x.command,x.images[index],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&color,1,&range);
  VkImageMemoryBarrier toPresent{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};toPresent.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;toPresent.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;toPresent.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;toPresent.dstAccessMask=0;toPresent.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toPresent.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toPresent.image=x.images[index];toPresent.subresourceRange=range;
  vkCmdPipelineBarrier(x.command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,0,nullptr,1,&toPresent);vr=vkEndCommandBuffer(x.command);if(vr!=VK_SUCCESS){x.SetError("vkEndCommandBuffer",vr);x.api=GraphicsApi::None;return false;}
- vkResetFences(x.device,1,&x.fence);const VkPipelineStageFlags waitStage=VK_PIPELINE_STAGE_TRANSFER_BIT;VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};si.waitSemaphoreCount=1;si.pWaitSemaphores=&x.acquired;si.pWaitDstStageMask=&waitStage;si.commandBufferCount=1;si.pCommandBuffers=&x.command;si.signalSemaphoreCount=1;si.pSignalSemaphores=&x.presented[index];vr=vkQueueSubmit(x.queue,1,&si,x.fence);if(vr!=VK_SUCCESS){x.SetError("vkQueueSubmit",vr);x.api=GraphicsApi::None;return false;}
+ vr=vkResetFences(x.device,1,&x.fence);if(vr!=VK_SUCCESS){x.SetError("vkResetFences",vr);x.api=GraphicsApi::None;return false;}const VkPipelineStageFlags waitStage=VK_PIPELINE_STAGE_TRANSFER_BIT;VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};si.waitSemaphoreCount=1;si.pWaitSemaphores=&x.acquired;si.pWaitDstStageMask=&waitStage;si.commandBufferCount=1;si.pCommandBuffers=&x.command;si.signalSemaphoreCount=1;si.pSignalSemaphores=&x.presented[index];vr=vkQueueSubmit(x.queue,1,&si,x.fence);if(vr!=VK_SUCCESS){x.SetError("vkQueueSubmit",vr);x.api=GraphicsApi::None;return false;}
  VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&x.presented[index];pi.swapchainCount=1;pi.pSwapchains=&x.swapchain;pi.pImageIndices=&index;vr=vkQueuePresentKHR(x.queue,&pi);x.layouts[index]=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkQueuePresentKHR",vr);x.api=GraphicsApi::None;return false;}return true;
 }
 void AndroidGraphicsBackend::Shutdown() noexcept {if(!m_impl)return;m_impl->DestroyVulkan();m_impl->DestroyGles();if(m_impl->window){ANativeWindow_release(m_impl->window);m_impl->window=nullptr;}m_impl->api=GraphicsApi::None;m_impl->caps={};}
