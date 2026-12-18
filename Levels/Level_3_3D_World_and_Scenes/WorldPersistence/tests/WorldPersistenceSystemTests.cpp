@@ -158,6 +158,32 @@ AUDIO_SOURCE 7 "engine" "asset-42" "Master" 0.8 1.0 1 0 1 1 2 3 0.5 25
         std::filesystem::remove(path, ignored);
     }
 
+
+    void TestFailedLegacyMigrationDoesNotMutateScene()
+    {
+        const auto path = std::filesystem::temp_directory_path() /
+            "GPlatform.WorldPersistence.failed-migration.gscene";
+        {
+            std::ofstream file(path, std::ios::binary | std::ios::trunc);
+            file << R"(GPLATFORM_SCENE 5
+SCENE "failed-migration" "Failed Migration"
+ENTITY 15 1 "Legacy entity"
+AUDIO_SOURCE 15 "incomplete"
+)";
+        }
+
+        Scene destination;
+        destination.id = "preserve-after-migration-failure";
+        const EntityId keep = destination.world.CreateEntity("Keep after migration failure", 151);
+        Require(!SceneSerializer::Load(destination, path),
+            "A malformed legacy audio record unexpectedly passed schema migration.");
+        Require(destination.id == "preserve-after-migration-failure" &&
+            destination.world.EntityCount() == 1 && destination.world.FindEntity(keep),
+            "A failed schema migration partially replaced the destination scene.");
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+
     void TestMalformedKnownRecordIsRejectedWithoutMutatingScene()
     {
         const auto path = std::filesystem::temp_directory_path() /
@@ -288,6 +314,8 @@ int main()
         std::cout << "PASS SHA-256 detects scene corruption\n";
         TestLegacySceneVersionMigratesAudioRecords();
         std::cout << "PASS legacy scene schema migration\n";
+        TestFailedLegacyMigrationDoesNotMutateScene();
+        std::cout << "PASS failed legacy migration preserves destination\n";
         TestMalformedKnownRecordIsRejectedWithoutMutatingScene();
         std::cout << "PASS malformed scene record rejection\n";
         TestForwardCompatiblePartialRestoreRetainsUnknownRecords();
