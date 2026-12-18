@@ -32,10 +32,9 @@ void android_main(android_app* app) {
     app->onAppCmd = handle_command;
 
     while (app->destroyRequested == 0) {
-        int events = 0;
         android_poll_source* source = nullptr;
         const int timeout_ms = app->window != nullptr ? 16 : -1;
-        const int ident = ALooper_pollOnce(timeout_ms, nullptr, &events,
+        const int ident = ALooper_pollOnce(timeout_ms, nullptr, nullptr,
                                            reinterpret_cast<void**>(&source));
         if (ident >= 0 && source != nullptr) {
             source->process(app, source);
