@@ -2,6 +2,8 @@
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
 
 #include <charconv>
+#include <algorithm>
+#include <iterator>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
@@ -386,8 +388,28 @@ ConfigurationResult<std::string> ConfigurationSerializer::Serialize(
 ConfigurationResult<ConfigurationValue::Object> ConfigurationDeserializer::Deserialize(
     std::string_view data) const {
     constexpr std::string_view legacyHeader = "# GPlatform Configuration v1\n";
-    if (data.substr(0, legacyHeader.size()) == legacyHeader)
-        return ParseLegacyV1(data);
+    if (data.substr(0, legacyHeader.size()) == legacyHeader) {
+        auto legacy = ParseLegacyV1(data);
+        if (!legacy) return legacy;
+        for (const auto& [key, value] : legacy.Value()) {
+            std::string normalized;
+            for (const unsigned char ch : key)
+                if (std::isalnum(ch)) normalized.push_back(static_cast<char>(std::tolower(ch)));
+            constexpr std::string_view markers[] = {
+                "password", "passwd", "secret", "token", "apikey", "credential",
+                "privatekey", "clientsecret", "authkey"
+            };
+            const bool sensitive = std::any_of(std::begin(markers), std::end(markers),
+                [&](std::string_view marker) { return normalized.find(marker) != std::string::npos; });
+            if (!sensitive) continue;
+            const auto* stored = std::get_if<std::string>(&value.Data());
+            if (!stored || stored->rfind("dpapi:v1:", 0) != 0)
+                return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                    ConfigurationErrorCode::Security,
+                    "Legacy configuration contains an unprotected secret; refusing to migrate it into the generic store");
+        }
+        return legacy;
+    }
     constexpr std::string_view currentHeader = "GPC2\n";
     if (data.substr(0, currentHeader.size()) != currentHeader)
         return ParseLegacyKeyValue(data);
