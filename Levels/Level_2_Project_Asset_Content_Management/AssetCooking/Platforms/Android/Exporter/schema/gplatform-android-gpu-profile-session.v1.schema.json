@@ -20,7 +20,8 @@
     "cleanup",
     "sessionFile",
     "captureReady",
-    "build"
+    "build",
+    "deployment"
   ],
   "properties": {
     "schema": {
@@ -316,6 +317,38 @@
         "applicationId": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "deployment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deploymentSessionId",
+        "deploymentReportSha256",
+        "artifactSha256",
+        "runtimeReady",
+        "deviceSerialRef"
+      ],
+      "properties": {
+        "deploymentSessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deploymentReportSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "artifactSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "runtimeReady": {
+          "const": true
+        },
+        "deviceSerialRef": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
         }
       }
     }
