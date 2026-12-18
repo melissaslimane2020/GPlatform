@@ -164,6 +164,7 @@ class ApaProviderContracts(unittest.TestCase):
             apk.write_bytes(b"verified profile apk")
             apa_executable = root / "apa.exe"
             apa_executable.write_bytes(b"APA provider")
+            apa_executable.chmod(0o755)
             build_report = root / "build.json"
             deployment_report = root / "deployment.json"
             build_id, export_id, serial = "a" * 24, "export-1", "serial"
