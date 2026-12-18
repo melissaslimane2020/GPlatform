@@ -587,8 +587,8 @@ def _build_and_verify_aab_apk_set(bundle: Path, *, project: Path, manifest: dict
     command_prefix = ([str(java), "-jar", str(bundletool_path)]
                       if bundletool_path.suffix.lower() == ".jar" else [str(bundletool_path)])
     version_process = _run(command_prefix + ["version"], cwd=project, env=env, timeout=timeout)
-        version_output = (version_process.stdout + "\n" + version_process.stderr).strip()
-        version_match = re.search(r"\b(\d+(?:\.\d+){1,3})\b", version_output)
+    version_output = (version_process.stdout + "\n" + version_process.stderr).strip()
+    version_match = re.search(r"\b(\d+(?:\.\d+){1,3})\b", version_output)
     require(version_process.returncode == 0 and version_match is not None
             and version_match.group(1) == expected_version,
             f"bundletool version mismatch: expected {expected_version}, detected {version_output[-1000:]!r}")
