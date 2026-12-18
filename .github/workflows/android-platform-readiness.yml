@@ -322,7 +322,7 @@ jobs:
           fi
           emulator -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel off > "$REPORT_DIR/emulator.log" 2>&1 &
           EMULATOR_PID=$!
-          adb -s emulator-5554 wait-for-device
+          timeout 120 adb -s emulator-5554 wait-for-device
           BOOTED=0
           for attempt in $(seq 1 120); do
             if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
@@ -401,7 +401,7 @@ jobs:
           {
             echo "## Android Platform Readiness"
             echo
-            echo "Diagnostic report only; not a game build or release certification."
+            echo "Android readiness report; APK build and emulator smoke evidence require a supplied generated project. This is not release certification."
             echo
             cat "$REPORT_DIR/android-platform-readiness.md"
             echo
@@ -414,7 +414,7 @@ jobs:
             echo "- NDK native build: $NATIVE_STATUS"
             echo "- Android APK build: $ANDROID_BUILD_STATUS"
             echo "- Android emulator smoke test: $DEVICE_SMOKE_STATUS"
-            echo "- Android Studio GUI / emulator / physical-device validation: NOT RUN"
+            echo "- Android Studio GUI / physical-device validation: NOT RUN"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Enforce readiness gates
