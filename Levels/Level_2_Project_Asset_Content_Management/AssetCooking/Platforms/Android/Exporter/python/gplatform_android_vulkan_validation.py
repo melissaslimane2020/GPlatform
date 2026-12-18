@@ -12,6 +12,7 @@ import sys
 import tempfile
 import zipfile
 import stat
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -112,9 +113,12 @@ def load_lock(path: Path) -> dict:
             and set(artifacts) <= set(ABI_MACHINES),
             f"Lock must contain ABI-scoped artifacts for supported ABIs {sorted(ABI_MACHINES)}")
     for abi, record in artifacts.items():
-        safe_path = PurePosixPath(record.get("path", "")) if isinstance(record, dict) else PurePosixPath(".")
-        require(isinstance(record, dict) and not safe_path.is_absolute()
-                and ".." not in safe_path.parts and abi in safe_path.parts
+        raw_path = record.get("path") if isinstance(record, dict) else None
+        require(isinstance(raw_path, str) and raw_path and "\\" not in raw_path,
+                f"Invalid pinned validation layer path for {abi}")
+        safe_path = PurePosixPath(raw_path)
+        require(not safe_path.is_absolute() and ".." not in safe_path.parts
+                and ":" not in raw_path and abi in safe_path.parts
                 and safe_path.name == LAYER_LIBRARY
                 and record.get("elfMachine") == ABI_MACHINES[abi]
                 and re.fullmatch(r"[0-9a-f]{64}", str(record.get("sha256", ""))) is not None,
@@ -156,7 +160,7 @@ def verify_archive(archive_path: Path, lock_path: Path, license_file: Path) -> d
             name = info.filename
             safe = PurePosixPath(name)
             require(name and "\\" not in name and not safe.is_absolute()
-                    and ".." not in safe.parts,
+                    and ".." not in safe.parts and ":" not in name,
                     f"Khronos archive contains an unsafe path: {name!r}")
             require(name not in names, f"Khronos archive contains a duplicate path: {name!r}")
             names.add(name)
@@ -179,7 +183,10 @@ def verify_archive(archive_path: Path, lock_path: Path, license_file: Path) -> d
             info = archive.getinfo(entry)
             require(info.file_size <= 256 * 1024 * 1024,
                     f"Validation layer binary is larger than the 256 MiB limit for {abi}")
-            binary = archive.read(entry)
+            try:
+                binary = archive.read(entry)
+            except (KeyError, RuntimeError, zipfile.BadZipFile, zlib.error) as exc:
+                raise ValidationError(f"Cannot read locked validation binary {entry}: {exc}") from exc
             require(_sha256_bytes(binary) == record["sha256"],
                     f"Validation layer binary SHA-256 mismatch for {abi}")
             machine = _elf_machine(binary)
@@ -214,10 +221,26 @@ def _write_setting(adb: Path, serial: str, key: str, value: str | None) -> None:
         _adb(adb, serial, "shell", "settings", "put", "global", key, value, timeout=12)
 
 
-def _restore_settings(adb: Path, serial: str, session: dict) -> None:
-    original = session.get("previousSettings")
+def _validate_previous_settings(original: dict) -> None:
     require(isinstance(original, dict) and set(original) == set(SETTINGS),
             "Session does not contain a complete GPU debug settings snapshot")
+    enable = original["enable_gpu_debug_layers"]
+    require(enable in ("0", "1", "null", ""),
+            "Saved enable_gpu_debug_layers value is invalid")
+    for key in ("gpu_debug_app", "gpu_debug_layer_app"):
+        value = original[key]
+        if value not in ("", "null"):
+            require(all(PACKAGE_RE.fullmatch(item) for item in value.split(":")),
+                    f"Saved {key} contains an invalid Android package identifier")
+    layers = original["gpu_debug_layers"]
+    if layers not in ("", "null"):
+        require(re.fullmatch(r"[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)*", layers) is not None,
+                "Saved gpu_debug_layers contains invalid layer identifiers")
+
+
+def _restore_settings(adb: Path, serial: str, session: dict) -> None:
+    original = session.get("previousSettings")
+    _validate_previous_settings(original)
     failures = []
     for key in SETTINGS:
         try:
@@ -271,6 +294,7 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
     require(not running.stdout.strip(),
             "Stop the target application before staging or changing Vulkan layer settings")
     previous = _snapshot_settings(adb, serial)
+    _validate_previous_settings(previous)
     serial_ref = hashlib.sha256(serial.encode("utf-8")).hexdigest()[:16]
     session_ref = hashlib.sha256((str(session_path) + serial_ref).encode("utf-8")).hexdigest()[:16]
     remote_temp = f"/data/local/tmp/gplatform-vulkan-validation-{session_ref}.so"
@@ -369,6 +393,12 @@ def end_session(project_dir: Path, serial: str, session_path: Path) -> dict:
     except (OSError, json.JSONDecodeError) as exc:
         raise ValidationError(f"Cannot read validation session: {exc}") from exc
     require(session.get("schema") == SESSION_SCHEMA, "Unsupported Vulkan validation session schema")
+    require(PACKAGE_RE.fullmatch(str(session.get("targetPackage", ""))) is not None,
+            "Validation session target package is invalid")
+    remote_temp = session.get("remoteTemporaryFile")
+    require(isinstance(remote_temp, str) and re.fullmatch(
+        r"/data/local/tmp/gplatform-vulkan-validation-[0-9a-f]{16}\\.so", remote_temp) is not None,
+        "Validation session temporary device path is invalid")
     require(session.get("state") in ("active", "cleanup-required", "cleanup-failed", "restoring"),
             f"Session is not active or awaiting cleanup (state={session.get('state')!r})")
     require(SERIAL_RE.fullmatch(serial or "") is not None, "An explicit, valid ADB serial is required")
@@ -427,7 +457,7 @@ def main() -> int:
             result = end_session(args.project_dir.resolve(), args.serial, args.session.resolve())
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
-    except (ValidationError, AdbError, OSError, ValueError) as exc:
+    except (ValidationError, AdbError, OSError, ValueError, zipfile.BadZipFile, zlib.error) as exc:
         print(json.dumps({"status": "failed", "error": str(exc)}, indent=2, ensure_ascii=False), file=sys.stderr)
         return 2
 
