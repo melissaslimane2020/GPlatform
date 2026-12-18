@@ -23,7 +23,7 @@ The UI must not show "Build succeeded" or "Playable" based on project generation
 
 ## Open in Android Studio
 
-Generate and Open are separate user actions. Only after the user explicitly activates Open in Android Studio may the UI invoke the same command with --open-android-studio. Level 2 discovers the IDE and launches it with the generated project path using shell=False. ANDROID_STUDIO may identify the executable or installation directory.
+Generate and Open are separate user actions. Only after the user explicitly activates Open in Android Studio may the UI invoke the Level 2 launcher with --open-existing <generated-project>. This opens the existing output without re-running export or overwriting files. The --open-android-studio flag is reserved for a single explicit generate-and-open operation. Level 2 discovers the IDE and launches it with the generated project path using shell=False. ANDROID_STUDIO may identify the executable or installation directory.
 
 If Android Studio is not installed, display the diagnostic and keep the generated project available for CLI Gradle use. IDE discovery must never block command-line build readiness. The UI must not guess IDE paths, install SDK/NDK packages, mutate environment variables, write machine-specific local.properties, or launch external programs automatically after export.
 
