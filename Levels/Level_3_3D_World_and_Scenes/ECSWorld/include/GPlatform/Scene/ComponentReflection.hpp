@@ -337,8 +337,18 @@ namespace GPlatform::Scene
             if (!IsSupportedField<Field>()) return false;
             const auto kind = KindOf<Field>();
             if (metadata.kind != kind) return false;
-            if (metadata.minimum && metadata.maximum && *metadata.minimum > *metadata.maximum) return false;
+            if ((metadata.minimum && !std::isfinite(*metadata.minimum)) ||
+                (metadata.maximum && !std::isfinite(*metadata.maximum)) ||
+                (metadata.minimum && metadata.maximum && *metadata.minimum > *metadata.maximum))
+                return false;
             if (metadata.minimumLength > metadata.maximumLength) return false;
+            if ((metadata.minimum || metadata.maximum) &&
+                kind != ComponentPropertyKind::SignedInteger &&
+                kind != ComponentPropertyKind::UnsignedInteger &&
+                kind != ComponentPropertyKind::FloatingPoint) return false;
+            if ((metadata.minimumLength != 0 ||
+                metadata.maximumLength != std::numeric_limits<std::size_t>::max()) &&
+                kind != ComponentPropertyKind::String) return false;
             if (metadata.defaultValue)
             {
                 Field defaultValue{};
@@ -348,7 +358,7 @@ namespace GPlatform::Scene
             for (const auto& allowed : metadata.allowedValues)
             {
                 Field allowedValue{};
-                if (!FromValue(allowed, allowedValue)) return false;
+                if (!FromValue(allowed, allowedValue) || !Validate(metadata, allowed, nullptr)) return false;
             }
 
             std::unique_lock lock(m_mutex);
