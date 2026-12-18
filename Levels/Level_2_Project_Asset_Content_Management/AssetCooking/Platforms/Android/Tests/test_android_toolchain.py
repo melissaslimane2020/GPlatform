@@ -243,7 +243,7 @@ class AndroidToolchainTests(unittest.TestCase):
             return "21.0.1" if "selected-jdk" in str(java) else "17.0.13"
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
              mock.patch.object(resolver, "_java_version", side_effect=java_version):
-            report = resolver.resolve_toolchain(project_dir=self.project, env=self.env)
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         components = {item["name"]: item for item in report["components"]}
         self.assertEqual(components["gradle-jdk"]["resolvedPath"], str((self.root / "jdk").resolve()))
         self.assertEqual(components["gradle-jdk"]["status"], "compatible")
@@ -256,7 +256,7 @@ class AndroidToolchainTests(unittest.TestCase):
         before = dict(self.env)
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
-            report = resolver.resolve_toolchain(project_dir=self.project, env=self.env)
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         self.assertEqual(self.env, before)
         self.assertFalse(report["diagnostics"]["resolverDownloadsPerformed"])
         self.assertFalse(report["diagnostics"]["sdkOrPathMutated"])
