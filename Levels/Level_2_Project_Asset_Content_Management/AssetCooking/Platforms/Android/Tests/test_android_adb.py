@@ -117,12 +117,15 @@ class AdbContractTests(unittest.TestCase):
                                 expected_package=PACKAGE)
             self.assertEqual(error.exception.code, "UnsupportedArtifactType")
 
-    def test_runtime_readiness_requires_both_first_frame_and_runtime_ready_markers(self):
-        self.assertEqual(adb._runtime_readiness_markers(b"GPLATFORM_ANDROID_RUNTIME_READY"),
-                         {"surfaceFramePresented": False, "runtimeReady": True})
-        self.assertEqual(adb._runtime_readiness_markers(
-            b"GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED GPLATFORM_ANDROID_RUNTIME_READY"),
-            {"surfaceFramePresented": True, "runtimeReady": True})
+    def test_runtime_readiness_markers_are_bound_to_logcat_process_pid(self):
+        log_data = (
+            b"06-18 12:00:00.000  111  111 I GPlatformAndroid: GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED\\n"
+            b"06-18 12:00:00.001  222  222 I GPlatformAndroid: GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED\\n"
+            b"06-18 12:00:00.002  222  222 I GPlatformAndroid: GPLATFORM_ANDROID_RUNTIME_READY\\n"
+        )
+        markers = adb._runtime_readiness_marker_pids(log_data)
+        self.assertEqual(markers["surfaceFramePresented"], {"111", "222"})
+        self.assertEqual(markers["runtimeReady"], {"222"})
 
     def test_package_id_and_explicit_component_validation(self):
         self.assertEqual(adb._launch_component(PACKAGE, ".GameActivity"),
