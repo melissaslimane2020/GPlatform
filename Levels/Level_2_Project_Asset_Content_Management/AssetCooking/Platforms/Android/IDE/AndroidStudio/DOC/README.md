@@ -25,6 +25,7 @@
 19. [18 - دليل Android GameActivity: ربط دورة حياة Android بمحرك GPlatform الأصلي والتكامل الإنتاجي مع المستويات](18_Android_GameActivity_Native_Runtime_Integration_and_Production_Guide.md)
 20. [19 - دليل Vulkan SDK وأدوات Shader: بناء SPIR-V والتحقق والتكامل الإنتاجي مع Level 2 وLevel 5](19_Vulkan_SDK_and_Android_Shader_Toolchain_Production_Guide.md)
 21. [20 - دليل Android GPU Inspector: تحليل أداء GPU والإطارات واكتشاف اختناقات الرسوميات والتكامل الإنتاجي مع GPlatform](20_Android_GPU_Inspector_Profiling_and_Production_Integration_Guide.md)
+21. [21 - دليل Vulkan Validation Layers: اكتشاف أخطاء Vulkan والتحقق من التزامن والموارد والتكامل الإنتاجي مع Android وGPlatform](21_Vulkan_Validation_Layers_Android_Production_Integration_Guide.md)
 
 ## مبدأ أساسي
 
