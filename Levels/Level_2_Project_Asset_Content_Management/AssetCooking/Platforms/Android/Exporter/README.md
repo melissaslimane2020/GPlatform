@@ -122,3 +122,26 @@ This explicit action requires an already-installed global Gradle whose version e
 Use Android Studio > Settings/Preferences > Languages & Frameworks > Android SDK (SDK Manager) to install only the locked packages: Android SDK Platform 36, Build-Tools 36.0.0, Platform-Tools, Command-line Tools (latest), NDK (Side by side) 28.2.13676358 and CMake 3.31.6. Install Android Emulator and a system image only when using an AVD. The equivalent \`sdkmanager\` package installation is an explicit developer action; the resolver never runs it.
 
 Do not commit SDK/NDK/JDK/IDE installations, local.properties, absolute workstation paths, keystores or signing credentials. The generated project's \`.gitignore\` excludes local.properties and signing keystores.
+
+## Artifact verification and release gate
+
+Build generated projects only through their Gradle Wrapper and the Level 2 build verifier:
+
+```sh
+python gplatform_android_build.py --project-dir <generated-project> --variant debug --artifact apk
+python gplatform_android_build.py --project-dir <generated-project> --variant release --artifact aab
+```
+
+A Release profile must provide an immutable Git source revision (40- or 64-character commit object ID), use signingPolicy=external, and pin build.expectedSigningCertificateSha256 to the approved 64-character SHA-256 signer certificate fingerprint. Release signing credentials are supplied only through the protected build environment. Debug and unsigned keys are rejected for Release.
+
+The verifier checks:
+- APK package/applicationId and exact merged permission list using aapt2.
+- Every native library declared in nativeLibraries for every selected ABI, plus the GameActivity host library.
+- Every packaged ELF PT_LOAD segment, including third-party libraries, for valid alignment and 16 KiB page-size compatibility.
+- APK signature/certificate fingerprint and zipalign -P 16; AAB signature and certificate fingerprint using jarsigner/keytool.
+- Runtime manifest, archive integrity, ABI payloads, artifact SHA-256 and native debug-symbol archive integrity.
+- A deterministic buildId derived from exportId, sourceRevision and artifact SHA-256.
+
+The build report deliberately sets releaseGate.publicationReady=false and deviceSmokeTest=not-run. Artifact verification is not a device test. Publication remains blocked until a separate device validation records successful install, launch, first rendered gameplay frame, lifecycle/surface recreation, input and audio smoke tests, including a 16 KB page-size environment where applicable. Do not reinterpret status=verified as Play-ready.
+
+See the complete policy and acceptance matrix in ../IDE/AndroidStudio/DOC/06_Production_Quality_Security_and_Release.md.
