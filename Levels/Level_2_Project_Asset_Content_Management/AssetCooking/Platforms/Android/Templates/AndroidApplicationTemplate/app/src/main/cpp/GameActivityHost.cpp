@@ -2,6 +2,7 @@
 #include <GPlatform/Android/AndroidAssetProvider.h>
 #include <GPlatform/Runtime/Android/AndroidGameSessionApi.h>
 #include <GPlatform/Runtime/Android/AndroidHostCoordinator.hpp>
+#include "GPlatformAndroidDiagnostics.hpp"
 #include <game-activity/GameActivity.h>
 #include <android/choreographer.h>
 #include <android/configuration.h>
@@ -316,23 +317,34 @@ void onAppCommand(android_app* app, std::int32_t cmd) {
     if (!s || !s->host) return;
     bool ok = true;
     switch (cmd) {
-    case APP_CMD_START: ok = s->host->Apply(LifecycleEvent::Start); break;
+    case APP_CMD_START:
+        GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "activity_started");
+        ok = s->host->Apply(LifecycleEvent::Start); break;
     case APP_CMD_RESUME:
+        GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "activity_resumed");
         s->hasFrameTime = false; s->failureLogged = false;
         ok = s->host->Apply(LifecycleEvent::Resume);
         if (ok) postFrame(s);
         break;
     case APP_CMD_PAUSE:
+        GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "activity_paused");
         s->hasFrameTime = false; ok = s->host->Apply(LifecycleEvent::Pause); break;
     case APP_CMD_STOP:
+        GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "activity_stopped");
         s->hasFrameTime = false; ok = s->host->Apply(LifecycleEvent::Stop); break;
-    case APP_CMD_GAINED_FOCUS: ok = s->host->Apply(LifecycleEvent::FocusGained); break;
-    case APP_CMD_LOST_FOCUS: ok = s->host->Apply(LifecycleEvent::FocusLost); break;
+    case APP_CMD_GAINED_FOCUS:
+        GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "window_focus_gained");
+        ok = s->host->Apply(LifecycleEvent::FocusGained); break;
+    case APP_CMD_LOST_FOCUS:
+        GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "window_focus_lost");
+        ok = s->host->Apply(LifecycleEvent::FocusLost); break;
     case APP_CMD_INIT_WINDOW:
+        GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "native_surface_created");
         ok = app->window && s->host->Apply(LifecycleEvent::SurfaceCreated, app->window);
         if (ok) { s->surfaceFrameLogged = false; publishMetrics(s); postFrame(s); }
         break;
     case APP_CMD_TERM_WINDOW:
+        GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "native_surface_destroyed");
         ok = s->host->Apply(LifecycleEvent::SurfaceDestroyed); s->hasFrameTime = false; break;
     case APP_CMD_WINDOW_RESIZED:
     case APP_CMD_CONTENT_RECT_CHANGED:
