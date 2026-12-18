@@ -478,6 +478,30 @@
           },
           "cacheHit": {
             "type": "boolean"
+          },
+          "compileDurationMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "validationDurationMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "reflectionDurationMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "optimizationDurationMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "preparationDurationMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "durationMs": {
+            "type": "number",
+            "minimum": 0
           }
         },
         "additionalProperties": false
