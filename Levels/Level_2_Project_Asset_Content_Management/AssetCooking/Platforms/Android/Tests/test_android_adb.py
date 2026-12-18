@@ -96,6 +96,18 @@ class AdbContractTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "InvalidPort")
 
 
+
+    def test_logcat_filter_keeps_game_and_android_crash_evidence(self):
+        raw = (b"12-18 12:00:00.000 I OtherApp: unrelated\n"
+               b"12-18 12:00:01.000 I com.example.gplatform: game boot\n"
+               b"12-18 12:00:02.000 E AndroidRuntime: FATAL EXCEPTION\n"
+               b"java.lang.RuntimeException: crash detail\n"
+               b"12-18 12:00:03.000 I OtherApp: unrelated again\n")
+        filtered = adb._filter_logcat(raw, PACKAGE)
+        self.assertNotIn(b"OtherApp", filtered)
+        self.assertIn(b"game boot", filtered)
+        self.assertIn(b"crash detail", filtered)
+
     def test_logcat_redacts_secrets_and_email_addresses(self):
         raw = b"password=hunter2 authorization:BearerSecret user@example.com ordinary message"
         cleaned, count = adb._redact_logcat(raw)
