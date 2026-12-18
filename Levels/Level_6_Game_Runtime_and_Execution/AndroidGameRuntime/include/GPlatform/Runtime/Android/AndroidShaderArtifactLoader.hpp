@@ -203,8 +203,8 @@ struct AndroidAssetCloser {
                     "Shader asset path must remain inside the packaged shaders/ directory.");
     constexpr std::string_view pathPrefix = "shaders/";
     constexpr std::string_view pathSuffix = ".spv";
-    const bool pathMatchesId = artifact.assetPath.size() == pathPrefix.size() +
-            artifact.id.size() + pathSuffix.size() &&
+    const bool pathMatchesId = artifact.id.size() <= 128 &&
+        artifact.assetPath.size() == pathPrefix.size() + artifact.id.size() + pathSuffix.size() &&
         artifact.assetPath.substr(0, pathPrefix.size()) == pathPrefix &&
         artifact.assetPath.substr(pathPrefix.size(), artifact.id.size()) == artifact.id &&
         artifact.assetPath.substr(pathPrefix.size() + artifact.id.size()) == pathSuffix;
