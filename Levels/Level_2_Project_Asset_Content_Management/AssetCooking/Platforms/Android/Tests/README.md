@@ -45,4 +45,4 @@ Run the ADB host-side tests with:
 python -m unittest discover -s Tests -p "test_android_adb.py" -v
 ```
 
-The suite covers APK hash/ABI inventory, rejection of AAB input, package/component validation, API/ABI gates, explicit device-state handling, transfer path allowlists, port range restrictions and serial validation. These deterministic tests do not execute a real ADB server or prove USB authorization, package installation, Android Activity launch, Logcat behavior on a physical device, runtime readiness or gameplay.
+The suite covers verified build-report binding to APK path/hash/variant/export/build IDs/package/version/minSdk/signer, APK hash/ABI inventory, rejection of AAB input, package/component validation, API/ABI gates, explicit device-state handling, transfer path allowlists, port range restrictions and serial validation. These deterministic tests do not execute a real ADB server or prove USB authorization, package installation, Android Activity launch, Logcat behavior on a physical device, runtime readiness or gameplay.
