@@ -1,6 +1,6 @@
 name: Android Platform Readiness (Manual)
 
-on:
+'on':
   workflow_dispatch:
     inputs:
       abi:
