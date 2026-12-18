@@ -34,6 +34,21 @@ int main() {
     if (CheckShaderVariant(vulkanVariant, limitedVulkan) != ShaderSelectionError::MissingCapability) {
         return EXIT_FAILURE;
     }
+    const ShaderDeviceProfile wrongAbi{
+        ShaderBackend::Vulkan, 1, 1, "renderer-abi-v2", interfaceHash, availableCapabilities};
+    if (CheckShaderVariant(vulkanVariant, wrongAbi) != ShaderSelectionError::ShaderAbiMismatch) {
+        return EXIT_FAILURE;
+    }
+    constexpr std::string_view wrongInterfaceHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const ShaderDeviceProfile wrongInterface{
+        ShaderBackend::Vulkan, 1, 1, "renderer-abi-v1", wrongInterfaceHash, availableCapabilities};
+    if (CheckShaderVariant(vulkanVariant, wrongInterface) != ShaderSelectionError::InterfaceHashMismatch) {
+        return EXIT_FAILURE;
+    }
+    if (SelectShaderVariant(std::span<const ShaderVariantDescriptor>{}, vulkanDevice).error !=
+        ShaderSelectionError::EmptyCandidateSet) {
+        return EXIT_FAILURE;
+    }
     const ShaderVariantDescriptor glesVariant{
         "basic_vertex", ShaderBackend::OpenGLES, "opengles3.0", "", "300 es",
         "vert", "main", "renderer-abi-v1", interfaceHash, {}};
