@@ -14,7 +14,7 @@ This directory is the one and only authoritative home for GPlatform geometry und
 - Snapshots preserve mesh name, vertices and normals, polygon faces, edges, triangulated indices, component selections, and selection mode.
 - Undo restores the exact pre-edit snapshot; Redo restores the exact post-edit snapshot. Both operations prepare a temporary copy and publish it with a no-throw swap, so allocation failure leaves the live mesh and history cursor unchanged.
 - A commit after Undo invalidates the abandoned redo branch only after the replacement snapshots and required vector capacity have been prepared successfully; allocation failure preserves the old redo branch.
-- Capacity is configurable (default 128); oldest entries are discarded when exceeded. Capacity zero disables history.
+- Capacity is configurable (default 128); oldest entries are discarded when exceeded. Capacity zero disables history. This is an entry-count limit, not a byte budget; large-mesh tests exercise retention pressure, while strict byte-budget enforcement remains unimplemented.
 - This is an in-memory history primitive. Persistent history serialization, multi-object atomic transactions, and automatic editor command wiring are not claimed.
 
 ## Architecture and professional roadmap
