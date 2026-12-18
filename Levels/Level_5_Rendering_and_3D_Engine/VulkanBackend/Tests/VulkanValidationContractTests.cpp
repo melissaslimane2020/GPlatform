@@ -2,6 +2,7 @@
 #include <GPlatform/Renderer/Android/AndroidGraphicsBackendC.h>
 #include <AndroidShaderVariantSelector.hpp>
 #include <array>
+#include <cstring>
 #include <cstdlib>
 #include <iostream>
 
@@ -99,7 +100,8 @@ int main() {
             "2bde142ac6851b0e10c2a7e314921efa839f528c267d67fefba5d3f58e80f6a7",
             "24e525b03a2f2dd9563a7db7001d0e0ff288f35d0396e5ffb8346f197294b771", &glesProgram,
             shaderDiagnostic, sizeof(shaderDiagnostic), &shaderDiagnosticBytes) != 0 ||
-        glesProgram != 0 || shaderDiagnosticBytes == 0) {
+        glesProgram != 0 || shaderDiagnosticBytes == 0 ||
+        std::strstr(shaderDiagnostic, "initialized OpenGL ES backend") == nullptr) {
         gplatform_android_renderer_destroy(handle);
         return EXIT_FAILURE;
     }
@@ -109,7 +111,8 @@ int main() {
             sizeof(invalidSpirv), "vulkan1.1",
             "de47c9b27eb8d300dbb5f2c353e632c393262cf06340c4fa7f1b40c4cbd36f90", &shaderModule, shaderDiagnostic,
             sizeof(shaderDiagnostic), &shaderDiagnosticBytes) != 0 ||
-        shaderModule != 0 || shaderDiagnosticBytes == 0) {
+        shaderModule != 0 || shaderDiagnosticBytes == 0 ||
+        std::strstr(shaderDiagnostic, "initialized Vulkan backend") == nullptr) {
         gplatform_android_renderer_destroy(handle);
         return EXIT_FAILURE;
     }
