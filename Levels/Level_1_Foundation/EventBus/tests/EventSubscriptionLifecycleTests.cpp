@@ -1,0 +1,235 @@
+#include <GPlatform/Events/EventBus.hpp>
+
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+using namespace GPlatform::Events;
+using namespace std::chrono_literals;
+
+struct OrderedEvent { int value = 0; };
+struct ReentrantEvent { int depth = 0; };
+struct ConcurrentEvent { int value = 1; };
+struct ShutdownEvent {};
+
+int main() {
+    {
+        EventBus bus;
+        std::vector<int> order;
+        auto normal = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) { order.push_back(4); });
+        auto highFirst = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) { order.push_back(2); },
+            {EventPriority::High, false});
+        auto critical = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) { order.push_back(1); },
+            {EventPriority::Critical, false});
+        auto highSecond = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) { order.push_back(3); },
+            {EventPriority::High, false});
+
+        const auto result = bus.Publish(OrderedEvent{});
+        assert(result.status == EventStatus::Delivered);
+        assert(result.delivered == 4);
+        assert((order == std::vector<int>{1, 2, 3, 4}));
+    }
+
+    {
+        EventBus bus;
+        int calls = 0;
+        auto original = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) { ++calls; });
+        assert(original.IsActive());
+
+        EventSubscription moved(std::move(original));
+        assert(!original.IsActive());
+        assert(moved.IsActive());
+        moved.Reset();
+        moved.Reset();
+        assert(!moved.IsActive());
+        assert(bus.Publish(OrderedEvent{}).status == EventStatus::NoSubscribers);
+        assert(calls == 0);
+
+        auto first = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) { ++calls; });
+        auto replacement = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) { calls += 10; });
+        first = std::move(replacement);
+        assert(!replacement.IsActive());
+        assert(first.IsActive());
+        bus.Publish(OrderedEvent{});
+        assert(calls == 10);
+    }
+
+    {
+        EventBus bus;
+        std::atomic<int> onceCalls{0};
+        auto once = bus.Subscribe<ConcurrentEvent>(
+            [&](const ConcurrentEvent&) { onceCalls.fetch_add(1); },
+            {EventPriority::Normal, true});
+
+        std::vector<std::thread> publishers;
+        for (int i = 0; i < 8; ++i) {
+            publishers.emplace_back([&] {
+                for (int n = 0; n < 250; ++n) {
+                    (void)bus.Publish(ConcurrentEvent{});
+                }
+            });
+        }
+        for (auto& publisher : publishers) {
+            publisher.join();
+        }
+        assert(onceCalls.load() == 1);
+        assert(!once.IsActive());
+    }
+
+    {
+        EventBus bus;
+        std::vector<int> calls;
+        EventSubscription late;
+        auto first = bus.Subscribe<ReentrantEvent>(
+            [&](const ReentrantEvent& event) {
+                calls.push_back(event.depth == 0 ? 10 : 11);
+                if (event.depth == 0) {
+                    late = bus.Subscribe<ReentrantEvent>(
+                        [&](const ReentrantEvent&) { calls.push_back(20); });
+                    (void)bus.Publish(ReentrantEvent{1});
+                }
+            });
+
+        const auto result = bus.Publish(ReentrantEvent{});
+        assert(result.delivered == 1);
+        // The outer dispatch uses its original snapshot. The nested dispatch
+        // observes the subscription created by the first callback.
+        assert((calls == std::vector<int>{10, 11, 20}));
+    }
+
+    {
+        EventBus bus;
+        int laterCalls = 0;
+        EventSubscription later;
+        auto first = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) { later.Reset(); });
+        later = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) { ++laterCalls; });
+
+        const auto result = bus.Publish(OrderedEvent{});
+        assert(result.delivered == 1);
+        assert(laterCalls == 0);
+        assert(!later.IsActive());
+    }
+
+    {
+        EventBus bus;
+        int selfCalls = 0;
+        EventSubscription self;
+        self = bus.Subscribe<ReentrantEvent>(
+            [&](const ReentrantEvent&) {
+                ++selfCalls;
+                self.Reset();
+            });
+
+        (void)bus.Publish(ReentrantEvent{});
+        (void)bus.Publish(ReentrantEvent{});
+        assert(selfCalls == 1);
+        assert(!self.IsActive());
+    }
+
+    {
+        EventBus bus;
+        int healthyCalls = 0;
+        auto failing = bus.Subscribe<OrderedEvent>(
+            [](const OrderedEvent&) {
+                throw std::runtime_error("expected listener failure");
+            });
+        auto healthy = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) { ++healthyCalls; });
+
+        const auto result = bus.Publish(OrderedEvent{});
+        assert(result.status == EventStatus::ListenerFailed);
+        assert(result.delivered == 1);
+        assert(result.message == "expected listener failure");
+        assert(healthyCalls == 1);
+        assert(bus.Metrics().failed == 1);
+    }
+
+    {
+        EventBus bus(EventBusConfig{
+            EventQueuePolicy{4096, QueueOverflow::RejectNewest}, 2, true});
+        std::atomic<std::uint64_t> delivered{0};
+        std::vector<std::thread> publishers;
+
+        for (int i = 0; i < 6; ++i) {
+            publishers.emplace_back([&] {
+                for (int n = 0; n < 500; ++n) {
+                    (void)bus.Publish(ConcurrentEvent{});
+                }
+            });
+        }
+
+        for (int i = 0; i < 3; ++i) {
+            publishers.emplace_back([&] {
+                for (int n = 0; n < 200; ++n) {
+                    auto subscription = bus.Subscribe<ConcurrentEvent>(
+                        [&](const ConcurrentEvent&) {
+                            delivered.fetch_add(1, std::memory_order_relaxed);
+                        });
+                    (void)bus.Publish(ConcurrentEvent{});
+                    subscription.Reset();
+                }
+            });
+        }
+
+        for (auto& publisher : publishers) {
+            publisher.join();
+        }
+        assert(delivered.load() > 0);
+        bus.Shutdown();
+        assert(bus.Snapshot().state == EventBusState::Stopped);
+        assert(bus.Snapshot().subscriptions == 0);
+    }
+
+    {
+        EventBus bus;
+        std::atomic<bool> callbackEntered{false};
+        std::atomic<bool> callbackRejectedSubscribe{false};
+        std::thread publisher([&] {
+            (void)bus.Publish(ShutdownEvent{});
+        });
+
+        auto blocker = bus.Subscribe<ShutdownEvent>(
+            [&](const ShutdownEvent&) {
+                callbackEntered.store(true, std::memory_order_release);
+                while (bus.Snapshot().state != EventBusState::Stopping) {
+                    std::this_thread::yield();
+                }
+
+                try {
+                    auto rejected = bus.Subscribe<ShutdownEvent>(
+                        [](const ShutdownEvent&) {});
+                    (void)rejected;
+                } catch (const std::runtime_error&) {
+                    callbackRejectedSubscribe.store(
+                        true, std::memory_order_release);
+                }
+            });
+
+        // Publish only after registration is complete.
+        while (!callbackEntered.load(std::memory_order_acquire)) {
+            (void)bus.Publish(ShutdownEvent{});
+            std::this_thread::yield();
+        }
+
+        std::thread shutdown([&] { bus.Shutdown(); });
+        shutdown.join();
+        publisher.join();
+
+        assert(callbackRejectedSubscribe.load(std::memory_order_acquire));
+        assert(bus.Snapshot().state == EventBusState::Stopped);
+    }
+
+    return 0;
+}
