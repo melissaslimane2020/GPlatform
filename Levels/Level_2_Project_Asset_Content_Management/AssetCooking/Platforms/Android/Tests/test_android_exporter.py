@@ -199,11 +199,19 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("gplatform_android_audio_abi_version", host)
         self.assertIn("gplatform_android_audio_pause", host)
         self.assertIn("gplatform_android_audio_set_focus", host)
+        self.assertIn("gplatform_android_runtime_get_api", host)
+        self.assertIn("AndroidHostCoordinator", host)
+        self.assertIn("on_input_event", host)
+        self.assertIn("APP_CMD_CONFIG_CHANGED", host)
+        self.assertIn("GPLATFORM_ANDROID_RUNTIME_READY", host)
+        self.assertIn("gplatform/gplatform-runtime-manifest.json", host)
         self.assertIn("APP_CMD_GAINED_FOCUS", host)
         self.assertIn("APP_CMD_TERM_WINDOW", host)
         self.assertIn("gplatform_android_asset_open", host)
         self.assertTrue((output / "app/src/main/cpp/AndroidAssetProvider.cpp").is_file())
         self.assertTrue((output / "app/src/main/cpp/include/GPlatform/Android/AndroidAssetProvider.h").is_file())
+        self.assertTrue((output / "app/src/main/cpp/include/GPlatform/Runtime/Android/AndroidGameSessionApi.h").is_file())
+        self.assertTrue((output / "app/src/main/cpp/include/GPlatform/Runtime/Android/AndroidHostCoordinator.hpp").is_file())
         self.assertTrue((output / "app/src/main/assets/gplatform/gplatform-runtime-manifest.json").is_file())
         self.assertEqual((output / "app/src/main/assets/gplatform/assets/scene.bin").read_bytes(), self.payloads["assets/scene.bin"])
         self.assertTrue((output / "app/src/main/assets/gplatform/project/Scenes/main.gscene").is_file())
@@ -225,6 +233,17 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn('part.empty()', source)
         self.assertIn('AAssetManager_open', source)
         self.assertIn('AAsset_seek64', source)
+
+    def test_rejects_runtime_artifact_without_the_level6_gameactivity_abi_name(self):
+        source = self.root / "native/arm64-v8a/libwrong_runtime.so"
+        source.write_bytes(b"runtime-library")
+        record = self.manifest["nativeLibraries"]["arm64-v8a"][0]
+        record["name"] = source.name
+        record["path"] = "arm64-v8a/" + source.name
+        record["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+        self.save()
+        with self.assertRaisesRegex(exporter.ExportError, "must provide exactly one Level 6 runtime library named libgplatform_runtime.so"):
+            exporter.generate(self.manifest_path, self.root / "generated")
 
     def test_rejects_toolchain_drift_from_repository_lock(self):
         self.manifest["android"]["toolchain"]["gradle"] = "9.6"

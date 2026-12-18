@@ -46,7 +46,7 @@ typedef struct GpAndroidInputEventV1 {
 
 typedef struct GpAndroidDisplayMetricsV1 {
     uint32_t struct_size;
-    uint32_t surface_generation;
+    uint64_t surface_generation;
     int32_t pixel_width;
     int32_t pixel_height;
     int32_t density_dpi;

@@ -132,6 +132,10 @@ def validate(m, path):
             require(target_name not in cmake_targets, f"native library names collide as CMake targets for {abi}: {name}")
             cmake_targets.add(target_name)
             require(isinstance(role, str) and role in ROLES and lib.get("ownerLevel") == ROLES[role], f"native library {name} has incorrect ownerLevel for role {role}")
+    for abi, libs in native_map.items():
+        runtime_libraries = [item for item in libs if item.get("role") == "runtime"]
+        require(len(runtime_libraries) == 1 and runtime_libraries[0].get("name") == "libgplatform_runtime.so",
+                f"{abi} must provide exactly one Level 6 runtime library named libgplatform_runtime.so exporting the AndroidGameSessionApi v1 contract")
     shader_ids = set()
     for shader in m["shaderArtifacts"]:
         require(isinstance(shader, dict), "shader artifact entries must be objects")
@@ -279,6 +283,13 @@ def generate(manifest_path, output):
         native_include.mkdir(parents=True, exist_ok=True)
         shutil.copy2(asset_provider_header, native_include / asset_provider_header.name)
         shutil.copy2(asset_provider_source, cpp / asset_provider_source.name)
+        runtime_contract_root = repository_root / "Levels/Level_6_Game_Runtime_and_Execution/AndroidGameRuntime/include/GPlatform/Runtime/Android"
+        runtime_include = cpp / "include/GPlatform/Runtime/Android"
+        runtime_include.mkdir(parents=True, exist_ok=True)
+        for header_name in ("AndroidLifecycleState.hpp", "AndroidHostCoordinator.hpp", "AndroidGameSessionApi.h"):
+            source_header = runtime_contract_root / header_name
+            require(source_header.is_file(), f"Level 6 Android runtime contract header is missing: {header_name}")
+            shutil.copy2(source_header, runtime_include / header_name)
         abis = ", ".join(json.dumps(x) for x in m["android"]["abis"])
         write(stage / "settings.gradle.kts", 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "GPlatformExport"\ninclude(":app")\n')
         write(stage / "build.gradle.kts", f'plugins {{ id("com.android.application") version "{m["android"]["toolchain"]["agp"]}" apply false }}\n')
@@ -333,191 +344,12 @@ public final class GPlatformGameActivity extends GameActivity {{
  static {{ System.loadLibrary("gplatform_android_game"); }}
 }}
 ''')
-        write(cpp / "GameActivityHost.cpp", '''#include <game-activity/native_app_glue/android_native_app_glue.h>
-#include <GPlatform/Android/AndroidAssetProvider.h>
-#include <android/choreographer.h>
-#include <android/log.h>
-#include <android/native_window.h>
-#include <dlfcn.h>
-#include <cstdint>
-#include <string>
+        host_template = template_root / "app/src/main/cpp/GameActivityHost.cpp"
+        require(host_template.is_file(), "Level 2 GameActivity host template is missing.")
+        shutil.copy2(host_template, cpp / "GameActivityHost.cpp")
 
-namespace {
-constexpr char kLogTag[] = "GPlatformAndroidHost";
-using RendererVersion = uint32_t (*)();
-using AudioVersion = uint32_t (*)();
-using AudioCreate = void* (*)();
-using AudioDestroy = void (*)(void*);
-using AudioAction = int32_t (*)(void*);
-using AudioFocus = int32_t (*)(void*, int32_t);
-using RendererCreate = void* (*)();
-using RendererDestroy = void (*)(void*);
-using RendererAttach = int32_t (*)(void*, ANativeWindow*, int32_t);
-using RendererDetach = void (*)(void*);
-using RendererResize = int32_t (*)(void*, ANativeWindow*);
-using RendererPresent = int32_t (*)(void*, float, float, float, float);
-using RendererError = const char* (*)(void*);
-struct HostState final {
- android_app* app{};
- AChoreographer* choreographer{};
- void* rendererLibrary{};
- void* renderer{};
- void* audioLibrary{};
- void* audio{};
- AudioDestroy destroyAudio{};
- AudioAction startAudio{};
- AudioAction pauseAudio{};
- AudioAction resumeAudio{};
- AudioAction stopAudio{};
- AudioFocus setAudioFocus{};
- RendererDestroy destroyRenderer{};
- RendererAttach attachWindow{};
- RendererDetach detachWindow{};
- RendererResize resizeRenderer{};
- RendererPresent presentClear{};
- RendererError lastError{};
- bool resumed{false};
- bool surfaceAvailable{false};
- bool framePosted{false};
- std::uint64_t surfaceGeneration{0};
- GpAndroidAssetStore assetStore{};
-};
-void post_frame(HostState* state);
-void on_frame(long frameTimeNanos, void* context) {
- auto* state = static_cast<HostState*>(context);
- if (!state) return;
- state->framePosted = false;
- if (!state->app || state->app->destroyRequested || !state->resumed ||
-     !state->surfaceAvailable || !state->renderer || !state->presentClear) return;
- if (!state->presentClear(state->renderer, 0.025f, 0.035f, 0.055f, 1.0f)) {
-  const std::string error = state->lastError ? state->lastError(state->renderer) : "renderer present failed";
-  if (state->resizeRenderer && state->app->window &&
-      state->resizeRenderer(state->renderer, state->app->window)) {
-   __android_log_print(ANDROID_LOG_WARN, kLogTag, "Renderer surface recreated after presentation failure: %s", error.c_str());
-   post_frame(state);
-   return;
-  }
-  __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Renderer presentation stopped: %s", error.c_str());
-  return;
- }
- post_frame(state);
-}
-void post_frame(HostState* state) {
- if (!state || state->framePosted || !state->resumed || !state->surfaceAvailable ||
-     !state->renderer || !state->choreographer) return;
- state->framePosted = true;
- AChoreographer_postFrameCallback(state->choreographer, on_frame, state);
-}
-void on_app_command(android_app* app, std::int32_t command) {
- auto* state = static_cast<HostState*>(app->userData);
- if (!state) return;
- switch (command) {
- case APP_CMD_RESUME:
-  state->resumed = true;
-  if (state->audio && state->startAudio && state->startAudio(state->audio) && state->resumeAudio)
-   (void)state->resumeAudio(state->audio);
-  post_frame(state);
-  break;
- case APP_CMD_PAUSE:
- case APP_CMD_STOP:
-  state->resumed = false;
-  if (state->audio && state->pauseAudio) (void)state->pauseAudio(state->audio);
-  break;
- case APP_CMD_INIT_WINDOW:
-  if (state->surfaceAvailable) break;
-  if (state->surfaceGeneration != UINT64_MAX) ++state->surfaceGeneration;
-  if (app->window && state->renderer && state->attachWindow) {
-   state->surfaceAvailable = state->attachWindow(state->renderer, app->window, 1) != 0;
-   if (!state->surfaceAvailable) {
-    const char* error = state->lastError ? state->lastError(state->renderer) : "renderer attach failed";
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Native window attach failed: %s", error ? error : "unknown error");
-   } else post_frame(state);
-  }
-  break;
- case APP_CMD_TERM_WINDOW:
-  state->surfaceAvailable = false;
-  if (state->renderer && state->detachWindow) state->detachWindow(state->renderer);
-  break;
- case APP_CMD_GAINED_FOCUS:
-  if (state->audio && state->setAudioFocus) (void)state->setAudioFocus(state->audio, 1);
-  break;
- case APP_CMD_LOST_FOCUS:
-  if (state->audio && state->setAudioFocus) (void)state->setAudioFocus(state->audio, 0);
-  break;
- default:
-  break;
- }
-}
-} // namespace
+        cmake = ['cmake_minimum_required(VERSION 3.22.1)', 'project(GPlatformExport LANGUAGES C CXX)', 'if(NOT ANDROID)', ' message(FATAL_ERROR "Use the Android NDK CMake toolchain")', 'endif()', 'find_package(game-activity REQUIRED CONFIG)', 'add_library(gplatform_android_game SHARED GameActivityHost.cpp AndroidAssetProvider.cpp)', 'target_compile_features(gplatform_android_game PRIVATE cxx_std_20)', 'target_compile_options(gplatform_android_game PRIVATE -Wall -Wextra -Wpedantic)', 'target_include_directories(gplatform_android_game PRIVATE include)', 'target_link_options(gplatform_android_game PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-u,Java_com_google_androidgamesdk_GameActivity_initializeNativeCode")', 'target_link_libraries(gplatform_android_game PRIVATE game-activity::game-activity_static android log dl)']
 
-extern "C" void android_main(android_app* app) {
- if (!app) return;
- app_dummy();
- HostState state{};
- state.app = app;
- state.choreographer = AChoreographer_getInstance();
- state.assetStore = gplatform_android_asset_store_create(app->activity ? app->activity->assetManager : nullptr);
- if (state.assetStore) {
-  GpAndroidAsset manifest = gplatform_android_asset_open(state.assetStore, "gplatform-runtime-manifest.json");
-  if (manifest) {
-   const auto manifestBytes = gplatform_android_asset_size(manifest);
-   __android_log_print(ANDROID_LOG_INFO, kLogTag, "Packaged Level 2 runtime manifest opened (%lld bytes).", static_cast<long long>(manifestBytes));
-   gplatform_android_asset_close(manifest);
-  } else __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Packaged Level 2 runtime manifest is missing.");
- } else __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Android AssetManager is unavailable.");
- state.rendererLibrary = dlopen("libgplatform_renderer.so", RTLD_NOW | RTLD_LOCAL);
- state.audioLibrary = dlopen("libgplatform_audio.so", RTLD_NOW | RTLD_LOCAL);
- if (state.rendererLibrary) {
-  auto version = reinterpret_cast<RendererVersion>(dlsym(state.rendererLibrary, "gplatform_android_renderer_abi_version"));
-  auto create = reinterpret_cast<RendererCreate>(dlsym(state.rendererLibrary, "gplatform_android_renderer_create"));
-  state.destroyRenderer = reinterpret_cast<RendererDestroy>(dlsym(state.rendererLibrary, "gplatform_android_renderer_destroy"));
-  state.attachWindow = reinterpret_cast<RendererAttach>(dlsym(state.rendererLibrary, "gplatform_android_renderer_attach_window"));
-  state.detachWindow = reinterpret_cast<RendererDetach>(dlsym(state.rendererLibrary, "gplatform_android_renderer_detach_window"));
-  state.resizeRenderer = reinterpret_cast<RendererResize>(dlsym(state.rendererLibrary, "gplatform_android_renderer_resize"));
-  state.presentClear = reinterpret_cast<RendererPresent>(dlsym(state.rendererLibrary, "gplatform_android_renderer_present_clear"));
-  state.lastError = reinterpret_cast<RendererError>(dlsym(state.rendererLibrary, "gplatform_android_renderer_last_error"));
-  if (version && version() == 1 && create && state.destroyRenderer && state.attachWindow && state.detachWindow && state.resizeRenderer && state.presentClear)
-   state.renderer = create();
- }
- if (state.audioLibrary) {
-  auto version = reinterpret_cast<AudioVersion>(dlsym(state.audioLibrary, "gplatform_android_audio_abi_version"));
-  auto create = reinterpret_cast<AudioCreate>(dlsym(state.audioLibrary, "gplatform_android_audio_create"));
-  state.destroyAudio = reinterpret_cast<AudioDestroy>(dlsym(state.audioLibrary, "gplatform_android_audio_destroy"));
-  state.startAudio = reinterpret_cast<AudioAction>(dlsym(state.audioLibrary, "gplatform_android_audio_start"));
-  state.pauseAudio = reinterpret_cast<AudioAction>(dlsym(state.audioLibrary, "gplatform_android_audio_pause"));
-  state.resumeAudio = reinterpret_cast<AudioAction>(dlsym(state.audioLibrary, "gplatform_android_audio_resume"));
-  state.stopAudio = reinterpret_cast<AudioAction>(dlsym(state.audioLibrary, "gplatform_android_audio_stop"));
-  state.setAudioFocus = reinterpret_cast<AudioFocus>(dlsym(state.audioLibrary, "gplatform_android_audio_set_focus"));
-  if (version && version() == 1 && create && state.destroyAudio && state.startAudio && state.pauseAudio && state.resumeAudio && state.stopAudio && state.setAudioFocus)
-   state.audio = create();
- }
- app->userData = &state;
- app->onAppCmd = on_app_command;
- android_app_set_key_event_filter(app, nullptr);
- android_app_set_motion_event_filter(app, nullptr);
- if (!state.renderer)
-  __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Level 5 renderer artifact/libgplatform_renderer.so is missing or does not expose the required ABI.");
- if (!state.audio)
-  __android_log_print(ANDROID_LOG_WARN, kLogTag, "Level 7 audio artifact/libgplatform_audio.so is missing or does not expose the required ABI.");
- while (app->destroyRequested == 0) {
-  int events = 0;
-  android_poll_source* source = nullptr;
-  const int result = ALooper_pollOnce(-1, nullptr, &events, reinterpret_cast<void**>(&source));
-  if (result >= 0 && source) source->process(app, source);
- }
- state.resumed = false;
- state.surfaceAvailable = false;
- if (state.renderer && state.destroyRenderer) state.destroyRenderer(state.renderer);
- if (state.rendererLibrary) dlclose(state.rendererLibrary);
- if (state.audio && state.stopAudio) (void)state.stopAudio(state.audio);
- if (state.audio && state.destroyAudio) state.destroyAudio(state.audio);
- if (state.audioLibrary) dlclose(state.audioLibrary);
- if (state.assetStore) gplatform_android_asset_store_destroy(state.assetStore);
- app->onAppCmd = nullptr;
- app->userData = nullptr;
-}
-''')
-        cmake = ['cmake_minimum_required(VERSION 3.22.1)', 'project(GPlatformExport LANGUAGES C CXX)', 'if(NOT ANDROID)', ' message(FATAL_ERROR "Use the Android NDK CMake toolchain")', 'endif()', 'find_package(game-activity REQUIRED CONFIG)', 'add_library(gplatform_android_game SHARED GameActivityHost.cpp AndroidAssetProvider.cpp)', 'target_compile_features(gplatform_android_game PRIVATE cxx_std_20)', 'target_include_directories(gplatform_android_game PRIVATE include)', 'target_link_options(gplatform_android_game PRIVATE "-Wl,-z,max-page-size=16384")', 'target_link_libraries(gplatform_android_game PRIVATE game-activity::game-activity_static android log dl)']
         for abi, libs in m["nativeLibraries"].items():
             for lib in libs:
                 target = re.sub(r"[^A-Za-z0-9_]", "_", lib["name"][:-3])
@@ -554,7 +386,7 @@ extern "C" void android_main(android_app* app) {
         external_signing_ready = all(os.environ.get(key) for key in ("GPLATFORM_ANDROID_KEYSTORE", "GPLATFORM_ANDROID_KEYSTORE_PASSWORD", "GPLATFORM_ANDROID_KEY_ALIAS", "GPLATFORM_ANDROID_KEY_PASSWORD")) and Path(os.environ["GPLATFORM_ANDROID_KEYSTORE"]).is_file() if signing_policy == "external" else False
         signing_ready = signing_policy == "debug" or (signing_policy == "external" and external_signing_ready)
         signing_diagnostic = ("Gradle debug keystore is used; this is not a release signing identity." if signing_policy == "debug" else "External keystore and signing environment are configured." if external_signing_ready else "External keystore/password/alias environment variables and an existing keystore file are required." if signing_policy == "external" else "Unsigned policy intentionally leaves release outputs unsigned; signing must be completed separately.")
-        report = {"schema": "gplatform.android-project-generation-report.v1", "status": "generated", "exportId": m["exportId"], "projectId": m["project"]["id"], "output": str(output), "abis": m["android"]["abis"], "rendererBackend": m["renderer"]["backend"], "buildVariant": m["build"]["variant"], "gradleTask": "assemble" + m["build"]["variant"].capitalize(), "signingPolicy": m["build"]["signingPolicy"], "signingReady": signing_ready, "signingDiagnostic": signing_diagnostic, "assetCount": len(m["assets"]["dependencies"]), "shaderCount": len(shader_manifest), "gradleWrapperStatus": wrapper, "gradleWrapperDiagnostic": wrapper_message, "gradleWrapperSource": "official-verified-artifact", "gradleWrapperJarSha256": wrapper_info["jarSha256"], "gradleDistributionSha256": wrapper_info["distributionSha256"], "toolchain": toolchain_report(m, stage), "integrationReady": not missing, "missingNativeIntegrationRoles": missing, "missingNativeIntegrationRolesByAbi": missing_by_abi, "playableRuntimeReady": False, "playableRuntimeDiagnostic": "Generation is not proof of Level 6 runtime composition with Level 5 rendering, Level 7 audio and the Level 2 asset provider."}
+        report = {"schema": "gplatform.android-project-generation-report.v1", "status": "generated", "exportId": m["exportId"], "projectId": m["project"]["id"], "output": str(output), "abis": m["android"]["abis"], "rendererBackend": m["renderer"]["backend"], "buildVariant": m["build"]["variant"], "gradleTask": "assemble" + m["build"]["variant"].capitalize(), "signingPolicy": m["build"]["signingPolicy"], "signingReady": signing_ready, "signingDiagnostic": signing_diagnostic, "assetCount": len(m["assets"]["dependencies"]), "shaderCount": len(shader_manifest), "gradleWrapperStatus": wrapper, "gradleWrapperDiagnostic": wrapper_message, "gradleWrapperSource": "official-verified-artifact", "gradleWrapperJarSha256": wrapper_info["jarSha256"], "gradleDistributionSha256": wrapper_info["distributionSha256"], "toolchain": toolchain_report(m, stage), "integrationReady": not missing, "missingNativeIntegrationRoles": missing, "missingNativeIntegrationRolesByAbi": missing_by_abi, "playableRuntimeReady": False, "playableRuntimeDiagnostic": "Generation is not proof of a device session. The host requires libgplatform_runtime.so implementing AndroidGameSessionApi v1; this repository does not yet provide the game-specific runtime implementation, and Level 5 Android presentation is still a surface clear rather than scene rendering."}
         write(stage / "gplatform-generation-report.json", json.dumps(report, indent=2, ensure_ascii=False))
         write(stage / ".gitignore", ".gradle/\nbuild/\n**/build/\nlocal.properties\n*.jks\n*.keystore\n.idea/\n")
         write(stage / "README-GPlatform-Export.md", "# Generated GPlatform Android project\n\nGradle is the build authority. Android Studio is optional. SDK/NDK/JDK/CMake and signing credentials remain external. For external signing, set GPLATFORM_ANDROID_KEYSTORE, GPLATFORM_ANDROID_KEYSTORE_PASSWORD, GPLATFORM_ANDROID_KEY_ALIAS and GPLATFORM_ANDROID_KEY_PASSWORD in the build environment. Never put these secrets in the export manifest or source control. A generated project is not evidence of a playable game.\n")
