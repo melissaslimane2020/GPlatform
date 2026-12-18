@@ -57,9 +57,9 @@ instance activation. GPU-Assisted is reported as configured, not as universal
 proof of hardware/driver instrumentation support. GLES fallback never reports
 Vulkan validation as active.
 
-Level 2 owns the reviewed layer lock, APK hash/signature/ELF/manifest/license
-verification, exact-serial per-app injection session, device-setting snapshot
-and restoration, and Release APK/AAB exclusion. See
+Level 2 owns the reviewed Khronos archive lock, archive/license/per-ABI ELF
+verification, exact-serial app-private layer provisioning, device-setting
+snapshot and restoration, and Release APK/AAB exclusion. See
 `../../../Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/ANDROID_VULKAN_VALIDATION.md`
 for the operational workflow (resolve the relative path from the repository
 root when navigating).
