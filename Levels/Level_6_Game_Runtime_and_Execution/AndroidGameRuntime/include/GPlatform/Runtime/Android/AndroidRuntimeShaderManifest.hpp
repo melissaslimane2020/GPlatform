@@ -381,17 +381,24 @@ public:
                 const auto* path = shader_manifest_detail::String(item, "path");
                 const auto* target = shader_manifest_detail::String(item, "targetEnvironment");
                 const auto* targetAlias = shader_manifest_detail::String(item, "target");
-                if (!target) target = targetAlias;
-                if (target && targetAlias && *target != *targetAlias) {
+                if (!target || !targetAlias) {
+                    error = "Runtime shader artifact must declare target and targetEnvironment.";
+                    return false;
+                }
+                if (*target != *targetAlias) {
                     error = "Runtime shader target and targetEnvironment disagree.";
                     return false;
                 }
                 const auto* stage = shader_manifest_detail::String(item, "stage");
                 const auto* entry = shader_manifest_detail::String(item, "entryPoint");
                 const auto* sha = shader_manifest_detail::String(item, "sha256");
+                const auto* sourceHash = shader_manifest_detail::String(item, "sourceHash");
+                const auto* compiler = shader_manifest_detail::String(item, "compiler");
+                const auto* compilerVersion = shader_manifest_detail::String(item, "compilerVersion");
                 const auto size = shader_manifest_detail::Unsigned(item, "sizeBytes");
-                if (!id || !itemBackend || !path || !target || !stage || !entry || !sha || !size) {
-                    error = "Runtime shader artifact is missing id/backend/path/target/stage/entryPoint/sha256/sizeBytes.";
+                if (!id || !itemBackend || !path || !stage || !entry || !sha ||
+                    !sourceHash || !compiler || !compilerVersion || !size) {
+                    error = "Runtime shader artifact is missing required identity, target, compiler, hash or size metadata.";
                     return false;
                 }
                 artifact.id = *id;
@@ -406,7 +413,9 @@ public:
                 if (artifact.id.size() > 128 ||
                     !GPlatform::Renderer::Shaders::Android::IsStableShaderId(artifact.id) || artifact.backend != parsed.m_backend ||
                     !detail::IsSafeShaderAssetPath(artifact.assetPath) ||
-                    !GPlatform::Renderer::Shaders::Android::IsSha256Hex(artifact.sha256) || artifact.sizeBytes == 0 ||
+                    !GPlatform::Renderer::Shaders::Android::IsSha256Hex(artifact.sha256) ||
+                    !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*sourceHash) ||
+                    compiler->empty() || compilerVersion->empty() || artifact.sizeBytes == 0 ||
                     artifact.sizeBytes > 16u * 1024u * 1024u) {
                     error = "Runtime shader artifact contains unsafe identity, backend, path, hash or size metadata.";
                     return false;
@@ -418,6 +427,10 @@ public:
                 }
 
                 const auto* capsValue = shader_manifest_detail::Member(item, "requiredCapabilities");
+                if (!capsValue) {
+                    error = "Runtime shader artifact must declare requiredCapabilities.";
+                    return false;
+                }
                 if (capsValue) {
                     const auto* caps = std::get_if<shader_manifest_detail::JsonValue::Array>(&capsValue->value);
                     if (!caps || caps->size() > 256) {
@@ -445,12 +458,35 @@ public:
                     const auto* abi = shader_manifest_detail::String(item, "engineShaderAbiVersion");
                     const auto* interfaceHash = shader_manifest_detail::String(item, "interfaceHash");
                     const auto* contractSchema = shader_manifest_detail::String(item, "interfaceContractSchema");
+                    const auto* contractHash = shader_manifest_detail::String(item, "interfaceContractSha256");
+                    const auto* compilerHash = shader_manifest_detail::String(item, "compilerBinarySha256");
+                    const auto* validatorHash = shader_manifest_detail::String(item, "validatorBinarySha256");
+                    const auto* reflectorHash = shader_manifest_detail::String(item, "reflectorBinarySha256");
+                    const auto* reflectionValue = shader_manifest_detail::Member(item, "reflection");
+                    const auto* reflection = reflectionValue
+                        ? std::get_if<shader_manifest_detail::JsonValue::Object>(&reflectionValue->value) : nullptr;
+                    const bool supportedTarget = artifact.targetEnvironment == "vulkan1.0" ||
+                        artifact.targetEnvironment == "vulkan1.1" ||
+                        artifact.targetEnvironment == "vulkan1.2" ||
+                        artifact.targetEnvironment == "vulkan1.3";
+                    const bool supportedSpirv = spirv && (*spirv == "spv1.0" || *spirv == "spv1.3" ||
+                        *spirv == "spv1.4" || *spirv == "spv1.5" || *spirv == "spv1.6");
+                    const bool supportedStage = artifact.stage == "vert" || artifact.stage == "frag" ||
+                        artifact.stage == "comp" || artifact.stage == "geom" || artifact.stage == "tesc" ||
+                        artifact.stage == "tese" || artifact.stage == "mesh" || artifact.stage == "task";
                     if (!spirv || !abi || !interfaceHash || !contractSchema ||
                         *contractSchema != "gplatform.shader-interface-contract.v1" ||
-                        !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*interfaceHash) || abi->empty() || abi->size() > 64 ||
+                        !contractHash || !compilerHash || !validatorHash || !reflectorHash || !reflection ||
+                        !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*interfaceHash) ||
+                        !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*contractHash) ||
+                        !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*compilerHash) ||
+                        !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*validatorHash) ||
+                        !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*reflectorHash) ||
+                        !supportedTarget || !supportedSpirv || !supportedStage ||
+                        !GPlatform::Renderer::Shaders::Android::IsIdentifier(artifact.entryPoint) ||
+                        abi->empty() || abi->size() > 64 ||
                         artifact.sizeBytes < 20 || artifact.sizeBytes % 4u != 0 ||
-                        artifact.assetPath != "shaders/" + artifact.id + ".spv" ||
-                        artifact.targetEnvironment.rfind("vulkan", 0) != 0) {
+                        artifact.assetPath != "shaders/" + artifact.id + ".spv") {
                         error = "Vulkan runtime shader artifact lacks valid SPIR-V, ABI or interface metadata.";
                         return false;
                     }
