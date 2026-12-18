@@ -423,6 +423,13 @@ int main()
     replacement.Close();
     replacement.Close();
     if (scopedSync.Stats().consumers != 0) return 46;
+    auto concurrentClose = scopedSync.Subscribe("concurrent-close",
+        [](const World&, const SceneRuntimeSyncContext&) {});
+    std::thread firstCloser([&] { concurrentClose.Close(); });
+    std::thread secondCloser([&] { concurrentClose.Close(); });
+    firstCloser.join();
+    secondCloser.join();
+    if (concurrentClose.IsOpen() || scopedSync.Stats().consumers != 0) return 50;
 
     // Closing from another thread waits for an in-flight callback. The
     // callback gate prevents a second invocation after Close returns.
