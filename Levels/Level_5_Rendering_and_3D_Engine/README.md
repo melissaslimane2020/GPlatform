@@ -8,7 +8,7 @@ representations and GPU resources through frame submission, composition, and
 presentation.
 
 **Level 5 is not a single renderer module.** The current implementation is
-distributed across four separately owned modules: **Direct3D11RenderCore**,
+distributed across five separately owned modules: **Direct3D11RenderCore**,
 **ModelRendering**, **RuntimeRenderer**, and **Viewport3D**. They have distinct
 responsibilities and integration contracts. ModelRendering is the model/mesh
 submission subsystem, not the sole implementation or owner of all Level 5
@@ -53,6 +53,7 @@ Each is the sole authoritative home for the responsibility described.
 | System | Module | Responsibility and ownership | Current integration |
 |---|---|---|---|
 | **System 43 — Direct3D 11 Render Core** | [Direct3D11RenderCore/](./Direct3D11RenderCore/README.md) | Owns the shared D3D11 device and immediate context, DXGI swap chain, back-buffer/depth targets, frame begin/present/resize, low-level buffer/texture/view creation, device-loss recovery callbacks, and GPU submission/resource-retirement lifetime queue. | Consumed by ModelRendering, RuntimeRenderer, and Viewport3D. Its public contracts are in `Direct3D11RenderCore/include/GPlatform/Renderer/`. |
+| **Direct3D 12 Backend** | [Direct3D12Backend/](./Direct3D12Backend/README.md) | Owns an independent D3D12 device, direct command queue, fence/event synchronization, upload-buffer resources, generation-checked handles, and fence-deferred resource retirement. Publishes the shared `IRenderBackend` contract and a D3D11 adapter. | Independently buildable as `GPlatformRenderingBackend`; not yet wired into the editor/player presentation or model-rendering consumers. |
 | **System 45 — Model Rendering** | [ModelRendering/](./ModelRendering/README.md) | Owns scene/model draw preparation and submission, preview mesh upload, GPU vertex/index resources, model/material/texture GPU representations, and renderer-side model resource maps. | Exposes `D3D11SceneRenderer`, which is constructed with a reference to the shared D3D11RenderCore and used by RuntimeRenderer and Viewport3D. |
 | **System 49 — Runtime Renderer** | [RuntimeRenderer/](./RuntimeRenderer/README.md) | Owns standalone game/player rendering orchestration, runtime asset synchronization, runtime frame rendering/resize/shutdown, and the `GPlatformPlayer` host targets. | `D3D11RuntimeRenderer` composes D3D11RenderCore, D3D11SceneRenderer, and RuntimeAssetResolver. The player host owns the window/message loop and invokes the renderer. |
 | **System 48 — 3D Viewport** | [Viewport3D/](./Viewport3D/README.md) | Owns the editor's native 3D viewport window, camera interaction, scene/model picking and selection, transform gizmos, editor overlays, preview integration, and viewport-specific rendering lifecycle. | `D3D11Viewport` composes D3D11RenderCore, D3D11SceneRenderer, and D3D11VideoFramePresenter. The editor host owns and invokes the viewport; it is not a second viewport implementation. |
@@ -66,6 +67,12 @@ Each is the sole authoritative home for the responsibility described.
   - Build target: `GPlatformD3D11RenderCore`.
   - The render core provides a D3D11 backend foundation. It is not the scene
     renderer, editor viewport, runtime host, or a complete render graph.
+
+- **Direct3D12Backend**
+  - Public backend-neutral API: `Direct3D12Backend/include/GPlatform/Renderer/IRenderBackend.hpp`.
+  - Native D3D12 API: `D3D12Backend.hpp` and `D3D12Backend.cpp`; D3D11 compatibility adapter: `D3D11BackendAdapter.hpp` and `.cpp`.
+  - Build target: `GPlatformRenderingBackend` (depends on `GPlatformD3D11RenderCore`).
+  - Implements device/queue/fence lifecycle, upload buffers, command-list submission, generation-checked handles, and fence-based resource retirement. Swap-chain presentation, descriptor heaps, textures, default-heap staging, and higher-level consumer migration remain out of scope and are documented as unavailable.
 
 - **ModelRendering**
   - Public scene/model API: `ModelRendering/include/GPlatform/Renderer/D3D11SceneRenderer.hpp`.
@@ -280,13 +287,14 @@ that every planned rendering feature is present.
 
 ## Current implementation status and limitations
 
-The repository contains real source files and build targets for all four modules.
+The repository contains real source files and build targets for all five modules.
 The following status distinctions prevent the architecture map from overstating
 what those implementations deliver:
 
 | Area | Evidence in current module | Status boundary |
 |---|---|---|
 | D3D11 device/context, swap chain, back-buffer/depth targets, resize and present | Direct3D11RenderCore public API and implementation | Implemented D3D11 foundation; not a complete render graph or production graphics abstraction. |
+| D3D12 device, direct queue, fence/event synchronization, upload buffers and deferred retirement | Direct3D12Backend implementation and WARP lifecycle test source | Implemented low-level D3D12 backend foundation and common backend contract; Windows build/test execution and integration into scene/viewport/runtime consumers remain to be verified. No D3D12 swap chain, descriptor heaps, texture/pipeline system, or model renderer is claimed. |
 | GPU submission/retirement and device recovery callbacks | D3D11GpuLifetime and D3D11RenderCore | Implemented lifecycle mechanism. The module README records its tests as added but not built or run in that change. |
 | Model vertex/index upload, model/material/texture GPU representations and scene draw submission | D3D11SceneRenderer | Implemented baseline model-rendering path; advanced PBR, LOD, instancing, streaming and other roadmap items must not be inferred. |
 | Runtime snapshot-to-asset residency and player renderer orchestration | RuntimeAssetResolver and D3D11RuntimeRenderer | Implemented runtime integration path; verify each asset type, failure mode and device-recovery path independently. |
@@ -303,7 +311,8 @@ contain the detailed gap analysis and staged roadmaps.
 
 The root CMake project integrates these modules as distinct targets:
 
-- `GPlatformD3D11RenderCore` — shared D3D11 backend and GPU lifetime services.
+- `GPlatformD3D11RenderCore` — shared D3D11 device/render core and GPU lifetime services.
+- `GPlatformRenderingBackend` — shared `IRenderBackend` contract, D3D11 adapter, and independent D3D12 device/queue/fence/resource backend.
 - `GPlatformModelRendering` — scene/model GPU representation and submission.
 - `GPlatformD3D11RuntimeRenderer` — standalone runtime renderer and asset resolver.
 - `GPlatformPlayerHost` and `GPlatformPlayer` — standalone player host and executable.
@@ -364,6 +373,7 @@ corresponding modules already exist:
 ## Canonical references
 
 - [System 43 — Direct3D11RenderCore](./Direct3D11RenderCore/README.md)
+- [Direct3D12Backend and shared backend contract](./Direct3D12Backend/README.md)
 - [System 45 — ModelRendering](./ModelRendering/README.md)
 - [System 49 — RuntimeRenderer](./RuntimeRenderer/README.md)
 - [System 48 — Viewport3D](./Viewport3D/README.md)
