@@ -391,7 +391,7 @@ def main(argv=None):
             require(project.is_dir(), "--open-existing must identify a generated project directory")
             studio = studio_executable()
             require(studio is not None, "Android Studio not found; set ANDROID_STUDIO to its executable or installation directory.")
-            subprocess.Popen([str(studio), str(project)], shell=False, close_fds=(os.name != "nt"))
+            subprocess.Popen([str(studio), str(project)], shell=False, close_fds=True)
             print(json.dumps({"status": "opened", "project": str(project), "androidStudio": str(studio)}, indent=2))
             return 0
         require(args.manifest is not None and args.output is not None, "manifest and --output are required for generation")
@@ -399,7 +399,7 @@ def main(argv=None):
         if args.open_android_studio:
             candidates = studio_executable()
             require(candidates is not None, "Android Studio not found; set ANDROID_STUDIO to its executable or installation directory.")
-            subprocess.Popen([str(candidates), str(args.output.resolve())], shell=False, close_fds=(os.name != "nt"))
+            subprocess.Popen([str(candidates), str(args.output.resolve())], shell=False, close_fds=True)
             report["androidStudio"] = {"status": "launched", "executable": str(candidates)}
             write(args.output / "gplatform-generation-report.json", json.dumps(report, indent=2, ensure_ascii=False))
         print(json.dumps(report, indent=2, ensure_ascii=False)); return 0
