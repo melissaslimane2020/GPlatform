@@ -116,6 +116,11 @@ class AndroidGlesShaderPipelineTests(unittest.TestCase):
         with self.assertRaises(pipeline.GlesShaderPipelineError):
             self._run()
 
+    def test_version_directive_must_be_first_source_line(self):
+        self.vertex.write_text("precision highp float;\n#version 300 es\nvoid main() {}\n", encoding="utf-8")
+        with self.assertRaises(pipeline.GlesShaderPipelineError):
+            self._run()
+
     def test_glsl_version_without_es_profile_fails(self):
         self.vertex.write_text("#version 450\nvoid main() {}\n", encoding="utf-8")
         with self.assertRaises(pipeline.GlesShaderPipelineError):
