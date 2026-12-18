@@ -5,6 +5,7 @@
 #else
 struct AAssetManager;
 #endif
+#define GPLATFORM_ANDROID_ASSET_PROVIDER_ABI_V1 1u
 #ifdef __cplusplus
 extern "C" {
 #endif
