@@ -423,18 +423,17 @@ int main()
         Require(!validIndex.empty(), "Could not capture a valid index for collision recovery.");
     }
     const auto beforeCollision = registry.CaptureSnapshot();
-    const std::string collidingId = stableId;
     {
         std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
         index << "# GPLATFORM_ASSET_INDEX 7\n"
             << std::quoted(beforeCollision->registryNamespace.projectId.value) << '\n';
-        const auto writeRecord = [&](const char* pathValue)
+        const auto writeRecord = [&](const char* pathValue, const std::string& recordId)
         {
-            index << std::quoted(std::string(pathValue)) << ' ' << std::quoted(collidingId)
+            index << std::quoted(std::string(pathValue)) << ' ' << std::quoted(recordId)
                 << " 0 1 1 0 0 0 0 0 0 0 0 \"\" \"\" 0 0 \"\" 0 0 0 0\n";
         };
-        writeRecord("Assets/collision-a.bin");
-        writeRecord("Assets/collision-b.bin");
+        writeRecord("Assets/collision-a.bin", stableId);
+        writeRecord("Assets/collision-b.bin", uppercaseId);
         Require(static_cast<bool>(index), "Could not write duplicate-identity fixture.");
     }
     Require(!registry.Scan(root, L"Assets"),
