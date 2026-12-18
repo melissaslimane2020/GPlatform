@@ -447,7 +447,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         build_tools_text = build_tools_properties.read_text(encoding="utf-8", errors="replace")
     except OSError:
         build_tools_text = ""
-    build_tools_match = re.search(r"^Pkg\\.Revision\\s*=\\s*(.+)$", build_tools_text, re.M)
+    build_tools_match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", build_tools_text, re.M)
     build_tools_revision = build_tools_match.group(1).strip() if build_tools_match else None
     tool_filenames = {
         "aapt2": "aapt2.exe" if host["os"] == "windows" else "aapt2",
