@@ -1,0 +1,23 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://gplatform.dev/schemas/android-profile.v1.schema.json",
+  "title":"GPlatform Android Export Profile",
+  "type":"object",
+  "additionalProperties":false,
+  "required":["schema","exportId","projectVersion","entrySceneId","runtime","renderer","android","build","nativeArtifactsRoot","shaderArtifactsRoot","nativeLibraries","shaderArtifacts","integration"],
+  "properties":{
+    "schema":{"const":"gplatform.android-profile.v1"},
+    "exportId":{"type":"string","minLength":1},
+    "projectVersion":{"type":"string","minLength":1},
+    "entrySceneId":{"type":"string","minLength":1},
+    "runtime":{"type":"object","required":["apiVersion"],"properties":{"apiVersion":{"type":"string"}},"additionalProperties":false},
+    "renderer":{"type":"object","required":["backend","requiredCapabilities"],"properties":{"backend":{"enum":["vulkan","opengles"]},"requiredCapabilities":{"type":"array","items":{"type":"string"}}},"additionalProperties":false},
+    "android":{"$ref":"gplatform-android-export-manifest.v1.schema.json#/$defs/android"},
+    "build":{"$ref":"gplatform-android-export-manifest.v1.schema.json#/properties/build"},
+    "nativeArtifactsRoot":{"type":"string","minLength":1},
+    "shaderArtifactsRoot":{"type":"string","minLength":1},
+    "nativeLibraries":{"$ref":"gplatform-android-export-manifest.v1.schema.json#/properties/nativeLibraries"},
+    "shaderArtifacts":{"$ref":"gplatform-android-export-manifest.v1.schema.json#/properties/shaderArtifacts"},
+    "integration":{"$ref":"gplatform-android-export-manifest.v1.schema.json#/properties/integration"}
+  }
+}
