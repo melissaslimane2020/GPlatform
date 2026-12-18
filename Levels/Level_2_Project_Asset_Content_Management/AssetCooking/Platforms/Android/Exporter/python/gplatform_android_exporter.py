@@ -53,7 +53,9 @@ def validate(m, path):
     android = m["android"]
     require(PACKAGE.fullmatch(str(android.get("applicationId", ""))) is not None, "android.applicationId is invalid")
     abis = android.get("abis")
-    require(isinstance(abis, list) and abis and len(abis) == len(set(abis)) and set(abis) <= ABIS, "android.abis is invalid")
+    require(isinstance(abis, list) and abis and all(isinstance(x, str) for x in abis) and len(abis) == len(set(abis)) and set(abis) <= ABIS, "android.abis is invalid")
+    require(isinstance(m["renderer"].get("requiredCapabilities"), list), "renderer.requiredCapabilities must be an array")
+    require(isinstance(android.get("permissions", []), list) and isinstance(android.get("features", []), list), "Android permissions/features must be arrays")
     sdk = android.get("sdkPolicy", {})
     require(all(isinstance(sdk.get(k), int) and sdk[k] > 0 for k in ("minSdk", "targetSdk", "compileSdk")), "SDK policy is incomplete")
     require(sdk["minSdk"] <= sdk["targetSdk"] <= sdk["compileSdk"], "SDK policy order is invalid")
@@ -74,7 +76,8 @@ def validate(m, path):
     require(isinstance(records, list) and isinstance(closure, str) and DIGEST.fullmatch(closure), "asset dependency closure is incomplete")
     ids, canonical = set(), []
     for i, item in enumerate(records):
-        require(isinstance(item.get("assetId"), str) and item["assetId"] not in ids, f"duplicate/missing asset ID at dependency {i}")
+        require(isinstance(item, dict) and isinstance(item.get("assetId"), str) and item["assetId"] and item["assetId"] not in ids, f"duplicate/missing asset ID at dependency {i}")
+        require(isinstance(item.get("sizeBytes"), int) and item["sizeBytes"] >= 0, f"asset {item['assetId']} has invalid sizeBytes")
         ids.add(item["assetId"]); file_at(assets, item, f"assets.dependencies[{i}]")
         deps = item.get("dependencies", [])
         require(isinstance(deps, list) and all(isinstance(x, str) for x in deps), "asset dependencies must be string IDs")
@@ -88,12 +91,14 @@ def validate(m, path):
         require(isinstance(libs, list) and libs, f"no native libraries for {abi}")
         names = set()
         for lib in libs:
+            require(isinstance(lib, dict), f"nativeLibraries.{abi} entries must be objects")
             p = file_at(native, lib, f"nativeLibraries.{abi}")
             name, role = lib.get("name"), lib.get("role")
             require(isinstance(name, str) and re.fullmatch(r"lib[A-Za-z0-9_.+-]+\.so", name) and p.name == name, "invalid native library name")
             require(name not in names, f"duplicate native library {name} for {abi}"); names.add(name)
             require(role in ROLES and lib.get("ownerLevel") == ROLES[role], f"native library {name} has incorrect ownerLevel for role {role}")
     for shader in m["shaderArtifacts"]:
+        require(isinstance(shader, dict), "shader artifact entries must be objects")
         require(shader.get("backend") == renderer, "shader backend does not match selected renderer")
         for key in ("id", "target", "sourceHash", "compiler", "compilerVersion"): require(bool(shader.get(key)), f"shader artifact missing {key}")
         file_at(shaders, shader, "shader artifact")
@@ -131,13 +136,24 @@ def _version(command, pattern):
     except (OSError, subprocess.TimeoutExpired): return None
 
 def toolchain_report(m):
-    t, sdk = m["android"]["toolchain"], Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME") or "~/.android/sdk").expanduser()
+    t = m["android"]["toolchain"]
+    sdk_value = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
+    if sdk_value:
+        sdk = Path(sdk_value).expanduser()
+    elif platform.system() == "Windows":
+        sdk = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Android/Sdk"
+    elif platform.system() == "Darwin":
+        sdk = Path.home() / "Library/Android/sdk"
+    else:
+        sdk = Path.home() / "Android/Sdk"
     ndk = sdk / "ndk" / t["ndk"]; props = ndk / "source.properties"
     ndk_text = props.read_text(errors="replace") if props.is_file() else ""
     match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", ndk_text, re.M); revision = match.group(1).strip() if match else None
     java = shutil.which("java"); jdk = _version([java, "-version"], r'version "(\d+)') if java else None
     gradle = shutil.which("gradle"); gradle_ok = bool(gradle and _version([gradle, "--version"], r"Gradle\s+([\d.]+)") == t["gradle"])
-    cmake = shutil.which("cmake"); cmake_ver = _version([cmake, "--version"], r"cmake version ([\d.]+)") if cmake else None
+    cmake_sdk = sdk / "cmake" / t["cmake"] / "bin" / ("cmake.exe" if os.name == "nt" else "cmake")
+    cmake = str(cmake_sdk) if cmake_sdk.is_file() else shutil.which("cmake")
+    cmake_ver = _version([cmake, "--version"], r"cmake version ([\d.]+)") if cmake else None
     items = {
         "jdk": {"expected": t["jdk"], "detectedMajor": jdk, "ready": jdk == t["jdk"]},
         "sdk": {"root": str(sdk), "ready": (sdk / f"platforms/android-{m['android']['sdkPolicy']['compileSdk']}").is_dir() and (sdk / "build-tools").is_dir()},
@@ -221,7 +237,7 @@ extern "C" void android_main(android_app* app) {
         for abi, libs in m["nativeLibraries"].items():
             for lib in libs:
                 target = re.sub(r"[^A-Za-z0-9_]", "_", lib["name"][:-3])
-                cmake += [f'if(ANDROID_ABI STREQUAL "{abi}")', f' add_library({target} SHARED IMPORTED GLOBAL)', f' set_target_properties({target} PROPERTIES IMPORTED_LOCATION "$' + '{CMAKE_CURRENT_LIST_DIR}/../jniLibs/' + f'{abi}/{lib["name"]})', f' target_link_libraries(gplatform_android_game PRIVATE {target})', 'endif()']
+                cmake += [f'if(ANDROID_ABI STREQUAL "{abi}")', f' add_library({target} SHARED IMPORTED GLOBAL)', f' set_target_properties({target} PROPERTIES IMPORTED_LOCATION "$' + '{CMAKE_CURRENT_LIST_DIR}/../jniLibs/' + f'{abi}/{lib["name"]}")', f' target_link_libraries(gplatform_android_game PRIVATE {target})', 'endif()']
         write(cpp / "CMakeLists.txt", "\n".join(cmake) + "\n")
         asset_dir = app / "src/main/assets/gplatform"
         for item in m["assets"]["dependencies"]:
@@ -235,7 +251,7 @@ extern "C" void android_main(android_app* app) {
             src = file_at(shaders, shader, "shader"); dst = asset_dir / "shaders" / (shader["id"] + src.suffix)
             dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
             shader_manifest.append({k: shader[k] for k in ("id", "backend", "target", "sourceHash", "compiler", "compilerVersion", "sha256")} | {"path": "shaders/" + dst.name})
-        runtime_manifest = {"schema": "gplatform.android-runtime-manifest.v1", "exportId": m["exportId"], "project": m["project"], "entrySceneId": m["game"]["entrySceneId"], "runtimeApiVersion": m["runtime"]["apiVersion"], "renderer": m["renderer"], "android": {"applicationId": package, "abis": m["android"]["abis"]}, "assets": m["assets"], "shaderArtifacts": shader_manifest, "integration": m["integration"]}
+        runtime_manifest = {"schema": "gplatform.android-runtime-manifest.v1", "exportId": m["exportId"], "project": m["project"], "entrySceneId": m["game"]["entrySceneId"], "runtimeApiVersion": m["runtime"]["apiVersion"], "renderer": m["renderer"], "android": {"applicationId": package, "abis": m["android"]["abis"]}, "nativeLibraries": m["nativeLibraries"], "assets": m["assets"], "shaderArtifacts": shader_manifest, "integration": m["integration"]}
         write(asset_dir / "gplatform-runtime-manifest.json", json.dumps(runtime_manifest, indent=2, ensure_ascii=False))
         write(asset_dir / "gplatform-shader-manifest.json", json.dumps(shader_manifest, indent=2, ensure_ascii=False))
         write(stage / "gplatform-export-manifest.json", json.dumps(m, indent=2, ensure_ascii=False))
@@ -246,9 +262,9 @@ extern "C" void android_main(android_app* app) {
                 if p.returncode == 0 and (stage / "gradlew").is_file() and (stage / "gradle/wrapper/gradle-wrapper.jar").is_file(): wrapper, wrapper_message = "generated", "Gradle Wrapper scripts and JAR generated."
                 else: wrapper, wrapper_message = "failed", (p.stderr or p.stdout or "Gradle wrapper task failed")[-3000:]
             except (OSError, subprocess.TimeoutExpired) as exc: wrapper, wrapper_message = "failed", str(exc)
-        roles = {x.get("role") for libs in m["nativeLibraries"].values() for x in libs}
-        missing = [x for x in ("runtime", "renderer", "audio") if x not in roles]
-        report = {"schema": "gplatform.android-project-generation-report.v1", "status": "generated", "exportId": m["exportId"], "projectId": m["project"]["id"], "output": str(output), "abis": m["android"]["abis"], "rendererBackend": m["renderer"]["backend"], "buildVariant": m["build"]["variant"], "signingPolicy": m["build"]["signingPolicy"], "assetCount": len(m["assets"]["dependencies"]), "shaderCount": len(shader_manifest), "gradleWrapperStatus": wrapper, "gradleWrapperDiagnostic": wrapper_message, "toolchain": toolchain_report(m), "integrationReady": not missing, "missingNativeIntegrationRoles": missing, "playableRuntimeReady": False, "playableRuntimeDiagnostic": "Generation is not proof of Level 6 runtime composition with Level 5 rendering, Level 7 audio and the Level 2 asset provider."}
+        missing_by_abi = {abi: [role for role in ("runtime", "renderer", "audio") if role not in {x.get("role") for x in libs}] for abi, libs in m["nativeLibraries"].items()}
+        missing = [f"{abi}:{role}" for abi, roles in missing_by_abi.items() for role in roles]
+        report = {"schema": "gplatform.android-project-generation-report.v1", "status": "generated", "exportId": m["exportId"], "projectId": m["project"]["id"], "output": str(output), "abis": m["android"]["abis"], "rendererBackend": m["renderer"]["backend"], "buildVariant": m["build"]["variant"], "signingPolicy": m["build"]["signingPolicy"], "assetCount": len(m["assets"]["dependencies"]), "shaderCount": len(shader_manifest), "gradleWrapperStatus": wrapper, "gradleWrapperDiagnostic": wrapper_message, "toolchain": toolchain_report(m), "integrationReady": not missing, "missingNativeIntegrationRoles": missing, "missingNativeIntegrationRolesByAbi": missing_by_abi, "playableRuntimeReady": False, "playableRuntimeDiagnostic": "Generation is not proof of Level 6 runtime composition with Level 5 rendering, Level 7 audio and the Level 2 asset provider."}
         write(stage / "gplatform-generation-report.json", json.dumps(report, indent=2, ensure_ascii=False))
         write(stage / "README-GPlatform-Export.md", "# Generated GPlatform Android project\n\nGradle is the build authority. Android Studio is optional. SDK/NDK/JDK/CMake and signing credentials remain external. A generated project is not evidence of a playable game.\n")
         if output.exists(): output.rmdir()
