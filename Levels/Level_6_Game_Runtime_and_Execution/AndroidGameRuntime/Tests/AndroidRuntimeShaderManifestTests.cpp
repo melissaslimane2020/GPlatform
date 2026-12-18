@@ -77,7 +77,7 @@ int64_t SeekAsset(void*, int64_t, int32_t) { return -1; }
 void CloseAsset(void* opaque) { ++static_cast<AssetStore*>(opaque)->closes; }
 
 GpAndroidAssetApiV1 MakeAssetApi() {
-    return {sizeof(GpAndroidAssetApiV1), GPLATFORM_ANDROID_RUNTIME_ABI_V1,
+    return {sizeof(GpAndroidAssetApiV1), GPLATFORM_ANDROID_ASSET_API_V1,
             &OpenAsset, &AssetSize, &ReadAsset, &SeekAsset, &CloseAsset};
 }
 
