@@ -47,7 +47,7 @@ ANDROID_STUDIO may point to the executable or installation directory. Otherwise 
 
 - Level 2 ProjectExportService produces the generic project manifest and dependency closure. The Android manifest composer adds the explicit Android profile, ABI/runtime artifact map, renderer/shader metadata and cross-level identities. The generator then stages the Gradle project and reports build/toolchain status.
 - Level 5 contributes renderer backend/capabilities, native renderer libraries and backend-specific shader artifacts.
-- Level 6 contributes runtime API/host contract and native runtime libraries. The generated GameActivity class is application glue, not the runtime.
+- Level 6 contributes runtime API/host contract and native runtime libraries. The generated GameActivity host loads the Level 5 renderer and Level 7 audio C ABI artifacts when present; the host does not yet instantiate the canonical Level 6 game session. The generated GameActivity class remains application glue, not the runtime.
 - Level 7 contributes native audio backend artifacts.
 - Level 10 supplies integration.level10.requestId, invokes the Level 2 CLI asynchronously and presents the report. Its Open in Android Studio action invokes --open-existing only after user consent.
 
@@ -57,7 +57,7 @@ Level 2 does not depend upward on Levels 5/6/7/10. Their artifacts and versions 
 
 Toolchain discovery is read-only. It checks the JDK major, SDK platform/build-tools directories, exact NDK revision, CMake, the generated Wrapper distribution and the AGP declaration. AGP declaration inspection does not prove that the plugin artifact has been resolved; Gradle sync/build remains the authoritative verification. Wrapper bootstrap is disabled by default and can be requested only with --bootstrap-gradle-wrapper; no wrapper JAR is fabricated or silently downloaded. External signing reads GPLATFORM_ANDROID_KEYSTORE, GPLATFORM_ANDROID_KEYSTORE_PASSWORD, GPLATFORM_ANDROID_KEY_ALIAS and GPLATFORM_ANDROID_KEY_PASSWORD from the build environment. The report exposes only readiness, never credential values; no secret belongs in the manifest.
 
-status=generated means manifest validation and atomic project staging succeeded. It does not mean Gradle sync/build, APK/AAB packaging, signing, deployment, rendering, audio or gameplay succeeded. playableRuntimeReady remains false until Level 6 runtime entry composition, Level 5 rendering, Level 7 audio and Level 2 runtime asset loading are implemented and device-verified.
+status=generated means manifest validation and atomic project staging succeeded. It does not mean Gradle sync/build, APK/AAB packaging, signing, deployment, rendering, audio or gameplay succeeded. playableRuntimeReady remains false until Level 6 runtime entry composition, Level 5 scene rendering (beyond clear/present), Level 7 audio asset/session integration and Level 2 runtime asset loading are implemented and device-verified.
 
 
 ## Locked Android toolchain
