@@ -199,6 +199,8 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
             raise ShaderPipelineError(f"Invalid requiredCapabilities in {sid}")
         contract_path = safe_file(root, item.get("interfaceContract", ""), sid + ".interfaceContract")
         try:
+            if contract_path.stat().st_size > 4 * 1024 * 1024:
+                raise ShaderPipelineError(f"Level 5 interface contract for {sid} exceeds the 4 MiB limit")
             contract = json.loads(contract_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
             raise ShaderPipelineError(f"Cannot read Level 5 interface contract for {sid}: {error}") from error
@@ -207,7 +209,7 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
         if (contract.get("shaderId") != sid or contract.get("backend") != "vulkan" or
                 contract.get("stage") != stage or contract.get("entryPoint") != entry or
                 not isinstance(contract.get("engineShaderAbiVersion"), str) or
-                not contract["engineShaderAbiVersion"] or
+                not contract["engineShaderAbiVersion"] or len(contract["engineShaderAbiVersion"]) > 64 or
                 not isinstance(contract.get("expectedInterfaceHash"), str) or
                 not re.fullmatch(r"[0-9a-f]{64}", contract["expectedInterfaceHash"]) or
                 not isinstance(contract.get("expectedReflection"), dict) or
