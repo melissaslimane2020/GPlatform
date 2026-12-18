@@ -161,7 +161,7 @@ def capture_screenshot(adb: Path, serial: str, output: Path) -> dict:
         detail = result.stderr.decode("utf-8", "replace")[-2000:].strip()
         raise AdbError("ScreenshotCaptureFailed", detail or "ADB screencap failed.", stage="CapturingScreenshot")
     data = result.stdout
-    if len(data) < 33 or len(data) > 64 * 1024 * 1024 or data[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+    if len(data) < 33 or len(data) > 64 * 1024 * 1024 or data[:8] != b"\x89PNG\r\n\x1a\n":
         raise AdbError("ScreenshotInvalidPng", "ADB did not return a bounded PNG screenshot.", stage="ValidatingScreenshot")
     width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
     if data[12:16] != b"IHDR" or not (1 <= width <= 16384 and 1 <= height <= 16384):
