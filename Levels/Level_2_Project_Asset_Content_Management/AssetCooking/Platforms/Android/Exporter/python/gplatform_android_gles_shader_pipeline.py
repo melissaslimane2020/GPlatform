@@ -52,7 +52,7 @@ def atomic_write(path: Path, data: bytes) -> None:
         raise
 
 
-def safe_path(root: Path, value: str, label: str, must_exist: bool = True) -> Path:
+def safe_path(root: Path, value: str, label: str, must_exist: bool = True, expect_directory: bool = False) -> Path:
     if not isinstance(value, str) or not value or "\x00" in value:
         raise GlesShaderPipelineError(f"{label} must be a non-empty relative path")
     rel = PurePosixPath(value.replace("\\", "/"))
@@ -62,8 +62,8 @@ def safe_path(root: Path, value: str, label: str, must_exist: bool = True) -> Pa
     resolved = candidate.resolve(strict=must_exist)
     if not resolved.is_relative_to(root.resolve()):
         raise GlesShaderPipelineError(f"{label} escapes projectRoot: {value}")
-    if must_exist and not resolved.is_file():
-        raise GlesShaderPipelineError(f"{label} is not a file: {value}")
+    if must_exist and (resolved.is_dir() if expect_directory else not resolved.is_file()):
+        raise GlesShaderPipelineError(f"{label} has the wrong filesystem type: {value}")
     return resolved
 
 
@@ -162,7 +162,7 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
         raise GlesShaderPipelineError("includeDirectories must be an array")
     include_dirs = []
     for value in declared_dirs:
-        directory = safe_path(root, value, "include directory")
+        directory = safe_path(root, value, "include directory", expect_directory=True)
         if not directory.is_dir():
             raise GlesShaderPipelineError(f"Include path is not a directory: {value}")
         include_dirs.append(directory)
