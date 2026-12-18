@@ -4,6 +4,7 @@
 #include "GPlatform/Scene/SceneRuntimeSyncDispatcher.hpp"
 #include "GPlatform/Scene/SystemScheduler.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -33,6 +34,19 @@ namespace GPlatform::Scene
         [[nodiscard]] bool UnregisterConsumer(std::uint64_t id)
         {
             return m_dispatcher.UnregisterConsumer(id);
+        }
+
+        // Soft per-callback budget. Overruns are measured and reported through
+        // Diagnostics()/Stats(); delivery remains ordered and synchronous, with
+        // no implicit skipping, cancellation, or thread migration.
+        void SetSlowConsumerBudget(std::chrono::nanoseconds budget)
+        {
+            m_dispatcher.SetSlowConsumerBudget(budget);
+        }
+
+        [[nodiscard]] std::chrono::nanoseconds SlowConsumerBudget() const noexcept
+        {
+            return m_dispatcher.SlowConsumerBudget();
         }
 
         // Optional immutable snapshot source for consumers that need a coherent

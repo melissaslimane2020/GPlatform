@@ -3,6 +3,7 @@
 #include "GPlatform/Scene/World.hpp"
 
 #include <cstddef>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -87,5 +88,8 @@ namespace GPlatform::Scene
         std::size_t consumers = 0;
         std::uint64_t consumerRetries = 0;
         std::uint64_t snapshotFailures = 0;
+        std::uint64_t slowConsumerCalls = 0;
+        std::uint64_t totalConsumerDurationNanoseconds = 0;
+        std::uint64_t maxConsumerDurationNanoseconds = 0;
     };
 }

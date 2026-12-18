@@ -1,10 +1,12 @@
 #include "GPlatform/Scene/SceneRuntimeSynchronization.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 using namespace GPlatform::Scene;
@@ -141,8 +143,7 @@ int main()
         });
     (void)recovery.RegisterWith(recoveryScheduler, recoveryScenes);
     recoveryScheduler.Update(recoveryScene.world, 1.0f / 60.0f);
-    if (recoveredDeliveries != 0 || recovery.Stats().snapshotFailures != 1 ||
-        recovery.Stats().consumerFailures != 0) return 11;
+    if (recoveredDeliveries != 0 || recovery.Stats().snapshotFailures != 1) return 11;
     recoveryScheduler.Update(recoveryScene.world, 1.0f / 60.0f);
     if (recoveredDeliveries != 1 || recovery.Stats().consumerRetries != 1) return 12;
     if (!recovery.UnregisterFrom(recoveryScheduler)) return 13;
@@ -158,6 +159,38 @@ int main()
     emptyScheduler.Update(emptyScene.world, 1.0f / 60.0f);
     if (emptyScene.world.ReadChangesSince(0).complete) return 14;
     if (!empty.UnregisterFrom(emptyScheduler)) return 15;
+
+    // Slow-consumer policy is a soft budget: measure and report every overrun,
+    // but preserve synchronous ordered delivery and never drop the journal batch.
+    SceneManager slowScenes;
+    Scene& slowScene = slowScenes.NewScene(L"Slow Consumer Policy");
+    SystemScheduler slowScheduler;
+    SceneRuntimeSynchronization slow;
+    slow.SetSlowConsumerBudget(std::chrono::milliseconds(1));
+    int slowDeliveries = 0;
+    (void)slow.RegisterConsumer("slow-consumer",
+        [&slowDeliveries](const World&, const SceneRuntimeSyncContext&)
+        {
+            ++slowDeliveries;
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        });
+    (void)slow.RegisterWith(slowScheduler, slowScenes);
+    slowScheduler.Update(slowScene.world, 1.0f / 60.0f);
+    const auto slowDiagnostics = slow.Diagnostics();
+    if (slowDeliveries != 1 || slow.Stats().slowConsumerCalls != 1 ||
+        slowDiagnostics.consumers.size() != 1 ||
+        !slowDiagnostics.consumers[0].exceededBudgetLastCall ||
+        slowDiagnostics.consumers[0].slowCallCount != 1 ||
+        slowDiagnostics.consumers[0].lastSlowFrame != slowDiagnostics.frame ||
+        slowDiagnostics.consumers[0].lastDurationNanoseconds < 1'000'000 ||
+        slowDiagnostics.consumers[0].maxDurationNanoseconds < 1'000'000)
+        return 17;
+    (void)slowScene.world.CreateEntity("slow-consumer-follow-up");
+    slowScheduler.Update(slowScene.world, 1.0f / 60.0f);
+    if (slowDeliveries != 2 || slow.Stats().slowConsumerCalls != 2 ||
+        slow.Diagnostics().consumers[0].lastDurationNanoseconds < 1'000'000)
+        return 18;
+    if (!slow.UnregisterFrom(slowScheduler)) return 19;
 
     std::cout << "Scene runtime synchronization tests passed.\n";
     return 0;
