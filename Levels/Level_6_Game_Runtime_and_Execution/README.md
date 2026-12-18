@@ -215,3 +215,7 @@ Level 3 owns the authoritative `SystemScheduler` API, implementation, built-in w
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+## Android native game host
+
+[AndroidGameRuntime](AndroidGameRuntime/README.md) is the platform-host module for adapting Android application, input, surface, lifecycle, storage, and service events to the existing Level 6 runtime/session contracts. It does not own rendering, asset cooking, or studio UI. The initial lifecycle-state contract and focused host-side test are present; Android Activity/GameActivity integration, runtime composition, build wiring, and device validation remain outstanding.
