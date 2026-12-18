@@ -121,6 +121,32 @@ class AndroidGlesShaderPipelineTests(unittest.TestCase):
         with self.assertRaises(pipeline.GlesShaderPipelineError):
             self._run()
 
+    def test_include_directive_inside_block_comment_is_ignored(self):
+        self.vertex.write_text(
+            '#version 300 es\n/*\n#include "missing.glsl"\n*/\nvoid main() { gl_Position = vec4(0.0); }\n',
+            encoding="utf-8")
+        result = self._run()
+        self.assertEqual(result["status"], "source-prepared")
+
+    def test_define_values_cannot_inject_preprocessor_directives(self):
+        self._write_manifest([{"id": "bad", "source": "Shaders/basic.vert", "stage": "vert",
+                               "defines": {"QUALITY": "1\n#include \"outside.glsl\""}}])
+        with self.assertRaises(pipeline.GlesShaderPipelineError):
+            self._run()
+
+    def test_windows_project_root_traversal_is_rejected(self):
+        data = json.loads(self.manifest.read_text(encoding="utf-8"))
+        data["projectRoot"] = r"..\\outside"
+        self.manifest.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(pipeline.GlesShaderPipelineError):
+            self._run()
+
+    def test_required_capabilities_must_be_strings(self):
+        self._write_manifest([{"id": "bad", "source": "Shaders/basic.vert", "stage": "vert",
+                               "requiredCapabilities": [{"not": "a string"}]}])
+        with self.assertRaises(pipeline.GlesShaderPipelineError):
+            self._run()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
