@@ -4,10 +4,12 @@
 #include "GPlatform/Scene/SceneRuntimeSyncRecovery.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <exception>
 #include <functional>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -23,6 +25,14 @@ namespace GPlatform::Scene
         using SnapshotProvider = std::function<SceneRuntimeSyncSnapshot::Payload(const World&)>;
         using Duration = std::chrono::nanoseconds;
 
+        // Shared gate between dispatch and an owning Subscription. Close waits
+        // for an in-flight callback, while recursive locking permits self-close.
+        struct SubscriptionState
+        {
+            std::recursive_mutex callbackMutex;
+            std::atomic_bool active{ true };
+        };
+
         static constexpr Duration DefaultSlowConsumerBudget{5'000'000};
         static constexpr std::size_t MaxConsumers = 64;
         static constexpr std::size_t MaxConsumerNameLength = 128;
@@ -34,9 +44,11 @@ namespace GPlatform::Scene
         SceneRuntimeSyncDispatcher& operator=(const SceneRuntimeSyncDispatcher&) = delete;
 
         [[nodiscard]] std::uint64_t RegisterConsumer(std::string name, Consumer callback,
-            const SceneRuntimeSyncConsumerOptions& options = {})
+            const SceneRuntimeSyncConsumerOptions& options = {},
+            std::shared_ptr<SubscriptionState>* subscriptionState = nullptr)
         {
             EnsureManagementAllowed();
+            PruneClosedConsumers();
             if (name.empty() || !callback)
                 throw std::invalid_argument("Scene runtime synchronization consumer requires a name and callback.");
             if (options.timeout < Duration::zero())
@@ -52,7 +64,9 @@ namespace GPlatform::Scene
                 throw std::overflow_error("Scene runtime synchronization consumer ID space exhausted.");
 
             const auto id = m_nextConsumerId++;
-            m_consumers.push_back(ConsumerRecord{id, std::move(name), std::move(callback), options});
+            auto state = std::make_shared<SubscriptionState>();
+            m_consumers.push_back(ConsumerRecord{id, std::move(name), std::move(callback), options, state});
+            if (subscriptionState) *subscriptionState = std::move(state);
             return id;
         }
 
@@ -62,6 +76,10 @@ namespace GPlatform::Scene
             const auto found = std::find_if(m_consumers.begin(), m_consumers.end(),
                 [id](const ConsumerRecord& consumer) { return consumer.id == id; });
             if (found == m_consumers.end()) return false;
+            {
+                std::lock_guard<std::recursive_mutex> callbackLock(found->subscriptionState->callbackMutex);
+                found->subscriptionState->active.store(false, std::memory_order_release);
+            }
             m_consumers.erase(found);
             return true;
         }
@@ -106,7 +124,7 @@ namespace GPlatform::Scene
         [[nodiscard]] SceneRuntimeSyncStats Stats() const noexcept
         {
             auto result = m_stats;
-            result.consumers = m_consumers.size();
+            result.consumers = ActiveConsumerCount();
             return result;
         }
 
@@ -124,9 +142,10 @@ namespace GPlatform::Scene
             result.journalDroppedRecords = m_lastJournalDroppedRecords;
             result.recentLogs = m_recentLogs;
             result.droppedLogEntries = m_droppedLogEntries;
-            result.consumers.reserve(m_consumers.size());
+            result.consumers.reserve(ActiveConsumerCount());
             for (const auto& consumer : m_consumers)
             {
+                if (!consumer.subscriptionState->active.load(std::memory_order_acquire)) continue;
                 const std::uint64_t pending = m_lastJournalCursor > consumer.cursor
                     ? m_lastJournalCursor - consumer.cursor : 0;
                 const std::uint64_t lagFrames = pending > 0 && consumer.pendingSinceFrame > 0 &&
@@ -154,6 +173,7 @@ namespace GPlatform::Scene
             if (m_dispatching)
                 throw std::logic_error("Scene runtime synchronization cannot be recursive.");
             if (sceneId.empty()) return;
+            PruneClosedConsumers();
             if (m_frame == (std::numeric_limits<std::uint64_t>::max)())
                 throw std::overflow_error("Scene runtime synchronization frame space exhausted.");
 
@@ -249,6 +269,8 @@ namespace GPlatform::Scene
             {
                 auto& consumer = m_consumers[index];
                 auto& plan = plans[index];
+                std::unique_lock<std::recursive_mutex> callbackLock(consumer.subscriptionState->callbackMutex);
+                if (!consumer.subscriptionState->active.load(std::memory_order_acquire)) continue;
                 if (!plan.fullResynchronization && plan.changes.changes.empty())
                     continue;
 
@@ -397,6 +419,7 @@ namespace GPlatform::Scene
                     std::chrono::steady_clock::now() - callbackStarted));
             }
 
+            PruneClosedConsumers();
             UpdateJournalDiagnostics(world);
             // This coordinator is the sole journal fan-out owner. With no
             // consumers there is nothing to retain; a later registration starts
@@ -434,6 +457,7 @@ namespace GPlatform::Scene
             std::string name;
             Consumer callback;
             SceneRuntimeSyncConsumerOptions options;
+            std::shared_ptr<SubscriptionState> subscriptionState;
             std::uint64_t cursor = 0;
             std::uint64_t generation = 0;
             bool initialized = false;
@@ -483,6 +507,23 @@ namespace GPlatform::Scene
         std::uint64_t m_lastJournalDroppedRecords = 0;
         std::uint64_t m_droppedLogEntries = 0;
         std::uint64_t m_observedJournalDroppedRecords = 0;
+
+        [[nodiscard]] std::size_t ActiveConsumerCount() const noexcept
+        {
+            std::size_t count = 0;
+            for (const auto& consumer : m_consumers)
+                if (consumer.subscriptionState->active.load(std::memory_order_acquire)) ++count;
+            return count;
+        }
+
+        void PruneClosedConsumers()
+        {
+            m_consumers.erase(std::remove_if(m_consumers.begin(), m_consumers.end(),
+                [](const ConsumerRecord& consumer)
+                {
+                    return !consumer.subscriptionState->active.load(std::memory_order_acquire);
+                }), m_consumers.end());
+        }
 
         static void Increment(std::uint64_t& value) noexcept
         {
