@@ -31,7 +31,24 @@
   },
   "jdk": {
     "version": "17",
-    "runtimeMajor": 17
+    "runtimeMajor": 17,
+    "runtime": {
+      "featureVersion": 17,
+      "daemonJvmCriteriaRequired": true,
+      "vendorPolicy": "record-installed-vendor-without-claiming-installer-provenance",
+      "distributionIntegrity": "not-verifiable-from-an-existing-installation"
+    },
+    "javaCompiler": {
+      "required": true,
+      "featureVersion": 17,
+      "versionMustMatchRuntime": true
+    },
+    "androidJava": {
+      "sourceCompatibility": 17,
+      "targetCompatibility": 17,
+      "kotlinJvmTarget": null,
+      "reason": "Android host Java sources only; no Kotlin plugin is locked."
+    }
   },
   "gradle": {
     "version": "9.6.0",
@@ -58,8 +75,13 @@
     "version": "4.4.2"
   },
   "repositories": {
-    "pluginManagement": ["google"],
-    "dependencyResolutionManagement": ["google", "mavenCentral"],
+    "pluginManagement": [
+      "google"
+    ],
+    "dependencyResolutionManagement": [
+      "google",
+      "mavenCentral"
+    ],
     "allowInsecureProtocol": false,
     "allowMavenLocal": false
   },
