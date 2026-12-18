@@ -77,13 +77,11 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
             with self.assertRaisesRegex(profiler.ProfilerError, "profileable policy"):
                 profiler.verified_build(report, "com.example.game.profile")
 
-    def test_debug_build_must_be_debuggable_and_not_profileable(self):
+    def test_debug_build_is_not_accepted_for_representative_profiler_capture(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             report = self.make_build_report(root, variant="debug", debuggable=True, profileable=False)
-            self.assertEqual(profiler.verified_build(report, "com.example.game.debug")["variant"], "debug")
-            report = self.make_build_report(root, variant="debug", debuggable=False, profileable=False)
-            with self.assertRaises(profiler.ProfilerError):
+            with self.assertRaisesRegex(profiler.ProfilerError, "verified Profile APK"):
                 profiler.verified_build(report, "com.example.game.debug")
 
     def test_complete_imports_trace_hash_and_keeps_power_scope_device_level(self):
