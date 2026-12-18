@@ -1002,3 +1002,35 @@ Always re-check current Android Studio and Android platform documentation when i
 ## Final architectural rule
 
 Android Studio Profiler is an external measurement and investigation environment. GPlatform must supply a profileable generated app, accurate build identity, matching symbols, stable engine trace markers, deterministic scenarios, device orchestration, and honest reporting. Level 2 owns the build/device/report pipeline; Level 5, Level 6, and Level 7 expose meaningful runtime context and fix their respective bottlenecks; Level 10 presents the workflow without overstating what was measured. CPU, memory, and power evidence must retain its measurement scope and limitations. A profile is useful only when it can be reproduced, interpreted, and connected to a verified engineering change.
+
+## Implemented GPlatform Android Studio Profiler workflow
+
+The generated Android project now keeps the three build capabilities separate:
+
+- **Debug**: debuggable and JNI-debuggable for LLDB and deep inspection; no shell-profileable manifest element.
+- **Profile**: Release-like optimization and full native symbols, `android:debuggable=false`, and exactly one profile-source-set overlay containing `<profileable android:shell="true" />`. The Profile variant enables bounded host, renderer and Vulkan trace sections; it is not the deep-debugger variant.
+- **Release**: non-debuggable and without a profileable manifest element.
+
+The APK verifier reads the packaged merged manifest with SDK-selected `aapt2 dump xmltree`; the ADB deployment gate and APA Profile verifier independently reject a Profile APK unless it is non-debuggable and shell-profileable. AAB builds are checked through their bundletool-generated universal APK as well.
+
+### Session preparation and trace import
+
+The Level 10 Android Performance window provides **Open in Android Studio**, **Prepare Profiler**, and **Import Profiler Trace** actions. The standalone session tool is:
+
+```text
+python gplatform_android_studio_profiler.py --project-dir <generated-project> prepare --build-report <verified-build-report.json> --serial <adb-serial> --package <application-id> --scenario-id <scenario-id> --output <workspace>/android-studio-profiler-session.json
+
+python gplatform_android_studio_profiler.py --project-dir <generated-project> complete --session <workspace>/android-studio-profiler-session.json --trace <exported-perfetto-or-profiler-trace> --metrics <optional-metrics-export.json> --output <workspace>/android-studio-profiler-session.json
+```
+
+Preparation binds the session to the verified APK hash, build/export IDs, full source revision, selected device and scenario ID. The capture itself remains in Android Studio Profiler. Import records the trace and optional metrics hashes; it does not claim that importing a file is equivalent to analyzing it or passing a benchmark.
+
+### Capability and attribution rules
+
+- CPU sampling is the default recommended capture mode; use short method traces only for a focused question and avoid treating tracing overhead as representative performance.
+- Keep Java/Kotlin heap, native heap, RSS/PSS and GPU/Vulkan allocations as separate measurement scopes.
+- PowerStats service response is recorded only as a probe. It does not prove ODPM rail availability. The default power-rail status remains `not-verified` until the Profiler UI confirms it.
+- Any power-rail evidence is labelled device-level. The session format explicitly forbids an app-exclusive power claim.
+- The session workflow does not upload traces, include heap dumps, or store sensitive device filesystem paths. Sharing an exported trace externally still requires explicit consent.
+
+A prepared or trace-imported session is evidence provenance, not a benchmark pass. Analysis, repeatability checks and physical-device qualification remain separate gates.
