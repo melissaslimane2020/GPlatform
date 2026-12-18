@@ -722,6 +722,48 @@ def port_mapping(adb: Path, serial: str, operation: str, action: str,
             "devicePort": device_port, "exitCode": result.returncode}
 
 
+def deploy_profile_build_report(build_report: Path, *, serial: str, output: Path,
+                                project_dir: Path | None = None, timeout: int = 180,
+                                replace: bool = True) -> dict:
+    report_path = build_report.expanduser().resolve()
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise AdbError("BuildReportUnreadable", f"Cannot read verified Profile build report: {exc}", stage="ValidatingArtifact") from exc
+    artifact = report.get("artifact") if isinstance(report, dict) else None
+    policy = artifact.get("manifestPolicy") if isinstance(artifact, dict) else None
+    if (report.get("schema") != "gplatform.android-build-report.v1"
+            or report.get("status") != "verified" or report.get("variant") != "profile"
+            or report.get("artifactKind") != "apk" or not isinstance(artifact, dict)
+            or artifact.get("kind") != "apk" or not isinstance(policy, dict)):
+        raise AdbError("ProfileBuildReportRequired", "Deploy from Studio requires a verified Profile APK build report with manifest policy.", stage="ValidatingArtifact")
+    apk = Path(str(artifact.get("path", ""))).expanduser().resolve()
+    package = policy.get("applicationId")
+    expected_hash = artifact.get("sha256")
+    min_sdk = policy.get("minSdk")
+    if not isinstance(package, str) or not PACKAGE_RE.fullmatch(package):
+        raise AdbError("BuildReportPackageInvalid", "Verified build report has no valid applicationId.", stage="ValidatingArtifact")
+    if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
+        raise AdbError("BuildReportHashInvalid", "Verified build report has no valid APK SHA-256.", stage="ValidatingArtifact")
+    if not isinstance(min_sdk, int) or isinstance(min_sdk, bool) or min_sdk < 1:
+        raise AdbError("BuildReportMinSdkInvalid", "Verified build report has no valid minSdk.", stage="ValidatingArtifact")
+    toolchain = resolve_toolchain(project_dir=project_dir)
+    build_tools = next((item for item in toolchain.get("components", [])
+                        if item.get("name") == "android-sdk-build-tools"), {})
+    aapt2_raw = build_tools.get("executablePaths", {}).get("aapt2")
+    if not aapt2_raw or not Path(aapt2_raw).is_file():
+        raise AdbError("Aapt2Unavailable", "SDK-selected Android Build-Tools aapt2 is required to resolve the exact APK launcher Activity.", stage="ValidatingArtifact")
+    metadata = verify_apk_metadata(apk, Path(aapt2_raw), package, min_sdk)
+    component = metadata.get("launchableActivity")
+    if not isinstance(component, str) or not component:
+        raise AdbError("LaunchActivityMissing", "Verified Profile APK has no explicit launchable Activity.", stage="ValidatingArtifact")
+    return deploy(apk, serial=serial, package=package, component=f"{package}/{component}",
+        expected_sha256=expected_hash, output=output, build_report=report_path,
+        project_dir=project_dir, min_sdk=min_sdk, export_id=report.get("exportId"),
+        build_id=report.get("buildId"), variant="profile", replace=replace,
+        log_capture=True, require_runtime_ready=True, timeout=timeout)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="GPlatform Android ADB device/deployment orchestrator.")
     parser.add_argument("--project-dir", type=Path, help="Generated Android project used for SDK discovery.")
@@ -732,6 +774,12 @@ def main(argv=None) -> int:
     screenshot_p.add_argument("--output", type=Path, required=True)
     details = sub.add_parser("device", help="Inspect one explicitly selected device.")
     details.add_argument("--serial", required=True)
+    profile_deploy = sub.add_parser("deploy-profile", help="Deploy the exact APK from a verified Profile build report and require runtime-ready proof.")
+    profile_deploy.add_argument("--serial", required=True)
+    profile_deploy.add_argument("--build-report", type=Path, required=True)
+    profile_deploy.add_argument("--report", type=Path, required=True)
+    profile_deploy.add_argument("--timeout", type=int, default=180)
+    profile_deploy.add_argument("--no-replace", action="store_true")
     deploy_p = sub.add_parser("deploy", help="Validate, install and launch one APK on one explicit device.")
     deploy_p.add_argument("--serial", required=True)
     deploy_p.add_argument("--apk", type=Path, required=True)
@@ -776,6 +824,12 @@ def main(argv=None) -> int:
             result = capture_screenshot(adb, args.serial, args.output)
         elif args.command == "device":
             result = device_details(adb, args.serial)
+        elif args.command == "deploy-profile":
+            result = deploy_profile_build_report(args.build_report, serial=args.serial,
+                output=args.report, project_dir=args.project_dir, timeout=args.timeout,
+                replace=not args.no_replace)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0 if result["status"] == "runtime-ready" else 2
         elif args.command == "deploy":
             result = deploy(args.apk, serial=args.serial, package=args.package,
                             component=args.activity, expected_sha256=args.sha256,
