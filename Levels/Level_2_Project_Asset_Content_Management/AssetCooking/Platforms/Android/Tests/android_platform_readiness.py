@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Evidence-based Android platform gap report. Static checks never imply device readiness."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,7 @@ def main():
     p.add_argument("--sdk-packages-status", default="NOT RUN")
     p.add_argument("--tests-status", default="NOT RUN")
     p.add_argument("--native-build-status", default="NOT RUN")
+    p.add_argument("--miniaudio-include", type=Path, help="Verified include directory supplied by the dependency manager.")
     p.add_argument("--toolchain-report", type=Path)
     a = p.parse_args()
     root, out = a.repo_root.resolve(), a.output_dir.resolve()
@@ -118,10 +120,20 @@ def main():
         "Missing: " + ", ".join(missing_studio) if missing_studio else "Expected editor integration source files exist; interactive end-to-end operation is not proven.",
         "Restore missing sources and verify CMake registration and real editor actions.")
 
-    miniaudio = list(root.rglob("miniaudio.h"))
-    add("Native dependencies", "miniaudio.h", "PASS" if miniaudio else "BLOCKED",
-        f"Found {len(miniaudio)} candidate header(s)." if miniaudio else "No miniaudio.h exists in the checked-out repository.",
-        "Provide the approved, version-pinned dependency; do not fetch an unpinned copy during diagnostics." if not miniaudio else "")
+    miniaudio_header = (a.miniaudio_include.expanduser().resolve() / "miniaudio.h") if a.miniaudio_include else None
+    if miniaudio_header is None or not miniaudio_header.is_file():
+        repository_candidates = list(root.rglob("miniaudio.h"))
+        miniaudio_header = repository_candidates[0] if repository_candidates else None
+    if miniaudio_header and miniaudio_header.is_file():
+        miniaudio_digest = hashlib.sha256(miniaudio_header.read_bytes()).hexdigest()
+        miniaudio_evidence = f"Verified header: {miniaudio_header}; sizeBytes={miniaudio_header.stat().st_size}; sha256={miniaudio_digest}."
+        miniaudio_status = "PASS"
+    else:
+        miniaudio_evidence = "No miniaudio.h was found in the repository or the dependency-manager include directory."
+        miniaudio_status = "BLOCKED"
+    add("Native dependencies", "miniaudio.h", miniaudio_status, miniaudio_evidence,
+        "Install the repository-declared miniaudio dependency and pass its verified include directory; do not download an unpinned single-header copy."
+        if miniaudio_status == "BLOCKED" else "")
     add("Device validation", "Emulator or physical-device smoke test", "NOT RUN",
         "No install, launch, lifecycle, touch, audio or rendered-frame evidence is produced by this CI lane.",
         "Add a device lane only after a real APK and concrete runtime are available.")
