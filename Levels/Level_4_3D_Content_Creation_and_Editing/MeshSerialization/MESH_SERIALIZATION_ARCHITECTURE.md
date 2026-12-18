@@ -116,7 +116,9 @@
 
 تم أيضاً جعل خيارات مترجم الاختبارات الخاصة بـ MSVC مشروطة بـ MSVC بدلاً من تمريرها إلى جميع المترجمات.
 
-**ما لم يثبت بعد:** لم تُنفذ عملية build أو CTest في هذه المراجعة، ولم تُضف golden fixtures ثابتة أو fuzzing/property-based tests أو محاكاة لفشل I/O أثناء الاستبدال الذري أو اختبار portability على منصات متعددة. لا تعتبر إضافة الاختبارات دليلاً على نجاح تشغيلها.
+**نتيجة التحقق المحلي:** جرى تجميع ملف التنفيذ وملف الاختبارات باستخدام g++20 مع -Wall -Wextra -Wpedantic -Werror دون تحذيرات، ثم جرى configure/build وتشغيل CTest في harness مستقل للوحدة؛ نجح الاختبار 1/1. يستخدم هذا الـ harness دعماً محلياً متوافقاً مع عقد Mesh/PrimitiveFactory، ولا يمثل بناء GPlatform الكامل أو اختبار MSVC/Windows.
+
+**ما لم يثبت بعد:** لم يتم تشغيل بناء GPlatform الكامل أو CTest ضمن toolchain Windows/MSVC المستهدف، ولم تُضف golden fixtures ثابتة أو fuzzing/property-based tests أو محاكاة لفشل I/O أثناء الاستبدال الذري أو اختبار portability على منصات متعددة. لا تساوِ نجاح harness مستقل مع نجاح البناء الكامل للمشروع.
 
 ## 4. التخطيط المعماري المستهدف
 
@@ -414,7 +416,9 @@ MeshSerialization/
 
 **الحالة الحالية:** أصبحت الوحدة تكتب GPMESH v2 محمولة من حيث endianness وتمثيل الأعداد، وتقرأ v2 وملفات v1 القديمة على little-endian، وتوفر مسار ترحيل load-then-save، وحدود موارد وتحقق CRC-32، وحفظاً ذرياً، وتحمي كائن Mesh الهدف من التحميل الفاشل. كما أضيفت اختبارات مصدرية للفساد والترحيل وإعادة التحميل وحفظ normals.
 
-**ما لا يزال غير مثبت:** لم يتم تشغيل build أو CTest في هذه المراجعة. لا توجد بعد golden fixtures أو fuzzing/property-based tests أو اختبارات I/O fault injection أو قياسات أداء وذاكرة متعددة المنصات. لذلك لا يصح إعلان جاهزية إنتاجية كاملة.
+**نتيجة التحقق المتاحة:** تجميع serializer وملف الاختبارات نجح مع g++20 و-Werror، كما نجح configure/build وCTest في harness مستقل للوحدة بنتيجة 1/1. هذا لا يثبت بناء GPlatform الكامل أو التوافق مع MSVC/Windows.
+
+**ما لا يزال غير مثبت:** لا توجد بعد golden fixtures أو fuzzing/property-based tests أو اختبارات I/O fault injection أو قياسات أداء وذاكرة متعددة المنصات. لذلك لا يصح إعلان جاهزية إنتاجية كاملة.
 
 **أعلى المخاطر المتبقية:** عدم وجود forward compatibility أو chunks/sections اختيارية، وعدم حفظ attributes غير الموجودة في Mesh الحالي، وعدم وجود typed error codes، وعدم التحقق التنفيذي من البناء والاختبارات على toolchain المشروع.
 
