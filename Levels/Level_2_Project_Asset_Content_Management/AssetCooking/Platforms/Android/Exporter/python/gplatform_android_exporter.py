@@ -264,6 +264,7 @@ public final class GPlatformGameActivity extends GameActivity {{
 #include <android/native_window.h>
 #include <dlfcn.h>
 #include <cstdint>
+#include <string>
 
 namespace {
 constexpr char kLogTag[] = "GPlatformAndroidHost";
@@ -313,10 +314,10 @@ void on_frame(long frameTimeNanos, void* context) {
  if (!state->app || state->app->destroyRequested || !state->resumed ||
      !state->surfaceAvailable || !state->renderer || !state->presentClear) return;
  if (!state->presentClear(state->renderer, 0.025f, 0.035f, 0.055f, 1.0f)) {
-  const char* error = state->lastError ? state->lastError(state->renderer) : "renderer present failed";
+  const std::string error = state->lastError ? state->lastError(state->renderer) : "renderer present failed";
   if (state->resizeRenderer && state->app->window &&
       state->resizeRenderer(state->renderer, state->app->window)) {
-   __android_log_print(ANDROID_LOG_WARN, kLogTag, "Renderer surface recreated after presentation failure: %s", error ? error : "unknown error");
+   __android_log_print(ANDROID_LOG_WARN, kLogTag, "Renderer surface recreated after presentation failure: %s", error.c_str());
    post_frame(state);
    return;
   }
