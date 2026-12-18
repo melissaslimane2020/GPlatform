@@ -36,6 +36,27 @@ def _run(command: list[str], *, cwd: Path, env: dict, timeout: int) -> subproces
     except OSError as exc:
         raise BuildError(f"Cannot execute {command[0]}: {exc}") from exc
 
+def _gradle_jvm_metadata(output: str, expected_major: int) -> dict:
+    """Validate the JVM selected by the actual generated Gradle Wrapper invocation."""
+    launcher = re.search(r"^Launcher JVM:\\s*(.+)$", output, re.MULTILINE)
+    daemon = re.search(r"^Daemon JVM:\\s*(.+)$", output, re.MULTILINE)
+    require(launcher is not None, "Gradle --version did not report its Launcher JVM")
+    require(daemon is not None, "Gradle --version did not report its Daemon JVM criteria")
+    launcher_major = re.match(r"(\\d+)", launcher.group(1).strip())
+    daemon_major = re.search(r"(?:Java\\s+)?(\\d+)(?:\\.\\d+)?", daemon.group(1))
+    require(launcher_major is not None and int(launcher_major.group(1)) == expected_major,
+            f"Gradle Wrapper Launcher JVM does not match locked JDK {expected_major}: {launcher.group(1)}")
+    require(daemon_major is not None and int(daemon_major.group(1)) == expected_major,
+            f"Gradle Daemon JVM criteria do not match locked JDK {expected_major}: {daemon.group(1)}")
+    gradle_version = re.search(r"^Gradle\\s+([0-9.]+)", output, re.MULTILINE)
+    return {
+        "gradleVersion": gradle_version.group(1) if gradle_version else None,
+        "launcherJvm": launcher.group(1).strip(),
+        "daemonJvm": daemon.group(1).strip(),
+        "lockedFeatureVersion": expected_major,
+        "verification": "wrapper --version"
+    }
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -284,9 +305,18 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     report_dir.mkdir(exist_ok=True)
     log_path = report_dir / f"gradle-{variant}-{kind}.log"
     started = time.time()
+    version_command = [str(wrapper), "--version", "--console=plain"]
+    version_process = _run(version_command, cwd=project, env=env, timeout=timeout)
+    version_output = version_process.stdout + "\\n" + version_process.stderr
+    require(version_process.returncode == 0,
+            "Gradle Wrapper --version failed before the build: " + version_output[-8000:])
+    gradle_jvm = _gradle_jvm_metadata(
+        version_output, int(resolver["buildPolicy"]["jdk"]["runtimeMajor"]))
     process = _run(command, cwd=project, env=env, timeout=timeout)
-    log_path.write_text("$ " + " ".join(command) + "\n\n[stdout]\n" + process.stdout +
-                        "\n[stderr]\n" + process.stderr, encoding="utf-8")
+    log_path.write_text("$ " + " ".join(version_command) + "\\n\\n[Gradle JVM preflight]\\n" +
+                        version_output + "\\n\\n$ " + " ".join(command) +
+                        "\\n\\n[stdout]\\n" + process.stdout +
+                        "\\n[stderr]\\n" + process.stderr, encoding="utf-8")
     require(process.returncode == 0, f"Gradle task failed ({process.returncode}); full output: {log_path}\n" +
             (process.stderr or process.stdout)[-8000:])
     output_root = project / "app/build/outputs" / ("bundle" if kind == "aab" else "apk") / variant
@@ -336,6 +366,7 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
               "buildId": build_id, "sourceRevision": manifest.get("sourceRevision"),
               "exportId": manifest["exportId"], "variant": variant, "artifactKind": kind,
               "gradleTask": task, "command": command, "durationSeconds": round(time.time() - started, 3),
+              "gradleJvm": gradle_jvm,
               "gradleLog": str(log_path), "toolchainReport": resolver,
               "artifact": artifact_report, "nativeSymbols": symbols_report,
               "deviceRuntimeTested": False,
