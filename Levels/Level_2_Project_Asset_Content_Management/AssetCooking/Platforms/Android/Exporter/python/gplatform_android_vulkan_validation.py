@@ -152,8 +152,7 @@ def _tools(project_dir: Path) -> tuple[Path, Path, Path | None]:
     apksigner = root / ("lib/apksigner.jar" if os.name == "nt" else "apksigner")
     require(aapt2.is_file() and apksigner.is_file(), "Locked aapt2/apksigner executables are missing")
     java_raw = java.get("resolvedPath")
-    java_root = Path(java_raw) if isinstance(java_raw, str) and java_raw else Path(".")
-    java_path = java_root / ("bin/java.exe" if os.name == "nt" else "bin/java")
+    java_path = Path(java_raw) if isinstance(java_raw, str) and java_raw else None
     return aapt2, apksigner, java_path if java_path.is_file() else None
 
 
