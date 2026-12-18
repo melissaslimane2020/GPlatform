@@ -439,12 +439,46 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     records.append(_record("android-sdk-platform", True, f"android-{compile_sdk}", str(compile_sdk) if platform_ready else None, platform_path if platform_path.is_dir() else sdk, sdk_source, platform_ready,
         f"Install Android SDK Platform {compile_sdk}; verify platforms/android-{compile_sdk}/android.jar exists."))
     build_tools = sdk / "build-tools" / lock["sdk"]["buildTools"]
-    tool_names = ("aapt2", "zipalign", "apksigner")
-    tool_extensions = (".exe", ".bat", "")
-    installed_tools = [name for name in tool_names if any((build_tools / (name + suffix)).is_file() for suffix in tool_extensions)]
-    build_tools_ready = build_tools.is_dir() and len(installed_tools) == len(tool_names)
-    records.append(_record("android-sdk-build-tools", True, lock["sdk"]["buildTools"], lock["sdk"]["buildTools"] if build_tools_ready else ",".join(installed_tools) or None, build_tools, sdk_source, build_tools_ready,
-        f"Install Android SDK Build-Tools {lock['sdk']['buildTools']} and verify aapt2, zipalign and apksigner are present."))
+    # Resolve the package as a revisioned SDK component, not merely a directory
+    # containing files with familiar names. Windows apksigner is shipped as a
+    # batch launcher; the native tools use .exe. Unix hosts use extensionless files.
+    build_tools_properties = build_tools / "source.properties"
+    try:
+        build_tools_text = build_tools_properties.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        build_tools_text = ""
+    build_tools_match = re.search(r"^Pkg\\.Revision\\s*=\\s*(.+)$", build_tools_text, re.M)
+    build_tools_revision = build_tools_match.group(1).strip() if build_tools_match else None
+    tool_filenames = {
+        "aapt2": "aapt2.exe" if host["os"] == "windows" else "aapt2",
+        "zipalign": "zipalign.exe" if host["os"] == "windows" else "zipalign",
+        "apksigner": "apksigner.bat" if host["os"] == "windows" else "apksigner",
+    }
+    tool_paths = {name: build_tools / filename for name, filename in tool_filenames.items()}
+    missing_tools = [name for name, path in tool_paths.items()
+                     if not path.is_file() or (host["os"] != "windows" and not os.access(path, os.X_OK))]
+    build_tools_status = (
+        "compatible" if build_tools_revision == lock["sdk"]["buildTools"] and not missing_tools
+        else "missing" if not build_tools.is_dir() or not build_tools_properties.is_file()
+        else "incompatible"
+    )
+    build_tools_ready = build_tools_status == "compatible"
+    build_tools_record = _record(
+        "android-sdk-build-tools", True, lock["sdk"]["buildTools"], build_tools_revision,
+        build_tools if build_tools.is_dir() else sdk / "build-tools", sdk_source, build_tools_ready,
+        f"Install Android SDK Build-Tools {lock['sdk']['buildTools']}; verify source.properties Pkg.Revision and executable aapt2, zipalign and apksigner launchers."
+    )
+    build_tools_record["status"] = build_tools_status
+    build_tools_record["packageRevision"] = build_tools_revision
+    build_tools_record["executablePaths"] = {name: str(path) for name, path in tool_paths.items() if path.is_file()}
+    build_tools_record["missingExecutables"] = missing_tools
+    build_tools_record["diagnosticCode"] = (
+        "compatible" if build_tools_ready else
+        "MissingPackage" if not build_tools.is_dir() or not build_tools_properties.is_file() else
+        "RevisionMismatch" if build_tools_revision != lock["sdk"]["buildTools"] else
+        "MissingExecutable" if missing_tools else "PermissionDenied"
+    )
+    records.append(build_tools_record)
     platform_tools = sdk / "platform-tools"
     adb = platform_tools / ("adb.exe" if host["os"] == "windows" else "adb")
     adb_version = _run_version([str(adb), "version"], [r"Version\s+([0-9.]+)"]) if adb.is_file() else None
