@@ -223,10 +223,12 @@ int main(){
  ImporterRegistry importerRegistry;
  auto assimpImporter=CreateAssimpCIRImporter();
  assert(importerRegistry.Register(assimpImporter));
+ const auto registeredVersions=importerRegistry.DiscoverVersions();
+ assert(registeredVersions.at("gplatform.assimp.cir")==1);
  assert(!importerRegistry.Register(assimpImporter));
  ImportRequest probeRequest; probeRequest.source="Assets/Models/escape.gltf"; probeRequest.projectRoot=root;
  const auto probeMatches=importerRegistry.Probe(probeRequest);
- assert(!probeMatches.empty() && probeMatches.front().importerId=="gplatform.assimp.cir");
+ assert(!probeMatches.empty() && probeMatches.front().importerId=="gplatform.assimp.cir" && probeMatches.front().importerVersion==1);
  assert(importerRegistry.DiscoverCapabilities().size()==1);
  const auto rejectedCIR=importerRegistry.ImportBest(probeRequest);
  assert(!rejectedCIR.Succeeded());
