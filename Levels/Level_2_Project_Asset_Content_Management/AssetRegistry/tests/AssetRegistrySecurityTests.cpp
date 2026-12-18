@@ -363,12 +363,13 @@ int main()
     Require(duplicates.size() == 1 &&
         duplicates.front().relativePath.filename() == L"asset-copy.bin",
         "SHA-256 duplicate lookup did not use the rebuilt snapshot index.");
-    const auto* selectedAsset = registry.CaptureSnapshot()->FindById(stableId);
+    const auto digestSnapshot = registry.CaptureSnapshot();
+    const auto* selectedAsset = digestSnapshot->FindById(stableId);
     Require(selectedAsset != nullptr, "Could not resolve selected asset for digest normalization test.");
     std::string uppercaseDigest = selectedAsset->metadata.sha256;
     for (auto& character : uppercaseDigest)
         if (character >= 'a' && character <= 'f') character = static_cast<char>(character - 'a' + 'A');
-    const auto digestMatches = registry.CaptureSnapshot()->FindBySha256(uppercaseDigest);
+    const auto* digestMatches = digestSnapshot->FindBySha256(uppercaseDigest);
     Require(digestMatches && digestMatches->size() == 2,
         "SHA-256 lookup did not normalize hexadecimal casing.");
     const auto reindexedSnapshot = registry.CaptureSnapshot();
