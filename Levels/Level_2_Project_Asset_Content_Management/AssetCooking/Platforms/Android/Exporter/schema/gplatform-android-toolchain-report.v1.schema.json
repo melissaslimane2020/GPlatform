@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/android-toolchain-report.v1.schema.json",
+  "title": "GPlatform Android Toolchain Report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "lockSchema",
+    "lockVersion",
+    "reviewedOn",
+    "host",
+    "projectDirectory",
+    "androidSdk",
+    "androidStudioPolicy",
+    "buildPolicy",
+    "ready",
+    "components",
+    "diagnostics"
+  ],
+  "properties": {
+    "schema": {
+      "const": "gplatform.android-toolchain-report.v1"
+    },
+    "lockSchema": {
+      "const": "gplatform.android-toolchain-lock.v1"
+    },
+    "lockVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reviewedOn": {
+      "type": "string",
+      "format": "date"
+    },
+    "host": {
+      "type": "object",
+      "required": [
+        "os",
+        "architecture",
+        "platformKey"
+      ],
+      "properties": {
+        "os": {
+          "type": "string"
+        },
+        "architecture": {
+          "type": "string"
+        },
+        "platformKey": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "projectDirectory": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "androidSdk": {
+      "type": "object",
+      "required": [
+        "resolvedPath",
+        "resolutionSource"
+      ],
+      "properties": {
+        "resolvedPath": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resolutionSource": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "androidStudioPolicy": {
+      "type": "object",
+      "required": [
+        "minimumVersion",
+        "maximumVersion",
+        "recommendedVersion",
+        "agpCompatibility"
+      ],
+      "properties": {
+        "minimumVersion": {
+          "type": "string"
+        },
+        "maximumVersion": {
+          "type": "string"
+        },
+        "recommendedVersion": {
+          "type": "string"
+        },
+        "agpCompatibility": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "buildPolicy": {
+      "type": "object"
+    },
+    "ready": {
+      "type": "boolean"
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "required",
+          "requiredVersion",
+          "detectedVersion",
+          "resolvedPath",
+          "resolutionSource",
+          "status",
+          "remediation",
+          "hostOS",
+          "hostArchitecture"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "requiredVersion": {
+            "type": [
+              "string",
+              "array"
+            ]
+          },
+          "detectedVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolvedPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolutionSource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "compatible",
+              "missing",
+              "incompatible"
+            ]
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "hostOS": {
+            "type": "string"
+          },
+          "hostArchitecture": {
+            "type": "string"
+          },
+          "verification": {
+            "type": "string"
+          },
+          "buildNumber": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "required": [
+        "androidStudioRequiredForCliBuild",
+        "globalGradleUsedForBuild",
+        "globalGradleMayOnlyBootstrapWrapper",
+        "sdkOrPathMutated",
+        "resolverDownloadsPerformed",
+        "signingSecretsRead"
+      ],
+      "properties": {
+        "androidStudioRequiredForCliBuild": {
+          "type": "boolean"
+        },
+        "globalGradleUsedForBuild": {
+          "type": "boolean"
+        },
+        "globalGradleMayOnlyBootstrapWrapper": {
+          "type": "boolean"
+        },
+        "sdkOrPathMutated": {
+          "type": "boolean"
+        },
+        "resolverDownloadsPerformed": {
+          "type": "boolean"
+        },
+        "signingSecretsRead": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
