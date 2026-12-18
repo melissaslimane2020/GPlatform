@@ -17,7 +17,8 @@ set_target_properties(GPlatformAndroidGraphicsBackend PROPERTIES
     OUTPUT_NAME gplatform_renderer
     POSITION_INDEPENDENT_CODE ON)
 target_include_directories(GPlatformAndroidGraphicsBackend PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ShaderPipeline/Android")
 target_compile_features(GPlatformAndroidGraphicsBackend PUBLIC cxx_std_20)
 target_link_libraries(GPlatformAndroidGraphicsBackend PUBLIC
     ${GPLATFORM_VULKAN_LIBRARY}
@@ -38,8 +39,6 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(GPlatformAndroidVulkanValidationContractTests
         Tests/VulkanValidationContractTests.cpp)
-    target_include_directories(GPlatformAndroidVulkanValidationContractTests PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/../ShaderPipeline/Android")
     target_link_libraries(GPlatformAndroidVulkanValidationContractTests
         PRIVATE GPlatformAndroidGraphicsBackend)
     target_compile_features(GPlatformAndroidVulkanValidationContractTests PRIVATE cxx_std_20)
@@ -49,3 +48,7 @@ if(BUILD_TESTING)
     set_tests_properties(GPlatform.AndroidVulkanValidationContract PROPERTIES
         LABELS "android;vulkan;opengles;shader;validation;abi;contract" TIMEOUT 30)
 endif()
+
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ShaderPipeline/Android/AndroidShaderVariantSelector.hpp"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Renderer/Shaders/Android")
