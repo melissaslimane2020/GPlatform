@@ -164,6 +164,8 @@ The verifier checks:
 - Runtime manifest, archive integrity, ABI payloads, artifact SHA-256 and native debug-symbol archive integrity.
 - A deterministic buildId derived from exportId, sourceRevision and artifact SHA-256.
 
+AGP artifacts are resolved from the variant's `output-metadata.json`; the verifier rejects missing, ambiguous or path-escaping metadata rather than guessing an APK/AAB filename. APK and AAB checks require the primary DEX payload. For Release AAB, configure `GPLATFORM_ANDROID_BUNDLETOOL` with an approved bundletool JAR/executable. The verifier creates a universal `.apks` set, validates the archive, extracts and verifies `universal.apk` with the ordinary APK checks. bundletool is provisioned separately and is not silently downloaded or version-guessed. This still does not install the APK set or run the game. See [08_Android_SDK_Build_Tools_Production_Integration.md](../IDE/AndroidStudio/DOC/08_Android_SDK_Build_Tools_Production_Integration.md) for the full Build Tools contract.
+
 The build report deliberately sets releaseGate.publicationReady=false and deviceSmokeTest=not-run. Artifact verification is not a device test. Publication remains blocked until a separate device validation records successful install, launch, first rendered gameplay frame, lifecycle/surface recreation, input and audio smoke tests, including a 16 KB page-size environment where applicable. Do not reinterpret status=verified as Play-ready.
 
 See the complete policy and acceptance matrix in ../IDE/AndroidStudio/DOC/06_Production_Quality_Security_and_Release.md.
