@@ -34,7 +34,8 @@ std::optional<std::string> NormalizeExifTag(std::string_view key,std::string_vie
 std::optional<std::string> NormalizeIptcTag(std::string_view key,std::string_view raw){return NormalizeTag("IPTC",key,raw);}
 std::optional<std::string> NormalizeXmpTag(std::string_view key,std::string_view raw){return NormalizeTag("XMP",key,raw);}
 std::optional<std::string> NormalizeTag(std::string_view ns0,std::string_view key0,std::string_view raw){
- auto ns=Lower(ns0),k=Lower(key0),v=Trim(raw);if(v.empty())return {};\n auto field=ns+"/"+k;
+ auto ns=Lower(ns0),k=Lower(key0),v=Trim(raw);if(v.empty())return {};
+ auto field=ns+"/"+k;
  if(k.find("orientation")!=k.npos||field.find("{ushort=274}")!=field.npos||field.find("{uint=274}")!=field.npos){unsigned n=0;auto r=std::from_chars(v.data(),v.data()+v.size(),n);static constexpr const char* names[]={"","Normal","MirrorHorizontal","Rotate180","MirrorVertical","Transpose","Rotate90CW","Transverse","Rotate270CW"};if(r.ec!=std::errc{}||r.ptr!=v.data()+v.size()||n<1||n>8)return {};return names[n];}
  if(k.find("datetime")!=k.npos||k.find("datecreated")!=k.npos||k.find("datetaken")!=k.npos||k=="date"||k.find("createdate")!=k.npos||field.find("{ushort=306}")!=field.npos||field.find("{ushort=36867}")!=field.npos||field.find("{ushort=36868}")!=field.npos)return Date(v);
  if(k.find("exposuretime")!=k.npos||k.find("fnumber")!=k.npos||k.find("focallength")!=k.npos||k.find("gpslatitude")!=k.npos||k.find("gpslongitude")!=k.npos||field.find("{ushort=33434}")!=field.npos||field.find("{ushort=33437}")!=field.npos||field.find("{ushort=37386}")!=field.npos){auto r=ParseRational(v);if(!r)return {};std::ostringstream o;o<<std::setprecision(12)<<*r;return o.str();}
