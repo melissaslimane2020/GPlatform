@@ -38,6 +38,15 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             path.write_bytes(elf64(4096))
             self.assertLess(build._elf_load_alignment(path)[0], 16384)
 
+    def test_rejects_pt_load_offset_address_congruence_mismatch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "libmisaligned.so"
+            data = bytearray(elf64(16384))
+            struct.pack_into("<Q", data, 64 + 16, 4096)
+            path.write_bytes(data)
+            with self.assertRaises(build.BuildError):
+                build._elf_load_alignment(path)
+
     def test_rejects_non_elf_native_library(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "libbroken.so"
