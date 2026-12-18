@@ -366,7 +366,7 @@ android {{
  buildTypes {{
   getByName("debug") {{ isDebuggable = true }}
   getByName("release") {{ isMinifyEnabled = false; {release_signing} }}
-  create("profile") {{ initWith(getByName("release")); isDebuggable = true; matchingFallbacks += listOf("debug", "release"); {profile_signing} }}
+  create("profile") {{ initWith(getByName("release")); isDebuggable = false; matchingFallbacks += listOf("debug", "release"); {profile_signing} }}
  }}
 }}
 dependencies {{ implementation("{locked_activity["group"]}:{locked_activity["artifact"]}:{locked_activity["version"]}") }}
@@ -381,6 +381,13 @@ dependencies {{ implementation("{locked_activity["group"]}:{locked_activity["art
    <meta-data android:name="android.app.lib_name" android:value="gplatform_android_game" />
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
+ </application>
+</manifest>
+''')
+        profile_manifest = app / "src/profile/AndroidManifest.xml"
+        write(profile_manifest, '''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <application>
+  <profileable android:shell="true" />
  </application>
 </manifest>
 ''')
