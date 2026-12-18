@@ -9,6 +9,7 @@
 #include <string>
 #include <stop_token>
 #include <vector>
+#include <unordered_map>
 
 namespace GPlatform::Project::AssetImport
 {
@@ -80,7 +81,9 @@ namespace GPlatform::Project::AssetImport
         [[nodiscard]] bool IsFresh(const std::string& assetId,const std::string& importerId,
             std::uint32_t importerVersion,const ImportLimits& limits={}) const;
         [[nodiscard]] std::vector<std::string> FindInvalidatedDependents(
-            const std::filesystem::path& changedRelativePath,const ImportLimits& limits={}) const;
+            const std::filesystem::path& changedRelativePath,
+            const std::unordered_map<std::string,std::uint32_t>& currentImporterVersions={},
+            const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<std::vector<std::byte>> ReadArtifact(
             const std::string& assetId,const std::string& logicalName,
             std::uint64_t maxBytes=512ULL*1024ULL*1024ULL) const;
