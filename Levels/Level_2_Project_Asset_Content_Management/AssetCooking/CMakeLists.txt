@@ -41,11 +41,30 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_toolchain.py")
     set_tests_properties(GPlatform.AndroidToolchainResolver PROPERTIES
         LABELS "android;toolchain;compatibility" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidBuildArtifacts
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_build.py")
+    set_tests_properties(GPlatform.AndroidBuildArtifacts PROPERTIES
+        LABELS "android;build;artifact;symbols" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidNativeBuild
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_native_build.py")
+    set_tests_properties(GPlatform.AndroidNativeBuild PROPERTIES
+        LABELS "android;ndk;cmake;native" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidNativeSymbols
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_symbols.py")
+    set_tests_properties(GPlatform.AndroidNativeSymbols PROPERTIES
+        LABELS "android;lldb;symbols;elf" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidBuildJdk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_build_jdk.py")
+    set_tests_properties(GPlatform.AndroidBuildJdk PROPERTIES
+        LABELS "android;gradle;jdk" TIMEOUT 60)
 endif()
 
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_exporter.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_toolchain.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_build.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_native_build.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_symbols.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compose_android_export_manifest.py"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/AndroidExporter")
 install(FILES
@@ -56,6 +75,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-profile.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-toolchain-lock.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-toolchain-report.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-native-symbol-manifest.v1.schema.json"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/GPlatform/Android")
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
