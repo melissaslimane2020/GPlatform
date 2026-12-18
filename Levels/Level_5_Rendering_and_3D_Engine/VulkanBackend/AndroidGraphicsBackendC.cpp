@@ -20,10 +20,10 @@ void gplatform_android_renderer_detach_window(GpAndroidRendererHandle handle) {
 }
 int32_t gplatform_android_renderer_create_gles_program(GpAndroidRendererHandle handle,
     const char* vertex_source, uint32_t vertex_bytes, const char* fragment_source, uint32_t fragment_bytes,
-    const char* expected_vertex_sha256, const char* expected_fragment_sha256, uint32_t* program, char* diagnostic, uint32_t diagnostic_capacity, uint32_t* required_bytes) {
+    const char* expected_vertex_sha256, const char* expected_fragment_sha256, uint64_t* program_handle, char* diagnostic, uint32_t diagnostic_capacity, uint32_t* required_bytes) {
     auto* backend = static_cast<AndroidGraphicsBackend*>(handle);
     return backend && backend->CompileOpenGLESProgram(vertex_source, vertex_bytes, fragment_source,
-        fragment_bytes, expected_vertex_sha256, expected_fragment_sha256, program,
+        fragment_bytes, expected_vertex_sha256, expected_fragment_sha256, program_handle,
         diagnostic, diagnostic_capacity, required_bytes) ? 1 : 0;
 }
 void gplatform_android_renderer_destroy_gles_program(GpAndroidRendererHandle handle, uint32_t program) {
