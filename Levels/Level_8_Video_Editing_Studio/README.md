@@ -177,7 +177,7 @@ exist:
 
 ### Verified repository inventory
 
-The repository currently contains **nine concrete Level 8 modules**. Their directories, public headers, implementation files, module build definitions, and test sources were inspected on `main`. This is a source/build-registration inventory, not a claim that every advertised Video Editing Studio capability is complete or that the tests have been executed on this inspection.
+The repository currently contains **nine concrete Level 8 modules**. Their directories and the available public headers, implementation files, build definitions, and test sources were inspected on `main`. This is a source/build-registration inventory, not a claim that every advertised Video Editing Studio capability is complete or that the tests have been executed on this inspection.
 
 | Module | System | Concrete implementation evidence | Build integration | Focused tests and CTest registration | Current evidence-based status |
 |---|---:|---|---|---|---|
