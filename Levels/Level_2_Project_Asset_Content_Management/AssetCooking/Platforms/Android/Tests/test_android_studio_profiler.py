@@ -102,10 +102,10 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             report = self.make_build_report(root, debuggable=True, profileable=True)
-            with self.assertRaisesRegex(profiler.ProfilerError, "debuggable policy"):
+            with self.assertRaisesRegex(profiler.ProfilerError, "non-debuggable"):
                 profiler.verified_build(report, "com.example.game.profile")
             report = self.make_build_report(root, debuggable=False, profileable=False)
-            with self.assertRaisesRegex(profiler.ProfilerError, "profileable policy"):
+            with self.assertRaisesRegex(profiler.ProfilerError, "shell profileability"):
                 profiler.verified_build(report, "com.example.game.profile")
 
     def test_debug_build_is_not_accepted_for_representative_profiler_capture(self):
