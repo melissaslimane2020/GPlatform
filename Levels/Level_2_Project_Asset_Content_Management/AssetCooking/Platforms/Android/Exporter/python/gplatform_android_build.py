@@ -76,16 +76,27 @@ def _verify_signature(apk: Path, apksigner: Path, *, cwd: Path, env: dict, timeo
     result = _run([str(apksigner), "verify", "--verbose", "--print-certs", str(apk)],
                   cwd=cwd, env=env, timeout=timeout)
     require(result.returncode == 0, "APK signature verification failed: " + (result.stdout + result.stderr)[-6000:])
-    return {"verified": True, "details": (result.stdout + result.stderr)[-6000:]}
+    details = (result.stdout + result.stderr)[-6000:]
+    match = re.search(r"certificate SHA-256 digest:\\s*([0-9a-fA-F]{64})", details, re.IGNORECASE)
+    require(match is not None, "apksigner did not expose the signer certificate SHA-256 fingerprint")
+    return {"verified": True, "certificateSha256": match.group(1).lower(), "details": details}
 
-def _verify_bundle_signature(bundle: Path, jarsigner: Path, *, cwd: Path, env: dict, timeout: int) -> dict:
+def _verify_bundle_signature(bundle: Path, jarsigner: Path, keytool: Path, *, cwd: Path, env: dict, timeout: int) -> dict:
     """Verify the JAR signature covering an Android App Bundle before it can pass release validation."""
     result = _run([str(jarsigner), "-verify", "-strict", "-verbose", "-certs", str(bundle)],
                   cwd=cwd, env=env, timeout=timeout)
     details = (result.stdout + result.stderr)[-6000:]
     require(result.returncode == 0, "AAB signature verification failed: " + details)
     require("jar verified" in details.lower(), "jarsigner did not report a verified AAB signature: " + details)
-    return {"verified": True, "verification": "jarsigner-strict", "details": details}
+    certificate = _run([str(keytool), "-printcert", "-jarfile", str(bundle)],
+                       cwd=cwd, env=env, timeout=timeout)
+    certificate_details = (certificate.stdout + certificate.stderr)[-4000:]
+    require(certificate.returncode == 0, "Cannot inspect AAB signer certificate: " + certificate_details)
+    fingerprint = re.search(r"SHA256:\\s*((?:[0-9A-Fa-f]{2}:?){32})", certificate_details)
+    require(fingerprint is not None, "keytool did not expose the AAB signer SHA-256 fingerprint")
+    normalized = fingerprint.group(1).replace(":", "").lower()
+    return {"verified": True, "verification": "jarsigner-strict",
+            "certificateSha256": normalized, "details": details}
 
 def _verify_native_archive_entries(archive: zipfile.ZipFile, names: list[str], *, project: Path) -> dict:
     """Check every packaged native object, including third-party libraries, for 16 KiB PT_LOAD alignment."""
@@ -146,7 +157,10 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
     if kind == "aab":
         jarsigner = tools.get("jarsigner")
         require(jarsigner and Path(jarsigner).is_file(), "JDK jarsigner is required to verify AAB signatures")
-        result["signature"] = _verify_bundle_signature(artifact, Path(jarsigner), cwd=project, env=env, timeout=timeout)
+        keytool = tools.get("keytool")
+        require(keytool and Path(keytool).is_file(), "JDK keytool is required to inspect AAB signer certificates")
+        result["signature"] = _verify_bundle_signature(artifact, Path(jarsigner), Path(keytool),
+                                                       cwd=project, env=env, timeout=timeout)
     if kind == "apk":
         apksigner = tools.get("apksigner")
         require(apksigner and Path(apksigner).is_file(), "Build Tools apksigner is required to verify APK signatures")
@@ -173,6 +187,12 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
         require(variant == "release", "AAB generation is supported only for the release variant")
     if variant == "debug":
         require(manifest["build"]["signingPolicy"] == "debug", "Debug build requires debug signing policy")
+    if variant == "release":
+        require(manifest["build"]["signingPolicy"] == "external",
+                "Release publication requires an external release keystore; debug or unsigned signing is forbidden")
+        expected_certificate = manifest["build"].get("expectedSigningCertificateSha256")
+        require(isinstance(expected_certificate, str) and re.fullmatch(r"[0-9a-fA-F]{64}", expected_certificate),
+                "Release manifest must pin build.expectedSigningCertificateSha256 to the approved 64-character SHA-256 certificate fingerprint")
     if variant == "release" and manifest["build"]["signingPolicy"] == "external":
         required = ("GPLATFORM_ANDROID_KEYSTORE", "GPLATFORM_ANDROID_KEYSTORE_PASSWORD",
                     "GPLATFORM_ANDROID_KEY_ALIAS", "GPLATFORM_ANDROID_KEY_PASSWORD")
@@ -225,8 +245,15 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     tools = {name: str(Path(build_tools) / (name + (".exe" if os.name == "nt" else "")))
              for name in ("apksigner", "zipalign", "aapt2")}
     tools["jarsigner"] = str(Path(jdk) / "bin" / ("jarsigner.exe" if os.name == "nt" else "jarsigner"))
+    tools["keytool"] = str(Path(jdk) / "bin" / ("keytool.exe" if os.name == "nt" else "keytool"))
     artifact_report = inspect_artifact(candidates[0], kind=kind, project=project, manifest=manifest,
                                        tools=tools, env=env, timeout=timeout)
+    if variant == "release":
+        expected = manifest["build"]["expectedSigningCertificateSha256"].lower()
+        actual = artifact_report.get("signature", {}).get("certificateSha256")
+        require(actual == expected,
+                "Release signing certificate mismatch: artifact signer does not match the pinned expected SHA-256 certificate")
+        artifact_report["signature"]["approvedCertificatePin"] = "matched"
     symbols_root = project / "app/build/outputs/native-debug-symbols" / variant
     symbol_archives = sorted(symbols_root.rglob("*.zip")) if symbols_root.is_dir() else []
     if variant == "release":
