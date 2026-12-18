@@ -94,13 +94,14 @@ int main(int argc,char** argv){
    void update(double)override{}
    void shutdown()noexcept override{order->push_back(3);}
   };
-  Engine::EngineRuntime runtime;std::vector<int> order;order.reserve(3);std::atomic_bool entered{},release{};
+  Engine::EngineRuntime runtime;std::vector<int> order;order.reserve(3);std::atomic_bool entered{},release{},closing{};
   assert(runtime.add_subsystem(std::make_unique<ShutdownProbe>(&order)));
   assert(runtime.initialize(1));assert(runtime.start());
   auto first=runtime.workers()->submit([&]{entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();order.push_back(1);});
   while(!entered.load(std::memory_order_acquire))std::this_thread::yield();
   auto second=runtime.workers()->submit([&]{order.push_back(2);});
-  std::thread closer([&]{runtime.shutdown();});
+  std::thread closer([&]{closing.store(true,std::memory_order_release);runtime.shutdown();});
+  while(!closing.load(std::memory_order_acquire))std::this_thread::yield();
   std::this_thread::sleep_for(std::chrono::milliseconds(10));
   release.store(true,std::memory_order_release);
   closer.join();first.get();second.get();
