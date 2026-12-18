@@ -138,9 +138,14 @@ def _studio_candidates(env):
             if root:
                 result.append(Path(root) / "Android/Android Studio/bin/studio64.exe")
     elif platform.system() == "Darwin":
-        result.append(Path("/Applications/Android Studio.app/Contents/MacOS/studio"))
+        result.extend([
+            Path("/Applications/Android Studio.app/Contents/MacOS/studio"),
+            home / "Applications/Android Studio.app/Contents/MacOS/studio",
+        ])
     else:
-        result.extend([Path("/opt/android-studio/bin/studio"), home / ".local/share/Google/AndroidStudio/bin/studio"])
+        result.append(Path("/opt/android-studio/bin/studio"))
+        result.extend((home / ".local/share/Google").glob("AndroidStudio*/bin/studio"))
+        result.extend((home / ".local/share/JetBrains/Toolbox/apps/AndroidStudio").glob("ch-*/**/bin/studio"))
     return result
 
 
