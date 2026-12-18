@@ -148,13 +148,9 @@ namespace
     }
     std::size_t ArtifactCount(const std::string& json)
     {
-        const auto begin = json.find("\"artifacts\"");
-        if (begin == std::string::npos) return 0;
-        const auto end = json.find("]", begin);
-        if (end == std::string::npos) return 0;
-        const auto section = json.substr(begin, end - begin);
+        const std::regex idExpression(R"("id"\s*:)");
         return static_cast<std::size_t>(std::distance(
-            std::sregex_iterator(section.begin(), section.end(), std::regex(R"("id"\s*:)" )),
+            std::sregex_iterator(json.begin(), json.end(), idExpression),
             std::sregex_iterator()));
     }
     void RefreshLog(WindowState& state)
