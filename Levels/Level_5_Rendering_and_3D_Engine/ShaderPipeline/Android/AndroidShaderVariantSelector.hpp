@@ -18,7 +18,8 @@ enum class ShaderSelectionError : std::uint8_t {
     DeviceApiTooOld,
     ShaderAbiMismatch,
     InterfaceHashMismatch,
-    MissingCapability
+    MissingCapability,
+    InterfaceContractUnavailable
 };
 
 struct ShaderVariantDescriptor {
@@ -130,7 +131,7 @@ struct ShaderSelectionResult {
     } else {
         // GLES program reflection is not yet normalized against the Level 5 ABI
         // contract, so accepting a declared interface hash here would be unsafe.
-        return ShaderSelectionError::UnsupportedTarget;
+        return ShaderSelectionError::InterfaceContractUnavailable;
     }
 
     for (const auto capability : shader.requiredCapabilities) {
