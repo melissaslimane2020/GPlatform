@@ -129,7 +129,9 @@ public:
 
             auto& registrations = state_->slots[typeid(T)];
             std::erase_if(registrations, [](const auto& existing) {
-                return !existing->active->load(std::memory_order_acquire);
+                std::scoped_lock admissionLock(*existing->admissionGate);
+                return !existing->active->load(std::memory_order_acquire) &&
+                       existing->inFlight == 0;
             });
             registrations.push_back(slot);
         }

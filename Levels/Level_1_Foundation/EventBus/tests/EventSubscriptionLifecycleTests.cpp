@@ -196,6 +196,8 @@ int main() {
         EventBus bus;
         std::atomic<bool> callbackEntered{false};
         std::atomic<bool> callbackRejectedSubscribe{false};
+        std::atomic<bool> allowCallbackReturn{false};
+        std::atomic<bool> shutdownFinished{false};
 
         auto blocker = bus.Subscribe<ShutdownEvent>(
             [&](const ShutdownEvent&) {
@@ -212,6 +214,10 @@ int main() {
                     callbackRejectedSubscribe.store(
                         true, std::memory_order_release);
                 }
+
+                while (!allowCallbackReturn.load(std::memory_order_acquire)) {
+                    std::this_thread::yield();
+                }
             });
 
         std::thread publisher([&] {
@@ -223,7 +229,15 @@ int main() {
 
         // Shutdown must not hold the registry lock while waiting for an
         // in-flight callback that is attempting a rejected Subscribe.
-        std::thread shutdown([&] { bus.Shutdown(); });
+        std::thread shutdown([&] {
+            bus.Shutdown();
+            shutdownFinished.store(true, std::memory_order_release);
+        });
+        while (!callbackRejectedSubscribe.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        assert(!shutdownFinished.load(std::memory_order_acquire));
+        allowCallbackReturn.store(true, std::memory_order_release);
         shutdown.join();
         publisher.join();
 
