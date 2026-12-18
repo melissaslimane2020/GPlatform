@@ -26,7 +26,7 @@ def load_lock(path=LOCK_PATH):
     if not isinstance(data, dict) or data.get("schema") != "gplatform.android-toolchain-lock.v1":
         raise ToolchainError("Unsupported Android toolchain lock schema")
     try:
-        required = ("androidStudio", "sdk", "jdk", "gradle", "agp", "ndk", "cmake", "gameActivity", "supportedHostPlatforms")
+        required = ("androidStudio", "sdk", "jdk", "gradle", "agp", "ndk", "cmake", "gameActivity", "repositories", "supportedHostPlatforms")
         if any(key not in data for key in required):
             raise ToolchainError("Android toolchain lock is missing required component definitions")
         if _version_tuple(data["gradle"]["version"]) < _version_tuple(data["gradle"]["minimumForAgp"]):
@@ -39,6 +39,13 @@ def load_lock(path=LOCK_PATH):
             raise ToolchainError("Gradle Wrapper JAR must use the official version-pinned services.gradle.org URL")
         if not _within_version_range(data["agp"]["version"], data["androidStudio"]["agpCompatibility"]["minimum"], data["androidStudio"]["agpCompatibility"]["maximum"]):
             raise ToolchainError("Locked AGP is outside the declared Android Studio compatibility range")
+        repositories = data["repositories"]
+        if repositories["pluginManagement"] != ["google"]:
+            raise ToolchainError("Android plugin repositories must be restricted to the locked Google Maven source")
+        if repositories["dependencyResolutionManagement"] != ["google", "mavenCentral"]:
+            raise ToolchainError("Android dependency repositories must match the locked Google Maven and Maven Central allowlist")
+        if repositories.get("allowInsecureProtocol") is not False or repositories.get("allowMavenLocal") is not False:
+            raise ToolchainError("Android Gradle repository policy must reject insecure protocols and Maven Local")
         sdk = data["sdk"]
         if not sdk["minSdk"] <= sdk["targetSdk"] <= sdk["compileSdk"]:
             raise ToolchainError("Locked Android SDK policy must satisfy minSdk <= targetSdk <= compileSdk")
@@ -498,17 +505,45 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
             build_text = build_script.read_text(encoding="utf-8", errors="replace")
         except OSError:
             build_text = ""
-        agp_match = re.search(r'com\.android\.application["\']\)?\s*version\s*["\']([^"\']+)', build_text)
+        agp_match = re.search(r'com\\.android\\.application["\\']\\)?\\s*version\\s*["\\']([^"\\']+)', build_text)
         agp_version = agp_match.group(1) if agp_match else None
-        agp_ok = agp_version == lock["agp"]["version"] and _version_tuple(lock["gradle"]["version"]) >= _version_tuple(lock["gradle"]["minimumForAgp"])
+        settings_file = project_dir / "settings.gradle.kts"
+        try:
+            settings_text = settings_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            settings_text = ""
+        repository_blocks = re.findall(r"repositories\\s*\\{([^{}]*)\\}", settings_text)
+        repository_names = [
+            re.findall(r"([A-Za-z][A-Za-z0-9]*)\\s*\\(\\s*\\)", block)
+            for block in repository_blocks
+        ]
+        repository_policy_ok = repository_names == [
+            lock["repositories"]["pluginManagement"],
+            lock["repositories"]["dependencyResolutionManagement"],
+        ] and "RepositoriesMode.FAIL_ON_PROJECT_REPOS" in settings_text
+        agp_ok = (
+            agp_version == lock["agp"]["version"]
+            and _version_tuple(lock["gradle"]["version"]) >= _version_tuple(lock["gradle"]["minimumForAgp"])
+            and repository_policy_ok
+        )
         records.append(_record("android-gradle-plugin", True, lock["agp"]["version"], agp_version, build_script if build_text else None, "generated-project:build.gradle.kts", agp_ok,
             f"Use AGP {lock['agp']['version']} with Gradle {lock['gradle']['version']} and JDK {lock['jdk']['version']}; review the official compatibility matrix before changing any member."))
-        records[-1]["verification"] = "Declared version and Gradle minimum only; successful Gradle sync/build must resolve the plugin artifact."
+        records[-1]["verification"] = "Pinned AGP declaration and Gradle minimum checked; plugin/dependency repository blocks must exactly match the lock; successful Gradle sync/build is still required to resolve artifacts."
+        records.append(_record("android-gradle-repository-policy", True, lock["repositories"], repository_names if repository_blocks else None, settings_file if settings_text else None, "generated-project:settings.gradle.kts", repository_policy_ok,
+            "Regenerate the project from the locked template; use Google Maven only for plugins and Google Maven plus Maven Central for dependencies, with FAIL_ON_PROJECT_REPOS."))
+        records[-1]["verification"] = "Repository blocks compared in order with the repository lock; this does not prove remote artifact availability."
         app_build = project_dir / "app/build.gradle.kts"
         try:
             app_text = app_build.read_text(encoding="utf-8", errors="replace")
         except OSError:
             app_text = ""
+        app_plugin_ok = bool(re.search(r'plugins\\s*\\{[^}]*id\\(["\\']com\\.android\\.application["\\']\\)[^}]*\\}', app_text, re.S)) and not bool(re.search(r'id\\(["\\']com\\.android\\.application["\\']\\)\\s*version', app_text))
+        if not app_plugin_ok:
+            records.append(_record("android-application-plugin-wiring", True, "app module applies the root-pinned com.android.application plugin without a second version", None, app_build if app_text else None, "generated-project:app/build.gradle.kts", False,
+                "Apply com.android.application in app/build.gradle.kts without declaring a version; keep the single pinned version in the root build.gradle.kts."))
+        else:
+            records.append(_record("android-application-plugin-wiring", True, "app module applies the root-pinned com.android.application plugin without a second version", "configured", app_build, "generated-project:app/build.gradle.kts", True, ""))
+        records[-1]["verification"] = "App plugin ID and absence of a module-local version checked; successful Gradle configuration is still required."
         game_activity = lock["gameActivity"]
         dependency = f"{game_activity['group']}:{game_activity['artifact']}"
         activity_match = re.search(re.escape(dependency) + r':([0-9.]+)', app_text)
