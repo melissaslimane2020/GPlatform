@@ -504,21 +504,29 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                            bufsize=0, shell=False)
             def drain_logcat():
-                marker_tail = b""
+                pending_line = b""
                 while True:
                     chunk = log_process.stdout.read(65536)
                     if not chunk:
                         break
-                    probe = marker_tail + chunk
-                    detected_markers = _runtime_readiness_marker_pids(probe)
-                    for marker_name, pids in detected_markers.items():
-                        log_markers[marker_name].update(pids)
-                    marker_tail = probe[-96:]
+                    pending_line += chunk
+                    lines = pending_line.split(b"\n")
+                    pending_line = lines.pop()
+                    if len(pending_line) > 16384:
+                        pending_line = b""
+                    for line in lines:
+                        detected_markers = _runtime_readiness_marker_pids(line)
+                        for marker_name, pids in detected_markers.items():
+                            log_markers[marker_name].update(pids)
                     log_chunks.append(chunk)
                     log_size[0] += len(chunk)
                     while log_size[0] > MAX_CAPTURE_BYTES and log_chunks:
                         removed = log_chunks.popleft()
                         log_size[0] -= len(removed)
+                if pending_line:
+                    detected_markers = _runtime_readiness_marker_pids(pending_line)
+                    for marker_name, pids in detected_markers.items():
+                        log_markers[marker_name].update(pids)
             log_reader = threading.Thread(target=drain_logcat, name="gplatform-adb-logcat", daemon=True)
             log_reader.start()
         install_args = ["install"]
