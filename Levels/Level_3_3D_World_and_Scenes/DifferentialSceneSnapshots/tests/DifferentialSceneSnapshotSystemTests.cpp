@@ -25,6 +25,40 @@ namespace
         return serializer;
     }
 
+    struct SnapshotSchemaProbe
+    {
+        std::uint32_t value = 0;
+    };
+
+    std::string Hex(const std::string& value)
+    {
+        static constexpr char digits[] = "0123456789abcdef";
+        std::string result;
+        result.reserve(value.size() * 2);
+        for (const unsigned char byte : value)
+        {
+            result.push_back(digits[byte >> 4]);
+            result.push_back(digits[byte & 0x0f]);
+        }
+        return result;
+    }
+
+    WorldSerializer MakeSchemaSerializer(std::uint32_t schemaVersion)
+    {
+        WorldSerializer serializer;
+        serializer.Register<SnapshotSchemaProbe>("test.snapshot-schema-probe", schemaVersion,
+            [](std::ostream& output, const SnapshotSchemaProbe& value) {
+                output.write(reinterpret_cast<const char*>(&value.value), sizeof(value.value));
+            },
+            [](std::istream& input, std::uint32_t) {
+                SnapshotSchemaProbe value;
+                input.read(reinterpret_cast<char*>(&value.value), sizeof(value.value));
+                if (!input) throw std::runtime_error("Truncated schema probe.");
+                return value;
+            });
+        return serializer;
+    }
+
     void TestDifferentialCaptureAndReconstruction()
     {
         WorldSerializer serializer = MakeSerializer();
@@ -267,6 +301,96 @@ namespace
     }
 
 
+    void TestDurableStorageRejectsMissingDeltaInChain()
+    {
+        WorldSerializer serializer = MakeSerializer();
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("GPlatform.DifferentialSnapshots.MissingDelta." +
+             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::error_code ignored;
+        std::filesystem::remove_all(directory, ignored);
+
+        Scene source;
+        source.id = "scene-missing-delta";
+        (void)source.world.CreateEntity("Baseline Entity", 9300);
+        {
+            DifferentialSceneSnapshotSystem writer(serializer);
+            std::string error;
+            Require(writer.OpenStorage(directory, &error), "Could not create missing-delta store.");
+            Require(writer.Capture(source, "base").success, "Could not persist missing-delta baseline.");
+            (void)source.world.CreateEntity("Delta Entity", 9301);
+            Require(writer.Capture(source, "lost-delta").success, "Could not persist delta to remove.");
+        }
+
+        const std::string lostSuffix = "." + Hex("lost-delta") + ".gssnap";
+        bool removed = false;
+        for (const auto& entry : std::filesystem::directory_iterator(directory))
+        {
+            const std::string filename = entry.path().filename().string();
+            if (filename.size() >= lostSuffix.size() &&
+                filename.compare(filename.size() - lostSuffix.size(), lostSuffix.size(), lostSuffix) == 0)
+            {
+                Require(std::filesystem::remove(entry.path()), "Could not remove selected delta file.");
+                removed = true;
+                break;
+            }
+        }
+        Require(removed, "Could not locate the durable delta selected for removal.");
+
+        DifferentialSceneSnapshotSystem recovered(serializer);
+        std::string error;
+        Require(!recovered.OpenStorage(directory, &error),
+            "Durable recovery accepted a chain with a missing delta.");
+        Require(!error.empty(), "Missing-delta recovery did not report a diagnostic.");
+        Require(recovered.List(source.id).empty(),
+            "Missing-delta recovery partially published the baseline.");
+        std::filesystem::remove_all(directory, ignored);
+    }
+
+    void TestSchemaVersionChangeRejectsRestoreAndRecovery()
+    {
+        WorldSerializer oldSerializer = MakeSchemaSerializer(1);
+        DifferentialSceneSnapshotSystem oldSnapshots(oldSerializer);
+        Scene source;
+        source.id = "scene-schema-change";
+        const EntityId entity = source.world.CreateEntity("Versioned Entity", 9400);
+        SnapshotSchemaProbe component;
+        component.value = 1234;
+        source.world.AddComponent<SnapshotSchemaProbe>(entity, component);
+        Require(oldSnapshots.Capture(source, "schema-v1").success,
+            "Could not capture version-1 component schema.");
+
+        WorldSerializer newSerializer = MakeSchemaSerializer(2);
+        DifferentialSceneSnapshotSystem newSnapshots(newSerializer);
+        Scene destination;
+        destination.id = source.id;
+        const EntityId keep = destination.world.CreateEntity("Keep Live", 9401);
+        std::string error;
+        Require(!newSnapshots.Restore(destination, "schema-v1", &error),
+            "Restore accepted a changed component schema without a registered migration.");
+        Require(destination.world.FindEntity(keep) != nullptr &&
+            destination.world.FindEntity(entity) == nullptr,
+            "Schema mismatch modified the live destination world.");
+
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("GPlatform.DifferentialSnapshots.SchemaChange." +
+             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::error_code ignored;
+        std::filesystem::remove_all(directory, ignored);
+        {
+            DifferentialSceneSnapshotSystem writer(oldSerializer);
+            Require(writer.OpenStorage(directory, &error), "Could not create schema-version test store.");
+            Require(writer.Capture(source, "disk-schema-v1").success,
+                "Could not persist version-1 schema snapshot.");
+        }
+        DifferentialSceneSnapshotSystem reopened(newSerializer);
+        Require(!reopened.OpenStorage(directory, &error),
+            "Storage recovery accepted an incompatible component schema.");
+        Require(reopened.List(source.id).empty(),
+            "Schema-incompatible recovery partially published a history.");
+        std::filesystem::remove_all(directory, ignored);
+    }
+
     void TestOpeningStorageCannotDiscardTransientHistory()
     {
         WorldSerializer serializer = MakeSerializer();
@@ -305,6 +429,12 @@ int main()
         std::cout << "PASS durable snapshot storage reopen and restore\\n";
         TestDurableStorageRejectsCorruptPayloadWithoutPublishingHistory();
         std::cout << "PASS durable snapshot corruption recovery\\n";
+        TestDurableStorageRejectsMissingDeltaInChain();
+        std::cout << "PASS missing delta chain rejection\n";
+        TestSchemaVersionChangeRejectsRestoreAndRecovery();
+        std::cout << "PASS component schema version mismatch rejection\n";
+        TestOpeningStorageCannotDiscardTransientHistory();
+        std::cout << "PASS transient history preservation\n";
         std::cout << "PASS unknown snapshot preserves destination\n";
         return EXIT_SUCCESS;
     }
