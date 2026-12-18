@@ -389,6 +389,7 @@ namespace GPlatform::Editor
         void CaptureScreenshot(WindowState& state, bool baseline)
         {
             const auto serial = SelectedSerial(state);
+            const auto scenario = ReadText(state.window, ScenarioEdit);
             auto destination = ReadPath(state.window, baseline ? VisualBaselineEdit : VisualCandidateEdit);
             if (baseline && destination.empty())
             {
@@ -401,7 +402,8 @@ namespace GPlatform::Editor
                 && destination.lexically_normal() == ReadPath(state.window, VisualBaselineEdit).lexically_normal())
             { SetStatus(state, L"Baseline and candidate screenshots must use different files."); return; }
             auto args = ProjectArgs(state);
-            args.insert(args.end(), { L"screenshot", L"--serial", serial, L"--output", destination.wstring() });
+            args.insert(args.end(), { L"screenshot", L"--serial", serial, L"--output", destination.wstring(),
+                L"--scenario-id", scenario });
             (void)Start(state, baseline ? Operation::CaptureBaseline : Operation::CaptureCandidate,
                 Script(state, L"gplatform_android_adb.py"), args);
         }
