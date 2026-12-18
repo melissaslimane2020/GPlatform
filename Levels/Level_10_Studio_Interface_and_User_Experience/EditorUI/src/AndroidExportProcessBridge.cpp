@@ -12,13 +12,13 @@ namespace GPlatform::Editor
         constexpr wchar_t GeneratorRelativePath[] =
             L"Levels\\Level_2_Project_Asset_Content_Management\\AssetCooking\\Platforms\\Android\\Exporter\\python\\gplatform_android_exporter.py";
 
-        bool IsFile(const std::filesystem::path& path) noexcept
+        bool IsFile(const std::filesystem::path& path)
         {
             std::error_code error;
             return !path.empty() && std::filesystem::is_regular_file(path, error) && !error;
         }
 
-        bool IsDirectory(const std::filesystem::path& path) noexcept
+        bool IsDirectory(const std::filesystem::path& path)
         {
             std::error_code error;
             return !path.empty() && std::filesystem::is_directory(path, error) && !error;
@@ -80,7 +80,7 @@ namespace GPlatform::Editor
 
     bool AndroidExportProcess::Start(const std::filesystem::path& executable,
         const std::filesystem::path& workingDirectory, const std::wstring& arguments,
-        const std::filesystem::path& logPath, std::wstring* error) noexcept
+        const std::filesystem::path& logPath, std::wstring* error)
     {
         if (m_process)
         {
@@ -99,6 +99,10 @@ namespace GPlatform::Editor
             if (!arguments.empty()) commandLine += L" " + arguments;
             std::vector<wchar_t> mutableCommand(commandLine.begin(), commandLine.end());
             mutableCommand.push_back(L'\0');
+            SIZE_T attributeBytes = 0;
+            InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeBytes);
+            std::vector<BYTE> attributeStorage(attributeBytes);
+            auto* attributes = reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
 
             SECURITY_ATTRIBUTES security{};
             security.nLength = sizeof(security);
@@ -118,10 +122,6 @@ namespace GPlatform::Editor
                 if (error) *error = Win32Error(L"CreateFileW(NUL)");
                 return false;
             }
-            SIZE_T attributeBytes = 0;
-            InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeBytes);
-            std::vector<BYTE> attributeStorage(attributeBytes);
-            auto* attributes = reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
             if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attributeBytes))
             {
                 const DWORD code = GetLastError();
@@ -178,7 +178,7 @@ namespace GPlatform::Editor
     }
 
     bool AndroidExportProcess::StartManifestComposition(const AndroidExportRequest& request,
-        std::wstring* error) noexcept
+        std::wstring* error)
     {
         const auto script = request.gplatformRoot / ComposerRelativePath;
         if (!IsFile(script) || !IsFile(request.projectExportManifest) || !IsFile(request.androidProfile) ||
@@ -200,7 +200,7 @@ namespace GPlatform::Editor
     }
 
     bool AndroidExportProcess::StartProjectGeneration(const AndroidExportRequest& request,
-        std::wstring* error) noexcept
+        std::wstring* error)
     {
         const auto script = request.gplatformRoot / GeneratorRelativePath;
         const auto manifest = request.workspaceRoot / L"android-export.json";
@@ -225,7 +225,7 @@ namespace GPlatform::Editor
     }
 
     bool AndroidExportProcess::StartOpenExistingProject(const AndroidExportRequest& request,
-        std::wstring* error) noexcept
+        std::wstring* error)
     {
         const auto script = request.gplatformRoot / GeneratorRelativePath;
         if (!IsFile(script) || !IsDirectory(request.generatedProject) || !IsDirectory(request.workspaceRoot))
@@ -240,7 +240,7 @@ namespace GPlatform::Editor
     }
 
     AndroidExportProcessState AndroidExportProcess::Poll(DWORD* exitCode,
-        std::wstring* error) noexcept
+        std::wstring* error)
     {
         if (!m_process) return AndroidExportProcessState::NotStarted;
         const DWORD wait = WaitForSingleObject(m_process, 0);
@@ -262,7 +262,7 @@ namespace GPlatform::Editor
         return code == 0 ? AndroidExportProcessState::Succeeded : AndroidExportProcessState::Failed;
     }
 
-    bool AndroidExportProcess::Cancel(std::wstring* error) noexcept
+    bool AndroidExportProcess::Cancel(std::wstring* error)
     {
         if (!m_process) return true;
         if (!TerminateProcess(m_process, ERROR_CANCELLED))
@@ -279,7 +279,7 @@ namespace GPlatform::Editor
         return true;
     }
 
-    void AndroidExportProcess::Close() noexcept
+    void AndroidExportProcess::Close()
     {
         if (m_process) CloseHandle(m_process);
         m_process = nullptr;
