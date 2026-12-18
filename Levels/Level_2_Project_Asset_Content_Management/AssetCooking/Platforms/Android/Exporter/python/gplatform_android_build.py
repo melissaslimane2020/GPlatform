@@ -341,6 +341,7 @@ def _verify_runtime_content(archive: zipfile.ZipFile, names: set[str], runtime: 
 
 def _verify_release_validation_exclusion(archive: zipfile.ZipFile, names: set[str], *,
                                           kind: str, artifact: Path, aapt2: Path | None,
+                                          bundletool: Path | None, java: Path | None,
                                           cwd: Path, env: dict, timeout: int) -> dict:
     """Audit the produced package itself; Gradle flags are not release evidence."""
     forbidden = []
@@ -377,17 +378,39 @@ def _verify_release_validation_exclusion(archive: zipfile.ZipFile, names: set[st
     else:
         manifest_entry = "base/manifest/AndroidManifest.xml"
         require(manifest_entry in names, "Release AAB is missing its base Android manifest")
+        require(bundletool is not None and bundletool.is_file(),
+                "Pinned bundletool is required to decode the protobuf AAB manifest for Release validation exclusion")
+        expected_version = env.get("GPLATFORM_ANDROID_BUNDLETOOL_VERSION")
+        require(expected_version and re.fullmatch(r"\\d+(?:\\.\\d+){1,3}", expected_version),
+                "AAB validation audit requires a pinned GPLATFORM_ANDROID_BUNDLETOOL_VERSION")
+        require(java is not None and java.is_file(),
+                "Resolved JDK java executable is required to run bundletool for AAB validation audit")
+        command_prefix = ([str(java), "-jar", str(bundletool)]
+                          if bundletool.suffix.lower() == ".jar" else [str(bundletool)])
+        version_process = _run(command_prefix + ["version"], cwd=cwd, env=env, timeout=timeout)
+        version_output = (version_process.stdout + "\\n" + version_process.stderr).strip()
+        version_match = re.search(r"\\b(\\d+(?:\\.\\d+){1,3})\\b", version_output)
+        require(version_process.returncode == 0 and version_match is not None
+                and version_match.group(1) == expected_version,
+                f"bundletool version mismatch during AAB release audit: expected {expected_version}, got {version_output[-1000:]!r}")
+        decoded = _run(command_prefix + ["dump", "manifest", f"--bundle={artifact}", "--module=base"],
+                       cwd=cwd, env=env, timeout=timeout)
+        output = decoded.stdout + "\\n" + decoded.stderr
+        require(decoded.returncode == 0,
+                "bundletool could not decode release AAB manifest: " + output[-3000:])
+        xml_match = re.search(r"<manifest[\\s\\S]*?</manifest>", output)
+        require(xml_match is not None, "bundletool output did not contain a decoded base manifest")
         try:
-            root = ET.fromstring(archive.read(manifest_entry))
-        except (ET.ParseError, UnicodeDecodeError) as exc:
-            raise BuildError(f"Cannot parse release AAB manifest XML: {exc}") from exc
+            root = ET.fromstring(xml_match.group(0))
+        except ET.ParseError as exc:
+            raise BuildError(f"Cannot parse bundletool-decoded release AAB manifest: {exc}") from exc
         android_name = "{http://schemas.android.com/apk/res/android}name"
         injection = [node for node in root.iter()
                      if node.tag.rsplit("}", 1)[-1] == "meta-data"
                      and node.attrib.get(android_name) == "com.android.graphics.injectLayers.enable"]
         require(not injection,
                 "Release AAB contains development-only external Vulkan layer injection metadata")
-        manifest_audit = "text-xml-inspected"
+        manifest_audit = "bundletool-protobuf-decoded"
     return {
         "status": "passed",
         "forbiddenLayerPayloads": [],
@@ -445,6 +468,9 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             elf_report = _verify_native_archive_entries(archive, native_paths, project=project)
             validation_exclusion = (_verify_release_validation_exclusion(
                 archive, names, kind=kind, artifact=artifact, aapt2=Path(aapt2),
+                bundletool=Path(env["GPLATFORM_ANDROID_BUNDLETOOL"]).expanduser().resolve()
+                    if env.get("GPLATFORM_ANDROID_BUNDLETOOL") else None,
+                java=Path(tools["java"]) if tools.get("java") else None,
                 cwd=project, env=env, timeout=timeout) if expected_debuggable is False else None)
         else:
             require("base/manifest/AndroidManifest.xml" in names, "AAB has no base module manifest")
@@ -473,6 +499,9 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             elf_report = _verify_native_archive_entries(archive, native_paths, project=project)
             validation_exclusion = (_verify_release_validation_exclusion(
                 archive, names, kind=kind, artifact=artifact, aapt2=None,
+                bundletool=Path(env["GPLATFORM_ANDROID_BUNDLETOOL"]).expanduser().resolve()
+                    if env.get("GPLATFORM_ANDROID_BUNDLETOOL") else None,
+                java=Path(tools["java"]) if tools.get("java") else None,
                 cwd=project, env=env, timeout=timeout) if expected_debuggable is False else None)
     result = {"path": str(artifact.resolve()), "kind": kind, "sizeBytes": artifact.stat().st_size,
               "sha256": _sha256(artifact), "archiveIntegrity": "passed",
