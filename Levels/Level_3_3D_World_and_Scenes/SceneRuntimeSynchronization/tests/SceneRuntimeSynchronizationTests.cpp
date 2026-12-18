@@ -187,7 +187,10 @@ int main()
         return 17;
     (void)slowScene.world.CreateEntity("slow-consumer-follow-up");
     slowScheduler.Update(slowScene.world, 1.0f / 60.0f);
-    if (slowDeliveries != 2 || slow.Stats().slowConsumerCalls != 2 ||
+    const auto slowStats = slow.Stats();
+    if (slowDeliveries != 2 || slowStats.slowConsumerCalls != 2 ||
+        slowStats.totalConsumerDurationNanoseconds < 2'000'000 ||
+        slowStats.maxConsumerDurationNanoseconds < 1'000'000 ||
         slow.Diagnostics().consumers[0].lastDurationNanoseconds < 1'000'000)
         return 18;
     if (!slow.UnregisterFrom(slowScheduler)) return 19;
