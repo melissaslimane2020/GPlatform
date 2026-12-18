@@ -161,13 +161,48 @@ bool FlushDirectory(const std::filesystem::path& directory, std::string& error) 
 #endif
 }
 
+std::string LegacyChecksum(std::string_view bytes) {
+    std::uint64_t hash = 14695981039346656037ull;
+    for (const unsigned char byte : bytes) {
+        hash ^= byte;
+        hash *= 1099511628211ull;
+    }
+    char buffer[16]{};
+    const auto converted = std::to_chars(buffer, buffer + sizeof(buffer), hash, 16);
+    std::string result(16 - static_cast<std::size_t>(converted.ptr - buffer), '0');
+    result.append(buffer, converted.ptr);
+    return result;
+}
+
 ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& data,
                                                                const std::string& path) {
     ConfigurationSnapshot snapshot;
     std::string_view payload(data);
+    constexpr std::string_view legacyAtomicHeader = "# GPLATFORM_ATOMIC_V1 checksum=";
+    bool legacyAtomicEnvelope = false;
+    if (payload.substr(0, legacyAtomicHeader.size()) == legacyAtomicHeader) {
+        const auto newline = payload.find('\n');
+        if (newline == std::string_view::npos)
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Corrupt, "Legacy atomic configuration header is malformed", path);
+        const auto expected = payload.substr(legacyAtomicHeader.size(), newline - legacyAtomicHeader.size());
+        const auto legacyPayload = payload.substr(newline + 1);
+        if (expected.size() != 16 || expected != LegacyChecksum(legacyPayload))
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Corrupt, "Legacy atomic configuration checksum is invalid", path);
+        payload = legacyPayload;
+        legacyAtomicEnvelope = true;
+        snapshot.format_version = 0;
+    }
     const bool versionThree = payload.substr(0, kSnapshotHeaderV3.size()) == kSnapshotHeaderV3;
     const bool versionTwo = payload.substr(0, kSnapshotHeader.size()) == kSnapshotHeader;
     const bool versionOne = payload.substr(0, kSnapshotHeaderV1.size()) == kSnapshotHeaderV1;
+    if (!versionThree && !versionTwo && !versionOne) {
+        constexpr std::string_view legacyTypedHeader = "# GPlatform Configuration v1\n";
+        if (legacyAtomicEnvelope || payload.substr(0, legacyTypedHeader.size()) == legacyTypedHeader ||
+            payload.substr(0, kSnapshotHeader.size()) != kSnapshotHeader)
+            snapshot.format_version = 0;
+    }
     if (versionThree || versionTwo || versionOne) {
         const auto headerSize = versionThree ? kSnapshotHeaderV3.size() :
                                 (versionTwo ? kSnapshotHeader.size() : kSnapshotHeaderV1.size());
