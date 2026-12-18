@@ -311,3 +311,21 @@ Additional operations are deliberately narrow: `transfer` only permits app-scope
 ### Operational acceptance boundary
 
 The host-side orchestration is implemented, but production acceptance still requires a configured authorized USB device/emulator, successful real install/upgrade, launch and process observation, an explicit Level 6 runtime-ready signal, a Level 5 real-scene render smoke test, Level 7 audio/lifecycle checks, and validation of cancellation/transport loss/cleanup on supported hosts. The current CLI reports process-started/runtime-unverified rather than claiming Production Ready. Split APK installation, bundletool generation, wireless pairing management, instrumentation test execution, Activity-resumed proof, runtime-ready protocol, device-farm scheduling and automatic forward/reverse session cleanup are not yet implemented.
+
+
+## Android Emulator lifecycle orchestration
+
+`python/gplatform_android_emulator.py` owns Emulator binary validation, installed system-image inventory, versioned profile resolution, explicit AVD provisioning, isolated Emulator process startup, ADB serial selection, guest boot readiness and process ownership. It delegates ADB operations to the existing `gplatform_android_adb.py`; it does not create a second ADB server manager or stop the shared ADB server.
+
+The profile catalog is `profiles/android-emulator-profiles.v1.json`. Profiles are requirements, not claims that the named SDK system image or AVD exists. The orchestrator never downloads SDK packages. Install the exact image using SDK Manager, then explicitly provision a missing AVD:
+
+```sh
+python gplatform_android_emulator.py inventory
+python gplatform_android_emulator.py provision --profile phone-current-api36-x86_64
+python gplatform_android_emulator.py start --profile phone-current-api36-x86_64 --session-file .gplatform/emulator-session.json
+python gplatform_android_emulator.py stop --session-file .gplatform/emulator-session.json
+```
+
+Start selects a free Emulator console/ADB port pair, launches the chosen AVD with argument-vector execution, disables snapshot load/save for the session, waits for the matching explicit ADB serial and verifies `sys.boot_completed`, guest API and primary ABI. The session record binds the process PID to its executable, AVD and port. Stop signals only a process whose live command line matches that record; stale/mismatched ownership fails closed. AVD userdata and the global ADB server are never deleted or stopped.
+
+The session deliberately reports `artifactInstalled`, `activityLaunched`, `runtimeReady` and `testSuite` as `NOT_RUN`. The current Level 6 host still lacks a production Runtime-ready/first-frame event contract, and ADB's existing process observation is not equivalent to gameplay readiness. The selected Emulator GPU flag is also not represented as the actual Level 5 renderer/backend. See `ANDROID_EMULATOR.md` for the complete command contract, safety boundaries and acceptance limits.
