@@ -21,11 +21,15 @@ Then generate the standalone Gradle project:
 
 python gplatform_android_exporter.py <workspace/android-export.json> --output <generated-project>
 
+Open an existing generated project without regenerating or modifying it:
+
+python gplatform_android_exporter.py --open-existing <generated-project>
+
 Open Android Studio only after explicit user action:
 
 python gplatform_android_exporter.py <manifest.json> --output <generated-project> --open-android-studio
 
-ANDROID_STUDIO may point to the executable or installation directory. Otherwise the launcher checks studio on PATH and conventional OS install locations. It starts the IDE with an argument vector and shell=False. The generator never launches an IDE unless the flag is present. Missing Android Studio does not block Gradle CLI use.
+ANDROID_STUDIO may point to the executable or installation directory. Otherwise the launcher checks studio on PATH and conventional OS install locations. It starts the IDE with an argument vector and shell=False. The generator never launches an IDE unless --open-android-studio or the non-destructive --open-existing action is explicitly supplied. Missing Android Studio does not block Gradle CLI use.
 
 ## Manifest invariants
 
