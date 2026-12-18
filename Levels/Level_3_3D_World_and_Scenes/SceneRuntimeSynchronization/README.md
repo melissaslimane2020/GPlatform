@@ -22,7 +22,8 @@ No second implementation, copied header, duplicate test, or parallel documentati
 - `include/GPlatform/Scene/SceneRuntimeSyncTypes.hpp`: public context, immutable snapshot envelope, recovery reason and statistics types.
 - `include/GPlatform/Scene/SceneRuntimeSyncDispatcher.hpp`: consumer registration, owner-thread dispatch, acknowledgement and callback isolation.
 - `include/GPlatform/Scene/SceneRuntimeSyncRecovery.hpp`: initial/generation/gap detection and full-resynchronization cursor selection.
-- `include/GPlatform/Scene/SceneRuntimeSyncDiagnostics.hpp`: detached aggregate and per-consumer diagnostic value types.
+- `include/GPlatform/Scene/SceneRuntimeSyncDiagnostics.hpp`: detached aggregate and per-consumer diagnostic value types, including classified failures.
+- `SceneRuntimeSyncTypes.hpp` and the public facade expose cooperative cancellation tokens, per-delivery steady-clock deadlines, and typed retryable/permanent consumer failures.
 - `tests/SceneRuntimeSynchronizationTests.cpp`: focused integration and recovery regression tests.
 - `docs/SCENE_RUNTIME_SYNCHRONIZATION.md`: current runtime architecture, contracts, and limitations.
 - `docs/SCENE_RUNTIME_SYNCHRONIZATION_MASTER_PLAN.md`: target architecture, audit findings, roadmap, and production-readiness criteria.
