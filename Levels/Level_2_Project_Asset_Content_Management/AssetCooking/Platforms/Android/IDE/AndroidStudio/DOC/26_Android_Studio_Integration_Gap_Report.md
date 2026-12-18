@@ -209,3 +209,15 @@
 - Level 6: AndroidLifecycleState، AndroidHostCoordinator، AndroidGameRuntime CMake، generated GameActivityHost.
 - Level 7: AndroidAudioDevice، C ABI، Engine CMake.
 - Level 10: AndroidExportProcessBridge، EditorUI CMake، AndroidGameExportUI README.
+
+## 10. متابعة تنفيذ Phase 1: Gradle Wrapper contract
+
+**آخر مراجعة متابعة:** 2026-12-18. هذه الإضافة تكمل جانب Gradle Wrapper من Phase 1، ولا تعيد كتابة نتائج جرد Phase 0 التاريخية أعلاه.
+
+تمت معالجة فجوة اعتماد التوليد على Gradle عالمي: المولّد ينسخ الآن launchers لنظام POSIX وWindows وخصائص Wrapper المقفولة، ويحصل على Wrapper JAR الرسمي للإصدار من عنوان Gradle المثبت أو من cache محلي. يتحقق من SHA-256 الرسمي، وسلامة ZIP ووجود `GradleWrapperMain.class` قبل إدخاله إلى المشروع. فشل التنزيل دون cache صالح أو أي اختلاف في البصمة يوقف التوليد ذرياً.
+
+أضيف إلى Toolchain Lock بصمتان مستقلتان: Wrapper JAR SHA-256 وتوزيعة Gradle binary ZIP SHA-256. Resolver يتحقق من وجود scripts وJAR، وصحة بنية JAR وبصمته، وتطابق distribution URL و`distributionSha256Sum`. تم تحديث JSON Schema والاختبارات والعقود التوثيقية.
+
+**حالة Phase 1 بعد هذه المتابعة: PARTIAL.** أصبح عقد Wrapper في المصدر محدداً ومثبتاً، لكن لا يجوز قبول المرحلة كاملة قبل تشغيل Python test suites فعلياً، وتنفيذ `gradlew --version` وGradle Sync وبناء Debug/Release على بيئة Windows مدعومة، ثم التحقق من toolchain على بقية أنظمة الدعم. هذه الاختبارات ما زالت `NOT RUN` في هذه المتابعة.
+
+**حدود الإثبات:** وجود Wrapper JAR وبصمة صحيحة يثبت سلامة ملفات Wrapper فقط. لا يثبت توفر JDK أو Android SDK/NDK أو تنزيل AGP/المكتبات أو نجاح Gradle Sync أو APK/AAB build أو تشغيل لعبة على جهاز.
