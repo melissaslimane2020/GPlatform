@@ -11,6 +11,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <regex>
 #include <string>
@@ -637,7 +638,7 @@ namespace GPlatform::Editor
         g_state->python = pythonExecutable;
         HWND window = CreateWindowExW(WS_EX_APPWINDOW, WindowClass,
             L"GPlatform Studio - Android Devices & Performance Analysis",
-            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1000, 850,
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1020, 850,
             owner, nullptr, GetModuleHandleW(nullptr), g_state.get());
         if (!window)
         {
