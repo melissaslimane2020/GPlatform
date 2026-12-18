@@ -14,6 +14,7 @@ Run from the Android Exporter Python directory, or use the installed CLI locatio
 python gplatform_android_emulator.py inventory
 python gplatform_android_emulator.py provision --profile phone-current-api36-x86_64
 python gplatform_android_emulator.py start --profile phone-current-api36-x86_64 --session-file .gplatform/emulator-session.json --timeout 300
+python gplatform_android_emulator.py deploy --session-file .gplatform/emulator-session.json --apk path/to/game-debug.apk --sha256 <apk-sha256> --build-report path/to/build-report.json --package com.example.game --activity .GameActivity --variant debug --report .gplatform/deploy-report.json
 python gplatform_android_emulator.py stop --session-file .gplatform/emulator-session.json
 \`\`\`
 
