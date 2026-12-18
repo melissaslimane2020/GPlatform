@@ -1,4 +1,6 @@
 import hashlib
+import contextlib
+import io
 import importlib.util
 import json
 import os
@@ -177,6 +179,19 @@ class AndroidExporterTests(unittest.TestCase):
         with self.assertRaises(exporter.ExportError):
             exporter.generate(self.manifest_path, output)
         self.assertEqual((output / "keep.txt").read_text(), "keep")
+
+    def test_open_existing_uses_level2_launcher_without_regeneration(self):
+        executable = self.root / "studio"
+        executable.write_text("stub")
+        project = self.root / "already-generated"
+        project.mkdir()
+        output = io.StringIO()
+        with mock.patch.object(exporter, "studio_executable", return_value=executable), \\
+             mock.patch.object(exporter.subprocess, "Popen") as launch, contextlib.redirect_stdout(output):
+            result = exporter.main(["--open-existing", str(project)])
+        self.assertEqual(result, 0)
+        launch.assert_called_once_with([str(executable.resolve()), str(project.resolve())], shell=False, close_fds=(os.name != "nt"))
+        self.assertIn('"status": "opened"', output.getvalue())
 
     def test_studio_discovery_and_launch_are_explicit(self):
         executable = self.root / "AndroidStudio" / "bin" / "studio"
