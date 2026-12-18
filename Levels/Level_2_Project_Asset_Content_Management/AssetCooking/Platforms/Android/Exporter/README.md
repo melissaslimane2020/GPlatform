@@ -210,3 +210,67 @@ The generated application uses the single AGP version pinned in `toolchain/andro
 The current lock remains AGP 9.4.0 + Gradle 9.6.0 + JDK 17 + Build Tools 36.0.0. AGP 9.6.0 is not a drop-in update: its official baseline requires Gradle 9.9.3 and Build Tools 37.0.0, and is outside the currently reviewed Android Studio/AGP compatibility window. Any upgrade must update and validate the complete toolchain as one change.
 
 See [07_AGP_Production_Integration.md](../IDE/AndroidStudio/DOC/07_AGP_Production_Integration.md) for the generated-project contract, repository policy, variant ownership and acceptance limits.
+
+
+## LLDB native debugging and symbol integrity
+
+The Level 2 resolver now reports the NDK-host LLDB executable as the optional
+`android-lldb` component and the NDK `ndk-stack` entrypoint as
+`android-ndk-stack`. It resolves both from the exact selected NDK host prebuilt
+or NDK root, never from an arbitrary global PATH entry. The LLDB check invokes
+`lldb --version`; it proves that the host debugger executable can start, not
+that Android Studio can attach to a particular device or that the device-side
+debug transport is compatible. ADB availability remains a separate
+Platform-Tools check, and an attached device is a runtime/session property.
+
+The generated application template has an explicit Debug-only native debugging
+policy: `isDebuggable = true` and `isJniDebuggable = true`. The Release
+variant explicitly remains `isDebuggable = false` and requests AGP
+`ndk.debugSymbolLevel = "FULL"`. Debug compiler flags retain DWARF data;
+Release remains optimized and is not made attachable. Never move the Debug
+debuggable settings into the common manifest or Release build type.
+
+After a successful Gradle build, `gplatform_android_build.py` creates
+`build-report/native-symbol-manifest-<variant>.json`. This gate is not a
+filename-only inventory. It reads each staged ELF shared library, verifies its
+ABI machine type, extracts the GNU ELF build ID, finds exactly one matching
+symbol file for that ABI, verifies the symbol file's build ID, requires DWARF
+`.debug_info`, and records SHA-256 for both files plus the exact source
+revision, export ID and packaged APK/AAB SHA-256. Release symbols must come from
+the single AGP FULL native-symbol ZIP. Debug symbols are resolved from the
+staged, unstripped ABI libraries. Any missing, ambiguous, stale, cross-ABI,
+build-ID-mismatched or DWARF-incomplete symbol file fails the build report
+instead of being marked ready. The manifest uses relative artifact references
+and does not embed source checkout absolute paths.
+
+The verifier can also be run independently:
+
+```sh
+python Exporter/python/gplatform_android_symbols.py \
+  --libraries-root <generated-project>/app/src/main/jniLibs \
+  --symbols-root <generated-project>/app/src/main/jniLibs \
+  --variant debug --source-revision <40-or-64-char-git-revision> \
+  --export-id <export-id> \
+  --output <generated-project>/build-report/native-symbol-manifest-debug.json
+```
+
+For Release, pass the exact AGP FULL symbols ZIP as `--symbols-root`, and use
+`--variant release`. Re-run with `--verify` to reject drift after the manifest
+was created. Keep the symbol ZIP and manifest in a restricted artifact store;
+do not publish unstripped binaries, symbol archives, tombstones or LLDB command
+history in a public artifact bucket.
+
+Android Studio still owns the interactive Run/Debug configuration. Open the
+generated project, select the Debug variant and a debuggable device, then use
+Native Only or Dual (Java + Native) debugging as appropriate. Confirm that the
+loaded module list contains the expected GPlatform libraries and that a
+source-level breakpoint resolves to the matching source revision. The exporter
+does not claim that LLDB attach, source stepping, JNI lifecycle debugging or a
+physical-device session succeeded merely because the project was generated or
+the LLDB executable was found.
+
+For post-mortem triage, resolve the NDK path from the toolchain report and run
+that NDK's `ndk-stack` against a tombstone/logcat dump using the matching
+unstripped library directory. Preserve the original tombstone and record the
+artifact SHA-256, ELF build IDs, ABI, source revision and export ID. Never
+symbolicate with symbols selected only by library filename.
