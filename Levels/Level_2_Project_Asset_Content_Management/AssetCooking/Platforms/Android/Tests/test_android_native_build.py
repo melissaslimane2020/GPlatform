@@ -168,8 +168,8 @@ class AndroidNativeBuildTests(unittest.TestCase):
                 log.write_text("intentional configure failure", encoding="utf-8")
                 raise native.NativeBuildError("configure failed")
 
-            with mock.patch.object(native, "_resolve_tools", return_value=(cmake, ndk, ninja, fake_report)), \\
-                 mock.patch.object(native, "_run", side_effect=git_results), \\
+            with mock.patch.object(native, "_resolve_tools", return_value=(cmake, ndk, ninja, fake_report)), \
+                 mock.patch.object(native, "_run", side_effect=git_results), \
                  mock.patch.object(native, "_checked", side_effect=failed_configure):
                 with self.assertRaises(native.NativeBuildError):
                     native.build(root, output, abis=["arm64-v8a"], variant="debug",
