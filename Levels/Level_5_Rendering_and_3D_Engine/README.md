@@ -404,3 +404,7 @@ corresponding modules already exist:
 - [Direct3D 11 Devices and Feature Levels — Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/direct3d11/overviews-direct3d-11-devices-downlevel-intro)
 - [DXGI presentation — Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-1-2-presentation-improvements)
 
+
+## Render-quality reference subsystem
+
+The sibling [RenderQuality module](./RenderQuality/README.md) supplies deterministic CPU reference calculations for linear HDR lighting, PCF shadow visibility, exposure, bloom, tone mapping, display encoding, and image-quality metrics. It is a numerical regression oracle, not a GPU render-pass implementation. The current D3D11 swap chain remains SDR; HDR output negotiation and GPU integration of lighting, shadows, and post-processing are not claimed until independently implemented and verified.
