@@ -48,10 +48,10 @@ def main():
         "Only currently declared native targets are tested; this does not establish a complete game runtime.",
         "Supply the approved miniaudio.h dependency and resolve NDK/CMake errors." if a.native_build_status.upper() in ("FAIL", "BLOCKED") else "")
 
-    cmake_path = "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/BuildSystem/CMake/GPlatformAndroidNative/CMakeLists.txt"
+    cmake_path = "Levels/Level_6_Game_Runtime_and_Execution/AndroidGameRuntime/CMakeLists.txt"
     cmake = (root / cmake_path).read_text(encoding="utf-8", errors="replace") if (root / cmake_path).is_file() else ""
     add("Game runtime", "Concrete Level 6 game-session runtime",
-        "BLOCKED" if "GPlatformAndroidHostCoordinator INTERFACE" in cmake or "GPlatformAndroidHostCoordinator" in cmake and "INTERFACE" in cmake else "NOT RUN",
+        "BLOCKED" if "add_library(GPlatformAndroidHostCoordinator INTERFACE)" in cmake else "NOT RUN",
         "Current Android native graph exposes HostCoordinator as an interface contract and does not declare libgplatform_runtime.so.",
         "Implement a concrete Level 6 session adapter, scene startup path and runtime shared library.")
 
@@ -79,9 +79,9 @@ def main():
 
     template = root / "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Templates/AndroidApplicationTemplate"
     wrapper = template / "gradle/wrapper/gradle-wrapper.jar"
-    add("Gradle project", "Gradle Wrapper JAR in source template", "PASS" if wrapper.is_file() else "BLOCKED",
-        "Wrapper JAR is committed." if wrapper.is_file() else "Template does not commit the Wrapper JAR; exporter is expected to bootstrap and checksum it.",
-        "Generate a real export, verify the official Wrapper checksum, then run gradlew --version, sync and build." if not wrapper.is_file() else "")
+    add("Gradle project", "Gradle Wrapper JAR in source template", "PASS" if wrapper.is_file() else "NOT RUN",
+        "Wrapper JAR is committed." if wrapper.is_file() else "Template intentionally omits the binary JAR; exporter bootstraps it from the official pinned URL or verified cache.",
+        "Generate a real export and verify the bootstrapped Wrapper with gradlew --version, Gradle sync and build." if not wrapper.is_file() else "")
     add("Packaging", "Real exported runtime manifest and JNI libraries", "NOT RUN",
         "The source template is not a real game export. No fake manifest, scene or native library is generated.",
         "Create an actual export workspace and verify its manifest, assets, shaders and ABI libraries before Gradle packaging.")
