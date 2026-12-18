@@ -653,8 +653,8 @@ int main()
         slowPressureRecoveries == 0 ||
         fastPressureCursor != pressureScene.world.GetChangeCursor() ||
         pressureDiagnostics.consumers.size() != 2 ||
-        pressureDiagnostics.consumers[0].cursor != pressureScene.world.GetChangeCursor() ||
-        pressureDiagnostics.consumers[1].pendingChanges > pressurePolicy.maxPendingChanges ||
+        pressureDiagnostics.consumers[0].acknowledgedCursor != pressureScene.world.GetChangeCursor() ||
+        pressureDiagnostics.consumers[1].pendingChangeCount > pressurePolicy.maxPendingChanges ||
         pressureDiagnostics.journalRetainedRecords > World::MaxChangeJournalRecords)
         return 57;
     if (!pressureSync.UnregisterFrom(pressureScheduler)) return 58;
