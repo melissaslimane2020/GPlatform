@@ -92,6 +92,7 @@ class AndroidNativeBuildTests(unittest.TestCase):
                 {"name": "cmake", "status": "compatible", "resolvedPath": str(cmake)},
             ]}
 
+            configure_commands = []
             def fake_checked(command, *, cwd, timeout, label, log):
                 if "--build" in command:
                     build_dir = Path(command[2])
@@ -100,6 +101,8 @@ class AndroidNativeBuildTests(unittest.TestCase):
                         destination = build_dir / target / filename
                         destination.parent.mkdir(parents=True, exist_ok=True)
                         destination.write_bytes(elf64(native.SUPPORTED_ABIS[abi]))
+                else:
+                    configure_commands.append(command)
                 log.parent.mkdir(parents=True, exist_ok=True)
                 log.write_text("fixture success", encoding="utf-8")
                 return "fixture success"
@@ -116,6 +119,12 @@ class AndroidNativeBuildTests(unittest.TestCase):
 
             self.assertEqual(report["status"], "built")
             self.assertEqual(report["abis"], ["arm64-v8a", "x86_64"])
+            self.assertEqual(report["toolchain"]["sourcePathMapping"],
+                             {"sourceRoot": ".", "method": "-ffile-prefix-map"})
+            self.assertEqual(len(configure_commands), 2)
+            for command in configure_commands:
+                self.assertIn(f"-DCMAKE_C_FLAGS=-ffile-prefix-map={root.as_posix()}=.", command)
+                self.assertIn(f"-DCMAKE_CXX_FLAGS=-ffile-prefix-map={root.as_posix()}=.", command)
             for abi, machine in native.SUPPORTED_ABIS.items():
                 records = report["nativeLibraries"][abi]
                 self.assertEqual({item["role"] for item in records}, {"renderer", "audio"})
