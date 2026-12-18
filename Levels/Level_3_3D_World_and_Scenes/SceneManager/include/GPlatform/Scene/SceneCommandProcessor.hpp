@@ -4,6 +4,7 @@
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/EntityTargetResolver.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -73,19 +74,22 @@ namespace GPlatform::Scene
             Scene& scene,
             EntityId selectedEntity,
             const CommandPermissionContext& permission,
-            Core::LinearArena* scratchMemory = nullptr);
+            Core::LinearArena* scratchMemory = nullptr,
+            const std::atomic_bool* cancellation = nullptr);
 
         // Privileged internal path. User-originated commands must use ApplyAuthorized.
         [[nodiscard]] static SceneCommandReport Apply(
             const std::wstring& instructions,
             Scene& scene,
             EntityId selectedEntity,
-            Core::LinearArena* scratchMemory = nullptr);
+            Core::LinearArena* scratchMemory = nullptr,
+            const std::atomic_bool* cancellation = nullptr);
 
         [[nodiscard]] static SceneCommandReport Apply(
             const std::wstring& instructions,
             Scene& scene,
             const EntityTargetQuery& target,
-            Core::LinearArena* scratchMemory = nullptr);
+            Core::LinearArena* scratchMemory = nullptr,
+            const std::atomic_bool* cancellation = nullptr);
     };
 }
