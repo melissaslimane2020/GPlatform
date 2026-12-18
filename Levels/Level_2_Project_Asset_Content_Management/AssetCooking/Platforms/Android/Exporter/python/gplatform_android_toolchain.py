@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Read-only Android toolchain discovery and compatibility report for GPlatform."""
+from __future__ import annotations
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+LOCK_PATH = Path(__file__).resolve().parents[1] / "toolchain" / "android-toolchain.lock.json"
+
+
+class ToolchainError(RuntimeError):
+    pass
+
+
+def load_lock(path=LOCK_PATH):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("schema") != "gplatform.android-toolchain-lock.v1":
+        raise ToolchainError("Unsupported Android toolchain lock schema")
+    return data
+
+
+def _run_version(command, patterns, timeout=12):
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        output = result.stdout + "\n" + result.stderr
+        if result.returncode:
+            return None
+        for pattern in patterns:
+            match = re.search(pattern, output, re.IGNORECASE | re.MULTILINE)
+            if match:
+                return match.group(1).strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def _version_tuple(value):
+    if not isinstance(value, str):
+        return ()
+    match = re.search(r"(\d+(?:\.\d+){1,3})", value)
+    return tuple(int(part) for part in match.group(1).split(".")) if match else ()
+
+
+def _status(required, compatible):
+    if compatible:
+        return "compatible"
+    return "missing" if required else "missing"
+
+
+def _record(name, required, expected, detected=None, path=None, source=None, compatible=False, remediation=""):
+    return {
+        "name": name,
+        "required": bool(required),
+        "requiredVersion": expected,
+        "detectedVersion": detected,
+        "resolvedPath": str(path) if path else None,
+        "resolutionSource": source,
+        "status": "compatible" if compatible else ("missing" if not path and not detected else "incompatible"),
+        "remediation": remediation if not compatible else ""
+    }
+
+
+def _host():
+    system = platform.system().lower()
+    os_name = {"windows": "windows", "darwin": "macos", "linux": "linux"}.get(system, system)
+    machine = platform.machine().lower()
+    arch = "aarch64" if machine in ("arm64", "aarch64") else "x86_64" if machine in ("amd64", "x86_64", "x64") else machine
+    return {"os": os_name, "architecture": arch, "platformKey": f"{os_name}-{arch}"}
+
+
+def _parse_local_properties(path):
+    if not path or not path.is_file():
+        return {}
+    values = {}
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("#", "!")) or "=" not in stripped:
+                continue
+            key, value = stripped.split("=", 1)
+            values[key.strip()] = value.strip().replace("\\:", ":").replace("\\\\", "\\")
+    except OSError:
+        return {}
+    return values
+
+
+def _studio_candidates(env):
+    result = []
+    configured = env.get("ANDROID_STUDIO")
+    if configured:
+        p = Path(configured).expanduser()
+        if p.is_file():
+            result.append(p)
+        else:
+            result.extend([p / "bin/studio", p / "bin/studio64.exe", p / "Contents/MacOS/studio"])
+    for command in ("studio", "studio64.exe"):
+        found = shutil.which(command)
+        if found:
+            result.append(Path(found))
+    home = Path.home()
+    if os.name == "nt":
+        for variable in ("ProgramFiles", "ProgramFiles(x86)"):
+            root = env.get(variable)
+            if root:
+                result.append(Path(root) / "Android/Android Studio/bin/studio64.exe")
+    elif platform.system() == "Darwin":
+        result.append(Path("/Applications/Android Studio.app/Contents/MacOS/studio"))
+    else:
+        result.extend([Path("/opt/android-studio/bin/studio"), home / ".local/share/Google/AndroidStudio/bin/studio"])
+    return result
+
+
+def _studio_root(executable):
+    p = executable.resolve()
+    if p.parent.name == "MacOS" and p.parent.parent.name == "Contents":
+        return p.parent.parent.parent
+    if p.parent.name.lower() == "bin":
+        return p.parent.parent
+    return p.parent
+
+
+def _studio_metadata(executable):
+    root = _studio_root(executable)
+    candidates = [root / "product-info.json", root / "Contents/product-info.json", root / "build.txt", root / "Contents/Resources/build.txt"]
+    for candidate in candidates:
+        try:
+            if candidate.name == "product-info.json" and candidate.is_file():
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+                version = data.get("version") or data.get("versionName")
+                build = data.get("buildNumber")
+                if version:
+                    return str(version), str(build) if build else None
+            if candidate.is_file():
+                raw = candidate.read_text(encoding="utf-8", errors="replace").strip()
+                if raw:
+                    match = re.search(r"(\d{4}\.\d+\.\d+)", raw)
+                    return (match.group(1) if match else raw), None
+        except (OSError, ValueError):
+            continue
+    return None, None
+
+
+def _sdk_config_candidates(host):
+    home = Path.home()
+    if host["os"] == "windows":
+        appdata = Path(os.environ.get("APPDATA", home / "AppData/Roaming"))
+        return list((appdata / "Google").glob("AndroidStudio*/options/other.xml"))
+    if host["os"] == "macos":
+        return list((home / "Library/Application Support/Google").glob("AndroidStudio*/options/other.xml"))
+    return list((home / ".config/Google").glob("AndroidStudio*/options/other.xml"))
+
+
+def _sdk_from_studio_config(host):
+    for config in _sdk_config_candidates(host):
+        try:
+            root = ET.parse(config).getroot()
+            for node in root.iter():
+                if node.attrib.get("key") in ("android.sdk.path", "sdkPath", "android.sdk.location"):
+                    value = node.attrib.get("value")
+                    if value and Path(value).expanduser().is_dir():
+                        return Path(value).expanduser(), f"android-studio-config:{config}"
+        except (OSError, ET.ParseError):
+            continue
+    return None, None
+
+
+def _resolve_sdk(project_dir, env, host):
+    if project_dir:
+        props = _parse_local_properties(project_dir / "local.properties")
+        if props.get("sdk.dir"):
+            candidate = Path(props["sdk.dir"]).expanduser()
+            if candidate.is_dir():
+                return candidate.resolve(), f"local.properties:{project_dir / 'local.properties'}"
+    for key in ("ANDROID_SDK_ROOT", "ANDROID_HOME"):
+        value = env.get(key)
+        if value:
+            candidate = Path(value).expanduser()
+            if candidate.is_dir():
+                return candidate.resolve(), f"environment:{key}"
+    candidate, source = _sdk_from_studio_config(host)
+    if candidate:
+        return candidate.resolve(), source
+    defaults = []
+    if host["os"] == "windows":
+        defaults.append(Path(env.get("LOCALAPPDATA", Path.home())) / "Android/Sdk")
+    elif host["os"] == "macos":
+        defaults.append(Path.home() / "Library/Android/sdk")
+    else:
+        defaults.append(Path.home() / "Android/Sdk")
+    for candidate in defaults:
+        if candidate.is_dir():
+            return candidate.resolve(), "platform-default"
+    return defaults[0], "platform-default (not present)"
+
+
+def _java_version(java):
+    return _run_version([str(java), "-version"], [r'version "([^"]+)"', r'openjdk version "([^"]+)"'])
+
+
+def _gradle_java_home(project_dir, env, studio):
+    if project_dir:
+        for file in (project_dir / "gradle.properties", Path.home() / ".gradle/gradle.properties"):
+            props = _parse_local_properties(file)
+            value = props.get("org.gradle.java.home")
+            if value:
+                candidate = Path(value).expanduser()
+                if candidate.is_dir():
+                    return candidate.resolve(), f"gradle.properties:{file}"
+    if env.get("JAVA_HOME"):
+        candidate = Path(env["JAVA_HOME"]).expanduser()
+        if candidate.is_dir():
+            return candidate.resolve(), "environment:JAVA_HOME"
+    if studio:
+        root = _studio_root(studio)
+        for candidate in (root / "jbr", root / "jre", root / "Contents/jbr/Contents/Home"):
+            if candidate.is_dir():
+                return candidate.resolve(), "android-studio-bundled-JBR"
+    java = shutil.which("java")
+    if java:
+        return Path(java).resolve().parent.parent, "PATH:java"
+    return None, None
+
+
+def _gradle_wrapper(project_dir, expected):
+    if not project_dir:
+        return None, None, None, "A generated project directory is required to inspect Gradle Wrapper."
+    props = project_dir / "gradle/wrapper/gradle-wrapper.properties"
+    jar = project_dir / "gradle/wrapper/gradle-wrapper.jar"
+    scripts = [project_dir / "gradlew", project_dir / "gradlew.bat"]
+    if not props.is_file() or not jar.is_file() or not any(x.is_file() for x in scripts):
+        return None, None, None, "Generate and commit the official Gradle Wrapper scripts, properties and JAR for the locked Gradle distribution."
+    try:
+        content = props.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return None, None, None, f"Cannot read Gradle Wrapper properties: {exc}"
+    match = re.search(r"^distributionUrl\s*=\s*.*?gradle-([0-9.]+)-(?:bin|all)\.zip\s*$", content, re.M)
+    version = match.group(1) if match else None
+    if not version:
+        return None, props, None, "Gradle Wrapper distributionUrl is missing or unrecognized."
+    if version != expected:
+        return version, props, False, f"Update Gradle Wrapper distributionUrl to Gradle {expected}; do not rely on a global Gradle installation."
+    return version, props, True, ""
+
+
+def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
+    lock = load_lock(lock_path)
+    env = dict(os.environ if env is None else env)
+    project_dir = Path(project_dir).resolve() if project_dir else None
+    host = _host()
+    records = []
+    supported = host["platformKey"] in lock.get("supportedHostPlatforms", [])
+    records.append(_record("host-platform", True, lock.get("supportedHostPlatforms"), host["platformKey"], None, "platform", supported,
+        "Use a supported Windows, macOS or Linux host architecture."))
+    studio = next((p for p in _studio_candidates(env) if p.is_file()), None)
+    studio_version = studio_build = None
+    if studio:
+        studio_version, studio_build = _studio_metadata(studio)
+    studio_ok = bool(studio and studio_version and _version_tuple(studio_version) >= _version_tuple(lock["androidStudio"]["minimumVersion"]))
+    records.append(_record("android-studio", False, f'>={lock["androidStudio"]["minimumVersion"]}', studio_version, studio, "ANDROID_STUDIO/PATH/standard-install-location", studio_ok,
+        "Install a compatible stable Android Studio version or set ANDROID_STUDIO. Android Studio is optional for CLI builds."))
+    if studio_build:
+        records[-1]["buildNumber"] = studio_build
+    sdk, sdk_source = _resolve_sdk(project_dir, env, host)
+    compile_sdk = lock["sdk"]["compileSdk"]
+    platform_path = sdk / f"platforms/android-{compile_sdk}"
+    records.append(_record("android-sdk-platform", True, f"android-{compile_sdk}", str(compile_sdk) if platform_path.is_dir() else None, platform_path if platform_path.is_dir() else sdk, sdk_source, platform_path.is_dir(),
+        f"Install Android SDK Platform {compile_sdk} using Android Studio SDK Manager or sdkmanager."))
+    build_tools = sdk / "build-tools" / lock["sdk"]["buildTools"]
+    records.append(_record("android-sdk-build-tools", True, lock["sdk"]["buildTools"], lock["sdk"]["buildTools"] if build_tools.is_dir() else None, build_tools, sdk_source, build_tools.is_dir(),
+        f"Install Android SDK Build-Tools {lock['sdk']['buildTools']}."))
+    platform_tools = sdk / "platform-tools"
+    adb = platform_tools / ("adb.exe" if host["os"] == "windows" else "adb")
+    adb_version = _run_version([str(adb), "version"], [r"Version\s+([0-9.]+)"]) if adb.is_file() else None
+    records.append(_record("android-platform-tools", lock["sdk"]["platformTools"]["required"], "installed compatible version", adb_version, adb if adb.is_file() else platform_tools, sdk_source, bool(adb_version),
+        "Install Android SDK Platform-Tools and ensure adb is executable."))
+    cmd_dir = sdk / "cmdline-tools"
+    cmd_candidates = sorted([p for p in cmd_dir.iterdir() if p.is_dir() and p.name != "latest"], reverse=True) if cmd_dir.is_dir() else []
+    cmd_candidates = ([cmd_dir / "latest"] if (cmd_dir / "latest").is_dir() else []) + cmd_candidates
+    sdkmanager = next((p / "bin" / ("sdkmanager.bat" if host["os"] == "windows" else "sdkmanager") for p in cmd_candidates if (p / "bin" / ("sdkmanager.bat" if host["os"] == "windows" else "sdkmanager")).is_file()), None)
+    records.append(_record("android-command-line-tools", lock["sdk"]["commandLineTools"]["required"], "latest-installed", "installed" if sdkmanager else None, sdkmanager, sdk_source, bool(sdkmanager),
+        "Install Android SDK Command-line Tools (latest) from SDK Manager."))
+    ndk_dir = sdk / "ndk" / lock["ndk"]["version"]
+    ndk_props = ndk_dir / "source.properties"
+    try:
+        ndk_text = ndk_props.read_text(encoding="utf-8", errors="replace") if ndk_props.is_file() else ""
+    except OSError:
+        ndk_text = ""
+    ndk_match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", ndk_text, re.M)
+    ndk_version = ndk_match.group(1).strip() if ndk_match else None
+    records.append(_record("android-ndk", True, lock["ndk"]["version"], ndk_version, ndk_dir, sdk_source, ndk_version == lock["ndk"]["version"],
+        f"Install NDK (Side by side) {lock['ndk']['version']}; verify source.properties Pkg.Revision."))
+    cmake_bin = sdk / "cmake" / lock["cmake"]["version"] / "bin" / ("cmake.exe" if host["os"] == "windows" else "cmake")
+    cmake_path = cmake_bin if cmake_bin.is_file() else None
+    cmake_version = _run_version([str(cmake_path), "--version"], [r"cmake version\s+([0-9.]+)"]) if cmake_path else None
+    records.append(_record("cmake", True, lock["cmake"]["version"], cmake_version, cmake_path or cmake_bin, sdk_source, cmake_version == lock["cmake"]["version"],
+        f"Install CMake {lock['cmake']['version']} using Android SDK Manager."))
+    java_home, java_source = _gradle_java_home(project_dir, env, studio)
+    java = java_home / "bin" / ("java.exe" if host["os"] == "windows" else "java") if java_home else None
+    java_version = _java_version(java) if java and java.is_file() else None
+    java_major_match = re.match(r"(\d+)", java_version or "")
+    java_major = int(java_major_match.group(1)) if java_major_match else None
+    jdk_ok = java_major == lock["jdk"]["runtimeMajor"]
+    records.append(_record("gradle-jdk", True, lock["jdk"]["version"], java_version, java, java_source, jdk_ok,
+        f"Select JDK {lock['jdk']['version']} in Android Studio Settings > Build Tools > Gradle, or set JAVA_HOME / org.gradle.java.home. IDE JBR and Gradle JDK are distinct settings."))
+    if project_dir:
+        gradle_version, wrapper_path, wrapper_ok, wrapper_diag = _gradle_wrapper(project_dir, lock["gradle"]["version"])
+        records.append(_record("gradle-wrapper", True, lock["gradle"]["version"], gradle_version, wrapper_path, "generated-project:gradle/wrapper", wrapper_ok is True, wrapper_diag))
+        build_script = project_dir / "build.gradle.kts"
+        try:
+            build_text = build_script.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            build_text = ""
+        agp_match = re.search(r'com\.android\.application["\']\)?\s*version\s*["\']([^"\']+)', build_text)
+        agp_version = agp_match.group(1) if agp_match else None
+        agp_ok = agp_version == lock["agp"]["version"] and _version_tuple(lock["agp"]["version"]) >= _version_tuple(lock["gradle"]["minimumForAgp"])
+        records.append(_record("android-gradle-plugin", True, lock["agp"]["version"], agp_version, build_script if build_text else None, "generated-project:build.gradle.kts", agp_ok,
+            f"Use AGP {lock['agp']['version']} with Gradle {lock['gradle']['version']} and JDK {lock['jdk']['version']}; review the official compatibility matrix before changing any member."))
+    else:
+        records.append(_record("android-gradle-plugin", True, lock["agp"]["version"], None, None, "manifest-lock-only", False,
+            "Pass --project-dir to inspect the generated Gradle plugin declaration."))
+    emulator = sdk / "emulator" / ("emulator.exe" if host["os"] == "windows" else "emulator")
+    emulator_version = _run_version([str(emulator), "-version"], [r"version\s+([0-9.]+)"]) if emulator.is_file() else None
+    records.append(_record("android-emulator", False, "optional", emulator_version, emulator if emulator.is_file() else sdk / "emulator", sdk_source, bool(emulator_version),
+        "Optional: install Android Emulator and a matching system image, or use a physical device."))
+    required_records = [item for item in records if item["required"]]
+    return {
+        "schema": "gplatform.android-toolchain-report.v1",
+        "lockSchema": lock["schema"],
+        "lockVersion": lock["lockVersion"],
+        "reviewedOn": lock["reviewedOn"],
+        "host": host,
+        "projectDirectory": str(project_dir) if project_dir else None,
+        "androidSdk": {"resolvedPath": str(sdk) if sdk.exists() else None, "resolutionSource": sdk_source},
+        "ready": all(item["status"] == "compatible" for item in required_records),
+        "components": records,
+        "diagnostics": {
+            "androidStudioRequiredForCliBuild": False,
+            "globalGradleUsedForBuild": False,
+            "sdkOrPathMutated": False,
+            "downloadsPerformed": False,
+            "signingSecretsRead": False
+        }
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Read-only GPlatform Android toolchain readiness check.")
+    parser.add_argument("--project-dir", type=Path, help="Generated Android project; used to inspect local.properties, Gradle Wrapper and AGP.")
+    parser.add_argument("--lock", type=Path, default=LOCK_PATH)
+    parser.add_argument("--output", type=Path, help="Optional JSON report destination.")
+    parser.add_argument("--strict", action="store_true", help="Return exit code 2 when any required component is missing or incompatible.")
+    args = parser.parse_args(argv)
+    try:
+        report = resolve_toolchain(args.lock, args.project_dir)
+        rendered = json.dumps(report, indent=2, ensure_ascii=False)
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            temp = args.output.with_suffix(args.output.suffix + ".tmp")
+            temp.write_text(rendered + "\n", encoding="utf-8")
+            os.replace(temp, args.output)
+        print(rendered)
+        return 0 if report["ready"] or not args.strict else 2
+    except (OSError, ValueError, ToolchainError) as exc:
+        print(json.dumps({"schema": "gplatform.android-toolchain-report.v1", "ready": False, "error": str(exc)}), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
