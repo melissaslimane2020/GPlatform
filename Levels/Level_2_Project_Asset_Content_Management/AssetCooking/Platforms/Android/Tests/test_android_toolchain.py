@@ -47,8 +47,17 @@ class AndroidToolchainTests(unittest.TestCase):
         (ndk / "source.properties").write_text("Pkg.Revision = 28.2.13676358\n")
         prebuilt = ndk / "toolchains/llvm/prebuilt" / resolver._ndk_host_tags(resolver._host())[0]
         (prebuilt / "bin").mkdir(parents=True)
-        for tool in ("clang", "clang++", "ld.lld", "lldb"):
+        for tool in ("clang", "clang++", "ld.lld"):
             (prebuilt / "bin" / (tool + (".exe" if resolver._host()["os"] == "windows" else ""))).write_text("test NDK tool")
+        lldb_launcher = "lldb.exe" if resolver._host()["os"] == "windows" else "lldb.sh"
+        lldb_path = prebuilt / "bin" / lldb_launcher
+        lldb_path.write_text("test LLDB launcher")
+        if resolver._host()["os"] != "windows":
+            lldb_path.chmod(0o755)
+        for server_arch in ("aarch64", "x86_64"):
+            server = prebuilt / "lib/clang/19/lib/linux" / server_arch / "lldb-server"
+            server.parent.mkdir(parents=True, exist_ok=True)
+            server.write_text("test lldb-server")
         (ndk / ("ndk-stack.cmd" if resolver._host()["os"] == "windows" else "ndk-stack")).write_text("test ndk-stack")
         (prebuilt / "sysroot/usr/include").mkdir(parents=True)
         (ndk / "build/cmake").mkdir(parents=True)
@@ -123,7 +132,7 @@ class AndroidToolchainTests(unittest.TestCase):
             return "1.0.41"
         if command == "cmake":
             return "3.31.6"
-        if command == "lldb":
+        if command in ("lldb", "lldb.sh"):
             return "lldb version 19.1.0"
         if command == "javac":
             return "17.0.13"
@@ -459,13 +468,15 @@ class AndroidToolchainTests(unittest.TestCase):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         components = {item["name"]: item for item in report["components"]}
         self.assertEqual(components["android-lldb"]["status"], "compatible")
+        self.assertEqual(components["android-lldb-server"]["status"], "compatible")
+        self.assertEqual(set(components["android-lldb-server"]["serverPathsByAbi"]), {"arm64-v8a", "x86_64"})
         self.assertEqual(components["android-ndk-stack"]["status"], "compatible")
         self.assertTrue(components["android-lldb"]["verification"].startswith("The selected NDK"))
 
     def test_resolver_reports_missing_lldb_without_claiming_debugger_ready(self):
         lldb = (self.sdk / "ndk/28.2.13676358/toolchains/llvm/prebuilt" /
                 resolver._ndk_host_tags(resolver._host())[0] / "bin" /
-                ("lldb.exe" if resolver._host()["os"] == "windows" else "lldb"))
+                ("lldb.exe" if resolver._host()["os"] == "windows" else "lldb.sh"))
         lldb.unlink()
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
