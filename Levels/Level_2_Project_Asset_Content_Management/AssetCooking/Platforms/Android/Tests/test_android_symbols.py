@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 EXPORTER = Path(__file__).resolve().parents[1] / "Exporter" / "python"
@@ -84,6 +85,25 @@ class AndroidNativeSymbolTests(unittest.TestCase):
         self.assertEqual(manifest["nativeArtifacts"][0]["elfBuildId"], "11223344")
         self.assertTrue(manifest["nativeArtifacts"][0]["symbolsHaveDwarfDebugInfo"])
         self.assertEqual(symbols.verify_manifest(manifest, self.libraries, self.symbols_root)["status"], "verified")
+
+    def test_reads_agp_release_symbol_zip_without_extracting_it(self):
+        archive_path = self.root / "native-debug-symbols.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr("lib/arm64-v8a/libgplatform.so.dbg", self.symbol.read_bytes())
+        manifest = symbols.build_manifest(
+            self.libraries, archive_path, variant="release",
+            source_revision="b" * 40, export_id="release-test",
+            artifact_sha256="c" * 64, abis=["arm64-v8a"])
+        self.assertEqual(manifest["nativeArtifacts"][0]["symbolsReference"],
+                         "lib/arm64-v8a/libgplatform.so.dbg")
+        self.assertEqual(manifest["artifactSha256"], "c" * 64)
+
+    def test_rejects_incomplete_selected_abi_inventory(self):
+        with self.assertRaisesRegex(symbols.SymbolError, "ABI inventory mismatch"):
+            symbols.build_manifest(
+                self.libraries, self.symbols_root, variant="debug",
+                source_revision="a" * 40, export_id="export-test",
+                abis=["arm64-v8a", "x86_64"])
 
     def test_rejects_symbol_build_id_from_another_build(self):
         self.symbol.write_bytes(elf64_with_build_id(b"\xaa\xbb\xcc\xdd"))
