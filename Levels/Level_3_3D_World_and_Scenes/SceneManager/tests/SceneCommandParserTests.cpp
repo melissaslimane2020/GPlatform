@@ -2,8 +2,11 @@
 #include "GPlatform/Scene/CommandParameterExtractor.hpp"
 #include "GPlatform/Scene/SceneCommandValidation.hpp"
 
+#include <atomic>
 #include <cassert>
 #include <cmath>
+#include <thread>
+#include <vector>
 
 using namespace GPlatform::Scene;
 
@@ -177,6 +180,68 @@ int main()
         const auto parsed = SceneCommandParser::Parse(L"move x=1");
         const auto validation = SceneCommandValidator::Validate(parsed.commands, scene, EntityId{0});
         assert(!validation.Succeeded());
+    }
+
+
+    // Conflicting writes to the same transform axis must retain source order.
+    {
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("OrderedTarget");
+        const auto report = SceneCommandProcessor::Apply(
+            L"move x=1; translate x=2; move x=5", scene, entity);
+        assert(report.appliedCommands == 3);
+        const auto* transform = scene.world.GetComponent<TransformComponent>(entity);
+        assert(transform != nullptr);
+        assert(std::abs(transform->position[0] - 5.0f) < 0.0001f);
+    }
+
+    // Concurrent processor callers are serialized as complete batches.
+    {
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("ConcurrentTarget");
+        constexpr int workerCount = 6;
+        constexpr int commandsPerWorker = 12;
+        std::atomic_int failures{0};
+        std::vector<std::thread> workers;
+        workers.reserve(workerCount);
+        for (int worker = 0; worker < workerCount; ++worker)
+        {
+            workers.emplace_back([&]() {
+                for (int i = 0; i < commandsPerWorker; ++i)
+                {
+                    const auto report = SceneCommandProcessor::Apply(
+                        L"translate x=1", scene, entity);
+                    if (report.appliedCommands != 1 || report.rejectedCommands != 0)
+                        failures.fetch_add(1, std::memory_order_relaxed);
+                }
+            });
+        }
+        for (auto& worker : workers) worker.join();
+        assert(failures.load(std::memory_order_relaxed) == 0);
+        const auto* transform = scene.world.GetComponent<TransformComponent>(entity);
+        assert(transform != nullptr);
+        assert(std::abs(transform->position[0] -
+            static_cast<float>(workerCount * commandsPerWorker)) < 0.0001f);
+    }
+
+    // A cancellation request is observed before the first mutation and rejected
+    // through the same transaction boundary used for mid-batch cancellation.
+    {
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("CancellationTarget");
+        const auto* before = scene.world.GetComponent<TransformComponent>(entity);
+        assert(before != nullptr);
+        const float initialX = before->position[0];
+        std::atomic_bool cancellation{true};
+        const auto report = SceneCommandProcessor::Apply(
+            L"move x=99", scene, entity, nullptr, &cancellation);
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands > 0);
+        assert(report.summary.find(L"cancelled") != std::wstring::npos);
+        const auto* after = scene.world.GetComponent<TransformComponent>(entity);
+        assert(after != nullptr);
+        assert(std::abs(after->position[0] - initialX) < 0.0001f);
+        assert(!scene.dirty);
     }
 
     return 0;
