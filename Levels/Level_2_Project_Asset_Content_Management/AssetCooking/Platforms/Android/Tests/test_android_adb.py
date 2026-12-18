@@ -75,10 +75,17 @@ class AdbContractTests(unittest.TestCase):
                                             b"\0" + bytes((0, 0, 0, 255)) * 2 +
                                             b"\0" + bytes((0, 0, 0, 255)) * 2)) +
                chunk(b"IEND", b""))
+        display_results = [
+            subprocess.CompletedProcess([], 0, "mCurrentOrientation=0", ""),
+            subprocess.CompletedProcess([], 0, "1", ""),
+            subprocess.CompletedProcess([], 0, "Physical size: 2x3", ""),
+            subprocess.CompletedProcess([], 0, "Physical density: 320", ""),
+        ]
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "capture.png"
             completed = subprocess.CompletedProcess(["adb"], 0, stdout=png, stderr=b"")
             with mock.patch.object(adb.subprocess, "run", return_value=completed) as run, \
+                 mock.patch.object(adb, "_adb", side_effect=display_results), \
                  mock.patch.object(adb, "device_details", return_value={
                     "serial": "serial-123", "manufacturer": "Example", "model": "Phone",
                     "apiLevel": 35, "abis": ["arm64-v8a"], "hardware": "example"}):
@@ -93,21 +100,31 @@ class AdbContractTests(unittest.TestCase):
             metadata = json.loads(sidecar.read_text(encoding="utf-8"))
             self.assertEqual(metadata["schema"], "gplatform.android-screenshot.v1")
             self.assertEqual(metadata["serialRef"], result["serialRef"])
-            self.assertEqual(metadata["device"]["model"], "Phone")\n            self.assertEqual(metadata["scenarioId"], "main-menu")\n            self.assertEqual(metadata["display"]["rotation"], 0)\n            self.assertEqual(metadata["display"]["wmSize"], "Physical size: 2x3")
+            self.assertEqual(metadata["device"]["model"], "Phone")
+            self.assertEqual(metadata["scenarioId"], "main-menu")
+            self.assertEqual(metadata["display"]["rotation"], 0)
+            self.assertEqual(metadata["display"]["wmSize"], "Physical size: 2x3")
             self.assertEqual(set(item.name for item in Path(directory).iterdir()),
                              {output.name, sidecar.name})
 
     def test_screenshot_capture_rejects_non_png_and_invalid_serial(self):
+        display_results = [
+            subprocess.CompletedProcess([], 0, "mCurrentOrientation=0", ""),
+            subprocess.CompletedProcess([], 0, "1", ""),
+            subprocess.CompletedProcess([], 0, "Physical size: 2x3", ""),
+            subprocess.CompletedProcess([], 0, "Physical density: 320", ""),
+        ]
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "capture.png"
             completed = subprocess.CompletedProcess(["adb"], 0, stdout=b"not a PNG", stderr=b"")
             with mock.patch.object(adb.subprocess, "run", return_value=completed), \
+                 mock.patch.object(adb, "_adb", side_effect=display_results), \
                  mock.patch.object(adb, "device_details", return_value={"serial": "serial-123"}):
                 with self.assertRaises(adb.AdbError) as error:
-                    adb.capture_screenshot(Path("adb"), "serial-123", output)
+                    adb.capture_screenshot(Path("adb"), "serial-123", output, "main-menu")
             self.assertEqual(error.exception.code, "ScreenshotInvalidPng")
             with self.assertRaises(adb.AdbError) as error:
-                adb.capture_screenshot(Path("adb"), "bad serial", output)
+                adb.capture_screenshot(Path("adb"), "bad serial", output, "main-menu")
             self.assertEqual(error.exception.code, "InvalidDeviceSerial")
 
     def test_build_report_binds_exact_apk_hash_package_version_and_ids(self):
