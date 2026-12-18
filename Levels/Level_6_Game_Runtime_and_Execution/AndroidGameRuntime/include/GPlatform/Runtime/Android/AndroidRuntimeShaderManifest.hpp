@@ -2,6 +2,7 @@
 
 #include <GPlatform/Runtime/Android/AndroidShaderArtifactLoader.hpp>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
@@ -385,9 +386,9 @@ public:
                 artifact.sha256 = *sha;
                 artifact.sizeBytes = *size;
 
-                if (!IsStableShaderId(artifact.id) || artifact.backend != parsed.m_backend ||
+                if (!GPlatform::Renderer::Shaders::Android::IsStableShaderId(artifact.id) || artifact.backend != parsed.m_backend ||
                     !detail::IsSafeShaderAssetPath(artifact.assetPath) ||
-                    !IsSha256Hex(artifact.sha256) || artifact.sizeBytes == 0 ||
+                    !GPlatform::Renderer::Shaders::Android::IsSha256Hex(artifact.sha256) || artifact.sizeBytes == 0 ||
                     artifact.sizeBytes > 16u * 1024u * 1024u) {
                     error = "Runtime shader artifact contains unsafe identity, backend, path, hash or size metadata.";
                     return false;
@@ -420,7 +421,7 @@ public:
                     const auto* abi = shader_manifest_detail::String(item, "engineShaderAbiVersion");
                     const auto* interfaceHash = shader_manifest_detail::String(item, "interfaceHash");
                     if (!spirv || !abi || !interfaceHash ||
-                        !IsSha256Hex(*interfaceHash) || abi->empty() || abi->size() > 64 ||
+                        !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*interfaceHash) || abi->empty() || abi->size() > 64 ||
                         artifact.sizeBytes < 20 || artifact.sizeBytes % 4u != 0 ||
                         artifact.assetPath.size() < 4 ||
                         artifact.assetPath.substr(artifact.assetPath.size() - 4) != ".spv" ||
@@ -450,9 +451,14 @@ public:
                         return false;
                     }
                 }
-                for (const auto& capability : artifact.requiredCapabilities)
-                    artifact.capabilityViews.push_back(capability);
                 parsed.m_artifacts.push_back(std::move(artifact));
+            }
+            // Build string_views only after the owning strings have reached their final
+            // vector locations; this also handles small-string-optimized capability names.
+            for (auto& artifact : parsed.m_artifacts) {
+                artifact.capabilityViews.reserve(artifact.requiredCapabilities.size());
+                for (const auto& capability : artifact.requiredCapabilities)
+                    artifact.capabilityViews.emplace_back(capability);
             }
             output = std::move(parsed);
             error.clear();
