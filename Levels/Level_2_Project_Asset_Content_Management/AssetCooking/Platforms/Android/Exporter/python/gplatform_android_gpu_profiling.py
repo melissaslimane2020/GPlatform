@@ -175,10 +175,13 @@ def _device_gpu_metadata(adb: Path, serial: str) -> dict[str, str | None]:
     for key in keys:
         value = _adb(adb, serial, "shell", "getprop", key, timeout=12).stdout.strip()
         values[key] = value or None
-    surface = _adb(adb, serial, "shell", "dumpsys", "SurfaceFlinger", timeout=25,
-                   check=False, max_output=2 * 1024 * 1024)
-    renderer = re.search(r"(?im)^\s*GLES:\s*(.+)$", surface.stdout)
-    values["surfaceFlingerGles"] = renderer.group(1).strip()[:512] if renderer else None
+    try:
+        surface = _adb(adb, serial, "shell", "dumpsys", "SurfaceFlinger", timeout=25,
+                       check=False, max_output=2 * 1024 * 1024)
+        renderer = re.search(r"(?im)^\s*GLES:\s*(.+)$", surface.stdout)
+        values["surfaceFlingerGles"] = renderer.group(1).strip()[:512] if renderer else None
+    except AdbError:
+        values["surfaceFlingerGles"] = None
     return values
 
 
