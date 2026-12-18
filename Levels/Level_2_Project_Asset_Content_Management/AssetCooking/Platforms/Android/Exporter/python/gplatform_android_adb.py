@@ -388,11 +388,18 @@ def _launch_component(package: str, component: str) -> str:
     return package + "/" + _qualified_activity(package, activity)
 
 
-def _runtime_readiness_markers(log_data: bytes) -> dict[str, bool]:
-    return {
-        "surfaceFramePresented": b"GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED" in log_data,
-        "runtimeReady": b"GPLATFORM_ANDROID_RUNTIME_READY" in log_data,
-    }
+def _runtime_readiness_marker_pids(log_data: bytes) -> dict[str, set[str]]:
+    markers = {"surfaceFramePresented": set(), "runtimeReady": set()}
+    for line in log_data.decode("utf-8", "replace").splitlines():
+        match = re.match(r"^\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+\s+(\d+)\s+\d+\s+[VDIWEF]\s+", line)
+        if not match:
+            continue
+        pid = match.group(1)
+        if "GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED" in line:
+            markers["surfaceFramePresented"].add(pid)
+        if "GPLATFORM_ANDROID_RUNTIME_READY" in line:
+            markers["runtimeReady"].add(pid)
+    return markers
 
 
 def _pid(adb: Path, serial: str, package: str) -> str | None:
@@ -425,7 +432,7 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
     log_process = None
     log_chunks = deque()
     log_size = [0]
-    log_markers = {"surfaceFramePresented": False, "runtimeReady": False}
+    log_markers = {"surfaceFramePresented": set(), "runtimeReady": set()}
     log_reader = None
     started_monotonic = time.monotonic()
     try:
@@ -503,10 +510,9 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
                     if not chunk:
                         break
                     probe = marker_tail + chunk
-                    if b"GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED" in probe:
-                        log_markers["surfaceFramePresented"] = True
-                    if b"GPLATFORM_ANDROID_RUNTIME_READY" in probe:
-                        log_markers["runtimeReady"] = True
+                    detected_markers = _runtime_readiness_marker_pids(probe)
+                    for marker_name, pids in detected_markers.items():
+                        log_markers[marker_name].update(pids)
                     marker_tail = probe[-96:]
                     log_chunks.append(chunk)
                     log_size[0] += len(chunk)
@@ -558,9 +564,8 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         if require_runtime_ready:
             readiness_deadline = time.monotonic() + min(max(timeout, 10), 90)
             while time.monotonic() < readiness_deadline:
-                markers = dict(log_markers)
-                surface_presented = markers["surfaceFramePresented"]
-                runtime_ready = markers["runtimeReady"]
+                surface_presented = process_id in log_markers["surfaceFramePresented"]
+                runtime_ready = process_id in log_markers["runtimeReady"]
                 report["stages"]["surfaceFramePresented"] = surface_presented
                 report["stages"]["runtimeReady"] = runtime_ready
                 if surface_presented and runtime_ready:
