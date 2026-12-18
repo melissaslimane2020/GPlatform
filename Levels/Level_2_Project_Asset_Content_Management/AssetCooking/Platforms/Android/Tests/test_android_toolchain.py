@@ -28,6 +28,8 @@ class AndroidToolchainTests(unittest.TestCase):
         build_tools = self.sdk / "build-tools/36.0.0"
         build_tools.mkdir(parents=True)
         (build_tools / "source.properties").write_text("Pkg.Revision = 36.0.0\\n", encoding="utf-8")
+        (build_tools / "lib").mkdir()
+        (build_tools / "lib/apksigner.jar").write_bytes(b"apksigner test JAR")
         for tool in ("aapt2", "zipalign", "apksigner", "aapt2.exe", "zipalign.exe", "apksigner.bat"):
             path = build_tools / tool
             path.write_text("test tool")
