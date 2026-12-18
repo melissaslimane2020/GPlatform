@@ -84,7 +84,7 @@ namespace GPlatform::Scene
         m_editorSandboxBaseChangeCursor = 0;
         (void)m_references.RemoveAllForScene(instanceId);
         (void)m_instancing.DestroyInstance(instanceId);
-        if (!ReplaceCurrentScene(std::move(candidate))
+        if (!ReplaceCurrentScene(std::move(candidate)))
         {
             if (error) *error = "The isolated scene could not be committed.";
             return false;
