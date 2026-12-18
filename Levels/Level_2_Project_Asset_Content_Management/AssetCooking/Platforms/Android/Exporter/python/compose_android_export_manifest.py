@@ -55,19 +55,7 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
         require(isinstance(shader_build, dict) and isinstance(shader_build.get("report"), str) and
                 isinstance(shader_build.get("artifactRoot"), str),
                 "shaderBuild must provide relative report and artifactRoot paths")
-        profile["shaderArtifactsRoot"] = shader_build["artifactRoot"]
-        profile["shaderArtifacts"] = []
-    roots = {
-        "assets": workspace_relative(workspace, asset_root, "asset root"),
-        "nativeArtifacts": workspace_relative(workspace, native_root, "native artifacts root"),
-        "shaderArtifacts": workspace_relative(workspace, profile_path.parent / profile["shaderArtifactsRoot"], "shader artifacts root"),
-    }
-    if shader_build is not None:
-        require(profile["renderer"].get("backend") == "vulkan",
-                "A Vulkan shader build report cannot be attached to an OpenGL ES export profile")
-        require(isinstance(shader_build, dict) and isinstance(shader_build.get("report"), str) and
-                isinstance(shader_build.get("artifactRoot"), str),
-                "shaderBuild must provide relative report and artifactRoot paths")
+
         def resolve_workspace_file(value, label, directory=False):
             rel = PurePosixPath(value.replace(chr(92), "/"))
             require(not rel.is_absolute() and all(part not in ("", ".", "..") for part in rel.parts),
@@ -76,24 +64,42 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
             require(workspace in resolved.parents, f"{label} must remain inside the Android export workspace")
             require(resolved.is_dir() if directory else resolved.is_file(), f"{label} has the wrong filesystem type")
             return resolved
+
         shader_report_path = resolve_workspace_file(shader_build["report"], "shaderBuild.report")
         shader_root = resolve_workspace_file(shader_build["artifactRoot"], "shaderBuild.artifactRoot", directory=True)
         shader_report = json.loads(shader_report_path.read_text(encoding="utf-8"))
-        require(shader_report.get("schema") == "gplatform.android-shader-artifacts.v1" and
-                shader_report.get("status") == "validated",
-                "Shader build report must be a validated gplatform.android-shader-artifacts.v1 report")
-        expected_ndk = profile["android"].get("toolchain", {}).get("ndk")
-        require(shader_report.get("ndkRevision") == expected_ndk,
-                "Shader build NDK revision differs from the Android export profile")
+        backend = profile["renderer"].get("backend")
+        if backend == "vulkan":
+            require(shader_report.get("schema") == "gplatform.android-shader-artifacts.v1" and
+                    shader_report.get("status") == "validated",
+                    "Vulkan shader report must be a validated gplatform.android-shader-artifacts.v1 report")
+            expected_ndk = profile["android"].get("toolchain", {}).get("ndk")
+            require(shader_report.get("ndkRevision") == expected_ndk,
+                    "Shader build NDK revision differs from the Android export profile")
+            target = shader_report.get("targetEnvironment")
+            spirv_version = shader_report.get("spirvVersion")
+            require(target in ("vulkan1.0", "vulkan1.1", "vulkan1.2", "vulkan1.3") and
+                    spirv_version in ("spv1.0", "spv1.3", "spv1.4", "spv1.5", "spv1.6"),
+                    "Vulkan shader report has an unsupported target")
+        elif backend == "opengles":
+            require(shader_report.get("schema") == "gplatform.android-gles-shader-artifacts.v1" and
+                    shader_report.get("status") == "source-prepared",
+                    "GLES shader report must be source-prepared by the GLSL ES pipeline")
+            require(shader_report.get("targetEnvironment") == "opengles3.0" and
+                    shader_report.get("language") == "glsl-es" and
+                    shader_report.get("validationLevel") == "source-policy-only" and
+                    shader_report.get("runtimeCompilationRequired") is True,
+                    "GLES shader report must declare the GLES 3.0 source-only/runtime-compile contract")
+            target = "opengles3.0"
+            spirv_version = None
+        else:
+            raise ValueError(f"Unsupported renderer backend for shader cooking: {backend}")
+
         if profile["build"].get("variant") in ("profile", "release"):
             require(isinstance(shader_report.get("sourceRevision"), str) and
                     shader_report["sourceRevision"].lower() == profile.get("sourceRevision", "").lower(),
                     "Profile/Release shader build sourceRevision must match the Android export profile")
-        target = shader_report.get("targetEnvironment")
-        spirv_version = shader_report.get("spirvVersion")
-        require(target in ("vulkan1.0", "vulkan1.1", "vulkan1.2", "vulkan1.3") and
-                spirv_version in ("spv1.0", "spv1.3", "spv1.4", "spv1.5", "spv1.6"),
-                "Shader build report has an unsupported Vulkan/SPIR-V target")
+
         artifacts = shader_report.get("artifacts")
         require(isinstance(artifacts, list) and artifacts,
                 "Shader build report contains no shader artifacts")
@@ -111,22 +117,47 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
                     all(part not in ("", ".", "..") for part in normalized.parts),
                     f"Unsafe shader artifact path for {shader_id}")
             artifact_path = (shader_root / Path(*normalized.parts)).resolve(strict=True)
-            require(shader_root in artifact_path.parents and artifact_path.is_file() and artifact_path.suffix.casefold() == ".spv",
-                    f"Vulkan shader artifact escapes its root or is not a SPIR-V file: {relative_path}")
+            expected_suffix = ".spv" if backend == "vulkan" else ".glsl"
+            require(shader_root in artifact_path.parents and artifact_path.is_file() and
+                    artifact_path.suffix.casefold() == expected_suffix,
+                    f"{backend} shader artifact escapes its root or has an invalid file type: {relative_path}")
             require(hashlib.sha256(artifact_path.read_bytes()).hexdigest() == artifact.get("sha256") and
                     artifact_path.stat().st_size == artifact.get("sizeBytes"),
                     f"Shader artifact hash/size mismatch: {relative_path}")
-            require(artifact.get("backend") == "vulkan" and artifact.get("target") == target and
-                    artifact.get("targetEnvironment") == target and artifact.get("spirvVersion") == spirv_version,
+            require(artifact.get("backend") == backend and artifact.get("target") == target and
+                    artifact.get("targetEnvironment") == target,
                     f"Shader target metadata mismatch: {shader_id}")
-            for key in ("sourceHash", "interfaceHash", "buildKey", "compilerBinarySha256",
-                        "validatorBinarySha256", "reflectorBinarySha256"):
+            for key in ("sourceHash", "buildKey"):
                 require(isinstance(artifact.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", artifact[key]),
                         f"Shader artifact {shader_id} is missing a valid {key}")
-            require(isinstance(artifact.get("reflection"), dict) and
-                    isinstance(artifact.get("requiredCapabilities"), list) and
+            require(isinstance(artifact.get("requiredCapabilities"), list) and
                     all(isinstance(x, str) and x for x in artifact["requiredCapabilities"]),
-                    f"Shader artifact {shader_id} is missing reflection/capability metadata")
+                    f"Shader artifact {shader_id} is missing requiredCapabilities")
+            if backend == "vulkan":
+                for key in ("compilerBinarySha256", "validatorBinarySha256", "reflectorBinarySha256", "interfaceHash"):
+                    require(isinstance(artifact.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", artifact[key]),
+                            f"Vulkan shader artifact {shader_id} is missing a valid {key}")
+                require(artifact.get("spirvVersion") == spirv_version and
+                        isinstance(artifact.get("reflection"), dict),
+                        f"Vulkan shader artifact {shader_id} is missing SPIR-V/reflection metadata")
+            else:
+                require(artifact.get("language") == "glsl-es" and
+                        artifact.get("languageVersion") == "300 es" and
+                        artifact.get("stage") in ("vert", "frag") and
+                        artifact.get("entryPoint") == "main" and
+                        artifact.get("validationLevel") == "source-policy-only" and
+                        artifact.get("runtimeCompilationRequired") is True,
+                        f"GLES shader artifact {shader_id} has an invalid source/runtime compilation contract")
+                dependencies = artifact.get("dependencyHashes")
+                require(isinstance(dependencies, dict) and
+                        all(isinstance(k, str) and isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v)
+                            for k, v in dependencies.items()),
+                        f"GLES shader artifact {shader_id} has invalid dependency hashes")
+                for dependency_path in dependencies:
+                    dep = PurePosixPath(dependency_path.replace(chr(92), "/"))
+                    require(not dep.is_absolute() and all(part not in ("", ".", "..") for part in dep.parts),
+                            f"GLES shader artifact {shader_id} has an unsafe dependency path")
+
         profile["shaderArtifacts"] = artifacts
         profile["shaderArtifactsRoot"] = os.path.relpath(shader_root, profile_path.parent).replace(chr(92), "/")
         roots["shaderArtifacts"] = workspace_relative(workspace, shader_root, "shader build artifact root")
