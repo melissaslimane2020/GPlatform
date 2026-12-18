@@ -29,6 +29,12 @@ def load_lock(path=LOCK_PATH):
         required = ("androidStudio", "sdk", "jdk", "gradle", "agp", "ndk", "cmake", "gameActivity", "repositories", "supportedHostPlatforms")
         if any(key not in data for key in required):
             raise ToolchainError("Android toolchain lock is missing required component definitions")
+        jdk = data["jdk"]
+        if (str(jdk["runtimeMajor"]) != str(jdk["version"])
+                or jdk["runtime"]["featureVersion"] != jdk["runtimeMajor"]
+                or jdk["javaCompiler"]["featureVersion"] != jdk["runtimeMajor"]
+                or jdk["runtime"]["daemonJvmCriteriaRequired"] is not True):
+            raise ToolchainError("JDK runtime, compiler and daemon criteria must match the single locked feature version")
         if _version_tuple(data["gradle"]["version"]) < _version_tuple(data["gradle"]["minimumForAgp"]):
             raise ToolchainError("Locked Gradle version is below the minimum required by the locked AGP")
         for checksum_key in ("distributionSha256Sum", "wrapperJarSha256"):
