@@ -20,7 +20,7 @@ int main(){
  Session s; Renderer r; Audio a; AndroidHostCoordinator host(s,r,a);
  CHECK(!host.OnFrame(1.0));
  AndroidVulkanValidationProfile validationProfile{};
- validationProfile.mode=VulkanValidationCore|VulkanValidationSynchronization;
+ validationProfile.mode=AndroidVulkanValidationCore|AndroidVulkanValidationSynchronization;
  validationProfile.requireLayer=true;
  validationProfile.enableDebugUtils=true;
  CHECK(host.SetVulkanValidationProfile(validationProfile));
