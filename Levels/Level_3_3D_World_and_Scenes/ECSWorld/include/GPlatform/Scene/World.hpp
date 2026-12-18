@@ -280,6 +280,9 @@ namespace GPlatform::Scene
                 return *this;
             }
 
+            // The candidate set is fixed at entry: entities created by callbacks are
+            // deferred to the next pass, while destroyed or no-longer-matching entities
+            // are skipped after revalidation immediately before callback invocation.
             template<class Function> std::size_t Each(Function&& function) const
             {
                 if (!m_world || HasContradiction()) return 0;
