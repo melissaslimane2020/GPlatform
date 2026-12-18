@@ -14,6 +14,8 @@ RENDERER = (ROOT.parents[3] / "Level_5_Rendering_and_3D_Engine/VulkanBackend/And
 RENDERER_CMAKE = (ROOT.parents[3] / "Level_5_Rendering_and_3D_Engine/VulkanBackend/CMakeLists.txt").read_text(encoding="utf-8")
 NATIVE_BUILD = (ROOT / "Exporter/python/gplatform_android_native_build.py").read_text(encoding="utf-8")
 PROFILE_MANIFEST = (TEMPLATE / "app/src/profile/AndroidManifest.xml").read_text(encoding="utf-8")
+AUDIO_ENGINE = (ROOT.parents[3] / "Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/src/Audio/AudioEngine.cpp").read_text(encoding="utf-8")
+AUDIO_CMAKE = (ROOT.parents[3] / "Level_7_Audio_Engine_and_Audio_Workstation/Engine/CMakeLists.txt").read_text(encoding="utf-8")
 
 
 class AndroidDiagnosticsTemplateTests(unittest.TestCase):
@@ -68,6 +70,14 @@ class AndroidDiagnosticsTemplateTests(unittest.TestCase):
     def test_diagnostics_explicitly_excludes_realtime_callbacks(self):
         self.assertIn("audio/render real-time callbacks", DIAGNOSTICS)
         self.assertIn("noexcept", HEADER)
+
+    def test_audio_callback_has_stable_thread_name_and_sampled_profile_trace(self):
+        self.assertIn('pthread_setname_np(pthread_self(), "GPlatform.Audio")', AUDIO_ENGINE)
+        self.assertIn("GPlatform.Audio.DSPCallback.Sampled", AUDIO_ENGINE)
+        self.assertIn("(dsp->callbackCount.load(std::memory_order_relaxed) & 0x3fu) == 0", AUDIO_ENGINE)
+        self.assertIn("ATrace_endSection()", AUDIO_ENGINE)
+        self.assertIn("if(ANDROID AND GPLATFORM_ANDROID_TRACE_INSTRUMENTATION)", AUDIO_CMAKE)
+        self.assertIn("target_compile_definitions(GPlatformAudio PRIVATE GPLATFORM_ANDROID_TRACE_INSTRUMENTATION=1)", AUDIO_CMAKE)
 
 
 if __name__ == "__main__":
