@@ -27,29 +27,57 @@ Generate and Open are separate user actions. Only after the user explicitly acti
 
 If Android Studio is not installed, display the diagnostic and keep the generated project available for CLI Gradle use. IDE discovery must never block command-line build readiness. The UI must not guess IDE paths, install SDK/NDK packages, mutate environment variables, write machine-specific local.properties, or launch external programs automatically after export.
 
-## Android Performance Analyzer provider entry point
+## Android device, deployment and performance workbench
 
-The Windows Studio File menu now exposes **Open Android Performance Analyzer...**
-as an explicit user action. The user selects the installed APA executable; the
-host launches the standalone GUI without guessed command-line flags. APA remains
-an independent Level 2 system-analysis provider, not a renamed AGI binary and
-not an APK/runtime dependency.
+The File menu opens a modeless **Android Devices & Performance Analysis**
+window implemented in Level 10 EditorUI. The workbench invokes Level 2's public
+Python CLI through AndroidExportProcessBridge as an asynchronous child process;
+arguments are quoted individually, stdout/stderr are retained in a workspace
+log, and the editor UI thread never waits for ADB, APK installation or analysis.
 
-For trace sessions, Level 2's
-Exporter/python/gplatform_android_apa_provider.py validates the selected
-Android 12+ device, the verified Profile APK build report, runtime-ready
-deployment provenance and the APA executable hash. It creates a session sidecar,
-captures before/after thermal/battery/memory/CPU/frame-stat snapshots, and
-accepts an APA-exported Perfetto trace plus normalized metrics only when their
-device, GPU/driver, build, scenario, API and resolution identity match. The
-provider exposes a guarded A/B comparison for frame-time, FPS, PSS and
-thermal/battery metrics. It does not automate undocumented APA UI operations.
+The window provides:
+- Generated Android project and application ID selection, APA executable
+  selection, verified Profile build report, deployment report and session
+  workspace.
+- Explicit ADB device refresh and device inspection. Online, offline and
+  unauthorized transports remain visible. Refresh deliberately leaves the
+  selection empty; deployment and capture require an explicit user-selected
+  serial and never fall back to the first connected device.
+- **Deploy verified Profile** through Level 2's `deploy-profile` command.
+  Level 2 derives the exact APK, package, SDK policy, hash and launcher Activity
+  from the verified build report, verifies the selected device and installed
+  package, and waits for first-frame plus runtime-ready proof. A process-started
+  result is not promoted to playable/runtime-ready.
+- APA preflight, session preparation, APA launch, Perfetto trace/metrics import
+  and session completion. The session is bound to the verified build and
+  deployment report, selected device, GPU/driver, workload, graphics API and
+  resolution. Before/after thermal, battery, memory, CPU and frame-stat
+  snapshots are retained with hashes.
+- Baseline/candidate APA metrics comparison and a separate visual workflow:
+  capture an approved baseline PNG, capture a candidate PNG from the explicitly
+  selected device, and generate a machine-readable pixel-difference report.
 
-The menu action is implemented; a full in-editor device picker, deployment
-progress view, APA session wizard and visual golden-image comparison remain
-separate UI work. Until those controls exist, use the documented Level 2 CLI
-workflow and do not represent the File-menu APA launcher as a one-click
-capture/deploy experience.
+The UI does not pass undocumented command-line arguments to APA. APA's
+System Profiler recording configuration and trace export remain explicit
+operator actions in the standalone application. The operator imports the
+Perfetto trace and normalized metrics JSON into the same session workspace;
+Level 2 rejects files outside that workspace or metrics whose device/build/
+scenario identity does not match.
+
+The visual comparator is intentionally deterministic and dependency-free. It
+requires equal image dimensions, decodes bounded non-interlaced 8-bit PNG
+images, checks chunk CRCs, and reports changed-pixel percentage, mean RGB
+error, p95 channel delta and source SHA-256 values. Its initial gate uses an
+8-level channel tolerance and a 0.5% changed-pixel budget. It is a pixel
+comparison, not perceptual/SSIM analysis; capture the same scene, camera,
+resolution, UI state and orientation. Do not treat a pixel-comparison pass as
+proof of thermal stability or GPU performance.
+
+The integrated workbench is implemented, but device-specific acceptance still
+requires running it against supported physical Android devices and an actual
+APA installation. Baseline/candidate captures, sustained thermal runs,
+GPU-counter availability and visual golden-image approval must be recorded
+from real devices before production acceptance.
 
 ## Cross-level ownership
 
@@ -78,4 +106,4 @@ The Level 2 deploy operation resolves the SDK-selected ADB and Build-Tools, veri
 
 Render the report stages independently: device authorization, artifact validation, install, install verification, launch request and process observation. The status `process_started_runtime_unverified` is not a green "Game Ready" state. The current Level 2 report explicitly leaves Activity-resumed proof, native runtime initialization, Level 6 runtime readiness and Level 5/7 smoke tests unverified. The UI must preserve those distinctions and link the local deployment report and Logcat file without uploading them automatically.
 
-The current AndroidGameExportUI directory contains this workflow specification but no executable ADB UI implementation. Therefore the CLI is implemented, while device-picker widgets, progress/cancel UI, deployment-session locking, split-APK/bundletool orchestration, wireless pairing management and Level 6 runtime-ready/3D smoke-test integration remain pending. Do not advertise a complete one-click Deploy UI until those pieces are implemented and device-tested.
+The integrated Level 10 workbench now provides explicit device selection, asynchronous operation status/cancellation, report/log paths and the single-APK Profile deployment path. Split-APK/AAB bundletool orchestration, wireless pairing management and the full Level 5/6/7 3D/audio smoke-test matrix remain separate capabilities. The current Profile deploy action intentionally requires the verified runtime-ready report and does not claim support for AAB or split APK deployment.
