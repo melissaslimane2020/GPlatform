@@ -76,3 +76,12 @@ The generated report is consumed automatically by Level 2 manifest composition; 
 10. The output includes tool versions, tool binary hashes, source/include hashes, target profile, artifact hashes and cache statistics.
 
 The current module compiles Vulkan GLSL to SPIR-V and emits reflection metadata. It does not yet compare reflection against a complete Level 5 descriptor/pipeline ABI registry, nor does it create Vulkan graphics/compute pipelines at runtime. Those remain explicit Level 5 integration gates. A successful shader cook is not proof that a device driver will accept a pipeline or render a playable scene; test on physical Android devices across supported GPU vendors.
+
+## Runtime shader object creation
+
+The Android renderer now exposes an additive GPLATFORM_ANDROID_SHADER_RUNTIME_ABI_V1 C ABI:
+
+- gplatform_android_renderer_create_vulkan_shader_module validates SPIR-V header/size, checks the declared Vulkan target against the selected physical device API version, and creates an owned VkShaderModule. The returned 64-bit token is an engine handle, not a raw Vulkan handle. Destroy it with gplatform_android_renderer_destroy_vulkan_shader_module; backend shutdown releases remaining modules before destroying the device.
+- gplatform_android_renderer_create_gles_program compiles a vertex and fragment GLSL ES source using the active GLES context, links a program, and returns bounded compiler/linker diagnostics. Destroy it with gplatform_android_renderer_destroy_gles_program; backend shutdown releases owned programs before destroying the EGL context.
+
+These calls are loading/initialization operations, not frame operations. The caller must serialize them with rendering and surface/context lifecycle on the renderer/context-owning thread. The GLES source cooker only performs safe include expansion and source-policy checks; the GLES driver remains the authority for compile/link correctness. The Vulkan function creates a shader module only: graphics/compute pipeline layouts, descriptors, render passes, vertex input, pipeline cache, and scene submission are not implemented by this API. Runtime variant selection and a versioned Level 5 Shader ABI registry remain integration work; callers must not treat module creation as pipeline readiness.
