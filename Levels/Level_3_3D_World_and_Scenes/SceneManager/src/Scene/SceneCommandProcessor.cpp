@@ -9,12 +9,14 @@
 
 #include <Windows.h>
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cmath>
 #include <cwchar>
 #include <cwctype>
 #include <initializer_list>
 #include <memory>
+#include <mutex>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -26,6 +28,17 @@ namespace GPlatform::Scene
 {
     namespace
     {
+        // Scene/World mutations are owner-thread operations. Serialize every
+        // processor entry point so concurrent callers cannot interleave a
+        // preflight with another batch's mutations or transaction rollback.
+        std::recursive_mutex& CommandExecutionMutex()
+        {
+            static std::recursive_mutex mutex;
+            return mutex;
+        }
+
+        struct CommandCancelled final {};
+
         struct Token
         {
             std::wstring value;
@@ -422,8 +435,10 @@ namespace GPlatform::Scene
 
     SceneCommandReport SceneCommandProcessor::ApplyAuthorized(
         const std::wstring& instructions, Scene& scene, const EntityId selectedEntity,
-        const CommandPermissionContext& permission, Core::LinearArena* scratchMemory)
+        const CommandPermissionContext& permission, Core::LinearArena* scratchMemory,
+        const std::atomic_bool* cancellation)
     {
+        std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex());
         SceneCommandReport report{};
         report.selectedEntity = selectedEntity;
 
@@ -470,13 +485,14 @@ namespace GPlatform::Scene
 
         // Authorization is complete before entering the existing validation,
         // dependency, transaction, and mutation pipeline.
-        return Apply(instructions, scene, selectedEntity, scratchMemory);
+        return Apply(instructions, scene, selectedEntity, scratchMemory, cancellation);
     }
 
     SceneCommandReport SceneCommandProcessor::Apply(
         const std::wstring& instructions, Scene& scene, const EntityId selectedEntity,
-        Core::LinearArena* scratchMemory)
+        Core::LinearArena* scratchMemory, const std::atomic_bool* cancellation)
     {
+        std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex());
         std::unique_ptr<Core::LinearArena> ownedScratch;
         if (!scratchMemory) ownedScratch = std::make_unique<Core::LinearArena>(64 * 1024);
         Core::LinearArena& scratch = scratchMemory ? *scratchMemory : *ownedScratch;
@@ -548,6 +564,9 @@ namespace GPlatform::Scene
         {
         for (const auto& command : orderedCommands)
         {
+            if (cancellation && cancellation->load(std::memory_order_acquire))
+                throw CommandCancelled{};
+
             if (command.kind == SceneCommandKind::CreateEntity)
             {
                 const auto name = EncodeUtf8(command.text, scratch);
@@ -606,8 +625,21 @@ namespace GPlatform::Scene
             changed = true;
         }
 
+        if (cancellation && cancellation->load(std::memory_order_acquire))
+            throw CommandCancelled{};
         if (changed) scene.dirty = true;
         transaction.Commit();
+        }
+        catch (const CommandCancelled&)
+        {
+            transaction.Rollback();
+            report.selectedEntity = selectedEntity;
+            report.appliedCommands = 0;
+            report.rejectedCommands = (std::max)(std::size_t{1}, report.parsedCommands);
+            report.diagnostics.push_back({1, 1, L"Command batch cancellation requested; all changes were rolled back."});
+            report.summary = L"Command batch cancelled and rolled back; no command changes were retained.";
+            PersistCommandHistory(instructions, report);
+            return report;
         }
         catch (const std::exception& exception)
         {
@@ -642,8 +674,10 @@ namespace GPlatform::Scene
 
     SceneCommandReport SceneCommandProcessor::Apply(
         const std::wstring& instructions, Scene& scene,
-        const EntityTargetQuery& target, Core::LinearArena* scratchMemory)
+        const EntityTargetQuery& target, Core::LinearArena* scratchMemory,
+        const std::atomic_bool* cancellation)
     {
+        std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex());
         const EntityTargetResult resolved = EntityTargetResolver::Resolve(scene.world, target);
         if (!resolved.Succeeded())
         {
@@ -675,7 +709,7 @@ namespace GPlatform::Scene
             PersistCommandHistory(instructions, report);
             return report;
         }
-        return Apply(instructions, scene, resolved.entity, scratchMemory);
+        return Apply(instructions, scene, resolved.entity, scratchMemory, cancellation);
     }
 
 }
