@@ -71,13 +71,20 @@ def load_scenario(scenario_id: str) -> dict:
         raise ProfilerError("UnknownProfilerScenario",
             f"Unknown scenario ID {scenario_id!r}; use a scenario defined in the versioned Android Profiler catalog.")
     scenario = matches[0]
-    if (not isinstance(scenario.get("warmupSeconds"), int)
-            or not isinstance(scenario.get("captureSeconds"), int)
-            or not isinstance(scenario.get("repeatCount"), int)
-            or not isinstance(scenario.get("measurementFocus"), list)
-            or not isinstance(scenario.get("steps"), list)
-            or not scenario["steps"]):
-        raise ProfilerError("ProfilerScenarioCatalogInvalid", "Profiler scenario definition is incomplete.")
+    warmup = scenario.get("warmupSeconds")
+    capture = scenario.get("captureSeconds")
+    repeats = scenario.get("repeatCount")
+    focus = scenario.get("measurementFocus")
+    steps = scenario.get("steps")
+    if (type(warmup) is not int or warmup < 0
+            or type(capture) is not int or capture < 1
+            or type(repeats) is not int or repeats < 1
+            or not isinstance(focus, list) or not focus
+            or any(not isinstance(item, str) or not item.strip() for item in focus)
+            or not isinstance(steps, list) or not steps
+            or any(not isinstance(item, str) or not item.strip() for item in steps)):
+        raise ProfilerError("ProfilerScenarioCatalogInvalid",
+            "Scenario durations, repeat count, measurement focus and operator steps must be valid and non-empty.")
     return scenario
 
 
