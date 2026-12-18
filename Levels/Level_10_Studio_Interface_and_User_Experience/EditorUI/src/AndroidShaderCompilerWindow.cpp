@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -124,6 +125,20 @@ namespace
         if (value.size() > limit) value.erase(0, value.size() - limit);
         return value;
     }
+    std::string ReadTail(const std::filesystem::path& path, std::size_t limit)
+    {
+        std::ifstream input(path, std::ios::binary);
+        if (!input) return {};
+        input.seekg(0, std::ios::end);
+        const auto end = static_cast<std::streamoff>(input.tellg());
+        if (end <= 0) return {};
+        const auto count = std::min<std::streamoff>(end, static_cast<std::streamoff>(limit));
+        input.seekg(end - count, std::ios::beg);
+        std::string value(static_cast<std::size_t>(count), '\0');
+        input.read(value.data(), static_cast<std::streamsize>(count));
+        value.resize(static_cast<std::size_t>(input.gcount()));
+        return value;
+    }
     std::wstring ToWide(const std::string& value)
     {
         if (value.empty()) return {};
@@ -170,7 +185,7 @@ namespace
     }
     void RefreshLog(WindowState& state)
     {
-        const auto log = ReadFile(state.logPath, 16000);
+        const auto log = ReadTail(state.logPath, 16000);
         SetWindowTextW(state.log, ToWide(log).c_str());
     }
     void Poll(WindowState& state)
@@ -227,6 +242,8 @@ namespace
     }
     void StartBuild(WindowState& state)
     {
+        try
+        {
         if (state.running)
         {
             SetStatus(state, L"A shader build is already running.");
@@ -303,6 +320,15 @@ namespace
             : L"Preparing OpenGL ES 3.0 source artifacts. Driver compile/link is not performed by this host step.");
         SetWindowTextW(state.log, L"Shader build started. Diagnostics will appear here.");
         SetTimer(state.window, TimerId, 200, nullptr);
+        }
+        catch (const std::exception& error)
+        {
+            SetStatus(state, ToWide(std::string("Shader build setup failed: ") + error.what()));
+        }
+        catch (...)
+        {
+            SetStatus(state, L"Shader build setup failed with an unknown filesystem or process error.");
+        }
     }
     void CreateControls(WindowState& state)
     {
