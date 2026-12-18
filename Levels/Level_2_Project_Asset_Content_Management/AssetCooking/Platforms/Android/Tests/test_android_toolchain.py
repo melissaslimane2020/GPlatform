@@ -167,6 +167,17 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertIn("ANDROID_NDK_HOME", ndk["resolutionSource"])
         self.assertFalse(report["ready"])
 
+    def test_android_studio_sdk_path_option_is_parsed(self):
+        config = self.root / "other.xml"
+        config.write_text(
+            '<application><component name="AndroidSdkSettings"><option name="sdkPath" value="' +
+            str(self.sdk) + '" /></component></application>'
+        )
+        with mock.patch.object(resolver, "_sdk_config_candidates", return_value=[config]):
+            sdk, source = resolver._sdk_from_studio_config(resolver._host())
+        self.assertEqual(sdk, self.sdk)
+        self.assertIn("android-studio-config:", source)
+
     def test_android_studio_saved_sdk_location_is_used_after_project_and_environment(self):
         (self.project / "local.properties").unlink()
         env = {}
