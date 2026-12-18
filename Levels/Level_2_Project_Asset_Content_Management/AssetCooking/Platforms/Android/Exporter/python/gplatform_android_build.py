@@ -68,7 +68,15 @@ def _elf_load_alignment(path: Path) -> list[int]:
         values = struct.unpack_from(fmt, entry)
         p_type = values[0]
         if p_type == 1:
-            alignments.append(values[7] if elf_class == 2 else values[7])
+            alignment = values[7]
+            offset = values[2] if elf_class == 2 else values[1]
+            virtual_address = values[3] if elf_class == 2 else values[2]
+            require(alignment in (0, 1) or (alignment & (alignment - 1)) == 0,
+                    f"Invalid non-power-of-two PT_LOAD alignment in {path.name}: {alignment}")
+            if alignment > 1:
+                require(offset % alignment == virtual_address % alignment,
+                        f"PT_LOAD offset/address alignment mismatch in {path.name}")
+            alignments.append(alignment)
     require(alignments, f"No PT_LOAD segments found in {path.name}")
     return alignments
 
@@ -95,7 +103,7 @@ def _verify_bundle_signature(bundle: Path, jarsigner: Path, keytool: Path, *, cw
     fingerprint = re.search(r"SHA256:\s*((?:[0-9A-Fa-f]{2}:?){32})", certificate_details)
     require(fingerprint is not None, "keytool did not expose the AAB signer SHA-256 fingerprint")
     normalized = fingerprint.group(1).replace(":", "").lower()
-    return {"verified": True, "verification": "jarsigner-strict",
+    return {"verified": True, "verification": "jarsigner-verify",
             "certificateSha256": normalized, "details": details}
 
 def _verify_native_archive_entries(archive: zipfile.ZipFile, names: list[str], *, project: Path) -> dict:
