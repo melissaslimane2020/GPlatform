@@ -279,6 +279,18 @@ class ApaProviderContracts(unittest.TestCase):
                 apa.compare_metrics(baseline, candidate, require_session_provenance=True)
         self.assertEqual(error.exception.code, "SessionMetricsHashMismatch")
 
+    def test_apa_comparison_rejects_perfetto_trace_changed_after_session_completion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, _ = self._write_completed_metrics_session(root / "baseline",
+                "baseline", "a" * 24)
+            candidate, session_path = self._write_completed_metrics_session(root / "candidate",
+                "candidate", "b" * 24)
+            (root / "candidate" / "capture.pftrace").write_bytes(b"tampered trace")
+            with self.assertRaises(apa.ApaError) as error:
+                apa.compare_metrics(baseline, candidate, require_session_provenance=True)
+        self.assertEqual(error.exception.code, "SessionTraceHashMismatch")
+
     def test_apa_comparison_rejects_different_physical_device_serials(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
