@@ -511,7 +511,8 @@ bool DependencyAwareArtifactStore::IsFresh(const std::string& assetId,const std:
 }
 
 std::vector<std::string> DependencyAwareArtifactStore::FindInvalidatedDependents(
-    const std::filesystem::path& changedRelativePath,const ImportLimits& limits) const
+    const std::filesystem::path& changedRelativePath,
+    const std::unordered_map<std::string,std::uint32_t>& currentImporterVersions,const ImportLimits& limits) const
 {
     std::vector<std::string> invalidated;
     std::error_code error;
@@ -527,7 +528,10 @@ std::vector<std::string> DependencyAwareArtifactStore::FindInvalidatedDependents
         if(!it->is_regular_file(error)||error||it->path().extension()!=L".manifest") continue;
         const auto manifest=ReadManifest(it->path());
         if(!manifest) continue;
-        if(!IsFresh(manifest.value->assetId,limits))
+        const auto tool=currentImporterVersions.find(manifest.value->importerId);
+        const bool toolChanged=!currentImporterVersions.empty() &&
+            (tool==currentImporterVersions.end() || tool->second!=manifest.value->importerVersion);
+        if(toolChanged || !IsFresh(manifest.value->assetId,limits))
             invalidated.push_back(manifest.value->assetId);
     }
     std::sort(invalidated.begin(),invalidated.end());
