@@ -270,11 +270,14 @@ def launch_apa(session_path: Path, apa_path: Path) -> dict[str, Any]:
 
 
 def complete_session(session_path: Path, serial: str, trace_path: Path,
-                     metrics_path: Path | None = None) -> dict[str, Any]:
+                     project_dir: Path | None = None, metrics_path: Path | None = None) -> dict[str, Any]:
     session_file = session_path.expanduser().resolve()
     session = read_json(session_file)
     if session.get("schema") != SCHEMA or session.get("status") != "prepared":
         raise ApaError("InvalidSessionState", "Only a prepared APA session can be completed.")
+    expected_serial_ref = hashlib.sha256(serial.encode()).hexdigest()[:16]
+    if session.get("device", {}).get("serialRef") != expected_serial_ref:
+        raise ApaError("SessionDeviceMismatch", "Selected ADB serial differs from the prepared APA session.")
     workspace = session_file.parent
     trace = trace_path.expanduser().resolve()
     try:
@@ -283,7 +286,7 @@ def complete_session(session_path: Path, serial: str, trace_path: Path,
         raise ApaError("TraceOutsideWorkspace", "Perfetto trace must be stored inside the APA session workspace.") from exc
     if not trace.is_file() or trace.stat().st_size <= 0:
         raise ApaError("TraceMissing", "A non-empty Perfetto trace exported by APA is required.")
-    adb, _ = _toolchain_adb(None)
+    adb, _ = _toolchain_adb(project_dir)
     package = session["application"]["packageName"]
     after = _device_snapshot(adb, serial, package, workspace, "after")
     session["capture"] = {"format": "Perfetto trace", "path": relative.as_posix(),
@@ -377,8 +380,8 @@ def main(argv: list[str] | None = None) -> int:
     doctor.add_argument("--serial", required=True); doctor.add_argument("--package", required=True)
     doctor.add_argument("--apa", type=Path, required=True)
     begin = sub.add_parser("begin")
-    for name in ("serial", "package", "apa", "build-report", "deployment-report", "output", "scenario-id", "graphics-api"):
-        begin.add_argument("--" + name, required=True)
+    begin.add_argument("--serial", required=True); begin.add_argument("--package", required=True)
+    begin.add_argument("--scenario-id", required=True)
     begin.add_argument("--apa", type=Path, required=True)
     begin.add_argument("--build-report", type=Path, required=True)
     begin.add_argument("--deployment-report", type=Path, required=True)
@@ -402,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "launch":
             result = launch_apa(args.session, args.apa)
         elif args.command == "complete":
-            result = complete_session(args.session, args.serial, args.trace, args.metrics)
+            result = complete_session(args.session, args.serial, args.trace, args.project_dir, args.metrics)
         else:
             result = compare_metrics(args.baseline, args.candidate)
         print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
