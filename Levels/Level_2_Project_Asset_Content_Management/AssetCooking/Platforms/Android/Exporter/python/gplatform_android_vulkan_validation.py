@@ -401,7 +401,7 @@ def end_session(project_dir: Path, serial: str, session_path: Path) -> dict:
             "Validation session target package is invalid")
     remote_temp = session.get("remoteTemporaryFile")
     require(isinstance(remote_temp, str) and re.fullmatch(
-        r"/data/local/tmp/gplatform-vulkan-validation-[0-9a-f]{16}\\.so", remote_temp) is not None,
+        r"/data/local/tmp/gplatform-vulkan-validation-[0-9a-f]{16}\.so", remote_temp) is not None,
         "Validation session temporary device path is invalid")
     require(session.get("state") in ("active", "cleanup-required", "cleanup-failed", "restoring"),
             f"Session is not active or awaiting cleanup (state={session.get('state')!r})")
