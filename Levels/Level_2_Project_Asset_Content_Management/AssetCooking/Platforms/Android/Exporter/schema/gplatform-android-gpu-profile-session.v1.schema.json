@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/gplatform-android-gpu-profile-session.v1.schema.json",
+  "title": "GPlatform Android GPU profiling session",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "sessionId",
+    "status",
+    "createdAtUtc",
+    "application",
+    "capture",
+    "device",
+    "tool",
+    "adb",
+    "driverValidation",
+    "deviceSettings",
+    "artifacts",
+    "cleanup",
+    "sessionFile"
+  ],
+  "properties": {
+    "schema": {
+      "const": "gplatform.android-gpu-profile-session.v1"
+    },
+    "sessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "enum": [
+        "prepared",
+        "capturing",
+        "trace-ready",
+        "failed",
+        "cleanup-required"
+      ]
+    },
+    "createdAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finishedAtUtc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "application": {
+      "type": "object",
+      "required": [
+        "packageName",
+        "buildId",
+        "exportId",
+        "gitRevision",
+        "variant"
+      ],
+      "properties": {
+        "packageName": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"
+        },
+        "buildId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exportId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gitRevision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "variant": {
+          "const": "profile"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capture": {
+      "type": "object",
+      "required": [
+        "graphicsApi",
+        "type",
+        "scenarioId",
+        "frameIndex",
+        "capturePath"
+      ],
+      "properties": {
+        "graphicsApi": {
+          "enum": [
+            "Vulkan",
+            "OpenGLES"
+          ]
+        },
+        "type": {
+          "const": "frame"
+        },
+        "scenarioId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "frameIndex": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "capturePath": {
+          "const": "manual-in-AGI"
+        },
+        "completedAtUtc": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "device": {
+      "type": "object"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "status",
+        "path",
+        "version",
+        "versionStatus",
+        "sha256",
+        "host"
+      ],
+      "properties": {
+        "status": {
+          "const": "Available"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "versionStatus": {
+          "enum": [
+            "developer-supplied",
+            "VersionUnknown"
+          ]
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "host": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "adb": {
+      "type": "object"
+    },
+    "driverValidation": {
+      "type": "object",
+      "required": [
+        "status",
+        "reason"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "not-performed",
+            "passed",
+            "failed",
+            "pending"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "deviceSettings": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "previous",
+          "written"
+        ],
+        "properties": {
+          "previous": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "written": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "deviceSettingsAppliedAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "artifacts": {
+      "type": "object",
+      "properties": {
+        "trace": {
+          "type": "object",
+          "required": [
+            "path",
+            "fileName",
+            "sizeBytes",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "fileName": {
+              "type": "string"
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": true
+    },
+    "cleanup": {
+      "type": "object"
+    },
+    "sessionFile": {
+      "type": "string",
+      "minLength": 1
+    },
+    "agiLaunch": {
+      "type": "object"
+    }
+  }
+}
