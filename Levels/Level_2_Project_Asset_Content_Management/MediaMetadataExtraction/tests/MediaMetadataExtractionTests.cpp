@@ -188,12 +188,12 @@ void RunMetadataFieldParserTests()
  Require(NormalizeTag("/app1/ifd","{ushort=274}","6")==std::optional<std::string>("Rotate90CW"),"WIC numeric EXIF orientation mapping");
  Require(NormalizeTag("/app1/ifd","{ushort=36867}","2024:02:29 23:59:58")==std::optional<std::string>("2024-02-29T23:59:58"),"WIC numeric EXIF date mapping");
  Require(NormalizeTag("/app1/ifd","{ushort=33434}","1/125")==std::optional<std::string>("0.008"),"WIC numeric EXIF rational mapping");
- Require(NormalizeTag("Exif","DateTimeOriginal","2024:02:29 23:59:58")==std::optional<std::string>("2024-02-29T23:59:58"),"EXIF datetime");
- Require(!NormalizeTag("Exif","DateTimeOriginal","2023:02:29 23:59:58"),"invalid EXIF date");
- Require(NormalizeTag("IPTC","DateCreated","20240229")==std::optional<std::string>("2024-02-29T00:00:00"),"IPTC date");
- Require(NormalizeTag("IPTC","Caption-Abstract"," News   caption ")==std::optional<std::string>("News caption"),"IPTC caption");
- Require(NormalizeTag("XMP-dc","title"," XMP   title ")==std::optional<std::string>("XMP title"),"XMP title");
- Require(NormalizeTag("XMP-dc","subject"," one   two ")==std::optional<std::string>("one two"),"XMP subject");
+ Require(NormalizeExifTag("DateTimeOriginal","2024:02:29 23:59:58")==std::optional<std::string>("2024-02-29T23:59:58"),"EXIF datetime");
+ Require(!NormalizeExifTag("DateTimeOriginal","2023:02:29 23:59:58"),"invalid EXIF date");
+ Require(NormalizeIptcTag("DateCreated","20240229")==std::optional<std::string>("2024-02-29T00:00:00"),"IPTC date");
+ Require(NormalizeIptcTag("Caption-Abstract"," News   caption ")==std::optional<std::string>("News caption"),"IPTC caption");
+ Require(NormalizeXmpTag("title"," XMP   title ")==std::optional<std::string>("XMP title"),"XMP title");
+ Require(NormalizeXmpTag("subject"," one   two ")==std::optional<std::string>("one two"),"XMP subject");
  auto rational=ParseRational("1/125");Require(rational&&std::abs(*rational-.008)<1e-12,"EXIF rational");
  Require(!ParseRational("1/0"),"zero denominator rejected");
  Require(ParseBitrate("320000")==std::optional<std::uint64_t>(320000),"bitrate parse");
