@@ -224,9 +224,9 @@ def _discover_gradle_artifact(project: Path, *, kind: str, variant: str, abi: st
 
 
 def _verify_runtime_content(archive: zipfile.ZipFile, names: set[str], runtime: dict, *,
-                            module_prefix: str, native_prefix: str) -> dict:
+                            module_prefix: str, native_prefix: str, required_abis: set[str]) -> dict:
     """Verify every manifest-declared game asset/document/shader/native payload in the package."""
-    def verify_record(record: dict, packaged_prefix: str, label: str) -> dict:
+    def verify_record(record: dict, label: str) -> dict:
         packaged = record.get("packagedPath")
         require(isinstance(packaged, str) and packaged and
                 not PurePosixPath(packaged).is_absolute() and
@@ -253,19 +253,21 @@ def _verify_runtime_content(archive: zipfile.ZipFile, names: set[str], runtime: 
     shaders = runtime.get("shaderArtifacts")
     require(isinstance(assets, list) and isinstance(documents, list) and isinstance(shaders, list),
             "Runtime manifest asset/document/shader inventories are malformed")
-    checked_assets = [verify_record(item, module_prefix, "game asset") for item in assets]
-    checked_documents = [verify_record(item, module_prefix, "project content document") for item in documents]
-    checked_shaders = [verify_record(item, module_prefix, "shader artifact") for item in shaders]
+    checked_assets = [verify_record(item, "game asset") for item in assets]
+    checked_documents = [verify_record(item, "project content document") for item in documents]
+    checked_shaders = [verify_record(item, "shader artifact") for item in shaders]
     native = runtime.get("nativeLibraries")
     require(isinstance(native, dict) and native, "Runtime manifest has no native library inventory")
     checked_native = []
-    for abi, libraries in native.items():
+    require(required_abis <= set(native), "Runtime manifest is missing native inventory for a requested ABI")
+    for abi in sorted(required_abis):
+        libraries = native[abi]
         require(isinstance(abi, str) and isinstance(libraries, list) and libraries,
                 f"Runtime native inventory is invalid for ABI {abi!r}")
         for library in libraries:
             require(isinstance(library, dict), f"Invalid native library record for ABI {abi}")
             name = library.get("name")
-            require(isinstance(name, str) and re.fullmatch(r"lib[A-Za-z0-9_.+-]+\\.so", name),
+            require(isinstance(name, str) and re.fullmatch(r"lib[A-Za-z0-9_.+-]+\.so", name),
                     f"Invalid native library name for ABI {abi}")
             entry = native_prefix + abi + "/" + name
             require(entry in names, f"Package is missing declared native library: {entry}")
@@ -279,7 +281,8 @@ def _verify_runtime_content(archive: zipfile.ZipFile, names: set[str], runtime: 
 
 
 def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict,
-                     tools: dict, env: dict, timeout: int) -> dict:
+                     tools: dict, env: dict, timeout: int,
+                     selected_abis: list[str] | None = None) -> dict:
     require(artifact.is_file() and artifact.stat().st_size > 0, f"Expected {kind.upper()} artifact is missing or empty: {artifact}")
     require(zipfile.is_zipfile(artifact), f"Build output is not a valid ZIP-based {kind.upper()} artifact")
     with zipfile.ZipFile(artifact) as archive:
@@ -302,13 +305,15 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             runtime = json.loads(archive.read(runtime_manifest).decode("utf-8"))
             require(runtime.get("schema") == "gplatform.android-runtime-manifest.v1",
                     "Packaged GPlatform runtime manifest schema is unsupported")
+            required_abis = set(selected_abis or manifest["android"]["abis"])
             content_report = _verify_runtime_content(
-                archive, names, runtime, module_prefix="assets/gplatform/", native_prefix="lib/")
+                archive, names, runtime, module_prefix="assets/gplatform/", native_prefix="lib/",
+                required_abis=required_abis)
             package = manifest["android"]["applicationId"]
             require(runtime.get("android", {}).get("applicationId") == package, "Packaged runtime applicationId mismatch")
-            required_abis = set(manifest["android"]["abis"])
             actual_abis = {name.split("/")[1] for name in native_paths}
-            require(required_abis <= actual_abis, f"APK is missing native ABI payloads: {sorted(required_abis - actual_abis)}")
+            require(actual_abis == required_abis,
+                    f"APK native ABI payload mismatch: expected={sorted(required_abis)}, actual={sorted(actual_abis)}")
             for abi in required_abis:
                 require(f"lib/{abi}/libgplatform_android_game.so" in names,
                         f"APK is missing GameActivity host library for {abi}")
@@ -323,15 +328,17 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             runtime = json.loads(archive.read(runtime_manifest).decode("utf-8"))
             require(runtime.get("schema") == "gplatform.android-runtime-manifest.v1",
                     "Packaged GPlatform runtime manifest schema is unsupported")
+            required_abis = set(selected_abis or manifest["android"]["abis"])
             content_report = _verify_runtime_content(
-                archive, names, runtime, module_prefix="base/assets/gplatform/", native_prefix="base/lib/")
+                archive, names, runtime, module_prefix="base/assets/gplatform/", native_prefix="base/lib/",
+                required_abis=required_abis)
             dex_paths = sorted(name for name in names
                                if re.fullmatch(r"base/dex/classes(?:[2-9]|[1-9][0-9]+)?\.dex", name))
             require("base/dex/classes.dex" in dex_paths, "AAB is missing the primary base-module DEX file")
             native_paths = sorted(name for name in names if re.fullmatch(r"base/lib/[^/]+/[^/]+\.so", name))
-            required_abis = set(manifest["android"]["abis"])
             actual_abis = {name.split("/")[2] for name in native_paths}
-            require(required_abis <= actual_abis, f"AAB is missing native ABI payloads: {sorted(required_abis - actual_abis)}")
+            require(actual_abis == required_abis,
+                    f"AAB native ABI payload mismatch: expected={sorted(required_abis)}, actual={sorted(actual_abis)}")
             for abi in required_abis:
                 require(f"base/lib/{abi}/libgplatform_android_game.so" in names,
                         f"AAB is missing GameActivity host library for {abi}")
@@ -489,7 +496,8 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     tools["keytool"] = str(Path(jdk) / "bin" / ("keytool.exe" if os.name == "nt" else "keytool"))
     tools["java"] = str(Path(jdk) / "bin" / ("java.exe" if os.name == "nt" else "java"))
     artifact_report = inspect_artifact(artifact_path, kind=kind, project=project, manifest=manifest,
-                                       tools=tools, env=env, timeout=timeout)
+                                       tools=tools, env=env, timeout=timeout,
+                                       selected_abis=[abi] if abi else None)
     if variant == "release":
         expected = manifest["build"]["expectedSigningCertificateSha256"].lower()
         actual = artifact_report.get("signature", {}).get("certificateSha256")
