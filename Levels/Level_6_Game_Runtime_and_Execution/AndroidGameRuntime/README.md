@@ -63,10 +63,10 @@ Consequently the current exporter validates and requires the runtime artifact su
 The host coordinator now accepts an explicit `AndroidVulkanValidationProfile`
 before a surface is attached. It forwards the profile to the renderer adapter
 before calling `AttachWindow`, and rejects the surface transition if the
-adapter cannot configure the selected profile. Existing adapters accept only
-the disabled default; an adapter that supports Vulkan validation must override
-`ConfigureVulkanValidation` and forward the profile to Level 5's
-`gplatform_android_renderer_configure_validation` C ABI.
+adapter cannot configure the selected profile. The concrete
+`AndroidVulkanRendererHostAdapter` forwards configuration, attach/detach,
+resize, clear/present, status and diagnostic retrieval to Level 5's
+`gplatform_android_renderer_*` C ABI.
 
 The mode bits are shared with Level 5 (Core=1, Best Practices=2,
 Synchronization=4, GPU-Assisted=8). This keeps lifecycle ownership in Level 6
