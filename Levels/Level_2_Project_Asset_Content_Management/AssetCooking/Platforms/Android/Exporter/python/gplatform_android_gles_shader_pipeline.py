@@ -113,7 +113,7 @@ def expand_includes(source_path: Path, root: Path, include_dirs: list[Path]):
         if path.stat().st_size > 4 * 1024 * 1024:
             raise GlesShaderPipelineError(f"Shader source/include exceeds the 4 MiB file limit: {path.relative_to(root)}")
         try:
-            text = path.read_text(encoding="utf-8").replace("\\r\\n", "\\n").replace("\\r", "\\n")
+            text = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
         except (OSError, UnicodeError) as error:
             raise GlesShaderPipelineError(f"Cannot read UTF-8 shader source {path}: {error}") from error
         if not is_root and re.search(r"^\s*#\s*version\b", text, re.M):
