@@ -41,8 +41,10 @@ The metrics contract requires at least 30 samples and binds device model, API,
 GPU, driver, build ID, scenario, graphics API and resolution. A/B comparison
 requires distinct build IDs but identical hardware/driver/workload dimensions.
 It reports median/p95 frame time, median FPS, process PSS and thermal/battery
-temperature deltas. Missing metrics or insufficient samples are errors, not a
-pass. Thermal conclusions require controlled ambient temperature, battery
+temperature deltas, plus optional GPU frame-time, GPU/CPU busy and battery-power
+metrics when the device exposes them. Missing required metrics or insufficient
+samples are errors, not a pass; optional metrics missing on only one side make
+the comparison incomplete. Thermal conclusions require controlled ambient temperature, battery
 state and sustained workload. A no-regression-detected result is not visual
 validation: capture the same scene/camera/output configuration and separately
 compare frames against the approved visual baseline.
