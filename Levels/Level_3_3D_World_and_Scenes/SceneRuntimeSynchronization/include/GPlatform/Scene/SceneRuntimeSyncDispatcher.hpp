@@ -109,19 +109,18 @@ namespace GPlatform::Scene
                 ~DispatchGuard() { flag = false; }
             } guard{m_dispatching};
 
+            // Compute each consumer's recovery plan once. Besides avoiding a
+            // second journal scan/copy, this fixes the delivery range before any
+            // external snapshot-provider code is invoked.
+            std::vector<SceneRuntimeSyncRecoveryPlan> plans;
+            plans.reserve(m_consumers.size());
             bool needsSnapshot = false;
-            if (m_snapshotProvider)
+            for (const auto& consumer : m_consumers)
             {
-                for (const auto& consumer : m_consumers)
-                {
-                    const auto plan = SceneRuntimeSyncRecovery::Prepare(world, consumer.cursor,
-                        consumer.initialized, consumer.generation, sceneGeneration, consumer.worldId);
-                    if (plan.fullResynchronization)
-                    {
-                        needsSnapshot = true;
-                        break;
-                    }
-                }
+                auto plan = SceneRuntimeSyncRecovery::Prepare(world, consumer.cursor,
+                    consumer.initialized, consumer.generation, sceneGeneration, consumer.worldId);
+                needsSnapshot = needsSnapshot || (m_snapshotProvider && plan.fullResynchronization);
+                plans.push_back(std::move(plan));
             }
 
             std::shared_ptr<const SceneRuntimeSyncSnapshot> snapshot;
@@ -154,10 +153,10 @@ namespace GPlatform::Scene
                 else m_lastSnapshotFailure.clear();
             }
 
-            for (auto& consumer : m_consumers)
+            for (std::size_t index = 0; index < m_consumers.size(); ++index)
             {
-                auto plan = SceneRuntimeSyncRecovery::Prepare(world, consumer.cursor,
-                    consumer.initialized, consumer.generation, sceneGeneration, consumer.worldId);
+                auto& consumer = m_consumers[index];
+                auto& plan = plans[index];
                 if (!plan.fullResynchronization && plan.changes.changes.empty())
                     continue;
 

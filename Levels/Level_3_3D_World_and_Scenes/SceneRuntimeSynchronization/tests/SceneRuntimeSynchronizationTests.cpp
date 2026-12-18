@@ -141,7 +141,8 @@ int main()
         });
     (void)recovery.RegisterWith(recoveryScheduler, recoveryScenes);
     recoveryScheduler.Update(recoveryScene.world, 1.0f / 60.0f);
-    if (recoveredDeliveries != 0 || recovery.Stats().snapshotFailures != 1) return 11;
+    if (recoveredDeliveries != 0 || recovery.Stats().snapshotFailures != 1 ||
+        recovery.Stats().consumerFailures != 0) return 11;
     recoveryScheduler.Update(recoveryScene.world, 1.0f / 60.0f);
     if (recoveredDeliveries != 1 || recovery.Stats().consumerRetries != 1) return 12;
     if (!recovery.UnregisterFrom(recoveryScheduler)) return 13;
