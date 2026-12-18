@@ -21,7 +21,7 @@ namespace GPlatform::Renderer
   D3D11SceneRenderer(const D3D11SceneRenderer&) = delete;
   D3D11SceneRenderer& operator=(const D3D11SceneRenderer&) = delete;
   [[nodiscard]] bool Initialize() noexcept;
-  [[nodiscard]] bool IsInitialized() const noexcept { return m_initialized; }
+  [[nodiscard]] bool IsInitialized() const noexcept { std::lock_guard lock(m_resourceMutex); return m_initialized; }
   void RenderScene(const Scene::Scene*, const DirectX::XMMATRIX&, const DirectX::XMMATRIX&, bool editorModelingActive, float fallbackRotation) noexcept;
   void Shutdown() noexcept;
   [[nodiscard]] bool SetPreviewMesh(std::shared_ptr<const Project::MeshAsset>) noexcept;
