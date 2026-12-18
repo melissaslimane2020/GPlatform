@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <pthread.h>
 
 namespace {
 using namespace GPlatform::Runtime::Android;
@@ -352,6 +353,8 @@ void onAppCommand(android_app* app, std::int32_t cmd) {
 extern "C" void android_main(android_app* app) {
     if (!app) return;
     app_dummy();
+    // Stable name for Android Studio CPU/System Trace thread attribution.
+    (void)pthread_setname_np(pthread_self(), "GPlatform.Main");
     State s{};
     s.app = app;
     s.choreographer = AChoreographer_getInstance();
