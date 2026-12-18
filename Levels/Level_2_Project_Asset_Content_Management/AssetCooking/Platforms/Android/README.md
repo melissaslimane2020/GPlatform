@@ -35,3 +35,26 @@ Level 2 depends only on lower-level contracts. Contributions from Levels 5/6/7/1
 ## Status semantics
 
 A successful generator run means only that the manifest passed validation and the project was staged. It does not prove Gradle sync/build, APK/AAB packaging/signing, device deployment, runtime session, rendering, audio or gameplay. The report keeps toolchain readiness, missing Level 5/6/7 artifact roles and playableRuntimeReady separate. The current host explicitly reports playableRuntimeReady=false until the native runtime composition and device acceptance are complete.
+
+
+## Manual Android Platform Readiness workflow
+
+The repository provides a diagnostic-only GitHub Actions workflow:
+
+- Workflow: `.github/workflows/android-platform-readiness.yml`
+- Trigger: `workflow_dispatch` only. It does not run on push or pull requests.
+- Run it from GitHub Actions → **Android Platform Readiness (Manual)** → **Run workflow**.
+- Select `both`, `arm64-v8a` or `x86_64` for the native ABI scope.
+- Keep `run_native_build` enabled to attempt the real NDK build when the approved external native dependencies are present.
+
+The run installs the versions pinned by the Android toolchain lock, runs the Android Python contract tests, invokes the read-only toolchain resolver, and attempts the native build when its prerequisites are available. Missing prerequisites and failed checks are recorded rather than silently skipped or converted into success.
+
+Every run uploads an artifact containing:
+
+- `android-platform-readiness.md`: human-readable findings and remediation.
+- `android-platform-readiness.json`: machine-readable status records.
+- Toolchain resolver output, Python test log, native build report and build logs when produced.
+
+Statuses are deliberately distinct: `PASS`, `FAIL`, `BLOCKED` and `NOT RUN`. A passing source test or native library build does not certify a playable game. This workflow does not create fake runtime libraries, synthetic export manifests, APKs or scenes. Android Studio GUI interaction, Gradle sync/build of a real generated game export, emulator/physical-device tests, rendered-frame validation and profiling remain explicitly `NOT RUN` until those real prerequisites and lanes exist.
+
+This workflow is manual and diagnostic only; it is not a release or publishing workflow.
