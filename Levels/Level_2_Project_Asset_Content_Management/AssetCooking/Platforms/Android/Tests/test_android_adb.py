@@ -25,6 +25,45 @@ class AdbContractTests(unittest.TestCase):
         return path
 
 
+    def test_deploy_profile_report_derives_exact_apk_identity_and_launcher(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            apk = root / "profile.apk"
+            apk.write_bytes(b"profile fixture")
+            build_tools = root / "aapt2"
+            build_tools.write_bytes(b"aapt2 fixture")
+            report_path = root / "build-report.json"
+            report = {
+                "schema": "gplatform.android-build-report.v1", "status": "verified",
+                "variant": "profile", "artifactKind": "apk", "buildId": "a" * 24,
+                "exportId": "export-1",
+                "artifact": {"kind": "apk", "path": str(apk), "sha256": "b" * 64,
+                    "manifestPolicy": {"applicationId": PACKAGE, "minSdk": 26}},
+            }
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            toolchain = {"components": [{"name": "android-sdk-build-tools",
+                "executablePaths": {"aapt2": str(build_tools)}}]}
+            with mock.patch.object(adb, "resolve_toolchain", return_value=toolchain), \
+                 mock.patch.object(adb, "verify_apk_metadata", return_value={
+                    "launchableActivity": PACKAGE + ".MainActivity"}) as metadata, \
+                 mock.patch.object(adb, "deploy", return_value={"status": "runtime-ready"}) as deploy:
+                result = adb.deploy_profile_build_report(report_path, serial="device-1",
+                    output=root / "deployment.json", project_dir=root)
+            self.assertEqual(result["status"], "runtime-ready")
+            self.assertEqual(metadata.call_args.args[2], PACKAGE)
+            self.assertEqual(deploy.call_args.kwargs["component"], PACKAGE + "/" + PACKAGE + ".MainActivity")
+            self.assertEqual(deploy.call_args.kwargs["expected_sha256"], "b" * 64)
+            self.assertTrue(deploy.call_args.kwargs["require_runtime_ready"])
+
+    def test_deploy_profile_rejects_non_object_report_without_uncaught_attribute_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "build.json"
+            report.write_text("[]", encoding="utf-8")
+            with self.assertRaises(adb.AdbError) as error:
+                adb.deploy_profile_build_report(report, serial="device-1",
+                    output=Path(directory) / "deployment.json")
+        self.assertEqual(error.exception.code, "BuildReportUnverified")
+
     def test_screenshot_capture_uses_explicit_serial_and_writes_verified_png(self):
         import struct
         import zlib
