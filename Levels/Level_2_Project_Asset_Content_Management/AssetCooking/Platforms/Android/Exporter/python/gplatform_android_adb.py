@@ -292,6 +292,8 @@ def _validate_build_report(report_path: Path, apk: Path, *, expected_sha256: str
     report_signature = artifact.get("signature")
     if not isinstance(policy, dict) or not isinstance(report_signature, dict):
         raise AdbError("BuildReportPolicyMissing", "Build report lacks APK manifest policy or signature evidence.", stage="ValidatingArtifact")
+    if not isinstance(report.get("buildId"), str) or not report["buildId"] or not isinstance(report.get("exportId"), str) or not report["exportId"]:
+        raise AdbError("BuildReportIdentityMissing", "Build report must contain non-empty buildId and exportId.", stage="ValidatingArtifact")
     if report.get("artifactKind") != "apk" or artifact.get("kind") != "apk":
         raise AdbError("BuildReportArtifactTypeMismatch", "ADB deploy requires the APK artifact from a verified APK build report.", stage="ValidatingArtifact")
     if report.get("variant") != variant:
