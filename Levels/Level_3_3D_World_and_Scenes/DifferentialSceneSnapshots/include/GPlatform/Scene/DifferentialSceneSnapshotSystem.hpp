@@ -138,8 +138,23 @@ namespace GPlatform::Scene
                         throw std::runtime_error("Snapshot chain contains a cycle.");
                 }
                 std::reverse(chain.begin(), chain.end());
-                if (chain.empty() || !chain.front()->info.baseline)
-                    throw std::runtime_error("Snapshot chain has no valid baseline.");
+                if (chain.empty() || !chain.front()->info.baseline ||
+                    !chain.front()->info.parentSnapshotId.empty())
+                    throw std::runtime_error("Snapshot chain has no valid baseline root.");
+
+                std::uint64_t previousCursor = 0;
+                for (std::size_t index = 0; index < chain.size(); ++index)
+                {
+                    const auto& info = chain[index]->info;
+                    if (info.sceneId != destination.id || info.id.empty() ||
+                        info.baseline != (index == 0) ||
+                        (index == 0 ? !info.parentSnapshotId.empty()
+                                    : info.parentSnapshotId != chain[index - 1]->info.id) ||
+                        info.payloadBytes != chain[index]->delta.size() ||
+                        (index != 0 && info.sourceCursor < previousCursor))
+                        throw std::runtime_error("Snapshot chain metadata is inconsistent or skips a required delta.");
+                    previousCursor = info.sourceCursor;
+                }
 
                 World candidate;
                 std::uint64_t cursor = 0;
@@ -318,6 +333,8 @@ namespace GPlatform::Scene
                     std::string readError;
                     if (!ReadSnapshotFile(it->path(), snapshot, readError))
                         throw std::runtime_error("Invalid snapshot file '" + it->path().filename().string() + "': " + readError);
+                    if (it->path().filename() != SnapshotPath(snapshot.info.sceneId, snapshot.info.id).filename())
+                        throw std::runtime_error("Snapshot filename does not match its scene and snapshot IDs.");
                     recovered[snapshot.info.sceneId].push_back(std::move(snapshot));
                 }
                 if (ec) throw std::runtime_error("Cannot enumerate snapshot storage: " + ec.message());
@@ -369,6 +386,38 @@ namespace GPlatform::Scene
                         history.snapshots.push_back(std::move(next->second));
                         byId.erase(next);
                     }
+                    // Structural linkage alone is insufficient: replay every record against
+                    // the active component schema before publishing recovered history.
+                    // This catches missing/corrupt deltas and incompatible schema versions
+                    // while the facade is still unchanged.
+                    World verification;
+                    std::uint64_t verifiedCursor = 0;
+                    for (std::size_t index = 0; index < history.snapshots.size(); ++index)
+                    {
+                        const auto& record = history.snapshots[index];
+                        if (record.info.sceneId != entry.first || record.info.id.empty() ||
+                            record.info.baseline != (index == 0) ||
+                            (index == 0 ? !record.info.parentSnapshotId.empty()
+                                        : record.info.parentSnapshotId != history.snapshots[index - 1].info.id) ||
+                            record.info.payloadBytes != record.delta.size() ||
+                            (index != 0 && record.info.sourceCursor < history.snapshots[index - 1].info.sourceCursor))
+                            throw std::runtime_error("Recovered snapshot chain metadata is inconsistent.");
+
+                        std::istringstream deltaInput(record.delta, std::ios::in | std::ios::binary);
+                        std::string replayError;
+                        if (!IncrementalWorldSerializer::ApplyDelta(
+                                verification, *m_serializer, verifiedCursor, deltaInput, &replayError))
+                            throw std::runtime_error("Recovered snapshot chain cannot be replayed at '" +
+                                record.info.id + "': " + replayError);
+                        if (verifiedCursor != record.info.sourceCursor)
+                            throw std::runtime_error("Recovered snapshot cursor does not match its delta payload.");
+                    }
+                    WorldHierarchyManager verifiedHierarchy(verification);
+                    const auto verifiedValidation = verifiedHierarchy.Validate();
+                    if (!verifiedValidation.IsValid())
+                        throw std::runtime_error("Recovered snapshot hierarchy is invalid: " +
+                            verifiedValidation.errors.front());
+
                     history.cursor = previousCursor;
                     history.sourceWorldId = 0; // Reopened histories are restore-only until a new capture baseline is explicitly started.
                     history.initialized = true;
