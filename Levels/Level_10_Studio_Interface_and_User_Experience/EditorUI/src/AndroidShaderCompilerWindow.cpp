@@ -146,6 +146,21 @@ namespace
         const std::regex expression(std::string("\"") + key + R"rx("\s*:\s*true\b)rx");
         return std::regex_search(json, expression);
     }
+    double JsonNumber(const std::string& json, const char* key)
+    {
+        const std::regex expression(std::string("\"") + key + R"rx("\s*:\s*([0-9]+(?:\.[0-9]+)?))rx");
+        std::smatch match;
+        if (!std::regex_search(json, match, expression)) return 0.0;
+        try { return std::stod(match[1].str()); }
+        catch (...) { return 0.0; }
+    }
+    std::size_t CountTrue(const std::string& json, const char* key)
+    {
+        const std::regex expression(std::string("\"") + key + R"rx("\s*:\s*true\b)rx");
+        return static_cast<std::size_t>(std::distance(
+            std::sregex_iterator(json.begin(), json.end(), expression),
+            std::sregex_iterator()));
+    }
     std::size_t ArtifactCount(const std::string& json)
     {
         const std::regex idExpression(R"("id"\s*:)");
@@ -180,21 +195,29 @@ namespace
             SetStatus(state, L"The process exited successfully but did not produce a readable shader report. Treat this as failure.");
             return;
         }
+        const auto schema = JsonString(report, "schema");
         const auto status = JsonString(report, "status");
         const auto target = JsonString(report, "targetEnvironment");
         const auto validation = JsonString(report, "validationLevel");
+        const auto compilerVersion = JsonString(report, "compilerVersion");
         const auto count = ArtifactCount(report);
-        if (status == "validated" && target.rfind("vulkan", 0) == 0 && count > 0)
+        const auto cacheHits = CountTrue(report, "cacheHit");
+        const auto durationMs = JsonNumber(report, "totalDurationMs");
+        if (schema == "gplatform.android-shader-artifacts.v1" && status == "validated" &&
+            target.rfind("vulkan", 0) == 0 && count > 0)
         {
-            SetStatus(state, ToWide("Vulkan host compilation, SPIR-V validation and reflection passed for " +
-                std::to_string(count) + " artifact(s), target " + target +
+            SetStatus(state, ToWide("Vulkan host compilation, SPIR-V validation and reflection passed. Compiler: " +
+                compilerVersion + "; artifacts: " + std::to_string(count) + "; cache hits: " +
+                std::to_string(cacheHits) + "; total: " + std::to_string(durationMs) + " ms; target: " + target +
                 ". Device shader-module/pipeline and physical-GPU acceptance are still separate."));
         }
-        else if (status == "source-prepared" && target == "opengles3.0" &&
+        else if (schema == "gplatform.android-gles-shader-artifacts.v1" &&
+                 status == "source-prepared" && target == "opengles3.0" &&
                  validation == "source-policy-only" && JsonTrue(report, "runtimeCompilationRequired") && count > 0)
         {
-            SetStatus(state, ToWide("GLSL ES source prepared for " + std::to_string(count) +
-                " artifact(s), target " + target +
+            SetStatus(state, ToWide("GLSL ES source prepared by cooker " + compilerVersion +
+                ". Artifacts: " + std::to_string(count) + "; cache hits: " +
+                std::to_string(cacheHits) + "; total: " + std::to_string(durationMs) + " ms; target: " + target +
                 ". This is not driver compile/link success; runtime compilation on a GLES device is still required."));
         }
         else
