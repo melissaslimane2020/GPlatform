@@ -475,10 +475,8 @@ bool ParseIccProfileHeader(const std::vector<BYTE>& b,IccProfileDescriptor& out)
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &value))) stream.channels = value;
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &value))) stream.bitsPerSample = value;
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AVG_BITRATE, &value))) stream.averageBitrate = value;
-                if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_CHANNEL_MASK, &value))) {
-                    stream.channelMask = value;
-                    stream.channelLayout = MetadataFields::DescribeChannelLayout(value, stream.channels);
-                }
+                if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_CHANNEL_MASK, &value))) stream.channelMask = value;
+                stream.channelLayout = MetadataFields::DescribeChannelLayout(stream.channelMask, stream.channels);
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_VIDEO_PRIMARIES, &value))) stream.colorPrimaries = std::to_string(value);
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_TRANSFER_FUNCTION, &value))) {
                     stream.transferFunction = MetadataFields::DescribeHdrTransfer(value, value == MFVideoTransFunc_2084, value == MFVideoTransFunc_HLG);
