@@ -382,7 +382,8 @@ namespace GPlatform::Editor
             const auto candidate = ReadPath(state.window, CandidateMetricsEdit);
             if (baseline.empty() || candidate.empty()) { SetStatus(state, L"Select baseline and candidate normalized APA metrics JSON files."); return; }
             (void)Start(state, Operation::CompareMetrics, Script(state, L"gplatform_android_apa_provider.py"),
-                { L"compare", L"--baseline", baseline.wstring(), L"--candidate", candidate.wstring() });
+                { L"compare", L"--baseline", baseline.wstring(), L"--candidate", candidate.wstring(),
+                  L"--require-session-provenance" });
         }
 
         void CaptureScreenshot(WindowState& state, bool baseline)
