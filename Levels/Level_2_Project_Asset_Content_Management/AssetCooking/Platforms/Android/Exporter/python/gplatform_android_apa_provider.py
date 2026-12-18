@@ -420,9 +420,18 @@ def _verified_completed_session(metrics_path: Path, metrics: dict[str, Any]) -> 
             or capture.get("sizeBytes") != trace.stat().st_size):
         raise ApaError("SessionTraceHashMismatch", "Perfetto trace is missing or changed after APA session completion.")
     environment = metrics["environment"]
-    device = session.get("device", {})
-    scenario = session.get("scenario", {})
-    build = session.get("build", {})
+    device = session.get("device")
+    scenario = session.get("scenario")
+    build = session.get("build")
+    provider = session.get("provider")
+    if (not isinstance(device, dict) or not isinstance(scenario, dict)
+            or not isinstance(build, dict) or not isinstance(provider, dict)
+            or not isinstance(device.get("gpu"), dict)
+            or not isinstance(device.get("serialRef"), str)
+            or not re.fullmatch(r"[a-f0-9]{16}", device["serialRef"])
+            or not isinstance(build.get("buildId"), str)
+            or not isinstance(scenario.get("id"), str)):
+        raise ApaError("SessionProvenanceInvalid", "Completed APA session is missing verified device, build, scenario or provider identity.")
     expected = {
         "deviceModel": f"{device.get('manufacturer', '')} {device.get('model', '')}".strip(),
         "apiLevel": str(device.get("apiLevel")),
@@ -435,7 +444,6 @@ def _verified_completed_session(metrics_path: Path, metrics: dict[str, Any]) -> 
     }
     if environment != expected:
         raise ApaError("SessionMetricsMismatch", "Metrics environment does not match its completed APA session's device, build, scenario and display.")
-    provider = session.get("provider", {})
     if provider.get("providerId") != "android-performance-analyzer":
         raise ApaError("SessionProviderMismatch", "Metrics session was not captured by the independent APA provider.")
     return {
