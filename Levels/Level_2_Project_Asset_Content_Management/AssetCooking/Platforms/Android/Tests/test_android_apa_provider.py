@@ -21,7 +21,7 @@ sys.modules[SPEC.name] = apa
 SPEC.loader.exec_module(apa)
 
 
-def metrics(*, p95=16.0, fps=60.0, thermal=38.0, memory=240000):
+def metrics(*, p95=16.0, fps=60.0, thermal=38.0, memory=240000, build_id="a" * 24):
     return {
         "schema": apa.METRICS_SCHEMA,
         "sampleCount": 120,
@@ -30,7 +30,7 @@ def metrics(*, p95=16.0, fps=60.0, thermal=38.0, memory=240000):
             "apiLevel": "35",
             "gpu": "example-gpu",
             "driver": "1.2.3",
-            "buildId": "a" * 24,
+            "buildId": build_id,
             "scenarioId": "main-menu",
             "graphicsApi": "Vulkan",
             "resolution": "1920x1080",
@@ -80,7 +80,7 @@ class ApaProviderContracts(unittest.TestCase):
             root = Path(directory)
             baseline, candidate = root / "baseline.json", root / "candidate.json"
             baseline.write_text(json.dumps(metrics()), encoding="utf-8")
-            candidate.write_text(json.dumps(metrics(p95=18.0, fps=52.0, thermal=42.0, memory=280000)), encoding="utf-8")
+            candidate.write_text(json.dumps(metrics(p95=18.0, fps=52.0, thermal=42.0, memory=280000, build_id="b" * 24)), encoding="utf-8")
             report = apa.compare_metrics(baseline, candidate)
         self.assertEqual(report["status"], "regression")
         self.assertEqual(len(report["reasons"]), 4)
@@ -102,7 +102,7 @@ class ApaProviderContracts(unittest.TestCase):
             root = Path(directory)
             baseline, candidate = root / "baseline.json", root / "candidate.json"
             baseline.write_text(json.dumps(metrics()), encoding="utf-8")
-            candidate.write_text(json.dumps(metrics(p95=15.5, fps=61.0, thermal=38.5, memory=245000)), encoding="utf-8")
+            candidate.write_text(json.dumps(metrics(p95=15.5, fps=61.0, thermal=38.5, memory=245000, build_id="b" * 24)), encoding="utf-8")
             report = apa.compare_metrics(baseline, candidate)
         self.assertEqual(report["status"], "no-regression-detected")
         self.assertTrue(any("visual correctness" in item for item in report["limitations"]))
