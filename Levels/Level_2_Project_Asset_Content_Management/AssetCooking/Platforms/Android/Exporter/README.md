@@ -297,7 +297,7 @@ Run from the Android Exporter Python directory, or set `PYTHONPATH` to that dire
 ```sh
 python gplatform_android_adb.py devices
 python gplatform_android_adb.py device --serial <exact-device-serial>
-python gplatform_android_adb.py deploy --serial <exact-device-serial> --apk <validated.apk> --sha256 <exported-sha256> --package <applicationId> --activity <package/activity> --min-sdk <manifest-minSdk> --export-id <export-id> --build-id <build-id> --variant <debug|profile|release> [--expected-cert-sha256 <manifest-pin>] --report <deployment-report.json>
+python gplatform_android_adb.py deploy --serial <exact-device-serial> --apk <validated.apk> --build-report <android-build-report.json> --sha256 <exported-sha256> --package <applicationId> --activity <package/activity> --min-sdk <manifest-minSdk> --export-id <export-id> --build-id <build-id> --variant <debug|profile|release> [--expected-cert-sha256 <manifest-pin>] --report <deployment-report.json>
 python gplatform_android_adb.py stop --serial <exact-device-serial> --package <applicationId>
 python gplatform_android_adb.py logs --serial <exact-device-serial> --output <logcat.txt>
 ```
