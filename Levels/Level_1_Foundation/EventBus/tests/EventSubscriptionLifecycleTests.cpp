@@ -62,6 +62,7 @@ int main() {
         assert(first.IsActive());
         bus.Publish(OrderedEvent{});
         assert(calls == 10);
+        first.Reset();
 
         {
             auto scoped = bus.Subscribe<OrderedEvent>(
