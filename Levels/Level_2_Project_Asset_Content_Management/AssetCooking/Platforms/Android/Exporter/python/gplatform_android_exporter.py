@@ -66,7 +66,7 @@ def validate(m, path):
     for permission in android.get("permissions", []):
         require(isinstance(permission, str) and re.fullmatch(r"[A-Za-z0-9_.]+", permission), "invalid Android permission")
     for feature in android.get("features", []):
-        require(isinstance(feature, dict) and isinstance(feature.get("name"), str) and isinstance(feature.get("required"), bool), "invalid Android feature")
+        require(isinstance(feature, dict) and isinstance(feature.get("name"), str) and bool(feature["name"]) and isinstance(feature.get("required"), bool), "invalid Android feature")
     roots = m["roots"]
     assets = directory(path.parent, roots.get("assets", ""), "roots.assets")
     native = directory(path.parent, roots.get("nativeArtifacts", ""), "roots.nativeArtifacts")
@@ -105,6 +105,7 @@ def validate(m, path):
         shader_ids.add(shader_id)
         require(shader.get("backend") == renderer, "shader backend does not match selected renderer")
         for key in ("id", "target", "sourceHash", "compiler", "compilerVersion"): require(bool(shader.get(key)), f"shader artifact missing {key}")
+        require(isinstance(shader.get("sourceHash"), str) and DIGEST.fullmatch(shader["sourceHash"]), "shader sourceHash must be lowercase SHA-256")
         file_at(shaders, shader, "shader artifact")
     integration = m["integration"]
     for level in ("level2", "level5", "level6", "level7", "level10"): require(isinstance(integration.get(level), dict), f"integration.{level} is required")
@@ -157,7 +158,10 @@ def toolchain_report(m):
     ndk = sdk / "ndk" / t["ndk"]; props = ndk / "source.properties"
     ndk_text = props.read_text(errors="replace") if props.is_file() else ""
     match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", ndk_text, re.M); revision = match.group(1).strip() if match else None
-    java = shutil.which("java"); jdk = _version([java, "-version"], r'version "(\d+)') if java else None
+    java_home = Path(os.environ["JAVA_HOME"]).expanduser() if os.environ.get("JAVA_HOME") else None
+    java_candidate = java_home / "bin" / ("java.exe" if os.name == "nt" else "java") if java_home else None
+    java = str(java_candidate) if java_candidate and java_candidate.is_file() else shutil.which("java")
+    jdk = _version([java, "-version"], r'version "(\d+)') if java else None
     gradle = shutil.which("gradle"); gradle_ok = bool(gradle and _version([gradle, "--version"], r"Gradle\s+([\d.]+)") == t["gradle"])
     cmake_sdk = sdk / "cmake" / t["cmake"] / "bin" / ("cmake.exe" if os.name == "nt" else "cmake")
     cmake = str(cmake_sdk) if cmake_sdk.is_file() else shutil.which("cmake")
@@ -230,15 +234,56 @@ public final class GPlatformGameActivity extends GameActivity {{
 ''')
         write(cpp / "GameActivityHost.cpp", '''#include <game-activity/native_app_glue/android_native_app_glue.h>
 #include <android/log.h>
+#include <cstdint>
+
+namespace {
+constexpr char kLogTag[] = "GPlatformAndroidHost";
+struct HostLifecycle final {
+ bool started{false};
+ bool resumed{false};
+ bool focused{false};
+ bool surfaceAvailable{false};
+ std::uint64_t surfaceGeneration{0};
+};
+void on_app_command(android_app* app, std::int32_t command) {
+ auto* state = static_cast<HostLifecycle*>(app->userData);
+ if (!state) {
+  __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Lifecycle callback without host state.");
+  return;
+ }
+ switch (command) {
+ case APP_CMD_START: state->started = true; break;
+ case APP_CMD_RESUME: state->started = true; state->resumed = true; break;
+ case APP_CMD_PAUSE: state->resumed = false; break;
+ case APP_CMD_STOP: state->resumed = false; state->started = false; state->focused = false; break;
+ case APP_CMD_GAINED_FOCUS: state->focused = true; break;
+ case APP_CMD_LOST_FOCUS: state->focused = false; break;
+ case APP_CMD_INIT_WINDOW:
+  if (!state->surfaceAvailable && state->surfaceGeneration != UINT64_MAX) ++state->surfaceGeneration;
+  state->surfaceAvailable = app->window != nullptr;
+  break;
+ case APP_CMD_TERM_WINDOW: state->surfaceAvailable = false; break;
+ default: break;
+ }
+}
+} // namespace
+
 extern "C" void android_main(android_app* app) {
  if (!app) return;
  app_dummy();
- __android_log_print(ANDROID_LOG_INFO, "GPlatformAndroidHost", "GameActivity host loaded; engine runtime composition is an explicit native artifact contract.");
+ HostLifecycle lifecycle{};
+ app->userData = &lifecycle;
+ app->onAppCmd = on_app_command;
+ __android_log_print(ANDROID_LOG_INFO, kLogTag,
+     "GameActivity lifecycle host initialized; engine session/renderer/audio composition remains a separate contract.");
  while (app->destroyRequested == 0) {
-  int events = 0; android_poll_source* source = nullptr;
-  int result = ALooper_pollOnce(-1, nullptr, &events, reinterpret_cast<void**>(&source));
+  int events = 0;
+  android_poll_source* source = nullptr;
+  const int result = ALooper_pollOnce(-1, nullptr, &events, reinterpret_cast<void**>(&source));
   if (result >= 0 && source) source->process(app, source);
  }
+ app->onAppCmd = nullptr;
+ app->userData = nullptr;
 }
 ''')
         cmake = ['cmake_minimum_required(VERSION 3.22.1)', 'project(GPlatformExport LANGUAGES C CXX)', 'if(NOT ANDROID)', ' message(FATAL_ERROR "Use the Android NDK CMake toolchain")', 'endif()', 'find_package(game-activity REQUIRED CONFIG)', 'add_library(gplatform_android_game SHARED GameActivityHost.cpp)', 'target_compile_features(gplatform_android_game PRIVATE cxx_std_20)', 'target_link_libraries(gplatform_android_game PRIVATE game-activity::game-activity_static android log)']
