@@ -48,15 +48,18 @@ namespace GPlatform::Editor
         [[nodiscard]] bool Cancel(std::wstring* error = nullptr) noexcept;
         void Close() noexcept;
         [[nodiscard]] DWORD ProcessId() const noexcept { return m_processId; }
+        [[nodiscard]] const std::filesystem::path& LogPath() const noexcept { return m_logPath; }
 
         [[nodiscard]] static std::wstring QuoteWindowsArgument(const std::wstring& value);
 
     private:
         [[nodiscard]] bool Start(const std::filesystem::path& executable,
             const std::filesystem::path& workingDirectory,
-            const std::wstring& arguments, std::wstring* error) noexcept;
+            const std::wstring& arguments, const std::filesystem::path& logPath,
+            std::wstring* error) noexcept;
 
         HANDLE m_process = nullptr;
         DWORD m_processId = 0;
+        std::filesystem::path m_logPath;
     };
 }
