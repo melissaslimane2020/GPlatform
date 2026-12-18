@@ -277,14 +277,16 @@ def _acquire_avd_lock(avd_name: str, session_id: str) -> Path:
     return lock_path
 
 
-def _release_avd_lock(lock_path: Path, session_id: str) -> str:
+def _release_avd_lock(lock_path: Path, session_id: str, avd_name: str | None = None) -> str:
     if not lock_path.exists():
         return "missing"
     try:
         record = json.loads(lock_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise EmulatorError("AvdLockUnreadable", f"Cannot verify AVD lock ownership: {exc}", "Cleanup") from exc
-    if not isinstance(record, dict) or record.get("schema") != "gplatform.android-avd-lock.v1" or record.get("sessionId") != session_id:
+    if (not isinstance(record, dict) or record.get("schema") != "gplatform.android-avd-lock.v1"
+            or record.get("sessionId") != session_id
+            or (avd_name is not None and record.get("avdName") != avd_name)):
         raise EmulatorError("AvdLockOwnershipMismatch", "AVD lock belongs to a different or unverifiable session; refusing to remove it.", "Cleanup")
     lock_path.unlink()
     return "released"
@@ -389,7 +391,7 @@ def start_session(sdk: Path, emulator: Path, profile: dict, *, avd_name: str | N
     except OSError as exc:
         if log_stream:
             log_stream.close()
-        _release_avd_lock(avd_lock, session_id)
+        _release_avd_lock(avd_lock, session_id, resolved["avdName"])
         raise EmulatorError("EmulatorStartFailed", f"Cannot start Emulator: {exc}", "Starting") from exc
     finally:
         if log_stream:
@@ -472,13 +474,15 @@ def deploy_session(session_file: Path, *, apk: Path, expected_sha256: str,
         raise EmulatorError("SessionOwnershipMissing", "Session does not contain complete owned-device evidence.", "Deployment")
     if not _process_matches(pid, executable, avd, port):
         raise EmulatorError("OwnedEmulatorNotRunning", "The exact Emulator process recorded by this session is not running.", "Deployment")
-    if lock.get("sessionId") != record.get("sessionId") or not isinstance(lock.get("path"), str):
-        raise EmulatorError("AvdLockOwnershipMismatch", "Session does not own the AVD userdata lock.", "Deployment")
+    expected_lock = (_avd_home() / f".gplatform-{avd}.session-lock.json").resolve()
+    if lock.get("sessionId") != record.get("sessionId") or not isinstance(lock.get("path"), str) or Path(lock["path"]).resolve() != expected_lock:
+        raise EmulatorError("AvdLockOwnershipMismatch", "Session does not own the expected AVD userdata lock path.", "Deployment")
     try:
-        lock_record = json.loads(Path(lock["path"]).read_text(encoding="utf-8"))
+        lock_record = json.loads(expected_lock.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise EmulatorError("AvdLockUnreadable", f"Cannot verify AVD session lock: {exc}", "Deployment") from exc
-    if not isinstance(lock_record, dict) or lock_record.get("sessionId") != record.get("sessionId"):
+    if (not isinstance(lock_record, dict) or lock_record.get("sessionId") != record.get("sessionId")
+            or lock_record.get("avdName") != avd):
         raise EmulatorError("AvdLockOwnershipMismatch", "AVD userdata is not exclusively owned by this session.", "Deployment")
     adb, _ = _toolchain_adb(project_dir)
     state = _adb(adb, serial, "get-state", timeout=12).stdout.strip()
@@ -540,15 +544,22 @@ def stop_session(session_file: Path, *, timeout: int = 20) -> dict:
         raise EmulatorError("EmulatorStopFailed", f"Unable to stop owned Emulator process: {exc}", "Cleanup") from exc
     lock = record.get("avdLock", {})
     lock_status = "not-recorded"
-    if isinstance(lock, dict) and isinstance(lock.get("path"), str) and lock.get("sessionId") == record.get("sessionId"):
+    expected_lock = (_avd_home() / f".gplatform-{avd}.session-lock.json").resolve()
+    if isinstance(lock, dict) and isinstance(lock.get("path"), str) and lock.get("sessionId") == record.get("sessionId") and Path(lock["path"]).resolve() == expected_lock:
         try:
-            lock_status = _release_avd_lock(Path(lock["path"]), record["sessionId"])
+            lock_status = _release_avd_lock(expected_lock, record["sessionId"], avd)
         except EmulatorError as exc:
             record["status"] = "stopped-cleanup-incomplete"
             record.setdefault("cleanup", {}).update({"process": "stopped-owned-process", "avdLock": "ownership-conflict", "error": str(exc)})
             record["finishedAtUtc"] = _utc()
             _atomic_json(session_file, record)
             raise
+    if isinstance(lock, dict) and lock.get("sessionId") == record.get("sessionId") and lock.get("path") and Path(lock["path"]).resolve() != expected_lock:
+        record["status"] = "stopped-cleanup-incomplete"
+        record.setdefault("cleanup", {}).update({"process": "stopped-owned-process", "avdLock": "path-mismatch"})
+        record["finishedAtUtc"] = _utc()
+        _atomic_json(session_file, record)
+        raise EmulatorError("AvdLockOwnershipMismatch", "Refusing to unlink a lock outside the expected AVD home.", "Cleanup")
     record["status"] = "stopped"
     record.setdefault("cleanup", {}).update({"process": "stopped-owned-process", "avdLock": lock_status})
     record["finishedAtUtc"] = _utc()
