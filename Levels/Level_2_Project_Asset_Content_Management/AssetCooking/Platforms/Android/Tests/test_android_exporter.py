@@ -254,6 +254,22 @@ class AndroidExporterTests(unittest.TestCase):
         if os.name != "nt":
             self.assertTrue((stage / "gradlew").stat().st_mode & 0o111)
 
+    def test_verified_wrapper_cache_avoids_network_download(self):
+        payload_stream = io.BytesIO()
+        with zipfile.ZipFile(payload_stream, "w") as archive:
+            archive.writestr("org/gradle/wrapper/GradleWrapperMain.class", b"cached fixture")
+        payload = payload_stream.getvalue()
+        lock = exporter.load_lock()
+        lock["gradle"]["wrapperJarSha256"] = hashlib.sha256(payload).hexdigest()
+        cache = self.root / "cache/gradle-wrapper.jar"
+        cache.parent.mkdir(parents=True)
+        cache.write_bytes(payload)
+        stage = self.root / "cached-wrapper-stage"
+        with mock.patch.object(exporter, "_wrapper_cache_path", return_value=cache), \
+             mock.patch.object(exporter.urllib.request, "urlopen", side_effect=AssertionError("verified cache must be reused")):
+            exporter._install_gradle_wrapper(stage, SOURCE.parents[2] / "Templates/AndroidApplicationTemplate", lock)
+        self.assertEqual((stage / "gradle/wrapper/gradle-wrapper.jar").read_bytes(), payload)
+
     def test_wrapper_download_rejects_checksum_mismatch(self):
         payload = b"not-the-pinned-wrapper"
         lock = exporter.load_lock()
