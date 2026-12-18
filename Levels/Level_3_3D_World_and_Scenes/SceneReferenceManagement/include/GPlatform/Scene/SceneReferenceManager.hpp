@@ -96,7 +96,7 @@ namespace GPlatform::Scene
             return true;
         }
 
-        [[nodiscard]] bool Remove(const std::string& referenceId) noexcept
+        [[nodiscard]] bool Remove(const std::string& referenceId)
         {
             // The caller may pass an ID obtained from All()/Find(); copy it before
             // erase_if compacts the vector so the comparison never aliases storage
