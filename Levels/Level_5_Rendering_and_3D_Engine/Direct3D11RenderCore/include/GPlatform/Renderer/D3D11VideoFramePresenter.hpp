@@ -25,6 +25,7 @@ namespace GPlatform::Renderer
         [[nodiscard]] bool Render() noexcept;
         void Shutdown() noexcept;
         [[nodiscard]] bool HasFrame() const noexcept { return m_shaderView != nullptr; }
+        [[nodiscard]] bool IsInitialized() const noexcept { return m_initialized; }
         [[nodiscard]] std::uint32_t Width() const noexcept { return m_width; }
         [[nodiscard]] std::uint32_t Height() const noexcept { return m_height; }
 
