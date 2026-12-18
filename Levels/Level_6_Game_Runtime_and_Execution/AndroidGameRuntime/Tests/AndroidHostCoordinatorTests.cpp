@@ -13,6 +13,7 @@ int main(){
  Session s; Renderer r; Audio a; AndroidHostCoordinator host(s,r,a);
  CHECK(!host.OnFrame(1.0));
  CHECK(host.Apply(LifecycleEvent::SurfaceCreated,reinterpret_cast<void*>(1)));
+ CHECK(host.Apply(LifecycleEvent::SurfaceCreated,reinterpret_cast<void*>(1)) && r.attaches==1);
  CHECK(host.Apply(LifecycleEvent::Start)); CHECK(host.Apply(LifecycleEvent::Resume));
  CHECK(host.SessionStarted() && s.starts==1 && a.starts==1);
  CHECK(host.OnFrame(1.0/60.0) && s.frames==1 && r.renders==1);
