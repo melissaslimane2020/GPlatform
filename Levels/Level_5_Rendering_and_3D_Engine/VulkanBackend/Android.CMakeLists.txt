@@ -1,0 +1,15 @@
+if(NOT ANDROID)
+ message(FATAL_ERROR "VulkanBackend Android target requires the Android NDK toolchain.")
+endif()
+find_library(GPLATFORM_VULKAN_LIBRARY vulkan REQUIRED)
+find_library(GPLATFORM_ANDROID_LIBRARY android REQUIRED)
+find_library(GPLATFORM_EGL_LIBRARY EGL REQUIRED)
+find_library(GPLATFORM_GLES_LIBRARY GLESv3 REQUIRED)
+add_library(GPlatformAndroidGraphicsBackend STATIC
+ AndroidGraphicsBackend.cpp)
+target_include_directories(GPlatformAndroidGraphicsBackend PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(GPlatformAndroidGraphicsBackend PUBLIC cxx_std_20)
+target_link_libraries(GPlatformAndroidGraphicsBackend PUBLIC
+ ${GPLATFORM_VULKAN_LIBRARY} ${GPLATFORM_ANDROID_LIBRARY}
+ ${GPLATFORM_EGL_LIBRARY} ${GPLATFORM_GLES_LIBRARY})
+target_compile_options(GPlatformAndroidGraphicsBackend PRIVATE -Wall -Wextra -Wpedantic)
