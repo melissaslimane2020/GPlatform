@@ -98,7 +98,8 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                         '<application><meta-data android:name="com.android.graphics.injectLayers.enable" '
                         'android:value="true"/></application></manifest>')
             artifact = self._validation_archive(root, {
-                "base/manifest/AndroidManifest.xml": manifest.encode("utf-8"),
+                "base/manifest/AndroidManifest.xml": b"base-protobuf",
+                "feature/manifest/AndroidManifest.xml": b"feature-protobuf",
             })
             bundletool = root / "bundletool.jar"
             java = root / "java"
@@ -123,7 +124,8 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             root = Path(temporary)
             manifest = '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application/></manifest>'
             artifact = self._validation_archive(root, {
-                "base/manifest/AndroidManifest.xml": manifest.encode("utf-8"),
+                "base/manifest/AndroidManifest.xml": b"base-protobuf",
+                "feature/manifest/AndroidManifest.xml": b"feature-protobuf",
             })
             bundletool = root / "bundletool.jar"
             java = root / "java"
