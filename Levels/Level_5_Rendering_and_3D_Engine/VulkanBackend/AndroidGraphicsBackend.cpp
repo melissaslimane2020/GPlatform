@@ -275,6 +275,16 @@ bool AndroidGraphicsBackend::Initialize(ANativeWindow* w,bool preferVulkan) noex
  if(!preferVulkan&&m_impl->validationConfig.mode!=VulkanValidationDisabled)
   m_impl->error="Vulkan validation was requested but Vulkan backend selection is disabled; validation was not run.";
  const auto vkError=m_impl->error;m_impl->DestroyVulkan();
+ const std::uint32_t requiredFeatureModes=VulkanValidationBestPractices|
+     VulkanValidationSynchronization|VulkanValidationGpuAssisted;
+ const bool requiredValidation=m_impl->validationConfig.requireLayer||
+     (m_impl->validationConfig.requireRequestedFeatures&&
+      (m_impl->validationConfig.mode&requiredFeatureModes)!=0);
+ if(requiredValidation){
+  if(m_impl->window){ANativeWindow_release(m_impl->window);m_impl->window=nullptr;}
+  m_impl->error=vkError.empty()?"A required Vulkan validation profile could not be initialized.":vkError;
+  return false;
+ }
  if(m_impl->CreateGles(w)){m_impl->api=GraphicsApi::OpenGLES;if(!vkError.empty())m_impl->error="Vulkan unavailable: "+vkError+"; using capability-checked GLES3 fallback.";return true;}
  const auto glError=m_impl->error;m_impl->DestroyGles();m_impl->api=GraphicsApi::None;m_impl->error="Vulkan: "+vkError+"; GLES: "+glError;ANativeWindow_release(m_impl->window);m_impl->window=nullptr;return false;
 }
