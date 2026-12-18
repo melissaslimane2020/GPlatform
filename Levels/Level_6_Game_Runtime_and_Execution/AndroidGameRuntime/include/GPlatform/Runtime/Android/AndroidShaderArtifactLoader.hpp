@@ -188,7 +188,7 @@ struct AndroidAssetCloser {
     };
 
     if (assetApi.struct_size < sizeof(GpAndroidAssetApiV1) ||
-        assetApi.abi_version != GPLATFORM_ANDROID_RUNTIME_ABI_V1 ||
+        assetApi.abi_version != GPLATFORM_ANDROID_ASSET_API_V1 ||
         !assetApi.open || !assetApi.size || !assetApi.read || !assetApi.close ||
         !assetStore) {
         return fail(AndroidShaderLoadError::InvalidAssetApi,
