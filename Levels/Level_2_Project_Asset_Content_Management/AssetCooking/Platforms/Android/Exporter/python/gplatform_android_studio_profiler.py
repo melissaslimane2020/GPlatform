@@ -118,11 +118,40 @@ def verified_build(report_path: Path, package: str) -> dict:
     build_id, export_id = report.get("buildId"), report.get("exportId")
     if not isinstance(build_id, str) or not build_id or not isinstance(export_id, str) or not export_id:
         raise ProfilerError("ProfilerBuildIdentityMissing", "Build and export IDs are required.")
+    native_symbols = report.get("nativeSymbols")
+    symbol_info = native_symbols.get("symbolManifest") if isinstance(native_symbols, dict) else None
+    if (not isinstance(native_symbols, dict)
+            or native_symbols.get("status") != "symbols-from-staged-unstripped-libraries"
+            or not isinstance(symbol_info, dict)
+            or symbol_info.get("status") != "build-id-and-dwarf-verified"):
+        raise ProfilerError("ProfilerSymbolsMissing",
+            "Profile build report must include a verified native symbol manifest paired with the APK.")
+    symbol_path = Path(str(symbol_info.get("manifestPath", ""))).expanduser().resolve()
+    symbol_hash = symbol_info.get("manifestSha256")
+    if (not symbol_path.is_file() or not isinstance(symbol_hash, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", symbol_hash)
+            or sha256_file(symbol_path) != symbol_hash):
+        raise ProfilerError("ProfilerSymbolManifestMismatch",
+            "Native symbol manifest is missing or its SHA-256 differs from the verified build report.")
+    symbol_manifest = read_json(symbol_path, "native symbol manifest")
+    if (symbol_manifest.get("schema") != "gplatform.android-native-symbol-manifest.v1"
+            or symbol_manifest.get("variant") != "profile"
+            or symbol_manifest.get("sourceRevision") != revision
+            or symbol_manifest.get("exportId") != export_id
+            or symbol_manifest.get("artifactSha256") != actual_hash
+            or symbol_manifest.get("integrity") != "sha256-and-elf-build-id-matched"
+            or not isinstance(symbol_manifest.get("nativeArtifacts"), list)
+            or not symbol_manifest["nativeArtifacts"]):
+        raise ProfilerError("ProfilerSymbolIdentityMismatch",
+            "Native symbol manifest is not bound to this Profile build, source revision and APK.")
     return {
         "variant": report["variant"], "buildId": build_id, "exportId": export_id,
         "sourceRevision": revision, "applicationId": package,
         "apk": {"fileName": apk.name, "sha256": actual_hash, "sizeBytes": apk.stat().st_size},
         "manifestPolicy": {"debuggable": expected_debuggable, "profileable": expected_profileable},
+        "nativeSymbols": {"manifestSha256": symbol_hash,
+                          "nativeArtifactCount": len(symbol_manifest["nativeArtifacts"]),
+                          "abiInventory": symbol_manifest.get("abiInventory", [])},
         "signingCertificateSha256": (artifact.get("signature") or {}).get("certificateSha256"),
     }
 
