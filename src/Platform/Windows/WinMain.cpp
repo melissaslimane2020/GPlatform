@@ -123,12 +123,13 @@ namespace
     GPlatform::Project::AssetRegistry g_assets;
     GPlatform::Project::ProjectExportService g_projectExportService;
     GPlatform::Editor::AndroidExportProcess g_androidExportProcess;
-    std::jthread g_androidPackageExtractionWorker;
     std::atomic_bool g_androidPackageExtractionDone{true};
     std::atomic_bool g_androidPackageExtractionSucceeded{false};
     std::string g_androidPackageExtractionError;
     std::filesystem::path g_androidWorkspaceRoot;
     std::filesystem::path g_androidPackageManifest;
+    // Declared after the state it accesses so its destructor joins before that state is destroyed.
+    std::jthread g_androidPackageExtractionWorker;
     bool g_exportNotificationPending = false;
     GPlatform::Project::AutoSaveService g_projectAutoSave;
     std::unique_ptr<GPlatform::Project::AssetPipeline> g_assetPipeline;
