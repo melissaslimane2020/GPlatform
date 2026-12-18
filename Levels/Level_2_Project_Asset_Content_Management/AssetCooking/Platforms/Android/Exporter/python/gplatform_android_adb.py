@@ -394,10 +394,15 @@ def _validate_build_report(report_path: Path, apk: Path, *, expected_sha256: str
         raise AdbError("BuildReportArtifactPathMismatch", "Selected APK path is not the exact artifact recorded in the build report.", stage="ValidatingArtifact")
     if artifact.get("sha256") != expected_sha256 or _sha256(apk) != expected_sha256:
         raise AdbError("BuildReportArtifactHashMismatch", "APK SHA-256 does not match the verified build report.", stage="ValidatingArtifact")
-    expected_debuggable = variant in ("debug", "profile")
+    expected_debuggable = variant == "debug"
     if policy.get("debuggable") is not expected_debuggable:
         raise AdbError("BuildReportDebuggableMismatch",
                        "APK debuggable manifest policy does not match the selected Debug/Profile/Release variant.",
+                       stage="ValidatingArtifact")
+    expected_profileable = variant == "profile"
+    if policy.get("profileable") is not expected_profileable:
+        raise AdbError("BuildReportProfileableMismatch",
+                       "APK profileable manifest policy does not match the selected Debug/Profile/Release variant.",
                        stage="ValidatingArtifact")
     if (policy.get("applicationId") != package
             or policy.get("versionCode") != int(metadata["versionCode"])
