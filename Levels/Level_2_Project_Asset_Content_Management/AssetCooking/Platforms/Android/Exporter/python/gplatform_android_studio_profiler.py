@@ -140,10 +140,10 @@ def prepare_session(*, project_dir: Path, build_report: Path, serial: str,
             ]
         },
         "capabilities": {
-            "cpu": {"status": "available-through-profiler-ui", "captureMode": "sampling-recommended"},
-            "memory": {"status": "available-through-profiler-ui",
+            "cpu": {"status": "not-verified", "captureMode": "sampling-recommended"},
+            "memory": {"status": "not-verified",
                        "scopeNote": "Interpret Java/Kotlin heap, native heap, RSS/PSS and GPU allocations separately."},
-            "systemTrace": {"status": "available-through-profiler-ui"},
+            "systemTrace": {"status": "not-verified"},
             "powerRails": {
                 "status": "not-verified",
                 "probe": "dumpsys powerstats",
@@ -172,8 +172,14 @@ def complete_session(*, session_path: Path, trace_path: Path, output: Path,
                      metrics_path: Path | None = None, odpm_status: str = "not-verified",
                      odpm_scope: str = "unknown") -> dict:
     session = read_json(session_path.resolve(strict=True), "Profiler session")
-    if session.get("schema") != SCHEMA or session.get("status") != "prepared":
-        raise ProfilerError("ProfilerSessionStateInvalid", "Only a prepared GPlatform Profiler session can be completed.")
+    if (session.get("schema") != SCHEMA or session.get("status") != "prepared"
+            or not isinstance(session.get("build"), dict)
+            or not isinstance(session.get("device"), dict)
+            or not isinstance(session.get("scenario"), dict)
+            or not isinstance(session.get("capabilities"), dict)
+            or not isinstance(session.get("capabilities", {}).get("powerRails"), dict)):
+        raise ProfilerError("ProfilerSessionStateInvalid",
+            "Only a structurally valid prepared GPlatform Profiler session can be completed.")
     trace = trace_path.resolve(strict=True)
     if trace.suffix.lower() not in TRACE_SUFFIXES or trace.suffix.lower() in (".hprof", ".heapdump"):
         raise ProfilerError("ProfilerTraceTypeInvalid",
