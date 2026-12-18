@@ -31,6 +31,7 @@ namespace GPlatform::Scene
         {
             std::recursive_mutex callbackMutex;
             std::atomic_bool active{ true };
+            Consumer callback;
         };
 
         static constexpr Duration DefaultSlowConsumerBudget{5'000'000};
@@ -65,7 +66,8 @@ namespace GPlatform::Scene
 
             const auto id = m_nextConsumerId++;
             auto state = std::make_shared<SubscriptionState>();
-            m_consumers.push_back(ConsumerRecord{id, std::move(name), std::move(callback), options, state});
+            state->callback = std::move(callback);
+            m_consumers.push_back(ConsumerRecord{id, std::move(name), options, state});
             if (subscriptionState) *subscriptionState = std::move(state);
             return id;
         }
@@ -79,6 +81,7 @@ namespace GPlatform::Scene
             {
                 std::lock_guard<std::recursive_mutex> callbackLock(found->subscriptionState->callbackMutex);
                 found->subscriptionState->active.store(false, std::memory_order_release);
+                found->subscriptionState->callback = nullptr;
             }
             m_consumers.erase(found);
             return true;
@@ -344,7 +347,7 @@ namespace GPlatform::Scene
 
                 try
                 {
-                    consumer.callback(world, context);
+                    consumer.subscriptionState->callback(world, context);
                     if (context.cancellation.IsCancellationRequested())
                     {
                         RecordFailure(consumer, "Consumer delivery was cancelled during callback execution.",
@@ -455,7 +458,6 @@ namespace GPlatform::Scene
         {
             std::uint64_t id = 0;
             std::string name;
-            Consumer callback;
             SceneRuntimeSyncConsumerOptions options;
             std::shared_ptr<SubscriptionState> subscriptionState;
             std::uint64_t cursor = 0;
