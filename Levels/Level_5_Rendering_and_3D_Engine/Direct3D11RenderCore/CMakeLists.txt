@@ -25,3 +25,6 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.D3D11GpuLifetime PROPERTIES
         LABELS "renderer;d3d11;gpu-lifetime;device-loss;resize;resource-recreation;recovery;warp" TIMEOUT 60)
 endif()
+
+# Deterministic reference math and output-quality regression oracle for Level 5.
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../RenderQuality")
