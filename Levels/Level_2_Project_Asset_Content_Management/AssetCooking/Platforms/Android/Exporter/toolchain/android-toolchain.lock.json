@@ -1,0 +1,71 @@
+{
+  "schema": "gplatform.android-toolchain-lock.v1",
+  "lockVersion": 1,
+  "reviewedOn": "2026-12-18",
+  "policy": "Exact build-tool versions are locked; Android Studio is optional for CLI builds but its supported version range is reported.",
+  "androidStudio": {
+    "minimumVersion": "2026.1.4",
+    "recommendedVersion": "2026.2.3",
+    "agpCompatibility": {
+      "minimum": "9.4.0",
+      "maximum": "9.4.x"
+    }
+  },
+  "sdk": {
+    "compileSdk": 36,
+    "targetSdk": 36,
+    "minSdk": 29,
+    "buildTools": "36.0.0",
+    "platformTools": {
+      "required": true,
+      "versionPolicy": "latest-installed-compatible"
+    },
+    "commandLineTools": {
+      "required": true,
+      "versionPolicy": "latest-installed"
+    },
+    "emulator": {
+      "required": false
+    }
+  },
+  "jdk": {
+    "version": "17",
+    "runtimeMajor": 17
+  },
+  "gradle": {
+    "version": "9.6.0",
+    "distribution": "bin",
+    "minimumForAgp": "9.6.0",
+    "wrapperRequired": true
+  },
+  "agp": {
+    "version": "9.4.0"
+  },
+  "ndk": {
+    "version": "28.2.13676358",
+    "sideBySide": true
+  },
+  "cmake": {
+    "version": "3.31.6"
+  },
+  "gameActivity": {
+    "group": "androidx.games",
+    "artifact": "games-activity",
+    "version": "4.4.2"
+  },
+  "kotlinGradlePlugin": null,
+  "supportedHostPlatforms": [
+    "windows-x86_64",
+    "windows-aarch64",
+    "macos-x86_64",
+    "macos-aarch64",
+    "linux-x86_64",
+    "linux-aarch64"
+  ],
+  "compatibilitySources": [
+    "https://developer.android.com/build/releases/agp-9-4-0-release-notes",
+    "https://developer.android.com/build/releases/about-agp",
+    "https://developer.android.com/build/jdks",
+    "https://developer.android.com/studio/releases"
+  ]
+}
