@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Tests for Android Studio Profiler evidence-session handling."""
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+MODULE_DIR = Path(__file__).resolve().parents[1] / "Exporter" / "python"
+sys.path.insert(0, str(MODULE_DIR))
+import gplatform_android_studio_profiler as profiler
+
+
+class AndroidStudioProfilerSessionTests(unittest.TestCase):
+    def make_build_report(self, root: Path, *, variant: str = "profile",
+                          debuggable: bool = False, profileable: bool = True) -> Path:
+        apk = root / "game.apk"
+        apk.write_bytes(b"verified-profile-apk")
+        report = {
+            "schema": "gplatform.android-build-report.v1",
+            "status": "verified",
+            "variant": variant,
+            "artifactKind": "apk",
+            "buildId": "build-" + "a" * 24,
+            "exportId": "export-profiler-test",
+            "sourceRevision": "b" * 40,
+            "artifact": {
+                "kind": "apk", "path": str(apk), "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
+                "manifestPolicy": {
+                    "applicationId": "com.example.game.profile",
+                    "debuggable": debuggable, "profileable": profileable
+                },
+                "signature": {"certificateSha256": "c" * 64}
+            }
+        }
+        path = root / "android-build-report.json"
+        path.write_text(json.dumps(report), encoding="utf-8")
+        return path
+
+    def test_prepare_binds_verified_profile_build_device_and_scenario(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_report = self.make_build_report(root)
+            output = root / "profiler-session.json"
+            device = {
+                "serial": "device-123", "state": "device", "transport": "usb",
+                "manufacturer": "Example", "model": "Reference Device",
+                "androidRelease": "15", "apiLevel": 35,
+                "abis": ["arm64-v8a"], "hardware": "reference"
+            }
+            with mock.patch.object(profiler.adb, "_toolchain_adb", return_value=(Path("adb"), {})), \
+                 mock.patch.object(profiler.adb, "device_details", return_value=device), \
+                 mock.patch.object(profiler.adb, "_adb", return_value=subprocess.CompletedProcess(
+                     ["adb"], 0, "package:/data/app/example/base.apk\n", "")):
+                result = profiler.prepare_session(
+                    project_dir=root, build_report=build_report, serial="device-123",
+                    package="com.example.game.profile", scenario_id="steady-gameplay", output=output)
+            self.assertEqual(result["status"], "prepared")
+            session = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(session["build"]["buildId"], "build-" + "a" * 24)
+            self.assertEqual(session["device"]["serial"], "device-123")
+            self.assertFalse(session["capabilities"]["powerRails"]["appExclusivePowerClaim"])
+
+    def test_profile_build_must_be_non_debuggable_and_shell_profileable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = self.make_build_report(root, debuggable=True, profileable=True)
+            with self.assertRaisesRegex(profiler.ProfilerError, "debuggable policy"):
+                profiler.verified_build(report, "com.example.game.profile")
+            report = self.make_build_report(root, debuggable=False, profileable=False)
+            with self.assertRaisesRegex(profiler.ProfilerError, "profileable policy"):
+                profiler.verified_build(report, "com.example.game.profile")
+
+    def test_debug_build_must_be_debuggable_and_not_profileable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = self.make_build_report(root, variant="debug", debuggable=True, profileable=False)
+            self.assertEqual(profiler.verified_build(report, "com.example.game.profile")["variant"], "debug")
+            report = self.make_build_report(root, variant="debug", debuggable=False, profileable=False)
+            with self.assertRaises(profiler.ProfilerError):
+                profiler.verified_build(report, "com.example.game.profile")
+
+    def test_complete_imports_trace_hash_and_keeps_power_scope_device_level(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session_path = root / "session.json"
+            profiler.atomic_json(session_path, {
+                "schema": profiler.SCHEMA, "status": "prepared",
+                "capabilities": {"powerRails": {"status": "not-verified",
+                    "attribution": "unknown", "appExclusivePowerClaim": False}},
+                "artifacts": {"trace": None, "metrics": None}
+            })
+            trace = root / "capture.pftrace"
+            trace.write_bytes(b"perfetto-trace-fixture")
+            result = profiler.complete_session(
+                session_path=session_path, trace_path=trace, output=session_path,
+                odpm_status="available", odpm_scope="device")
+            session = json.loads(session_path.read_text(encoding="utf-8"))
+            self.assertEqual(result["status"], "trace-imported")
+            self.assertEqual(session["artifacts"]["trace"]["sha256"],
+                hashlib.sha256(trace.read_bytes()).hexdigest())
+            self.assertEqual(session["capabilities"]["powerRails"]["attribution"], "device-level")
+            self.assertFalse(session["capabilities"]["powerRails"]["appExclusivePowerClaim"])
+
+    def test_heap_dumps_and_app_exclusive_power_claims_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session_path = root / "session.json"
+            profiler.atomic_json(session_path, {
+                "schema": profiler.SCHEMA, "status": "prepared",
+                "capabilities": {"powerRails": {"status": "not-verified",
+                    "attribution": "unknown", "appExclusivePowerClaim": False}},
+                "artifacts": {"trace": None, "metrics": None}
+            })
+            heap = root / "memory.hprof"
+            heap.write_bytes(b"not-a-trace")
+            with self.assertRaisesRegex(profiler.ProfilerError, "heap dumps"):
+                profiler.complete_session(session_path=session_path, trace_path=heap, output=session_path)
+            trace = root / "capture.trace"
+            trace.write_bytes(b"trace-fixture")
+            with self.assertRaisesRegex(profiler.ProfilerError, "device-level"):
+                profiler.complete_session(session_path=session_path, trace_path=trace,
+                    output=session_path, odpm_status="available", odpm_scope="unknown")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
