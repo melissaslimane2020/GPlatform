@@ -149,6 +149,10 @@ def build(source_root: Path, output_root: Path, *, abis: list[str], variant: str
                 f"-DGPLATFORM_MINIAUDIO_INCLUDE_DIR={miniaudio_include.resolve(strict=True)}",
                 "-DBUILD_TESTING=OFF", "-DGPLATFORM_BUILD_TESTS=OFF",
             ]
+            if variant == "profile":
+                configure.append("-DGPLATFORM_ANDROID_TRACE_INSTRUMENTATION=ON")
+            else:
+                configure.append("-DGPLATFORM_ANDROID_TRACE_INSTRUMENTATION=OFF")
             _checked(configure, cwd=source_root, timeout=timeout,
                      label=f"CMake configure for {abi}", log=logs / f"{abi}-configure.log")
             _checked([str(cmake), "--build", str(build_dir), "--target",
