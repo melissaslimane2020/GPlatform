@@ -395,4 +395,50 @@ namespace GPlatform::Renderer
         m_deviceFailureReason = S_OK;
         m_width = m_height = 1;
     }
+
+    D3D11RenderCapabilities D3D11RenderCore::QueryCapabilities() const noexcept
+    {
+        D3D11RenderCapabilities capabilities{};
+        capabilities.deviceReady = IsReady();
+        if (!m_device || m_deviceLost) return capabilities;
+
+        capabilities.shaderModel5 = m_device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0;
+        UINT formatSupport = 0;
+        if (SUCCEEDED(m_device->CheckFormatSupport(DXGI_FORMAT_R16G16B16A16_FLOAT, &formatSupport)))
+        {
+            capabilities.floatingPointRenderTarget =
+                (formatSupport & D3D11_FORMAT_SUPPORT_RENDER_TARGET) != 0;
+            capabilities.floatingPointShaderSampling =
+                (formatSupport & D3D11_FORMAT_SUPPORT_SHADER_SAMPLE) != 0;
+        }
+        formatSupport = 0;
+        if (SUCCEEDED(m_device->CheckFormatSupport(DXGI_FORMAT_D32_FLOAT, &formatSupport)))
+            capabilities.depthStencilTexture =
+                (formatSupport & D3D11_FORMAT_SUPPORT_DEPTH_STENCIL) != 0;
+
+        Microsoft::WRL::ComPtr<IDXGIOutput> output;
+        Microsoft::WRL::ComPtr<IDXGIOutput6> output6;
+        DXGI_OUTPUT_DESC1 outputDescription{};
+        if (m_swapChain && SUCCEEDED(m_swapChain->GetContainingOutput(&output)) &&
+            SUCCEEDED(output.As(&output6)) && SUCCEEDED(output6->GetDesc1(&outputDescription)))
+        {
+            capabilities.hdrMonitor = outputDescription.BitsPerColor >= 10 &&
+                outputDescription.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+        }
+
+        Microsoft::WRL::ComPtr<IDXGISwapChain3> swapChain3;
+        if (m_swapChain && SUCCEEDED(m_swapChain.As(&swapChain3)))
+        {
+            UINT colorSpaceSupport = 0;
+            if (SUCCEEDED(swapChain3->CheckColorSpaceSupport(
+                DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, &colorSpaceSupport)))
+            {
+                capabilities.hdrSwapChainPresentation =
+                    (colorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) != 0;
+            }
+        }
+        return capabilities;
+    }
+
+
 }
