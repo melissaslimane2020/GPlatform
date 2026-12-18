@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,6 +35,23 @@ namespace GPlatform::Scene
         NonStandardException,
         RetryableFailure,
         PermanentFailure
+    };
+
+    class SceneRuntimeSyncConsumerFailure final : public std::runtime_error
+    {
+    public:
+        SceneRuntimeSyncConsumerFailure(SceneRuntimeSyncFailureKind kind, const std::string& message)
+            : std::runtime_error(message), m_kind(kind)
+        {
+            if (kind != SceneRuntimeSyncFailureKind::RetryableFailure &&
+                kind != SceneRuntimeSyncFailureKind::PermanentFailure)
+                throw std::invalid_argument("Typed consumer failure must be retryable or permanent.");
+        }
+
+        [[nodiscard]] SceneRuntimeSyncFailureKind Kind() const noexcept { return m_kind; }
+
+    private:
+        SceneRuntimeSyncFailureKind m_kind;
     };
 
     // Copyable cancellation token. The source owns the mutable state; callbacks
