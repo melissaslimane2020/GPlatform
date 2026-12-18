@@ -33,7 +33,7 @@ The CTest invocation is a short smoke/load exercise (5,000 operations per worker
 .\build\Release\GPlatformTracingProfilingLoadBenchmark.exe --iterations 250000 --max-threads 8
 ```
 
-The executable sweeps worker counts 1, 2, 4, and the requested maximum when it is not already in that sequence. Iterations must be between 1,000 and 1,000,000; maximum workers must be between 1 and 64. Output is CSV on standard output and can be redirected to a file for comparison.
+The executable sweeps worker counts 1, 2, 4, and the requested maximum when it is not already in that sequence. Iterations must be between 1,000 and 1,000,000; maximum workers must be between 1 and 64; the combined sample count per scenario is capped at 16,000,000 to bound memory use. Output is CSV on standard output and can be redirected to a file for comparison.
 
 ## Interpretation
 
