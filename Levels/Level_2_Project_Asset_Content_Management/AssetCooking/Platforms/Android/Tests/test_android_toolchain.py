@@ -3,8 +3,8 @@
 from __future__ import annotations
 import json
 import sys
-import tempfile
-import unittest
+import hashlib
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -49,9 +49,17 @@ class AndroidToolchainTests(unittest.TestCase):
         (self.project / "local.properties").write_text("sdk.dir=" + str(self.sdk).replace("\\", "\\\\") + "\n")
         wrapper = self.project / "gradle/wrapper"
         wrapper.mkdir(parents=True)
-        (wrapper / "gradle-wrapper.jar").write_bytes(b"test-only placeholder")
+        jar_path = wrapper / "gradle-wrapper.jar"
+        with zipfile.ZipFile(jar_path, "w") as archive:
+            archive.writestr("org/gradle/wrapper/GradleWrapperMain.class", b"test fixture only")
+        lock_path = EXPORTER.parent / "toolchain/android-toolchain.lock.json"
+        self.lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        self.lock["gradle"]["wrapperJarSha256"] = hashlib.sha256(jar_path.read_bytes()).hexdigest()
+        self.lock_path = self.root / "android-toolchain.lock.json"
+        self.lock_path.write_text(json.dumps(self.lock), encoding="utf-8")
         (wrapper / "gradle-wrapper.properties").write_text(
-            "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.6.0-bin.zip\n"
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.6.0-bin.zip\\n"
+            f"distributionSha256Sum={self.lock['gradle']['distributionSha256Sum']}\\n"
         )
         (self.project / "gradlew").write_text("test wrapper")
         (self.project / "gradlew.bat").write_text("@echo off")
@@ -113,7 +121,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_local_properties_and_exact_toolchain_are_resolved(self):
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
-            report = resolver.resolve_toolchain(project_dir=self.project, env=self.env)
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         self.assertTrue(report["ready"], report)
         self.assertEqual(report["androidSdk"]["resolutionSource"], f"local.properties:{self.project / 'local.properties'}")
         components = {item["name"]: item for item in report["components"]}
@@ -147,6 +155,26 @@ class AndroidToolchainTests(unittest.TestCase):
         wrapper = next(x for x in report["components"] if x["name"] == "gradle-wrapper")
         self.assertEqual(wrapper["status"], "incompatible")
         self.assertFalse(report["ready"])
+
+    def test_wrapper_jar_tampering_is_incompatible(self):
+        jar = self.project / "gradle/wrapper/gradle-wrapper.jar"
+        jar.write_bytes(jar.read_bytes() + b"tampered")
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        wrapper = next(x for x in report["components"] if x["name"] == "gradle-wrapper")
+        self.assertEqual(wrapper["status"], "incompatible")
+        self.assertIn("SHA-256", wrapper["remediation"])
+
+    def test_missing_or_wrong_distribution_checksum_is_incompatible(self):
+        props = self.project / "gradle/wrapper/gradle-wrapper.properties"
+        props.write_text(props.read_text().replace(self.lock["gradle"]["distributionSha256Sum"], "0" * 64))
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        wrapper = next(x for x in report["components"] if x["name"] == "gradle-wrapper")
+        self.assertEqual(wrapper["status"], "incompatible")
+        self.assertIn("distributionSha256Sum", wrapper["remediation"])
 
     def test_android_studio_and_emulator_are_optional_for_cli(self):
         env = {"JAVA_HOME": str(self.root / "jdk"), "ANDROID_SDK_ROOT": str(self.sdk)}
