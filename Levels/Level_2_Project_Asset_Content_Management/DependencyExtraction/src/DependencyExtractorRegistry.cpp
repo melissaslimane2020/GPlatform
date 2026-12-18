@@ -15,6 +15,7 @@
 #include <cstring>
 #include <cwctype>
 #include <limits>
+#include <initializer_list>
 #include <string_view>
 #include <assimp/Importer.hpp>
 #include <nlohmann/json.hpp>
