@@ -256,8 +256,21 @@ namespace GPlatform::Scene
             }
 
             ComponentPropertyMap migrated = serialized.properties;
-            for (const auto& migration : migrations)
-                if (!migration(migrated, error)) return false;
+            try
+            {
+                for (const auto& migration : migrations)
+                    if (!migration(migrated, error)) return false;
+            }
+            catch (const std::exception& exception)
+            {
+                if (error) *error = std::string("Component migration threw an exception: ") + exception.what();
+                return false;
+            }
+            catch (...)
+            {
+                if (error) *error = "Component migration threw an unknown exception";
+                return false;
+            }
 
             std::unordered_map<std::string, const ComponentPropertyMetadata*> metadataById;
             for (const auto& property : entry.metadata.properties)
