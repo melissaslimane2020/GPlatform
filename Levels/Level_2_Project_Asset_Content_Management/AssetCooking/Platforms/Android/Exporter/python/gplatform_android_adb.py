@@ -256,7 +256,13 @@ def _verify_installed(adb: Path, serial: str, package: str,
         raise AdbError("InstallVerificationFailed", f"Package Manager cannot find installed package {package}.", stage="VerifyingInstall")
     dump = _adb(adb, serial, "shell", "dumpsys", "package", package, timeout=25, max_output=2 * 1024 * 1024).stdout
     version = re.search(r"\bversionCode=(\d+)", dump)
-    return {"verified": True, "packagePaths": clean, "versionCode": version.group(1) if version else None}
+    installed_version = version.group(1) if version else None
+    if expected_version_code is not None and installed_version != str(expected_version_code):
+        raise AdbError("InstalledVersionMismatch",
+                       f"Installed versionCode {installed_version} differs from APK versionCode {expected_version_code}.",
+                       stage="VerifyingInstall")
+    return {"verified": True, "packagePaths": clean, "versionCode": installed_version}
+
 
 
 def _qualified_activity(package: str, activity: str) -> str:
@@ -316,7 +322,10 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
     try:
         adb, adb_record = _toolchain_adb(project_dir)
         version = _run([str(adb), "version"], timeout=12)
-        report["adb"] = {"path": str(adb), "version": re.search(r"Version\s+([0-9.]+)", version.stdout + version.stderr).group(1)}
+        adb_version = re.search(r"Android Debug Bridge version\s+([0-9.]+)", version.stdout + version.stderr, re.I)
+        if not adb_version:
+            raise AdbError("AdbVersionUnrecognized", "SDK-selected adb returned an unrecognized version string.", stage="ResolvingAdb")
+        report["adb"] = {"path": str(adb), "version": adb_version.group(1)}
         report["status"] = "discovering-device"
         devices = list_devices(adb)
         match = next((d for d in devices if d["serial"] == serial), None)
