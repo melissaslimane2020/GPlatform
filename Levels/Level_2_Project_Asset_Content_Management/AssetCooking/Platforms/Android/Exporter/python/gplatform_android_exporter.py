@@ -336,7 +336,10 @@ extern "C" void android_main(android_app* app) {
             src = file_at(shaders, shader, "shader"); dst = asset_dir / "shaders" / (shader["id"] + src.suffix)
             dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
             shader_manifest.append({k: shader[k] for k in ("id", "backend", "target", "sourceHash", "compiler", "compilerVersion", "sha256")} | {"path": "shaders/" + dst.name})
-        runtime_manifest = {"schema": "gplatform.android-runtime-manifest.v1", "exportId": m["exportId"], "project": m["project"], "entrySceneId": m["game"]["entrySceneId"], "runtimeApiVersion": m["runtime"]["apiVersion"], "renderer": m["renderer"], "android": {"applicationId": package, "abis": m["android"]["abis"]}, "nativeLibraries": m["nativeLibraries"], "assets": m["assets"], "contentDocuments": m["contentDocuments"], "shaderArtifacts": shader_manifest, "integration": m["integration"]}
+        runtime_assets = [dict(item, packagedPath="assets/" + item["path"]) for item in m["assets"]["dependencies"]]
+        runtime_documents = [dict(item, packagedPath="project/" + item["path"]) for item in m["contentDocuments"]]
+        runtime_native = {abi: [dict(lib, packagedPath="jniLibs/" + abi + "/" + lib["name"]) for lib in libs] for abi, libs in m["nativeLibraries"].items()}
+        runtime_manifest = {"schema": "gplatform.android-runtime-manifest.v1", "exportId": m["exportId"], "project": m["project"], "entrySceneId": m["game"]["entrySceneId"], "runtimeApiVersion": m["runtime"]["apiVersion"], "renderer": m["renderer"], "android": {"applicationId": package, "abis": m["android"]["abis"]}, "nativeLibraries": runtime_native, "assets": {"dependencyClosureSha256": m["assets"]["dependencyClosureSha256"], "dependencies": runtime_assets}, "contentDocuments": runtime_documents, "shaderArtifacts": shader_manifest, "integration": m["integration"]}
         write(asset_dir / "gplatform-runtime-manifest.json", json.dumps(runtime_manifest, indent=2, ensure_ascii=False))
         write(asset_dir / "gplatform-shader-manifest.json", json.dumps(shader_manifest, indent=2, ensure_ascii=False))
         write(stage / "gplatform-export-manifest.json", json.dumps(m, indent=2, ensure_ascii=False))
