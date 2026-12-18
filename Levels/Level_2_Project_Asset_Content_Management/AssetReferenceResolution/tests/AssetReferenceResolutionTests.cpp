@@ -84,6 +84,17 @@ int main()
     Require(pathOnlyResult.provenance.attemptedPaths[1] == AssetResolutionPath::LegacyPath);
     Require(pathOnlyResult.diagnostics.front().code == AssetResolutionDiagnosticCode::ResolvedByLegacyPath);
 
+    // Legacy path-only references can be upgraded, but only after live content
+    // verification; the rebind writes the current project namespace and digest.
+    AssetReference legacyPathRebind = legacyPathOnly;
+    AssetReferenceResolution legacyPathRebindResult;
+    Require(resolver.ResolveAndRebind(legacyPathRebind, &legacyPathRebindResult));
+    Require(legacyPathRebindResult.status == AssetReferenceStatus::ResolvedByPath);
+    Require(legacyPathRebind.assetGuid == original.id);
+    Require(legacyPathRebind.lastKnownRelativePath == original.relativePath);
+    Require(legacyPathRebind.contentSha256 == original.metadata.sha256);
+    Require(legacyPathRebind.registryNamespace == initialSnapshot->registryNamespace);
+
     AssetReference foreignProject = direct;
     foreignProject.registryNamespace.projectId.value = "00000000-0000-4000-8000-000000000001";
     const auto foreignResult = resolver.Resolve(foreignProject);
@@ -296,6 +307,12 @@ int main()
     Require(unsafeResult.diagnostics.front().code == AssetResolutionDiagnosticCode::UnsafeReferencePath);
     unsafe.lastKnownRelativePath = root / "outside.bin";
     Require(resolver.Resolve(unsafe).status == AssetReferenceStatus::UnsafePath);
+    const auto unsafeBeforeRebind = unsafe;
+    Require(!resolver.ResolveAndRebind(unsafe));
+    Require(unsafe.assetGuid == unsafeBeforeRebind.assetGuid);
+    Require(unsafe.lastKnownRelativePath == unsafeBeforeRebind.lastKnownRelativePath);
+    Require(unsafe.contentSha256 == unsafeBeforeRebind.contentSha256);
+    Require(unsafe.registryNamespace == unsafeBeforeRebind.registryNamespace);
 
     // Batch validation reports one result per input without mutating references.
     const std::vector<AssetReference> batch{stale, ambiguous, unsafe};
