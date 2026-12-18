@@ -515,7 +515,53 @@
             "maxLength": 64
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "backend": {
+                  "const": "vulkan"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "targetEnvironment",
+                "spirvVersion",
+                "reflection",
+                "interfaceHash",
+                "interfaceContractSchema",
+                "engineShaderAbiVersion",
+                "interfaceContractSha256",
+                "compilerBinarySha256",
+                "validatorBinarySha256",
+                "reflectorBinarySha256"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "backend": {
+                  "const": "opengles"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "targetEnvironment",
+                "language",
+                "languageVersion",
+                "stage",
+                "entryPoint",
+                "validationLevel",
+                "runtimeCompilationRequired",
+                "dependencyHashes"
+              ]
+            }
+          }
+        ]
       }
     },
     "integration": {
