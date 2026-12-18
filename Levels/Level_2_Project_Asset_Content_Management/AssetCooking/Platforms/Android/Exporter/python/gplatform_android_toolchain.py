@@ -487,7 +487,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     adb = platform_tools / ("adb.exe" if host["os"] == "windows" else "adb")
     adb_exists = adb.is_file()
     adb_executable = adb_exists and (host["os"] == "windows" or os.access(adb, os.X_OK))
-    adb_version = _run_version([str(adb), "version"], [r"^Version\\s+([0-9.]+)"]) if adb_executable else None
+    adb_version = _run_version([str(adb), "version"], [r"^Version\s+([0-9.]+)"]) if adb_executable else None
     adb_record = _record("android-platform-tools", lock["sdk"]["platformTools"]["required"],
         "installed Platform-Tools with executable adb client", adb_version,
         adb if adb_exists else platform_tools, sdk_source, bool(adb_executable and adb_version),
