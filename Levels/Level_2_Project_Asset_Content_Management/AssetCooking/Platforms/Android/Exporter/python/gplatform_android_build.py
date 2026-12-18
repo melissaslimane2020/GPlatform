@@ -307,16 +307,16 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     started = time.time()
     version_command = [str(wrapper), "--version", "--console=plain"]
     version_process = _run(version_command, cwd=project, env=env, timeout=timeout)
-    version_output = version_process.stdout + "\\n" + version_process.stderr
+    version_output = version_process.stdout + "\n" + version_process.stderr
     require(version_process.returncode == 0,
             "Gradle Wrapper --version failed before the build: " + version_output[-8000:])
     gradle_jvm = _gradle_jvm_metadata(
         version_output, int(resolver["buildPolicy"]["jdk"]["runtimeMajor"]))
     process = _run(command, cwd=project, env=env, timeout=timeout)
-    log_path.write_text("$ " + " ".join(version_command) + "\\n\\n[Gradle JVM preflight]\\n" +
-                        version_output + "\\n\\n$ " + " ".join(command) +
-                        "\\n\\n[stdout]\\n" + process.stdout +
-                        "\\n[stderr]\\n" + process.stderr, encoding="utf-8")
+    log_path.write_text("$ " + " ".join(version_command) + "\n\n[Gradle JVM preflight]\n" +
+                        version_output + "\n\n$ " + " ".join(command) +
+                        "\n\n[stdout]\n" + process.stdout +
+                        "\n[stderr]\n" + process.stderr, encoding="utf-8")
     require(process.returncode == 0, f"Gradle task failed ({process.returncode}); full output: {log_path}\n" +
             (process.stderr or process.stdout)[-8000:])
     output_root = project / "app/build/outputs" / ("bundle" if kind == "aab" else "apk") / variant
