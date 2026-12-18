@@ -193,6 +193,16 @@ def generate(manifest_path, output, bootstrap_gradle_wrapper=False):
         app, package = stage / "app", m["android"]["applicationId"]
         java_dir = app / "src/main/java" / package.replace(".", "/"); cpp = app / "src/main/cpp"
         java_dir.mkdir(parents=True); cpp.mkdir(parents=True)
+        repository_root = Path(__file__).resolve().parents[7]
+        asset_provider_root = repository_root / "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/native"
+        asset_provider_header = asset_provider_root / "include/GPlatform/Android/AndroidAssetProvider.h"
+        asset_provider_source = asset_provider_root / "AndroidAssetProvider.cpp"
+        require(asset_provider_header.is_file() and asset_provider_source.is_file(),
+                "Level 2 Android AssetManager provider source/header are missing from the repository.")
+        native_include = cpp / "include/GPlatform/Android"
+        native_include.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(asset_provider_header, native_include / asset_provider_header.name)
+        shutil.copy2(asset_provider_source, cpp / asset_provider_source.name)
         abis = ", ".join(json.dumps(x) for x in m["android"]["abis"])
         write(stage / "settings.gradle.kts", 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "GPlatformExport"\ninclude(":app")\n')
         write(stage / "build.gradle.kts", f'plugins {{ id("com.android.application") version "{m["android"]["toolchain"]["agp"]}" apply false }}\n')
@@ -248,6 +258,7 @@ public final class GPlatformGameActivity extends GameActivity {{
 }}
 ''')
         write(cpp / "GameActivityHost.cpp", '''#include <game-activity/native_app_glue/android_native_app_glue.h>
+#include <GPlatform/Android/AndroidAssetProvider.h>
 #include <android/choreographer.h>
 #include <android/log.h>
 #include <android/native_window.h>
@@ -290,6 +301,7 @@ struct HostState final {
  bool surfaceAvailable{false};
  bool framePosted{false};
  std::uint64_t surfaceGeneration{0};
+ GpAndroidAssetStore assetStore{};
 };
 void post_frame(HostState* state);
 void on_frame(long frameTimeNanos, void* context) {
@@ -359,6 +371,15 @@ extern "C" void android_main(android_app* app) {
  HostState state{};
  state.app = app;
  state.choreographer = AChoreographer_getInstance();
+ state.assetStore = gplatform_android_asset_store_create(app->activity ? app->activity->assetManager : nullptr);
+ if (state.assetStore) {
+  GpAndroidAsset manifest = gplatform_android_asset_open(state.assetStore, "gplatform-runtime-manifest.json");
+  if (manifest) {
+   const auto manifestBytes = gplatform_android_asset_size(manifest);
+   __android_log_print(ANDROID_LOG_INFO, kLogTag, "Packaged Level 2 runtime manifest opened (%lld bytes).", static_cast<long long>(manifestBytes));
+   gplatform_android_asset_close(manifest);
+  } else __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Packaged Level 2 runtime manifest is missing.");
+ } else __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Android AssetManager is unavailable.");
  state.rendererLibrary = dlopen("libgplatform_renderer.so", RTLD_NOW | RTLD_LOCAL);
  state.audioLibrary = dlopen("libgplatform_audio.so", RTLD_NOW | RTLD_LOCAL);
  if (state.rendererLibrary) {
@@ -403,11 +424,12 @@ extern "C" void android_main(android_app* app) {
  if (state.audio && state.stopAudio) (void)state.stopAudio(state.audio);
  if (state.audio && state.destroyAudio) state.destroyAudio(state.audio);
  if (state.audioLibrary) dlclose(state.audioLibrary);
+ if (state.assetStore) gplatform_android_asset_store_destroy(state.assetStore);
  app->onAppCmd = nullptr;
  app->userData = nullptr;
 }
 ''')
-        cmake = ['cmake_minimum_required(VERSION 3.22.1)', 'project(GPlatformExport LANGUAGES C CXX)', 'if(NOT ANDROID)', ' message(FATAL_ERROR "Use the Android NDK CMake toolchain")', 'endif()', 'find_package(game-activity REQUIRED CONFIG)', 'add_library(gplatform_android_game SHARED GameActivityHost.cpp)', 'target_compile_features(gplatform_android_game PRIVATE cxx_std_20)', 'target_link_libraries(gplatform_android_game PRIVATE game-activity::game-activity_static android log dl)']
+        cmake = ['cmake_minimum_required(VERSION 3.22.1)', 'project(GPlatformExport LANGUAGES C CXX)', 'if(NOT ANDROID)', ' message(FATAL_ERROR "Use the Android NDK CMake toolchain")', 'endif()', 'find_package(game-activity REQUIRED CONFIG)', 'add_library(gplatform_android_game SHARED GameActivityHost.cpp AndroidAssetProvider.cpp)', 'target_compile_features(gplatform_android_game PRIVATE cxx_std_20)', 'target_include_directories(gplatform_android_game PRIVATE include)', 'target_link_libraries(gplatform_android_game PRIVATE game-activity::game-activity_static android log dl)']
         for abi, libs in m["nativeLibraries"].items():
             for lib in libs:
                 target = re.sub(r"[^A-Za-z0-9_]", "_", lib["name"][:-3])
