@@ -293,11 +293,52 @@ class ProfilingContracts(unittest.TestCase):
                 agi._load_profile_build_report(report_path, "com.example.game")
         self.assertEqual(error.exception.code, "ProfileArtifactIntegrityMismatch")
 
+    def test_deployment_report_binds_profile_build_runtime_ready_and_device(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = Path(directory) / "deployment.json"
+            serial = "usb:serial-123"
+            build = {"buildId": "a" * 24, "exportId": "export-1",
+                     "artifactSha256": "c" * 64}
+            report = {
+                "schemaVersion": 1, "status": "runtime-ready",
+                "deploymentSessionId": "deployment-1",
+                "buildId": build["buildId"], "exportId": build["exportId"],
+                "device": {"serialRef": agi.hashlib.sha256(serial.encode()).hexdigest()[:16]},
+                "stages": {name: True for name in (
+                    "deviceAuthorized", "artifactValidated", "installSucceeded",
+                    "installVerified", "launchRequested", "processObserved",
+                    "surfaceFramePresented", "runtimeReady", "smokeTestPassed")},
+                "artifact": {
+                    "variant": "profile", "sha256": build["artifactSha256"],
+                    "metadata": {"applicationId": "com.example.game"},
+                    "buildProvenance": {
+                        "buildId": build["buildId"], "exportId": build["exportId"],
+                        "variant": "profile", "artifactSha256": build["artifactSha256"],
+                    },
+                },
+            }
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            result = agi._load_deployment_report(report_path, serial, "com.example.game", build)
+            self.assertEqual(result["deploymentSessionId"], "deployment-1")
+            self.assertTrue(result["runtimeReady"])
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi._load_deployment_report(report_path, "different-serial", "com.example.game", build)
+            self.assertEqual(error.exception.code, "DeploymentDeviceMismatch")
+
+    def test_deployment_report_rejects_process_started_without_runtime_ready(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = Path(directory) / "deployment.json"
+            report_path.write_text(json.dumps({"schemaVersion": 1,
+                "status": "process_started_runtime_unverified"}), encoding="utf-8")
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi._load_deployment_report(report_path, "serial", "com.example.game", {})
+        self.assertEqual(error.exception.code, "RuntimeNotReady")
+
     def test_begin_rejects_release_variant(self):
         with self.assertRaises(agi.ProfilingError) as error:
             agi.begin_session(
                 project_dir=None, serial="one", package="com.example.game", agi_path=None,
-                output=Path("unused"), build_report=Path("unused"),
+                output=Path("unused"), build_report=Path("unused"), deployment_report=Path("unused"),
                 backend="Vulkan", scenario_id="scene", variant="release")
         self.assertEqual(error.exception.code, "ProfileVariantRequired")
 
@@ -305,7 +346,7 @@ class ProfilingContracts(unittest.TestCase):
         with self.assertRaises(agi.ProfilingError) as error:
             agi.begin_session(
                 project_dir=None, serial="one", package="com.example.game", agi_path=None,
-                output=Path("unused"), build_report=Path("unused"),
+                output=Path("unused"), build_report=Path("unused"), deployment_report=Path("unused"),
                 backend="DirectX", scenario_id="scene", variant="profile")
         self.assertEqual(error.exception.code, "UnsupportedGraphicsBackend")
 
