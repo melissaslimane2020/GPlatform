@@ -21,6 +21,8 @@ public:
  virtual void DetachWindow(std::uint64_t surfaceGeneration) noexcept = 0;
  [[nodiscard]] virtual bool ResizeWindow(void* nativeWindow) noexcept = 0;
  [[nodiscard]] virtual bool RenderFrame() noexcept = 0;
+ // Optional frame-identity hook; existing renderer hosts remain source-compatible.
+ [[nodiscard]] virtual bool RenderFrame(std::uint64_t frameIndex) noexcept { (void)frameIndex; return RenderFrame(); }
 };
 class IAndroidAudioHost {
 public:
@@ -100,12 +102,15 @@ public:
       !std::isfinite(deltaSeconds) || deltaSeconds <= 0.0) return false;
   // Avoid feeding a long background/stall interval into gameplay after the scheduler resumes.
   deltaSeconds = std::min(deltaSeconds, 0.25);
+  if (m_frameIndex == UINT64_MAX) return false;
+  const auto frameIndex = ++m_frameIndex;
   if (!m_session.AdvanceFrame(deltaSeconds)) return false;
-  return m_renderer.RenderFrame();
+  return m_renderer.RenderFrame(frameIndex);
  }
  [[nodiscard]] const LifecycleState& State() const noexcept { return m_state; }
  [[nodiscard]] bool SessionStarted() const noexcept { return m_sessionStarted; }
  [[nodiscard]] bool RendererAttached() const noexcept { return m_rendererAttached; }
+ [[nodiscard]] std::uint64_t FrameIndex() const noexcept { return m_frameIndex; }
 private:
  IAndroidGameSession& m_session;
  IAndroidRendererHost& m_renderer;
@@ -114,5 +119,6 @@ private:
  bool m_sessionStarted{false};
  bool m_audioStarted{false};
  bool m_rendererAttached{false};
+ std::uint64_t m_frameIndex{0};
 };
 } // namespace GPlatform::Runtime::Android
