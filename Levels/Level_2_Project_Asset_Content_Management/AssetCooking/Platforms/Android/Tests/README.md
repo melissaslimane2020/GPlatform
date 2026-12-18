@@ -78,3 +78,27 @@ checks that Profile inherits Release-like optimization while remaining
 debuggable and separate from Release policy. These are deterministic host
 contracts; they do not run AGI, validate a real GPU driver, capture a device
 trace, parse proprietary trace contents, or replace physical-device acceptance.
+
+
+## Android Performance Analyzer and visual baseline tests
+
+CMake registers GPlatform.AndroidAPAProvider and
+GPlatform.AndroidVisualBaseline. Run both deterministic host suites directly:
+
+\`\`\`sh
+python -m unittest discover -s Tests -p "test_android_apa_provider.py" -v
+python -m unittest discover -s Tests -p "test_android_visual_baseline.py" -v
+python -m unittest discover -s Tests -p "test_android_adb.py" -v
+\`\`\`
+
+The APA provider suite verifies executable identity, Profile APK and
+runtime-ready deployment provenance, device/session binding, trace and metrics
+hashes, optional GPU/power metric coverage and A/B regression thresholds. The
+ADB suite includes explicit-device screenshot capture, PNG signature/dimension
+checks and report-driven Profile deployment. The visual suite synthesizes PNG
+fixtures to exercise identical-image acceptance, changed-pixel regression,
+dimension mismatch, CRC corruption and unsupported interlacing. None of these
+host tests claims that APA was launched, a Perfetto trace was recorded, or a
+physical Android display/GPU/thermal profile was measured. Device acceptance
+must retain actual session sidecars, exported traces, normalized metrics,
+screenshots and comparison reports.
