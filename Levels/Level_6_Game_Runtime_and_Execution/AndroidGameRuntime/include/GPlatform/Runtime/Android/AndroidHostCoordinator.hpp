@@ -58,6 +58,7 @@ public:
    if (m_sessionStarted) m_session.Pause();
    break;
   case LifecycleEvent::SurfaceCreated:
+   if (previous.surfaceAvailable) break; // Duplicate INIT_WINDOW must not attach twice.
    if (!nativeWindow || !m_renderer.AttachWindow(nativeWindow, m_state.surfaceGeneration)) {
     m_state = previous; return false;
    }
