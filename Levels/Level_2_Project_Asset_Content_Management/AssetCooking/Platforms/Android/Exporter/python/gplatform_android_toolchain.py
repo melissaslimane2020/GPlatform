@@ -341,8 +341,16 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     cmd_candidates = sorted([p for p in cmd_dir.iterdir() if p.is_dir() and p.name != "latest"], reverse=True) if cmd_dir.is_dir() else []
     cmd_candidates = ([cmd_dir / "latest"] if (cmd_dir / "latest").is_dir() else []) + cmd_candidates
     sdkmanager = next((p / "bin" / ("sdkmanager.bat" if host["os"] == "windows" else "sdkmanager") for p in cmd_candidates if (p / "bin" / ("sdkmanager.bat" if host["os"] == "windows" else "sdkmanager")).is_file()), None)
-    records.append(_record("android-command-line-tools", lock["sdk"]["commandLineTools"]["required"], "latest-installed", "installed" if sdkmanager else None, sdkmanager, sdk_source, bool(sdkmanager),
-        "Install Android SDK Command-line Tools (latest) from SDK Manager."))
+    cmd_revision = None
+    if sdkmanager:
+        try:
+            cmd_props = (sdkmanager.parent.parent / "source.properties").read_text(encoding="utf-8", errors="replace")
+            cmd_match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", cmd_props, re.M)
+            cmd_revision = cmd_match.group(1).strip() if cmd_match else None
+        except OSError:
+            pass
+    records.append(_record("android-command-line-tools", lock["sdk"]["commandLineTools"]["required"], "latest-installed", cmd_revision, sdkmanager, sdk_source, bool(sdkmanager and cmd_revision),
+        "Install Android SDK Command-line Tools (latest) and verify its source.properties revision."))
     ndk_dir = sdk / "ndk" / lock["ndk"]["version"]
     ndk_props = ndk_dir / "source.properties"
     try:
