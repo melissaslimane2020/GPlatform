@@ -197,6 +197,7 @@ def preflight(project_dir: Path | None, serial: str, package: str,
     if agi["status"] != "Available":
         raise ProfilingError(agi["status"], agi["remediation"], "resolving-agi")
     gpu = _device_gpu_metadata(adb, serial)
+    device.pop("serial", None)  # Keep raw USB identifiers out of the shareable session manifest.
     return {
         "status": "PreflightPassedDriverValidationPending",
         "adb": {"path": str(adb), "version": adb_component.get("detectedVersion") if adb_component else None},
@@ -242,7 +243,7 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str,
         "device": report["device"], "tool": report["agi"],
         "adb": report["adb"], "driverValidation": report["driverValidation"],
         "deviceSettings": {}, "artifacts": {}, "cleanup": {"status": "not-required"},
-        "sessionFile": str(session_path),
+        "sessionFile": session_path.name,
     }
     atomic_json(session_path, session)
     if configure_validation_layer:
@@ -274,7 +275,12 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str,
 
 def complete_session(session_path: Path, trace_path: Path, frame_index: int | None = None) -> dict[str, Any]:
     session = load_session(session_path)
+    workspace = session_path.expanduser().resolve().parent
     trace = trace_path.expanduser().resolve()
+    try:
+        relative_trace = trace.relative_to(workspace)
+    except ValueError as exc:
+        raise ProfilingError("TraceOutsideWorkspace", "Trace must be stored inside the profiling workspace to keep the sidecar portable.") from exc
     if not trace.is_file() or trace.stat().st_size <= 0:
         raise ProfilingError("TraceMissing", "A non-empty AGI trace file is required to complete the session.")
     if frame_index is not None and frame_index < 0:
@@ -282,7 +288,7 @@ def complete_session(session_path: Path, trace_path: Path, frame_index: int | No
     session["capture"]["frameIndex"] = frame_index
     session["capture"]["completedAtUtc"] = utc_now()
     session["artifacts"]["trace"] = {
-        "path": str(trace), "fileName": trace.name,
+        "path": relative_trace.as_posix(), "fileName": trace.name,
         "sizeBytes": trace.stat().st_size, "sha256": sha256_file(trace),
     }
     session["status"] = "trace-ready"
@@ -312,6 +318,10 @@ def cleanup_session(project_dir: Path | None, serial: str, session_path: Path) -
     session = load_session(session_path)
     if session.get("application", {}).get("packageName") is None:
         raise ProfilingError("SessionApplicationMissing", "Session has no application identity.")
+    expected_serial_ref = session.get("device", {}).get("serialRef")
+    actual_serial_ref = hashlib.sha256(serial.encode()).hexdigest()[:16]
+    if not expected_serial_ref or actual_serial_ref != expected_serial_ref:
+        raise ProfilingError("DeviceSerialMismatch", "Cleanup serial does not match the device that created this session.")
     adb, _ = _toolchain_adb(project_dir)
     result = restore_owned_settings(adb, serial, session)
     atomic_json(session_path, session)
