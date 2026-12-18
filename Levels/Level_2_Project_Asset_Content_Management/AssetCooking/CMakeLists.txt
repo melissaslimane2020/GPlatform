@@ -1,4 +1,6 @@
 # AssetCooking is the sole owner of project cooking, package assembly,
+include(GNUInstallDirs)
+
 # extraction, export orchestration, and the GPlatformCooker CLI.
 if(NOT TARGET GPlatformRuntime)
     message(FATAL_ERROR "AssetCooking must be added after GPlatformRuntime is defined.")
