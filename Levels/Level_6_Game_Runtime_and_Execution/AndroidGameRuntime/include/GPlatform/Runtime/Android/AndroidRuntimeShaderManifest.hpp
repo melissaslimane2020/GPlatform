@@ -491,7 +491,7 @@ public:
         const GpAndroidAssetApiV1& assetApi, void* assetStore,
         AndroidRuntimeShaderManifest& output, std::string& error) noexcept {
         if (assetApi.struct_size < sizeof(GpAndroidAssetApiV1) ||
-            assetApi.abi_version != GPLATFORM_ANDROID_RUNTIME_ABI_V1 ||
+            assetApi.abi_version != GPLATFORM_ANDROID_ASSET_API_V1 ||
             !assetApi.open || !assetApi.size || !assetApi.read || !assetApi.close || !assetStore) {
             error = "Level 2 Android asset API is incomplete or has an unsupported ABI.";
             return false;
