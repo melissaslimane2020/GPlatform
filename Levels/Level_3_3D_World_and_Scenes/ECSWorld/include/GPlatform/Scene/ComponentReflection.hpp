@@ -75,6 +75,21 @@ namespace GPlatform::Scene
         std::vector<InspectedComponentProperty> properties;
     };
 
+    using ComponentPropertyMap = std::unordered_map<std::string, ComponentPropertyValue>;
+
+    struct SerializedComponent
+    {
+        std::string typeId;
+        std::uint32_t schemaVersion = 0;
+        ComponentPropertyMap properties;
+    };
+
+    enum class ComponentSchemaCompatibility : std::uint8_t
+    {
+        Exact, MigrationAvailable, UnknownComponent, InvalidVersion,
+        NewerSchema, MissingMigration
+    };
+
     // Registry metadata is safe to query/register concurrently. World mutation itself
     // remains governed by World ownership/synchronization rules.
     class ComponentReflectionRegistry final
@@ -108,6 +123,206 @@ namespace GPlatform::Scene
             const std::string key = entry.metadata.id;
             m_byType.emplace(type, key);
             m_byId.emplace(key, std::move(entry));
+            return true;
+        }
+
+        using MigrationFunction = std::function<bool(ComponentPropertyMap&, std::string*)>;
+
+        // Migrations are deliberately one-version steps. Requiring a contiguous
+        // chain prevents a file from being accepted while silently skipping schema
+        // transformations.
+        [[nodiscard]] bool RegisterMigration(const std::string& componentId,
+            std::uint32_t fromVersion, std::uint32_t toVersion, MigrationFunction migration)
+        {
+            if (fromVersion == 0 || toVersion != fromVersion + 1 || !migration) return false;
+            std::unique_lock lock(m_mutex);
+            const auto component = m_byId.find(componentId);
+            if (component == m_byId.end() || toVersion > component->second.metadata.schemaVersion)
+                return false;
+            auto& migrations = m_migrations[componentId];
+            return migrations.emplace(fromVersion, std::move(migration)).second;
+        }
+
+        [[nodiscard]] ComponentSchemaCompatibility CheckCompatibility(
+            const std::string& componentId, std::uint32_t serializedVersion) const
+        {
+            if (serializedVersion == 0) return ComponentSchemaCompatibility::InvalidVersion;
+            std::shared_lock lock(m_mutex);
+            const auto component = m_byId.find(componentId);
+            if (component == m_byId.end()) return ComponentSchemaCompatibility::UnknownComponent;
+            const auto currentVersion = component->second.metadata.schemaVersion;
+            if (serializedVersion > currentVersion) return ComponentSchemaCompatibility::NewerSchema;
+            if (serializedVersion == currentVersion) return ComponentSchemaCompatibility::Exact;
+            const auto migrations = m_migrations.find(componentId);
+            if (migrations == m_migrations.end()) return ComponentSchemaCompatibility::MissingMigration;
+            for (std::uint32_t version = serializedVersion; version < currentVersion; ++version)
+                if (migrations->second.find(version) == migrations->second.end())
+                    return ComponentSchemaCompatibility::MissingMigration;
+            return ComponentSchemaCompatibility::MigrationAvailable;
+        }
+
+        // Serializes only explicitly reflected persistent properties. Runtime/native
+        // fields are excluded unless the component author registers them.
+        [[nodiscard]] std::optional<SerializedComponent> SerializeComponent(
+            const World& world, EntityId entity, const std::string& componentId,
+            std::string* error = nullptr) const
+        {
+            if (error) error->clear();
+            ComponentEntry entry;
+            {
+                std::shared_lock lock(m_mutex);
+                const auto found = m_byId.find(componentId);
+                if (found == m_byId.end())
+                {
+                    if (error) *error = "Component type is not registered";
+                    return std::nullopt;
+                }
+                entry = found->second;
+            }
+            if (!world.FindEntity(entity) || !entry.has || !entry.has(world, entity))
+            {
+                if (error) *error = "Entity does not contain this component";
+                return std::nullopt;
+            }
+            SerializedComponent serialized;
+            serialized.typeId = entry.metadata.id;
+            serialized.schemaVersion = entry.metadata.schemaVersion;
+            for (const auto& property : entry.metadata.properties)
+            {
+                const auto getter = entry.getters.find(property.id);
+                if (getter == entry.getters.end()) continue;
+                const auto value = getter->second(world, entity);
+                if (!value)
+                {
+                    if (error) *error = "Unable to read reflected property: " + property.id;
+                    return std::nullopt;
+                }
+                serialized.properties.emplace(property.id, *value);
+            }
+            return serialized;
+        }
+
+        // Applies a serialized record to an existing component. The complete record
+        // is migrated and validated before any field is changed; unknown fields and
+        // missing required fields fail closed instead of being silently discarded.
+        [[nodiscard]] bool DeserializeComponent(World& world, EntityId entity,
+            const SerializedComponent& serialized, std::string* error = nullptr) const
+        {
+            if (error) error->clear();
+            ComponentEntry entry;
+            std::vector<MigrationFunction> migrations;
+            {
+                std::shared_lock lock(m_mutex);
+                const auto found = m_byId.find(serialized.typeId);
+                if (found == m_byId.end())
+                {
+                    if (error) *error = "Serialized component type is not registered";
+                    return false;
+                }
+                entry = found->second;
+                if (serialized.schemaVersion == 0 || serialized.schemaVersion > entry.metadata.schemaVersion)
+                {
+                    if (error) *error = "Serialized component schema version is invalid or newer than this runtime";
+                    return false;
+                }
+                if (serialized.schemaVersion < entry.metadata.schemaVersion)
+                {
+                    const auto registered = m_migrations.find(serialized.typeId);
+                    if (registered == m_migrations.end())
+                    {
+                        if (error) *error = "No migration path is registered for this component version";
+                        return false;
+                    }
+                    for (std::uint32_t version = serialized.schemaVersion;
+                        version < entry.metadata.schemaVersion; ++version)
+                    {
+                        const auto migration = registered->second.find(version);
+                        if (migration == registered->second.end())
+                        {
+                            if (error) *error = "Component migration chain is incomplete";
+                            return false;
+                        }
+                        migrations.push_back(migration->second);
+                    }
+                }
+            }
+            if (!world.FindEntity(entity) || !entry.has || !entry.has(world, entity))
+            {
+                if (error) *error = "Target entity does not contain the component";
+                return false;
+            }
+
+            ComponentPropertyMap migrated = serialized.properties;
+            for (const auto& migration : migrations)
+                if (!migration(migrated, error)) return false;
+
+            std::unordered_map<std::string, const ComponentPropertyMetadata*> metadataById;
+            for (const auto& property : entry.metadata.properties)
+                metadataById.emplace(property.id, &property);
+            for (const auto& [propertyId, value] : migrated)
+            {
+                const auto property = metadataById.find(propertyId);
+                if (property == metadataById.end())
+                {
+                    if (error) *error = "Serialized data contains an unknown property: " + propertyId;
+                    return false;
+                }
+                if (!Validate(*property->second, value, error))
+                    return false;
+                if (entry.setters.find(propertyId) == entry.setters.end())
+                {
+                    if (error) *error = "Serialized property has no registered setter: " + propertyId;
+                    return false;
+                }
+            }
+            for (const auto& property : entry.metadata.properties)
+                if (property.required && migrated.find(property.id) == migrated.end())
+                {
+                    if (error) *error = "Required serialized property is missing: " + property.id;
+                    return false;
+                }
+
+            std::vector<std::pair<std::string, ComponentPropertyValue>> originals;
+            originals.reserve(migrated.size());
+            for (const auto& [propertyId, value] : migrated)
+            {
+                (void)value;
+                const auto getter = entry.getters.find(propertyId);
+                if (getter == entry.getters.end())
+                {
+                    if (error) *error = "Serialized property has no registered getter: " + propertyId;
+                    return false;
+                }
+                const auto original = getter->second(world, entity);
+                if (!original)
+                {
+                    if (error) *error = "Unable to snapshot existing property: " + propertyId;
+                    return false;
+                }
+                originals.emplace_back(propertyId, *original);
+            }
+
+            std::size_t applied = 0;
+            for (const auto& [propertyId, value] : migrated)
+            {
+                const auto setter = entry.setters.find(propertyId);
+                if (setter != entry.setters.end() && setter->second(world, entity, value, error))
+                {
+                    ++applied;
+                    continue;
+                }
+                // Best-effort rollback protects the component from partial application
+                // if a world mutation fails after preflight (for example, entity removal).
+                for (std::size_t i = 0; i < applied; ++i)
+                {
+                    const auto& original = originals[i];
+                    const auto rollback = entry.setters.find(original.first);
+                    if (rollback != entry.setters.end())
+                        (void)rollback->second(world, entity, original.second, nullptr);
+                }
+                if (error && error->empty()) *error = "Failed to apply serialized component property";
+                return false;
+            }
             return true;
         }
 
@@ -357,6 +572,7 @@ namespace GPlatform::Scene
         mutable std::shared_mutex m_mutex;
         std::unordered_map<std::string, ComponentEntry> m_byId;
         std::unordered_map<std::type_index, std::string> m_byType;
+        std::unordered_map<std::string, std::unordered_map<std::uint32_t, MigrationFunction>> m_migrations;
 
         static bool ContainsCaseSensitive(const std::string& value, const std::string& text)
         {
