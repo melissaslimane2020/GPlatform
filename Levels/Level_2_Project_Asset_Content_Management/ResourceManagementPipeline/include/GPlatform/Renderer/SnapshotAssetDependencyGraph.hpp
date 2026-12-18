@@ -95,6 +95,9 @@ namespace GPlatform::Resources
 
     struct SnapshotAssetDependencyGraph final
     {
+        // Generation captured from the exact immutable registry snapshot used to build this graph.
+        // Kept even for graphs with no dependencies, where node revisions alone cannot identify it.
+        std::uint64_t snapshotGeneration = 0;
         std::vector<SnapshotDependencyNode> nodes;
         SnapshotGenericDependencyIdentity root;
         std::vector<SnapshotMaterialBinding> materialBindings;
