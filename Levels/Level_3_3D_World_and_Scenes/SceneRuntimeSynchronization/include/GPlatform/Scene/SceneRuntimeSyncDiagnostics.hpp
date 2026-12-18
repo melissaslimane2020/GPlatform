@@ -26,6 +26,7 @@ namespace GPlatform::Scene
         bool initialized = false;
         bool healthy = true;
         std::string lastFailure;
+        SceneRuntimeSyncFailureKind lastFailureKind = SceneRuntimeSyncFailureKind::None;
         std::uint64_t pendingChangeCount = 0;
         std::uint64_t framesSinceLastSuccess = 0;
         bool lagging = false;
