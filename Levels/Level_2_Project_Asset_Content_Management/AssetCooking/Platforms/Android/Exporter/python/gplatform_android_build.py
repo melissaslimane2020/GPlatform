@@ -123,6 +123,24 @@ def _verify_native_archive_entries(archive: zipfile.ZipFile, names: list[str], *
     require(checked, "Artifact contains no native libraries to validate")
     return {"status": "passed", "pageSizeBytes": 16384, "libraries": checked}
 
+def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str,
+                                expected_permissions: list[str], cwd: Path, env: dict, timeout: int) -> dict:
+    result = _run([str(aapt2), "dump", "badging", str(apk)], cwd=cwd, env=env, timeout=timeout)
+    output = result.stdout + result.stderr
+    require(result.returncode == 0, "aapt2 could not inspect packaged APK manifest: " + output[-4000:])
+    package_match = re.search(r"^package: name='([^']+)'", output, re.MULTILINE)
+    require(package_match is not None, "aapt2 did not report the APK applicationId")
+    require(package_match.group(1) == expected_package,
+            f"Packaged applicationId mismatch: expected {expected_package}, got {package_match.group(1)}")
+    actual_permissions = sorted(set(re.findall(
+        r"^uses-permission(?:-[^:]+)?: name='([^']+)'", output, re.MULTILINE)))
+    expected = sorted(set(expected_permissions))
+    require(actual_permissions == expected,
+            f"APK permission policy mismatch: unexpected={sorted(set(actual_permissions) - set(expected))}, "
+            f"missing={sorted(set(expected) - set(actual_permissions))}")
+    return {"applicationId": package_match.group(1), "permissions": actual_permissions,
+            "leastPrivilegePolicy": "exact-match"}
+
 def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict,
                      tools: dict, env: dict, timeout: int) -> dict:
     require(artifact.is_file() and artifact.stat().st_size > 0, f"Expected {kind.upper()} artifact is missing or empty: {artifact}")
@@ -133,6 +151,12 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
         names = set(archive.namelist())
         if kind == "apk":
             require("AndroidManifest.xml" in names, "APK has no AndroidManifest.xml")
+            aapt2 = tools.get("aapt2")
+            require(aapt2 and Path(aapt2).is_file(), "Android Build Tools aapt2 is required for APK manifest policy validation")
+            apk_manifest_policy = _verify_apk_manifest_policy(
+                artifact, Path(aapt2), expected_package=manifest["android"]["applicationId"],
+                expected_permissions=manifest["android"].get("permissions", []),
+                cwd=project, env=env, timeout=timeout)
             native_paths = sorted(name for name in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so", name))
             runtime_manifest = "assets/gplatform/gplatform-runtime-manifest.json"
             require(runtime_manifest in names, "APK is missing the GPlatform runtime manifest")
@@ -162,6 +186,8 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
               "sha256": _sha256(artifact), "archiveIntegrity": "passed",
               "nativeLibraryCount": len(native_paths), "abis": sorted(required_abis),
               "nativePageSizeCompatibility": elf_report}
+    if kind == "apk":
+        result["manifestPolicy"] = apk_manifest_policy
     if kind == "aab":
         jarsigner = tools.get("jarsigner")
         require(jarsigner and Path(jarsigner).is_file(), "JDK jarsigner is required to verify AAB signatures")
