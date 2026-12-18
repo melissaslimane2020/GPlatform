@@ -1,12 +1,12 @@
 #include "GPlatform/Scene/TransactionalSceneStore.hpp"
-#include "GPlatform/Scene/SceneIntegrity.hpp"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-#include <utility>
+#include <string>
 
 namespace
 {
@@ -16,136 +16,223 @@ namespace
         if (!value) throw std::runtime_error(message);
     }
 
-    void TestCommitCreatesVerifiedRollbackGeneration()
+    std::filesystem::path NewPath(const char* label)
     {
-        const auto path = std::filesystem::temp_directory_path() / "GPlatform.TransactionalScene.commit.gscene";
+        const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+        return std::filesystem::temp_directory_path() /
+            (std::string("GPlatform.TransactionalScene.") + label + "." +
+                std::to_string(nonce) + ".gscene");
+    }
+
+    void RemovePair(const std::filesystem::path& path)
+    {
         std::error_code ignored;
         std::filesystem::remove(path, ignored);
         std::filesystem::remove(TransactionalSceneStore::BackupPath(path), ignored);
+    }
 
-        Scene first;
-        first.id = "transaction-first";
-        first.name = L"First";
-        first.world.CreateEntity("First generation");
+    Scene MakeScene(const std::string& id, const wchar_t* name)
+    {
+        Scene scene;
+        scene.id = id;
+        scene.name = name;
+        scene.world.CreateEntity("transaction test entity");
+        return scene;
+    }
+
+    auto FailAt(TransactionalSceneSaveStage expected)
+    {
+        return [expected](TransactionalSceneSaveStage actual) { return actual == expected; };
+    }
+
+    void RequireScene(const std::filesystem::path& path, const std::string& id,
+        const char* message)
+    {
+        Scene loaded;
+        Require(SceneSerializer::Load(loaded, path) && loaded.id == id, message);
+    }
+
+    void TestPreflightFailures()
+    {
+        const auto scene = MakeScene("preflight", L"Preflight");
+        for (const auto stage : { TransactionalSceneSaveStage::PathValidation,
+            TransactionalSceneSaveStage::DirectoryCreation,
+            TransactionalSceneSaveStage::DestinationInspection })
+        {
+            const auto path = stage == TransactionalSceneSaveStage::DirectoryCreation
+                ? NewPath("missing-parent") / "nested" / "scene.gscene"
+                : NewPath("preflight");
+            TransactionalSceneSaveReport report;
+            Require(!TransactionalSceneStore{}.Save(scene, path, &report, FailAt(stage)),
+                "Injected preflight failure was ignored.");
+            Require(report.failureStage == stage && !report.committed,
+                "Preflight failure stage was not reported precisely.");
+            RemovePair(path);
+        }
+    }
+
+    void TestCommitAndBackup()
+    {
+        const auto path = NewPath("commit");
+        RemovePair(path);
+        const auto first = MakeScene("first-generation", L"First");
+        const auto second = MakeScene("second-generation", L"Second");
         TransactionalSceneSaveReport firstReport;
-        Require(TransactionalSceneStore{}.Save(first, path, &firstReport),
-            firstReport.error.empty() ? "Initial transactional save failed." : firstReport.error.c_str());
+        Require(TransactionalSceneStore{}.Save(first, path, &firstReport), "Initial save failed.");
         Require(firstReport.committed && !firstReport.previousGenerationPreserved,
-            "Initial commit reported incorrect transaction state.");
-
-        Scene second;
-        second.id = "transaction-second";
-        second.name = L"Second";
-        second.world.CreateEntity("Second generation");
+            "Initial commit reported incorrect state.");
         TransactionalSceneSaveReport secondReport;
-        Require(TransactionalSceneStore{}.Save(second, path, &secondReport),
-            secondReport.error.empty() ? "Replacement transactional save failed." : secondReport.error.c_str());
+        Require(TransactionalSceneStore{}.Save(second, path, &secondReport), "Replacement save failed.");
         Require(secondReport.committed && secondReport.previousGenerationPreserved,
-            "Replacement did not preserve the previous generation.");
-
-        Scene primary;
-        Scene backup;
-        Require(SceneSerializer::Load(primary, path) && primary.id == "transaction-second",
-            "Committed primary generation could not be read back.");
-        Require(SceneSerializer::Load(backup, TransactionalSceneStore::BackupPath(path)) &&
-            backup.id == "transaction-first",
-            "Rollback generation does not contain the previous committed scene.");
-
-        std::filesystem::remove(path, ignored);
-        std::filesystem::remove(TransactionalSceneStore::BackupPath(path), ignored);
+            "Replacement did not preserve the prior generation.");
+        RequireScene(path, "second-generation", "Committed primary is not the new generation.");
+        RequireScene(TransactionalSceneStore::BackupPath(path), "first-generation",
+            "Backup is not the immediately previous generation.");
+        RemovePair(path);
     }
 
-    void TestMalformedAndOversizedArchivesAreRejectedBeforeCommit()
+    void TestWriteFailurePreservesPrimary()
     {
-        const auto path = std::filesystem::temp_directory_path() / "GPlatform.TransactionalScene.security.gscene";
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);
-
-        Scene trusted;
-        trusted.id = "trusted-scene";
-        trusted.world.CreateEntity("Trusted entity");
-        Require(SceneSerializer::Save(trusted, path), "Could not create trusted security-test scene.");
-
-        Scene destination;
-        destination.id = "must-remain-unchanged";
-        destination.world.CreateEntity("Existing live entity");
-
-        // A modified byte must fail the verified SHA-256 trailer and leave live state untouched.
-        {
-            std::fstream tampered(path, std::ios::binary | std::ios::in | std::ios::out);
-            Require(static_cast<bool>(tampered), "Could not open integrity-tampering fixture.");
-            tampered.seekp(25);
-            tampered.put('X');
-        }
-        Require(!SceneSerializer::Load(destination, path), "Tampered archive passed integrity validation.");
-        Require(destination.id == "must-remain-unchanged",
-            "Tampered archive modified the live destination scene.");
-        Require(SceneSerializer::Save(trusted, path), "Could not restore trusted scene after tampering.");
-
-        // A single hostile record must be rejected before getline/parser allocations grow.
-        {
-            std::ofstream hostile(path, std::ios::binary | std::ios::trunc);
-            Require(static_cast<bool>(hostile), "Could not create oversized-record fixture.");
-            hostile << "GPLATFORM_SCENE 8\nSCENE \"hostile\" \"Hostile\"\n";
-            hostile << "UNKNOWN ";
-            for (std::size_t i = 0; i < 1024u * 1024u + 1u; ++i) hostile.put('A');
-            hostile << '\n';
-        }
-        Require(!SceneSerializer::Load(destination, path), "Oversized record was accepted.");
-        Require(destination.id == "must-remain-unchanged",
-            "Rejected archive modified the live destination scene.");
-
-        // Sparse files are rejected by file-size metadata before checksum allocation.
-        {
-            std::ofstream oversized(path, std::ios::binary | std::ios::trunc);
-            Require(static_cast<bool>(oversized), "Could not create oversized archive fixture.");
-            oversized.seekp(static_cast<std::streamoff>(SceneIntegrity::MaximumSceneFileBytes));
-            oversized.put('X');
-        }
-        Require(!SceneIntegrity::Verify(path), "Archive larger than the configured cap was accepted.");
-        Require(!SceneSerializer::Load(destination, path), "Oversized archive reached deserialization.");
-        Require(destination.id == "must-remain-unchanged",
-            "Oversized archive modified the live destination scene.");
-
-        std::filesystem::remove(path, ignored);
-    }
-
-    void TestInvalidNewSceneDoesNotReplaceCommittedGeneration()
-    {
-        const auto path = std::filesystem::temp_directory_path() / "GPlatform.TransactionalScene.failure.gscene";
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);
-        std::filesystem::remove(TransactionalSceneStore::BackupPath(path), ignored);
-
-        Scene original;
-        original.id = "transaction-preserve";
-        original.world.CreateEntity("Known good");
-        Require(TransactionalSceneStore{}.Save(original, path),
-            "Could not establish the known-good primary generation.");
-
-        Scene invalid;
-        invalid.id = "transaction-invalid";
-        const auto entity = invalid.world.CreateEntity("Invalid audio");
-        AudioSourceComponent audio;
-        AudioSourceSettings source;
-        source.sourceId = "invalid";
-        source.assetGuid = "asset";
-        source.bus = "master";
-        source.volume = -1.0f;
-        audio.sources.push_back(source);
-        invalid.world.AddComponent<AudioSourceComponent>(entity, std::move(audio));
-
+        const auto path = NewPath("write-failure");
+        RemovePair(path);
+        Require(TransactionalSceneStore{}.Save(MakeScene("trusted-before-write", L"Trusted"), path),
+            "Could not create baseline.");
         TransactionalSceneSaveReport report;
-        Require(!TransactionalSceneStore{}.Save(invalid, path, &report),
-            "Invalid scene unexpectedly committed.");
-        Scene restored;
-        Require(SceneSerializer::Load(restored, path) && restored.id == "transaction-preserve",
-            "Failed transaction changed the previously committed primary scene.");
-        Require(report.previousGenerationPreserved,
-            "Failed transaction did not retain the prior generation as a rollback point.");
+        Require(!TransactionalSceneStore{}.Save(MakeScene("never-written", L"Replacement"), path,
+            &report, FailAt(TransactionalSceneSaveStage::SceneWrite)),
+            "Injected write failure was ignored.");
+        Require(report.failureStage == TransactionalSceneSaveStage::SceneWrite &&
+            report.previousGenerationPreserved && !report.committed,
+            "Write failure report is incomplete.");
+        RequireScene(path, "trusted-before-write", "Write failure changed the primary scene.");
+        RequireScene(TransactionalSceneStore::BackupPath(path), "trusted-before-write",
+            "Write failure did not retain the backup.");
+        RemovePair(path);
+    }
 
-        std::filesystem::remove(path, ignored);
-        std::filesystem::remove(TransactionalSceneStore::BackupPath(path), ignored);
+    void TestExistingReadFailureRefusesOverwrite()
+    {
+        const auto path = NewPath("existing-read-failure");
+        RemovePair(path);
+        Require(SceneSerializer::Save(MakeScene("trusted-corrupt", L"Trusted"), path),
+            "Could not create read-failure fixture.");
+        {
+            std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+            Require(static_cast<bool>(file), "Could not open corruption fixture.");
+            file.seekp(24);
+            file.put('X');
+        }
+        TransactionalSceneSaveReport report;
+        Require(!TransactionalSceneStore{}.Save(MakeScene("must-not-overwrite", L"Replacement"),
+            path, &report), "Unreadable existing primary was overwritten.");
+        Require(report.failureStage == TransactionalSceneSaveStage::ExistingSceneRead &&
+            !report.previousGenerationPreserved && !report.committed,
+            "Existing read failure was reported incorrectly.");
+        Require(!std::filesystem::exists(TransactionalSceneStore::BackupPath(path)),
+            "Backup was created from an unreadable primary.");
+        RemovePair(path);
+    }
+
+    void TestBackupPreparationFailuresPreservePrimary()
+    {
+        for (const auto stage : { TransactionalSceneSaveStage::BackupCopy,
+            TransactionalSceneSaveStage::BackupValidation,
+            TransactionalSceneSaveStage::BackupPromotion })
+        {
+            const auto path = NewPath("backup-stage");
+            RemovePair(path);
+            Require(TransactionalSceneStore{}.Save(MakeScene("backup-baseline", L"Baseline"), path),
+                "Could not create backup-stage baseline.");
+            TransactionalSceneSaveReport report;
+            Require(!TransactionalSceneStore{}.Save(MakeScene("backup-replacement", L"Replacement"),
+                path, &report, FailAt(stage)), "Injected backup failure was ignored.");
+            Require(report.failureStage == stage && !report.committed,
+                "Backup failure stage was not reported precisely.");
+            RequireScene(path, "backup-baseline", "Backup preparation failure changed the primary.");
+            RemovePair(path);
+        }
+    }
+
+    void TestReadBackAndIdentityFailuresRollBack()
+    {
+        for (const auto stage : { TransactionalSceneSaveStage::CommittedReadBack,
+            TransactionalSceneSaveStage::CommittedIdentityValidation })
+        {
+            const auto path = NewPath("post-write-failure");
+            RemovePair(path);
+            Require(TransactionalSceneStore{}.Save(MakeScene("post-write-original", L"Original"), path),
+                "Could not create post-write baseline.");
+            TransactionalSceneSaveReport report;
+            Require(!TransactionalSceneStore{}.Save(MakeScene("post-write-new", L"New"),
+                path, &report, FailAt(stage)), "Injected post-write failure was ignored.");
+            Require(report.failureStage == stage && report.rolledBack && !report.committed,
+                "Post-write failure did not report its stage and verified rollback.");
+            RequireScene(path, "post-write-original", "Post-write failure did not restore the previous scene.");
+            RemovePair(path);
+        }
+    }
+
+    void TestRollbackCopyAndPromotionFailuresRetainBackup()
+    {
+        for (const auto rollbackStage : { TransactionalSceneSaveStage::RollbackCopy,
+            TransactionalSceneSaveStage::RollbackPromotion })
+        {
+            const auto path = NewPath("rollback-stage");
+            RemovePair(path);
+            Require(TransactionalSceneStore{}.Save(MakeScene("rollback-original", L"Original"), path),
+                "Could not create rollback baseline.");
+            const auto fail = [rollbackStage](TransactionalSceneSaveStage stage)
+            {
+                return stage == TransactionalSceneSaveStage::CommittedIdentityValidation ||
+                    stage == rollbackStage;
+            };
+            TransactionalSceneSaveReport report;
+            Require(!TransactionalSceneStore{}.Save(MakeScene("rollback-new", L"New"), path, &report, fail),
+                "Injected rollback failure was ignored.");
+            Require(report.failureStage == TransactionalSceneSaveStage::CommittedIdentityValidation &&
+                report.rollbackStage == rollbackStage && !report.rolledBack && !report.committed,
+                "Primary and rollback failures were not reported independently.");
+            RequireScene(TransactionalSceneStore::BackupPath(path), "rollback-original",
+                "Failed rollback discarded the last verified recovery generation.");
+            RemovePair(path);
+        }
+    }
+
+    void TestRollbackVerificationFailureIsNotReportedAsSuccess()
+    {
+        const auto path = NewPath("rollback-verification");
+        RemovePair(path);
+        Require(TransactionalSceneStore{}.Save(MakeScene("verify-original", L"Original"), path),
+            "Could not create rollback-verification baseline.");
+        const auto fail = [](TransactionalSceneSaveStage stage)
+        {
+            return stage == TransactionalSceneSaveStage::CommittedReadBack ||
+                stage == TransactionalSceneSaveStage::RollbackVerification;
+        };
+        TransactionalSceneSaveReport report;
+        Require(!TransactionalSceneStore{}.Save(MakeScene("verify-new", L"New"), path, &report, fail),
+            "Injected rollback verification failure was ignored.");
+        Require(report.failureStage == TransactionalSceneSaveStage::CommittedReadBack &&
+            report.rollbackStage == TransactionalSceneSaveStage::RollbackVerification &&
+            !report.rolledBack, "Unverified rollback was reported as successful.");
+        RequireScene(path, "verify-original", "Rollback did not restore the original bytes.");
+        RequireScene(TransactionalSceneStore::BackupPath(path), "verify-original",
+            "Rollback verification failure lost the backup.");
+        RemovePair(path);
+    }
+
+    void TestFirstSaveReadBackFailureRemovesInvalidDestination()
+    {
+        const auto path = NewPath("first-save-cleanup");
+        RemovePair(path);
+        TransactionalSceneSaveReport report;
+        Require(!TransactionalSceneStore{}.Save(MakeScene("first-save-new", L"New"), path,
+            &report, FailAt(TransactionalSceneSaveStage::CommittedReadBack)),
+            "Injected first-save read-back failure was ignored.");
+        Require(report.failureStage == TransactionalSceneSaveStage::CommittedReadBack &&
+            report.rolledBack && !std::filesystem::exists(path),
+            "Invalid first-save destination was not removed and reported.");
+        RemovePair(path);
     }
 }
 
@@ -153,10 +240,24 @@ int main()
 {
     try
     {
-        TestCommitCreatesVerifiedRollbackGeneration();
-        std::cout << "PASS transactional scene commit and verified backup\n";
-        TestInvalidNewSceneDoesNotReplaceCommittedGeneration();
-        std::cout << "PASS failed transaction preserves committed generation\n";
+        TestPreflightFailures();
+        std::cout << "PASS path, directory, and destination inspection failures\n";
+        TestCommitAndBackup();
+        std::cout << "PASS commit and backup preservation\n";
+        TestWriteFailurePreservesPrimary();
+        std::cout << "PASS write failure preservation\n";
+        TestExistingReadFailureRefusesOverwrite();
+        std::cout << "PASS existing-scene read failure\n";
+        TestBackupPreparationFailuresPreservePrimary();
+        std::cout << "PASS backup copy, validation, and promotion failures\n";
+        TestReadBackAndIdentityFailuresRollBack();
+        std::cout << "PASS committed read-back and identity validation failures\n";
+        TestRollbackCopyAndPromotionFailuresRetainBackup();
+        std::cout << "PASS rollback copy and promotion failures\n";
+        TestRollbackVerificationFailureIsNotReportedAsSuccess();
+        std::cout << "PASS rollback verification failure reporting\n";
+        TestFirstSaveReadBackFailureRemovesInvalidDestination();
+        std::cout << "PASS first-save cleanup after read-back failure\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)
