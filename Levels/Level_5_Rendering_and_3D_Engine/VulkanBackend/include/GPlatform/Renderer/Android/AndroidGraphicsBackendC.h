@@ -40,10 +40,11 @@ int32_t gplatform_android_renderer_attach_window(GpAndroidRendererHandle handle,
 void gplatform_android_renderer_detach_window(GpAndroidRendererHandle handle);
 int32_t gplatform_android_renderer_create_gles_program(GpAndroidRendererHandle handle,
     const char* vertex_source, uint32_t vertex_bytes, const char* fragment_source, uint32_t fragment_bytes,
-    uint32_t* program, char* diagnostic, uint32_t diagnostic_capacity, uint32_t* required_bytes);
+    const char* expected_vertex_sha256, const char* expected_fragment_sha256, uint32_t* program, char* diagnostic, uint32_t diagnostic_capacity, uint32_t* required_bytes);
 void gplatform_android_renderer_destroy_gles_program(GpAndroidRendererHandle handle, uint32_t program);
 int32_t gplatform_android_renderer_create_vulkan_shader_module(GpAndroidRendererHandle handle,
-    const void* spirv_bytes, uint32_t byte_count, const char* target_environment, uint64_t* module_handle,
+    const void* spirv_bytes, uint32_t byte_count, const char* target_environment, const char* expected_sha256,
+    uint64_t* module_handle,
     char* diagnostic, uint32_t diagnostic_capacity, uint32_t* required_bytes);
 void gplatform_android_renderer_destroy_vulkan_shader_module(GpAndroidRendererHandle handle, uint64_t module_handle);
 int32_t gplatform_android_renderer_present_clear(GpAndroidRendererHandle handle, float red, float green, float blue, float alpha);
