@@ -463,16 +463,41 @@ ImportResult<AssetImportManifest> DependencyAwareArtifactStore::Load(const std::
 
 bool DependencyAwareArtifactStore::IsFresh(const std::string& assetId,const ImportLimits& limits) const
 {
-    const auto manifest=Load(assetId);if(!manifest)return false;
-    const auto check=[&](const DependencyFileStamp& stamp) {
-        const auto current=m_reader.Capture(stamp.relativePath,limits);
-        return current&&current.value->hash==stamp.hash&&current.value->sizeBytes==stamp.sizeBytes;
+    const auto manifest=Load(assetId);
+    if(!manifest || manifest.value->schemaVersion!=1) return false;
+
+    // The dependency graph is part of the input identity, not just the hashes
+    // of files recorded by the previous import. Re-discover it to detect new,
+    // removed and transitively changed references.
+    const auto source=m_reader.Capture(manifest.value->source.relativePath,limits);
+    if(!source || source.value->hash!=manifest.value->source.hash ||
+       source.value->sizeBytes!=manifest.value->source.sizeBytes) return false;
+
+    const auto discovered=DiscoverDependencies(
+        manifest.value->source.relativePath,
+        DetectAssetType(manifest.value->source.relativePath),limits);
+    if(!discovered || discovered.value->size()!=manifest.value->dependencies.size()) return false;
+
+    const auto pathIdentity=[](const DependencyFileStamp& stamp) {
+        return Fold(stamp.relativePath.lexically_normal().generic_wstring());
     };
-    if(!check(manifest.value->source))return false;
-    if(!std::all_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),check))return false;
+    auto expected=manifest.value->dependencies;
+    auto current=*discovered.value;
+    const auto byIdentity=[&](const DependencyFileStamp& a,const DependencyFileStamp& b) {
+        return pathIdentity(a)<pathIdentity(b);
+    };
+    std::sort(expected.begin(),expected.end(),byIdentity);
+    std::sort(current.begin(),current.end(),byIdentity);
+    for(std::size_t i=0;i<expected.size();++i) {
+        if(pathIdentity(expected[i])!=pathIdentity(current[i]) ||
+           expected[i].hash!=current[i].hash ||
+           expected[i].sizeBytes!=current[i].sizeBytes) return false;
+    }
+
+    // Reuse only complete generations whose immutable output blobs still exist.
     for(const auto& artifact:manifest.value->artifacts) {
         const auto bytes=m_blobs.Get(artifact.hash,artifact.sizeBytes);
-        if(!bytes||bytes.value->size()!=artifact.sizeBytes)return false;
+        if(!bytes || bytes.value->size()!=artifact.sizeBytes) return false;
     }
     return true;
 }
@@ -490,28 +515,20 @@ std::vector<std::string> DependencyAwareArtifactStore::FindInvalidatedDependents
 {
     std::vector<std::string> invalidated;
     std::error_code error;
-    for(std::filesystem::directory_iterator it(m_cacheRoot/"manifests",error),end;!error&&it!=end;it.increment(error)) {
-        if(!it->is_regular_file(error)||error||it->path().extension()!=L".manifest")continue;
-        const auto manifest=ReadManifest(it->path());if(!manifest)continue;
-        if(changedRelativePath.empty()) {
-            if(!IsFresh(manifest.value->assetId,limits)) invalidated.push_back(manifest.value->assetId);
-            continue;
-        }
-        const auto same=[&](const DependencyFileStamp& stamp){
-            auto a=stamp.relativePath.lexically_normal().generic_wstring();
-            auto b=changedRelativePath.lexically_normal().generic_wstring();
-            std::transform(a.begin(),a.end(),a.begin(),[](wchar_t c){return static_cast<wchar_t>(std::towlower(c));});
-            std::transform(b.begin(),b.end(),b.begin(),[](wchar_t c){return static_cast<wchar_t>(std::towlower(c));});
-            return a==b;
-        };
-        const bool isSource=same(manifest.value->source);
-        const bool depends=std::any_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),same);
-        if(isSource||depends) {
-            const auto current=m_reader.Capture(changedRelativePath,limits);
-            const auto mismatch=[&](const DependencyFileStamp& stamp){return same(stamp)&&(!current||stamp.hash!=current.value->hash);};
-            if(mismatch(manifest.value->source)||std::any_of(manifest.value->dependencies.begin(),manifest.value->dependencies.end(),mismatch))
-                invalidated.push_back(manifest.value->assetId);
-        }
+    const auto manifestRoot=m_cacheRoot/"manifests";
+
+    // The event path is only a hint, never a correctness filter. A changed
+    // file can add a dependency edge that was absent from every old manifest;
+    // a reverse-dependency-only scan would therefore miss the new dependent.
+    // Validate each manifest's complete current input identity and return only
+    // assets whose source, dependency graph/content, or output blobs are stale.
+    (void)changedRelativePath;
+    for(std::filesystem::directory_iterator it(manifestRoot,error),end;!error&&it!=end;it.increment(error)) {
+        if(!it->is_regular_file(error)||error||it->path().extension()!=L".manifest") continue;
+        const auto manifest=ReadManifest(it->path());
+        if(!manifest) continue;
+        if(!IsFresh(manifest.value->assetId,limits))
+            invalidated.push_back(manifest.value->assetId);
     }
     std::sort(invalidated.begin(),invalidated.end());
     invalidated.erase(std::unique(invalidated.begin(),invalidated.end()),invalidated.end());
