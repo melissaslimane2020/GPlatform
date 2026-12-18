@@ -131,6 +131,30 @@ namespace
         SendMessageW(viewport.GetWindow(), WM_LBUTTONUP, 0, MAKELPARAM(moveX, moveY));
         assert(std::abs(mesh.vertices.front().position.x - originalX) > 1.0e-4f);
 
+        // Losing mouse capture mid-drag rolls the edit back instead of leaving an untracked mutation.
+        const Modeling::Vec3 movedCenter{
+            (mesh.vertices[0].position.x + mesh.vertices[1].position.x + mesh.vertices[2].position.x) / 3.0f,
+            (mesh.vertices[0].position.y + mesh.vertices[1].position.y + mesh.vertices[2].position.y) / 3.0f,
+            (mesh.vertices[0].position.z + mesh.vertices[1].position.z + mesh.vertices[2].position.z) / 3.0f
+        };
+        float movedCenterX = 0.0f, movedCenterY = 0.0f, movedDepth = 0.0f;
+        float movedTipX = 0.0f, movedTipY = 0.0f, movedTipDepth = 0.0f;
+        assert(Renderer::D3D11ViewportTestAccess::Project(viewport, movedCenter,
+            movedCenterX, movedCenterY, movedDepth));
+        assert(Renderer::D3D11ViewportTestAccess::Project(viewport,
+            movedCenter + Modeling::Vec3{0.72f, 0.0f, 0.0f}, movedTipX, movedTipY, movedTipDepth));
+        const int cancelX = static_cast<int>(std::lround(movedCenterX + (movedTipX - movedCenterX) * 0.55f));
+        const int cancelY = static_cast<int>(std::lround(movedCenterY + (movedTipY - movedCenterY) * 0.55f));
+        const int cancelMoveX = cancelX + static_cast<int>(std::lround((movedTipX - movedCenterX) * 0.30f));
+        const int cancelMoveY = cancelY + static_cast<int>(std::lround((movedTipY - movedCenterY) * 0.30f));
+        const float beforeInterruptedDrag = mesh.vertices.front().position.x;
+        SendMessageW(viewport.GetWindow(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(cancelX, cancelY));
+        SendMessageW(viewport.GetWindow(), WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(cancelMoveX, cancelMoveY));
+        assert(std::abs(mesh.vertices.front().position.x - beforeInterruptedDrag) > 1.0e-4f);
+        SendMessageW(viewport.GetWindow(), WM_CAPTURECHANGED, 0, 0);
+        assert(std::abs(mesh.vertices.front().position.x - beforeInterruptedDrag) < 1.0e-5f);
+        if (GetCapture() == viewport.GetWindow()) ReleaseCapture();
+
         // Corrupt topology must be rejected, never dereferenced by edge/face picking.
         mesh.ClearSelection();
         mesh.SetSelectionMode(Modeling::SelectionMode::Edge);
