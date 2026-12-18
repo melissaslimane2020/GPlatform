@@ -26,7 +26,7 @@ int main()
     // Reparenting an ancestor beneath its descendant would create a cycle.
     Require(!relationships.SetOwner(root, optic));
     Require(relationships.GetOwner(weapon) == root);
-    Require(!relationships.SetOwner(mission, weapon)); // only one owner
+    Require(!relationships.SetOwner(weapon, mission)); // an entity cannot have two owners
 
     Require(relationships.AddDependency(mission, weapon, "loadout"));
     Require(relationships.AddDependency(mission, target, "objective"));
@@ -51,9 +51,9 @@ int main()
     Require(relationships.AddReference(mission, transient, "temporary"));
     const auto transientHandle = world.GetHandle(transient);
     Require(world.DestroyEntity(transientHandle));
-    Require(relationships.Outgoing(mission, EntityRelationshipKind::Reference).empty());
     const auto replacement = world.CreateEntity("Replacement", transient);
     Require(replacement == transient);
+    // First graph access happens only after the numeric ID has been reused.
     Require(relationships.Outgoing(mission, EntityRelationshipKind::Reference).empty());
 
     // A failed rebind must preserve the previous valid owner relationship.
@@ -65,6 +65,7 @@ int main()
     Require(!relationships.SetOwner(branch, leaf));
     Require(relationships.GetOwner(branch) == alternateOwner);
     Require(relationships.GetOwner(leaf) == branch);
+    Require(relationships.DestroyOwnedSubtree(alternateOwner));
 
     Require(relationships.DestroyOwnedSubtree(root));
     Require(!world.FindEntity(root) && !world.FindEntity(weapon) && !world.FindEntity(optic));
