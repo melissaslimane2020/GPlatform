@@ -5,6 +5,8 @@
 #include <cmath>
 #include <sstream>
 #include <utility>
+#include <vector>
+#include <cstring>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <vulkan/vulkan.h>
