@@ -77,9 +77,9 @@ namespace GPlatform::Scene
             for (const auto& consumer : m_consumers)
             {
                 result.consumers.push_back(SceneRuntimeSyncConsumerDiagnostics{
-                    consumer.id, consumer.name, consumer.cursor, consumer.generation,
-                    consumer.retryCount, consumer.lastFailureFrame, consumer.initialized,
-                    consumer.lastFailure.empty(), consumer.lastFailure});
+                    consumer.id, consumer.name, consumer.worldId, consumer.cursor,
+                    consumer.generation, consumer.retryCount, consumer.lastFailureFrame,
+                    consumer.initialized, consumer.lastFailure.empty(), consumer.lastFailure});
             }
             return result;
         }
@@ -115,7 +115,7 @@ namespace GPlatform::Scene
                 for (const auto& consumer : m_consumers)
                 {
                     const auto plan = SceneRuntimeSyncRecovery::Prepare(world, consumer.cursor,
-                        consumer.initialized, consumer.generation, sceneGeneration);
+                        consumer.initialized, consumer.generation, sceneGeneration, consumer.worldId);
                     if (plan.fullResynchronization)
                     {
                         needsSnapshot = true;
@@ -157,7 +157,7 @@ namespace GPlatform::Scene
             for (auto& consumer : m_consumers)
             {
                 auto plan = SceneRuntimeSyncRecovery::Prepare(world, consumer.cursor,
-                    consumer.initialized, consumer.generation, sceneGeneration);
+                    consumer.initialized, consumer.generation, sceneGeneration, consumer.worldId);
                 if (!plan.fullResynchronization && plan.changes.changes.empty())
                     continue;
 
@@ -181,6 +181,7 @@ namespace GPlatform::Scene
                     consumer.callback(world, context);
                     consumer.cursor = context.changes.nextCursor;
                     consumer.generation = sceneGeneration;
+                    consumer.worldId = world.GetWorldId();
                     consumer.initialized = true;
                     consumer.lastFailure.clear();
                     Increment(m_stats.deliveredBatches);
@@ -212,7 +213,8 @@ namespace GPlatform::Scene
             bool allConsumersOnGeneration = true;
             for (const auto& consumer : m_consumers)
             {
-                if (!consumer.initialized || consumer.generation != sceneGeneration)
+                if (!consumer.initialized || consumer.generation != sceneGeneration ||
+                    consumer.worldId != world.GetWorldId())
                 {
                     allConsumersOnGeneration = false;
                     break;
@@ -236,6 +238,7 @@ namespace GPlatform::Scene
             std::uint64_t retryCount = 0;
             std::uint64_t lastFailureFrame = 0;
             std::string lastFailure;
+            std::uint64_t worldId = 0;
         };
 
         std::vector<ConsumerRecord> m_consumers;

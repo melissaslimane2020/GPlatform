@@ -18,6 +18,7 @@ namespace GPlatform::Scene
         None,
         InitialRegistration,
         SceneGenerationChanged,
+        WorldIdentityChanged,
         JournalGap
     };
 

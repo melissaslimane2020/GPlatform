@@ -37,7 +37,7 @@ The coordinator validates the observable version boundary, but cannot inspect a 
 - Each consumer owns an independent journal cursor.
 - First delivery and every scene-generation change trigger full synchronization.
 - Normal frames deliver only complete records returned by `World::ReadChangesSince`.
-- An expired/incomplete cursor forces full synchronization; the recovery reason is exposed in the context.
+- A changed World identity, even if a caller reuses the same scene generation, forces full synchronization; the recovery reason is exposed in the context.\n- An expired/incomplete cursor forces full synchronization; the recovery reason is exposed in the context.
 - A throwing consumer does not advance its cursor. Its batch is retried on a later frame, and consumers must be idempotent because a callback may have partially applied work before throwing.
 - A failed snapshot provider is isolated from incremental consumers. Consumers requiring full synchronization remain unacknowledged and retry on the next frame.
 - The coordinator acknowledges only the prefix reached by every active consumer. With no registered consumers, it acknowledges the current journal cursor; a later consumer starts with full synchronization.

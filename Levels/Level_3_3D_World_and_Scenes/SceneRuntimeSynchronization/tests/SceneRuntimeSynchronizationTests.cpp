@@ -11,6 +11,15 @@ using namespace GPlatform::Scene;
 
 int main()
 {
+    // World identity is part of the consumer version contract even when a
+    // caller accidentally reuses the same scene generation for another World.
+    World previousWorld;
+    World replacementWorld;
+    const auto identityRecovery = SceneRuntimeSyncRecovery::Prepare(
+        replacementWorld, 0, true, 12, 12, previousWorld.GetWorldId());
+    if (!identityRecovery.fullResynchronization ||
+        identityRecovery.reason != SceneRuntimeSyncRecoveryReason::WorldIdentityChanged)
+        return 16;
     SceneManager scenes;
     Scene& firstScene = scenes.NewScene(L"Runtime Sync Test");
     SystemScheduler scheduler;

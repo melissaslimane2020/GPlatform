@@ -2,6 +2,7 @@
 
 #include "GPlatform/Scene/SceneRuntimeSyncTypes.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -12,6 +13,7 @@ namespace GPlatform::Scene
     {
         std::uint64_t id = 0;
         std::string name;
+        std::uint64_t worldId = 0;
         std::uint64_t acknowledgedCursor = 0;
         std::uint64_t sceneGeneration = 0;
         std::uint64_t retryCount = 0;

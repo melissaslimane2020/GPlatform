@@ -18,7 +18,8 @@ namespace GPlatform::Scene
     public:
         [[nodiscard]] static SceneRuntimeSyncRecoveryPlan Prepare(
             const World& world, std::uint64_t consumerCursor, bool initialized,
-            std::uint64_t consumerGeneration, std::uint64_t sceneGeneration)
+            std::uint64_t consumerGeneration, std::uint64_t sceneGeneration,
+            std::uint64_t consumerWorldId)
         {
             SceneRuntimeSyncRecoveryPlan plan;
             if (!initialized)
@@ -30,6 +31,11 @@ namespace GPlatform::Scene
             {
                 plan.fullResynchronization = true;
                 plan.reason = SceneRuntimeSyncRecoveryReason::SceneGenerationChanged;
+            }
+            else if (consumerWorldId != world.GetWorldId())
+            {
+                plan.fullResynchronization = true;
+                plan.reason = SceneRuntimeSyncRecoveryReason::WorldIdentityChanged;
             }
             else
             {
