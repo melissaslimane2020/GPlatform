@@ -35,7 +35,7 @@ namespace GPlatform::Editor
             BaselineMetricsBrowse, CandidateMetricsEdit, CandidateMetricsBrowse,
             CompareMetrics, VisualBaselineEdit, VisualBaselineBrowse, CaptureBaseline,
             VisualCandidateEdit, VisualCandidateBrowse, CaptureCandidate, CompareVisual,
-            OpenOperationLog, CancelOperation, StatusText,
+            OpenOperationLog, CancelOperation, StatusText, OpenAndroidStudio,
             ValidationLockEdit, ValidationLockBrowse, ValidationArchiveEdit, ValidationArchiveBrowse,
             ValidationLicenseEdit, ValidationLicenseBrowse, ValidationSessionEdit, ValidationSessionBrowse,
             BeginValidationSession, EndValidationSession
@@ -45,7 +45,7 @@ namespace GPlatform::Editor
         {
             None, Devices, Device, Deploy, Doctor, Begin, Launch, Complete,
             CompareMetrics, CaptureBaseline, CaptureCandidate, CompareVisual,
-            ValidationBegin, ValidationEnd
+            ValidationBegin, ValidationEnd, OpenStudio
         };
 
         struct WindowState
@@ -293,6 +293,22 @@ namespace GPlatform::Editor
             state.operation = Operation::None;
         }
 
+        void OpenAndroidStudio(WindowState& state)
+        {
+            const auto project = ReadPath(state.window, ProjectEdit);
+            if (project.empty())
+            {
+                SetStatus(state, L"Select an existing generated Android Gradle project first.");
+                return;
+            }
+            if (ReadPath(state.window, WorkspaceEdit).empty())
+                WriteText(state.window, WorkspaceEdit,
+                    (project / L".gplatform-profiler-workspace").wstring());
+            (void)Start(state, Operation::OpenStudio,
+                Script(state, L"gplatform_android_exporter.py"),
+                { L"--open-existing", project.wstring() });
+        }
+
         void RefreshDevices(WindowState& state)
         {
             auto args = ProjectArgs(state);
@@ -514,10 +530,11 @@ namespace GPlatform::Editor
             AddLabel(window, L"Resolution", 695, 213, 80);
             AddEdit(window, ResolutionEdit, L"1920x1080", 775, 210, 180);
 
-            AddButton(window, ApaDoctor, L"APA Preflight", 18, 247, 120);
-            AddButton(window, BeginApaSession, L"Prepare APA Session", 145, 247, 150);
-            AddButton(window, LaunchApa, L"Launch APA", 302, 247, 120);
-            AddButton(window, CompleteApaSession, L"Complete Session", 429, 247, 150);
+            AddButton(window, OpenAndroidStudio, L"Open in Android Studio", 18, 247, 140);
+            AddButton(window, ApaDoctor, L"APA Preflight", 165, 247, 120);
+            AddButton(window, BeginApaSession, L"Prepare APA Session", 292, 247, 150);
+            AddButton(window, LaunchApa, L"Launch APA", 449, 247, 120);
+            AddButton(window, CompleteApaSession, L"Complete Session", 576, 247, 150);
 
             AddLabel(window, L"APA session JSON", 18, 283, 145);
             state.sessionEdit = AddEdit(window, SessionEdit, L"", 165, 280, 680);
@@ -609,6 +626,7 @@ namespace GPlatform::Editor
                     return 0;
                 }
                 case WorkspaceBrowse: BrowsePath(window, WorkspaceEdit, true, L"Select APA session and capture workspace"); return 0;
+                case OpenAndroidStudio: OpenAndroidStudio(*state); return 0;
                 case RefreshDevices: RefreshDevices(*state); return 0;
                 case InspectDevice: InspectDevice(*state); return 0;
                 case DeployProfile: DeployProfile(*state); return 0;
