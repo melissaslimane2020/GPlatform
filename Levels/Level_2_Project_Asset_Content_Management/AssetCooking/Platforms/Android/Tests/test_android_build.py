@@ -76,7 +76,9 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             apk = Path(temporary) / "game.apk"
             apk.write_bytes(b"apk")
-            output = ("package: name='com.example.game' versionCode='1'\n"
+            output = ("package: name='com.example.game' versionCode='1' versionName='1.0'\n"
+                      "sdkVersion:'29'\n"
+                      "targetSdkVersion:'36'\n"
                       "uses-permission: name='android.permission.INTERNET'\n")
             completed = subprocess.CompletedProcess(["aapt2"], 0, output, "")
             with mock.patch.object(build, "_run", return_value=completed):
