@@ -1,0 +1,20 @@
+#!/bin/sh
+# GPlatform-generated Gradle Wrapper launcher. The official, checksum-pinned
+# Gradle Wrapper JAR is installed by the exporter; no global Gradle is used.
+set -eu
+APP_HOME=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+if [ -n "${JAVA_HOME:-}" ]; then
+  JAVACMD="$JAVA_HOME/bin/java"
+else
+  JAVACMD=$(command -v java || true)
+fi
+if [ -z "${JAVACMD:-}" ] || [ ! -x "$JAVACMD" ]; then
+  echo "ERROR: JDK 17 is required. Set JAVA_HOME or put java on PATH." >&2
+  exit 1
+fi
+WRAPPER_JAR="$APP_HOME/gradle/wrapper/gradle-wrapper.jar"
+if [ ! -s "$WRAPPER_JAR" ]; then
+  echo "ERROR: verified Gradle Wrapper JAR is missing. Regenerate this project with the GPlatform Android exporter." >&2
+  exit 1
+fi
+exec "$JAVACMD" -classpath "$WRAPPER_JAR" org.gradle.wrapper.GradleWrapperMain "$@"
