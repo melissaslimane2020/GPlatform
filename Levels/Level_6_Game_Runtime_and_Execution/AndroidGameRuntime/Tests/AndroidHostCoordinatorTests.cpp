@@ -1,0 +1,28 @@
+#include <GPlatform/Runtime/Android/AndroidHostCoordinator.hpp>
+#include <cstdlib>
+#include <iostream>
+using namespace GPlatform::Runtime::Android;
+namespace {
+int failures=0;
+#define CHECK(x) do { if(!(x)){std::cerr<<"FAIL " #x " line "<<__LINE__<<'\n';++failures;} } while(false)
+struct Session final : IAndroidGameSession { int starts=0,pauses=0,resumes=0,stops=0,frames=0; bool Start() noexcept override{++starts;return true;} void Pause() noexcept override{++pauses;} void Resume() noexcept override{++resumes;} void Stop() noexcept override{++stops;} bool AdvanceFrame(double) noexcept override{++frames;return true;} };
+struct Renderer final : IAndroidRendererHost { int attaches=0,detaches=0,renders=0; bool AttachWindow(void* w,std::uint64_t) noexcept override{++attaches;return w!=nullptr;} void DetachWindow(std::uint64_t) noexcept override{++detaches;} bool RenderFrame() noexcept override{++renders;return true;} };
+struct Audio final : IAndroidAudioHost { int starts=0,pauses=0,resumes=0,stops=0; bool Start() noexcept override{++starts;return true;} void Pause() noexcept override{++pauses;} void Resume() noexcept override{++resumes;} void Stop() noexcept override{++stops;} };
+}
+int main(){
+ Session s; Renderer r; Audio a; AndroidHostCoordinator host(s,r,a);
+ CHECK(!host.OnFrame(1.0));
+ CHECK(host.Apply(LifecycleEvent::SurfaceCreated,reinterpret_cast<void*>(1)));
+ CHECK(host.Apply(LifecycleEvent::Start)); CHECK(host.Apply(LifecycleEvent::Resume));
+ CHECK(host.SessionStarted() && s.starts==1 && a.starts==1);
+ CHECK(host.OnFrame(1.0/60.0) && s.frames==1 && r.renders==1);
+ CHECK(host.Apply(LifecycleEvent::Pause)); CHECK(!host.OnFrame(1.0/60.0));
+ CHECK(host.Apply(LifecycleEvent::Resume)); CHECK(s.starts==1 && s.resumes==1 && a.resumes==1);
+ CHECK(host.Apply(LifecycleEvent::SurfaceDestroyed)); CHECK(!host.OnFrame(1.0/60.0));
+ CHECK(host.Apply(LifecycleEvent::SurfaceCreated,reinterpret_cast<void*>(2)));
+ CHECK(host.State().surfaceGeneration==2 && host.OnFrame(1.0/60.0));
+ CHECK(host.Apply(LifecycleEvent::Destroy)); CHECK(s.stops==1 && a.stops==1);
+ CHECK(!host.Apply(LifecycleEvent::Start) && !host.OnFrame(1.0/60.0));
+ if(failures){std::cerr<<failures<<" failed\n";return EXIT_FAILURE;}
+ std::cout<<"Android host coordinator checks passed\n";return EXIT_SUCCESS;
+}
