@@ -1303,3 +1303,131 @@ int main()
     std::filesystem::remove_all(root, error);
     return 0;
 }
+
+
+    // A committed file disappearing outside the transaction is a version conflict:
+    // Undo must refuse to overwrite or recreate data when the post-image no longer
+    // matches the committed generation.
+    const auto lostCommittedRoot = root / L"LostCommittedFile";
+    std::filesystem::create_directories(lostCommittedRoot, error);
+    Require(!error, "Could not create lost-committed-file project.");
+    const auto lostCommittedFile = lostCommittedRoot / L"document.bin";
+    {
+        std::ofstream file(lostCommittedFile, std::ios::binary | std::ios::trunc);
+        file << "before-lost-file";
+        Require(static_cast<bool>(file), "Could not create lost-file pre-image.");
+    }
+    Require(ProjectFileTransactionStore::Begin(lostCommittedRoot, {L"document.bin"}),
+        "Could not begin lost-committed-file transaction.");
+    {
+        std::ofstream file(lostCommittedFile, std::ios::binary | std::ios::trunc);
+        file << "committed-file-generation";
+        Require(static_cast<bool>(file), "Could not write lost-file committed generation.");
+    }
+    Require(ProjectFileTransactionStore::Commit(lostCommittedRoot),
+        "Could not commit lost-file transaction.");
+    std::filesystem::remove(lostCommittedFile, error);
+    Require(!error && !std::filesystem::exists(lostCommittedFile),
+        "Could not simulate external loss of the committed file.");
+    Require(!ProjectFileTransactionStore::UndoLast(lostCommittedRoot),
+        "Undo recreated a committed file that disappeared outside the transaction.");
+    Require(!std::filesystem::exists(lostCommittedFile),
+        "Rejected Undo changed the externally missing file state.");
+
+    // A file that existed at Begin but is lost before Commit is a legitimate
+    // committed deletion. Undo must restore the exact captured pre-image.
+    const auto deletedDuringSaveRoot = root / L"DeletedDuringSave";
+    std::filesystem::create_directories(deletedDuringSaveRoot, error);
+    Require(!error, "Could not create deleted-during-save project.");
+    const auto deletedDuringSaveFile = deletedDuringSaveRoot / L"document.bin";
+    {
+        std::ofstream file(deletedDuringSaveFile, std::ios::binary | std::ios::trunc);
+        file << "durable-original-generation";
+        Require(static_cast<bool>(file), "Could not create deleted-during-save pre-image.");
+    }
+    Require(ProjectFileTransactionStore::Begin(deletedDuringSaveRoot, {L"document.bin"}),
+        "Could not begin deleted-during-save transaction.");
+    std::filesystem::remove(deletedDuringSaveFile, error);
+    Require(!error && !std::filesystem::exists(deletedDuringSaveFile),
+        "Could not simulate file loss during a transaction.");
+    Require(ProjectFileTransactionStore::Commit(deletedDuringSaveRoot),
+        "Could not commit transaction containing a deleted file.");
+    Require(ProjectFileTransactionStore::UndoLast(deletedDuringSaveRoot),
+        "Undo could not restore a file deleted during the committed transaction.");
+    {
+        std::ifstream file(deletedDuringSaveFile, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(file)),
+            std::istreambuf_iterator<char>());
+        Require(bytes == "durable-original-generation",
+            "Undo did not restore the exact pre-transaction bytes of the lost file.");
+    }
+
+    // A post-commit writer advancing the file generation invalidates the undo
+    // record. The conflicting writer's bytes must remain untouched.
+    const auto versionConflictRoot = root / L"VersionConflict";
+    std::filesystem::create_directories(versionConflictRoot, error);
+    Require(!error, "Could not create version-conflict project.");
+    const auto versionConflictFile = versionConflictRoot / L"document.bin";
+    {
+        std::ofstream file(versionConflictFile, std::ios::binary | std::ios::trunc);
+        file << "generation-zero";
+        Require(static_cast<bool>(file), "Could not create version-conflict pre-image.");
+    }
+    Require(ProjectFileTransactionStore::Begin(versionConflictRoot, {L"document.bin"}),
+        "Could not begin version-conflict transaction.");
+    {
+        std::ofstream file(versionConflictFile, std::ios::binary | std::ios::trunc);
+        file << "generation-one-committed";
+        Require(static_cast<bool>(file), "Could not write committed version-conflict generation.");
+    }
+    Require(ProjectFileTransactionStore::Commit(versionConflictRoot),
+        "Could not commit version-conflict transaction.");
+    {
+        std::ofstream file(versionConflictFile, std::ios::binary | std::ios::trunc);
+        file << "generation-two-external-writer";
+        Require(static_cast<bool>(file), "Could not write external conflicting generation.");
+    }
+    Require(!ProjectFileTransactionStore::UndoLast(versionConflictRoot),
+        "Undo accepted a file generation that changed after commit.");
+    {
+        std::ifstream file(versionConflictFile, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(file)),
+            std::istreambuf_iterator<char>());
+        Require(bytes == "generation-two-external-writer",
+            "Rejected version-conflict Undo overwrote the external writer's generation.");
+    }
+
+    // Recovery must fail closed when a PREPARED transaction has lost its
+    // pre-image. It must not delete or partially rewrite the still-present target.
+    const auto failedRecoveryRoot = root / L"MissingRecoveryPreimage";
+    std::filesystem::create_directories(failedRecoveryRoot, error);
+    Require(!error, "Could not create missing-recovery-preimage project.");
+    const auto failedRecoveryFile = failedRecoveryRoot / L"document.bin";
+    {
+        std::ofstream file(failedRecoveryFile, std::ios::binary | std::ios::trunc);
+        file << "recovery-before";
+        Require(static_cast<bool>(file), "Could not create recovery pre-image.");
+    }
+    Require(ProjectFileTransactionStore::Begin(failedRecoveryRoot, {L"document.bin"}),
+        "Could not begin missing-recovery-preimage transaction.");
+    {
+        std::ofstream file(failedRecoveryFile, std::ios::binary | std::ios::trunc);
+        file << "interrupted-uncommitted-write";
+        Require(static_cast<bool>(file), "Could not write interrupted recovery target.");
+    }
+    const auto missingPreimage = failedRecoveryRoot / L".gplatform" /
+        L"transactions" / L"current" / L"before" / L"0.bin";
+    std::filesystem::remove(missingPreimage, error);
+    Require(!error && !std::filesystem::exists(missingPreimage),
+        "Could not simulate loss of the transaction recovery pre-image.");
+    Require(!ProjectFileTransactionStore::Recover(failedRecoveryRoot),
+        "Recovery succeeded after its required pre-image was lost.");
+    Require(ProjectFileTransactionStore::HasPending(failedRecoveryRoot),
+        "Failed recovery discarded the pending journal needed for diagnosis or retry.");
+    {
+        std::ifstream file(failedRecoveryFile, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(file)),
+            std::istreambuf_iterator<char>());
+        Require(bytes == "interrupted-uncommitted-write",
+            "Failed recovery modified the target despite a missing pre-image.");
+    }
