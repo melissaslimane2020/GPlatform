@@ -43,6 +43,8 @@ class AndroidToolchainTests(unittest.TestCase):
             "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.6.0-bin.zip\n"
         )
         (self.project / "gradlew").write_text("test wrapper")
+        if sys.platform != "win32":
+            (self.project / "gradlew").chmod(0o755)
         (self.project / "build.gradle.kts").write_text(
             'plugins { id("com.android.application") version "9.4.0" apply false }\n'
         )
