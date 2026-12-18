@@ -219,7 +219,52 @@ int main()
     assert(cancelled.status == DependencyAnalysisStatus::Cancelled);
     assert(cancelled.graph.empty());
 
-    assert(!registry.Register(AssetType::Model, {}));
+    // Model extensions outside Assimp's advertised importer set must fail before
+    // attempting a read, rather than being treated as arbitrary Assimp input.
+    {
+        std::ofstream(root / "unsupported.model_extension_xyz") << "not a model";
+        dependencies = { { "stale.bin", "stale" } };
+        error.clear();
+        assert(!registry.Extract(AssetType::Model, root, root / "unsupported.model_extension_xyz", dependencies, error));
+        assert(error.find("Unsupported model file extension") != std::string::npos);
+        assert(dependencies.empty());
+    }
+
+    // Every built-in asset category has an explicit registration policy:
+    // Model, Material, Shader, Texture are supported; the remaining categories
+    // fail closed rather than being silently treated as dependency-free.
+    for (const auto unsupportedType : { AssetType::Audio, AssetType::Video, AssetType::NativeMesh, AssetType::Unknown })
+    {
+        dependencies = { { "stale.bin", "stale" } };
+        error.clear();
+        assert(!registry.Extract(unsupportedType, root, root / "missing.asset", dependencies, error));
+        assert(!error.empty());
+        assert(dependencies.empty());
+    }
+
+    // Duplicate registration and cross-API collisions are rejected in both
+    // directions, while new types can be registered once.
+    const DependencyExtractorRegistry::Extractor legacyExtractor =
+        [](const auto&, const auto&, auto&, auto&) { return true; };
+    const DependencyExtractorRegistry::SecureExtractor secureExtractor =
+        [](const auto&, const auto&, const auto&, auto, auto&, auto&) { return true; };
+    for (const auto builtInType : { AssetType::Model, AssetType::Material, AssetType::Shader, AssetType::Texture })
+    {
+        assert(!registry.Register(builtInType, legacyExtractor));
+        assert(!registry.RegisterSecure(builtInType, secureExtractor));
+    }
+    assert(!registry.Register(AssetType::Audio, {}));
+    assert(!registry.RegisterSecure(AssetType::Video, {}));
+    assert(registry.Register(AssetType::Audio, legacyExtractor));
+    assert(!registry.Register(AssetType::Audio, legacyExtractor));
+    assert(!registry.RegisterSecure(AssetType::Audio, secureExtractor));
+    assert(registry.RegisterSecure(AssetType::Video, secureExtractor));
+    assert(!registry.RegisterSecure(AssetType::Video, secureExtractor));
+    assert(!registry.Register(AssetType::Video, legacyExtractor));
+    assert(registry.RegisterSecure(AssetType::NativeMesh, secureExtractor));
+    assert(!registry.Register(AssetType::NativeMesh, secureExtractor));
+    assert(!registry.Register(AssetType::NativeMesh, legacyExtractor));
+
     std::filesystem::remove_all(root, ec);
     return 0;
 }
