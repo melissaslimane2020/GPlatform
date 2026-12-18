@@ -24,6 +24,7 @@
 18. [17 - دليل Android Emulator: إنشاء الأجهزة الافتراضية وإدارة AVD والاختبار الإنتاجي والتكامل مع مستويات GPlatform](17_Android_Emulator_Integration_and_Production_Testing_Guide.md)
 
 19. [18 - دليل Android GameActivity: ربط دورة حياة Android بمحرك GPlatform الأصلي والتكامل الإنتاجي مع المستويات](18_Android_GameActivity_Native_Runtime_Integration_and_Production_Guide.md)
+20. [19 - دليل Vulkan SDK وأدوات Shader: بناء SPIR-V والتحقق والتكامل الإنتاجي مع Level 2 وLevel 5](19_Vulkan_SDK_and_Android_Shader_Toolchain_Production_Guide.md)
 
 ## مبدأ أساسي
 
