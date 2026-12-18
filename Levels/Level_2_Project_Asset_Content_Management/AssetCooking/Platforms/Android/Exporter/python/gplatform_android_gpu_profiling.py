@@ -82,6 +82,12 @@ def load_session(path: Path) -> dict[str, Any]:
 
 
 def resolve_agi(explicit_path: Path | None, supplied_version: str | None = None) -> dict[str, Any]:
+    host_os = platform.system()
+    if host_os not in ("Windows", "Darwin", "Linux"):
+        return {"status": "UnsupportedHost", "path": None, "version": None,
+                "versionStatus": "unknown", "sha256": None,
+                "host": {"os": host_os, "architecture": platform.machine()},
+                "remediation": "AGI host support is limited to Windows, macOS and Linux."}
     candidates: list[Path] = []
     if explicit_path is not None:
         candidates.append(explicit_path.expanduser())
