@@ -205,6 +205,9 @@ def build_manifest(libraries_root: Path, symbols_root: Path, *, variant: str,
                 "symbolsSha256": sha256(symbol_data),
                 "symbolsHaveDwarfDebugInfo": True
             })
+    discovered_abis = {entry["abi"] for entry in entries}
+    require(discovered_abis == selected_abis,
+            f"Native library ABI inventory mismatch: requested={sorted(selected_abis)}, discovered={sorted(discovered_abis)}")
     require(entries, "No Android native shared libraries were found under the ABI-scoped libraries root")
     return {
         "schema": SCHEMA,
