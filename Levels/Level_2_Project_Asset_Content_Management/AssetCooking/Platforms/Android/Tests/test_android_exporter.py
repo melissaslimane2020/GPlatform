@@ -199,6 +199,7 @@ class AndroidExporterTests(unittest.TestCase):
         gradle_app = (output / "app/build.gradle.kts").read_text()
         self.assertIn('ndkVersion = "28.2.13676358"', gradle_app)
         self.assertIn('create("profile") { initWith(getByName("release")); isDebuggable = false;', gradle_app)
+        self.assertIn('cppFlags += "-DGPLATFORM_GPU_PROFILING=1"', gradle_app)
         self.assertIn('buildToolsVersion = "36.0.0"', gradle_app)
         self.assertIn('androidx.games:games-activity:4.4.2', gradle_app)
         root_gradle = (output / "build.gradle.kts").read_text()
