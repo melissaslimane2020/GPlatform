@@ -4,15 +4,22 @@ The host-side generator extends the existing AssetCooking owner. It is not a sec
 
 ## Executable components
 
+- python/compose_android_export_manifest.py: converts the existing Level 2 gplatform.export-manifest.v1 output plus an Android profile into gplatform.android-export.v1. It preserves the Level 2 dependency closure and calculates its canonical digest.
 - python/gplatform_android_exporter.py: validates the versioned export manifest, verifies SHA-256/byte sizes, rejects path traversal and ABI-map mismatches, stages a standalone Gradle application project atomically, copies only declared assets/native libraries/shaders, writes device-side runtime/shader manifests, reports toolchain readiness and optionally opens Android Studio.
 - schema/gplatform-android-export-manifest.v1.schema.json: JSON Schema 2020-12 for gplatform.android-export.v1.
 - ../Tests/test_android_exporter.py: host-side contract/generator tests using Python 3.10+ standard library only.
 
 ## Invocation
 
-Generate only:
+First compose the Android manifest from the existing Level 2 project export and a selected Android profile:
 
-python gplatform_android_exporter.py <manifest.json> --output <generated-project>
+python compose_android_export_manifest.py <GPlatformExportManifest.json> <android-profile.json> --asset-root <workspace/assets> --output <workspace/android-export.json>
+
+The export workspace must contain assets/, native/ and shaders/ beneath the Android manifest directory. The Android profile points to nativeArtifactsRoot=native and shaderArtifactsRoot=shaders.
+
+Then generate the standalone Gradle project:
+
+python gplatform_android_exporter.py <workspace/android-export.json> --output <generated-project>
 
 Open Android Studio only after explicit user action:
 
@@ -33,7 +40,7 @@ ANDROID_STUDIO may point to the executable or installation directory. Otherwise 
 
 ## Cross-level ownership
 
-- Level 2 produces the manifest from the validated project/asset snapshot, cooks/stages assets, selects ABI-specific runtime artifacts, generates the project and reports build/toolchain status.
+- Level 2 ProjectExportService produces the generic project manifest and dependency closure. The Android manifest composer adds the explicit Android profile, ABI/runtime artifact map, renderer/shader metadata and cross-level identities. The generator then stages the Gradle project and reports build/toolchain status.
 - Level 5 contributes renderer backend/capabilities, native renderer libraries and backend-specific shader artifacts.
 - Level 6 contributes runtime API/host contract and native runtime libraries. The generated GameActivity class is application glue, not the runtime.
 - Level 7 contributes native audio backend artifacts.
