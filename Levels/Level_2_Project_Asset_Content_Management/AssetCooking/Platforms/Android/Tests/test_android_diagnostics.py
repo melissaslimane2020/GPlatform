@@ -10,6 +10,7 @@ CMAKE = (TEMPLATE / "app/src/main/cpp/CMakeLists.txt").read_text(encoding="utf-8
 HOST = (TEMPLATE / "app/src/main/cpp/GameActivityHost.cpp").read_text(encoding="utf-8")
 DIAGNOSTICS = (TEMPLATE / "app/src/main/cpp/GPlatformAndroidDiagnostics.cpp").read_text(encoding="utf-8")
 HEADER = (TEMPLATE / "app/src/main/cpp/GPlatformAndroidDiagnostics.hpp").read_text(encoding="utf-8")
+PROFILE_MANIFEST = (TEMPLATE / "app/src/profile/AndroidManifest.xml").read_text(encoding="utf-8")
 
 
 class AndroidDiagnosticsTemplateTests(unittest.TestCase):
@@ -18,6 +19,14 @@ class AndroidDiagnosticsTemplateTests(unittest.TestCase):
         debug_block = GRADLE.split("debug {", 1)[1].split("release {", 1)[0]
         self.assertNotIn("debugSymbolLevel", debug_block)
         self.assertIn('"-O0", "-g3"', debug_block)
+
+    def test_profile_variant_is_non_debuggable_and_profileable(self):
+        profile_block = GRADLE.split('create("profile") {', 1)[1].split("    }", 1)[0]
+        self.assertIn("isDebuggable = false", profile_block)
+        self.assertIn("isJniDebuggable = false", profile_block)
+        self.assertIn('debugSymbolLevel = "FULL"', profile_block)
+        self.assertIn('<profileable android:shell="true" />', PROFILE_MANIFEST)
+        self.assertNotIn("<profileable", (TEMPLATE / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8"))
 
     def test_release_retains_symbol_archive_configuration(self):
         release_block = GRADLE.split("release {", 1)[1].split("    }\n\n    packaging", 1)[0]
@@ -40,6 +49,7 @@ class AndroidDiagnosticsTemplateTests(unittest.TestCase):
                       "native_surface_created", "native_surface_destroyed"):
             self.assertIn(event, HOST)
         self.assertIn("ALooper_pollOnce", HOST)
+        self.assertIn('pthread_setname_np(pthread_self(), "GPlatform.Main")', HOST)
         self.assertNotIn("while (true)", HOST)
 
     def test_diagnostics_explicitly_excludes_realtime_callbacks(self):
