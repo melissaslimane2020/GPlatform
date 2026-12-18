@@ -53,6 +53,30 @@ int main(int argc,char** argv){
   Engine::EngineRuntime never_started;never_started.shutdown();assert(never_started.state()==Engine::EngineState::Stopped);
   return 0;
  }
+ if(mode=="pending-shutdown"){
+  struct ShutdownProbe final:Engine::ISubsystem{
+   std::vector<int>* order;
+   explicit ShutdownProbe(std::vector<int>* value):order(value){}
+   std::string_view name()const noexcept override{return "pending-work-owner";}
+   Engine::Result<void> initialize()override{return Engine::Result<void>::success();}
+   void update(double)override{}
+   void shutdown()noexcept override{order->push_back(3);}
+  };
+  Engine::EngineRuntime runtime;std::vector<int> order;std::atomic_bool entered{},release{};
+  assert(runtime.add_subsystem(std::make_unique<ShutdownProbe>(&order)));
+  assert(runtime.initialize(1));assert(runtime.start());
+  auto first=runtime.workers()->submit([&]{entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();order.push_back(1);});
+  while(!entered.load(std::memory_order_acquire))std::this_thread::yield();
+  auto second=runtime.workers()->submit([&]{order.push_back(2);});
+  std::thread closer([&]{runtime.shutdown();});
+  std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  release.store(true,std::memory_order_release);
+  closer.join();first.get();second.get();
+  assert(runtime.state()==Engine::EngineState::Stopped);
+  assert((order==std::vector<int>{1,2,3}));
+  runtime.shutdown();
+  return 0;
+ }
  if(mode=="unit"){Trace t;Engine::EngineRuntime e;assert(e.add_subsystem(make_probe("render",&t),{"assets"}));assert(e.add_subsystem(make_probe("assets",&t)));assert(e.add_subsystem(make_probe("audio",&t),{"assets"}));assert(e.initialize(1));assert((t.values==std::vector<std::string>{"init:assets","init:render","init:audio"}));assert(e.start());assert(e.tick());assert((std::vector<std::string>(t.values.end()-3,t.values.end())==std::vector<std::string>{"update:assets","update:render","update:audio"}));e.shutdown();assert((std::vector<std::string>(t.values.end()-3,t.values.end())==std::vector<std::string>{"stop:audio","stop:render","stop:assets"}));assert(e.state()==Engine::EngineState::Stopped);e.shutdown();return 0;}
  if(mode=="integration"){Trace t;Engine::EngineRuntime e;assert(e.add_subsystem(make_probe("consumer",&t),{"provider"}));assert(e.add_subsystem(make_probe("provider",&t)));assert(e.initialize(2));assert(e.start());assert(e.tick());e.shutdown();assert((t.values==std::vector<std::string>{"init:provider","init:consumer","update:provider","update:consumer","stop:consumer","stop:provider"}));return 0;}
  if(mode=="recovery"){Trace t;Engine::EngineRuntime e;assert(e.add_subsystem(make_probe("first",&t)));assert(e.add_subsystem(make_probe("broken",&t,nullptr,true),{"first"}));assert(!e.initialize(1));assert(e.state()==Engine::EngineState::Failed);assert((t.values==std::vector<std::string>{"init:first","init:broken","stop:broken","stop:first"}));e.shutdown();assert(e.state()==Engine::EngineState::Stopped);std::atomic_int updates{};Engine::EngineRuntime cascade;assert(cascade.set_fault_isolation_policy(Engine::FaultIsolationPolicy::QuarantineSubsystem));assert(cascade.add_subsystem(make_probe("provider",nullptr,&updates,false,true)));assert(cascade.add_subsystem(make_probe("consumer",nullptr,&updates),{"provider"}));assert(cascade.initialize(1));assert(cascade.start());assert(cascade.tick());assert(updates==1);assert(cascade.subsystem_health()[0]==Engine::SubsystemHealth::Quarantined);assert(cascade.subsystem_health()[1]==Engine::SubsystemHealth::Quarantined);cascade.shutdown();return 0;}
