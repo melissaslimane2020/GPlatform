@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for Android artifact inspection primitives."""
 from __future__ import annotations
+import hashlib
 import json
 import struct
 import tempfile
@@ -187,6 +188,63 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             }), encoding="utf-8")
             with self.assertRaises(build.BuildError):
                 build._discover_gradle_artifact(project, kind="aab", variant="release", abi=None)
+
+    def test_runtime_manifest_content_hashes_are_checked(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            entries = {
+                "assets/gplatform/assets/Textures/texture.bin": b"texture-data",
+                "assets/gplatform/project/Project.gproj": b"project-data",
+                "assets/gplatform/shaders/basic.spv": b"shader-data",
+                "lib/arm64-v8a/libgame.so": b"native-data",
+            }
+            with zipfile.ZipFile(Path(temporary) / "payload.zip", "w") as archive:
+                for name, data in entries.items():
+                    archive.writestr(name, data)
+            runtime = {
+                "assets": {"dependencies": [{
+                    "packagedPath": "assets/Textures/texture.bin",
+                    "sha256": hashlib.sha256(entries["assets/gplatform/assets/Textures/texture.bin"]).hexdigest(),
+                    "sizeBytes": len(entries["assets/gplatform/assets/Textures/texture.bin"])
+                }]},
+                "contentDocuments": [{
+                    "packagedPath": "project/Project.gproj",
+                    "sha256": hashlib.sha256(entries["assets/gplatform/project/Project.gproj"]).hexdigest()
+                }],
+                "shaderArtifacts": [{
+                    "path": "shaders/basic.spv",
+                    "sha256": hashlib.sha256(entries["assets/gplatform/shaders/basic.spv"]).hexdigest()
+                }],
+                "nativeLibraries": {"arm64-v8a": [{
+                    "name": "libgame.so",
+                    "sha256": hashlib.sha256(entries["lib/arm64-v8a/libgame.so"]).hexdigest()
+                }]}
+            }
+            with zipfile.ZipFile(Path(temporary) / "payload.zip") as archive:
+                report = build._verify_runtime_content(
+                    archive, set(archive.namelist()), runtime,
+                    module_prefix="assets/gplatform/", native_prefix="lib/",
+                    required_abis={"arm64-v8a"})
+            self.assertEqual(report["assets"], 1)
+            self.assertEqual(report["contentDocuments"], 1)
+            self.assertEqual(report["shaders"], 1)
+            self.assertEqual(len(report["nativeLibraries"]), 1)
+
+    def test_runtime_manifest_content_verification_rejects_missing_assets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive_path = Path(temporary) / "empty.zip"
+            with zipfile.ZipFile(archive_path, "w"):
+                pass
+            runtime = {
+                "assets": {"dependencies": [{"packagedPath": "assets/missing.bin", "sha256": "0" * 64}]},
+                "contentDocuments": [], "shaderArtifacts": [],
+                "nativeLibraries": {"arm64-v8a": [{"name": "libgame.so", "sha256": "0" * 64}]}
+            }
+            with zipfile.ZipFile(archive_path) as archive:
+                with self.assertRaises(build.BuildError):
+                    build._verify_runtime_content(
+                        archive, set(archive.namelist()), runtime,
+                        module_prefix="assets/gplatform/", native_prefix="lib/",
+                        required_abis={"arm64-v8a"})
 
     def test_aab_requires_explicit_bundletool_configuration(self):
         with tempfile.TemporaryDirectory() as temporary:
