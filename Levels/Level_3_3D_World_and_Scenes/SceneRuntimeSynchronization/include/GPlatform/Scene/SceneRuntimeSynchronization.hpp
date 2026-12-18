@@ -28,6 +28,7 @@ namespace GPlatform::Scene
         using Deadline = SceneRuntimeSyncDeadline;
         using ConsumerOptions = SceneRuntimeSyncConsumerOptions;
         using FailureKind = SceneRuntimeSyncFailureKind;
+        using ConsumerFailure = SceneRuntimeSyncConsumerFailure;
 
         SceneRuntimeSynchronization() = default;
         SceneRuntimeSynchronization(const SceneRuntimeSynchronization&) = delete;
@@ -45,8 +46,8 @@ namespace GPlatform::Scene
         }
 
         // Soft per-callback budget. Overruns are measured and reported through
-        // Diagnostics()/Stats(); delivery remains ordered and synchronous, with
-        // no implicit skipping, cancellation, or thread migration.
+        // Diagnostics()/Stats(); delivery remains ordered and synchronous.
+        // Explicit cancellation and per-consumer deadlines use ConsumerOptions.
         void SetSlowConsumerBudget(std::chrono::nanoseconds budget)
         {
             m_dispatcher.SetSlowConsumerBudget(budget);
