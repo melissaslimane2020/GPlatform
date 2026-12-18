@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Level 2 Android project generator. Standard-library only; no editor/runtime dependencies."""
 from __future__ import annotations
-import argparse, hashlib, html, json, os, platform, re, shutil, subprocess, sys, tempfile
+import argparse, hashlib, html, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path, PurePosixPath
 from gplatform_android_toolchain import ToolchainError, load_lock, resolve_toolchain
 
