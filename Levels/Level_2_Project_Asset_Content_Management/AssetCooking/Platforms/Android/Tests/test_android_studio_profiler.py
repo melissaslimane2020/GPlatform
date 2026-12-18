@@ -92,6 +92,7 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
             session_path = root / "session.json"
             profiler.atomic_json(session_path, {
                 "schema": profiler.SCHEMA, "status": "prepared",
+                "build": {}, "device": {}, "scenario": {},
                 "capabilities": {"powerRails": {"status": "not-verified",
                     "attribution": "unknown", "appExclusivePowerClaim": False}},
                 "artifacts": {"trace": None, "metrics": None}
@@ -114,6 +115,7 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
             session_path = root / "session.json"
             profiler.atomic_json(session_path, {
                 "schema": profiler.SCHEMA, "status": "prepared",
+                "build": {}, "device": {}, "scenario": {},
                 "capabilities": {"powerRails": {"status": "not-verified",
                     "attribution": "unknown", "appExclusivePowerClaim": False}},
                 "artifacts": {"trace": None, "metrics": None}
