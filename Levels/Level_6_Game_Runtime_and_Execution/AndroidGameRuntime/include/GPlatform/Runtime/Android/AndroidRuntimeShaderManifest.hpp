@@ -380,6 +380,15 @@ public:
                 error = "Runtime manifest renderer backend/capability contract is invalid.";
                 return false;
             }
+            std::unordered_set<std::string> uniqueRendererCapabilities;
+            for (const auto& value : *rendererCapabilities) {
+                const auto* capability = std::get_if<std::string>(&value.value);
+                if (!capability || capability->empty() || capability->size() > 128 ||
+                    !uniqueRendererCapabilities.emplace(*capability).second) {
+                    error = "Runtime renderer requiredCapabilities contains an invalid or duplicate value.";
+                    return false;
+                }
+            }
 
             const auto* android = shader_manifest_detail::Member(root, "android");
             const auto* applicationId = android
@@ -410,6 +419,11 @@ public:
                 ? std::get_if<shader_manifest_detail::JsonValue::Array>(&documentsValue->value) : nullptr;
             const auto* integration = shader_manifest_detail::Member(root, "integration");
             if (!applicationId || applicationId->empty() || !abis || abis->empty() ||
+                !std::all_of(abis->begin(), abis->end(), [](const auto& value) {
+                    const auto* abi = std::get_if<std::string>(&value.value);
+                    return abi && (*abi == "arm64-v8a" || *abi == "armeabi-v7a" ||
+                                   *abi == "x86" || *abi == "x86_64");
+                }) ||
                 !hostAbi || *hostAbi != GPLATFORM_ANDROID_RUNTIME_ABI_V1 ||
                 !assetAbi || *assetAbi != GPLATFORM_ANDROID_ASSET_API_V1 ||
                 !runtimeLibrary || *runtimeLibrary != "libgplatform_runtime.so" ||
