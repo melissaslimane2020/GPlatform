@@ -158,9 +158,12 @@ def validate(m, path):
             require(shader_path.suffix.casefold() == ".spv", "Vulkan shader artifacts must be SPIR-V .spv files")
             require(shader.get("interfaceContractSchema") == "gplatform.shader-interface-contract.v1" and
                     isinstance(shader.get("engineShaderAbiVersion"), str) and bool(shader["engineShaderAbiVersion"]) and
-                    isinstance(shader.get("interfaceContractSha256"), str) and
-                    re.fullmatch(r"[0-9a-f]{64}", shader["interfaceContractSha256"]) is not None,
-                    "Vulkan shader artifacts must include verified Level 5 ABI contract metadata")
+                    all(isinstance(shader.get(key), str) and DIGEST.fullmatch(shader[key]) for key in
+                        ("interfaceHash", "interfaceContractSha256", "compilerBinarySha256",
+                         "validatorBinarySha256", "reflectorBinarySha256")) and
+                    isinstance(shader.get("reflection"), dict) and
+                    shader.get("spirvVersion") in ("spv1.0", "spv1.3", "spv1.4", "spv1.5", "spv1.6"),
+                    "Vulkan shader artifacts must include verified Level 5 ABI/reflection/toolchain metadata")
         elif shader.get("backend") == "opengles":
             require(shader_path.suffix.casefold() == ".glsl", "OpenGL ES shader artifacts must be GLSL ES .glsl source files")
             require(shader.get("target") == "opengles3.0" and
