@@ -28,6 +28,7 @@
 #include "GPlatform/Audio/TimelineAudioMixer.hpp"
 
 #include <chrono>
+#include <exception>
 #include <atomic>
 #include <thread>
 #include <cmath>
@@ -322,17 +323,31 @@ namespace
             g_androidPackageExtractionWorker = std::jthread([package, extractedRoot, workspace](std::stop_token)
             {
                 std::string error;
-                bool succeeded = GPlatform::Project::AssetCooker::ExtractPackage(package, extractedRoot, &error);
-                if (succeeded)
+                bool succeeded = false;
+                try
                 {
-                    std::error_code directoryError;
-                    std::filesystem::create_directories(workspace / L"native", directoryError);
-                    if (!directoryError) std::filesystem::create_directories(workspace / L"shaders", directoryError);
-                    if (directoryError)
+                    succeeded = GPlatform::Project::AssetCooker::ExtractPackage(package, extractedRoot, &error);
+                    if (succeeded)
                     {
-                        succeeded = false;
-                        error = "Could not create native/shader artifact staging directories: " + directoryError.message();
+                        std::error_code directoryError;
+                        std::filesystem::create_directories(workspace / L"native", directoryError);
+                        if (!directoryError) std::filesystem::create_directories(workspace / L"shaders", directoryError);
+                        if (directoryError)
+                        {
+                            succeeded = false;
+                            error = "Could not create native/shader artifact staging directories: " + directoryError.message();
+                        }
                     }
+                }
+                catch (const std::exception& exception)
+                {
+                    error = exception.what();
+                    succeeded = false;
+                }
+                catch (...)
+                {
+                    error = "Unknown exception during Android package extraction.";
+                    succeeded = false;
                 }
                 g_androidPackageExtractionError = std::move(error);
                 g_androidPackageExtractionSucceeded.store(succeeded, std::memory_order_relaxed);
