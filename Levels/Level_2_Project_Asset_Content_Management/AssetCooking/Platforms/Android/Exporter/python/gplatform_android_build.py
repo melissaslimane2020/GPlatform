@@ -38,17 +38,17 @@ def _run(command: list[str], *, cwd: Path, env: dict, timeout: int) -> subproces
 
 def _gradle_jvm_metadata(output: str, expected_major: int) -> dict:
     """Validate the JVM selected by the actual generated Gradle Wrapper invocation."""
-    launcher = re.search(r"^Launcher JVM:\\s*(.+)$", output, re.MULTILINE)
-    daemon = re.search(r"^Daemon JVM:\\s*(.+)$", output, re.MULTILINE)
+    launcher = re.search(r"^Launcher JVM:\s*(.+)$", output, re.MULTILINE)
+    daemon = re.search(r"^Daemon JVM:\s*(.+)$", output, re.MULTILINE)
     require(launcher is not None, "Gradle --version did not report its Launcher JVM")
     require(daemon is not None, "Gradle --version did not report its Daemon JVM criteria")
-    launcher_major = re.match(r"(\\d+)", launcher.group(1).strip())
-    daemon_major = re.search(r"(?:Java\\s+)?(\\d+)(?:\\.\\d+)?", daemon.group(1))
+    launcher_major = re.match(r"(\d+)", launcher.group(1).strip())
+    daemon_major = re.search(r"(?:Java\s+)?(\d+)(?:\.\d+)?", daemon.group(1))
     require(launcher_major is not None and int(launcher_major.group(1)) == expected_major,
             f"Gradle Wrapper Launcher JVM does not match locked JDK {expected_major}: {launcher.group(1)}")
     require(daemon_major is not None and int(daemon_major.group(1)) == expected_major,
             f"Gradle Daemon JVM criteria do not match locked JDK {expected_major}: {daemon.group(1)}")
-    gradle_version = re.search(r"^Gradle\\s+([0-9.]+)", output, re.MULTILINE)
+    gradle_version = re.search(r"^Gradle\s+([0-9.]+)", output, re.MULTILINE)
     return {
         "gradleVersion": gradle_version.group(1) if gradle_version else None,
         "launcherJvm": launcher.group(1).strip(),
