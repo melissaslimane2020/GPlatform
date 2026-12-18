@@ -214,11 +214,11 @@ See [07_AGP_Production_Integration.md](../IDE/AndroidStudio/DOC/07_AGP_Productio
 
 ## LLDB native debugging and symbol integrity
 
-The Level 2 resolver now reports the NDK-host LLDB executable as the optional
-`android-lldb` component and the NDK `ndk-stack` entrypoint as
-`android-ndk-stack`. It resolves both from the exact selected NDK host prebuilt
-or NDK root, never from an arbitrary global PATH entry. The LLDB check invokes
-`lldb --version`; it proves that the host debugger executable can start, not
+The Level 2 resolver now reports the NDK-host LLDB launcher (typically `lldb.sh` on Linux/macOS) as the optional
+`android-lldb` component, checks matching device-side `lldb-server` binaries for each supported ABI through `android-lldb-server`, and reports the NDK `ndk-stack` entrypoint as
+`android-ndk-stack`. It resolves these tools from the exact selected NDK host prebuilt
+or NDK root, never from an arbitrary global PATH entry. The LLDB check invokes the NDK launcher with
+`--version`; it proves that the host debugger can start, not
 that Android Studio can attach to a particular device or that the device-side
 debug transport is compatible. ADB availability remains a separate
 Platform-Tools check, and an attached device is a runtime/session property.
