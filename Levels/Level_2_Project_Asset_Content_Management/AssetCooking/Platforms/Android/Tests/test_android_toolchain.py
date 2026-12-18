@@ -249,6 +249,15 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(component["status"], "incompatible")
         self.assertFalse(report["ready"])
 
+    def test_daemon_jvm_criteria_rejects_wrong_vendor(self):
+        criteria = self.project / "gradle/gradle-daemon-jvm.properties"
+        criteria.write_text("toolchainVersion=17\\ntoolchainVendor=ORACLE\\n", encoding="utf-8")
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(x for x in report["components"] if x["name"] == "gradle-daemon-jvm-criteria")
+        self.assertEqual(component["status"], "incompatible")
+
     def test_daemon_jvm_criteria_rejects_implicit_download_urls(self):
         criteria = self.project / "gradle/gradle-daemon-jvm.properties"
         criteria.write_text("toolchainVersion=17\ntoolchainUrl.LINUX.X86_64=https\\://example.invalid/jdk\n", encoding="utf-8")
