@@ -379,7 +379,12 @@ public:
                 const auto* itemBackend = shader_manifest_detail::String(item, "backend");
                 const auto* path = shader_manifest_detail::String(item, "path");
                 const auto* target = shader_manifest_detail::String(item, "targetEnvironment");
-                if (!target) target = shader_manifest_detail::String(item, "target");
+                const auto* targetAlias = shader_manifest_detail::String(item, "target");
+                if (!target) target = targetAlias;
+                if (target && targetAlias && *target != *targetAlias) {
+                    error = "Runtime shader target and targetEnvironment disagree.";
+                    return false;
+                }
                 const auto* stage = shader_manifest_detail::String(item, "stage");
                 const auto* entry = shader_manifest_detail::String(item, "entryPoint");
                 const auto* sha = shader_manifest_detail::String(item, "sha256");
@@ -431,7 +436,9 @@ public:
                     const auto* spirv = shader_manifest_detail::String(item, "spirvVersion");
                     const auto* abi = shader_manifest_detail::String(item, "engineShaderAbiVersion");
                     const auto* interfaceHash = shader_manifest_detail::String(item, "interfaceHash");
-                    if (!spirv || !abi || !interfaceHash ||
+                    const auto* contractSchema = shader_manifest_detail::String(item, "interfaceContractSchema");
+                    if (!spirv || !abi || !interfaceHash || !contractSchema ||
+                        *contractSchema != "gplatform.shader-interface-contract.v1" ||
                         !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*interfaceHash) || abi->empty() || abi->size() > 64 ||
                         artifact.sizeBytes < 20 || artifact.sizeBytes % 4u != 0 ||
                         artifact.assetPath.size() < 4 ||
