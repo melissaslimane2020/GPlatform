@@ -32,9 +32,9 @@
     "shaderArtifacts":{"type":"array","items":{"type":"object","required":["id","backend","target","sourceHash","compiler","compilerVersion","path","sha256"],"properties":{"id":{"type":"string","pattern":"^[A-Za-z0-9_.-]+$"},"backend":{"enum":["vulkan","opengles"]},"target":{"type":"string"},"sourceHash":{"$ref":"#/$defs/sha256"},"compiler":{"type":"string"},"compilerVersion":{"type":"string"},"path":{"type":"string"},"sha256":{"$ref":"#/$defs/sha256"}},"additionalProperties":false}},
     "integration":{"type":"object","required":["level2","level5","level6","level7","level10"],"properties":{
       "level2":{"type":"object","required":["exporterVersion"],"properties":{"exporterVersion":{"type":"string"}}},
-      "level5":{"type":"object","required":["rendererBackend","rendererArtifactIds"],"properties":{"rendererBackend":{"enum":["vulkan","opengles"]},"rendererArtifactIds":{"type":"array","items":{"type":"string"}}}},
-      "level6":{"type":"object","required":["runtimeApiVersion","hostContractVersion","runtimeArtifactIds"],"properties":{"runtimeApiVersion":{"type":"string"},"hostContractVersion":{"type":"string"},"runtimeArtifactIds":{"type":"array","items":{"type":"string"}}}},
-      "level7":{"type":"object","required":["audioArtifactIds"],"properties":{"audioArtifactIds":{"type":"array","items":{"type":"string"}}}},
+      "level5":{"type":"object","required":["rendererBackend","rendererArtifactIds"],"properties":{"rendererBackend":{"enum":["vulkan","opengles"]},"rendererArtifactIds":{"type":"array","uniqueItems":true,"items":{"type":"string"}}}},
+      "level6":{"type":"object","required":["runtimeApiVersion","hostContractVersion","runtimeArtifactIds"],"properties":{"runtimeApiVersion":{"type":"string"},"hostContractVersion":{"type":"string"},"runtimeArtifactIds":{"type":"array","uniqueItems":true,"items":{"type":"string"}}}},
+      "level7":{"type":"object","required":["audioArtifactIds"],"properties":{"audioArtifactIds":{"type":"array","uniqueItems":true,"items":{"type":"string"}}}},
       "level10":{"type":"object","required":["requestId"],"properties":{"requestId":{"type":"string"}}}
     },"additionalProperties":false}
   },
