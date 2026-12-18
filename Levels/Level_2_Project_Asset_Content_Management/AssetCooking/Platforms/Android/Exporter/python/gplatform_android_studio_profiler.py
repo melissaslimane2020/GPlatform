@@ -63,13 +63,13 @@ def verified_build(report_path: Path, package: str) -> dict:
     artifact = report.get("artifact")
     policy = artifact.get("manifestPolicy") if isinstance(artifact, dict) else None
     if (report.get("schema") != "gplatform.android-build-report.v1"
-            or report.get("status") != "verified" or report.get("variant") not in ("debug", "profile")
+            or report.get("status") != "verified" or report.get("variant") != "profile"
             or report.get("artifactKind") != "apk" or not isinstance(artifact, dict)
             or artifact.get("kind") != "apk" or not isinstance(policy, dict)):
         raise ProfilerError("ProfilerBuildRequired",
-            "Android Studio Profiler requires a verified Debug or Profile APK build report.")
-    expected_debuggable = report["variant"] == "debug"
-    expected_profileable = report["variant"] == "profile"
+            "Representative Android Studio Profiler capture requires a verified Profile APK build report.")
+    expected_debuggable = False
+    expected_profileable = True
     if policy.get("debuggable") is not expected_debuggable:
         raise ProfilerError("ProfilerDebuggableMismatch",
             "Build manifest debuggable policy does not match the selected Debug/Profile variant.")
