@@ -56,6 +56,10 @@ The window provides:
 - Baseline/candidate APA metrics comparison and a separate visual workflow:
   capture an approved baseline PNG, capture a candidate PNG from the explicitly
   selected device, and generate a machine-readable pixel-difference report.
+  Each capture has a sidecar binding its PNG hash/dimensions to the selected
+  device serial reference, manufacturer/model, Android release/API and ABI.
+  The Level 10 comparison requires both sidecars and rejects cross-device or
+  modified-image comparisons.
 
 The UI does not pass undocumented command-line arguments to APA. APA's
 System Profiler recording configuration and trace export remain explicit
@@ -70,7 +74,8 @@ images, checks chunk CRCs, and reports changed-pixel percentage, mean RGB
 error, p95 channel delta and source SHA-256 values. Its initial gate uses an
 8-level channel tolerance and a 0.5% changed-pixel budget. It is a pixel
 comparison, not perceptual/SSIM analysis; capture the same scene, camera,
-resolution, UI state and orientation. Do not treat a pixel-comparison pass as
+resolution, UI state and orientation. PNG processing is bounded to 64 MiB of
+decoded data per image. Do not treat a pixel-comparison pass as
 proof of thermal stability or GPU performance.
 
 The integrated workbench is implemented, but device-specific acceptance still
