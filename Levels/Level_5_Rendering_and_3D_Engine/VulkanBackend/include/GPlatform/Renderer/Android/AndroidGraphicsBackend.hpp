@@ -8,6 +8,7 @@
 struct ANativeWindow;
 namespace GPlatform::Renderer::Android {
 enum class GraphicsApi : std::uint8_t { None, Vulkan, OpenGLES };
+// Validation layer contract placeholder.
 struct GraphicsCapabilities {
  GraphicsApi api{GraphicsApi::None};
  std::uint32_t majorVersion{0}, minorVersion{0};
