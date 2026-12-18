@@ -46,3 +46,14 @@ python -m unittest discover -s Tests -p "test_android_adb.py" -v
 ```
 
 The suite covers verified build-report binding to APK path/hash/variant/export/build IDs/package/version/minSdk/signer, APK hash/ABI inventory, rejection of AAB input, package/component validation, API/ABI gates, explicit device-state handling, transfer path allowlists, port range restrictions and serial validation. These deterministic tests do not execute a real ADB server or prove USB authorization, package installation, Android Activity launch, Logcat behavior on a physical device, runtime readiness or gameplay.
+
+
+## Android Emulator orchestration contract tests
+
+CMake registers `GPlatform.AndroidEmulatorOrchestrator`. Run the host-side suite directly with:
+
+```sh
+python -m unittest discover -s Tests -p "test_android_emulator.py" -v
+```
+
+The deterministic tests cover profile catalog validation, installed system-image package metadata, fail-closed missing-image handling, boot/API/ABI readiness, port allocation policy and refusal to signal a process without matching session ownership evidence. These tests do not boot an installed Android Emulator, validate host hypervisor acceleration, provision an AVD, install a game, or prove Runtime/first-frame readiness. Those remain environment/device integration gates.
