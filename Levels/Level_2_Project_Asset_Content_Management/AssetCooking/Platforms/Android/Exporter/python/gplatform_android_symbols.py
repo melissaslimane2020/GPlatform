@@ -150,13 +150,16 @@ def _symbol_candidates(root: Path, abi: str, library: str) -> list[tuple[str, by
 
 
 def build_manifest(libraries_root: Path, symbols_root: Path, *, variant: str,
-                   source_revision: str, export_id: str) -> dict:
+                   source_revision: str, export_id: str,
+                   artifact_sha256: str | None = None) -> dict:
     libraries_root = libraries_root.resolve(strict=True)
     symbols_root = symbols_root.resolve(strict=True)
     require(variant in ("debug", "profile", "release"), "Unsupported Android build variant")
     require(re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", source_revision) is not None,
             "sourceRevision must be an exact 40- or 64-character Git revision")
     require(bool(export_id.strip()), "exportId must be non-empty")
+    require(artifact_sha256 is None or re.fullmatch(r"[0-9a-f]{64}", artifact_sha256) is not None,
+            "artifactSha256 must be a lowercase SHA-256 digest when supplied")
 
     entries = []
     seen = set()
@@ -201,6 +204,7 @@ def build_manifest(libraries_root: Path, symbols_root: Path, *, variant: str,
         "platform": "android",
         "sourceRevision": source_revision.lower(),
         "exportId": export_id,
+        "artifactSha256": artifact_sha256,
         "variant": variant,
         "abiInventory": sorted({entry["abi"] for entry in entries}),
         "nativeArtifacts": entries,
@@ -214,7 +218,8 @@ def verify_manifest(manifest: dict, libraries_root: Path, symbols_root: Path) ->
     require(manifest.get("schema") == SCHEMA, "Unsupported native symbol manifest schema")
     rebuilt = build_manifest(
         libraries_root, symbols_root, variant=manifest["variant"],
-        source_revision=manifest["sourceRevision"], export_id=manifest["exportId"])
+        source_revision=manifest["sourceRevision"], export_id=manifest["exportId"],
+        artifact_sha256=manifest.get("artifactSha256"))
     require(rebuilt == manifest, "Native symbol manifest differs from the current binaries/symbols; refusing stale or cross-build symbols")
     return {"status": "verified", "nativeArtifactCount": len(rebuilt["nativeArtifacts"]),
             "abiInventory": rebuilt["abiInventory"], "sourceRevision": rebuilt["sourceRevision"],
