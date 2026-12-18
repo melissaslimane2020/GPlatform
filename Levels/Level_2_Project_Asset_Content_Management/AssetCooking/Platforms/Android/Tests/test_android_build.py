@@ -28,6 +28,97 @@ def elf64(load_alignment: int) -> bytes:
 
 
 class AndroidArtifactInspectionTests(unittest.TestCase):
+    def _validation_archive(self, root: Path, entries: dict[str, bytes]):
+        artifact = root / "release.apk"
+        with zipfile.ZipFile(artifact, "w") as archive:
+            for name, payload in entries.items():
+                archive.writestr(name, payload)
+        return artifact
+
+    def test_release_audit_passes_when_layer_payload_and_injection_metadata_are_absent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            artifact = self._validation_archive(root, {
+                "AndroidManifest.xml": b"binary manifest",
+                "lib/arm64-v8a/libgplatform_renderer.so": b"native",
+            })
+            aapt2 = root / "aapt2"
+            aapt2.write_text("fixture", encoding="utf-8")
+            completed = subprocess.CompletedProcess(
+                ["aapt2"], 0, "E: manifest\\n  E: application\\n", "")
+            with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", return_value=completed):
+                report = build._verify_release_validation_exclusion(
+                    archive, set(archive.namelist()), kind="apk", artifact=artifact,
+                    aapt2=aapt2, cwd=root, env={}, timeout=10)
+            self.assertEqual(report["status"], "passed")
+            self.assertEqual(report["externalInjectionMetadata"], "absent")
+
+    def test_release_audit_rejects_khronos_validation_shared_library(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            artifact = self._validation_archive(root, {
+                "lib/arm64-v8a/libVkLayer_khronos_validation.so": b"layer",
+            })
+            with zipfile.ZipFile(artifact) as archive:
+                with self.assertRaisesRegex(build.BuildError, "validation-layer payload"):
+                    build._verify_release_validation_exclusion(
+                        archive, set(archive.namelist()), kind="apk", artifact=artifact,
+                        aapt2=None, cwd=root, env={}, timeout=10)
+
+    def test_release_audit_rejects_validation_layer_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            artifact = self._validation_archive(root, {
+                "assets/VkLayer_khronos_validation.json": b'{"layer":"VK_LAYER_KHRONOS_validation"}',
+            })
+            with zipfile.ZipFile(artifact) as archive:
+                with self.assertRaisesRegex(build.BuildError, "validation-layer payload"):
+                    build._verify_release_validation_exclusion(
+                        archive, set(archive.namelist()), kind="aab", artifact=artifact,
+                        aapt2=None, cwd=root, env={}, timeout=10)
+
+    def test_release_apk_audit_rejects_external_injection_manifest_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            artifact = self._validation_archive(root, {"AndroidManifest.xml": b"binary"})
+            aapt2 = root / "aapt2"
+            aapt2.write_text("fixture", encoding="utf-8")
+            output = ('E: meta-data\\n  A: android:name="com.android.graphics.injectLayers.enable"\\n')
+            completed = subprocess.CompletedProcess(["aapt2"], 0, output, "")
+            with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", return_value=completed):
+                with self.assertRaisesRegex(build.BuildError, "injection metadata"):
+                    build._verify_release_validation_exclusion(
+                        archive, set(archive.namelist()), kind="apk", artifact=artifact,
+                        aapt2=aapt2, cwd=root, env={}, timeout=10)
+
+    def test_release_aab_audit_rejects_external_injection_manifest_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+                        '<application><meta-data android:name="com.android.graphics.injectLayers.enable" '
+                        'android:value="true"/></application></manifest>')
+            artifact = self._validation_archive(root, {
+                "base/manifest/AndroidManifest.xml": manifest.encode("utf-8"),
+            })
+            with zipfile.ZipFile(artifact) as archive:
+                with self.assertRaisesRegex(build.BuildError, "injection metadata"):
+                    build._verify_release_validation_exclusion(
+                        archive, set(archive.namelist()), kind="aab", artifact=artifact,
+                        aapt2=None, cwd=root, env={}, timeout=10)
+
+    def test_release_aab_audit_accepts_clean_text_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application/></manifest>'
+            artifact = self._validation_archive(root, {
+                "base/manifest/AndroidManifest.xml": manifest.encode("utf-8"),
+            })
+            with zipfile.ZipFile(artifact) as archive:
+                report = build._verify_release_validation_exclusion(
+                    archive, set(archive.namelist()), kind="aab", artifact=artifact,
+                    aapt2=None, cwd=root, env={}, timeout=10)
+            self.assertEqual(report["manifestAudit"], "text-xml-inspected")
+
     def test_elf64_reports_pt_load_alignment(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "libsample.so"
