@@ -296,7 +296,8 @@ namespace
         if (workspace.empty()) return;
         const auto extractedRoot = workspace / L"assets";
         std::error_code filesystemError;
-        if (std::filesystem::exists(extractedRoot, filesystemError))
+        const bool outputExists = std::filesystem::exists(extractedRoot, filesystemError);
+        if (filesystemError || outputExists)
         {
             MessageBoxW(window, L"The workspace already contains an assets directory. Choose a fresh workspace; existing files are never overwritten by extraction.",
                 L"GPlatform Android Export", MB_OK | MB_ICONWARNING);
@@ -304,7 +305,8 @@ namespace
         }
         auto genericManifest = package;
         genericManifest += L".manifest.json";
-        if (!std::filesystem::is_regular_file(genericManifest, filesystemError))
+        filesystemError.clear();
+        if (!std::filesystem::is_regular_file(genericManifest, filesystemError) || filesystemError)
         {
             MessageBoxW(window, L"The package sidecar manifest was not found. Re-export the project with ProjectExportService before extraction.",
                 L"GPlatform Android Export", MB_OK | MB_ICONERROR);
@@ -378,6 +380,11 @@ namespace
         constexpr wchar_t jsonFilter[] = L"Android export manifest (*.json)\0android-export.json\0JSON files (*.json)\0*.json\0\0";
         const auto manifest = ChooseFile(window, false, jsonFilter, L"json");
         if (manifest.empty()) return;
+        if (manifest.filename() != L"android-export.json")
+        {
+            MessageBoxW(window, L"Select the android-export.json created in the Android export workspace. Its relative asset/native/shader roots must remain unchanged.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
         const auto output = ChooseFolder(window, L"Select an empty output directory for the generated Android Gradle project");
         if (output.empty()) return;
         GPlatform::Editor::AndroidExportRequest request{};
@@ -388,14 +395,6 @@ namespace
         if (request.gplatformRoot.empty() || request.pythonExecutable.empty())
         {
             MessageBoxW(window, L"GPlatform source root or Python 3 executable could not be discovered.", WindowTitle, MB_OK | MB_ICONERROR);
-            return;
-        }
-        std::error_code errorCode;
-        std::filesystem::copy_file(manifest, request.workspaceRoot / L"android-export.json",
-            std::filesystem::copy_options::overwrite_existing, errorCode);
-        if (errorCode && manifest != request.workspaceRoot / L"android-export.json")
-        {
-            MessageBoxW(window, L"Android export manifest could not be staged in its workspace.", WindowTitle, MB_OK | MB_ICONERROR);
             return;
         }
         std::wstring error;
@@ -3382,7 +3381,6 @@ namespace
             KillTimer(window, 3);
             KillTimer(window, 4);
             (void)g_androidExportProcess.Cancel();
-            if (g_androidPackageExtractionWorker.joinable()) g_androidPackageExtractionWorker.join();
             if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
             KillTimer(window, 1);
             CancelPendingSceneLoad();
