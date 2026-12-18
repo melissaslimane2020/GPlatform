@@ -131,7 +131,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def fake_run_version(self, command, patterns, timeout=12):
         command = Path(command[0]).stem
         if command == "adb":
-            return "1.0.41"
+            return "35.0.2"
         if command == "cmake":
             return "3.31.6"
         if command in ("lldb", "lldb.sh"):
