@@ -94,9 +94,6 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
     def test_release_aab_audit_rejects_external_injection_manifest_metadata(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            manifest = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
-                        '<application><meta-data android:name="com.android.graphics.injectLayers.enable" '
-                        'android:value="true"/></application></manifest>')
             artifact = self._validation_archive(root, {
                 "base/manifest/AndroidManifest.xml": b"base-protobuf",
                 "feature/manifest/AndroidManifest.xml": b"feature-protobuf",
@@ -119,10 +116,9 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                         aapt2=None, bundletool=bundletool, java=java,
                         cwd=root, env={"GPLATFORM_ANDROID_BUNDLETOOL_VERSION": "1.18.2"}, timeout=10)
 
-    def test_release_aab_audit_accepts_clean_text_manifest(self):
+    def test_release_aab_audit_accepts_clean_module_manifests(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            manifest = '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application/></manifest>'
             artifact = self._validation_archive(root, {
                 "base/manifest/AndroidManifest.xml": b"base-protobuf",
                 "feature/manifest/AndroidManifest.xml": b"feature-protobuf",
