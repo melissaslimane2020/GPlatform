@@ -122,6 +122,18 @@ int main() {
     assert(boundedProfile.droppedSamples == 1);
     assert(boundedProfile.droppedEntries == 1);
 
+    Profiler percentileProfiler(1, 100);
+    for (int sample = 1; sample <= 100; ++sample) {
+        percentileProfiler.Record("distribution", static_cast<double>(sample));
+    }
+    const auto percentileProfile = percentileProfiler.Snapshot();
+    const auto& distribution = percentileProfile.entries.at("distribution");
+    assert(distribution.calls == 100);
+    assert(distribution.p50Ms == 50.0);
+    assert(distribution.p95Ms == 95.0);
+    assert(distribution.p99Ms == 99.0);
+    assert(distribution.maxMs == 100.0);
+
     const auto token = CaptureTraceContext();
     std::atomic<bool> propagated{false};
     {
