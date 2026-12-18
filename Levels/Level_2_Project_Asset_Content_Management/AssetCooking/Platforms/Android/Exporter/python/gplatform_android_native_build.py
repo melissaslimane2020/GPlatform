@@ -74,7 +74,9 @@ def _component(report: dict, name: str) -> dict:
 
 
 def _resolve_tools(source_root: Path, miniaudio_include: Path) -> tuple[Path, Path, Path, dict]:
-    report = resolve_toolchain(project_dir=source_root)
+    # The source checkout is not a generated Android Gradle project. Resolve the host SDK/NDK only;
+    # generated-project Gradle checks belong to the exporter/build lane and must not poison NDK readiness.
+    report = resolve_toolchain()
     ndk_record = _component(report, "android-ndk")
     cmake_record = _component(report, "cmake")
     ndk_toolchain_record = _component(report, "android-ndk-toolchain")
