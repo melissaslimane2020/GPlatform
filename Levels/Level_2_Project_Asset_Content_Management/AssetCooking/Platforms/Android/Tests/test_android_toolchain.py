@@ -60,7 +60,7 @@ class AndroidToolchainTests(unittest.TestCase):
         (self.project / "local.properties").write_text("sdk.dir=" + str(self.sdk).replace("\\", "\\\\") + "\n")
         wrapper = self.project / "gradle/wrapper"
         wrapper.mkdir(parents=True)
-        (self.project / "gradle/gradle-daemon-jvm.properties").write_text("toolchainVersion=17\\n", encoding="utf-8")
+        (self.project / "gradle/gradle-daemon-jvm.properties").write_text("toolchainVersion=17\n", encoding="utf-8")
         jar_path = wrapper / "gradle-wrapper.jar"
         with zipfile.ZipFile(jar_path, "w") as archive:
             archive.writestr("org/gradle/wrapper/GradleWrapperMain.class", b"test fixture only")
@@ -190,7 +190,7 @@ class AndroidToolchainTests(unittest.TestCase):
 
     def test_wrong_gradle_daemon_jvm_criteria_is_rejected(self):
         criteria = self.project / "gradle/gradle-daemon-jvm.properties"
-        criteria.write_text("toolchainVersion=21\\n", encoding="utf-8")
+        criteria.write_text("toolchainVersion=21\n", encoding="utf-8")
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
@@ -200,7 +200,7 @@ class AndroidToolchainTests(unittest.TestCase):
 
     def test_daemon_jvm_criteria_rejects_implicit_download_urls(self):
         criteria = self.project / "gradle/gradle-daemon-jvm.properties"
-        criteria.write_text("toolchainVersion=17\\ntoolchainUrl.LINUX.X86_64=https\\://example.invalid/jdk\\n", encoding="utf-8")
+        criteria.write_text("toolchainVersion=17\ntoolchainUrl.LINUX.X86_64=https\\://example.invalid/jdk\n", encoding="utf-8")
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
