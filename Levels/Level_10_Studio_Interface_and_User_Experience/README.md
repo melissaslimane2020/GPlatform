@@ -127,33 +127,133 @@ Level 10 is responsible for:
 12. Automated UI checks and accessibility verification must be added alongside
     concrete UI implementations; documentation alone is not test coverage.
 
-## Suggested internal areas
+## Implemented module inventory and execution status
 
-These are architectural areas, not claims that corresponding modules already
-exist:
+The directory is not an empty architectural placeholder. The repository currently contains the following ten concrete Level 10 modules. The status below is based on checked-in public headers, implementation files, module documentation, build definitions, and test sources. A source file or registered test is evidence of implementation or coverage, not proof that a build or test run has passed.
 
-- Application Shell, Menus, and Global Navigation
-- Workspace and Docking/Layout Manager
-- Design System and Reusable UI Components
-- Command Registry, Routing, and Shortcut Manager
-- Context, Selection, and Inspector Presentation
-- Project and Asset Browser Presentation
-- Scene and 3D Editor Workspace Hosting
-- Audio, Video, and Screen-Recording Workspace Hosting
-- Game Runtime Controls and Status Presentation
-- Notifications, Progress, Diagnostics, and Error UX
-- Preferences, Themes, Localization, and UI State Persistence
-- Accessibility and Input-Modality Support
-- Desktop and Android UI Adaptation
-- UI Automation, Interaction Tests, and Accessibility Validation
+### System 86 — Editor UI (`EditorUI/`)
 
-## Implementation status
+**Implemented**
+- The `GPlatformEditorUI` static target builds `CreatorStudioWindow.cpp` and `EditorPanels.cpp`, with public editor headers.
+- Editor panels provide the current Windows editor presentation, including scene hierarchy and inspector refresh, selection-aware editing, asset-browser presentation, and Creator Studio entry points.
+- The module exposes edit-transaction support and has an editor edit-isolation regression test registered by the root build.
 
-This level is introduced as an architectural directory and scope document.
-Concrete application shell components, design-system widgets, workspace
-management, command routing, platform-specific UI, accessibility support,
-build targets, and tests must be added only when their implementations are
-established and verified.
+**Remaining**
+- A unified application shell with complete global menus/navigation, reusable workspace docking and layout persistence is not established by this module's current file set.
+- Dedicated UI interaction coverage beyond edit isolation, accessibility verification, and a non-Windows/Android presentation implementation remain outstanding.
+
+### System 89 — Content Browser (`ContentBrowser/`)
+
+**Implemented**
+- `MediaLibraryService` implements project-scoped import, rename, move, copy, soft-delete/trash, trash listing and restore operations, with registry refresh and no-overwrite/path-boundary safeguards.
+- `EditorPanels` connects the service to the editor asset browser and provides registry-backed search, type filtering, sorting, asset operations and trash restoration.
+- `ContentBrowserTests.cpp` is registered as `GPlatform.ContentBrowser` in the root test configuration.
+
+**Remaining**
+- The checked-in tests cover the service/file-operation layer; dedicated end-to-end interaction tests for the editor browser, including failure and recovery feedback, are still needed.
+- A non-Windows/Android browser presentation is not present in this module.
+
+### System 90 — Audio Editor Window (`AudioEditorWindow/`)
+
+**Implemented**
+- A public Win32 window API and a dedicated `GPlatformAudioEditorWindow` target are present.
+- The implementation provides the Audio Editor desktop window, asset selection, waveform editing, mixer/DSP controls, automation UI and preview integration.
+- Preview-voice lifetime and per-source transport behavior are consumed from Level 7 rather than reimplemented in Level 10.
+
+**Remaining**
+- No dedicated Audio Editor Window test source/target is present in this module; window lifecycle, control interaction, preview failure and teardown need focused automated coverage.
+- A non-Windows/Android presentation and integration into a general dockable workspace are not established here.
+
+### System 92 — World Editor Window (`WorldEditorWindow/`)
+
+**Implemented**
+- A public window API and the `GPlatformWorldEditorWindow` Win32 target are present.
+- The workspace supports isolated multi-world editing, world lifecycle controls, entity creation/deletion/renaming, transform edits, hierarchy parenting, subtree enable/disable, active-scene import, apply-back, snapshot save/load and world validation.
+- Scene, ECS, persistence and hierarchy authority remains in the owning lower-level systems.
+
+**Remaining**
+- The module contains no dedicated World Editor Window test source/target. UI lifecycle, multi-world isolation, apply-back, snapshot failure and stale-selection behavior need focused regression coverage.
+- A non-Windows/Android window implementation and reusable docking/workspace hosting are not present.
+
+### World Hierarchy (`Hierarchy/`)
+
+**Implemented**
+- `WorldHierarchyManager` exposes root, parent/child, ancestor/descendant, ancestry and depth queries; reparent/detach, sibling ordering, subtree enable/disable and destruction; effective enabled-state evaluation; and structural validation.
+- It operates on Level 3's authoritative World parent/child indices instead of maintaining a duplicate graph.
+- `WorldHierarchyManagerTests.cpp` is registered as `GPlatform.WorldHierarchy`.
+
+**Remaining**
+- This module supplies the hierarchy API, not a standalone hierarchy panel. The editor tree presentation currently resides in `EditorUI`; an explicit, tested adapter from that presentation to `WorldHierarchyManager` remains to be established.
+- Dedicated UI interaction and accessibility tests for hierarchy selection/reparenting are not present.
+
+### Scene Change History (`SceneChangeHistory/`)
+
+**Implemented**
+- The header-only `SceneChangeHistory` supports reversible commands, grouped batches, deterministic undo/redo, redo-branch invalidation, bounded in-memory history, saved/modified state and compensation when a batch fails.
+- A standalone interface target and focused behavioral tests are registered through the module CMake configuration.
+
+**Remaining**
+- The history is intentionally in-memory. Durable history/audit persistence is not implemented by this module.
+- Editor and scene-editing contexts still need explicit, verified adoption of this API so their visible undo/redo commands operate through the same history contract.
+
+### System 93 — Theme System (`ThemeSystem/`)
+
+**Implemented**
+- The shared theme foundation provides palette, typography and layout metrics, theme change sets/dispatch, token registry and ThemeManager integration.
+- It builds as `GPlatformThemeSystem` and has theme, layout and token test targets.
+- Widget-style resolution and Win32 adaptation are delegated to System 96.
+
+**Remaining**
+- The current implementation is a Windows-oriented foundation. Additional platform adapters and verified cross-platform presentation behavior are not present.
+- Broader application-level accessibility, localization and theme propagation workflows need end-to-end verification beyond the foundation tests.
+
+### System 94 — Theme Designer (`ThemeDesigner/`)
+
+**Implemented**
+- The native designer workspace and transactional model support theme-token and widget-style editing, undo/redo, validation, comparison, save/export/preset operations and isolated live preview with commit/cancel.
+- Dedicated designer and preview test targets are defined and linked to the shared Theme System.
+
+**Remaining**
+- Automated tests for the complete native interaction workflow and its integration into application-wide workspace/navigation remain necessary; the current tests are module-level.
+- A non-Windows/Android designer UI is not present.
+
+### System 95 — Theme Profiles & Repository (`ThemeProfilesRepository/`)
+
+**Implemented**
+- The repository supports profile snapshot capture, validation/restoration, persistent profile metadata and manifest/active-profile state, create/rename/duplicate/delete/activate, import/export and integrity/recovery operations.
+- A profile-management dialog, standalone build target and repository/persistence tests are present.
+
+**Remaining**
+- Dedicated automated interaction tests for the native management dialog and full application-level profile switching/restart workflows remain outstanding.
+- A non-Windows/Android profile-management presentation is not present.
+
+### System 96 — Widget Styling Engine (`WidgetStylingEngine/`)
+
+**Implemented**
+- The engine provides per-widget style definitions/patches, widget-state resolution and keyed state storage.
+- The Win32 adapter handles HWND-tree attachment, logical widget-key resolution, native color messages, owner-draw/custom-draw controls and GDI resource lifecycle.
+- Separate engine and Win32 adapter test targets are defined.
+
+**Remaining**
+- The checked-in native adapter is Win32-specific; adapters for other platforms are not present.
+- Accessibility semantics and consistent rendering/input behavior across non-Windows controls require platform implementations and verification.
+
+## Cross-module work still outstanding
+
+The concrete modules above do not amount to a complete studio shell. The following Level 10 responsibilities remain cross-cutting work rather than verified, complete modules:
+
+- A unified application shell and global navigation/menu/toolbar/status composition.
+- A reusable docking, tabbing, split-view, floating-panel and workspace-preset/layout-restoration system.
+- A single application-level command registry/router and consistent shortcut, focus and contextual-command policy.
+- Explicit lifecycle and state-restoration coordination across editor windows and feature workspaces.
+- Consistent notification, progress, cancellation and actionable error presentation across long-running lower-level operations.
+- A documented desktop/Android capability matrix and the missing platform-specific UI adapters.
+- Systematic keyboard, touch, screen-reader, focus, contrast, scaling and localization verification.
+- End-to-end UI tests spanning real user workflows and lower-level subsystem contracts.
+
+## Implementation and verification status
+
+Level 10 therefore contains implemented and build-integrated Windows UI modules, service/API modules, and focused test sources. It is not merely an architectural directory. At the same time, the presence of implementations and CMake test registrations must not be reported as a successful build or passing test run. The root application currently rejects non-Windows editor builds; only the separately configured audio-only path is described as cross-platform. The outstanding work above must remain visible until implemented and verified.
 
 ## GPlatform level architecture and canonical placement
 
