@@ -11,6 +11,7 @@
 #include <cstring>
 #include <limits>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -197,8 +198,10 @@ struct AndroidAssetCloser {
     if (artifact.backend != "vulkan")
         return fail(AndroidShaderLoadError::UnsupportedBackend,
                     "Only validated Vulkan SPIR-V artifacts can be loaded by this module loader.");
-    if (!IsSafeShaderAssetPath(artifact.assetPath) ||
-        !IsStableShaderId(artifact.id) || !IsSha256Hex(artifact.sha256) ||
+    if (!IsSafeShaderAssetPath(artifact.assetPath))
+        return fail(AndroidShaderLoadError::InvalidAssetPath,
+                    "Shader asset path must remain inside the packaged shaders/ directory.");
+    if (!IsStableShaderId(artifact.id) || !IsSha256Hex(artifact.sha256) ||
         artifact.sizeBytes < 20 || artifact.sizeBytes > 16u * 1024u * 1024u ||
         artifact.sizeBytes % 4u != 0 ||
         artifact.targetEnvironment.empty() || artifact.spirvVersion.empty() ||
