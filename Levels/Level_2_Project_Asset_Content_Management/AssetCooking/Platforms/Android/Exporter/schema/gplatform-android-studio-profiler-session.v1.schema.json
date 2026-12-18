@@ -267,6 +267,12 @@
             },
             "appExclusivePowerClaim": {
               "const": false
+            },
+            "probeResponded": {
+              "type": "boolean"
+            },
+            "thermalServiceResponded": {
+              "type": "boolean"
             }
           }
         }
@@ -306,13 +312,63 @@
           "type": [
             "object",
             "null"
-          ]
+          ],
+          "required": [
+            "fileName",
+            "format",
+            "sizeBytes",
+            "sha256"
+          ],
+          "properties": {
+            "fileName": {
+              "type": "string",
+              "minLength": 1
+            },
+            "format": {
+              "enum": [
+                "trace",
+                "pftrace",
+                "perfetto-trace"
+              ]
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483648
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "additionalProperties": false
         },
         "metrics": {
           "type": [
             "object",
             "null"
-          ]
+          ],
+          "required": [
+            "fileName",
+            "sizeBytes",
+            "sha256"
+          ],
+          "properties": {
+            "fileName": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16777216
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "additionalProperties": false
         }
       }
     },
@@ -322,5 +378,45 @@
       ]
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "trace-imported"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "completedAtUtc",
+          "analysisStatus"
+        ],
+        "properties": {
+          "artifacts": {
+            "properties": {
+              "trace": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "artifacts": {
+            "properties": {
+              "trace": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
