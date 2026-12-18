@@ -465,7 +465,7 @@
       }
     },
     "integration": {
-      "$ref": "gplatform-android-export-manifest.v1.schema.json#/properties/integration"
+      "$ref": "https://gplatform.dev/schemas/android-export-manifest.v1.schema.json#/properties/integration"
     }
   },
   "$defs": {
