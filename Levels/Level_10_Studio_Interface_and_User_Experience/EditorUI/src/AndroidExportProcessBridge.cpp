@@ -1,5 +1,6 @@
 #include "GPlatform/Editor/AndroidExportProcessBridge.hpp"
 
+#include <exception>
 #include <vector>
 
 namespace GPlatform::Editor
@@ -30,7 +31,8 @@ namespace GPlatform::Editor
 
         std::wstring Win32Error(const wchar_t* operation)
         {
-            return std::wstring(operation) + L" failed (Win32 error " + std::to_wstring(GetLastError()) + L")";
+            const DWORD code = GetLastError();
+            return std::wstring(operation) + L" failed (Win32 error " + std::to_wstring(code) + L")";
         }
     }
 
@@ -79,7 +81,7 @@ namespace GPlatform::Editor
 
     bool AndroidExportProcess::Start(const std::filesystem::path& executable,
         const std::filesystem::path& workingDirectory, const std::wstring& arguments,
-        std::wstring* error) noexcept
+        const std::filesystem::path& logPath, std::wstring* error) noexcept
     {
         if (m_process)
         {
@@ -99,12 +101,36 @@ namespace GPlatform::Editor
             std::vector<wchar_t> mutableCommand(commandLine.begin(), commandLine.end());
             mutableCommand.push_back(L'\0');
 
+            SECURITY_ATTRIBUTES security{};
+            security.nLength = sizeof(security);
+            security.bInheritHandle = TRUE;
+            HANDLE logFile = CreateFileW(logPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+                &security, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (logFile == INVALID_HANDLE_VALUE)
+            {
+                if (error) *error = Win32Error(L"CreateFileW(export log)");
+                return false;
+            }
+            HANDLE nullInput = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (nullInput == INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(logFile);
+                if (error) *error = Win32Error(L"CreateFileW(NUL)");
+                return false;
+            }
             STARTUPINFOW startup{};
             startup.cb = sizeof(startup);
+            startup.dwFlags = STARTF_USESTDHANDLES;
+            startup.hStdInput = nullInput;
+            startup.hStdOutput = logFile;
+            startup.hStdError = logFile;
             PROCESS_INFORMATION process{};
             const BOOL started = CreateProcessW(executable.c_str(), mutableCommand.data(),
-                nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
                 workingDirectory.c_str(), &startup, &process);
+            CloseHandle(nullInput);
+            CloseHandle(logFile);
             if (!started)
             {
                 if (error) *error = Win32Error(L"CreateProcessW");
@@ -113,6 +139,7 @@ namespace GPlatform::Editor
             CloseHandle(process.hThread);
             m_process = process.hProcess;
             m_processId = process.dwProcessId;
+            m_logPath = logPath;
             return true;
         }
         catch (const std::exception&)
@@ -145,7 +172,8 @@ namespace GPlatform::Editor
             QuoteWindowsArgument(request.androidProfile.wstring()) +
             L" --asset-root " + QuoteWindowsArgument(request.extractedProjectRoot.wstring()) +
             L" --output " + QuoteWindowsArgument(outputManifest.wstring());
-        return Start(request.pythonExecutable, request.workspaceRoot, args, error);
+        return Start(request.pythonExecutable, request.workspaceRoot, args,
+            request.workspaceRoot / L"android-export-compose.log", error);
     }
 
     bool AndroidExportProcess::StartProjectGeneration(const AndroidExportRequest& request,
@@ -169,7 +197,8 @@ namespace GPlatform::Editor
         const std::wstring args = QuoteWindowsArgument(script.wstring()) + L" " +
             QuoteWindowsArgument(manifest.wstring()) + L" --output " +
             QuoteWindowsArgument(request.generatedProject.wstring());
-        return Start(request.pythonExecutable, request.workspaceRoot, args, error);
+        return Start(request.pythonExecutable, request.workspaceRoot, args,
+            request.workspaceRoot / L"android-export-generate.log", error);
     }
 
     bool AndroidExportProcess::StartOpenExistingProject(const AndroidExportRequest& request,
@@ -183,7 +212,8 @@ namespace GPlatform::Editor
         }
         const std::wstring args = QuoteWindowsArgument(script.wstring()) +
             L" --open-existing " + QuoteWindowsArgument(request.generatedProject.wstring());
-        return Start(request.pythonExecutable, request.workspaceRoot, args, error);
+        return Start(request.pythonExecutable, request.workspaceRoot, args,
+            request.workspaceRoot / L"android-studio-open.log", error);
     }
 
     AndroidExportProcessState AndroidExportProcess::Poll(DWORD* exitCode,
