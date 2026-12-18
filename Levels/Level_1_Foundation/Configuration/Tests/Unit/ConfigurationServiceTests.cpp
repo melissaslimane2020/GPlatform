@@ -1009,7 +1009,7 @@ void TestServiceLoadRejectsFutureAndStaleSnapshotsWithoutPublishing() {
     assert(futureService.Snapshot().values.empty());
 
     ConfigurationSnapshot stale;
-    stale.revision = 1;
+    stale.revision = 0;
     stale.values.emplace("persisted.value", ConfigurationValue(std::int64_t{1}));
     auto staleStore = std::make_shared<ControlledConfigurationStore>(stale);
     ConfigurationService staleService(staleStore);
