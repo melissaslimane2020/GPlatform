@@ -33,6 +33,9 @@ int main()
     GPlatform::Editor::AndroidExportRequest invalid{};
     CHECK(!process.StartOpenExistingProject(invalid, &error));
     CHECK(!error.empty());
+    error.clear();
+    CHECK(!process.StartScriptCommand({}, {}, {}, {}, {}, &error));
+    CHECK(!error.empty());
 
     if (failures != 0)
     {
