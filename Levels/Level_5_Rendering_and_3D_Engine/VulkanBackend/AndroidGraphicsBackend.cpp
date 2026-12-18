@@ -264,8 +264,11 @@ struct AndroidGraphicsBackend::Impl {
 AndroidGraphicsBackend::AndroidGraphicsBackend() noexcept:m_impl(std::make_unique<Impl>()){}
 AndroidGraphicsBackend::~AndroidGraphicsBackend(){Shutdown();}
 bool AndroidGraphicsBackend::Initialize(ANativeWindow* w,bool preferVulkan) noexcept {
- Shutdown();if(!w){m_impl->error="ANativeWindow is null.";return false;}ANativeWindow_acquire(w);m_impl->window=w;
+ Shutdown();m_impl->error.clear();
+ if(!w){m_impl->error="ANativeWindow is null.";return false;}ANativeWindow_acquire(w);m_impl->window=w;
  if(preferVulkan&&m_impl->CreateVulkan(w)){m_impl->api=GraphicsApi::Vulkan;return true;}
+ if(!preferVulkan&&m_impl->validationConfig.mode!=VulkanValidationDisabled)
+  m_impl->error="Vulkan validation was requested but Vulkan backend selection is disabled; validation was not run.";
  const auto vkError=m_impl->error;m_impl->DestroyVulkan();
  if(m_impl->CreateGles(w)){m_impl->api=GraphicsApi::OpenGLES;if(!vkError.empty())m_impl->error="Vulkan unavailable: "+vkError+"; using capability-checked GLES3 fallback.";return true;}
  const auto glError=m_impl->error;m_impl->DestroyGles();m_impl->api=GraphicsApi::None;m_impl->error="Vulkan: "+vkError+"; GLES: "+glError;ANativeWindow_release(m_impl->window);m_impl->window=nullptr;return false;
