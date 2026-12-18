@@ -10,3 +10,10 @@ The Wrapper download tests use deterministic in-memory ZIP fixtures and a mocked
 The Android native build suite also covers per-ABI CMake orchestration contracts, source-revision cleanliness, ELF machine selection, 16 KiB load alignment, artifact hashes and the Level 2 manifest-composition handoff for generated Level 5 renderer and Level 7 audio outputs. These host-side fixture tests do not substitute for an actual NDK configure/build. Run test_android_native_build.py alongside the exporter, toolchain, build and diagnostics suites.
 
 The AGP governance tests also verify the exact plugin/dependency repository allowlists, reject Gradle Plugin Portal and Maven Local drift, require a single root-pinned `com.android.application` version, and confirm that the generated application module applies that root plugin without redeclaring its version. These are static contract checks; they do not replace a real Gradle configuration or dependency-resolution run.
+
+
+## Android SDK Build Tools and artifact verification
+
+The Android host tests also cover Build Tools package revision and executable resolution, AGP `output-metadata.json` artifact discovery, DEX presence, bundletool APK-set gating, and hash verification of packaged game assets, project documents, shaders and native libraries. These are host-side contract tests; they do not replace an SDK-backed Gradle build or device validation.
+
+For Release AAB verification, configure `GPLATFORM_ANDROID_BUNDLETOOL` with the approved bundletool JAR or executable. The build verifier will fail closed when the tool is not configured rather than silently skipping APK-set generation.
