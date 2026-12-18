@@ -125,7 +125,7 @@ def validate(m, path):
             target_name = re.sub(r"[^A-Za-z0-9_]", "_", name[:-3])
             require(target_name not in cmake_targets, f"native library names collide as CMake targets for {abi}: {name}")
             cmake_targets.add(target_name)
-            require(role in ROLES and lib.get("ownerLevel") == ROLES[role], f"native library {name} has incorrect ownerLevel for role {role}")
+            require(isinstance(role, str) and role in ROLES and lib.get("ownerLevel") == ROLES[role], f"native library {name} has incorrect ownerLevel for role {role}")
     shader_ids = set()
     for shader in m["shaderArtifacts"]:
         require(isinstance(shader, dict), "shader artifact entries must be objects")
