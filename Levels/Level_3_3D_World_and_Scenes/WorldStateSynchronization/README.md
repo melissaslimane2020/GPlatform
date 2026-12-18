@@ -6,7 +6,8 @@ The sole authoritative implementation of cross-thread world-state synchronizatio
 
 - Accept world mutation transactions from worker threads through a bounded queue.
 - Execute queued mutations only on the world-owning thread.
-- Detect optimistic concurrency conflicts using expected world versions.
+- Detect optimistic concurrency conflicts using expected world versions, with opt-in bounded retries that preserve FIFO command order.
+- Preserve accepted command identity and completion order across bounded drain budgets.
 - Publish immutable application-defined snapshots after successful mutations.
 - Expose transaction results and queue/application diagnostics.
 - Integrate with the world system scheduler.
@@ -14,9 +15,9 @@ The sole authoritative implementation of cross-thread world-state synchronizatio
 ## Authoritative layout
 
 - `include/GPlatform/Scene/WorldStateSynchronization.hpp`: public implementation.
-- `tests/WorldStateSynchronizationTests.cpp`: concurrency, capacity, conflict, ownership, and scheduler tests.
+- `tests/WorldStateSynchronizationTests.cpp`: concurrency, ordering, accepted-command delivery, capacity, conflict/retry, ownership, and scheduler tests.
 - `docs/WORLD_STATE_SYNCHRONIZATION.md`: threading and integration contract.
-- `CMakeLists.txt`: module target and test integration.
+- `CMakeLists.txt`: module interface target; the repository root `CMakeLists.txt` registers the test executable with CTest.
 
 No implementation, test, or documentation copy is maintained elsewhere in the repository.
 

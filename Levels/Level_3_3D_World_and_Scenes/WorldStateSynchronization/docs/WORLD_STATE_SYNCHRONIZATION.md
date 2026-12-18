@@ -1,6 +1,6 @@
 # World State Synchronization
 
-`Levels/Level_3D_World_and_Scenes/WorldStateSynchronization/include/GPlatform/Scene/WorldStateSynchronization.hpp` provides a bounded cross-thread command queue for the ECS world.
+`Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization/include/GPlatform/Scene/WorldStateSynchronization.hpp` provides a bounded cross-thread command queue for the ECS world.
 
 ## Threading contract
 
@@ -14,6 +14,7 @@
 
 - Every successfully executed mutation advances the world version exactly once.
 - A producer may submit an expected version. If the current version differs when the command reaches the owner thread, the command is rejected as a conflict without invoking its mutation.
+- `Submit(mutation, expectedVersion, maxConflictRetries)` enables explicit, bounded conflict retries. The default is zero, preserving strict optimistic-concurrency behavior. A retry refreshes the expected version to the current committed version, retains the original transaction ID, and is placed at the front of the queue so later commands cannot overtake it. Only conflicts are retried; rejected or failed mutations are never replayed.
 - Commands without an expected version are applied to the latest committed state.
 - Each successful command captures and atomically publishes an immutable application-defined snapshot. Readers use `ReadSnapshot()` without reading ECS storage concurrently.
 - Snapshot capture is supplied by the application because component serialization policy is application-specific. A capture failure is reported as `Failed`; the already-executed ECS mutation is not rolled back. The prior immutable snapshot remains published.
@@ -48,7 +49,7 @@ Call `Submit` from worker threads, but keep the synchronization object alive as 
 
 ## Diagnostics and tests
 
-`Stats()` reports submitted, applied, conflicted, rejected, and pending work. `TakeResult()` retrieves individual completion results. The `GPlatform.WorldStateSynchronization` test covers concurrent producers, owner-thread enforcement, bounded queue behavior, optimistic conflicts, immutable snapshot publication, and scheduler integration.
+`Stats()` reports submitted, applied, conflicted, retried, rejected, and pending work. `WorldSyncResult::retryCount` reports retries for a completed transaction. `TakeResult()` retrieves individual completion results. The `GPlatform.WorldStateSynchronization` test covers concurrent producers, owner-thread enforcement, bounded queue behavior, optimistic conflicts, bounded conflict retries, command/result ordering across drain budgets, accepted-command delivery, immutable snapshot publication, and scheduler integration.
 
 ## GPlatform level architecture and canonical placement
 

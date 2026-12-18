@@ -26,6 +26,7 @@ namespace GPlatform::Scene
     {
         std::uint64_t transactionId = 0;
         std::uint64_t version = 0;
+        std::uint32_t retryCount = 0;
         WorldSyncStatus status = WorldSyncStatus::Rejected;
         std::string error;
         [[nodiscard]] explicit operator bool() const noexcept
@@ -45,6 +46,7 @@ namespace GPlatform::Scene
         std::uint64_t submitted = 0;
         std::uint64_t applied = 0;
         std::uint64_t conflicts = 0;
+        std::uint64_t retried = 0;
         std::uint64_t rejected = 0;
         std::size_t pending = 0;
     };
@@ -72,8 +74,12 @@ namespace GPlatform::Scene
 
         // expectedVersion enables optimistic concurrency control. nullopt means
         // apply against the latest committed world version.
+        // maxConflictRetries is opt-in. A retry is safe because the mutation has
+        // not run when an expected-version conflict is detected. The retried
+        // transaction keeps its original queue position and transaction ID.
         [[nodiscard]] std::uint64_t Submit(Mutation mutation,
-            std::optional<std::uint64_t> expectedVersion = std::nullopt)
+            std::optional<std::uint64_t> expectedVersion = std::nullopt,
+            std::uint32_t maxConflictRetries = 0)
         {
             if (!mutation) throw std::invalid_argument("World synchronization transaction cannot be empty.");
             std::scoped_lock lock(m_mutex);
@@ -82,7 +88,8 @@ namespace GPlatform::Scene
             if (m_nextTransaction == 0)
                 throw std::overflow_error("World synchronization transaction ID space exhausted.");
             const auto id = m_nextTransaction++;
-            m_queue.push_back(Transaction{id, expectedVersion, std::move(mutation)});
+            m_queue.push_back(Transaction{id, expectedVersion, std::move(mutation),
+                maxConflictRetries, 0});
             ++m_stats.submitted;
             m_stats.pending = m_queue.size();
             return id;
@@ -112,13 +119,39 @@ namespace GPlatform::Scene
                 WorldSyncResult result;
                 result.transactionId = transaction.id;
                 result.version = Version();
+                result.retryCount = transaction.retryCount;
                 if (transaction.expectedVersion && *transaction.expectedVersion != result.version)
                 {
                     result.status = WorldSyncStatus::Conflict;
                     result.error = "World version changed before the transaction could be applied.";
                     std::scoped_lock lock(m_mutex);
                     ++m_stats.conflicts;
-                    m_results.push_back(std::move(result));
+                    if (transaction.retriesRemaining > 0)
+                    {
+                        --transaction.retriesRemaining;
+                        ++transaction.retryCount;
+                        transaction.expectedVersion = result.version;
+                        result.retryCount = transaction.retryCount;
+                        try
+                        {
+                            // Retry at the front: later commands cannot overtake
+                            // an earlier command whose optimistic check just conflicted.
+                            m_queue.push_front(std::move(transaction));
+                            ++m_stats.retried;
+                            m_stats.pending = m_queue.size();
+                        }
+                        catch (const std::exception& exception)
+                        {
+                            result.status = WorldSyncStatus::Failed;
+                            result.error = std::string("Unable to requeue conflicted transaction: ") + exception.what();
+                            ++m_stats.rejected;
+                            m_results.push_back(std::move(result));
+                        }
+                    }
+                    else
+                    {
+                        m_results.push_back(std::move(result));
+                    }
                     ++processed;
                     continue;
                 }
@@ -228,6 +261,8 @@ namespace GPlatform::Scene
             std::uint64_t id = 0;
             std::optional<std::uint64_t> expectedVersion;
             Mutation mutation;
+            std::uint32_t retriesRemaining = 0;
+            std::uint32_t retryCount = 0;
         };
 
         SnapshotCapture m_capture;
