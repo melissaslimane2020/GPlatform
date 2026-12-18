@@ -313,16 +313,17 @@ def _cli_gradle_java_home(project_dir, env):
     return None, None
 
 
-def _gradle_daemon_jvm_criteria(project_dir, expected_version):
+def _gradle_daemon_jvm_criteria(project_dir, expected_version, expected_vendor):
     """Read the checked-in Gradle Daemon JVM criteria without executing Gradle."""
     path = project_dir / "gradle/gradle-daemon-jvm.properties"
     if not path.is_file():
         return path, None, False
     values = _parse_local_properties(path)
     version = values.get("toolchainVersion")
+    vendor = values.get("toolchainVendor")
     # This lock deliberately has no toolchainUrl: no implicit JDK download is allowed.
     has_download_url = any(key.startswith("toolchainUrl.") for key in values)
-    return path, version, version == str(expected_version) and not has_download_url
+    return path, version, vendor, version == str(expected_version) and vendor == expected_vendor and not has_download_url
 
 
 def _android_studio_gradle_java_home(project_dir, env, studio):
@@ -506,11 +507,14 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     java_architecture = _run_version(java_properties_command, [r"os.arch\s*=\s*(.+)"]) if java_properties_command else None
     normalized_java_arch = {"amd64": "x86_64", "x86_64": "x86_64",
                             "aarch64": "aarch64", "arm64": "aarch64"}.get((java_architecture or "").lower())
-    jdk_ok = (java_major == lock["jdk"]["runtimeMajor"] and bool(java_vendor)
+    approved_vendor = lock["jdk"]["runtime"]["vendorPolicy"]
+    vendor_ok = bool(java_vendor and ("adoptium" in java_vendor.lower() or "temurin" in java_vendor.lower()))
+    jdk_ok = (java_major == lock["jdk"]["runtimeMajor"] and vendor_ok
               and normalized_java_arch == host["architecture"])
     records.append(_record("gradle-jdk", True, lock["jdk"]["version"], java_version, java, java_source, jdk_ok,
         f"Use a complete JDK {lock['jdk']['version']} whose reported java.vendor and os.arch match the host architecture; inspect JAVA_HOME and the JDK installation."))
     records[-1]["vendor"] = java_vendor
+    records[-1]["vendorPolicy"] = approved_vendor
     records[-1]["jdkArchitecture"] = java_architecture
     records[-1]["distributionIntegrity"] = "not-verifiable-from-existing-installation"
     records[-1]["verification"] = "Runtime feature version, java.vendor and os.arch are read from the selected JVM; installer origin and distribution checksum cannot be proven from an existing installation."
@@ -535,13 +539,14 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         records.append(_record("java-compiler-and-jdk-tools", True, lock["jdk"]["version"], None, None,
             java_source, False, "Install a complete JDK containing javac, jar, javadoc, jarsigner and keytool."))
     if project_dir:
-        criteria_path, criteria_version, criteria_ok = _gradle_daemon_jvm_criteria(
-            project_dir, lock["jdk"]["runtimeMajor"])
+        criteria_path, criteria_version, criteria_vendor, criteria_ok = _gradle_daemon_jvm_criteria(
+            project_dir, lock["jdk"]["runtimeMajor"], lock["jdk"]["runtime"]["vendorPolicy"])
         records.append(_record("gradle-daemon-jvm-criteria", True,
             str(lock["jdk"]["runtimeMajor"]), criteria_version, criteria_path,
             "generated-project:gradle/gradle-daemon-jvm.properties", criteria_ok,
             "Generate gradle/gradle-daemon-jvm.properties with toolchainVersion=17; omit toolchainUrl entries so the resolver never downloads a JDK implicitly."))
-        records[-1]["verification"] = "Gradle's native Daemon JVM criteria file is inspected; Wrapper --version reports the daemon requirement, not the live daemon process identity."
+        records[-1]["vendor"] = criteria_vendor
+        records[-1]["verification"] = "Gradle Daemon JVM feature version and Adoptium vendor criteria are inspected; Wrapper --version reports the daemon requirement, not the live daemon process identity."
     ide_java_home, ide_java_source = _android_studio_gradle_java_home(project_dir, env, studio)
     ide_java = ide_java_home / "bin" / ("java.exe" if host["os"] == "windows" else "java") if ide_java_home else None
     ide_java_version = _java_version(ide_java) if ide_java and ide_java.is_file() else None
