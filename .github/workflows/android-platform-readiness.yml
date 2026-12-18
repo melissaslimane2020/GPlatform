@@ -275,7 +275,7 @@ jobs:
             cat "$REPORT_DIR/device-smoke-blocked.log"
             exit 0
           fi
-          if ! unzip -l "$APK_PATH" | grep -Eq 'lib/x86_64/libgplatform_runtime\\.so'; then
+          if ! unzip -l "$APK_PATH" | grep -Eq 'lib/x86_64/libgplatform_runtime\.so'; then
             echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
             echo "The APK does not contain the real x86_64 libgplatform_runtime.so required for runtime-ready proof." > "$REPORT_DIR/device-smoke-blocked.log"
             cat "$REPORT_DIR/device-smoke-blocked.log"
@@ -283,8 +283,8 @@ jobs:
           fi
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           BADGING="$("$AAPT" dump badging "$APK_PATH" 2> "$REPORT_DIR/aapt.stderr.log")"
-          PACKAGE="$(printf '%s\\n' "$BADGING" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
-          ACTIVITY="$(printf '%s\\n' "$BADGING" | sed -n "s/^launchable-activity: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+          PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          ACTIVITY="$(printf '%s\n' "$BADGING" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -n 1)"
           if [ -z "$PACKAGE" ] || [ -z "$ACTIVITY" ]; then
             echo "status=FAIL" >> "$GITHUB_OUTPUT"
             echo "APK manifest has no valid package name or launchable activity." > "$REPORT_DIR/device-smoke.log"
@@ -302,7 +302,7 @@ jobs:
           adb -s emulator-5554 wait-for-device
           BOOTED=0
           for attempt in $(seq 1 120); do
-            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" = "1" ]; then
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
               BOOTED=1
               break
             fi
@@ -415,7 +415,7 @@ jobs:
             fi
           done
           if [ "${#failures[@]}" -gt 0 ]; then
-            printf 'Android readiness gates failed: %s\\n' "${failures[*]}"
+            printf 'Android readiness gates failed: %s\n' "${failures[*]}"
             exit 1
           fi
           echo "All required Android platform readiness gates passed."
