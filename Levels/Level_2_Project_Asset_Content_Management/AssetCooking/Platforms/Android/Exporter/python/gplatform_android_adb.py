@@ -283,11 +283,15 @@ def _validate_build_report(report_path: Path, apk: Path, *, expected_sha256: str
         report = json.loads(report_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise AdbError("BuildReportUnreadable", f"Cannot read Android build report: {exc}", stage="ValidatingArtifact") from exc
-    if report.get("schema") != "gplatform.android-build-report.v1" or report.get("status") != "verified":
+    if not isinstance(report, dict) or report.get("schema") != "gplatform.android-build-report.v1" or report.get("status") != "verified":
         raise AdbError("BuildReportUnverified", "Build report schema/status is not a verified GPlatform Android build.", stage="ValidatingArtifact")
-    artifact = report.get("artifact") or {}
-    policy = artifact.get("manifestPolicy") or {}
-    report_signature = artifact.get("signature") or {}
+    artifact = report.get("artifact")
+    if not isinstance(artifact, dict):
+        raise AdbError("BuildReportArtifactMissing", "Verified build report has no artifact object.", stage="ValidatingArtifact")
+    policy = artifact.get("manifestPolicy")
+    report_signature = artifact.get("signature")
+    if not isinstance(policy, dict) or not isinstance(report_signature, dict):
+        raise AdbError("BuildReportPolicyMissing", "Build report lacks APK manifest policy or signature evidence.", stage="ValidatingArtifact")
     if report.get("artifactKind") != "apk" or artifact.get("kind") != "apk":
         raise AdbError("BuildReportArtifactTypeMismatch", "ADB deploy requires the APK artifact from a verified APK build report.", stage="ValidatingArtifact")
     if report.get("variant") != variant:
