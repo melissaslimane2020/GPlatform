@@ -36,17 +36,17 @@ namespace GPlatform::Editor
         AndroidExportProcess& operator=(const AndroidExportProcess&) = delete;
 
         [[nodiscard]] bool StartManifestComposition(const AndroidExportRequest& request,
-            std::wstring* error = nullptr) noexcept;
+            std::wstring* error = nullptr);
         [[nodiscard]] bool StartProjectGeneration(const AndroidExportRequest& request,
-            std::wstring* error = nullptr) noexcept;
+            std::wstring* error = nullptr);
         // Call only from an explicit Open in Android Studio user action.
         [[nodiscard]] bool StartOpenExistingProject(const AndroidExportRequest& request,
-            std::wstring* error = nullptr) noexcept;
+            std::wstring* error = nullptr);
 
         [[nodiscard]] AndroidExportProcessState Poll(DWORD* exitCode = nullptr,
-            std::wstring* error = nullptr) noexcept;
-        [[nodiscard]] bool Cancel(std::wstring* error = nullptr) noexcept;
-        void Close() noexcept;
+            std::wstring* error = nullptr);
+        [[nodiscard]] bool Cancel(std::wstring* error = nullptr);
+        void Close();
         [[nodiscard]] DWORD ProcessId() const noexcept { return m_processId; }
         [[nodiscard]] const std::filesystem::path& LogPath() const noexcept { return m_logPath; }
 
@@ -56,7 +56,7 @@ namespace GPlatform::Editor
         [[nodiscard]] bool Start(const std::filesystem::path& executable,
             const std::filesystem::path& workingDirectory,
             const std::wstring& arguments, const std::filesystem::path& logPath,
-            std::wstring* error) noexcept;
+            std::wstring* error);
 
         HANDLE m_process = nullptr;
         DWORD m_processId = 0;
