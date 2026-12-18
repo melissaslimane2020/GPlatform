@@ -55,9 +55,9 @@ def _sha256(path: Path) -> str:
 def _redact_logcat(data: bytes) -> tuple[bytes, int]:
     text = data.decode("utf-8", "replace")
     patterns = [
-        re.compile(r"(?i)\\b(password|passwd|token|access_token|refresh_token|authorization|cookie|secret|pairing.?code)\\b\\s*[:=]\\s*([^\\s,;]+)"),
-        re.compile(r"(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]+=*"),
-        re.compile(r"\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b", re.I),
+        re.compile(r"(?i)\b(password|passwd|token|access_token|refresh_token|authorization|cookie|secret|pairing.?code)\b\s*[:=]\s*([^\s,;]+)"),
+        re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*"),
+        re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I),
     ]
     count = 0
     for pattern in patterns:
