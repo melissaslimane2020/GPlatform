@@ -175,3 +175,7 @@ build delegates audio target ownership to this level.
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+## Android device backend
+
+[Engine/AndroidAudioBackend](Engine/AndroidAudioBackend/README.md) is the intended Android-specific device/output adapter for this level's existing audio engine contracts. It must not duplicate the mixer, DSP, or audio content pipeline. The directory currently documents ownership and requirements; a production Android backend and device verification are not yet implemented.
