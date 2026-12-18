@@ -504,8 +504,8 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         missing_jdk_tools = [name for name in required_jdk_tools if not (java_home / "bin" / (name + suffix)).is_file()]
         compiler_path = java_home / "bin" / ("javac" + suffix)
         compiler_version = _run_version([str(compiler_path), "-version"],
-                                        [r"javac\\s+([0-9][^\\s]*)", r"([0-9][^\\s]*)"]) if compiler_path.is_file() else None
-        compiler_match = re.match(r"(\\d+)", compiler_version or "")
+                                        [r"javac\s+([0-9][^\s]*)", r"([0-9][^\s]*)"]) if compiler_path.is_file() else None
+        compiler_match = re.match(r"(\d+)", compiler_version or "")
         compiler_major = int(compiler_match.group(1)) if compiler_match else None
         compiler_ok = not missing_jdk_tools and compiler_major == lock["jdk"]["runtimeMajor"]
         records.append(_record("java-compiler-and-jdk-tools", True, lock["jdk"]["version"],
