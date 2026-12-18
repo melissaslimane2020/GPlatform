@@ -163,9 +163,16 @@ def capture_screenshot(adb: Path, serial: str, output: Path, scenario_id: str) -
                           timeout=12, check=False).stdout.strip()
     wm_size = _adb(adb, serial, "shell", "wm", "size", timeout=12, check=False).stdout.strip()
     wm_density = _adb(adb, serial, "shell", "wm", "density", timeout=12, check=False).stdout.strip()
+    rotation = int(rotation_match.group(1)) if rotation_match else None
+    if (rotation not in (0, 1, 2, 3) or auto_rotation not in ("0", "1")
+            or not wm_size or not wm_density
+            or any(not isinstance(device.get(key), str) or not device[key].strip()
+                   for key in ("manufacturer", "model", "androidRelease", "hardware"))):
+        raise AdbError("ScreenshotDisplayProvenanceUnavailable",
+            "Device identity, display rotation, auto-rotation, logical size and density must be readable before a visual baseline can be accepted.",
+            stage="ValidatingScreenshot")
     display = {
-        "rotation": int(rotation_match.group(1)) if rotation_match else None,
-        "accelerometerRotation": auto_rotation if auto_rotation in ("0", "1") else "unknown",
+        "rotation": rotation, "accelerometerRotation": auto_rotation,
         "wmSize": wm_size, "wmDensity": wm_density,
     }
     command = [str(adb), "-s", serial, "exec-out", "screencap", "-p"]
