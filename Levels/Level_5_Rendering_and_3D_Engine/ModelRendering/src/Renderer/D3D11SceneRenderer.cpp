@@ -27,6 +27,7 @@ namespace GPlatform::Renderer
  }
 bool D3D11SceneRenderer::Initialize() noexcept
     {
+        std::lock_guard lock(m_resourceMutex);
         constexpr char shaderSource[] = R"(
             cbuffer SceneConstants : register(b0) { matrix WorldViewProjection; };
             cbuffer MaterialConstants : register(b1) { float4 DiffuseColor; uint HasTexture; float3 MaterialPadding; };
@@ -140,11 +141,22 @@ bool D3D11SceneRenderer::Initialize() noexcept
 
 bool D3D11SceneRenderer::SetPreviewMesh(std::shared_ptr<const Project::MeshAsset> mesh) noexcept
     {
+        std::lock_guard lock(m_resourceMutex);
+        if (!mesh)
+        {
+            m_previewMesh.reset();
+            m_previewVertexBuffer.Reset();
+            m_previewIndexBuffer.Reset();
+            m_previewIndexCount = 0;
+            return true;
+        }
+        GPUModelResource replacement;
+        if (!UploadModel(*mesh, replacement)) return false;
         m_previewMesh = std::move(mesh);
-        m_previewVertexBuffer.Reset();
-        m_previewIndexBuffer.Reset();
-        m_previewIndexCount = 0;
-        return !m_previewMesh || UploadPreviewMesh();
+        m_previewVertexBuffer = std::move(replacement.vertexBuffer);
+        m_previewIndexBuffer = std::move(replacement.indexBuffer);
+        m_previewIndexCount = replacement.indexCount;
+        return true;
     }
 
 bool D3D11SceneRenderer::UploadPreviewMesh() noexcept
@@ -161,12 +173,11 @@ bool D3D11SceneRenderer::UploadPreviewMesh() noexcept
 bool D3D11SceneRenderer::SetModelAsset(const std::string& assetGuid,
         std::shared_ptr<const Project::MeshAsset> mesh) noexcept
     {
+        std::lock_guard lock(m_resourceMutex);
         if (assetGuid.empty() || !mesh) return false;
-        const auto existing = m_gpuModels.find(assetGuid);
-        if (existing != m_gpuModels.end()) return true;
-        GPUModelResource resource;
-        if (!UploadModel(*mesh, resource)) return false;
-        try { m_gpuModels.emplace(assetGuid, std::move(resource)); }
+        GPUModelResource replacement;
+        if (!UploadModel(*mesh, replacement)) return false;
+        try { m_gpuModels.insert_or_assign(assetGuid, std::move(replacement)); }
         catch (...) { return false; }
         return true;
     }
@@ -174,33 +185,32 @@ bool D3D11SceneRenderer::SetModelAsset(const std::string& assetGuid,
 bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
         std::shared_ptr<const Project::MaterialDefinition> material) noexcept
     {
+        std::lock_guard lock(m_resourceMutex);
         if (guid.empty() || !material || !m_core.Device()) return false;
-        if (m_gpuMaterials.contains(guid)) return true;
-
-        GPUModelResource::Batch resource;
-        resource.diffuse[0] = material->diffuseColor[0];
-        resource.diffuse[1] = material->diffuseColor[1];
-        resource.diffuse[2] = material->diffuseColor[2];
-        resource.diffuse[3] = material->opacity;
+        GPUModelResource::Batch replacement;
+        replacement.diffuse[0] = material->diffuseColor[0];
+        replacement.diffuse[1] = material->diffuseColor[1];
+        replacement.diffuse[2] = material->diffuseColor[2];
+        replacement.diffuse[3] = material->opacity;
+        const auto texture = m_gpuTextureAssets.find(material->diffuseTextureAssetId);
+        if (texture != m_gpuTextureAssets.end()) replacement.texture = texture->second;
         try
         {
-            if (!material->diffuseTextureAssetId.empty())
-            {
-                m_materialTextureAssetIds.insert_or_assign(guid, material->diffuseTextureAssetId);
-                const auto texture = m_gpuTextureAssets.find(material->diffuseTextureAssetId);
-                if (texture != m_gpuTextureAssets.end()) resource.texture = texture->second;
-            }
-            const auto inserted = m_gpuMaterials.emplace(guid, std::move(resource));
-            if (!inserted.second) return true;
+            auto updatedTextureIds = m_materialTextureAssetIds;
+            if (material->diffuseTextureAssetId.empty()) updatedTextureIds.erase(guid);
+            else updatedTextureIds.insert_or_assign(guid, material->diffuseTextureAssetId);
+            m_gpuMaterials.insert_or_assign(guid, std::move(replacement));
+            m_materialTextureAssetIds.swap(updatedTextureIds);
+            const auto current = m_gpuMaterials.find(guid);
             for (auto& [modelId, model] : m_gpuModels)
             {
                 (void)modelId;
                 for (auto& batch : model.batches)
                 {
                     if (batch.materialAssetId != guid) continue;
-                    std::copy(std::begin(inserted.first->second.diffuse),
-                        std::end(inserted.first->second.diffuse), std::begin(batch.diffuse));
-                    batch.texture = inserted.first->second.texture;
+                    std::copy(std::begin(current->second.diffuse),
+                        std::end(current->second.diffuse), std::begin(batch.diffuse));
+                    batch.texture = current->second.texture;
                 }
             }
             return true;
@@ -211,21 +221,28 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
     bool D3D11SceneRenderer::SetTextureAsset(const std::string& guid,
         std::shared_ptr<const Project::TextureAsset> texture) noexcept
     {
+        std::lock_guard lock(m_resourceMutex);
         if (guid.empty() || !texture || !m_core.Device() || !texture->width || !texture->height ||
-            texture->rgba8.size() != static_cast<std::size_t>(texture->width) * texture->height * 4) return false;
-        if (!m_gpuTextureAssets.contains(guid))
-        {
-            D3D11_TEXTURE2D_DESC desc{}; desc.Width = texture->width; desc.Height = texture->height;
-            desc.MipLevels = 1; desc.ArraySize = 1; desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-            desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_DEFAULT; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            D3D11_SUBRESOURCE_DATA data{}; data.pSysMem = texture->rgba8.data(); data.SysMemPitch = texture->width * 4;
-            Microsoft::WRL::ComPtr<ID3D11Texture2D> gpuTexture;
-            Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
-            if (!m_core.CreateTexture2D(desc, &data, &gpuTexture) ||
-                !m_core.CreateShaderResourceView(gpuTexture.Get(), nullptr, &view)) return false;
-            try { m_gpuTextureAssets.emplace(guid, std::move(view)); }
-            catch (...) { return false; }
-        }
+            texture->width > (std::numeric_limits<UINT>::max)() / 4U) return false;
+        const auto width = static_cast<std::size_t>(texture->width);
+        const auto height = static_cast<std::size_t>(texture->height);
+        if (height > (std::numeric_limits<std::size_t>::max)() / width / 4U ||
+            texture->rgba8.size() != width * height * 4U) return false;
+
+        // Reimporting an asset under the same GUID must replace its GPU view.
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = texture->width; desc.Height = texture->height;
+        desc.MipLevels = 1; desc.ArraySize = 1; desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA data{};
+        data.pSysMem = texture->rgba8.data(); data.SysMemPitch = texture->width * 4U;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> gpuTexture;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
+        if (!m_core.CreateTexture2D(desc, &data, &gpuTexture) ||
+            !m_core.CreateShaderResourceView(gpuTexture.Get(), nullptr, &view)) return false;
+        try { m_gpuTextureAssets.insert_or_assign(guid, std::move(view)); }
+        catch (...) { return false; }
 
         const auto textureView = m_gpuTextureAssets.find(guid);
         if (textureView == m_gpuTextureAssets.end()) return false;
@@ -240,9 +257,7 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
             (void)modelId;
             for (auto& batch : model.batches)
             {
-                if (batch.materialAssetId.empty() && batch.textureAssetId == guid)
-                    batch.texture = textureView->second;
-                else if (!batch.materialAssetId.empty())
+                if (!batch.materialAssetId.empty())
                 {
                     const auto material = m_gpuMaterials.find(batch.materialAssetId);
                     if (material != m_gpuMaterials.end())
@@ -251,7 +266,9 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
                             std::end(material->second.diffuse), std::begin(batch.diffuse));
                         batch.texture = material->second.texture;
                     }
+                    else if (batch.textureAssetId == guid) batch.texture = textureView->second;
                 }
+                else if (batch.textureAssetId == guid) batch.texture = textureView->second;
             }
         }
         return true;
@@ -259,11 +276,13 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
 
     void D3D11SceneRenderer::RemoveModelAsset(const std::string& assetGuid) noexcept
     {
+        std::lock_guard lock(m_resourceMutex);
         m_gpuModels.erase(assetGuid);
     }
 
     void D3D11SceneRenderer::RemoveMaterialAsset(const std::string& guid) noexcept
     {
+        std::lock_guard lock(m_resourceMutex);
         m_gpuMaterials.erase(guid);
         m_materialTextureAssetIds.erase(guid);
         for (auto& [modelId, model] : m_gpuModels)
@@ -285,6 +304,7 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
 
     void D3D11SceneRenderer::RemoveTextureAsset(const std::string& guid) noexcept
     {
+        std::lock_guard lock(m_resourceMutex);
         m_gpuTextureAssets.erase(guid);
         for (auto& [materialId, material] : m_gpuMaterials)
         {
@@ -302,6 +322,7 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
 
 void D3D11SceneRenderer::ClearModelAssets() noexcept
     {
+        std::lock_guard lock(m_resourceMutex);
         m_gpuModels.clear();
         m_gpuMaterials.clear();
         m_gpuTextureAssets.clear();
@@ -464,6 +485,8 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
         const XMMATRIX& view, const XMMATRIX& projection, const bool editorModelingActive,
         const float fallbackRotation) noexcept
     {
+        std::lock_guard lock(m_resourceMutex);
+        if (!m_core.Context()) return;
         constexpr UINT stride = sizeof(Vertex);
         constexpr UINT offset = 0;
         ID3D11Buffer* constantBuffer = m_constantBuffer.Get();
@@ -588,6 +611,7 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
     }
  void D3D11SceneRenderer::Shutdown() noexcept
  {
+        std::lock_guard lock(m_resourceMutex);
   if(m_core.Context())m_core.Context()->ClearState();
   m_gpuModels.clear();m_gpuMaterials.clear();m_gpuTextureAssets.clear();m_materialTextureAssetIds.clear();m_gpuTextures.clear();m_previewIndexBuffer.Reset();m_previewVertexBuffer.Reset();m_previewMesh.reset();m_previewIndexCount=0;
   m_materialSampler.Reset();m_materialBuffer.Reset();m_constantBuffer.Reset();m_gridVertexBuffer.Reset();m_indexBuffer.Reset();m_vertexBuffer.Reset();m_inputLayout.Reset();m_pixelShader.Reset();m_vertexShader.Reset();
