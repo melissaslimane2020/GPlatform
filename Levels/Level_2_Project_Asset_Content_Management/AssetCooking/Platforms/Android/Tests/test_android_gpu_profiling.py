@@ -180,5 +180,36 @@ class ProfilingContracts(unittest.TestCase):
         self.assertEqual(error.exception.code, "UnsupportedGraphicsBackend")
 
 
+    def test_complete_rejects_trace_outside_workspace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            session_path = workspace / "session.json"
+            trace_path = root / "external.trace"
+            trace_path.write_bytes(b"trace")
+            agi.atomic_json(session_path, {
+                "schema": agi.SCHEMA, "sessionId": "s1", "capture": {}, "artifacts": {},
+            })
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi.complete_session(session_path, trace_path)
+        self.assertEqual(error.exception.code, "TraceOutsideWorkspace")
+
+    def test_cleanup_rejects_a_different_device_before_touching_adb(self):
+        with tempfile.TemporaryDirectory() as directory:
+            session_path = Path(directory) / "session.json"
+            agi.atomic_json(session_path, {
+                "schema": agi.SCHEMA, "sessionId": "s1",
+                "application": {"packageName": "com.example.game"},
+                "device": {"serialRef": "expected-device"},
+                "deviceSettings": {},
+            })
+            with mock.patch.object(agi, "_toolchain_adb") as resolver:
+                with self.assertRaises(agi.ProfilingError) as error:
+                    agi.cleanup_session(None, "different-device", session_path)
+            resolver.assert_not_called()
+        self.assertEqual(error.exception.code, "DeviceSerialMismatch")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
