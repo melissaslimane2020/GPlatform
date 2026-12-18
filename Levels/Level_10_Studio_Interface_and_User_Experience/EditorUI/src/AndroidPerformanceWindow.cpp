@@ -681,7 +681,7 @@ namespace GPlatform::Editor
                 case TraceBrowse:
                     BrowsePath(window, TraceEdit, false, L"Select Android Studio Profiler or Perfetto trace", L"Perfetto traces (*.pftrace;*.perfetto-trace;*.trace)\0*.pftrace;*.perfetto-trace;*.trace\0All files (*.*)\0*.*\0\0", L"pftrace"); return 0;
                 case MetricsBrowse:
-                    BrowsePath(window, MetricsEdit, false, L"Select normalized APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
+                    BrowsePath(window, MetricsEdit, false, L"Select optional Profiler / APA metrics JSON", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
                 case CompleteApaSession: CompleteApa(*state); return 0;
                 case BaselineMetricsBrowse:
                     BrowsePath(window, BaselineMetricsEdit, false, L"Select baseline APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
