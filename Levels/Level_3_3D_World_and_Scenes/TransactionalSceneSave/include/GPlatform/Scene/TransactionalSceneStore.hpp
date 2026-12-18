@@ -89,6 +89,7 @@ namespace GPlatform::Scene
                 return Fail(result, TransactionalSceneSaveStage::DestinationInspection,
                     "Could not inspect the existing scene file: " + ec.message());
 
+            std::string previousSceneId;
             if (hadPrimary)
             {
                 Scene previous;
@@ -96,6 +97,7 @@ namespace GPlatform::Scene
                     !SceneSerializer::Load(previous, path))
                     return Fail(result, TransactionalSceneSaveStage::ExistingSceneRead,
                         "Existing scene is not a verified readable generation; refusing to overwrite it.");
+                previousSceneId = previous.id;
 
                 const auto stagedBackup = UniqueSibling(result.backup, L".stage.");
                 if (Fails(fail, TransactionalSceneSaveStage::BackupCopy) ||
@@ -105,11 +107,12 @@ namespace GPlatform::Scene
 
                 Scene backupCheck;
                 if (Fails(fail, TransactionalSceneSaveStage::BackupValidation) ||
-                    !SceneSerializer::Load(backupCheck, stagedBackup))
+                    !SceneSerializer::Load(backupCheck, stagedBackup) ||
+                    backupCheck.id != previousSceneId)
                 {
                     DeleteFileW(stagedBackup.c_str());
                     return Fail(result, TransactionalSceneSaveStage::BackupValidation,
-                        "Staged backup failed scene validation; destination was not changed.");
+                        "Staged backup failed scene or identity validation; destination was not changed.");
                 }
                 if (Fails(fail, TransactionalSceneSaveStage::BackupPromotion) ||
                     !MoveFileExW(stagedBackup.c_str(), result.backup.c_str(),
@@ -130,13 +133,13 @@ namespace GPlatform::Scene
             Scene committedCandidate;
             if (Fails(fail, TransactionalSceneSaveStage::CommittedReadBack) ||
                 !SceneSerializer::Load(committedCandidate, path))
-                return BeginRollback(result, hadPrimary, fail,
+                return BeginRollback(result, hadPrimary, previousSceneId, fail,
                     TransactionalSceneSaveStage::CommittedReadBack,
                     "The written scene could not be read back; rollback was requested.");
 
             if (Fails(fail, TransactionalSceneSaveStage::CommittedIdentityValidation) ||
                 committedCandidate.id != scene.id)
-                return BeginRollback(result, hadPrimary, fail,
+                return BeginRollback(result, hadPrimary, previousSceneId, fail,
                     TransactionalSceneSaveStage::CommittedIdentityValidation,
                     "The written scene failed identity validation; rollback was requested.");
 
@@ -160,7 +163,8 @@ namespace GPlatform::Scene
         }
 
         static bool BeginRollback(TransactionalSceneSaveReport& report,
-            bool hadPrimary, const TransactionalSceneSaveFailureProbe& fail,
+            bool hadPrimary, const std::string& previousSceneId,
+            const TransactionalSceneSaveFailureProbe& fail,
             TransactionalSceneSaveStage originalFailure, std::string message)
         {
             report.failureStage = originalFailure;
@@ -184,10 +188,11 @@ namespace GPlatform::Scene
 
                 Scene restored;
                 report.rolledBack = !Fails(fail, TransactionalSceneSaveStage::RollbackVerification) &&
-                    SceneSerializer::Load(restored, report.destination);
+                    SceneSerializer::Load(restored, report.destination) &&
+                    restored.id == previousSceneId;
                 if (!report.rolledBack)
                     return RollbackFailed(report, TransactionalSceneSaveStage::RollbackVerification,
-                        "The restored generation could not be verified.");
+                        "The restored generation failed read-back or identity verification.");
             }
             else
             {
