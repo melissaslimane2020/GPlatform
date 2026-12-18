@@ -1,4 +1,4 @@
-#include "GPlatform/Diagnostics/Diagnostics.hpp"
+#include "GPlatform/Diagnostics/Core/DiagnosticsApi.hpp"
 
 #include <algorithm>
 #include <atomic>
