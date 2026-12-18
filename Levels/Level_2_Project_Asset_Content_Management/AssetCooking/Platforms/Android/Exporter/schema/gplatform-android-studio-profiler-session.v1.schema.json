@@ -412,6 +412,9 @@
             "properties": {
               "trace": {
                 "type": "null"
+              },
+              "metrics": {
+                "type": "null"
               }
             }
           }
