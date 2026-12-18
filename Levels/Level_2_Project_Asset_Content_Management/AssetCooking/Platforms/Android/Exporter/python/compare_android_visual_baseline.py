@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import struct
 import sys
 import zlib
@@ -176,8 +177,15 @@ def capture_provenance(path: Path, width: int, height: int) -> dict[str, Any] | 
             or image.get("width") != width or image.get("height") != height):
         raise VisualCompareError(f"Screenshot provenance does not match its PNG bytes/dimensions: {sidecar_path}")
     required_device = ("manufacturer", "model", "androidRelease", "apiLevel", "abis", "hardware")
-    if any(key not in device for key in required_device):
-        raise VisualCompareError(f"Screenshot provenance is missing device identity fields: {sidecar_path}")
+    if (not re.fullmatch(r"[a-f0-9]{16}", value["serialRef"])
+            or any(key not in device for key in required_device)
+            or any(not isinstance(device[key], str) or not device[key].strip()
+                   for key in ("manufacturer", "model", "androidRelease", "hardware"))
+            or not isinstance(device["apiLevel"], int) or isinstance(device["apiLevel"], bool)
+            or device["apiLevel"] < 1
+            or not isinstance(device["abis"], list) or not device["abis"]
+            or any(not isinstance(abi, str) or not abi.strip() for abi in device["abis"])):
+        raise VisualCompareError(f"Screenshot provenance is missing or invalid device identity fields: {sidecar_path}")
     return {"serialRef": value["serialRef"], "device": {key: device[key] for key in required_device}}
 
 
