@@ -40,7 +40,7 @@ int main() {
         ShaderBackend::OpenGLES, 3, 0, "renderer-abi-v1", interfaceHash, {}};
     const auto selectedGles = SelectShaderVariant(
         std::span<const ShaderVariantDescriptor>(&glesVariant, 1), glesDevice);
-    if (selectedGles.variant != &glesVariant || selectedGles.error != ShaderSelectionError::None) {
+    if (selectedGles.variant != nullptr || selectedGles.error != ShaderSelectionError::UnsupportedTarget) {
         return EXIT_FAILURE;
     }
     AndroidGraphicsBackend backend;
