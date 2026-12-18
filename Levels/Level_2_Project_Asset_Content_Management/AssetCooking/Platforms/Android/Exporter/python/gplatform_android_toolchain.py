@@ -505,16 +505,16 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
             build_text = build_script.read_text(encoding="utf-8", errors="replace")
         except OSError:
             build_text = ""
-        agp_match = re.search(r'com\\.android\\.application["\\']\\)?\\s*version\\s*["\\']([^"\\']+)', build_text)
+        agp_match = re.search(r'com\.android\.application["\']\)?\s*version\s*["\']([^"\']+)', build_text)
         agp_version = agp_match.group(1) if agp_match else None
         settings_file = project_dir / "settings.gradle.kts"
         try:
             settings_text = settings_file.read_text(encoding="utf-8", errors="replace")
         except OSError:
             settings_text = ""
-        repository_blocks = re.findall(r"repositories\\s*\\{([^{}]*)\\}", settings_text)
+        repository_blocks = re.findall(r"repositories\s*\{([^{}]*)\}", settings_text)
         repository_names = [
-            re.findall(r"([A-Za-z][A-Za-z0-9]*)\\s*\\(\\s*\\)", block)
+            re.findall(r"([A-Za-z][A-Za-z0-9]*)\s*\(\s*\)", block)
             for block in repository_blocks
         ]
         repository_policy_ok = repository_names == [
@@ -537,7 +537,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
             app_text = app_build.read_text(encoding="utf-8", errors="replace")
         except OSError:
             app_text = ""
-        app_plugin_ok = bool(re.search(r'plugins\\s*\\{[^}]*id\\(["\\']com\\.android\\.application["\\']\\)[^}]*\\}', app_text, re.S)) and not bool(re.search(r'id\\(["\\']com\\.android\\.application["\\']\\)\\s*version', app_text))
+        app_plugin_ok = bool(re.search(r'plugins\s*\{[^}]*id\(["\']com\.android\.application["\']\)[^}]*\}', app_text, re.S)) and not bool(re.search(r'id\(["\']com\.android\.application["\']\)\s*version', app_text))
         if not app_plugin_ok:
             records.append(_record("android-application-plugin-wiring", True, "app module applies the root-pinned com.android.application plugin without a second version", None, app_build if app_text else None, "generated-project:app/build.gradle.kts", False,
                 "Apply com.android.application in app/build.gradle.kts without declaring a version; keep the single pinned version in the root build.gradle.kts."))
