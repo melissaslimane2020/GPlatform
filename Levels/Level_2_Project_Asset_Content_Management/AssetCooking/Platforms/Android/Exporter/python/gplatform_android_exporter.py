@@ -239,10 +239,14 @@ def _install_gradle_wrapper(stage, template_root, lock=None):
         require(0 < len(payload) <= 2 * 1024 * 1024, "Downloaded Gradle Wrapper JAR has an invalid size.")
         actual = hashlib.sha256(payload).hexdigest()
         require(actual == expected_jar, f"Gradle Wrapper JAR SHA-256 mismatch: expected {expected_jar}, received {actual}.")
-        temporary = cache_file.with_suffix(".jar.tmp")
-        temporary.write_bytes(payload)
-        require(_wrapper_jar_is_valid(temporary, expected_jar), "Downloaded Gradle Wrapper JAR is not a valid official wrapper archive.")
-        temporary.replace(cache_file)
+        with tempfile.NamedTemporaryFile(prefix="gradle-wrapper-", suffix=".jar.tmp", dir=cache_file.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(payload)
+        try:
+            require(_wrapper_jar_is_valid(temporary, expected_jar), "Downloaded Gradle Wrapper JAR is not a valid official wrapper archive.")
+            temporary.replace(cache_file)
+        finally:
+            temporary.unlink(missing_ok=True)
     destination = wrapper_dir / "gradle-wrapper.jar"
     shutil.copy2(cache_file, destination)
     if os.name != "nt":
