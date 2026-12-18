@@ -47,6 +47,22 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
         "nativeArtifacts": workspace_relative(workspace, profile_path.parent / profile["nativeArtifactsRoot"], "native artifacts root"),
         "shaderArtifacts": workspace_relative(workspace, profile_path.parent / profile["shaderArtifactsRoot"], "shader artifacts root"),
     }
+    asset_root = asset_root.resolve(strict=True)
+    project_file = asset_root / "Project.gproj"
+    require(project_file.is_file(), "extracted Level 2 package is missing Project.gproj")
+    content_documents = []
+    def add_document(path: Path, kind: str):
+        resolved = path.resolve(strict=True)
+        require(asset_root in resolved.parents and resolved.is_file(), f"project content document escapes extracted project: {path}")
+        relative_path = resolved.relative_to(asset_root).as_posix()
+        digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
+        content_documents.append({"documentId": relative_path, "type": kind, "path": relative_path, "sizeBytes": resolved.stat().st_size, "sha256": digest})
+    add_document(project_file, "project")
+    scenes = sorted((asset_root / "Scenes").rglob("*.gscene")) if (asset_root / "Scenes").is_dir() else []
+    timelines = sorted((asset_root / "Timelines").rglob("*.gtimeline")) if (asset_root / "Timelines").is_dir() else []
+    require(scenes and timelines, "extracted project must contain at least one scene and one timeline document")
+    for document in scenes: add_document(document, "scene")
+    for document in timelines: add_document(document, "timeline")
     dependencies = project["dependencies"]
     canonical = []
     seen = set()
@@ -71,6 +87,7 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
         "build": profile["build"],
         "roots": roots,
         "assets": {"dependencyClosureSha256": closure_hash, "dependencies": dependencies},
+        "contentDocuments": content_documents,
         "nativeLibraries": profile["nativeLibraries"],
         "shaderArtifacts": profile["shaderArtifacts"],
         "integration": profile["integration"],
