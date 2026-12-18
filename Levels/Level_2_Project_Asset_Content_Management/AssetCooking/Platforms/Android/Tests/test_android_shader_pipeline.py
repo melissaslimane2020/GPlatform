@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json
+import hashlib
 import os
 import sys
 from unittest import mock
@@ -47,6 +48,9 @@ print(json.dumps({"entryPoints": [{"name": "main", "mode": "vert"}], "types": {}
         (self.project / "Shaders/Common/defines.glsl").write_text("#define COLOR_SCALE 1.0\n", encoding="utf-8")
         (self.project / "Shaders/triangle.vert").write_text('#version 450\n#extension GL_GOOGLE_include_directive : require\n#include "Common/defines.glsl"\nvoid main() {}\n', encoding="utf-8")
         self.manifest = self.root / "shader-build.json"
+        self.reflection = {"entryPoints": [{"name": "main", "mode": "vert"}], "types": {}}
+        self.contract_path = self.project / "Shaders/triangle_vertex.interface.json"
+        self._write_contract()
         self._write_manifest()
         self.env = dict(os.environ, GPLATFORM_SPIRV_VAL=str(self.validator), GPLATFORM_SPIRV_CROSS=str(self.reflector))
         self.identity_patch = mock.patch.object(
@@ -65,6 +69,21 @@ print(json.dumps({"entryPoints": [{"name": "main", "mode": "vert"}], "types": {}
         path.chmod(0o755)
         return path
 
+    def _write_contract(self, reflection=None):
+        expected = reflection if reflection is not None else self.reflection
+        canonical = json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()
+        self.contract_path.write_text(json.dumps({
+            "schema": "gplatform.shader-interface-contract.v1",
+            "shaderId": "triangle_vertex",
+            "backend": "vulkan",
+            "stage": "vert",
+            "entryPoint": "main",
+            "engineShaderAbiVersion": "renderer-abi-v1",
+            "expectedInterfaceHash": hashlib.sha256(canonical).hexdigest(),
+            "expectedReflection": expected,
+            "requiredCapabilities": ["shaderInt16"]
+        }), encoding="utf-8")
+
     def _write_manifest(self):
         self.manifest.write_text(json.dumps({
             "schema": "gplatform.android-shader-build.v1",
@@ -72,7 +91,8 @@ print(json.dumps({"entryPoints": [{"name": "main", "mode": "vert"}], "types": {}
             "includeDirectories": ["Shaders"],
             "variants": [{"id": "triangle_vertex", "backend": "vulkan", "source": "Shaders/triangle.vert",
                           "stage": "vert", "entryPoint": "main", "defines": {"QUALITY": 2},
-                          "requiredCapabilities": ["shaderInt16"]}]
+                          "requiredCapabilities": ["shaderInt16"],
+                          "interfaceContract": "Shaders/triangle_vertex.interface.json"}]
         }), encoding="utf-8")
 
     def _run(self, *extra, expect=0):
@@ -97,6 +117,9 @@ print(json.dumps({"entryPoints": [{"name": "main", "mode": "vert"}], "types": {}
         self.assertEqual(artifact["spirvVersion"], "spv1.3")
         self.assertRegex(artifact["sourceHash"], r"^[0-9a-f]{64}$")
         self.assertRegex(artifact["interfaceHash"], r"^[0-9a-f]{64}$")
+        self.assertEqual(artifact["interfaceContractSchema"], "gplatform.shader-interface-contract.v1")
+        self.assertEqual(artifact["engineShaderAbiVersion"], "renderer-abi-v1")
+        self.assertRegex(artifact["interfaceContractSha256"], r"^[0-9a-f]{64}$")
         self.assertEqual(artifact["reflection"]["entryPoints"][0]["name"], "main")
         self.assertTrue((self.root / "out/triangle_vertex.spv").is_file())
         self.assertRegex(artifact["compilerBinarySha256"], r"^[0-9a-f]{64}$")
@@ -142,6 +165,18 @@ print(json.dumps({"entryPoints": [{"name": "main", "mode": "vert"}], "types": {}
         self.validator.chmod(0o755)
         self._run(expect=2)
         self.assertFalse((self.root / "out/triangle_vertex.spv").exists())
+
+
+    def test_reflection_mismatch_fails_level5_interface_contract(self):
+        wrong = {"entryPoints": [{"name": "not_main", "mode": "vert"}], "types": {}}
+        self._write_contract(wrong)
+        self._run(expect=2)
+
+    def test_interface_contract_stage_mismatch_fails_before_compilation(self):
+        contract = json.loads(self.contract_path.read_text(encoding="utf-8"))
+        contract["stage"] = "frag"
+        self.contract_path.write_text(json.dumps(contract), encoding="utf-8")
+        self._run(expect=2)
 
     def test_gles_artifact_cannot_be_miscompiled_as_spirv(self):
         data = json.loads(self.manifest.read_text())
