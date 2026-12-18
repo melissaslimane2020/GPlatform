@@ -130,6 +130,30 @@ class AndroidExporterTests(unittest.TestCase):
             "shaderArtifacts": self.manifest["shaderArtifacts"],
             "integration": self.manifest["integration"],
         }
+        shader_bytes = b"\x03\x02#\x07" + bytes(16)
+        (self.root / "shaders/basic.spv").write_bytes(shader_bytes)
+        shader = {
+            **self.manifest["shaderArtifacts"][0],
+            "targetEnvironment": "vulkan1.1", "spirvVersion": "spv1.3",
+            "stage": "vert", "entryPoint": "main", "sizeBytes": len(shader_bytes),
+            "sha256": hashlib.sha256(shader_bytes).hexdigest(),
+            "sourceHash": "a" * 64, "compilerBinarySha256": "b" * 64,
+            "validator": "SPIRV-Tools spirv-val", "validatorVersion": "test-1.0",
+            "validatorBinarySha256": "c" * 64, "reflector": "SPIRV-Cross",
+            "reflectorVersion": "test-1.0", "reflectorBinarySha256": "d" * 64,
+            "requiredCapabilities": ["shaderInt16"], "defines": {"QUALITY_TIER": 2},
+            "dependencyHashes": {"Shaders/Common.glsl": "e" * 64},
+            "reflection": {"entryPoints": [{"name": "main", "mode": "vert"}]},
+            "interfaceHash": "f" * 64, "buildKey": "1" * 64,
+            "cacheHit": False, "optimization": "none"
+        }
+        shader_report = {
+            "schema": "gplatform.android-shader-artifacts.v1", "status": "validated",
+            "ndkRevision": "28.2.13676358", "targetEnvironment": "vulkan1.1",
+            "spirvVersion": "spv1.3", "artifacts": [shader]
+        }
+        (self.root / "shader-build-report.json").write_text(json.dumps(shader_report), encoding="utf-8")
+        profile["shaderBuild"] = {"report": "shader-build-report.json", "artifactRoot": "shaders"}
         (self.root / "assets/GPlatformExportManifest.json").write_text(json.dumps({
             "schema": "gplatform.export-manifest.v1",
             "projectId": "project-001",
@@ -143,6 +167,9 @@ class AndroidExporterTests(unittest.TestCase):
         composed = composer.compose(project_manifest, profile_path, self.root / "assets", android_manifest)
         self.assertEqual(composed["schema"], exporter.SCHEMA)
         self.assertEqual(len(composed["contentDocuments"]), 3)
+        self.assertEqual(composed["roots"]["shaderArtifacts"], "shaders")
+        self.assertEqual(composed["shaderArtifacts"][0]["stage"], "vert")
+        self.assertEqual(composed["shaderArtifacts"][0]["interfaceHash"], "f" * 64)
         report = exporter.generate(android_manifest, self.root / "generated-from-level2")
         self.assertEqual(report["status"], "generated")
 

@@ -140,6 +140,10 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
     manifest_path = Path(manifest_path).resolve(strict=True)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("schema") != BUILD_SCHEMA: raise ShaderPipelineError(f"Manifest schema must be {BUILD_SCHEMA}")
+    source_revision = manifest.get("sourceRevision")
+    if source_revision is not None and (not isinstance(source_revision, str) or
+            not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", source_revision)):
+        raise ShaderPipelineError("sourceRevision must be a full 40- or 64-character Git revision")
     project_value = manifest.get("projectRoot", ".")
     if not isinstance(project_value, str) or Path(project_value).is_absolute() or ".." in PurePosixPath(project_value).parts:
         raise ShaderPipelineError("projectRoot must be relative to the manifest and cannot traverse upward")
@@ -261,10 +265,13 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
                 "optimizerVersion": tools["spirv-opt"]["version"],
                 "optimizerBinarySha256": tools["spirv-opt"]["sha256"]})
         artifacts.append(artifact_record)
-    return {"schema": OUTPUT_SCHEMA, "buildManifest": str(manifest_path), "toolchainLock": str(Path(lock_path).resolve()),
-            "ndkRevision": lock["ndkRevision"], "targetEnvironment": lock["targetEnvironment"],
-            "spirvVersion": lock["spirvVersion"], "tools": tools, "artifactRoot": str(output_dir),
-            "artifacts": artifacts, "status": "validated"}
+    result = {"schema": OUTPUT_SCHEMA, "buildManifest": str(manifest_path), "toolchainLock": str(Path(lock_path).resolve()),
+              "ndkRevision": lock["ndkRevision"], "targetEnvironment": lock["targetEnvironment"],
+              "spirvVersion": lock["spirvVersion"], "tools": tools, "artifactRoot": str(output_dir),
+              "artifacts": artifacts, "status": "validated"}
+    if source_revision is not None:
+        result["sourceRevision"] = source_revision
+    return result
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="Compile, validate and reflect Vulkan shaders for GPlatform Android.")

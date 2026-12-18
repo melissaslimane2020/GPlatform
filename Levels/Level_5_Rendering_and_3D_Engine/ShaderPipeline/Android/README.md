@@ -22,7 +22,8 @@ Create a JSON file matching `gplatform-android-shader-build.v1.schema.json`:
 ```json
 {
   "schema": "gplatform.android-shader-build.v1",
-  "projectRoot": "../../../../MyGame",
+  "projectRoot": ".",
+  "sourceRevision": "0123456789abcdef0123456789abcdef01234567",
   "includeDirectories": ["Shaders/Common"],
   "variants": [
     {
@@ -59,7 +60,7 @@ python gplatform_android_shader_pipeline.py path/to/shader-build.json \
   --cache-dir build/shader-cache --optimize
 ```
 
-The output manifest's `artifacts` entries are compatible with the Android exporter's `shaderArtifacts` records: use the generated SPIR-V directory as `roots.shaderArtifacts` and copy each record into the export manifest. The exporter rechecks the artifact SHA-256 before packaging. Reflection metadata, required capabilities, compiler and validator fingerprints, dependency hashes and interface hash must be preserved in the export manifest; the Android runtime manifest carries these fields forward.
+The generated report is consumed automatically by Level 2 manifest composition; do not manually copy shader records. In the Android export profile, set `shaderBuild.report` to `build/android-shaders/shader-artifacts.json` and `shaderBuild.artifactRoot` to `build/android-shaders/vulkan`. Both paths are relative to the profile file and must remain inside the export workspace. The composer verifies the report schema/status, locked NDK revision, Vulkan/SPIR-V target, every artifact path, SHA-256 and byte size, reflection/interface metadata and capability list before replacing the profile's placeholder `shaderArtifacts` and `shaderArtifactsRoot`. Release profiles additionally require the build manifest's `sourceRevision` to match the export profile's source revision. The Android exporter rechecks artifact hashes while packaging and carries the complete reflection/toolchain metadata into the runtime manifest.
 
 ## Pipeline guarantees and limits
 
