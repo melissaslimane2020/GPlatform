@@ -9,29 +9,32 @@ No parallel Scene Reference Management implementation, tests, or system document
 ## Ownership
 
 The module owns:
-- Stable cross-scene entity-reference identity and metadata.
+- Stable cross-scene entity-reference identity and metadata, including exact World and entity-generation identity.
 - Strong and weak reference semantics.
 - Source and target scene/entity validation through an injected World resolver.
 - Duplicate prevention, lookup, removal, and incoming/outgoing queries.
 - Resolution validation and unresolved-reference pruning.
-- Strong-reference deletion protection and the managed entity-destruction path.
+- Strong-reference deletion protection and managed entity-destruction cleanup.
+- Explicit removal of all inbound and outbound references before a scene is permanently removed.
 - Dedicated tests and architecture documentation.
 
 The module does not own scenes, Worlds, entities, scene lifecycle, or scene instancing. It consumes the Scene and ECS World public contracts and allows Scene Manager or other clients to host and invoke the service.
 
 ## Layout
 
-- `include/GPlatform/Scene/SceneReferenceManager.hpp`: public API and implementation.
-- `tests/SceneReferenceManagementTests.cpp`: dedicated system tests.
-- `docs/SCENE_REFERENCE_MANAGEMENT.md`: behavior, usage, and current integration boundaries.
+- include/GPlatform/Scene/SceneReferenceManager.hpp: public API and implementation.
+- tests/SceneReferenceManagementTests.cpp: dedicated system tests.
+- docs/SCENE_REFERENCE_MANAGEMENT.md: behavior, usage, and current integration boundaries.
 
 ## Dependency boundary
 
 Scene Manager may consume this module's public API, but it must not contain a second reference-manager implementation or duplicate its tests and documentation. ECSWorld remains authoritative for entity identity and World operations. SceneInstancing remains authoritative for scene instance creation and lifetime.
 
-## Authority rule
+## Deletion contract
 
-Changes to reference semantics, implementation, tests, or system documentation must be made in this directory. This is the only source of truth for Scene Reference Management in GPlatform.
+- Use DestroyEntity(sceneId, entityId) for managed entity deletion. It rejects deletion while a live source holds a strong reference to that exact target instance, then removes every inbound and outbound reference after successful destruction.
+- Use RemoveAllForScene(sceneId) before permanently unregistering or destroying a scene. It removes references in both directions without taking ownership of the scene.
+- Direct calls to World::DestroyEntity and scene destruction that bypass these managed cleanup methods can leave records stale. ValidateAll() detects them and PruneUnresolved() removes them; lifecycle owners remain responsible for invoking cleanup or validation at their lifecycle boundary.
 
 ## GPlatform level architecture and canonical placement
 
@@ -39,5 +42,5 @@ Changes to reference semantics, implementation, tests, or system documentation m
 - **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
 - **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
-- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
+- **Canonical location:** this system and future additions belonging to it must live under this level's directory within Levels/, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.

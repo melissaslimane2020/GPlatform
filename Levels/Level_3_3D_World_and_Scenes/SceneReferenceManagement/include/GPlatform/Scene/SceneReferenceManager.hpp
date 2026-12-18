@@ -23,6 +23,9 @@ namespace GPlatform::Scene
         EntityId targetEntityId = 0;
         SceneReferenceStrength strength = SceneReferenceStrength::Weak;
         std::string purpose;
+        // Bind logical IDs to the exact World and entity generation captured at insertion.
+        EntityHandle sourceHandle{};
+        EntityHandle targetHandle{};
         friend bool operator==(const SceneEntityReference&, const SceneEntityReference&) = default;
     };
 
@@ -33,9 +36,8 @@ namespace GPlatform::Scene
         [[nodiscard]] bool IsValid() const noexcept { return unresolvedReferenceIds.empty(); }
     };
 
-    // Owns stable, cross-scene entity links. It never owns scenes or worlds: the
-    // resolver is supplied by SceneManager and is consulted on every operation,
-    // so scene replacement/instance destruction cannot leave cached Entity* values.
+    // Owns cross-scene links, never scenes or Worlds. Resolution always consults
+    // the injected resolver and validates the captured endpoint handles.
     class SceneReferenceManager final
     {
     public:
@@ -59,6 +61,13 @@ namespace GPlatform::Scene
             if (!targetWorld || !targetWorld->FindEntity(targetEntityId))
                 return Fail("Scene reference target does not resolve to a live entity.", error);
 
+            const EntityHandle sourceHandle = sourceWorld->GetHandle(sourceEntityId);
+            const EntityHandle targetHandle = targetWorld->GetHandle(targetEntityId);
+            if (!sourceWorld->IsAlive(sourceHandle))
+                return Fail("Scene reference source identity is stale.", error);
+            if (!targetWorld->IsAlive(targetHandle))
+                return Fail("Scene reference target identity is stale.", error);
+
             const auto duplicate = std::find_if(m_references.begin(), m_references.end(),
                 [&](const SceneEntityReference& reference) {
                     return reference.sourceSceneId == sourceSceneId &&
@@ -70,8 +79,17 @@ namespace GPlatform::Scene
             if (duplicate != m_references.end())
                 return Fail("An equivalent scene reference already exists.", error);
 
-            m_references.push_back({Core::NewGuid(), sourceSceneId, sourceEntityId,
-                targetSceneId, targetEntityId, strength, std::move(purpose)});
+            SceneEntityReference reference;
+            reference.id = Core::NewGuid();
+            reference.sourceSceneId = sourceSceneId;
+            reference.sourceEntityId = sourceEntityId;
+            reference.targetSceneId = targetSceneId;
+            reference.targetEntityId = targetEntityId;
+            reference.strength = strength;
+            reference.purpose = std::move(purpose);
+            reference.sourceHandle = sourceHandle;
+            reference.targetHandle = targetHandle;
+            m_references.push_back(std::move(reference));
             ClearError(error);
             return true;
         }
@@ -103,37 +121,66 @@ namespace GPlatform::Scene
             return oldSize - m_references.size();
         }
 
-        // Strong incoming references protect a target from accidental deletion.
-        // Weak references never block deletion and can be pruned explicitly.
+        // Call before a scene is permanently removed from its owner's registry.
+        // Both inbound and outbound links are removed; scene ownership stays external.
+        [[nodiscard]] std::size_t RemoveAllForScene(const std::string& sceneId)
+        {
+            if (sceneId.empty()) return 0;
+            const auto oldSize = m_references.size();
+            std::erase_if(m_references, [&](const SceneEntityReference& reference) {
+                return reference.sourceSceneId == sceneId || reference.targetSceneId == sceneId;
+            });
+            return oldSize - m_references.size();
+        }
+
+        // A live strong source protects only the exact target instance captured by
+        // the reference. Stale sources do not protect targets; stale targets from a
+        // replaced World cannot block deletion of the replacement entity.
         [[nodiscard]] bool CanDeleteTarget(const std::string& sceneId, EntityId entityId,
             std::vector<std::string>* blockingReferenceIds = nullptr) const
         {
             if (blockingReferenceIds) blockingReferenceIds->clear();
+            World* targetWorld = ResolveWorld(sceneId);
+            if (!targetWorld) return true;
+            const EntityHandle targetHandle = targetWorld->GetHandle(entityId);
+            if (!targetWorld->IsAlive(targetHandle)) return true;
+
             bool allowed = true;
             for (const auto& reference : m_references)
             {
-                if (reference.targetSceneId != sceneId || reference.targetEntityId != entityId ||
-                    reference.strength != SceneReferenceStrength::Strong) continue;
-                if (Resolve(reference)) continue; // stale links do not protect a non-existent target
+                if (reference.targetSceneId != sceneId ||
+                    reference.targetEntityId != entityId ||
+                    reference.targetHandle != targetHandle ||
+                    reference.strength != SceneReferenceStrength::Strong)
+                    continue;
+
+                World* sourceWorld = ResolveWorld(reference.sourceSceneId);
+                if (!sourceWorld || !sourceWorld->IsAlive(reference.sourceHandle))
+                    continue;
+
                 allowed = false;
                 if (blockingReferenceIds) blockingReferenceIds->push_back(reference.id);
             }
             return allowed;
         }
 
-        // Enforced deletion path: strong incoming links reject the operation;
-        // successful deletion removes every edge touching the destroyed entity.
+        // Enforced deletion path: live strong incoming links reject deletion;
+        // successful destruction removes every edge touching the deleted entity.
         [[nodiscard]] bool DestroyEntity(const std::string& sceneId, EntityId entityId,
             std::string* error = nullptr)
         {
             World* world = ResolveWorld(sceneId);
-            if (!world || !world->FindEntity(entityId))
+            if (!world) return Fail("Cannot destroy an entity in an unresolved scene.", error);
+            const EntityHandle handle = world->GetHandle(entityId);
+            if (!world->IsAlive(handle))
                 return Fail("Cannot destroy an entity that is not present in the requested scene.", error);
+
             std::vector<std::string> blockers;
             if (!CanDeleteTarget(sceneId, entityId, &blockers))
                 return Fail("Entity deletion is blocked by one or more live strong scene references.", error);
-            if (!world->DestroyEntity(entityId))
+            if (!world->DestroyEntity(handle))
                 return Fail("The owning World rejected entity destruction.", error);
+
             (void)RemoveAllFrom(sceneId, entityId);
             (void)RemoveAllTo(sceneId, entityId);
             ClearError(error);
@@ -144,8 +191,9 @@ namespace GPlatform::Scene
         {
             World* source = ResolveWorld(reference.sourceSceneId);
             World* target = ResolveWorld(reference.targetSceneId);
-            return source && source->FindEntity(reference.sourceEntityId) &&
-                target && target->FindEntity(reference.targetEntityId);
+            return source && target &&
+                source->IsAlive(reference.sourceHandle) &&
+                target->IsAlive(reference.targetHandle);
         }
 
         [[nodiscard]] const SceneEntityReference* Find(const std::string& referenceId) const noexcept
@@ -182,7 +230,6 @@ namespace GPlatform::Scene
             return result;
         }
 
-        // Drop only stale links; live references are retained unchanged.
         [[nodiscard]] std::size_t PruneUnresolved()
         {
             const auto oldSize = m_references.size();

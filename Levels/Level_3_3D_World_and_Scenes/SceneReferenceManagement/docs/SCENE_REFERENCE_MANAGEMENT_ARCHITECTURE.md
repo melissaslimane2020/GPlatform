@@ -811,3 +811,20 @@ Reviewed on the `main` baseline listed above:
 The existing module documentation confirms the in-memory-only persistence boundary and the absence of automatic entity-destruction hooks. The current public header and test establish the operations and behaviors described in Sections 2 and 3.
 
 **Verification status for this review:** source inspection performed; build not run; tests not executed; runtime not verified; benchmarks not run. No implementation work is implied by this architecture document.
+
+
+---
+
+## 11. Implementation update — 2026-12-18
+
+The implementation following the historical review baseline adds generation- and World-aware endpoint identity to each in-memory reference:
+
+- Each reference captures source and target EntityHandle values at insertion. Resolution checks those handles with World::IsAlive, so replacing a scene World or reusing a numeric EntityId cannot make an old link resolve to a different entity.
+- Strong deletion protection is scoped to the exact target handle and requires a live source handle. A stale source no longer blocks deletion of an otherwise live target; a stale target cannot protect a replacement entity.
+- The managed entity-destruction path destroys through the live entity handle and removes all inbound and outbound links only after successful destruction.
+- RemoveAllForScene provides explicit inbound/outbound cleanup for permanent scene removal. The scene owner must invoke it before unregistering or destroying the scene.
+- Focused tests cover Strong versus Weak deletion behavior, entity cleanup, scene cleanup, and stale source/target references after World replacement while numeric entity IDs are reused.
+
+These changes do not add persistence, automatic lifecycle subscriptions, thread safety, or global interception of direct World::DestroyEntity calls. Those remain separate integration and architecture work. The root CMake test target was already registered and remains unchanged.
+
+This implementation update is source-reviewed only. A Windows/MSVC build and CTest execution have not been run as part of this change.
