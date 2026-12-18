@@ -128,18 +128,9 @@ struct ShaderSelectionResult {
             return ShaderSelectionError::InvalidDescriptor;
         }
     } else {
-        if (shader.targetEnvironment != "opengles3.0" || shader.languageVersion != "300 es") {
-            return ShaderSelectionError::UnsupportedTarget;
-        }
-        if (device.apiMajor < 3 || (device.apiMajor == 3 && device.apiMinor < 0)) {
-            return ShaderSelectionError::DeviceApiTooOld;
-        }
-        if (shader.stage != "vert" && shader.stage != "frag") {
-            return ShaderSelectionError::InvalidDescriptor;
-        }
-        if (shader.entryPoint != "main" || !shader.spirvVersion.empty()) {
-            return ShaderSelectionError::InvalidDescriptor;
-        }
+        // GLES program reflection is not yet normalized against the Level 5 ABI
+        // contract, so accepting a declared interface hash here would be unsafe.
+        return ShaderSelectionError::UnsupportedTarget;
     }
 
     for (const auto capability : shader.requiredCapabilities) {
