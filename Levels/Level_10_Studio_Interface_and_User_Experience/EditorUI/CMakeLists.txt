@@ -3,6 +3,7 @@ add_library(GPlatformEditorUI STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/EditorPanels.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/AndroidExportProcessBridge.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/AndroidPerformanceWindow.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/AndroidShaderCompilerWindow.cpp"
 )
 
 target_compile_features(GPlatformEditorUI PUBLIC cxx_std_20)
