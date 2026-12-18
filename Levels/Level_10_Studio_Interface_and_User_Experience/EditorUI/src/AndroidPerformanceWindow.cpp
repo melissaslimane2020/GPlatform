@@ -401,7 +401,7 @@ namespace GPlatform::Editor
             (void)Start(state, Operation::CompareVisual, Script(state, L"compare_android_visual_baseline.py"),
                 { L"--baseline", baseline.wstring(), L"--candidate", candidate.wstring(),
                   L"--output", report.wstring(), L"--channel-threshold", L"8",
-                  L"--max-changed-percent", L"0.5" });
+                  L"--max-changed-percent", L"0.5", L"--require-capture-provenance" });
         }
 
         void CreateControls(WindowState& state)
