@@ -454,7 +454,7 @@ namespace GPlatform::Editor
                 165, 177, 510, 260, DeviceCombo);
             AddButton(window, RefreshDevices, L"Refresh", 685, 176, 90);
             AddButton(window, InspectDevice, L"Inspect", 780, 176, 90);
-            AddButton(window, DeployProfile, L"Deploy verified Profile", 875, 176, 110);
+            AddButton(window, DeployProfile, L"Deploy verified Profile", 875, 176, 125);
 
             AddLabel(window, L"Scenario ID", 18, 213, 145);
             AddEdit(window, ScenarioEdit, L"main-menu", 165, 210, 250);
