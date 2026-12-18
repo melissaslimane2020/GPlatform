@@ -452,7 +452,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     tool_filenames = {
         "aapt2": "aapt2.exe" if host["os"] == "windows" else "aapt2",
         "zipalign": "zipalign.exe" if host["os"] == "windows" else "zipalign",
-        "apksigner": "apksigner.bat" if host["os"] == "windows" else "apksigner",
+        "apksigner": "lib/apksigner.jar" if host["os"] == "windows" else "apksigner",
     }
     tool_paths = {name: build_tools / filename for name, filename in tool_filenames.items()}
     missing_tools = [name for name, path in tool_paths.items()
