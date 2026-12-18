@@ -372,12 +372,18 @@ bool AndroidGraphicsBackend::PresentClear(float r,float g,float b,float a) noexc
 }
 
 namespace {
+bool CopyShaderDiagnostic(const char* message, char* destination,
+                          std::uint32_t capacity, std::uint32_t* requiredBytes) noexcept {
+ if(!message)message="";
+ const auto length=std::strlen(message);
+ if(requiredBytes)*requiredBytes=static_cast<std::uint32_t>(length+1);
+ if(!destination||capacity<length+1)return false;
+ std::memcpy(destination,message,length+1);
+ return true;
+}
 bool CopyShaderDiagnostic(const std::string& message, char* destination,
                           std::uint32_t capacity, std::uint32_t* requiredBytes) noexcept {
- if(requiredBytes)*requiredBytes=static_cast<std::uint32_t>(message.size()+1);
- if(!destination||capacity<message.size()+1)return false;
- std::memcpy(destination,message.c_str(),message.size()+1);
- return true;
+ return CopyShaderDiagnostic(message.c_str(),destination,capacity,requiredBytes);
 }
 std::string ReadShaderLog(GLuint object, bool program) {
  GLint length=0;
@@ -408,6 +414,7 @@ bool CompileGlesStage(GLenum type,const char* source,std::size_t bytes,GLuint& s
 bool AndroidGraphicsBackend::CompileOpenGLESProgram(const char* vertexSource,std::size_t vertexBytes,
  const char* fragmentSource,std::size_t fragmentBytes,std::uint32_t* program,
  char* diagnostic,std::uint32_t diagnosticCapacity,std::uint32_t* requiredBytes) noexcept {
+ try {
  if(program)*program=0;
  if(requiredBytes)*requiredBytes=0;
  if(!m_impl||!program||!vertexSource||!fragmentSource||vertexBytes==0||fragmentBytes==0||
@@ -463,6 +470,11 @@ bool AndroidGraphicsBackend::CompileOpenGLESProgram(const char* vertexSource,std
  *program=linked;
  CopyShaderDiagnostic("",diagnostic,diagnosticCapacity,requiredBytes);
  return true;
+ } catch(...) {
+  if(program)*program=0;
+  CopyShaderDiagnostic("Unexpected failure while compiling or linking the GLES program.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
 }
 void AndroidGraphicsBackend::DestroyOpenGLESProgram(std::uint32_t program) noexcept {
  if(!m_impl||program==0)return;
