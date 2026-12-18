@@ -333,6 +333,8 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
         push = _adb(adb, serial, "push", str(temporary_binary), remote_temp, timeout=90)
         require(push.returncode == 0, "ADB could not stage the verified validation layer binary")
         copy_attempted = True
+        session["localLayerFileInstalled"] = True
+        _atomic_json(session_path, session)
         _adb(adb, serial, "shell", "run-as", package, "cp", remote_temp, LAYER_LIBRARY, timeout=30)
         verify_file = _adb(adb, serial, "shell", "run-as", package, "ls", LAYER_LIBRARY,
                            timeout=15, check=False)
@@ -403,7 +405,7 @@ def end_session(project_dir: Path, serial: str, session_path: Path) -> dict:
     require(isinstance(remote_temp, str) and re.fullmatch(
         r"/data/local/tmp/gplatform-vulkan-validation-[0-9a-f]{16}\.so", remote_temp) is not None,
         "Validation session temporary device path is invalid")
-    require(session.get("state") in ("active", "cleanup-required", "cleanup-failed", "restoring"),
+    require(session.get("state") in ("provisioning", "active", "cleanup-required", "cleanup-failed", "restoring"),
             f"Session is not active or awaiting cleanup (state={session.get('state')!r})")
     require(SERIAL_RE.fullmatch(serial or "") is not None, "An explicit, valid ADB serial is required")
     serial_ref = hashlib.sha256(serial.encode("utf-8")).hexdigest()[:16]
