@@ -2,14 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <unordered_set>
 
 namespace GPlatform::Modeling
 {
     namespace
     {
-        constexpr float Pi = 3.14159265358979323846f;
         Vec3 Cross(const Vec3& a, const Vec3& b) noexcept
         { return {a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x}; }
         float Dot(const Vec3& a, const Vec3& b) noexcept { return a.x*b.x+a.y*b.y+a.z*b.z; }
@@ -18,12 +16,6 @@ namespace GPlatform::Modeling
             const float length = std::sqrt(Dot(v,v));
             return length > 1.0e-8f ? v*(1.0f/length) : Vec3{0,1,0};
         }
-        std::uint32_t ClampSegments(std::uint32_t value, std::uint32_t minimum = 3)
-        { return (std::max)(minimum, (std::min)(value, 512u)); }
-        void AddQuad(Mesh& mesh, std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t d)
-        { mesh.faces.push_back({{a,b,c,d},{}}); }
-        void AddTriangle(Mesh& mesh, std::uint32_t a, std::uint32_t b, std::uint32_t c)
-        { mesh.faces.push_back({{a,b,c},{}}); }
     }
 
     Vec3 Vec3::operator+(const Vec3& r) const noexcept { return {x+r.x,y+r.y,z+r.z}; }
