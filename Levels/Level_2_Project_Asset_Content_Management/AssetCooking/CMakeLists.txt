@@ -121,6 +121,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-apa-session.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-apa-metrics.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-visual-comparison.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-screenshot.v1.schema.json"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/GPlatform/Android")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/profiles/android-emulator-profiles.v1.json"
