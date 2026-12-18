@@ -146,15 +146,18 @@ Result<void> EngineRuntime::restore_snapshot(const EngineRuntimeSnapshot& snapsh
  tick_count_=snapshot.tick_count;deterministic_mode_=snapshot.deterministic;tick_rate_numerator_=snapshot.tick_rate_numerator;tick_rate_denominator_=snapshot.tick_rate_denominator;fixed_delta_=delta;rng_state_=snapshot.rng_state;fault_policy_=snapshot.fault_policy;faults_=snapshot.faults;observability_.set_tick_count(tick_count_);return Result<void>::success();
 }
 void EngineRuntime::shutdown()noexcept{
- std::lock_guard lock(snapshot_mutex_);
+ std::unique_lock lock(snapshot_mutex_);
  if(state_==EngineState::Stopped)return;
  if(state_==EngineState::Created){state_=EngineState::Stopped;observability_.set_engine_state("stopped");return;}
  state_=EngineState::Stopping;observability_.set_engine_state("stopping");
  // Quiesce asynchronous producers first, then drain and join worker tasks while
  // every subsystem they may reference is still initialized. Tearing down
  // subsystem state before joining workers permits use-after-shutdown races.
+ lock.unlock();
  advanced_events_.stop();
- if(workers_){workers_->shutdown();workers_.reset();}
+ if(workers_)workers_->shutdown();
+ lock.lock();
+ if(workers_)workers_.reset();
  while(!started_order_.empty()){const auto i=started_order_.back();started_order_.pop_back();systems_[i]->stop();}
  while(!initialized_order_.empty()){const auto i=initialized_order_.back();initialized_order_.pop_back();if(health_[i]==SubsystemHealth::Initialized){const auto begin=std::chrono::steady_clock::now();systems_[i]->shutdown();const auto ns=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count());observability_.record_shutdown(systems_[i]->name(),ns);}if(health_[i]!=SubsystemHealth::Quarantined)health_[i]=SubsystemHealth::Stopped;}
  state_=EngineState::Stopped;observability_.set_engine_state("stopped");
