@@ -341,7 +341,8 @@ def _verify_runtime_content(archive: zipfile.ZipFile, names: set[str], runtime: 
 def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict,
                      tools: dict, env: dict, timeout: int,
                      selected_abis: list[str] | None = None,
-                     expected_debuggable: bool | None = None) -> dict:
+                     expected_debuggable: bool | None = None,
+                     expected_application_id: str | None = None) -> dict:
     require(artifact.is_file() and artifact.stat().st_size > 0, f"Expected {kind.upper()} artifact is missing or empty: {artifact}")
     require(zipfile.is_zipfile(artifact), f"Build output is not a valid ZIP-based {kind.upper()} artifact")
     with zipfile.ZipFile(artifact) as archive:
@@ -353,7 +354,7 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             aapt2 = tools.get("aapt2")
             require(aapt2 and Path(aapt2).is_file(), "Android Build Tools aapt2 is required for APK manifest policy validation")
             apk_manifest_policy = _verify_apk_manifest_policy(
-                artifact, Path(aapt2), expected_package=manifest["android"]["applicationId"],
+                artifact, Path(aapt2), expected_package=expected_application_id or manifest["android"]["applicationId"],
                 expected_permissions=manifest["android"].get("permissions", []),
                 expected_min_sdk=manifest["android"].get("sdkPolicy", {}).get("minSdk"),
                 expected_target_sdk=manifest["android"].get("sdkPolicy", {}).get("targetSdk"),
@@ -491,6 +492,13 @@ def _variant_requires_debuggable(variant: str) -> bool:
     return variant in ("debug", "profile")
 
 
+def _variant_application_id(base_application_id: str, variant: str) -> str:
+    if variant not in ("debug", "profile", "release"):
+        raise BuildError("InvalidBuildVariant", f"Unsupported Android build variant: {variant}")
+    suffix = ".debug" if variant == "debug" else ".profile" if variant == "profile" else ""
+    return base_application_id + suffix
+
+
 def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
           timeout: int = 1800, abi: str | None = None) -> dict:
     project = project_dir.resolve(strict=True)
@@ -574,7 +582,9 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     artifact_report = inspect_artifact(artifact_path, kind=kind, project=project, manifest=manifest,
                                        tools=tools, env=env, timeout=timeout,
                                        selected_abis=[abi] if abi else None,
-                                       expected_debuggable=_variant_requires_debuggable(variant))
+                                       expected_debuggable=_variant_requires_debuggable(variant),
+                                       expected_application_id=_variant_application_id(
+                                           manifest["android"]["applicationId"], variant))
     if variant == "release":
         expected = manifest["build"]["expectedSigningCertificateSha256"].lower()
         actual = artifact_report.get("signature", {}).get("certificateSha256")
