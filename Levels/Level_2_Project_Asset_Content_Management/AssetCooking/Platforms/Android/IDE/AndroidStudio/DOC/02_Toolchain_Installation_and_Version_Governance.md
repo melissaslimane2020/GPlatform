@@ -128,13 +128,27 @@ python gplatform_android_toolchain.py --project-dir <generated-project> --output
 
 Resolver لا يثبت حزم SDK، ولا ينزل Gradle أو NDK، ولا يعدل PATH أو متغيرات البيئة، ولا يكتب local.properties، ولا يغير إعدادات Android Studio، ولا يقرأ أسرار التوقيع. إنه يفحص ويصدر تقريراً فقط.
 
-توليد المشروع لا يشغل Gradle عالمي تلقائياً ولا يصطنع Wrapper JAR. إذا احتاج المطور إنشاء Wrapper لأول مرة، يجب أن يطلب ذلك صراحة:
+توليد المشروع ينشئ Gradle Wrapper كاملاً دون استدعاء Gradle عالمي أو الحاجة إلى تثبيته. يتضمن المشروع المولّد gradlew وgradlew.bat وgradle/wrapper/gradle-wrapper.properties وملف Wrapper JAR الرسمي للإصدار المقفول.
 
-\`\`\`sh
-python gplatform_android_exporter.py <android-export.json> --output <generated-project> --bootstrap-gradle-wrapper
-\`\`\`
+يحتوي القفل على عنوان تنزيل Wrapper JAR الرسمي المثبت على الإصدار، وSHA-256 الرسمي لملف Wrapper JAR، وSHA-256 الرسمي لتوزيعة Gradle binary ZIP، إضافة إلى الإصدار ونوع التوزيعة.
 
-يتطلب هذا الإجراء تثبيت Gradle 9.6.0 مسبقاً وبالإصدار المطابق تماماً للقفل. أي إصدار آخر أو عدم وجود Gradle يؤدي إلى رفض العملية. قد يتطلب تشغيل مهمة Wrapper حل اعتماديات Plugins من المستودعات المحددة. بعد إنشاء Wrapper يستخدم البناء اللاحق \`gradlew\` أو \`gradlew.bat\` والتوزيعة المقفولة، ولا يعتمد على Gradle عالمي.
+يأخذ المولّد JAR من ذاكرة تخزين محلية بعد إعادة التحقق من بصمته، أو ينزله من services.gradle.org عند غياب نسخة صالحة. لا يقبل عنواناً خارج نقطة Gradle الرسمية المقفولة، ويتحقق من SHA-256 ومن بنية ZIP ووجود GradleWrapperMain.class قبل نسخه إلى المشروع. يتم إنشاء الملف المؤقت ثم نقله ذرياً إلى cache، ويُرفض الملف التالف أو غير المطابق. لا تُكتب بيانات اعتماد أو مسارات شخصية في المشروع.
+
+ملف gradle-wrapper.properties يثبت عنوان التوزيعة الدقيقة ويحدد distributionSha256Sum الرسمي. عند أول تشغيل لـ gradlew أو gradlew.bat يقوم Gradle Wrapper نفسه بتنزيل التوزيعة والتحقق من بصمتها قبل فكها وتشغيلها. لذلك لا يحتاج المطور إلى تثبيت Gradle عالمياً، لكنه يحتاج اتصالاً بالشبكة في أول إنشاء للمشروع إذا لم توجد نسخة JAR موثوقة في cache، واتصالاً في أول تشغيل للـ Wrapper إذا لم تكن التوزيعة مخزنة محلياً. بعد التخزين المؤقت يمكن إعادة البناء دون إعادة تنزيل المكونات.
+
+أوامر البناء:
+```sh
+./gradlew --version
+./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
+```
+
+على Windows استخدم gradlew.bat بدلاً من ./gradlew. يتطلب تشغيل Wrapper وجود JDK 17 متوافق، كما يتطلب بناء Android وجود SDK/NDK/CMake وAGP dependencies. Android Studio يستخدم ملفات Wrapper نفسها عند استيراد المشروع. لا يعتبر وجود Wrapper دليلاً على نجاح Gradle Sync أو بناء APK/AAB؛ يجب تشغيل الأوامر والتحقق من مخرجاتها.
+
+مصادر التحقق المستقلة:
+- Gradle release checksums: https://gradle.org/release-checksums/
+- Gradle Wrapper security: https://docs.gradle.org/current/userguide/securing_build_tool.html
+- Gradle Wrapper reference: https://docs.gradle.org/current/userguide/gradle_wrapper.html
 
 ### حدود تقرير الجاهزية
 
