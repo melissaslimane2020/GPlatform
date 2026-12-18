@@ -167,7 +167,7 @@ class AndroidToolchainTests(unittest.TestCase):
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(project_dir=self.project, env=self.env)
         self.assertEqual(self.env, before)
-        self.assertFalse(report["diagnostics"]["downloadsPerformed"])
+        self.assertFalse(report["diagnostics"]["resolverDownloadsPerformed"])
         self.assertFalse(report["diagnostics"]["sdkOrPathMutated"])
         self.assertFalse(report["diagnostics"]["signingSecretsRead"])
 
