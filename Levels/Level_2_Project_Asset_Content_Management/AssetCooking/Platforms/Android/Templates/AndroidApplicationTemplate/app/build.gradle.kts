@@ -75,6 +75,7 @@ android {
             isMinifyEnabled = false
             isDebuggable = true
             isJniDebuggable = true
+            applicationIdSuffix = ".profile"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             ndk {
