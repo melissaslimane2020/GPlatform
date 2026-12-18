@@ -278,6 +278,18 @@ int main()
         transactionDirectory / L"current", error);
     Require(!error, "Could not stage the committed-but-unpromoted crash fixture.");
 
+    // Simulate a crash during deletion of the previous last directory. The partial
+    // directory must be retired without hiding the complete COMMITTED current journal.
+    std::filesystem::create_directories(transactionDirectory / L"last", error);
+    Require(!error, "Could not create interrupted old-journal cleanup fixture.");
+    {
+        std::ofstream partialOldJournal(transactionDirectory / L"last" / L"partial.tmp",
+            std::ios::binary | std::ios::trunc);
+        partialOldJournal << "partially deleted previous journal";
+        Require(static_cast<bool>(partialOldJournal),
+            "Could not write interrupted old-journal cleanup fixture.");
+    }
+
     // Simulate a fresh application session: load the committed transaction, then
     // undo it using only the durable journal and persisted project files.
     ProjectManager restartedProject;
@@ -321,8 +333,36 @@ int main()
     }
     Require(ProjectFileTransactionStore::HasPending(root),
         "Prepared transaction journal was not persisted.");
+
+    // Crash after creating only part of the after-image backup: PREPARED remains
+    // authoritative, so recovery must roll back rather than publish a partial commit.
+    std::filesystem::create_directories(root / L".gplatform" / L"transactions" /
+        L"current" / L"after", error);
+    Require(!error, "Could not create interrupted after-image directory.");
+    {
+        std::ofstream partialAfter(root / L".gplatform" / L"transactions" /
+            L"current" / L"after" / L"0.bin", std::ios::binary | std::ios::trunc);
+        partialAfter << "partial after-image";
+        Require(static_cast<bool>(partialAfter), "Could not create interrupted after-image fixture.");
+    }
+    // Crash between flushing a replacement journal and atomically publishing it:
+    // the durable PREPARED journal remains authoritative and the torn temp is ignored.
+    {
+        std::ofstream tornJournal(root / L".gplatform" / L"transactions" /
+            L"current" / L"journal.tmp", std::ios::binary | std::ios::trunc);
+        tornJournal << "GPLATFORM_PROJECT_TXN incomplete";
+        Require(static_cast<bool>(tornJournal), "Could not create interrupted journal-write fixture.");
+    }
+    // Crash while staging a restore leaves a partial sibling; recovery must discard
+    // that stage and reconstruct the target from the verified before-image.
+    {
+        std::ofstream tornRestore(recoveryProbe.wstring() + L".gptxn.restore",
+            std::ios::binary | std::ios::trunc);
+        tornRestore << "partial restore";
+        Require(static_cast<bool>(tornRestore), "Could not create interrupted restore-stage fixture.");
+    }
     Require(ProjectFileTransactionStore::Recover(root),
-        "Prepared transaction recovery failed.");
+        "Prepared transaction recovery failed after interrupted backup/journal/restore writes.");
     {
         std::ifstream probe(recoveryProbe, std::ios::binary);
         std::string restoredBytes((std::istreambuf_iterator<char>(probe)),
@@ -367,6 +407,90 @@ int main()
         Require(restoredBytes == "before-guard",
             "Guarded Undo did not restore the exact pre-transaction bytes.");
     }
+
+    // A process can stop after publishing UNDOING and after restoring only a
+    // subset of files. Recovery must be idempotent and finish every before-image.
+    const auto undoCrashRoot = root / L"UndoCrashRecovery";
+    std::filesystem::create_directories(undoCrashRoot, error);
+    Require(!error, "Could not create interrupted Undo project.");
+    const auto undoCrashA = undoCrashRoot / L"a.bin";
+    const auto undoCrashB = undoCrashRoot / L"nested" / L"b.bin";
+    std::filesystem::create_directories(undoCrashB.parent_path(), error);
+    Require(!error, "Could not create interrupted Undo nested directory.");
+    {
+        std::ofstream a(undoCrashA, std::ios::binary | std::ios::trunc);
+        std::ofstream b(undoCrashB, std::ios::binary | std::ios::trunc);
+        a << "before-a";
+        b << "before-b";
+        Require(static_cast<bool>(a) && static_cast<bool>(b),
+            "Could not create interrupted Undo before-images.");
+    }
+    Require(ProjectFileTransactionStore::Begin(undoCrashRoot, {L"a.bin", L"nested/b.bin"}),
+        "Could not begin interrupted Undo transaction.");
+    {
+        std::ofstream a(undoCrashA, std::ios::binary | std::ios::trunc);
+        std::ofstream b(undoCrashB, std::ios::binary | std::ios::trunc);
+        a << "after-a";
+        b << "after-b";
+        Require(static_cast<bool>(a) && static_cast<bool>(b),
+            "Could not write interrupted Undo after-images.");
+    }
+    Require(ProjectFileTransactionStore::Commit(undoCrashRoot),
+        "Could not commit interrupted Undo transaction.");
+    const auto undoJournalPath = undoCrashRoot / L".gplatform" / L"transactions" /
+        L"last" / L"journal.txt";
+    {
+        std::ifstream journalInput(undoJournalPath, std::ios::binary);
+        std::string journalText((std::istreambuf_iterator<char>(journalInput)),
+            std::istreambuf_iterator<char>());
+        const auto committedState = journalText.find("state 1\n");
+        Require(committedState != std::string::npos,
+            "Committed Undo fixture did not contain the COMMITTED state.");
+        journalText.replace(committedState, 7, "state 3");
+        std::ofstream journalOutput(undoJournalPath, std::ios::binary | std::ios::trunc);
+        journalOutput << journalText;
+        Require(static_cast<bool>(journalOutput),
+            "Could not stage durable UNDOING state for crash recovery.");
+    }
+    {
+        std::ofstream restoredA(undoCrashA, std::ios::binary | std::ios::trunc);
+        restoredA << "before-a";
+        std::ofstream partialStage(undoCrashB.wstring() + L".gptxn.restore",
+            std::ios::binary | std::ios::trunc);
+        partialStage << "partial restore";
+        Require(static_cast<bool>(restoredA) && static_cast<bool>(partialStage),
+            "Could not simulate a crash midway through multi-file Undo.");
+    }
+    Require(ProjectFileTransactionStore::Recover(undoCrashRoot),
+        "Recovery could not finish an interrupted multi-file Undo.");
+    {
+        std::ifstream a(undoCrashA, std::ios::binary);
+        std::ifstream b(undoCrashB, std::ios::binary);
+        const std::string bytesA((std::istreambuf_iterator<char>(a)), std::istreambuf_iterator<char>());
+        const std::string bytesB((std::istreambuf_iterator<char>(b)), std::istreambuf_iterator<char>());
+        Require(bytesA == "before-a" && bytesB == "before-b",
+            "Interrupted multi-file Undo did not restore every before-image.");
+    }
+
+    // An unpublished PREPARING directory may contain partial backups or a torn
+    // journal, but it is not authoritative and must be discarded on restart.
+    const auto preparingCrashRoot = root / L"PreparingCrashRecovery";
+    const auto preparingDirectory = preparingCrashRoot / L".gplatform" / L"transactions" / L"preparing";
+    std::filesystem::create_directories(preparingDirectory / L"before", error);
+    Require(!error, "Could not create interrupted PREPARING directory.");
+    {
+        std::ofstream partialBackup(preparingDirectory / L"before" / L"0.bin",
+            std::ios::binary | std::ios::trunc);
+        partialBackup << "partial backup";
+        std::ofstream partialJournal(preparingDirectory / L"journal.tmp",
+            std::ios::binary | std::ios::trunc);
+        partialJournal << "GPLATFORM_PROJECT_TXN incomplete";
+        Require(static_cast<bool>(partialBackup) && static_cast<bool>(partialJournal),
+            "Could not create interrupted PREPARING artifacts.");
+    }
+    Require(ProjectFileTransactionStore::Recover(preparingCrashRoot) &&
+        !std::filesystem::exists(preparingDirectory),
+        "Recovery did not discard an unpublished PREPARING directory.");
 
     // The editor package contains startup content, while the export service cooks
     // only the recursively resolved assets plus the persistent asset identity index.

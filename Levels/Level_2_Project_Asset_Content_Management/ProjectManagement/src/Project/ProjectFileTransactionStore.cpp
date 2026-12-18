@@ -348,18 +348,41 @@ namespace GPlatform::Project
             return true;
         }
 
+        std::filesystem::path RetiredPath(const std::filesystem::path& root)
+        {
+            return TransactionRoot(root) / L"retired";
+        }
+
         bool PromoteCommitted(const std::filesystem::path& root)
         {
             const auto current = CurrentPath(root);
             const auto last = LastPath(root);
+            const auto retired = RetiredPath(root);
             std::error_code error;
+
+            // Never recursively delete the only published undo journal. Retire it
+            // with one same-volume rename first, then publish the new committed
+            // journal. A crash during retired cleanup cannot damage either current
+            // or last, and startup can safely finish promotion.
+            std::filesystem::remove_all(retired, error);
+            if (error) return false;
+
+            error.clear();
             if (std::filesystem::exists(last, error))
             {
-                if (error) return false;
-                std::filesystem::remove_all(last, error);
-                if (error) return false;
+                if (error || !MoveFileExW(last.c_str(), retired.c_str(),
+                    MOVEFILE_WRITE_THROUGH)) return false;
             }
-            return MoveFileExW(current.c_str(), last.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+            else if (error) return false;
+
+            if (!MoveFileExW(current.c_str(), last.c_str(), MOVEFILE_WRITE_THROUGH))
+                return false;
+
+            // Cleanup is deliberately best-effort after the new undo record is
+            // published. A leftover retired directory is never authoritative.
+            error.clear();
+            std::filesystem::remove_all(retired, error);
+            return true;
         }
     }
 
@@ -439,8 +462,19 @@ namespace GPlatform::Project
             {
                 if (error) return false;
                 Journal lastJournal;
-                if (!ReadJournal(last, lastJournal)) return false;
-                if (lastJournal.state == JournalState::Undoing)
+                if (!ReadJournal(last, lastJournal))
+                {
+                    // A previous version could be interrupted while recursively
+                    // deleting last during promotion. It is recoverable only when
+                    // a complete COMMITTED current journal is available to replace it.
+                    Journal currentJournal;
+                    const auto current = CurrentPath(projectRoot);
+                    if (!std::filesystem::exists(current, error) || error ||
+                        !ReadJournal(current, currentJournal) ||
+                        currentJournal.state != JournalState::Committed)
+                        return false;
+                }
+                else if (lastJournal.state == JournalState::Undoing)
                 {
                     if (!RestoreBefore(projectRoot, last, lastJournal)) return false;
                     lastJournal.state = JournalState::Undone;
