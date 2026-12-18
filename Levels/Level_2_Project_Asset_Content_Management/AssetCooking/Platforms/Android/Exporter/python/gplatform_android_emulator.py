@@ -187,14 +187,19 @@ def _resolve_profile(sdk: Path, emulator: Path, profile: dict, avd_name: str | N
         configured_abi = config.get("abi.type")
         configured_image = config.get("image.sysdir.1", "").replace("\\", "/").strip("/")
         expected_dir = Path(image["path"]).relative_to(sdk).as_posix()
-        if configured_abi and configured_abi != image["abi"]:
+        if not configured_abi or not configured_image:
+            raise EmulatorError("AvdConfigIncomplete", f"AVD {selected} is missing abi.type or image.sysdir.1; refusing to infer its guest image.", "Profile")
+        if configured_abi != image["abi"]:
             raise EmulatorError("AvdAbiMismatch", f"AVD {selected} ABI {configured_abi} differs from profile {image['abi']}.", "Profile")
-        if configured_image and configured_image != expected_dir:
+        if configured_image != expected_dir:
             raise EmulatorError("AvdSystemImageMismatch", f"AVD {selected} system image differs from profile package.", "Profile")
         screen = profile.get("screen", {})
         for field, key in (("width", "hw.lcd.width"), ("height", "hw.lcd.height"), ("density", "hw.lcd.density")):
-            if field in screen and key in config and config[key].isdigit() and int(config[key]) != int(screen[field]):
-                raise EmulatorError("AvdScreenMismatch", f"AVD {selected} {key}={config[key]} differs from profile {screen[field]}.", "Profile")
+            if field in screen:
+                if key not in config or not config[key].isdigit():
+                    raise EmulatorError("AvdScreenConfigMissing", f"AVD {selected} has no numeric {key} required by profile.", "Profile")
+                if int(config[key]) != int(screen[field]):
+                    raise EmulatorError("AvdScreenMismatch", f"AVD {selected} {key}={config[key]} differs from profile {screen[field]}.", "Profile")
     return {"profileId": profile["profileId"], "avdName": selected,
             "avdExists": selected in avds, "systemImage": image,
             "deviceId": profile.get("deviceId"), "graphics": profile["graphics"],
