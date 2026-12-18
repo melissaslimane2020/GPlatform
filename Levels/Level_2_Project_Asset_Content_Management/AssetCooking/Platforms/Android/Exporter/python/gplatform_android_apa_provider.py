@@ -373,7 +373,7 @@ def validate_metrics(value: dict[str, Any]) -> dict[str, Any]:
             raise ApaError("MetricInvalid", f"Optional metric {name} must be finite and numeric.")
         if name.endswith("Percent") and not 0 <= number <= 100:
             raise ApaError("MetricInvalid", f"Metric {name} must be within 0..100 percent.")
-        if name in ("gpuFrameTimeP95Ms", "batteryPowerMw") and number < 0:
+        if name in ("gpuFrameTimeP95Ms", "batteryPowerMw") and number <= 0:
             raise ApaError("MetricInvalid", f"Metric {name} cannot be negative.")
     return value
 
@@ -424,16 +424,20 @@ def compare_metrics(baseline_path: Path, candidate_path: Path,
         reasons.append("battery power regressed beyond threshold")
     optional_uncompared = [metric for metric in OPTIONAL_METRIC_FIELDS
                            if (metric in b) != (metric in c)]
+    optional_unavailable = [metric for metric in OPTIONAL_METRIC_FIELDS
+                            if metric not in b and metric not in c]
+    status = "regression" if reasons else ("incomplete-coverage" if optional_uncompared else "no-regression-detected")
     return {
         "schema": "gplatform.android-apa-comparison.v1",
-        "status": "regression" if reasons else "no-regression-detected",
+        "status": status,
         "baselineSamples": baseline["sampleCount"], "candidateSamples": candidate["sampleCount"],
         "baselineMetricsSha256": sha256_file(baseline_path.expanduser().resolve()),
         "candidateMetricsSha256": sha256_file(candidate_path.expanduser().resolve()),
         "environment": {key: baseline_environment[key] for key in comparable_fields},
         "baselineBuildId": baseline_environment["buildId"], "candidateBuildId": candidate_environment["buildId"],
         "changes": changes, "optionalChanges": optional_changes,
-        "optionalMetricsNotComparable": optional_uncompared, "reasons": reasons,
+        "optionalMetricsNotComparable": optional_uncompared,
+        "optionalMetricsUnavailable": optional_unavailable, "reasons": reasons,
         "thresholds": {"frameRegressionRatio": frame_regression, "memoryRegressionRatio": memory_regression,
                        "thermalDeltaC": thermal_delta_c, "powerRegressionRatio": power_regression},
         "limitations": ["No-regression applies only to supplied normalized APA metrics; visual correctness requires a separate image/golden comparison.",
