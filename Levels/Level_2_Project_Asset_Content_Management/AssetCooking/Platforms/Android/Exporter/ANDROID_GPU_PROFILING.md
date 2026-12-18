@@ -22,8 +22,9 @@ verified. Otherwise the report says `VersionUnknown`.
 ## Build the Profile variant
 
 The Android application template now defines a dedicated `profile` build type.
-It inherits Release-like optimization (`-O2`) and native symbols while setting
-`debuggable` and JNI debugging only on Profile. It keeps the export manifest's
+It inherits Release-like optimization (`-O2`) and native symbols, uses the
+Debug signing configuration (never Release credentials), and sets `debuggable`
+and JNI debugging only on Profile. It keeps the export manifest's
 application ID (unlike the separate Debug suffix), and the Level 2 artifact
 verifier rejects a Profile APK whose final manifest is not debuggable.
 Release remains non-debuggable and is not changed by this variant.
