@@ -38,6 +38,8 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(GPlatformAndroidVulkanValidationContractTests
         Tests/VulkanValidationContractTests.cpp)
+    target_include_directories(GPlatformAndroidVulkanValidationContractTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../ShaderPipeline/Android")
     target_link_libraries(GPlatformAndroidVulkanValidationContractTests
         PRIVATE GPlatformAndroidGraphicsBackend)
     target_compile_features(GPlatformAndroidVulkanValidationContractTests PRIVATE cxx_std_20)
