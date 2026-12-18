@@ -1,5 +1,6 @@
 #include <GPlatform/Runtime/Android/AndroidShaderArtifactLoader.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
