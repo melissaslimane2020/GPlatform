@@ -20,6 +20,8 @@
 14. [13 - دليل JDK: تشغيل Gradle وAGP وأدوات Java والتكامل الإنتاجي مع مستويات GPlatform](13_JDK_Android_Build_Runtime_and_Production_Integration_Guide.md)
 15. [14 - دليل Android SDK Build Tools: معالجة الموارد والتعبئة والمحاذاة والتوقيع والتحقق الإنتاجي](14_Android_SDK_Build_Tools_Packaging_Signing_and_Validation_Production_Guide.md)
 16. [15 - دليل LLDB: تصحيح أخطاء C/C++ الأصلي وإدارة الرموز والتكامل الإنتاجي مع GPlatform](15_LLDB_Native_Cpp_Debugging_Integration_and_Production_Guide.md)
+17. [16 - دليل ADB: تثبيت ألعاب Android وتشغيلها والتواصل مع الأجهزة والتكامل الإنتاجي](16_ADB_Android_Device_Deployment_Communication_and_Production_Integration_Guide.md)
+18. [17 - دليل Android Emulator: إنشاء الأجهزة الافتراضية وإدارة AVD والاختبار الإنتاجي والتكامل مع مستويات GPlatform](17_Android_Emulator_Integration_and_Production_Testing_Guide.md)
 
 ## مبدأ أساسي
 
@@ -30,4 +32,3 @@ JDK توفر JVM وأدوات Java لتشغيل Gradle وAGP على جهاز ا�
 Android SDK مجموعة حزم مستقلة لواجهات Android وأدوات البناء والأجهزة. Android NDK مجموعة أدوات ومكتبات لبناء كود C/C++ الأصلي لكل ABI. يجب اكتشاف الأدوات والتحقق من توافقها عبر Level 2 Toolchain، مع إبقاء تثبيتها خارج المستودع وفصلها عن Android Studio.
 
 هذه الوثائق تصف المعمارية المطلوبة وخطة الوصول إلى الإنتاج. وجود الوثائق أو فتح مشروع في Android Studio أو نجاح Gradle Sync لا يعني أن تصدير ألعاب GPlatform أصبح مكتملاً. يتطلب إثبات الإنتاج بناء APK/AAB والتحقق منه وتثبيت لعبة فعلية وتشغيلها على أجهزة Android ممثلة.
-17. [16 - دليل ADB: تثبيت ألعاب Android وتشغيلها والتواصل مع الأجهزة والتكامل الإنتاجي](16_ADB_Android_Device_Deployment_Communication_and_Production_Integration_Guide.md)
