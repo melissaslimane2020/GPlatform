@@ -250,6 +250,7 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str,
         "device": report["device"], "tool": report["agi"],
         "adb": report["adb"], "driverValidation": report["driverValidation"],
         "deviceSettings": {}, "artifacts": {}, "cleanup": {"status": "not-required"},
+        "captureReady": False,
         "sessionFile": session_path.name,
     }
     atomic_json(session_path, session)
@@ -280,8 +281,28 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str,
     return session
 
 
+def record_driver_validation(session_path: Path, result: str, notes: str) -> dict[str, Any]:
+    session = load_session(session_path)
+    if session.get("status") != "prepared":
+        raise ProfilingError("InvalidDriverValidationTransition", "Driver validation can only be recorded for a prepared session.")
+    if result not in ("passed", "failed"):
+        raise ProfilingError("InvalidDriverValidationResult", "Driver validation result must be passed or failed.")
+    if not isinstance(notes, str) or not notes.strip() or len(notes) > 1000:
+        raise ProfilingError("DriverValidationEvidenceRequired", "Record concise operator notes from the AGI device-validation result (1..1000 characters).")
+    session["driverValidation"] = {
+        "status": result, "reason": "Operator-recorded result from the AGI device/driver validation UI.",
+        "method": "operator-attested-in-AGI", "notes": notes.strip(), "validatedAtUtc": utc_now(),
+    }
+    session["captureReady"] = result == "passed"
+    session["status"] = "ready" if result == "passed" else "failed"
+    atomic_json(session_path, session)
+    return session
+
+
 def complete_session(session_path: Path, trace_path: Path, frame_index: int | None = None) -> dict[str, Any]:
     session = load_session(session_path)
+    if session.get("driverValidation", {}).get("status") != "passed" or session.get("captureReady") is not True:
+        raise ProfilingError("DriverValidationRequired", "AGI device/driver validation must be explicitly recorded as passed before a trace can be accepted.")
     workspace = session_path.expanduser().resolve().parent
     trace = trace_path.expanduser().resolve()
     try:
@@ -352,6 +373,10 @@ def main(argv: list[str] | None = None) -> int:
     begin.add_argument("--variant", choices=("debug", "profile", "release"), default="profile")
     begin.add_argument("--configure-validation-layer", action="store_true")
     begin.add_argument("--agi-layer-abi", default="arm64v8a")
+    validation = sub.add_parser("driver-validation", help="Record the result of AGI UI device/driver validation.")
+    validation.add_argument("--session", type=Path, required=True)
+    validation.add_argument("--result", choices=("passed", "failed"), required=True)
+    validation.add_argument("--notes", required=True)
     complete = sub.add_parser("complete", help="Hash and bind an AGI trace to its profiling session.")
     complete.add_argument("--session", type=Path, required=True)
     complete.add_argument("--trace", type=Path, required=True)
@@ -374,6 +399,8 @@ def main(argv: list[str] | None = None) -> int:
                 agi_version=args.agi_version,
                 configure_validation_layer=args.configure_validation_layer,
                 agi_layer_abi=args.agi_layer_abi)
+        elif args.command == "driver-validation":
+            result = record_driver_validation(args.session, args.result, args.notes)
         elif args.command == "complete":
             result = complete_session(args.session, args.trace, args.frame_index)
         elif args.command == "open":
