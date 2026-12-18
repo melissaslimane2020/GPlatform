@@ -285,6 +285,12 @@ def _android_studio_gradle_java_home(project_dir, env, studio):
             return None, ".idea/gradle.xml gradleJvm path is missing or invalid"
         if selected == "#USE_PROJECT_JDK":
             return None, ".idea/gradle.xml selects the project JDK; resolve the configured Project SDK in Android Studio"
+        if selected and selected.lower().startswith("jbr-") and studio:
+            root = _studio_root(studio)
+            for candidate in (root / "jbr", root / "jre", root / "Contents/jbr/Contents/Home"):
+                if candidate.is_dir():
+                    return candidate.resolve(), f".idea/gradle.xml selects bundled {selected}"
+            return None, f".idea/gradle.xml selects {selected}, but bundled JBR was not found"
     if studio:
         root = _studio_root(studio)
         for candidate in (root / "jbr", root / "jre", root / "Contents/jbr/Contents/Home"):
