@@ -116,7 +116,7 @@ struct AndroidGraphicsBackend::Impl {
   beginDebugLabel=nullptr;endDebugLabel=nullptr;
   debugMessenger=VK_NULL_HANDLE;destroyDebugMessenger=nullptr;
   validationStatus.layerEnabled=false;validationStatus.debugUtilsEnabled=false;
-  validationStatus.validationFeaturesEnabled=false;validationStatus.gpuAssistedEnabled=false;
+  validationStatus.validationFeaturesEnabled=false;validationStatus.gpuAssistedConfigured=false;
  }
  bool CreateVulkan(ANativeWindow* native) noexcept {
   error.clear();
