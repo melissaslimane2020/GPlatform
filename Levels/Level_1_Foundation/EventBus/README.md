@@ -47,3 +47,13 @@ ctest --test-dir build/events --output-on-failure
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within Levels/, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+
+## عقد ترتيب الأحداث ودورة حياة الاشتراكات
+
+- يلتقط كل استدعاء `Publish` لقطة مستقلة للاشتراكات الموجودة عند بدء التوزيع. الاشتراك الذي يُنشأ داخل callback لا يستقبل الحدث الجاري، لكنه يصبح مرئياً للنشر المتداخل أو اللاحق.
+- يرتب التوزيع المستمعين حسب `EventPriority` تصاعدياً؛ ويحافظ على ترتيب التسجيل عند تساوي الأولوية. لا يفرض النشر المتزامن ترتيب اكتمال عالمياً بين عمليات النشر المستقلة.
+- `EventSubscription::Reset` يمنع قبول استدعاءات جديدة فوراً، ولا ينتظر callback سبق قبوله؛ لذلك قد ينتهي callback جارٍ بعد عودة `Reset`.
+- يُستهلك مستمع `once` عند قبول استدعائه، لا بعد انتهائه، لمنع استدعائه مرتين عند تزامن الناشرين.
+- الإيقاف الخارجي ينتظر callbacks المقبولة مسبقاً حتى تنتهي. إذا استُدعي `Shutdown` من داخل callback، فإنه يعطّل الاشتراكات ويتجاوز انتظار الخمول لتجنب انتظار callback لنفسه؛ وقد تنتهي callbacks المقبولة مسبقاً بعد عودته.
+- تنفذ callbacks خارج قفل سجل الاشتراكات وقفل قبول الاستدعاء. ويمنع ذلك عكس ترتيب الأقفال عندما يعيد callback الاشتراك أو يلغي اشتراكاً أو يتفاعل مع الإيقاف.

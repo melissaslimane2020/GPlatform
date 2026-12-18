@@ -75,6 +75,36 @@ int main() {
 
     {
         EventBus bus;
+        std::atomic<bool> callbackEntered{false};
+        std::atomic<bool> allowCallbackReturn{false};
+        std::atomic<bool> callbackReturned{false};
+        auto subscription = bus.Subscribe<OrderedEvent>(
+            [&](const OrderedEvent&) {
+                callbackEntered.store(true, std::memory_order_release);
+                while (!allowCallbackReturn.load(std::memory_order_acquire)) {
+                    std::this_thread::yield();
+                }
+                callbackReturned.store(true, std::memory_order_release);
+            });
+
+        std::thread publisher([&] { (void)bus.Publish(OrderedEvent{}); });
+        while (!callbackEntered.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+
+        // Reset closes admission immediately without waiting for user code
+        // that was already admitted by an earlier publication.
+        subscription.Reset();
+        assert(!subscription.IsActive());
+        assert(!callbackReturned.load(std::memory_order_acquire));
+        allowCallbackReturn.store(true, std::memory_order_release);
+        publisher.join();
+        assert(callbackReturned.load(std::memory_order_acquire));
+        assert(bus.Publish(OrderedEvent{}).status == EventStatus::NoSubscribers);
+    }
+
+    {
+        EventBus bus;
         std::atomic<int> onceCalls{0};
         auto once = bus.Subscribe<ConcurrentEvent>(
             [&](const ConcurrentEvent&) { onceCalls.fetch_add(1); },

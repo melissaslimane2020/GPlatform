@@ -8,6 +8,8 @@
 - No built-in network transport, cryptographic implementation, durable persistence or exactly-once guarantee.
 
 ## Unreleased
+- Defined EventBus subscription lifecycle semantics: per-publication snapshots, stable priority ordering, non-blocking cancellation of already-admitted callbacks, one-shot admission, and shutdown quiescence behavior.
+- Added focused lifecycle coverage for RAII/move/reset, reentrant subscribe/unsubscribe/publish, concurrent one-shot delivery, concurrent subscription churn, listener failure isolation, and shutdown racing with an in-flight callback.
 - Delayed retry scheduling, retrying delivery execution, and failure forwarding to the in-memory dead-letter queue.
 - Versioned append-only event journal, persistence-store wrapper, checksum validation, and callback-driven recovery replay.
 - Added explicit bounded-queue overflow modes: reject newest, drop oldest pending task, or block the producer.

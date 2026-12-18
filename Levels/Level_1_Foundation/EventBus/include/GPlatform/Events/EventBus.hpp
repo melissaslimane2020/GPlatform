@@ -267,7 +267,8 @@ public:
         }
 
         // External shutdown waits for callbacks already admitted to finish.
-        // Shutdown called from inside a callback must not wait for itself.
+        // Reentrant shutdown skips quiescence waiting to avoid waiting on its
+        // own callback; already-admitted callbacks may then finish afterwards.
         if (callbackDepth_ == 0) {
             for (const auto& slot : slotsToDeactivate) {
                 std::unique_lock admissionLock(*slot->admissionGate);
