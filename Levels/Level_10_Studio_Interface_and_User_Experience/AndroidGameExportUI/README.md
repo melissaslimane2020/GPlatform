@@ -90,7 +90,7 @@ from real devices before production acceptance.
 Level 10 consumes only Level 2's public process/manifest/report boundary. It must not import private headers from Levels 2, 5, 6 or 7.
 
 
-## ADB Deploy process boundary (Level 2 implementation, Level 10 UI wiring pending)
+## ADB Deploy process boundary (Level 2 implementation, Level 10 workbench integration)
 
 Level 2 provides `Exporter/python/gplatform_android_adb.py` as the host-side device/deployment CLI. Level 10 must call it as an asynchronous child process using an argument vector, never by concatenating shell text:
 
