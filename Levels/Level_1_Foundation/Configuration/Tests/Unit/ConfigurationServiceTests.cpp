@@ -627,6 +627,51 @@ void TestInjectedSaveErrorsRecoverTheLastCommittedGenerationAtEveryBoundary() {
     }
 }
 
+void TestSameRevisionSaveRepairsCorruptPrimaryFromBackup() {
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "gplatform_configuration_same_revision_repair_test.gpc";
+    const auto backupPath = std::filesystem::path(filePath.string() + ".bak");
+    std::error_code cleanupError;
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(backupPath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+
+    auto store = CreateFileConfigurationStore(filePath.string());
+    ConfigurationSnapshot first;
+    first.revision = 40;
+    first.values.emplace("durable", ConfigurationValue(std::string("committed")));
+    assert(store->Save(first));
+
+    ConfigurationSnapshot second = first;
+    second.revision = 41;
+    second.values.insert_or_assign("durable", ConfigurationValue(std::string("newer")));
+    assert(store->Save(second));
+
+    // The backup now contains revision 40. Damage the primary, then load the
+    // recoverable revision and save it unchanged. Save must heal the primary,
+    // not return early merely because the backup already matches.
+    {
+        std::ofstream corrupt(filePath, std::ios::binary | std::ios::trunc);
+        assert(corrupt.good());
+        corrupt << "truncated primary";
+    }
+    const auto recovered = store->Load();
+    assert(recovered);
+    assert(recovered.Value().revision == 40);
+    assert(store->Save(recovered.Value()));
+
+    // Remove the backup so this assertion can only pass if the primary itself
+    // was rewritten successfully by the same-revision Save operation.
+    std::filesystem::remove(backupPath, cleanupError);
+    const auto healedPrimary = store->Load();
+    assert(healedPrimary);
+    assert(healedPrimary.Value().revision == 40);
+    assert(healedPrimary.Value().values == first.values);
+
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".lock", cleanupError);
+}
+
 void TestCorruptPrimaryRecoversGpcs3ProfileAndProvenanceFromBackup() {
     const auto filePath = std::filesystem::temp_directory_path() /
                           "gplatform_configuration_corrupt_primary_gpcs3_test.gpc";
@@ -852,6 +897,7 @@ int main(int argc, char** argv) {
     TestWindowsAbruptProcessTerminationAtEverySaveBoundary(executablePath);
 #endif
     TestInjectedSaveErrorsRecoverTheLastCommittedGenerationAtEveryBoundary();
+    TestSameRevisionSaveRepairsCorruptPrimaryFromBackup();
     TestCorruptPrimaryRecoversGpcs3ProfileAndProvenanceFromBackup();
     TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
     TestFileStoreRejectsStaleAndConflictingWriters();
