@@ -84,7 +84,7 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
             self.assertEqual(profiler.verified_build(report, "com.example.game.debug")["variant"], "debug")
             report = self.make_build_report(root, variant="debug", debuggable=False, profileable=False)
             with self.assertRaises(profiler.ProfilerError):
-                profiler.verified_build(report, "com.example.game.profile")
+                profiler.verified_build(report, "com.example.game.debug")
 
     def test_complete_imports_trace_hash_and_keeps_power_scope_device_level(self):
         with tempfile.TemporaryDirectory() as tmp:
