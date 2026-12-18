@@ -243,13 +243,28 @@ namespace
         const std::uint64_t oldGeneration = core.DeviceGeneration();
         int lostCalls = 0;
         int restoredCalls = 0;
+        ComPtr<ID3D11Buffer> recreatedResource;
         const auto callbackToken = core.RegisterDeviceResourceCallbacks(
-            [&] { ++lostCalls; },
+            [&]
+            {
+                ++lostCalls;
+                recreatedResource.Reset();
+            },
             [&](ID3D11Device* restoredDevice, std::uint64_t generation)
             {
                 assert(restoredDevice != nullptr);
                 assert(core.IsReady());
                 assert(generation > oldGeneration);
+                D3D11_BUFFER_DESC description{};
+                description.ByteWidth = 256;
+                description.Usage = D3D11_USAGE_DEFAULT;
+                description.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+                assert(SUCCEEDED(restoredDevice->CreateBuffer(
+                    &description, nullptr, &recreatedResource)));
+                assert(recreatedResource != nullptr);
+                D3D11_BUFFER_DESC actualDescription{};
+                recreatedResource->GetDesc(&actualDescription);
+                assert(actualDescription.ByteWidth == description.ByteWidth);
                 ++restoredCalls;
                 return true;
             });
@@ -286,6 +301,8 @@ int main()
     TestSubmissionOrderingAndRenderThread();
     TestDeferredComReleaseWaitsForEventQuery();
     TestShutdownDrainsPendingCpuRetirement();
+    TestResizeAndRepeatedTargetRecreation();
+    TestShutdownReinitializeRestoresRegisteredResources();
     TestDeviceLossAndResourceRecreation();
     return 0;
 }
