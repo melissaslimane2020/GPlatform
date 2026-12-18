@@ -19,7 +19,8 @@ No second implementation, copied header, duplicate test, or parallel documentati
 
 - `include/GPlatform/Scene/SceneRuntimeSynchronization.hpp`: sole public implementation and API.
 - `tests/SceneRuntimeSynchronizationTests.cpp`: focused integration test.
-- `docs/SCENE_RUNTIME_SYNCHRONIZATION.md`: architecture, contracts, and limitations.
+- `docs/SCENE_RUNTIME_SYNCHRONIZATION.md`: current runtime architecture, contracts, and limitations.
+- `docs/SCENE_RUNTIME_SYNCHRONIZATION_MASTER_PLAN.md`: authoritative target architecture, audit findings, implementation roadmap, and production-readiness criteria.
 - `CMakeLists.txt`: module include registration and optional test target.
 
 ## Ownership boundaries
