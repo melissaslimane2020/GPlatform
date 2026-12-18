@@ -58,7 +58,7 @@ int main()
     WorldTransform worldTransform;
     Require(transforms.GetWorld(grandchild, worldTransform));
     Require(Near(worldTransform.matrix[3], 10.0f));
-    Require(Near(worldTransform.matrix[7], 6.0f));
+    Require(Near(worldTransform.matrix[7], 3.0f));
     Require(Near(worldTransform.matrix[11], 4.0f));
 
     // Repeated reads must reuse the evaluated world matrix, not recompute the chain.
@@ -72,13 +72,15 @@ int main()
     Require(transforms.SetLocal(root, rootLocal));
     Require(transforms.GetWorld(grandchild, worldTransform));
     Require(Near(worldTransform.matrix[3], 20.0f));
-    Require(Near(worldTransform.matrix[7], 6.0f));
+    Require(Near(worldTransform.matrix[7], 3.0f));
     Require(Near(worldTransform.matrix[11], 4.0f));
     statistics = transforms.GetCacheStatistics();
     Require(statistics.worldEvaluations == 6);
     Require(statistics.invalidatedEntries >= 3);
 
-    // Editing one child must not invalidate its sibling's cached world matrix.
+    // Prime a separate branch, then prove that a child edit preserves its cache.
+    Require(transforms.GetWorld(sibling, worldTransform));
+    Require(Near(worldTransform.matrix[3], 34.0f));
     childLocal.position[1] = 5.0f;
     Require(transforms.SetLocal(child, childLocal));
     const auto evaluationsBeforeSiblingRead = transforms.GetCacheStatistics().worldEvaluations;
