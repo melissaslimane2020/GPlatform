@@ -29,7 +29,7 @@ verifier rejects a Profile APK whose final manifest is not debuggable.
 Release remains non-debuggable and is not changed by this variant.
 
 ```bash
-python gplatform_android_build.py --project-dir <generated-project> \\
+python gplatform_android_build.py --project-dir <generated-project> \
   --variant profile --artifact apk
 ```
 
@@ -61,8 +61,8 @@ python gplatform_android_gpu_profiling.py --project-dir <generated-project> doct
 
 Preflight checks the locked ADB resolver, exact serial, authorization/online
 state, Android API level (30+), installed package, that the package is debuggable
-(via `run-as`), AGI executable integrity and available GPU/driver properties. It does **not** claim that the GPU driver is
-capture-compatible. AGI's own device/driver validation must pass in its UI
+(via `run-as`), AGI executable integrity and available GPU/driver properties. It does **not** claim that the GPU driver
+is capture-compatible. AGI's own device/driver validation must pass in its UI
 before capture; the session records this as pending/not performed.
 
 ## Create a session
@@ -99,8 +99,8 @@ After AGI reports device/driver validation success, record that explicit result
 before accepting a trace:
 
 ```bash
-python gplatform_android_gpu_profiling.py driver-validation \\
-  --session <session-json> --result passed \\
+python gplatform_android_gpu_profiling.py driver-validation \
+  --session <session-json> --result passed \
   --notes "AGI device validation passed; device and driver identified in AGI UI"
 ```
 
@@ -137,8 +137,9 @@ The sidecar stores the trace path, file name, byte size and SHA-256, plus
 Build/Export/Git identity, package, backend, scenario, device and tool
 fingerprints. Host-specific absolute executable paths and raw ADB serials are
 not persisted; the `open` command requires the AGI path again and verifies its
-SHA-256 against the preflight record. Do not edit the original trace after hashing it. A redacted or
-compressed copy is a new artifact and needs a new identity/hash.
+SHA-256 against the preflight record. Do not edit the original trace after
+hashing it. A redacted or compressed copy is a new artifact and needs a new
+identity/hash.
 
 ## Instrumentation currently emitted by GPlatform
 
