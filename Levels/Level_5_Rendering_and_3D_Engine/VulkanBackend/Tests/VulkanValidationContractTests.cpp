@@ -94,7 +94,9 @@ int main() {
     std::uint32_t glesProgram = 99;
     if (gplatform_android_renderer_create_gles_program(handle, vertexSource,
             static_cast<std::uint32_t>(sizeof(vertexSource) - 1), fragmentSource,
-            static_cast<std::uint32_t>(sizeof(fragmentSource) - 1), &glesProgram,
+            static_cast<std::uint32_t>(sizeof(fragmentSource) - 1),
+            "2bde142ac6851b0e10c2a7e314921efa839f528c267d67fefba5d3f58e80f6a7",
+            "24e525b03a2f2dd9563a7db7001d0e0ff288f35d0396e5ffb8346f197294b771", &glesProgram,
             shaderDiagnostic, sizeof(shaderDiagnostic), &shaderDiagnosticBytes) != 0 ||
         glesProgram != 0 || shaderDiagnosticBytes == 0) {
         gplatform_android_renderer_destroy(handle);
@@ -103,7 +105,8 @@ int main() {
     const std::uint32_t invalidSpirv[5] = {};
     std::uint64_t shaderModule = 99;
     if (gplatform_android_renderer_create_vulkan_shader_module(handle, invalidSpirv,
-            sizeof(invalidSpirv), "vulkan1.1", &shaderModule, shaderDiagnostic,
+            sizeof(invalidSpirv), "vulkan1.1",
+            "de47c9b27eb8d300dbb5f2c353e632c393262cf06340c4fa7f1b40c4cbd36f90", &shaderModule, shaderDiagnostic,
             sizeof(shaderDiagnostic), &shaderDiagnosticBytes) != 0 ||
         shaderModule != 0 || shaderDiagnosticBytes == 0) {
         gplatform_android_renderer_destroy(handle);
