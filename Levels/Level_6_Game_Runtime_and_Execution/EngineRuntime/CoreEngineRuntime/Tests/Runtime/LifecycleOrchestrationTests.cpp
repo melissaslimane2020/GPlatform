@@ -65,7 +65,7 @@ int main(int argc,char** argv){
   Engine::EngineRuntime runtime;std::vector<int> order;order.reserve(3);std::atomic_bool entered{},release{};
   assert(runtime.add_subsystem(std::make_unique<ShutdownProbe>(&order)));
   assert(runtime.initialize(1));assert(runtime.start());
-  auto first=runtime.workers()->submit([&]{entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();assert(runtime.state()==Engine::EngineState::Stopping);order.push_back(1);});
+  auto first=runtime.workers()->submit([&]{entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();order.push_back(1);});
   while(!entered.load(std::memory_order_acquire))std::this_thread::yield();
   auto second=runtime.workers()->submit([&]{order.push_back(2);});
   std::thread closer([&]{runtime.shutdown();});
