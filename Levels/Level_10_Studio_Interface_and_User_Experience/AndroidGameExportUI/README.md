@@ -27,6 +27,30 @@ Generate and Open are separate user actions. Only after the user explicitly acti
 
 If Android Studio is not installed, display the diagnostic and keep the generated project available for CLI Gradle use. IDE discovery must never block command-line build readiness. The UI must not guess IDE paths, install SDK/NDK packages, mutate environment variables, write machine-specific local.properties, or launch external programs automatically after export.
 
+## Android Performance Analyzer provider entry point
+
+The Windows Studio File menu now exposes **Open Android Performance Analyzer...**
+as an explicit user action. The user selects the installed APA executable; the
+host launches the standalone GUI without guessed command-line flags. APA remains
+an independent Level 2 system-analysis provider, not a renamed AGI binary and
+not an APK/runtime dependency.
+
+For trace sessions, Level 2's
+Exporter/python/gplatform_android_apa_provider.py validates the selected
+Android 12+ device, the verified Profile APK build report, runtime-ready
+deployment provenance and the APA executable hash. It creates a session sidecar,
+captures before/after thermal/battery/memory/CPU/frame-stat snapshots, and
+accepts an APA-exported Perfetto trace plus normalized metrics only when their
+device, GPU/driver, build, scenario, API and resolution identity match. The
+provider exposes a guarded A/B comparison for frame-time, FPS, PSS and
+thermal/battery metrics. It does not automate undocumented APA UI operations.
+
+The menu action is implemented; a full in-editor device picker, deployment
+progress view, APA session wizard and visual golden-image comparison remain
+separate UI work. Until those controls exist, use the documented Level 2 CLI
+workflow and do not represent the File-menu APA launcher as a one-click
+capture/deploy experience.
+
 ## Cross-level ownership
 
 - Level 2 owns manifest validation, project/asset snapshot, dependency closure, cooking, native/shader selection, Gradle generation, toolchain checks and reports.
