@@ -6,12 +6,33 @@
 
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace GPlatform::Scene
 {
+    enum class TransactionalSceneSaveStage
+    {
+        None,
+        PathValidation,
+        DirectoryCreation,
+        DestinationInspection,
+        ExistingSceneRead,
+        BackupCopy,
+        BackupValidation,
+        BackupPromotion,
+        SceneWrite,
+        CommittedReadBack,
+        CommittedIdentityValidation,
+        RollbackCopy,
+        RollbackPromotion,
+        RollbackVerification,
+        FirstSaveCleanup
+    };
+
     struct TransactionalSceneSaveReport
     {
         std::filesystem::path destination;
@@ -19,13 +40,17 @@ namespace GPlatform::Scene
         bool previousGenerationPreserved = false;
         bool committed = false;
         bool rolledBack = false;
+        TransactionalSceneSaveStage failureStage = TransactionalSceneSaveStage::None;
+        TransactionalSceneSaveStage rollbackStage = TransactionalSceneSaveStage::None;
         std::string error;
     };
 
-    // Coordinates a complete scene-file transaction around SceneSerializer's
-    // same-volume atomic replacement. The previous verified generation is
-    // staged before writing; the new generation is read back before success
-    // is reported. A failed verification restores the previous generation.
+    // The optional failure probe is a deterministic test seam. Returning true
+    // simulates failure immediately before the named operation; production
+    // callers omit it and always execute the real filesystem/serializer path.
+    using TransactionalSceneSaveFailureProbe =
+        std::function<bool(TransactionalSceneSaveStage)>;
+
     class TransactionalSceneStore final
     {
     public:
@@ -37,116 +62,156 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool Save(const Scene& scene,
             const std::filesystem::path& path,
-            TransactionalSceneSaveReport* report = nullptr) const
+            TransactionalSceneSaveReport* report = nullptr,
+            const TransactionalSceneSaveFailureProbe& fail = {}) const
         {
             const std::lock_guard<std::mutex> lock(PersistenceMutex());
             TransactionalSceneSaveReport local;
-            local.destination = path;
-            local.backup = BackupPath(path);
             auto& result = report ? *report : local;
             result = {};
             result.destination = path;
             result.backup = BackupPath(path);
 
-            if (path.empty())
-            {
-                result.error = "Transactional save requires a destination path.";
-                return false;
-            }
+            if (path.empty() || Fails(fail, TransactionalSceneSaveStage::PathValidation))
+                return Fail(result, TransactionalSceneSaveStage::PathValidation,
+                    "Transactional save requires a valid destination path.");
 
             std::error_code ec;
             const auto parent = path.parent_path();
-            if (!parent.empty())
-            {
-                std::filesystem::create_directories(parent, ec);
-                if (ec)
-                {
-                    result.error = "Could not create the destination directory: " + ec.message();
-                    return false;
-                }
-            }
+            if (!parent.empty() &&
+                (Fails(fail, TransactionalSceneSaveStage::DirectoryCreation) ||
+                    (std::filesystem::create_directories(parent, ec), static_cast<bool>(ec))))
+                return Fail(result, TransactionalSceneSaveStage::DirectoryCreation,
+                    "Could not create the destination directory: " + ec.message());
 
             const bool hadPrimary = std::filesystem::exists(path, ec);
-            if (ec)
-            {
-                result.error = "Could not inspect the existing scene file: " + ec.message();
-                return false;
-            }
+            if (Fails(fail, TransactionalSceneSaveStage::DestinationInspection) || ec)
+                return Fail(result, TransactionalSceneSaveStage::DestinationInspection,
+                    "Could not inspect the existing scene file: " + ec.message());
 
             if (hadPrimary)
             {
                 Scene previous;
-                if (!SceneSerializer::Load(previous, path))
-                {
-                    result.error = "Existing scene is not a verified readable generation; refusing to overwrite it.";
-                    return false;
-                }
+                if (Fails(fail, TransactionalSceneSaveStage::ExistingSceneRead) ||
+                    !SceneSerializer::Load(previous, path))
+                    return Fail(result, TransactionalSceneSaveStage::ExistingSceneRead,
+                        "Existing scene is not a verified readable generation; refusing to overwrite it.");
 
                 const auto stagedBackup = UniqueSibling(result.backup, L".stage.");
-                if (!CopyFileW(path.c_str(), stagedBackup.c_str(), FALSE))
-                {
-                    result.error = "Could not stage the previous scene generation.";
-                    return false;
-                }
+                if (Fails(fail, TransactionalSceneSaveStage::BackupCopy) ||
+                    !CopyFileW(path.c_str(), stagedBackup.c_str(), FALSE))
+                    return Fail(result, TransactionalSceneSaveStage::BackupCopy,
+                        "Could not stage the previous scene generation.");
+
                 Scene backupCheck;
-                if (!SceneSerializer::Load(backupCheck, stagedBackup))
+                if (Fails(fail, TransactionalSceneSaveStage::BackupValidation) ||
+                    !SceneSerializer::Load(backupCheck, stagedBackup))
                 {
                     DeleteFileW(stagedBackup.c_str());
-                    result.error = "Staged backup failed scene validation; destination was not changed.";
-                    return false;
+                    return Fail(result, TransactionalSceneSaveStage::BackupValidation,
+                        "Staged backup failed scene validation; destination was not changed.");
                 }
-                if (!MoveFileExW(stagedBackup.c_str(), result.backup.c_str(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                if (Fails(fail, TransactionalSceneSaveStage::BackupPromotion) ||
+                    !MoveFileExW(stagedBackup.c_str(), result.backup.c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
                 {
                     DeleteFileW(stagedBackup.c_str());
-                    result.error = "Could not commit the verified rollback generation.";
-                    return false;
+                    return Fail(result, TransactionalSceneSaveStage::BackupPromotion,
+                        "Could not commit the verified rollback generation.");
                 }
                 result.previousGenerationPreserved = true;
             }
 
-            if (!SceneSerializer::Save(scene, path))
-            {
-                result.error = "Scene serializer failed; its atomic write left the prior destination unchanged.";
-                return false;
-            }
+            if (Fails(fail, TransactionalSceneSaveStage::SceneWrite) ||
+                !SceneSerializer::Save(scene, path))
+                return Fail(result, TransactionalSceneSaveStage::SceneWrite,
+                    "Scene serializer failed; the previous primary generation must remain intact.");
 
             Scene committedCandidate;
-            if (SceneSerializer::Load(committedCandidate, path) &&
-                committedCandidate.id == scene.id)
-            {
-                result.committed = true;
-                return true;
-            }
+            if (Fails(fail, TransactionalSceneSaveStage::CommittedReadBack) ||
+                !SceneSerializer::Load(committedCandidate, path))
+                return BeginRollback(result, hadPrimary, fail,
+                    TransactionalSceneSaveStage::CommittedReadBack,
+                    "The written scene could not be read back; rollback was requested.");
 
-            result.error = "The written scene failed read-back validation; rollback was requested.";
-            if (hadPrimary)
-            {
-                const auto restoreStage = UniqueSibling(path, L".restore.");
-                if (CopyFileW(result.backup.c_str(), restoreStage.c_str(), FALSE) &&
-                    MoveFileExW(restoreStage.c_str(), path.c_str(),
-                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-                {
-                    Scene restored;
-                    result.rolledBack = SceneSerializer::Load(restored, path);
-                }
-                else
-                {
-                    DeleteFileW(restoreStage.c_str());
-                }
-            }
-            else
-            {
-                result.rolledBack = DeleteFileW(path.c_str()) != FALSE ||
-                    GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES;
-            }
+            if (Fails(fail, TransactionalSceneSaveStage::CommittedIdentityValidation) ||
+                committedCandidate.id != scene.id)
+                return BeginRollback(result, hadPrimary, fail,
+                    TransactionalSceneSaveStage::CommittedIdentityValidation,
+                    "The written scene failed identity validation; rollback was requested.");
 
-            if (!result.rolledBack)
-                result.error += " Rollback could not be verified; the .txn.bak file remains available.";
-            return false;
+            result.committed = true;
+            return true;
         }
 
     private:
+        static bool Fails(const TransactionalSceneSaveFailureProbe& fail,
+            TransactionalSceneSaveStage stage)
+        {
+            return fail && fail(stage);
+        }
+
+        static bool Fail(TransactionalSceneSaveReport& report,
+            TransactionalSceneSaveStage stage, std::string message)
+        {
+            report.failureStage = stage;
+            report.error = std::move(message);
+            return false;
+        }
+
+        static bool BeginRollback(TransactionalSceneSaveReport& report,
+            bool hadPrimary, const TransactionalSceneSaveFailureProbe& fail,
+            TransactionalSceneSaveStage originalFailure, std::string message)
+        {
+            report.failureStage = originalFailure;
+            report.error = std::move(message);
+            if (hadPrimary)
+            {
+                const auto restoreStage = UniqueSibling(report.destination, L".restore.");
+                if (Fails(fail, TransactionalSceneSaveStage::RollbackCopy) ||
+                    !CopyFileW(report.backup.c_str(), restoreStage.c_str(), FALSE))
+                    return RollbackFailed(report, TransactionalSceneSaveStage::RollbackCopy,
+                        "Could not stage the verified rollback generation.");
+
+                if (Fails(fail, TransactionalSceneSaveStage::RollbackPromotion) ||
+                    !MoveFileExW(restoreStage.c_str(), report.destination.c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                {
+                    DeleteFileW(restoreStage.c_str());
+                    return RollbackFailed(report, TransactionalSceneSaveStage::RollbackPromotion,
+                        "Could not atomically restore the previous generation.");
+                }
+
+                Scene restored;
+                report.rolledBack = !Fails(fail, TransactionalSceneSaveStage::RollbackVerification) &&
+                    SceneSerializer::Load(restored, report.destination);
+                if (!report.rolledBack)
+                    return RollbackFailed(report, TransactionalSceneSaveStage::RollbackVerification,
+                        "The restored generation could not be verified.");
+            }
+            else
+            {
+                const bool removed = !Fails(fail, TransactionalSceneSaveStage::FirstSaveCleanup) &&
+                    (DeleteFileW(report.destination.c_str()) != FALSE ||
+                        GetFileAttributesW(report.destination.c_str()) == INVALID_FILE_ATTRIBUTES);
+                report.rolledBack = removed;
+                if (!removed)
+                    return RollbackFailed(report, TransactionalSceneSaveStage::FirstSaveCleanup,
+                        "Could not remove the invalid first-save destination.");
+            }
+            return false;
+        }
+
+        static bool RollbackFailed(TransactionalSceneSaveReport& report,
+            TransactionalSceneSaveStage stage, const char* message)
+        {
+            report.rollbackStage = stage;
+            report.error += " ";
+            report.error += message;
+            report.error += " The .txn.bak file is retained when available.";
+            return false;
+        }
+
         static std::mutex& PersistenceMutex()
         {
             static std::mutex mutex;
