@@ -34,6 +34,7 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
     profile_path = profile_path.resolve(strict=True)
     project = json.loads(project_manifest_path.read_text(encoding="utf-8"))
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    require(profile.get("schema") == "gplatform.android-profile.v1", "Android profile schema must be gplatform.android-profile.v1")
     require(project.get("schema") == PROJECT_SCHEMA, f"Level 2 project manifest must use {PROJECT_SCHEMA}")
     require(isinstance(project.get("dependencies"), list), "Level 2 manifest dependencies array is missing")
     for key in ("projectId", "projectName"):
