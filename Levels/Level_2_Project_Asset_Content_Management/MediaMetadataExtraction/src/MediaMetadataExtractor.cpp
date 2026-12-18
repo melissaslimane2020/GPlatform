@@ -476,7 +476,10 @@ bool ParseIccProfileHeader(const std::vector<BYTE>& b,IccProfileDescriptor& out)
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &value))) stream.bitsPerSample = value;
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AVG_BITRATE, &value))) stream.averageBitrate = value;
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_CHANNEL_MASK, &value))) stream.channelMask = value;
-                stream.channelLayout = MetadataFields::DescribeChannelLayout(stream.channelMask, stream.channels);
+                const auto channelLayout = MetadataFields::DescribeChannelLayout(stream.channelMask, stream.channels);
+                if (!channelLayout.empty()) metadata.typedMetadataTags.push_back({"MediaFoundation",
+                    "normalized/channelLayout/" + std::to_string(stream.streamIndex),
+                    "GPlatform.FieldNormalizer", channelLayout, std::to_string(stream.channelMask)});
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_VIDEO_PRIMARIES, &value))) stream.colorPrimaries = std::to_string(value);
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_TRANSFER_FUNCTION, &value))) {
                     stream.transferFunction = MetadataFields::DescribeHdrTransfer(value, value == MFVideoTransFunc_2084, value == MFVideoTransFunc_HLG);
@@ -488,7 +491,6 @@ bool ParseIccProfileHeader(const std::vector<BYTE>& b,IccProfileDescriptor& out)
 
                 metadata.averageBitrate = std::max(metadata.averageBitrate, stream.averageBitrate);
                 metadata.audioChannelMask |= stream.channelMask;
-                if (stream.majorType == "Audio" && metadata.audioChannelLayout.empty() && !stream.channelLayout.empty()) metadata.audioChannelLayout = stream.channelLayout;
                 if (stream.averageBitrate) {
                     const auto parsedBitrate = MetadataFields::ParseBitrate(std::to_string(stream.averageBitrate));
                     if (parsedBitrate) metadata.typedMetadataTags.push_back({"MediaFoundation", "normalized/averageBitrate/" + std::to_string(stream.streamIndex),
@@ -907,8 +909,9 @@ bool ParseIccProfileHeader(const std::vector<BYTE>& b,IccProfileDescriptor& out)
                 appendProvenance("stream.averageBitrate", ns, "MF_MT_AVG_BITRATE",
                     std::to_string(stream.averageBitrate), "bits/s",
                     stream.averageBitrate ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
-                appendProvenance("stream.channelLayout", ns, "MF_MT_AUDIO_CHANNEL_MASK", stream.channelLayout, "speaker-layout",
-                    stream.channelLayout.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
+                const auto channelLayout = MetadataFields::DescribeChannelLayout(stream.channelMask, stream.channels);
+                appendProvenance("stream.channelLayout", ns, "MF_MT_AUDIO_CHANNEL_MASK", channelLayout, "speaker-layout",
+                    channelLayout.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
                 appendProvenance("stream.hdrTransfer", ns, "MF_MT_TRANSFER_FUNCTION", stream.transferFunction, "transfer-function",
                     stream.transferFunction.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
                 appendProvenance("stream.channelMask", ns, "MF_MT_AUDIO_CHANNEL_MASK",
