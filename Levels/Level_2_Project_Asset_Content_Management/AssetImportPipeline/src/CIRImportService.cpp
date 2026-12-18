@@ -61,7 +61,7 @@ ImportResult<CIRDocument> CIRImportService::ImportAndPublish(
  if(!bytes){out.diagnostics=std::move(bytes.diagnostics);return out;}
  if(cancelled()){cancelResult(ImportStage::Publish,"CIR import cancelled before artifact publication.");return out;}
  AssetImportManifest manifest;manifest.assetId=assetId;manifest.importerId=matches.front().importerId;
- manifest.importerVersion=1;manifest.source=*source.value;manifest.dependencies=*dependencies.value;
+ manifest.importerVersion=matches.front().importerVersion;manifest.source=*source.value;manifest.dependencies=*dependencies.value;
  std::vector<ArtifactPayload> payloads;
  ArtifactPayload scenePayload;scenePayload.logicalName="scene.cir";scenePayload.bytes=std::move(*bytes.value);
  payloads.push_back(std::move(scenePayload));
@@ -90,7 +90,7 @@ std::vector<std::string> CIRImportService::ScheduleReimportsForChangedDependency
   if(!std::filesystem::is_regular_file(m_artifacts.ProjectRoot()/changedRelativePath,fileError)||fileError)
    scanPath.clear(); // directory changes, deletions and renames require a full manifest freshness scan
  }
- const auto affected=m_artifacts.FindInvalidatedDependents(scanPath);
+ const auto affected=m_artifacts.FindInvalidatedDependents(scanPath,m_importers.DiscoverVersions());
  for(const auto&id:affected){
   const auto manifest=m_artifacts.Load(id);if(!manifest)continue;
   const auto type=DetectAssetType(manifest.value->source.relativePath);
