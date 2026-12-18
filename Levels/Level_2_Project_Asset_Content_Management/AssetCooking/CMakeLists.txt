@@ -55,6 +55,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-export-manifest.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-profile.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-toolchain-lock.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-toolchain-report.v1.schema.json"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/GPlatform/Android")
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
