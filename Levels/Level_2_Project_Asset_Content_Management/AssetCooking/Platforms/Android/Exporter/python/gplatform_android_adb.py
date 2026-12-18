@@ -322,10 +322,14 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
     try:
         adb, adb_record = _toolchain_adb(project_dir)
         version = _run([str(adb), "version"], timeout=12)
-        adb_version = re.search(r"Android Debug Bridge version\s+([0-9.]+)", version.stdout + version.stderr, re.I)
-        if not adb_version:
+        version_output = version.stdout + version.stderr
+        platform_tools_version = re.search(r"^Version\s+([0-9.]+)", version_output, re.M | re.I)
+        protocol_version = re.search(r"Android Debug Bridge version\s+([0-9.]+)", version_output, re.I)
+        if not protocol_version:
             raise AdbError("AdbVersionUnrecognized", "SDK-selected adb returned an unrecognized version string.", stage="ResolvingAdb")
-        report["adb"] = {"path": str(adb), "version": adb_version.group(1)}
+        report["adb"] = {"path": str(adb),
+                         "platformToolsVersion": platform_tools_version.group(1) if platform_tools_version else None,
+                         "protocolVersion": protocol_version.group(1)}
         report["status"] = "discovering-device"
         devices = list_devices(adb)
         match = next((d for d in devices if d["serial"] == serial), None)
