@@ -118,6 +118,10 @@ class AndroidToolchainTests(unittest.TestCase):
             return "3.31.6"
         if command == "javac":
             return "17.0.13"
+        if "java.vendor" in patterns[0]:
+            return "Eclipse Adoptium"
+        if "os.arch" in patterns[0]:
+            return "aarch64" if resolver._host()["architecture"] == "aarch64" else "amd64"
         return None
 
     def test_locked_stack_is_coherent(self):
@@ -174,6 +178,8 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(components["android-studio"]["detectedVersion"], "2026.1.4")
         self.assertEqual(components["android-command-line-tools"]["detectedVersion"], "19.0.0")
         self.assertEqual(components["gradle-jdk"]["resolutionSource"], "environment:JAVA_HOME")
+        self.assertEqual(components["gradle-jdk"]["vendor"], "Eclipse Adoptium")
+        self.assertEqual(components["gradle-jdk"]["jdkArchitecture"], "aarch64" if resolver._host()["architecture"] == "aarch64" else "amd64")
         self.assertEqual(components["java-compiler-and-jdk-tools"]["detectedVersion"], "17.0.13")
         self.assertEqual(components["gradle-daemon-jvm-criteria"]["detectedVersion"], "17")
         self.assertEqual(components["gradle-wrapper"]["detectedVersion"], "9.6.0")
@@ -187,6 +193,17 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(components["android-game-activity"]["detectedVersion"], "4.4.2")
         self.assertEqual(components["android-sdk-root"]["status"], "compatible")
         self.assertEqual(components["gradle-wrapper"]["hostOS"], resolver._host()["os"])
+
+    def test_jdk_architecture_must_match_host_architecture(self):
+        with mock.patch.object(resolver, "_run_version", side_effect=lambda command, patterns, timeout=12:
+                               "Eclipse Adoptium" if "java.vendor" in patterns[0] else
+                               ("aarch64" if resolver._host()["architecture"] != "aarch64" else "amd64")
+                               if "os.arch" in patterns[0] else self.fake_run_version(command, patterns, timeout)), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(x for x in report["components"] if x["name"] == "gradle-jdk")
+        self.assertEqual(component["status"], "incompatible")
+        self.assertFalse(report["ready"])
 
     def test_wrong_gradle_daemon_jvm_criteria_is_rejected(self):
         criteria = self.project / "gradle/gradle-daemon-jvm.properties"
