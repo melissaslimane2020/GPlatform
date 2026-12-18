@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <latch>
@@ -104,8 +105,12 @@ Summary RunScenario(std::size_t iterations, std::size_t threadCount, bool tracin
     result.operationsPerSecond = elapsedSeconds > 0.0
         ? static_cast<double>(result.samples) / elapsedSeconds : 0.0;
     result.droppedSpans = tracer.DroppedSpans();
+    const auto retainedSpans = tracer.Snapshot().size();
+    const bool recorderAccountingValid = tracing
+        ? retainedSpans <= TraceCapacity && retainedSpans + result.droppedSpans == result.samples
+        : retainedSpans == 0 && result.droppedSpans == 0;
 
-    if (result.samples != iterations * threadCount ||
+    if (!recorderAccountingValid || result.samples != iterations * threadCount ||
         !(result.p50Ns <= result.p95Ns && result.p95Ns <= result.p99Ns &&
           result.p99Ns <= result.maxNs) ||
         !std::isfinite(result.operationsPerSecond) || result.operationsPerSecond <= 0.0) {
@@ -171,6 +176,11 @@ int main(int argc, char** argv) {
             std::cerr << "Unsupported option or out-of-range value: " << option << '\n';
             return 1;
         }
+    }
+
+    if (iterations > 16000000 / maximumThreads) {
+        std::cerr << "Requested total sample count exceeds the 16,000,000 sample safety limit.\\n";
+        return 1;
     }
 
     // Warm both code paths before collecting samples; warm-up is never reported.
