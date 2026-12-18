@@ -160,9 +160,10 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
     if revision is not None and (not isinstance(revision, str) or not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", revision)):
         raise GlesShaderPipelineError("sourceRevision must be a full 40- or 64-character Git revision")
     project_value = manifest.get("projectRoot", ".")
-    if not isinstance(project_value, str) or PurePosixPath(project_value).is_absolute() or ".." in PurePosixPath(project_value).parts:
+    project_relative = PurePosixPath(project_value.replace("\\\\", "/")) if isinstance(project_value, str) else PurePosixPath("/")
+    if not isinstance(project_value, str) or project_relative.is_absolute() or any(part in ("", ".", "..") for part in project_relative.parts):
         raise GlesShaderPipelineError("projectRoot must be relative and cannot traverse upward")
-    root = (manifest_path.parent / project_value).resolve(strict=True)
+    root = (manifest_path.parent / Path(*project_relative.parts)).resolve(strict=True)
     variants = manifest.get("variants")
     if not isinstance(variants, list) or not variants:
         raise GlesShaderPipelineError("variants must be a non-empty array")
@@ -200,13 +201,16 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
         if item.get("entryPoint", "main") != "main":
             raise GlesShaderPipelineError(f"{shader_id}: GLSL ES requires the main entry point")
         defines = item.get("defines", {})
+        safe_define_value = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*|[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)$")
         if not isinstance(defines, dict) or any(not isinstance(k, str) or not MACRO.fullmatch(k) or
-                not isinstance(v, (str, int, bool)) or (isinstance(v, str) and any(c in v for c in "\r\n\x00"))
-                for k, v in defines.items()):
-            raise GlesShaderPipelineError(f"{shader_id}: invalid defines")
+                isinstance(v, str) and not safe_define_value.fullmatch(v) or
+                not isinstance(v, (str, int, bool)) for k, v in defines.items()):
+            raise GlesShaderPipelineError(f"{shader_id}: defines must use safe scalar GLSL tokens")
         capabilities = item.get("requiredCapabilities", [])
-        if not isinstance(capabilities, list) or len(capabilities) != len(set(capabilities)) or not all(isinstance(x, str) and x for x in capabilities):
+        if not isinstance(capabilities, list) or not all(isinstance(x, str) and x for x in capabilities):
             raise GlesShaderPipelineError(f"{shader_id}: invalid requiredCapabilities")
+        if len(capabilities) != len(set(capabilities)):
+            raise GlesShaderPipelineError(f"{shader_id}: requiredCapabilities must be unique")
         source_path = safe_path(root, item.get("source", ""), shader_id + ".source")
         expanded, dependencies = expand_includes(source_path, root, include_dirs)
         versions = VERSION_DIRECTIVE.findall(strip_comments(expanded))
