@@ -39,7 +39,7 @@ Those remain explicit device/integration acceptance gates.
 
 ## ADB orchestration contract tests
 
-Run the ADB host-side tests with:
+CMake registers this suite as `GPlatform.AndroidAdbOrchestrator` whenever Python 3.10+ is available. Run the ADB host-side tests directly with:
 
 ```sh
 python -m unittest discover -s Tests -p "test_android_adb.py" -v
