@@ -26,6 +26,18 @@ namespace GPlatform::Scene
         bool initialized = false;
         bool healthy = true;
         std::string lastFailure;
+        std::uint64_t pendingChangeCount = 0;
+        std::uint64_t framesSinceLastSuccess = 0;
+        bool lagging = false;
+    };
+
+    struct SceneRuntimeSyncLogEntry
+    {
+        std::uint64_t frame = 0;
+        std::uint64_t consumerId = 0;
+        std::string consumerName;
+        std::string event;
+        std::string message;
     };
 
     // Slow callbacks are reported, not skipped: delivery remains synchronous and
@@ -42,5 +54,10 @@ namespace GPlatform::Scene
         std::uint64_t sceneGeneration = 0;
         SceneRuntimeSyncStats stats;
         std::vector<SceneRuntimeSyncConsumerDiagnostics> consumers;
+        std::size_t journalRetainedRecords = 0;
+        std::uint64_t journalOldestCursor = 0;
+        std::uint64_t journalDroppedRecords = 0;
+        std::vector<SceneRuntimeSyncLogEntry> recentLogs;
+        std::uint64_t droppedLogEntries = 0;
     };
 }

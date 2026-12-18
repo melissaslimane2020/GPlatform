@@ -20,7 +20,8 @@ namespace GPlatform::Scene
         InitialRegistration,
         SceneGenerationChanged,
         WorldIdentityChanged,
-        JournalGap
+        JournalGap,
+        ConsumerLagExceeded
     };
 
     // A snapshot is an immutable, owned payload captured at one exact World
@@ -78,6 +79,13 @@ namespace GPlatform::Scene
         std::shared_ptr<const SceneRuntimeSyncSnapshot> snapshot;
     };
 
+    struct SceneRuntimeSyncRetentionPolicy
+    {
+        std::size_t maxBatchRecords = 512;
+        std::uint64_t maxLagFrames = 120;
+        std::uint64_t maxPendingChanges = 2048;
+    };
+
     struct SceneRuntimeSyncStats
     {
         std::uint64_t frames = 0;
@@ -91,5 +99,7 @@ namespace GPlatform::Scene
         std::uint64_t slowConsumerCalls = 0;
         std::uint64_t totalConsumerDurationNanoseconds = 0;
         std::uint64_t maxConsumerDurationNanoseconds = 0;
+        std::uint64_t journalDroppedRecords = 0;
+        std::size_t journalRetainedRecords = 0;
     };
 }

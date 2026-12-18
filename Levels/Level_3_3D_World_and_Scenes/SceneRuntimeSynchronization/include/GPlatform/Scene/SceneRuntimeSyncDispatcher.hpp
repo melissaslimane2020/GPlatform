@@ -24,6 +24,9 @@ namespace GPlatform::Scene
         using Duration = std::chrono::nanoseconds;
 
         static constexpr Duration DefaultSlowConsumerBudget{5'000'000};
+        static constexpr std::size_t MaxConsumers = 64;
+        static constexpr std::size_t MaxDiagnosticEntries = 128;
+        static constexpr std::size_t MaxDiagnosticMessageLength = 256;
 
         SceneRuntimeSyncDispatcher() = default;
         SceneRuntimeSyncDispatcher(const SceneRuntimeSyncDispatcher&) = delete;
@@ -34,6 +37,8 @@ namespace GPlatform::Scene
             EnsureManagementAllowed();
             if (name.empty() || !callback)
                 throw std::invalid_argument("Scene runtime synchronization consumer requires a name and callback.");
+            if (m_consumers.size() >= MaxConsumers)
+                throw std::length_error("Scene runtime synchronization consumer limit exceeded.");
             for (const auto& consumer : m_consumers)
                 if (consumer.name == name)
                     throw std::invalid_argument("Scene runtime synchronization consumer name is already registered.");
@@ -76,6 +81,22 @@ namespace GPlatform::Scene
             m_snapshotProvider = std::move(provider);
         }
 
+        void SetRetentionPolicy(const SceneRuntimeSyncRetentionPolicy& policy)
+        {
+            EnsureManagementAllowed();
+            if (policy.maxBatchRecords == 0 ||
+                policy.maxBatchRecords > World::MaxChangeJournalRecords ||
+                policy.maxLagFrames == 0 || policy.maxPendingChanges == 0 ||
+                policy.maxPendingChanges > World::MaxChangeJournalRecords)
+                throw std::invalid_argument("Scene runtime synchronization retention policy is outside supported bounds.");
+            m_retentionPolicy = policy;
+        }
+
+        [[nodiscard]] SceneRuntimeSyncRetentionPolicy GetRetentionPolicy() const noexcept
+        {
+            return m_retentionPolicy;
+        }
+
         [[nodiscard]] SceneRuntimeSyncStats Stats() const noexcept
         {
             auto result = m_stats;
@@ -92,15 +113,28 @@ namespace GPlatform::Scene
             result.sceneId = m_lastSceneId;
             result.sceneGeneration = m_lastSceneGeneration;
             result.stats = Stats();
+            result.journalRetainedRecords = m_lastJournalRetainedRecords;
+            result.journalOldestCursor = m_lastJournalOldestCursor;
+            result.journalDroppedRecords = m_lastJournalDroppedRecords;
+            result.recentLogs = m_recentLogs;
+            result.droppedLogEntries = m_droppedLogEntries;
             result.consumers.reserve(m_consumers.size());
             for (const auto& consumer : m_consumers)
             {
+                const std::uint64_t pending = m_lastJournalCursor > consumer.cursor
+                    ? m_lastJournalCursor - consumer.cursor : 0;
+                const std::uint64_t lagFrames = pending > 0 && consumer.lastSuccessfulFrame > 0 &&
+                    m_frame >= consumer.lastSuccessfulFrame
+                    ? m_frame - consumer.lastSuccessfulFrame : 0;
                 result.consumers.push_back(SceneRuntimeSyncConsumerDiagnostics{
                     consumer.id, consumer.name, consumer.worldId, consumer.cursor,
                     consumer.generation, consumer.retryCount, consumer.lastFailureFrame,
                     consumer.lastDurationNanoseconds, consumer.maxDurationNanoseconds,
                     consumer.slowCallCount, consumer.lastSlowFrame, consumer.exceededBudgetLastCall,
-                    consumer.initialized, consumer.healthy, consumer.lastFailure});
+                    consumer.initialized, consumer.healthy, consumer.lastFailure,
+                    pending, lagFrames, pending > 0 &&
+                        (pending > m_retentionPolicy.maxPendingChanges ||
+                         lagFrames > m_retentionPolicy.maxLagFrames)});
             }
             return result;
         }
@@ -133,13 +167,30 @@ namespace GPlatform::Scene
             // Compute each consumer's recovery plan once. Besides avoiding a
             // second journal scan/copy, this fixes the delivery range before any
             // external snapshot-provider code is invoked.
+            const std::uint64_t currentCursor = world.GetChangeCursor();
             std::vector<SceneRuntimeSyncRecoveryPlan> plans;
             plans.reserve(m_consumers.size());
             bool needsSnapshot = false;
             for (const auto& consumer : m_consumers)
             {
                 auto plan = SceneRuntimeSyncRecovery::Prepare(world, consumer.cursor,
-                    consumer.initialized, consumer.generation, sceneGeneration, consumer.worldId);
+                    consumer.initialized, consumer.generation, sceneGeneration, consumer.worldId,
+                    m_retentionPolicy.maxBatchRecords);
+                const std::uint64_t pending = currentCursor > consumer.cursor
+                    ? currentCursor - consumer.cursor : 0;
+                const std::uint64_t lagFrames = consumer.lastSuccessfulFrame > 0 &&
+                    m_frame >= consumer.lastSuccessfulFrame
+                    ? m_frame - consumer.lastSuccessfulFrame : 0;
+                if (!plan.fullResynchronization && pending > 0 &&
+                    (pending > m_retentionPolicy.maxPendingChanges ||
+                     lagFrames > m_retentionPolicy.maxLagFrames))
+                {
+                    plan.fullResynchronization = true;
+                    plan.reason = SceneRuntimeSyncRecoveryReason::ConsumerLagExceeded;
+                    plan.changes.changes.clear();
+                    plan.changes.complete = true;
+                    plan.changes.nextCursor = currentCursor;
+                }
                 needsSnapshot = needsSnapshot || (m_snapshotProvider && plan.fullResynchronization);
                 plans.push_back(std::move(plan));
             }
@@ -170,7 +221,11 @@ namespace GPlatform::Scene
                     snapshotFailed = true;
                     m_lastSnapshotFailure = "Snapshot provider failed with a non-standard exception.";
                 }
-                if (snapshotFailed) Increment(m_stats.snapshotFailures);
+                if (snapshotFailed)
+                {
+                    Increment(m_stats.snapshotFailures);
+                    AppendLog("snapshot_failure", nullptr, m_lastSnapshotFailure);
+                }
                 else m_lastSnapshotFailure.clear();
             }
 
@@ -205,7 +260,11 @@ namespace GPlatform::Scene
                     consumer.worldId = world.GetWorldId();
                     consumer.initialized = true;
                     consumer.healthy = true;
+                    consumer.lastSuccessfulFrame = m_frame;
                     Increment(m_stats.deliveredBatches);
+                    if (context.fullResynchronization)
+                        AppendLog("full_resynchronization", &consumer,
+                            RecoveryMessage(context.recoveryReason));
                     m_stats.deliveredChanges = SaturatingAdd(m_stats.deliveredChanges,
                         static_cast<std::uint64_t>(context.changes.changes.size()));
                     if (context.fullResynchronization) Increment(m_stats.fullResynchronizations);
@@ -222,6 +281,7 @@ namespace GPlatform::Scene
                     std::chrono::steady_clock::now() - callbackStarted));
             }
 
+            UpdateJournalDiagnostics(world);
             // This coordinator is the sole journal fan-out owner. With no
             // consumers there is nothing to retain; a later registration starts
             // with a full snapshot and therefore does not need old journal rows.
@@ -229,6 +289,7 @@ namespace GPlatform::Scene
             {
                 m_lastJournalCursor = world.GetChangeCursor();
                 (void)world.AcknowledgeChangesThrough(m_lastJournalCursor);
+                UpdateJournalDiagnostics(world);
                 return;
             }
 
@@ -247,6 +308,7 @@ namespace GPlatform::Scene
             if (allConsumersOnGeneration)
                 (void)world.AcknowledgeChangesThrough(minimumAcknowledged);
             m_lastJournalCursor = world.GetChangeCursor();
+            UpdateJournalDiagnostics(world);
         }
 
     private:
@@ -268,10 +330,13 @@ namespace GPlatform::Scene
             std::uint64_t lastSlowFrame = 0;
             bool exceededBudgetLastCall = false;
             std::uint64_t worldId = 0;
+            std::uint64_t lastSuccessfulFrame = 0;
         };
 
         std::vector<ConsumerRecord> m_consumers;
+        std::vector<SceneRuntimeSyncLogEntry> m_recentLogs;
         SnapshotProvider m_snapshotProvider;
+        SceneRuntimeSyncRetentionPolicy m_retentionPolicy{};
         Duration m_slowConsumerBudget = DefaultSlowConsumerBudget;
         std::uint64_t m_nextConsumerId = 1;
         std::uint64_t m_frame = 0;
@@ -283,6 +348,11 @@ namespace GPlatform::Scene
         std::uint64_t m_lastWorldId = 0;
         std::uint64_t m_lastJournalCursor = 0;
         std::string m_lastSnapshotFailure;
+        std::size_t m_lastJournalRetainedRecords = 0;
+        std::uint64_t m_lastJournalOldestCursor = 0;
+        std::uint64_t m_lastJournalDroppedRecords = 0;
+        std::uint64_t m_droppedLogEntries = 0;
+        std::uint64_t m_observedJournalDroppedRecords = 0;
 
         static void Increment(std::uint64_t& value) noexcept
         {
@@ -295,7 +365,7 @@ namespace GPlatform::Scene
             return right > maximum - left ? maximum : left + right;
         }
 
-        void RecordDuration(ConsumerRecord& consumer, Duration duration) noexcept
+        void RecordDuration(ConsumerRecord& consumer, Duration duration)
         {
             const auto nonNegative = (std::max)(duration, Duration::zero());
             const auto elapsed = static_cast<std::uint64_t>(nonNegative.count());
@@ -311,6 +381,8 @@ namespace GPlatform::Scene
                 Increment(consumer.slowCallCount);
                 consumer.lastSlowFrame = m_frame;
                 Increment(m_stats.slowConsumerCalls);
+                AppendLog("slow_consumer", &consumer,
+                    "Consumer callback exceeded the configured soft duration budget.");
             }
         }
 
@@ -320,10 +392,56 @@ namespace GPlatform::Scene
             Increment(m_stats.consumerRetries);
             Increment(consumer.retryCount);
             consumer.lastFailureFrame = m_frame;
-            constexpr std::size_t MaxDiagnosticLength = 256;
+            consumer.healthy = false;
+            consumer.exceededBudgetLastCall = false;
             consumer.lastFailure = reason.empty()
                 ? "Synchronization failed without an error message."
-                : reason.substr(0, MaxDiagnosticLength);
+                : reason.substr(0, MaxDiagnosticMessageLength);
+            AppendLog("consumer_failure", &consumer, consumer.lastFailure);
+        }
+
+        static const char* RecoveryMessage(SceneRuntimeSyncRecoveryReason reason) noexcept
+        {
+            switch (reason)
+            {
+            case SceneRuntimeSyncRecoveryReason::InitialRegistration: return "initial registration";
+            case SceneRuntimeSyncRecoveryReason::SceneGenerationChanged: return "scene generation changed";
+            case SceneRuntimeSyncRecoveryReason::WorldIdentityChanged: return "world identity changed";
+            case SceneRuntimeSyncRecoveryReason::JournalGap: return "journal retention gap";
+            case SceneRuntimeSyncRecoveryReason::ConsumerLagExceeded: return "consumer lag threshold exceeded";
+            default: return "unspecified recovery";
+            }
+        }
+
+        void AppendLog(const char* event, const ConsumerRecord* consumer, const std::string& message)
+        {
+            SceneRuntimeSyncLogEntry entry;
+            entry.frame = m_frame;
+            entry.consumerId = consumer ? consumer->id : 0;
+            if (consumer) entry.consumerName = consumer->name.substr(0, MaxDiagnosticMessageLength);
+            entry.event = event;
+            entry.message = message.substr(0, MaxDiagnosticMessageLength);
+            if (m_recentLogs.size() == MaxDiagnosticEntries)
+            {
+                m_recentLogs.erase(m_recentLogs.begin());
+                Increment(m_droppedLogEntries);
+            }
+            m_recentLogs.push_back(std::move(entry));
+        }
+
+        void UpdateJournalDiagnostics(const World& world)
+        {
+            m_lastJournalRetainedRecords = world.GetRetainedChangeCount();
+            m_lastJournalOldestCursor = world.GetOldestChangeCursor();
+            m_lastJournalDroppedRecords = world.GetDroppedChangeCount();
+            m_stats.journalRetainedRecords = m_lastJournalRetainedRecords;
+            m_stats.journalDroppedRecords = m_lastJournalDroppedRecords;
+            if (m_lastJournalDroppedRecords > m_observedJournalDroppedRecords)
+            {
+                AppendLog("journal_overflow", nullptr,
+                    "World change journal discarded records beyond its fixed retention capacity.");
+                m_observedJournalDroppedRecords = m_lastJournalDroppedRecords;
+            }
         }
 
         void EnsureManagementAllowed() const

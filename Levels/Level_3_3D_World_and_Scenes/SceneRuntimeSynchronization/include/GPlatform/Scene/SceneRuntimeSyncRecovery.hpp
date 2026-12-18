@@ -2,6 +2,8 @@
 
 #include "GPlatform/Scene/SceneRuntimeSyncTypes.hpp"
 
+#include <limits>
+
 namespace GPlatform::Scene
 {
     struct SceneRuntimeSyncRecoveryPlan
@@ -19,7 +21,8 @@ namespace GPlatform::Scene
         [[nodiscard]] static SceneRuntimeSyncRecoveryPlan Prepare(
             const World& world, std::uint64_t consumerCursor, bool initialized,
             std::uint64_t consumerGeneration, std::uint64_t sceneGeneration,
-            std::uint64_t consumerWorldId)
+            std::uint64_t consumerWorldId,
+            std::size_t maxRecords = (std::numeric_limits<std::size_t>::max)())
         {
             SceneRuntimeSyncRecoveryPlan plan;
             if (!initialized)
@@ -39,7 +42,7 @@ namespace GPlatform::Scene
             }
             else
             {
-                plan.changes = world.ReadChangesSince(consumerCursor);
+                plan.changes = world.ReadChangesSince(consumerCursor, maxRecords);
                 if (!plan.changes.complete)
                 {
                     plan.fullResynchronization = true;

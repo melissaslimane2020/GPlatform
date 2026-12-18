@@ -21,6 +21,7 @@ namespace GPlatform::Scene
     public:
         using Consumer = SceneRuntimeSyncDispatcher::Consumer;
         using SnapshotProvider = SceneRuntimeSyncDispatcher::SnapshotProvider;
+        using RetentionPolicy = SceneRuntimeSyncRetentionPolicy;
 
         SceneRuntimeSynchronization() = default;
         SceneRuntimeSynchronization(const SceneRuntimeSynchronization&) = delete;
@@ -47,6 +48,16 @@ namespace GPlatform::Scene
         [[nodiscard]] std::chrono::nanoseconds SlowConsumerBudget() const noexcept
         {
             return m_dispatcher.SlowConsumerBudget();
+        }
+
+        void SetRetentionPolicy(const RetentionPolicy& policy)
+        {
+            m_dispatcher.SetRetentionPolicy(policy);
+        }
+
+        [[nodiscard]] RetentionPolicy GetRetentionPolicy() const noexcept
+        {
+            return m_dispatcher.GetRetentionPolicy();
         }
 
         // Optional immutable snapshot source for consumers that need a coherent

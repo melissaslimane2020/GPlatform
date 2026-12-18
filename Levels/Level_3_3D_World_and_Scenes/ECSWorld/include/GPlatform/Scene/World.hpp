@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <deque>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -392,9 +393,15 @@ namespace GPlatform::Scene
         [[nodiscard]] std::size_t EntityCount() const noexcept { return m_entities.size(); }
         [[nodiscard]] std::uint64_t GetWorldId() const noexcept { return m_worldId; }
 
-        // Incremental journal: readers retain independent cursors. Acknowledgement
-        // releases history only after all consumers have processed it.
+        // Bounded replay window. Readers outside this window must resnapshot.
+        static constexpr std::size_t MaxChangeJournalRecords = 4096;
         [[nodiscard]] std::uint64_t GetChangeCursor() const noexcept { return m_nextChangeSequence - 1; }
+        [[nodiscard]] std::size_t GetRetainedChangeCount() const noexcept { return m_changeJournal.size(); }
+        [[nodiscard]] std::uint64_t GetDroppedChangeCount() const noexcept { return m_droppedChangeRecords; }
+        [[nodiscard]] std::uint64_t GetOldestChangeCursor() const noexcept
+        {
+            return m_changeJournal.empty() ? m_nextChangeSequence : m_changeJournal.front().sequence;
+        }
         [[nodiscard]] WorldChangeBatch ReadChangesSince(std::uint64_t cursor,
             std::size_t maxRecords = std::numeric_limits<std::size_t>::max()) const
         {
@@ -422,9 +429,8 @@ namespace GPlatform::Scene
         [[nodiscard]] bool AcknowledgeChangesThrough(std::uint64_t cursor)
         {
             if (cursor >= m_nextChangeSequence) return false;
-            m_changeJournal.erase(std::remove_if(m_changeJournal.begin(), m_changeJournal.end(),
-                [cursor](const WorldChangeRecord& record) { return record.sequence <= cursor; }),
-                m_changeJournal.end());
+            while (!m_changeJournal.empty() && m_changeJournal.front().sequence <= cursor)
+                m_changeJournal.pop_front();
             return true;
         }
         template<class T> void MarkComponentChanged(EntityId id)
@@ -674,8 +680,9 @@ namespace GPlatform::Scene
         std::map<ArchetypeSignature, std::vector<EntityId>> m_archetypes;
         std::unordered_map<EntityId, ArchetypeSignature> m_entityArchetypes;
         Core::EventBus* m_events = nullptr;
-        mutable std::vector<WorldChangeRecord> m_changeJournal;
+        mutable std::deque<WorldChangeRecord> m_changeJournal;
         mutable std::uint64_t m_nextChangeSequence = 1;
+        mutable std::uint64_t m_droppedChangeRecords = 0;
 
         void RecordChange(EntityId id, WorldChangeKind kind,
             std::type_index component = std::type_index(typeid(void)), EntityHandle handle = {}) const
@@ -684,6 +691,12 @@ namespace GPlatform::Scene
                 throw std::overflow_error("World change sequence space exhausted");
             if (!handle) handle = GetHandle(id);
             m_changeJournal.push_back(WorldChangeRecord{m_nextChangeSequence++, handle, kind, component});
+            if (m_changeJournal.size() > MaxChangeJournalRecords)
+            {
+                m_changeJournal.pop_front();
+                if (m_droppedChangeRecords != (std::numeric_limits<std::uint64_t>::max)())
+                    ++m_droppedChangeRecords;
+            }
         }
 
         void RefreshArchetype(EntityId id)

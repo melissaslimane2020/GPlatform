@@ -13,6 +13,21 @@ using namespace GPlatform::Scene;
 
 int main()
 {
+    // The journal never grows beyond its hard record ceiling, even when a
+    // consumer stops acknowledging changes indefinitely.
+    World boundedJournal;
+    for (std::size_t i = 0; i < World::MaxChangeJournalRecords + 17; ++i)
+        (void)boundedJournal.CreateEntity("bounded-journal");
+    if (boundedJournal.GetRetainedChangeCount() != World::MaxChangeJournalRecords ||
+        boundedJournal.GetDroppedChangeCount() != 17 ||
+        boundedJournal.ReadChangesSince(0).complete)
+        return 20;
+    const auto boundedTail = boundedJournal.ReadChangesSince(
+        boundedJournal.GetChangeCursor() - 2, 1);
+    if (!boundedTail.complete || boundedTail.changes.size() != 1 ||
+        boundedTail.nextCursor != boundedJournal.GetChangeCursor() - 1)
+        return 21;
+
     // World identity is part of the consumer version contract even when a
     // caller accidentally reuses the same scene generation for another World.
     World previousWorld;
@@ -160,6 +175,51 @@ int main()
     if (emptyScene.world.ReadChangesSince(0).complete) return 14;
     if (!empty.UnregisterFrom(emptyScheduler)) return 15;
 
+    // A failed consumer beyond the configured backlog limit receives a fresh
+    // snapshot instead of retaining an unbounded replay backlog.
+    SceneManager lagScenes;
+    Scene& lagScene = lagScenes.NewScene(L"Consumer Lag Recovery");
+    SystemScheduler lagScheduler;
+    SceneRuntimeSynchronization lagSync;
+    SceneRuntimeSynchronization::RetentionPolicy lagPolicy;
+    lagPolicy.maxBatchRecords = 2;
+    lagPolicy.maxLagFrames = 2;
+    lagPolicy.maxPendingChanges = 2;
+    lagSync.SetRetentionPolicy(lagPolicy);
+    lagSync.SetSnapshotProvider([](const World& world)
+        -> SceneRuntimeSyncSnapshot::Payload
+    {
+        return std::make_shared<const std::vector<Entity>>(world.GetEntities());
+    });
+    int lagRecoveries = 0;
+    (void)lagSync.RegisterConsumer("lagging-consumer",
+        [&lagRecoveries](const World&, const SceneRuntimeSyncContext& context)
+        {
+            if (context.fullResynchronization && context.recoveryReason ==
+                SceneRuntimeSyncRecoveryReason::ConsumerLagExceeded)
+            {
+                if (!context.snapshot) throw std::runtime_error("lag recovery snapshot missing");
+                ++lagRecoveries;
+                return;
+            }
+            if (!context.fullResynchronization)
+                throw std::runtime_error("intentional lagging consumer failure");
+        });
+    (void)lagSync.RegisterWith(lagScheduler, lagScenes);
+    lagScheduler.Update(lagScene.world, 1.0f / 60.0f);
+    for (int i = 0; i < 4; ++i)
+    {
+        (void)lagScene.world.CreateEntity("lag-overflow");
+        lagScheduler.Update(lagScene.world, 1.0f / 60.0f);
+    }
+    const auto lagDiagnostics = lagSync.Diagnostics();
+    if (lagRecoveries == 0 || lagDiagnostics.consumers.size() != 1 ||
+        lagDiagnostics.consumers[0].retryCount == 0 ||
+        lagDiagnostics.recentLogs.empty() ||
+        lagDiagnostics.journalRetainedRecords > World::MaxChangeJournalRecords)
+        return 22;
+    if (!lagSync.UnregisterFrom(lagScheduler)) return 23;
+
     // Slow-consumer policy is a soft budget: measure and report every overrun,
     // but preserve synchronous ordered delivery and never drop the journal batch.
     SceneManager slowScenes;
@@ -194,6 +254,8 @@ int main()
         slow.Diagnostics().consumers[0].lastDurationNanoseconds < 1'000'000)
         return 18;
     if (!slow.UnregisterFrom(slowScheduler)) return 19;
+
+    if (slow.Diagnostics().recentLogs.empty()) return 24;
 
     std::cout << "Scene runtime synchronization tests passed.\n";
     return 0;
