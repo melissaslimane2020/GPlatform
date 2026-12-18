@@ -553,12 +553,16 @@ void AndroidGraphicsBackend::DestroyOpenGLESProgram(std::uint32_t program) noexc
  std::lock_guard<std::mutex> shaderLock(m_impl->shaderMutex);
  const auto found=std::find(m_impl->glesPrograms.begin(),m_impl->glesPrograms.end(),static_cast<GLuint>(program));
  if(found==m_impl->glesPrograms.end())return;
- if(m_impl->api==GraphicsApi::OpenGLES&&m_impl->display!=EGL_NO_DISPLAY&&m_impl->eglContext!=EGL_NO_CONTEXT) {
+ bool deleted=false;
+ if(m_impl->api==GraphicsApi::OpenGLES&&m_impl->display!=EGL_NO_DISPLAY&&
+    m_impl->eglContext!=EGL_NO_CONTEXT&&m_impl->eglSurface!=EGL_NO_SURFACE) {
   if(eglGetCurrentContext()==m_impl->eglContext||
-     eglMakeCurrent(m_impl->display,m_impl->eglSurface,m_impl->eglSurface,m_impl->eglContext))
+     eglMakeCurrent(m_impl->display,m_impl->eglSurface,m_impl->eglSurface,m_impl->eglContext)) {
    glDeleteProgram(static_cast<GLuint>(program));
+   deleted=true;
+  }
  }
- m_impl->glesPrograms.erase(found);
+ if(deleted)m_impl->glesPrograms.erase(found);
 }
 bool AndroidGraphicsBackend::CreateVulkanShaderModule(const void* spirvBytes,std::size_t byteCount,
  const char* targetEnvironment,const char* expectedSha256,std::uint64_t* moduleHandle,char* diagnostic,
