@@ -25,6 +25,42 @@ class AdbContractTests(unittest.TestCase):
         return path
 
 
+    def test_screenshot_capture_uses_explicit_serial_and_writes_verified_png(self):
+        import struct
+        import zlib
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+        png = (b"\x89PNG\r\n\x1a\n" +
+               chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 3, 8, 6, 0, 0, 0)) +
+               chunk(b"IDAT", zlib.compress(b"\0" + bytes((0, 0, 0, 255)) * 2 +
+                                            b"\0" + bytes((0, 0, 0, 255)) * 2 +
+                                            b"\0" + bytes((0, 0, 0, 255)) * 2)) +
+               chunk(b"IEND", b""))
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "capture.png"
+            completed = subprocess.CompletedProcess(["adb"], 0, stdout=png, stderr=b"")
+            with mock.patch.object(adb.subprocess, "run", return_value=completed) as run:
+                result = adb.capture_screenshot(Path("adb"), "serial-123", output)
+            self.assertEqual(run.call_args.args[0], ["adb", "-s", "serial-123", "exec-out", "screencap", "-p"])
+            self.assertFalse(run.call_args.kwargs["shell"])
+            self.assertEqual(result["width"], 2)
+            self.assertEqual(result["height"], 3)
+            self.assertEqual(result["sha256"], hashlib.sha256(png).hexdigest())
+            self.assertEqual(output.read_bytes(), png)
+            self.assertEqual(list(Path(directory).iterdir()), [output])
+
+    def test_screenshot_capture_rejects_non_png_and_invalid_serial(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "capture.png"
+            completed = subprocess.CompletedProcess(["adb"], 0, stdout=b"not a PNG", stderr=b"")
+            with mock.patch.object(adb.subprocess, "run", return_value=completed):
+                with self.assertRaises(adb.AdbError) as error:
+                    adb.capture_screenshot(Path("adb"), "serial-123", output)
+            self.assertEqual(error.exception.code, "ScreenshotInvalidPng")
+            with self.assertRaises(adb.AdbError) as error:
+                adb.capture_screenshot(Path("adb"), "bad serial", output)
+            self.assertEqual(error.exception.code, "InvalidDeviceSerial")
+
     def test_build_report_binds_exact_apk_hash_package_version_and_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
             apk = self.make_apk(tmp)
