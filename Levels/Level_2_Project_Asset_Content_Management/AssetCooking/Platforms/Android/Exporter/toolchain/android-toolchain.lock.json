@@ -35,7 +35,7 @@
     "runtime": {
       "featureVersion": 17,
       "daemonJvmCriteriaRequired": true,
-      "vendorPolicy": "record-installed-vendor-without-claiming-installer-provenance",
+      "vendorPolicy": "ADOPTIUM",
       "distributionIntegrity": "not-verifiable-from-an-existing-installation"
     },
     "javaCompiler": {
