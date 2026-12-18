@@ -4,7 +4,7 @@ Owns the user-facing Android export workflow inside GPlatform Studio. The curren
 
 ## Level 2 process integration
 
-The UI first asks the existing Level 2 ProjectExportService to cook the selected project and write its gplatform.export-manifest.v1 dependency manifest. The extracted cooked project, selected native libraries and shader artifacts are staged under one Android export workspace. The UI then invokes the Level 2 manifest composer and project generator on a worker thread:
+The UI first asks the existing Level 2 ProjectExportService to cook the selected project and write its gplatform.export-manifest.v1 dependency manifest. The extracted cooked project root (including Project.gproj, Scenes and Timelines), selected native libraries and shader artifacts are staged under one Android export workspace. The assets/ folder passed to the composer is the extracted project root, not merely the project's asset subfolder. The UI then invokes the Level 2 manifest composer and project generator on a worker thread:
 
 python <GPlatformRoot>/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python/compose_android_export_manifest.py <GPlatformExportManifest.json> <android-profile.json> --asset-root <workspace>/assets --output <workspace>/android-export.json
 python <GPlatformRoot>/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python/gplatform_android_exporter.py <workspace>/android-export.json --output <generated-project-path>
