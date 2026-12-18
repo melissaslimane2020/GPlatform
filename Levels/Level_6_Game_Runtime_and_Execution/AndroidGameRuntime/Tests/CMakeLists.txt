@@ -11,3 +11,14 @@ target_link_libraries(GPlatformAndroidHostCoordinatorTests
     PRIVATE GPlatformAndroidHostCoordinator)
 add_test(NAME GPlatformAndroidHostCoordinatorTests
     COMMAND GPlatformAndroidHostCoordinatorTests)
+
+if(TARGET GPlatformAndroidGraphicsBackend)
+    add_executable(GPlatformAndroidVulkanRendererHostAdapterTests
+        AndroidVulkanRendererHostAdapterTests.cpp)
+    target_link_libraries(GPlatformAndroidVulkanRendererHostAdapterTests
+        PRIVATE GPlatformAndroidHostCoordinator)
+    add_test(NAME GPlatformAndroidVulkanRendererHostAdapterTests
+        COMMAND GPlatformAndroidVulkanRendererHostAdapterTests)
+    set_tests_properties(GPlatformAndroidVulkanRendererHostAdapterTests PROPERTIES
+        LABELS "android;vulkan;validation;level6;adapter" TIMEOUT 30)
+endif()
