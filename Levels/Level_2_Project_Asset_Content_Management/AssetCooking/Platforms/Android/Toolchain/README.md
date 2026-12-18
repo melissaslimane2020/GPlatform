@@ -1,26 +1,26 @@
 # Android Toolchain Discovery
 
-Owns discovery and validation of externally installed Android build tools.
+The Level 2 Android exporter performs read-only host toolchain discovery and records an immutable readiness snapshot. It never installs tools, mutates environment variables or copies tool distributions into the repository.
 
-## Required tools
-- Android SDK command-line/build tools and a selected Android platform.
-- Android NDK (pinned per project).
-- CMake version supported by the selected NDK.
-- JDK version supported by the selected Android Gradle Plugin.
-- Gradle Wrapper generated with the project template.
-- Android Studio is an optional IDE integration, not a runtime dependency and not required for command-line builds.
+## Required build tools
+
+- JDK major version pinned by the export manifest.
+- Android SDK platform matching compileSdk and installed Android build-tools.
+- Exact Android NDK revision pinned by the manifest.
+- CMake version pinned by the manifest and supported by the selected NDK.
+- Gradle distribution pinned by the manifest; the generated project bootstraps its Wrapper when a local Gradle executable is available.
+- AGP version pinned in the generated plugins block and verified by Gradle during sync/build.
+
+## Discovery
+
+The current host resolver checks JAVA on PATH, ANDROID_SDK_ROOT/ANDROID_HOME, SDK platform/build-tools directories, NDK source.properties, CMake and Gradle versions. It reports each component independently. AGP remains pending until Gradle resolves the plugin, rather than being falsely reported as host-discovered.
+
+Android Studio is optional. ANDROID_STUDIO may identify its executable or installation directory; otherwise the launcher checks the studio command and conventional installation locations. A missing IDE does not invalidate CLI Gradle usage.
 
 ## Rules
-- Never copy Android Studio, SDK, NDK, JDK, or Gradle distributions into this repository.
-- Prefer explicit user configuration and documented environment variables; do not silently modify the user's machine.
-- Resolve paths, versions, required SDK packages, host OS, and supported ABIs into an immutable toolchain report.
-- Fail early with a list of missing/incompatible components.
-- Keep signing credentials outside source control.
 
-## Planned components
-
-
-## Android Studio
-
-Android Studio is documented and integrated as an optional IDE under [IDE/AndroidStudio](../IDE/AndroidStudio/DOC/README.md), not as a vendored toolchain distribution. Its SDK Manager can install developer tools, while this Toolchain module discovers and validates the SDK/NDK/JDK/CMake requirements used by Gradle builds.
-`AndroidSDK/`, `AndroidNDK/`, `CMake/`, and `Gradle/` are logical discovery adapters, not folders for vendored tool installations. Implement them as small version/path resolvers with unit tests.
+- Never vendor Android Studio, SDK, NDK, JDK or Gradle distributions.
+- Keep signing credentials outside source control and outside the export manifest.
+- Do not silently select another NDK/CMake/JDK version when the locked version is missing.
+- Do not let IDE discovery gate command-line build readiness.
+- Report missing/incompatible components before any build attempt.
