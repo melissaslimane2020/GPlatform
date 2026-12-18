@@ -84,7 +84,7 @@ def _write_native_symbol_manifest(project: Path, report_dir: Path, artifact_repo
         raise BuildError(f"Native symbol integrity gate failed: {exc}") from exc
     destination = report_dir / f"native-symbol-manifest-{variant}.json"
     temporary = destination.with_suffix(destination.suffix + ".tmp")
-    temporary.write_text(json.dumps(symbol_manifest, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    temporary.write_text(json.dumps(symbol_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     temporary.replace(destination)
     return {
         "status": "build-id-and-dwarf-verified",
