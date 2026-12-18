@@ -90,6 +90,21 @@ def validate(m, path):
     for item in records: require(set(item.get("dependencies", [])) <= ids, f"unresolved dependency in {item['assetId']}")
     actual = hashlib.sha256("\n".join(sorted(canonical)).encode()).hexdigest()
     require(actual == closure, "dependencyClosureSha256 does not match the canonical dependency closure")
+    content_documents = m.get("contentDocuments")
+    require(isinstance(content_documents, list) and content_documents, "contentDocuments must include the packaged project, scenes and timelines")
+    document_ids, document_paths, document_types = set(), set(), set()
+    for document in content_documents:
+        require(isinstance(document, dict) and document.get("type") in ("project", "scene", "timeline"), "invalid project content document")
+        doc_id = document.get("documentId")
+        require(isinstance(doc_id, str) and doc_id and doc_id not in document_ids, "content document ID is missing or duplicated")
+        document_ids.add(doc_id)
+        p = file_at(assets, document, "content document")
+        require(isinstance(document.get("sizeBytes"), int) and document["sizeBytes"] == p.stat().st_size, "content document sizeBytes mismatch")
+        normalized = document["path"].casefold()
+        require(normalized not in document_paths, "duplicate/case-colliding project content path")
+        document_paths.add(normalized)
+        document_types.add(document["type"])
+    require({"project", "scene", "timeline"} <= document_types, "contentDocuments must include Project.gproj, scene documents and timeline documents")
     native_map = m["nativeLibraries"]
     require(set(native_map) == set(abis), "nativeLibraries ABI keys must exactly match android.abis")
     for abi, libs in native_map.items():
@@ -308,7 +323,10 @@ extern "C" void android_main(android_app* app) {
         write(cpp / "CMakeLists.txt", "\n".join(cmake) + "\n")
         asset_dir = app / "src/main/assets/gplatform"
         for item in m["assets"]["dependencies"]:
-            src = file_at(assets, item, "asset"); dst = asset_dir / Path(*relative(item["path"], "asset.path").parts)
+            src = file_at(assets, item, "asset"); dst = asset_dir / "assets" / Path(*relative(item["path"], "asset.path").parts)
+            dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
+        for document in m["contentDocuments"]:
+            src = file_at(assets, document, "content document"); dst = asset_dir / "project" / Path(*relative(document["path"], "contentDocument.path").parts)
             dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
         for abi, libs in m["nativeLibraries"].items():
             for lib in libs:
@@ -318,7 +336,7 @@ extern "C" void android_main(android_app* app) {
             src = file_at(shaders, shader, "shader"); dst = asset_dir / "shaders" / (shader["id"] + src.suffix)
             dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
             shader_manifest.append({k: shader[k] for k in ("id", "backend", "target", "sourceHash", "compiler", "compilerVersion", "sha256")} | {"path": "shaders/" + dst.name})
-        runtime_manifest = {"schema": "gplatform.android-runtime-manifest.v1", "exportId": m["exportId"], "project": m["project"], "entrySceneId": m["game"]["entrySceneId"], "runtimeApiVersion": m["runtime"]["apiVersion"], "renderer": m["renderer"], "android": {"applicationId": package, "abis": m["android"]["abis"]}, "nativeLibraries": m["nativeLibraries"], "assets": m["assets"], "shaderArtifacts": shader_manifest, "integration": m["integration"]}
+        runtime_manifest = {"schema": "gplatform.android-runtime-manifest.v1", "exportId": m["exportId"], "project": m["project"], "entrySceneId": m["game"]["entrySceneId"], "runtimeApiVersion": m["runtime"]["apiVersion"], "renderer": m["renderer"], "android": {"applicationId": package, "abis": m["android"]["abis"]}, "nativeLibraries": m["nativeLibraries"], "assets": m["assets"], "contentDocuments": m["contentDocuments"], "shaderArtifacts": shader_manifest, "integration": m["integration"]}
         write(asset_dir / "gplatform-runtime-manifest.json", json.dumps(runtime_manifest, indent=2, ensure_ascii=False))
         write(asset_dir / "gplatform-shader-manifest.json", json.dumps(shader_manifest, indent=2, ensure_ascii=False))
         write(stage / "gplatform-export-manifest.json", json.dumps(m, indent=2, ensure_ascii=False))
