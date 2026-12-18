@@ -160,7 +160,7 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
     if revision is not None and (not isinstance(revision, str) or not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", revision)):
         raise GlesShaderPipelineError("sourceRevision must be a full 40- or 64-character Git revision")
     project_value = manifest.get("projectRoot", ".")
-    project_relative = PurePosixPath(project_value.replace("\\\\", "/")) if isinstance(project_value, str) else PurePosixPath("/")
+    project_relative = PurePosixPath(project_value.replace("\\", "/")) if isinstance(project_value, str) else PurePosixPath("/")
     if not isinstance(project_value, str) or project_relative.is_absolute() or any(part in ("", ".", "..") for part in project_relative.parts):
         raise GlesShaderPipelineError("projectRoot must be relative and cannot traverse upward")
     root = (manifest_path.parent / Path(*project_relative.parts)).resolve(strict=True)
@@ -201,7 +201,7 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
         if item.get("entryPoint", "main") != "main":
             raise GlesShaderPipelineError(f"{shader_id}: GLSL ES requires the main entry point")
         defines = item.get("defines", {})
-        safe_define_value = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*|[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)$")
+        safe_define_value = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)$")
         if not isinstance(defines, dict) or any(not isinstance(k, str) or not MACRO.fullmatch(k) or
                 isinstance(v, str) and not safe_define_value.fullmatch(v) or
                 not isinstance(v, (str, int, bool)) for k, v in defines.items()):
