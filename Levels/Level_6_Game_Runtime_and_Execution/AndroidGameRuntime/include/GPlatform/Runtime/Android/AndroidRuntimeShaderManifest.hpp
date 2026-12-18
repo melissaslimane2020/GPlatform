@@ -449,8 +449,7 @@ public:
                         *contractSchema != "gplatform.shader-interface-contract.v1" ||
                         !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*interfaceHash) || abi->empty() || abi->size() > 64 ||
                         artifact.sizeBytes < 20 || artifact.sizeBytes % 4u != 0 ||
-                        artifact.assetPath.size() < 4 ||
-                        artifact.assetPath.substr(artifact.assetPath.size() - 4) != ".spv" ||
+                        artifact.assetPath != "shaders/" + artifact.id + ".spv" ||
                         artifact.targetEnvironment.rfind("vulkan", 0) != 0) {
                         error = "Vulkan runtime shader artifact lacks valid SPIR-V, ABI or interface metadata.";
                         return false;
@@ -466,8 +465,7 @@ public:
                     const auto* runtimeCompileFlag = runtimeCompile
                         ? std::get_if<bool>(&runtimeCompile->value) : nullptr;
                     if (artifact.targetEnvironment != "opengles3.0" ||
-                        artifact.assetPath.size() < 5 ||
-                        artifact.assetPath.substr(artifact.assetPath.size() - 5) != ".glsl" ||
+                        artifact.assetPath != "shaders/" + artifact.id + ".glsl" ||
                         !validation || *validation != "source-policy-only" ||
                         !language || *language != "glsl-es" ||
                         !languageVersion || *languageVersion != "300 es" ||
