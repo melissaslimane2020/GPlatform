@@ -55,6 +55,24 @@ struct ShaderSelectionResult {
     });
 }
 
+[[nodiscard]] inline bool IsIdentifier(std::string_view value) noexcept {
+    if (value.empty()) return false;
+    const auto first = value.front();
+    if (!((first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || first == '_')) return false;
+    return std::all_of(value.begin() + 1, value.end(), [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+               (c >= '0' && c <= '9') || c == '_';
+    });
+}
+
+[[nodiscard]] inline bool IsStableShaderId(std::string_view value) noexcept {
+    if (value.empty() || value == "." || value == "..") return false;
+    return std::all_of(value.begin(), value.end(), [](char c) noexcept {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+               (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
+    });
+}
+
 [[nodiscard]] inline bool HasCapability(const ShaderDeviceProfile& device,
                                         std::string_view capability) noexcept {
     return std::find(device.capabilities.begin(), device.capabilities.end(), capability) !=
@@ -63,8 +81,9 @@ struct ShaderSelectionResult {
 
 [[nodiscard]] inline ShaderSelectionError CheckShaderVariant(
     const ShaderVariantDescriptor& shader, const ShaderDeviceProfile& device) noexcept {
-    if (shader.id.empty() || shader.stage.empty() || shader.entryPoint.empty() ||
-        shader.engineShaderAbiVersion.empty() || !IsSha256Hex(shader.interfaceHash)) {
+    if (!IsStableShaderId(shader.id) || shader.stage.empty() || !IsIdentifier(shader.entryPoint) ||
+        shader.engineShaderAbiVersion.empty() || device.engineShaderAbiVersion.empty() ||
+        !IsSha256Hex(shader.interfaceHash) || !IsSha256Hex(device.interfaceHash)) {
         return ShaderSelectionError::InvalidDescriptor;
     }
     if (shader.backend != device.backend) return ShaderSelectionError::BackendMismatch;
