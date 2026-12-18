@@ -227,7 +227,8 @@ def _verify_runtime_content(archive: zipfile.ZipFile, names: set[str], runtime: 
                             module_prefix: str, native_prefix: str, required_abis: set[str]) -> dict:
     """Verify every manifest-declared game asset/document/shader/native payload in the package."""
     def verify_record(record: dict, label: str) -> dict:
-        packaged = record.get("packagedPath")
+        require(isinstance(record, dict), f"{label} record must be an object")
+        packaged = record.get("packagedPath") or record.get("path")
         require(isinstance(packaged, str) and packaged and
                 not PurePosixPath(packaged).is_absolute() and
                 all(part not in ("", ".", "..") for part in PurePosixPath(packaged).parts),
