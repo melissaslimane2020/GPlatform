@@ -9,6 +9,7 @@
 #include <variant>
 #include <vector>
 #include <thread>
+#include <iterator>
 #include <atomic>
 #include <string>
 
@@ -453,6 +454,46 @@ int main()
         Require(std::getline(index, header) && header == "# GPLATFORM_ASSET_INDEX 7",
             "Recovery did not retain the last valid atomic index image.");
     }
+
+    // Truncated v7 metadata must not be accepted as a partial record or
+    // replace the last published snapshot with silently defaulted metadata.
+    const auto beforeTruncation = registry.CaptureSnapshot();
+    {
+        std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
+        index << "# GPLATFORM_ASSET_INDEX 7\n"
+            << std::quoted(beforeTruncation->registryNamespace.projectId.value) << '\n'
+            << std::quoted(std::string("Assets/truncated.bin")) << ' '
+            << std::quoted(stableId) << " 0 1 1 0 0\n";
+        Require(static_cast<bool>(index), "Could not write truncated metadata fixture.");
+    }
+    Require(!registry.Scan(root, L"Assets") &&
+        registry.CaptureSnapshot()->generation == beforeTruncation->generation,
+        "A truncated metadata tail was accepted or published over the last good snapshot.");
+
+    // Distinct GUIDs may not claim the same normalized persistent path.
+    {
+        std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
+        index << "# GPLATFORM_ASSET_INDEX 7\n"
+            << std::quoted(beforeTruncation->registryNamespace.projectId.value) << '\n';
+        const auto writePathRecord = [&](const std::string& id)
+        {
+            index << std::quoted(std::string("Assets/path-collision.bin")) << ' '
+                << std::quoted(id) << " 0 1 1 0 0 0 0 0 0 0 0 \"\" \"\" 0 0 \"\" 0 0 0 0\n";
+        };
+        writePathRecord(stableId);
+        writePathRecord("00000000-0000-4000-8000-000000000002");
+        Require(static_cast<bool>(index), "Could not write duplicate-path fixture.");
+    }
+    Require(!registry.Scan(root, L"Assets") &&
+        registry.CaptureSnapshot()->generation == beforeTruncation->generation,
+        "AssetRegistry accepted duplicate persisted paths or discarded its last good snapshot.");
+    {
+        std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
+        index.write(validIndex.data(), static_cast<std::streamsize>(validIndex.size()));
+        Require(static_cast<bool>(index), "Could not restore the valid index after collision tests.");
+    }
+    Require(registry.Scan(root, L"Assets"),
+        "Registry failed to recover after rejecting malformed and colliding index records.");
 
     // A persisted relative path is untrusted input. A traversal record must
     // invalidate the index rather than being accepted as a tombstone.
