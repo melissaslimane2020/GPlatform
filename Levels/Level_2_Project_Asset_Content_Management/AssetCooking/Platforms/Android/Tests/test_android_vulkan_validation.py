@@ -224,6 +224,42 @@ class VulkanValidationSessionTests(unittest.TestCase):
             self.assertFalse(fake_state["app_layer_exists"])
             self.assertFalse(session_path.exists())
 
+    def test_end_recovers_interrupted_provisioning_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            project.mkdir()
+            session_path = root / "session.json"
+            original = {
+                "enable_gpu_debug_layers": "0",
+                "gpu_debug_app": "com.other.app",
+                "gpu_debug_layers": "OtherLayer",
+                "gpu_debug_layer_app": "com.other.layer",
+            }
+            settings = {
+                "enable_gpu_debug_layers": "1",
+                "gpu_debug_app": "com.example.game",
+                "gpu_debug_layers": validation.LAYER_NAME,
+                "gpu_debug_layer_app": "com.example.game",
+            }
+            session_path.write_text(json.dumps({
+                "schema": validation.SESSION_SCHEMA,
+                "state": "provisioning",
+                "targetPackage": "com.example.game",
+                "serialRef": hashlib.sha256(b"serial-1").hexdigest()[:16],
+                "remoteTemporaryFile": "/data/local/tmp/gplatform-vulkan-validation-0123456789abcdef.so",
+                "previousSettings": original,
+                "localLayerFileInstalled": True,
+            }), encoding="utf-8")
+            fake_adb, fake_state = self._fake_adb(settings)
+            fake_state["app_layer_exists"] = True
+            with mock.patch.object(validation, "_toolchain_adb", return_value=(Path("adb"), {})), \
+                 mock.patch.object(validation, "_adb", side_effect=fake_adb):
+                result = validation.end_session(project, "serial-1", session_path)
+            self.assertEqual(result["state"], "complete")
+            self.assertEqual(settings, original)
+            self.assertFalse(fake_state["app_layer_exists"])
+
     def test_end_rejects_a_different_physical_device_serial(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
