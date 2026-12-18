@@ -120,6 +120,6 @@ int main() {
         return EXIT_FAILURE;
     }
     gplatform_android_renderer_destroy(handle);
-    std::cout << "Android Vulkan validation configuration contract passed\n";
+    std::cout << "Android renderer shader and validation contracts passed\n";
     return EXIT_SUCCESS;
 }
