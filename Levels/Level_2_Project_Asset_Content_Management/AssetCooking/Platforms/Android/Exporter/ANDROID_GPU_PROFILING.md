@@ -71,8 +71,8 @@ python gplatform_android_adb.py --project-dir <generated-android-project> screen
 python compare_android_visual_baseline.py --baseline <workspace>/baseline.png --candidate <workspace>/candidate.png --output <workspace>/visual-comparison.json --channel-threshold 8 --max-changed-percent 0.5 --require-capture-provenance
 ```
 
-The comparator is dependency-free and validates PNG chunk CRCs, decoded-size
-limits and image dimensions. It supports non-interlaced 8-bit grayscale,
+The comparator is dependency-free and validates PNG chunk CRCs, a 64 MiB decoded
+image budget and image dimensions. It supports non-interlaced 8-bit grayscale,
 grayscale-alpha, indexed, RGB and RGBA images. A different image size or
 malformed/truncated PNG is a hard error. The report binds both image hashes and requires matching device-bound capture
 sidecars when --require-capture-provenance is used. It includes changed-pixel percentage, mean absolute RGB error and p95
