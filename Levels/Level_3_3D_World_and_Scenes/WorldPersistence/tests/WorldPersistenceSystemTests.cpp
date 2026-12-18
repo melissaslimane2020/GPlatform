@@ -231,8 +231,19 @@ ENTITY 9 1 "Must not load" unexpected-field
         Require(restored.unknownComponentRecords.size() == 1 &&
             restored.unknownComponentRecords.front() == opaque,
             "Unknown forward-compatible record was not retained verbatim.");
+
+        const auto rewritten = std::filesystem::temp_directory_path() /
+            "GPlatform.WorldPersistence.partial-forward-restore-resaved.gscene";
+        Require(SceneSerializer::Save(restored, rewritten),
+            "Partially restored scene could not be saved without discarding opaque records.");
+        Scene reloaded;
+        Require(SceneSerializer::Load(reloaded, rewritten) &&
+            reloaded.unknownComponentRecords.size() == 1 &&
+            reloaded.unknownComponentRecords.front() == opaque,
+            "Opaque future component record did not survive a save/reload cycle.");
         std::error_code ignored;
         std::filesystem::remove(path, ignored);
+        std::filesystem::remove(rewritten, ignored);
     }
 
     void TestIncrementalDeltaWritesOnlyChangedEntitiesAndAppliesDeletes()
