@@ -206,6 +206,28 @@ def _java_version(java):
 
 def _gradle_java_home(project_dir, env, studio):
     if project_dir:
+        selected = None
+        gradle_idea = project_dir / ".idea/gradle.xml"
+        if gradle_idea.is_file():
+            try:
+                root = ET.parse(gradle_idea).getroot()
+                for node in root.iter("option"):
+                    if node.attrib.get("name") == "gradleJvm":
+                        selected = node.attrib.get("value")
+                        break
+            except (OSError, ET.ParseError):
+                selected = None
+        if selected in ("#GRADLE_LOCAL_JAVA_HOME", "GRADLE_LOCAL_JAVA_HOME"):
+            local_config = _parse_local_properties(project_dir / ".gradle/config.properties")
+            value = local_config.get("java.home")
+            if value and Path(value).expanduser().is_dir():
+                return Path(value).expanduser().resolve(), f".gradle/config.properties (Android Studio Gradle JDK: {selected})"
+        if selected and not selected.startswith("#") and Path(selected).expanduser().is_dir():
+            return Path(selected).expanduser().resolve(), ".idea/gradle.xml:gradleJvm"
+        if selected in ("#JAVA_HOME", "JAVA_HOME") and env.get("JAVA_HOME"):
+            candidate = Path(env["JAVA_HOME"]).expanduser()
+            if candidate.is_dir():
+                return candidate.resolve(), ".idea/gradle.xml selects JAVA_HOME"
         for file in (project_dir / "gradle.properties", Path.home() / ".gradle/gradle.properties"):
             props = _parse_local_properties(file)
             value = props.get("org.gradle.java.home")
@@ -262,9 +284,13 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     studio_version = studio_build = None
     if studio:
         studio_version, studio_build = _studio_metadata(studio)
-    studio_ok = bool(studio and studio_version and _version_tuple(studio_version) >= _version_tuple(lock["androidStudio"]["minimumVersion"]))
-    records.append(_record("android-studio", False, f'>={lock["androidStudio"]["minimumVersion"]}', studio_version, studio, "ANDROID_STUDIO/PATH/standard-install-location", studio_ok,
-        "Install a compatible stable Android Studio version or set ANDROID_STUDIO. Android Studio is optional for CLI builds."))
+    agp_for_studio = _version_tuple(lock["agp"]["version"])
+    agp_min = _version_tuple(lock["androidStudio"]["agpCompatibility"]["minimum"])
+    agp_max = _version_tuple(lock["androidStudio"]["agpCompatibility"]["maximum"].replace("x", "0"))
+    agp_studio_ok = bool(agp_for_studio and agp_min and agp_max and agp_min <= agp_for_studio <= agp_max)
+    studio_ok = bool(studio and studio_version and _version_tuple(studio_version) >= _version_tuple(lock["androidStudio"]["minimumVersion"]) and agp_studio_ok)
+    records.append(_record("android-studio", False, f'>={lock["androidStudio"]["minimumVersion"]} with AGP {lock["agp"]["version"]}', studio_version, studio, "ANDROID_STUDIO/PATH/standard-install-location", studio_ok,
+        "Install a stable Android Studio version meeting the lock's minimum and AGP compatibility range, or set ANDROID_STUDIO. Android Studio is optional for CLI builds."))
     if studio_build:
         records[-1]["buildNumber"] = studio_build
     sdk, sdk_source = _resolve_sdk(project_dir, env, host)
@@ -338,6 +364,8 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         "host": host,
         "projectDirectory": str(project_dir) if project_dir else None,
         "androidSdk": {"resolvedPath": str(sdk) if sdk.exists() else None, "resolutionSource": sdk_source},
+        "androidStudioPolicy": lock["androidStudio"],
+        "buildPolicy": {"agp": lock["agp"], "gradle": lock["gradle"], "jdk": lock["jdk"], "ndk": lock["ndk"], "cmake": lock["cmake"], "sdk": lock["sdk"], "gameActivity": lock["gameActivity"]},
         "ready": all(item["status"] == "compatible" for item in required_records),
         "components": records,
         "diagnostics": {
