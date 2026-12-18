@@ -25,6 +25,10 @@ namespace GPlatform::Scene
         EntityId target = 0;
         EntityRelationshipKind kind = EntityRelationshipKind::Reference;
         std::string label;
+        // Capture endpoint generations so deleting and reusing an EntityId cannot
+        // silently resurrect an edge that belonged to the previous entity instance.
+        EntityHandle sourceHandle{};
+        EntityHandle targetHandle{};
         friend bool operator==(const EntityRelationship&, const EntityRelationship&) = default;
     };
 
@@ -50,7 +54,9 @@ namespace GPlatform::Scene
         // An entity can have at most one owner. Ownership is a separate acyclic graph.
         [[nodiscard]] bool SetOwner(EntityId owned, EntityId owner, std::string label = {})
         {
-            if (!ValidPair(owner, owned) || owner == owned || WouldCreateCycle(owner, owned, EntityRelationshipKind::Ownership))
+            PruneStaleRelationships();
+            if (!ValidPair(owner, owned) || owner == owned ||
+                WouldCreateCycle(owner, owned, EntityRelationshipKind::Ownership))
                 return false;
             RemoveIncoming(owned, EntityRelationshipKind::Ownership);
             return Add({owner, owned, EntityRelationshipKind::Ownership, std::move(label)});
@@ -58,6 +64,7 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool Remove(EntityId source, EntityId target, EntityRelationshipKind kind)
         {
+            PruneStaleRelationships();
             const auto oldSize = m_relationships.size();
             std::erase_if(m_relationships, [&](const EntityRelationship& r) {
                 return r.source == source && r.target == target && r.kind == kind;
@@ -67,6 +74,7 @@ namespace GPlatform::Scene
 
         [[nodiscard]] std::size_t RemoveAll(EntityId entity)
         {
+            PruneStaleRelationships();
             const auto oldSize = m_relationships.size();
             std::erase_if(m_relationships, [&](const EntityRelationship& r) {
                 return r.source == entity || r.target == entity;
@@ -76,6 +84,7 @@ namespace GPlatform::Scene
 
         [[nodiscard]] const std::vector<EntityRelationship>& Relationships() const noexcept
         {
+            PruneStaleRelationships();
             return m_relationships;
         }
 
@@ -93,6 +102,7 @@ namespace GPlatform::Scene
 
         [[nodiscard]] EntityId GetOwner(EntityId owned) const noexcept
         {
+            PruneStaleRelationships();
             for (const auto& r : m_relationships)
                 if (r.kind == EntityRelationshipKind::Ownership && r.target == owned
                     && m_world->FindEntity(r.source) && m_world->FindEntity(r.target))
@@ -102,6 +112,7 @@ namespace GPlatform::Scene
 
         [[nodiscard]] std::vector<EntityId> GetOwnedEntities(EntityId owner) const
         {
+            PruneStaleRelationships();
             std::vector<EntityId> result;
             for (const auto& r : m_relationships)
                 if (r.kind == EntityRelationshipKind::Ownership && r.source == owner
@@ -114,6 +125,7 @@ namespace GPlatform::Scene
         // or a dependency cycle. Independent entities retain deterministic ID ordering.
         [[nodiscard]] bool DependencyOrder(std::vector<EntityId>& order) const
         {
+            PruneStaleRelationships();
             order.clear();
             std::unordered_map<EntityId, std::size_t> indegree;
             std::unordered_map<EntityId, std::vector<EntityId>> dependents;
@@ -152,6 +164,7 @@ namespace GPlatform::Scene
         // clears every relationship touching each destroyed entity.
         [[nodiscard]] bool DestroyOwnedSubtree(EntityId root)
         {
+            PruneStaleRelationships();
             if (!m_world->FindEntity(root)) return false;
             std::vector<EntityId> pending{root}, postOrder;
             std::unordered_set<EntityId> visited;
@@ -173,7 +186,18 @@ namespace GPlatform::Scene
 
     private:
         World* m_world;
-        std::vector<EntityRelationship> m_relationships;
+        mutable std::vector<EntityRelationship> m_relationships;
+
+        // Reconcile against generation-aware handles on every public graph access.
+        // This also catches direct World::DestroyEntity calls that bypass the manager.
+        void PruneStaleRelationships() const noexcept
+        {
+            if (!m_world) { m_relationships.clear(); return; }
+            std::erase_if(m_relationships, [&](const EntityRelationship& relationship) {
+                return !m_world->IsAlive(relationship.sourceHandle) ||
+                    !m_world->IsAlive(relationship.targetHandle);
+            });
+        }
 
         [[nodiscard]] bool ValidPair(EntityId source, EntityId target) const noexcept
         {
@@ -182,8 +206,12 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool Add(EntityRelationship relationship)
         {
+            PruneStaleRelationships();
             if (!ValidPair(relationship.source, relationship.target) ||
                 relationship.source == relationship.target) return false;
+            relationship.sourceHandle = m_world->GetHandle(relationship.source);
+            relationship.targetHandle = m_world->GetHandle(relationship.target);
+            if (!relationship.sourceHandle || !relationship.targetHandle) return false;
             if (relationship.kind != EntityRelationshipKind::Reference &&
                 WouldCreateCycle(relationship.source, relationship.target, relationship.kind)) return false;
             if (std::find(m_relationships.begin(), m_relationships.end(), relationship) != m_relationships.end())
@@ -222,6 +250,7 @@ namespace GPlatform::Scene
         template<class Predicate>
         [[nodiscard]] std::vector<EntityRelationship> Filter(Predicate predicate) const
         {
+            PruneStaleRelationships();
             std::vector<EntityRelationship> result;
             for (const auto& r : m_relationships)
                 if (m_world->FindEntity(r.source) && m_world->FindEntity(r.target) && predicate(r))
