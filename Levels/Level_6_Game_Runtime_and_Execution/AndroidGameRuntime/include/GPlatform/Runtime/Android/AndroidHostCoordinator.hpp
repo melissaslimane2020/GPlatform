@@ -15,8 +15,15 @@ public:
  virtual void Stop() noexcept = 0;
  [[nodiscard]] virtual bool AdvanceFrame(double deltaSeconds) noexcept = 0;
 };
+enum AndroidVulkanValidationMode : std::uint32_t {
+ AndroidVulkanValidationDisabled=0,
+ AndroidVulkanValidationCore=1u<<0,
+ AndroidVulkanValidationBestPractices=1u<<1,
+ AndroidVulkanValidationSynchronization=1u<<2,
+ AndroidVulkanValidationGpuAssisted=1u<<3
+};
 struct AndroidVulkanValidationProfile {
- std::uint32_t mode{0}; // Core=1, BestPractices=2, Synchronization=4, GPU-Assisted=8.
+ std::uint32_t mode{AndroidVulkanValidationDisabled};
  bool requireLayer{false};
  bool requireRequestedFeatures{false};
  bool enableDebugUtils{false};
