@@ -90,8 +90,6 @@ def resolve_apa(explicit_path: Path) -> dict[str, Any]:
         executable = candidates[0].resolve()
     if not executable.is_file():
         raise ApaError("ApaMissing", "Select the installed Android Performance Analyzer executable.")
-    if os.name != "nt" and not os.access(executable, os.X_OK):
-        raise ApaError("ApaNotExecutable", "The selected APA file is not executable.")
     return {
         "provider": "Android Performance Analyzer",
         "providerId": "android-performance-analyzer",
@@ -283,6 +281,8 @@ def launch_apa(session_path: Path, apa_path: Path) -> dict[str, Any]:
     provider = resolve_apa(apa_path)
     if provider["sha256"] != session.get("provider", {}).get("executableSha256"):
         raise ApaError("ApaExecutableChanged", "APA executable changed after session preparation.")
+    if os.name != "nt" and not os.access(Path(provider["path"]), os.X_OK):
+        raise ApaError("ApaNotExecutable", "The selected APA file is not executable.")
     # APA's documented workflow is GUI-driven. Do not pass invented CLI switches.
     process = subprocess.Popen([provider["path"]], cwd=str(session_file.parent),
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
