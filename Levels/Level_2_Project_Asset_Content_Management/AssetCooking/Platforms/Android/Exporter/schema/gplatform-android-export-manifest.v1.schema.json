@@ -384,6 +384,100 @@
           },
           "optimizerBinarySha256": {
             "$ref": "#/$defs/sha256"
+          },
+          "targetEnvironment": {
+            "type": "string"
+          },
+          "spirvVersion": {
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "vert",
+              "frag",
+              "comp",
+              "geom",
+              "tesc",
+              "tese",
+              "mesh",
+              "task"
+            ]
+          },
+          "entryPoint": {
+            "type": "string"
+          },
+          "interfaceHash": {
+            "$ref": "#/$defs/sha256"
+          },
+          "buildKey": {
+            "$ref": "#/$defs/sha256"
+          },
+          "compilerBinarySha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "validatorBinarySha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "reflectorBinarySha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "dependencyHashes": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/sha256"
+            }
+          },
+          "requiredCapabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          },
+          "defines": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "integer",
+                "boolean"
+              ]
+            }
+          },
+          "reflection": {
+            "type": "object"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "optimization": {
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "glsl-es"
+            ]
+          },
+          "languageVersion": {
+            "enum": [
+              "300 es"
+            ]
+          },
+          "validationLevel": {
+            "enum": [
+              "source-policy-only"
+            ]
+          },
+          "runtimeCompilationRequired": {
+            "type": "boolean"
+          },
+          "cacheHit": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
