@@ -56,3 +56,20 @@ The host ABI and GameActivity adapter are now defined, but a concrete Android `l
 - `Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/BuildSystem/CMake/GPlatformAndroidNative/CMakeLists.txt` explicitly does not build the Level 6 runtime target.
 
 Consequently the current exporter validates and requires the runtime artifact supplied by the project, while the repository's native build orchestrator still does not produce it. The next implementation gate is to make InputSystem, JobSystem and SceneSerializer platform-neutral, provide the Android runtime composition around `GameSessionController`, resolve the entry-scene document from the export manifest, and build/test that shared library for every declared ABI. Until that is done, the host can initialize the Android boundary but cannot claim a ready GPlatform game session or a rendered 3D first frame. No placeholder runtime should report ready.
+
+
+## Vulkan validation profile hand-off
+
+The host coordinator now accepts an explicit `AndroidVulkanValidationProfile`
+before a surface is attached. It forwards the profile to the renderer adapter
+before calling `AttachWindow`, and rejects the surface transition if the
+adapter cannot configure the selected profile. Existing adapters accept only
+the disabled default; an adapter that supports Vulkan validation must override
+`ConfigureVulkanValidation` and forward the profile to Level 5's
+`gplatform_android_renderer_configure_validation` C ABI.
+
+The mode bits are shared with Level 5 (Core=1, Best Practices=2,
+Synchronization=4, GPU-Assisted=8). This keeps lifecycle ownership in Level 6
+without moving Vulkan instance/device ownership out of Level 5. The coordinator
+does not claim that a requested profile loaded: the Level 5 runtime status must
+be queried after instance creation and included in the diagnostic session.
