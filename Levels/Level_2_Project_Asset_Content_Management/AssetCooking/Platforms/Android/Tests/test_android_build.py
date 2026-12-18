@@ -49,7 +49,7 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", return_value=completed):
                 report = build._verify_release_validation_exclusion(
                     archive, set(archive.namelist()), kind="apk", artifact=artifact,
-                    aapt2=aapt2, cwd=root, env={}, timeout=10)
+                    aapt2=aapt2, bundletool=None, java=None, cwd=root, env={}, timeout=10)
             self.assertEqual(report["status"], "passed")
             self.assertEqual(report["externalInjectionMetadata"], "absent")
 
@@ -63,7 +63,7 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(build.BuildError, "validation-layer payload"):
                     build._verify_release_validation_exclusion(
                         archive, set(archive.namelist()), kind="apk", artifact=artifact,
-                        aapt2=None, cwd=root, env={}, timeout=10)
+                        aapt2=None, bundletool=None, java=None, cwd=root, env={}, timeout=10)
 
     def test_release_audit_rejects_validation_layer_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -75,7 +75,7 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(build.BuildError, "validation-layer payload"):
                     build._verify_release_validation_exclusion(
                         archive, set(archive.namelist()), kind="aab", artifact=artifact,
-                        aapt2=None, cwd=root, env={}, timeout=10)
+                        aapt2=None, bundletool=None, java=None, cwd=root, env={}, timeout=10)
 
     def test_release_apk_audit_rejects_external_injection_manifest_metadata(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -89,7 +89,7 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(build.BuildError, "injection metadata"):
                     build._verify_release_validation_exclusion(
                         archive, set(archive.namelist()), kind="apk", artifact=artifact,
-                        aapt2=aapt2, cwd=root, env={}, timeout=10)
+                        aapt2=aapt2, bundletool=None, java=None, cwd=root, env={}, timeout=10)
 
     def test_release_aab_audit_rejects_external_injection_manifest_metadata(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -100,11 +100,21 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             artifact = self._validation_archive(root, {
                 "base/manifest/AndroidManifest.xml": manifest.encode("utf-8"),
             })
-            with zipfile.ZipFile(artifact) as archive:
+            bundletool = root / "bundletool.jar"
+            java = root / "java"
+            bundletool.write_text("fixture", encoding="utf-8")
+            java.write_text("fixture", encoding="utf-8")
+            version = subprocess.CompletedProcess(["bundletool"], 0, "1.18.2", "")
+            decoded_xml = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+                           '<application><meta-data android:name="com.android.graphics.injectLayers.enable" '
+                           'android:value="true"/></application></manifest>')
+            decoded = subprocess.CompletedProcess(["bundletool"], 0, decoded_xml, "")
+            with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", side_effect=[version, decoded]):
                 with self.assertRaisesRegex(build.BuildError, "injection metadata"):
                     build._verify_release_validation_exclusion(
                         archive, set(archive.namelist()), kind="aab", artifact=artifact,
-                        aapt2=None, cwd=root, env={}, timeout=10)
+                        aapt2=None, bundletool=bundletool, java=java,
+                        cwd=root, env={"GPLATFORM_ANDROID_BUNDLETOOL_VERSION": "1.18.2"}, timeout=10)
 
     def test_release_aab_audit_accepts_clean_text_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -113,11 +123,19 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             artifact = self._validation_archive(root, {
                 "base/manifest/AndroidManifest.xml": manifest.encode("utf-8"),
             })
-            with zipfile.ZipFile(artifact) as archive:
+            bundletool = root / "bundletool.jar"
+            java = root / "java"
+            bundletool.write_text("fixture", encoding="utf-8")
+            java.write_text("fixture", encoding="utf-8")
+            version = subprocess.CompletedProcess(["bundletool"], 0, "1.18.2", "")
+            decoded_xml = '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application/></manifest>'
+            decoded = subprocess.CompletedProcess(["bundletool"], 0, decoded_xml, "")
+            with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", side_effect=[version, decoded]):
                 report = build._verify_release_validation_exclusion(
                     archive, set(archive.namelist()), kind="aab", artifact=artifact,
-                    aapt2=None, cwd=root, env={}, timeout=10)
-            self.assertEqual(report["manifestAudit"], "text-xml-inspected")
+                    aapt2=None, bundletool=bundletool, java=java,
+                    cwd=root, env={"GPLATFORM_ANDROID_BUNDLETOOL_VERSION": "1.18.2"}, timeout=10)
+            self.assertEqual(report["manifestAudit"], "bundletool-protobuf-decoded")
 
     def test_elf64_reports_pt_load_alignment(self):
         with tempfile.TemporaryDirectory() as temporary:
