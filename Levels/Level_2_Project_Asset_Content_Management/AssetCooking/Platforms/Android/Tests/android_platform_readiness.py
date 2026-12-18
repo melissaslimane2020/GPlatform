@@ -5,6 +5,17 @@ import json
 import os
 from pathlib import Path
 
+
+def action_status(value):
+    """Normalize GitHub Actions step outcomes for the readiness report."""
+    return {
+        "SUCCESS": "PASS",
+        "FAILURE": "FAIL",
+        "CANCELLED": "NOT RUN",
+        "SKIPPED": "NOT RUN",
+    }.get(str(value).upper(), str(value).upper())
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--repo-root", type=Path, default=Path.cwd())
@@ -21,14 +32,6 @@ def main():
 
     def add(area, name, status, evidence, fix=""):
         rows.append(dict(area=area, name=name, status=status.upper(), evidence=evidence, remediation=fix))
-
-    def action_status(value):
-        return {
-            "SUCCESS": "PASS",
-            "FAILURE": "FAIL",
-            "CANCELLED": "NOT RUN",
-            "SKIPPED": "NOT RUN",
-        }.get(str(value).upper(), str(value).upper())
 
     add("SDK bootstrap", "Android SDK command-line tools setup", action_status(a.sdk_setup_status),
         f"GitHub Actions step outcome: {a.sdk_setup_status}.",
