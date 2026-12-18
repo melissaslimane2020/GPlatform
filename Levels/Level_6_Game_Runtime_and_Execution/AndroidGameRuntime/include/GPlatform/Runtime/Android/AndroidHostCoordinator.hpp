@@ -26,6 +26,7 @@ public:
  virtual void Pause() noexcept = 0;
  virtual void Resume() noexcept = 0;
  virtual void Stop() noexcept = 0;
+ virtual void SetFocused(bool focused) noexcept = 0;
 };
 
 // Called by GameActivity's event/frame pump. It owns no thread and creates no loop.
@@ -72,9 +73,13 @@ public:
    if (m_audioStarted) { m_audio.Stop(); m_audioStarted = false; }
    if (m_sessionStarted) { m_session.Stop(); m_sessionStarted = false; }
    break;
-  case LifecycleEvent::Start:
   case LifecycleEvent::FocusGained:
+   m_audio.SetFocused(true);
+   break;
   case LifecycleEvent::FocusLost:
+   m_audio.SetFocused(false);
+   break;
+  case LifecycleEvent::Start:
    break;
   }
   return true;
