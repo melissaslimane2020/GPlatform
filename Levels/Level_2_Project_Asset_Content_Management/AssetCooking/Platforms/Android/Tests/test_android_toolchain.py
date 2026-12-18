@@ -160,7 +160,8 @@ class AndroidToolchainTests(unittest.TestCase):
 
     def test_wrapper_jar_tampering_is_incompatible(self):
         jar = self.project / "gradle/wrapper/gradle-wrapper.jar"
-        jar.write_bytes(jar.read_bytes() + b"tampered")
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("org/gradle/wrapper/GradleWrapperMain.class", b"tampered fixture")
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
