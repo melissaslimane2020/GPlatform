@@ -12,6 +12,7 @@
 #include <Windows.h>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace GPlatform::Editor
 {
@@ -50,6 +51,11 @@ namespace GPlatform::Editor
             std::wstring* error = nullptr);
         // Call only from an explicit Open in Android Studio user action.
         [[nodiscard]] bool StartOpenExistingProject(const AndroidExportRequest& request,
+            std::wstring* error = nullptr);
+        // Starts a Level 2 Python CLI using individually quoted argv values.
+        [[nodiscard]] bool StartScriptCommand(const std::filesystem::path& pythonExecutable,
+            const std::filesystem::path& script, const std::vector<std::wstring>& arguments,
+            const std::filesystem::path& workingDirectory, const std::filesystem::path& logPath,
             std::wstring* error = nullptr);
 
         [[nodiscard]] AndroidExportProcessState Poll(DWORD* exitCode = nullptr,
