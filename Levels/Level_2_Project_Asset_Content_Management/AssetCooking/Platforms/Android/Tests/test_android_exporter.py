@@ -106,6 +106,11 @@ class AndroidExporterTests(unittest.TestCase):
     def save(self):
         self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
 
+    def test_profile_export_requires_exact_source_revision(self):
+        self.manifest["build"]["variant"] = "profile"
+        with self.assertRaisesRegex(exporter.ExportError, "sourceRevision"):
+            exporter.validate(self.manifest, self.manifest_path)
+
     def test_composes_level2_manifest_then_generates_android_project(self):
         project_manifest = self.root / "ProjectExport.json"
         project_manifest.write_text(json.dumps({
