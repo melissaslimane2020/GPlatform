@@ -150,6 +150,16 @@ class ProfilingContracts(unittest.TestCase):
                 agi.preflight(None, "one", "com.example.game", Path("agi"))
         self.assertEqual(error.exception.code, "DeviceApiUnsupported")
 
+
+    def test_preflight_rejects_non_debuggable_profile_build(self):
+        with mock.patch.object(agi, "_toolchain_adb", return_value=(Path("adb"), {})), \
+             mock.patch.object(agi, "list_devices", return_value=[{"serial": "one", "state": "device"}]), \
+             mock.patch.object(agi, "device_details", return_value={"apiLevel": 35}), \
+             mock.patch.object(agi, "_adb", side_effect=[Result("package:/data/app/base.apk"), Result("run-as: package not debuggable", 1)]):
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi.preflight(None, "one", "com.example.game", Path("agi"))
+        self.assertEqual(error.exception.code, "ProfileBuildNotDebuggable")
+
     def test_preflight_does_not_claim_driver_validation(self):
         with tempfile.TemporaryDirectory() as directory:
             executable = Path(directory) / "agi"
@@ -158,7 +168,7 @@ class ProfilingContracts(unittest.TestCase):
             with mock.patch.object(agi, "_toolchain_adb", return_value=(Path("adb"), {"detectedVersion": "35"})), \
                  mock.patch.object(agi, "list_devices", return_value=[{"serial": "one", "state": "device"}]), \
                  mock.patch.object(agi, "device_details", return_value={"apiLevel": 35, "model": "test"}), \
-                 mock.patch.object(agi, "_adb", side_effect=[Result("package:/data/app/base.apk"), *[Result("") for _ in range(6)]]):
+                 mock.patch.object(agi, "_adb", side_effect=[Result("package:/data/app/base.apk"), Result("uid=10234(u0_a234)"), *[Result("") for _ in range(6)], Result("GLES: Qualcomm, Adreno test, OpenGL ES 3.2")]):
                 result = agi.preflight(None, "one", "com.example.game", executable)
         self.assertEqual(result["driverValidation"]["status"], "not-performed")
         self.assertFalse(result["captureReady"])
