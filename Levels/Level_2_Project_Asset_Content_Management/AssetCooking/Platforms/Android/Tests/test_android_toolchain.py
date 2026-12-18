@@ -119,6 +119,7 @@ class AndroidToolchainTests(unittest.TestCase):
                      "android-sdk-root", "android-game-activity"):
             self.assertEqual(components[name]["status"], "compatible", components[name])
         self.assertEqual(components["android-studio"]["detectedVersion"], "2026.1.4")
+        self.assertEqual(components["android-command-line-tools"]["detectedVersion"], "19.0.0")
         self.assertEqual(components["gradle-jdk"]["resolutionSource"], "environment:JAVA_HOME")
         self.assertEqual(components["gradle-wrapper"]["detectedVersion"], "9.6.0")
         self.assertEqual(components["android-gradle-plugin"]["detectedVersion"], "9.4.0")
