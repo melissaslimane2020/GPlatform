@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/android-shader-toolchain-lock.v1.schema.json",
+  "title": "GPlatform Android Shader Toolchain Lock",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "lockVersion",
+    "reviewedOn",
+    "ndkRevision",
+    "glslcRelativePath",
+    "validatorRelativePath",
+    "reflectionRelativePath",
+    "targetEnvironment",
+    "spirvVersion",
+    "timeoutSeconds",
+    "toolPolicy"
+  ],
+  "properties": {
+    "schema": {
+      "const": "gplatform.android-shader-toolchain-lock.v1"
+    },
+    "lockVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reviewedOn": {
+      "type": "string",
+      "format": "date"
+    },
+    "ndkRevision": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "glslcRelativePath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "validatorRelativePath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reflectionRelativePath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "optimizerRelativePath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "targetEnvironment": {
+      "enum": [
+        "vulkan1.0",
+        "vulkan1.1",
+        "vulkan1.2",
+        "vulkan1.3"
+      ]
+    },
+    "spirvVersion": {
+      "enum": [
+        "spv1.0",
+        "spv1.3",
+        "spv1.4",
+        "spv1.5",
+        "spv1.6"
+      ]
+    },
+    "timeoutSeconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 600
+    },
+    "toolPolicy": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

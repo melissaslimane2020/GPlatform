@@ -43,6 +43,10 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_toolchain.py")
     set_tests_properties(GPlatform.AndroidToolchainResolver PROPERTIES
         LABELS "android;toolchain;compatibility" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidShaderPipeline
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_shader_pipeline.py")
+    set_tests_properties(GPlatform.AndroidShaderPipeline PROPERTIES
+        LABELS "android;shader;vulkan;spirv;asset-pipeline" TIMEOUT 120)
     add_test(NAME GPlatform.AndroidBuildArtifacts
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_build.py")
     set_tests_properties(GPlatform.AndroidBuildArtifacts PROPERTIES
@@ -72,6 +76,7 @@ endif()
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_exporter.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_toolchain.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_shader_pipeline.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_build.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_native_build.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_symbols.py"
@@ -81,12 +86,15 @@ install(FILES
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/AndroidExporter")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/toolchain/android-toolchain.lock.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/toolchain/android-shader-toolchain.lock.json"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/toolchain")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-export-manifest.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-profile.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-toolchain-lock.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-toolchain-report.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-shader-toolchain-lock.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-shader-build.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-native-symbol-manifest.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-emulator-profiles.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-emulator-session.v1.schema.json"

@@ -149,7 +149,49 @@ def validate(m, path):
         require(shader.get("backend") == renderer, "shader backend does not match selected renderer")
         for key in ("id", "target", "sourceHash", "compiler", "compilerVersion"): require(bool(shader.get(key)), f"shader artifact missing {key}")
         require(isinstance(shader.get("sourceHash"), str) and DIGEST.fullmatch(shader["sourceHash"]), "shader sourceHash must be lowercase SHA-256")
-        file_at(shaders, shader, "shader artifact")
+        shader_path = file_at(shaders, shader, "shader artifact")
+        if shader.get("backend") == "vulkan":
+            require(shader_path.suffix.casefold() == ".spv", "Vulkan shader artifacts must be SPIR-V .spv files")
+        if "sizeBytes" in shader:
+            require(isinstance(shader["sizeBytes"], int) and shader["sizeBytes"] == shader_path.stat().st_size,
+                    "shader artifact sizeBytes does not match its file")
+        if "targetEnvironment" in shader:
+            require(shader["targetEnvironment"] == shader["target"], "shader target and targetEnvironment disagree")
+            require(shader["targetEnvironment"] in ("vulkan1.0", "vulkan1.1", "vulkan1.2", "vulkan1.3"),
+                    "shader targetEnvironment is unsupported")
+        if "spirvVersion" in shader:
+            require(shader["spirvVersion"] in ("spv1.0", "spv1.3", "spv1.4", "spv1.5", "spv1.6"),
+                    "shader SPIR-V version is unsupported")
+        if "stage" in shader:
+            require(shader["stage"] in ("vert", "frag", "comp", "geom", "tesc", "tese", "mesh", "task"),
+                    "shader stage is unsupported")
+        if "entryPoint" in shader:
+            require(isinstance(shader["entryPoint"], str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", shader["entryPoint"]),
+                    "shader entryPoint is invalid")
+        for digest_key in ("interfaceHash", "buildKey", "compilerBinarySha256",
+                           "validatorBinarySha256", "reflectorBinarySha256", "optimizerBinarySha256"):
+            if digest_key in shader:
+                require(isinstance(shader[digest_key], str) and DIGEST.fullmatch(shader[digest_key]),
+                        f"shader {digest_key} must be lowercase SHA-256")
+        if "dependencyHashes" in shader:
+            require(isinstance(shader["dependencyHashes"], dict) and
+                    all(isinstance(k, str) and isinstance(v, str) and DIGEST.fullmatch(v)
+                        for k, v in shader["dependencyHashes"].items()),
+                    "shader dependencyHashes must map relative paths to SHA-256 values")
+            for dependency_path in shader["dependencyHashes"]:
+                relative(dependency_path, "shader dependency path")
+        if "requiredCapabilities" in shader:
+            require(isinstance(shader["requiredCapabilities"], list) and
+                    all(isinstance(value, str) and value for value in shader["requiredCapabilities"]) and
+                    len(shader["requiredCapabilities"]) == len(set(shader["requiredCapabilities"])),
+                    "shader requiredCapabilities must be a unique string array")
+        if "defines" in shader:
+            require(isinstance(shader["defines"], dict) and
+                    all(isinstance(k, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k) and
+                        isinstance(v, (str, int, bool)) for k, v in shader["defines"].items()),
+                    "shader defines must map valid macro names to scalar values")
+        if "reflection" in shader:
+            require(isinstance(shader["reflection"], dict), "shader reflection must be an object")
     integration = m["integration"]
     for level in ("level2", "level5", "level6", "level7", "level10"): require(isinstance(integration.get(level), dict), f"integration.{level} is required")
     require(integration["level5"].get("rendererBackend") == renderer, "Level 5 renderer identity mismatch")
@@ -373,7 +415,7 @@ public final class GPlatformGameActivity extends GameActivity {{
         for shader in m["shaderArtifacts"]:
             src = file_at(shaders, shader, "shader"); dst = asset_dir / "shaders" / (shader["id"] + src.suffix)
             dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
-            shader_manifest.append({k: shader[k] for k in ("id", "backend", "target", "sourceHash", "compiler", "compilerVersion", "sha256")} | {"path": "shaders/" + dst.name})
+            shader_manifest.append({k: v for k, v in shader.items() if k not in ("path", "sha256")} | {"path": "shaders/" + dst.name, "sha256": shader["sha256"]})
         runtime_assets = [dict(item, packagedPath="assets/" + item["path"]) for item in m["assets"]["dependencies"]]
         runtime_documents = [dict(item, packagedPath="project/" + item["path"]) for item in m["contentDocuments"]]
         runtime_native = {abi: [dict(lib, packagedPath="jniLibs/" + abi + "/" + lib["name"]) for lib in libs] for abi, libs in m["nativeLibraries"].items()}

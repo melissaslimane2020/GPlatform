@@ -11,13 +11,11 @@ The Android native build suite also covers per-ABI CMake orchestration contracts
 
 The AGP governance tests also verify the exact plugin/dependency repository allowlists, reject Gradle Plugin Portal and Maven Local drift, require a single root-pinned `com.android.application` version, and confirm that the generated application module applies that root plugin without redeclaring its version. These are static contract checks; they do not replace a real Gradle configuration or dependency-resolution run.
 
-
 ## Android SDK Build Tools and artifact verification
 
 The Android host tests also cover Build Tools package revision and executable resolution, AGP `output-metadata.json` artifact discovery, DEX presence, bundletool APK-set gating, and hash verification of packaged game assets, project documents, shaders and native libraries. These are host-side contract tests; they do not replace an SDK-backed Gradle build or device validation.
 
 For Release AAB verification, configure `GPLATFORM_ANDROID_BUNDLETOOL` with the approved bundletool JAR or executable and set `GPLATFORM_ANDROID_BUNDLETOOL_VERSION` to its exact version. The build verifier will fail closed when the tool is not configured rather than silently skipping APK-set generation.
-
 
 ## LLDB and native symbol tests
 
@@ -29,13 +27,7 @@ python -m unittest discover -s Tests -p "test_android_toolchain.py" -v
 python -m unittest discover -s Tests -p "test_android_build.py" -v
 ```
 
-The symbol tests synthesize ELF64 files and verify ABI machine identity, GNU
-build-ID equality, DWARF debug-info presence, SHA-256 binding and stale-symbol
-rejection. Toolchain tests verify the NDK LLDB host launcher, per-ABI lldb-server and ndk-stack discovery, plus fail-closed diagnostics when the host debugger is absent. Build tests verify that packaged Debug APKs are debuggable while Release APKs are not. These are deterministic host-side tests.
-They do not prove Android Studio attach, device-side lldb-server operation,
-source stepping in a live process, or symbolication of a production tombstone.
-Those remain explicit device/integration acceptance gates.
-
+The symbol tests synthesize ELF64 files and verify ABI machine identity, GNU build-ID equality, DWARF debug-info presence, SHA-256 binding and stale-symbol rejection. Toolchain tests verify the NDK LLDB host launcher, per-ABI lldb-server and ndk-stack discovery, plus fail-closed diagnostics when the host debugger is absent. Build tests verify that packaged Debug APKs are debuggable while Release APKs are not. These deterministic host-side tests do not prove Android Studio attach, device-side lldb-server operation, source stepping in a live process, or symbolication of a production tombstone. Those remain explicit device/integration acceptance gates.
 
 ## ADB orchestration contract tests
 
@@ -47,13 +39,22 @@ python -m unittest discover -s Tests -p "test_android_adb.py" -v
 
 The suite covers verified build-report binding to APK path/hash/variant/export/build IDs/package/version/minSdk/signer, APK hash/ABI inventory, rejection of AAB input, package/component validation, API/ABI gates, explicit device-state handling, transfer path allowlists, port range restrictions and serial validation. These deterministic tests do not execute a real ADB server or prove USB authorization, package installation, Android Activity launch, Logcat behavior on a physical device, runtime readiness or gameplay.
 
-
 ## Android Emulator orchestration contract tests
 
-CMake registers `GPlatform.AndroidEmulatorOrchestrator`. Run the host-side suite directly with:
+CMake registers `GPlatform.AndroidEmulatorOrchestrator`. Run the suite directly with:
 
 ```sh
 python -m unittest discover -s Tests -p "test_android_emulator.py" -v
 ```
 
 The deterministic tests cover profile catalog validation, installed system-image package metadata, fail-closed missing-image handling, boot/API/ABI readiness, hypervisor diagnostic parsing, port allocation policy, exclusive AVD session locks, session-bound APK deployment, and refusal to signal a process without matching session ownership evidence. These tests do not boot an installed Android Emulator, validate host hypervisor acceleration, provision an AVD, install a game, or prove Runtime/first-frame readiness. Those remain environment/device integration gates.
+
+## Vulkan shader AOT pipeline
+
+Run the host-side ShaderPipeline contract suite with:
+
+```sh
+python -m unittest discover -s Tests -p "test_android_shader_pipeline.py" -v
+```
+
+The suite uses fake, isolated host tools and does not download or require an installed NDK/Vulkan SDK. It covers the locked NDK revision gate, Vulkan-only backend selection, safe source/include resolution, missing includes and include cycles, content-addressed cache reuse/invalidation/tamper rejection, SPIR-V header checks, validator failure, reflection JSON validation and artifact metadata. A passing fixture suite does not prove that a real glslc/spirv-val/spirv-cross installation is compatible or that a physical Android GPU accepts the generated shader/pipeline. Run the pipeline against the approved host toolchain and follow with real-device renderer tests.

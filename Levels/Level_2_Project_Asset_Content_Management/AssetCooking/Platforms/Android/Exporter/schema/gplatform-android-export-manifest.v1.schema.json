@@ -375,6 +375,15 @@
           },
           "sha256": {
             "$ref": "#/$defs/sha256"
+          },
+          "optimizer": {
+            "type": "string"
+          },
+          "optimizerVersion": {
+            "type": "string"
+          },
+          "optimizerBinarySha256": {
+            "$ref": "#/$defs/sha256"
           }
         },
         "additionalProperties": false

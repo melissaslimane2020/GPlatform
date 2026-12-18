@@ -1,7 +1,77 @@
-# Android Shader Pipeline
+# Android Vulkan Shader Pipeline (Level 5 / Level 2 contract)
 
-Owns Android-target shader preparation as part of Level 5 rendering.
+This module provides the host-side ahead-of-time path for Vulkan GLSL assets. It is deliberately separate from the Android runtime: `glslc`, `spirv-val`, `spirv-cross`, `spirv-opt`, the Android NDK and Vulkan SDK are never copied into an APK/AAB.
 
-The pipeline must associate each shader artifact with renderer backend, shader language/target environment, required device capabilities, source hash, compiler identity/version, and diagnostics. Vulkan and OpenGL ES variants are distinct outputs and must not be mixed.
+## Ownership and artifact contract
 
-Offline compilation/caching is preferred where supported. Runtime compilation is an explicit fallback with measurable startup/performance cost. No Direct3D bytecode may be treated as a Vulkan or GLES shader artifact.
+- **Level 5 / ShaderPipeline** owns shader stages, entry points, backend identity, required GPU capabilities and the reflection/interface contract.
+- **Level 2 / AssetCooking and Android Exporter** owns host-tool resolution, compilation orchestration, dependency hashing, cache identity, artifact validation and packaging.
+- **Level 5 / VulkanBackend** consumes the packaged SPIR-V and metadata. The existing Android backend currently implements device/surface bring-up and clear/present only; this pipeline does not claim that scene submission, descriptor binding or graphics-pipeline creation is implemented.
+- **OpenGL ES is a separate backend.** This compiler intentionally rejects `backend: opengles`; GLES source must remain GLSL ES and must not be passed to `glslc` as though it were a Vulkan SPIR-V artifact.
+
+## Locked inputs
+
+`android-shader-toolchain.lock.json` pins the NDK revision and the Vulkan/SPIR-V target baseline. `glslc` is resolved only from that NDK's `shader-tools` directory (or an explicit `GPLATFORM_GLSLC` override). `spirv-val` and `spirv-cross` are resolved from the same NDK tool directory or explicit `GPLATFORM_SPIRV_VAL` / `GPLATFORM_SPIRV_CROSS` paths. If optimization is requested, `GPLATFORM_SPIRV_OPT` must identify an executable `spirv-opt`.
+
+The pipeline never downloads tools, edits PATH, or falls back silently to an arbitrary global compiler. It records each tool's version output and executable SHA-256 in the build report and uses those fingerprints in the content-addressed build key. For external tools, pin the executable versions/hashes in the build-agent image or a reviewed local toolchain deployment policy; a path override alone is not provenance.
+
+## Build manifest
+
+Create a JSON file matching `gplatform-android-shader-build.v1.schema.json`:
+
+```json
+{
+  "schema": "gplatform.android-shader-build.v1",
+  "projectRoot": "../../../../MyGame",
+  "includeDirectories": ["Shaders/Common"],
+  "variants": [
+    {
+      "id": "basic_mesh_vertex",
+      "backend": "vulkan",
+      "source": "Shaders/Vulkan/basic_mesh.vert",
+      "stage": "vert",
+      "entryPoint": "main",
+      "defines": {"QUALITY_TIER": 2},
+      "requiredCapabilities": []
+    }
+  ]
+}
+```
+
+Paths are relative to `projectRoot`; absolute paths, `..` traversal, symlink escapes, missing includes, duplicate IDs and include cycles are rejected. `sourceHash` includes the root shader and the complete transitive include set. Defines, target environment, stage, entry point, compiler/validator/reflector fingerprints and optimizer identity participate in the build key.
+
+## Run
+
+```sh
+python gplatform_android_shader_pipeline.py path/to/shader-build.json \
+  --ndk-root "$ANDROID_NDK_ROOT" \
+  --output-dir build/android-shaders/vulkan \
+  --cache-dir build/shader-cache \
+  --output-manifest build/android-shaders/shader-artifacts.json
+```
+
+Optional optimization is explicit and is validated again after the optimizer:
+
+```sh
+python gplatform_android_shader_pipeline.py path/to/shader-build.json \
+  --ndk-root "$ANDROID_NDK_ROOT" \
+  --output-dir build/android-shaders/vulkan \
+  --cache-dir build/shader-cache --optimize
+```
+
+The output manifest's `artifacts` entries are compatible with the Android exporter's `shaderArtifacts` records: use the generated SPIR-V directory as `roots.shaderArtifacts` and copy each record into the export manifest. The exporter rechecks the artifact SHA-256 before packaging. Reflection metadata, required capabilities, compiler and validator fingerprints, dependency hashes and interface hash must be preserved in the export manifest; the Android runtime manifest carries these fields forward.
+
+## Pipeline guarantees and limits
+
+1. NDK revision is checked against the lock before any compiler runs.
+2. Tool executables are invoked as argument arrays with no shell, bounded timeouts and version probes.
+3. Includes are resolved recursively inside the declared project root; missing/cyclic/out-of-root includes fail the build.
+4. `glslc` receives an explicit Vulkan target environment, SPIR-V version, stage, entry point, include roots and sorted defines.
+5. SPIR-V magic/header/size and `spirv-val --target-env` are checked before packaging.
+6. Optional `spirv-opt -O` output is revalidated.
+7. SPIRV-Cross reflection JSON is parsed and hashed to produce an interface hash.
+8. Cache entries are content-addressed and have a digest sidecar; tampered or invalid entries are rejected and rebuilt.
+9. Outputs are written atomically. Failed compilation/validation/reflection never publishes a final artifact.
+10. The output includes tool versions, tool binary hashes, source/include hashes, target profile, artifact hashes and cache statistics.
+
+The current module compiles Vulkan GLSL to SPIR-V and emits reflection metadata. It does not yet compare reflection against a complete Level 5 descriptor/pipeline ABI registry, nor does it create Vulkan graphics/compute pipelines at runtime. Those remain explicit Level 5 integration gates. A successful shader cook is not proof that a device driver will accept a pipeline or render a playable scene; test on physical Android devices across supported GPU vendors.

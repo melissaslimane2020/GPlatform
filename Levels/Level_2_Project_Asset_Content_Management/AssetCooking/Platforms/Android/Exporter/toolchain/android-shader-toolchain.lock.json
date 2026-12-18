@@ -1,0 +1,14 @@
+{
+  "schema": "gplatform.android-shader-toolchain-lock.v1",
+  "lockVersion": 1,
+  "reviewedOn": "2026-12-18",
+  "ndkRevision": "28.2.13676358",
+  "glslcRelativePath": "shader-tools",
+  "validatorRelativePath": "shader-tools",
+  "reflectionRelativePath": "shader-tools",
+  "optimizerRelativePath": "shader-tools",
+  "targetEnvironment": "vulkan1.1",
+  "spirvVersion": "spv1.3",
+  "timeoutSeconds": 90,
+  "toolPolicy": "glslc is taken only from the exact locked NDK package. SPIRV-Tools and SPIRV-Cross must be supplied from the same reviewed Vulkan SDK/tool installation through explicit GPLATFORM_SPIRV_* overrides when they are not shipped in the NDK shader-tools directory. Every executable version and SHA-256 is recorded in each build report; no tool is downloaded or packaged."
+}

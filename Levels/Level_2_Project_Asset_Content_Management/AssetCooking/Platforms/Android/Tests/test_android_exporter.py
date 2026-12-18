@@ -245,6 +245,38 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("distributionSha256Sum=", (output / "gradle/wrapper/gradle-wrapper.properties").read_text())
         self.assertEqual(report["toolchain"]["schema"], "gplatform.android-toolchain-report.v1")
 
+    def test_preserves_shader_pipeline_metadata_in_runtime_manifest(self):
+        artifact = self.manifest["shaderArtifacts"][0]
+        artifact.update({
+            "targetEnvironment": "vulkan1.1", "spirvVersion": "spv1.3",
+            "stage": "vert", "entryPoint": "main",
+            "compilerBinarySha256": "b" * 64,
+            "validator": "SPIRV-Tools spirv-val", "validatorVersion": "test-1.0",
+            "validatorBinarySha256": "c" * 64,
+            "reflector": "SPIRV-Cross", "reflectorVersion": "test-1.0",
+            "reflectorBinarySha256": "d" * 64,
+            "requiredCapabilities": ["shaderInt16"], "defines": {"QUALITY_TIER": 2},
+            "dependencyHashes": {"Shaders/Common.glsl": "e" * 64},
+            "reflection": {"entryPoints": [{"name": "main", "mode": "vert"}]},
+            "interfaceHash": "f" * 64, "buildKey": "1" * 64,
+            "cacheHit": False, "optimization": "none"
+        })
+        self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
+        output = self.root / "shader-metadata"
+        exporter.generate(self.manifest_path, output)
+        runtime_manifest = json.loads(
+            (output / "app/src/main/assets/gplatform/gplatform-runtime-manifest.json").read_text()
+        )
+        shader = runtime_manifest["shaderArtifacts"][0]
+        self.assertEqual(shader["path"], "shaders/basic.spv")
+        self.assertEqual(shader["targetEnvironment"], "vulkan1.1")
+        self.assertEqual(shader["spirvVersion"], "spv1.3")
+        self.assertEqual(shader["stage"], "vert")
+        self.assertEqual(shader["entryPoint"], "main")
+        self.assertEqual(shader["interfaceHash"], "f" * 64)
+        self.assertEqual(shader["reflection"]["entryPoints"][0]["name"], "main")
+        self.assertEqual(shader["dependencyHashes"]["Shaders/Common.glsl"], "e" * 64)
+
     def test_android_asset_provider_rejects_unsafe_paths_and_uses_asset_manager(self):
         provider = SOURCE.parents[1] / "native" / "AndroidAssetProvider.cpp"
         source = provider.read_text(encoding="utf-8")
