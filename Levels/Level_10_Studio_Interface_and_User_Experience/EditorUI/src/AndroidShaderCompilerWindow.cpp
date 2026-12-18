@@ -266,7 +266,7 @@ namespace
         if (schema == "gplatform.android-shader-artifacts.v1" && status == "validated" &&
             target.rfind("vulkan", 0) == 0 && count > 0)
         {
-            SetStatus(state, ToWide("Vulkan host compilation, SPIR-V validation and reflection passed. Compiler: " +
+            SetStatus(state, ToWide("Vulkan host compilation, SPIR-V validation, reflection and Level 5 ABI contract checks passed. Compiler: " +
                 compilerVersion + "; artifacts: " + std::to_string(count) + "; cache hits: " +
                 std::to_string(cacheHits) + "; total: " + std::to_string(durationMs) +
                 " ms; compile/validate/reflect/optimize: " + std::to_string(compileMs) + "/" +
