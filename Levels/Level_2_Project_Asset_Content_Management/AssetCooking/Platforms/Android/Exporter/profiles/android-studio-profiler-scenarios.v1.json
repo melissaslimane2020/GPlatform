@@ -1,0 +1,86 @@
+{
+  "schema": "gplatform.android-studio-profiler-scenarios.v1",
+  "description": "Operator-guided repeatable capture scenarios. These definitions do not automate game input.",
+  "scenarios": [
+    {
+      "id": "cold-start",
+      "warmupSeconds": 0,
+      "captureSeconds": 30,
+      "repeatCount": 3,
+      "measurementFocus": [
+        "startup",
+        "CPU",
+        "memory"
+      ],
+      "steps": [
+        "Force-stop the application using Android Studio or ADB before each repetition.",
+        "Start the app from its launcher icon and begin capture at the same point.",
+        "Stop capture after the first stable interactive screen has remained visible for the defined interval."
+      ]
+    },
+    {
+      "id": "main-menu",
+      "warmupSeconds": 15,
+      "captureSeconds": 60,
+      "repeatCount": 3,
+      "measurementFocus": [
+        "idle-CPU",
+        "memory-stability",
+        "thermal-state"
+      ],
+      "steps": [
+        "Launch the application and wait 15 seconds for startup activity to settle.",
+        "Keep the same main-menu screen visible without interacting for 60 seconds.",
+        "Repeat without changing orientation, display mode or background conditions."
+      ]
+    },
+    {
+      "id": "steady-gameplay",
+      "warmupSeconds": 20,
+      "captureSeconds": 120,
+      "repeatCount": 3,
+      "measurementFocus": [
+        "frame-pacing",
+        "CPU",
+        "memory"
+      ],
+      "steps": [
+        "Enter the same gameplay level and reach the same starting state.",
+        "Warm up for 20 seconds before starting the measurement window.",
+        "Repeat the same operator-controlled gameplay action sequence for 120 seconds."
+      ]
+    },
+    {
+      "id": "asset-streaming",
+      "warmupSeconds": 10,
+      "captureSeconds": 120,
+      "repeatCount": 3,
+      "measurementFocus": [
+        "asset-loading",
+        "CPU",
+        "native-memory"
+      ],
+      "steps": [
+        "Use the same scene or level containing the same asset-loading path.",
+        "Warm up for 10 seconds, then traverse the same route or sequence for 120 seconds.",
+        "Do not change quality settings or content between repetitions."
+      ]
+    },
+    {
+      "id": "pause-resume",
+      "warmupSeconds": 10,
+      "captureSeconds": 60,
+      "repeatCount": 3,
+      "measurementFocus": [
+        "lifecycle",
+        "CPU",
+        "memory"
+      ],
+      "steps": [
+        "Start from the same interactive state and warm up for 10 seconds.",
+        "Repeat the same pause/resume cadence during the 60-second capture window.",
+        "Wait for rendering and input to settle after each resume."
+      ]
+    }
+  ]
+}
