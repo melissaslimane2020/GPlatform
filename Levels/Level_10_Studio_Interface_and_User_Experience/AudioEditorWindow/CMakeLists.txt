@@ -1,5 +1,5 @@
 # System 90 — Audio Editor Window.
-# The window and its editor-only preview controller have one authoritative home.
+# Level 10 owns the editor presentation adapter; Level 7 owns preview-control behavior.
 add_library(GPlatformAudioEditorWindow STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/AudioEditorWindow.cpp"
 )

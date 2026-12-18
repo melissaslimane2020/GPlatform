@@ -21,4 +21,4 @@ The Level 7 build adds this module for the full application build. Audio-only st
 
 ## Verification status
 
-The target is an interface library: compile-time integration is verified by building the Audio Editor consumer. Runtime playback behavior remains implemented by the shared runtime/audio engine and is not duplicated here.
+The target is an interface library. Its integration point is the Level 10 Audio Editor consumer; verify it with the full Windows application build. Runtime playback behavior remains implemented by the shared runtime/audio engine and is not duplicated here.

@@ -260,7 +260,7 @@ endif()
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI
     ${CMAKE_CURRENT_BINARY_DIR}/EditorUI)
 
-# System 90 owns the complete Audio Editor Window and its preview controller.
+# System 90 splits ownership: Level 7 owns preview controls; Level 10 owns the editor window presentation.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/AudioEditorWindow
     ${CMAKE_CURRENT_BINARY_DIR}/AudioEditorWindow)
 
