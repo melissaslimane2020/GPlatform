@@ -19,6 +19,8 @@ import subprocess
 import sys
 import time
 import uuid
+import threading
+from collections import deque
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -275,6 +277,10 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         "status": "created", "error": None
     }
     log_process = None
+    log_chunks = deque()
+    log_size = [0]
+    log_reader = None
+    started_monotonic = time.monotonic()
     try:
         adb, adb_record = _toolchain_adb(project_dir)
         version = _run([str(adb), "version"], timeout=12)
@@ -312,8 +318,20 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         if log_capture:
             # Capture begins before installation/launch; no global log buffer is cleared.
             log_process = subprocess.Popen([str(adb), "-s", serial, "logcat", "-v", "threadtime"],
-                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                           text=True, errors="replace", shell=False)
+                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                           bufsize=0, shell=False)
+            def drain_logcat():
+                while True:
+                    chunk = log_process.stdout.read(65536)
+                    if not chunk:
+                        break
+                    log_chunks.append(chunk)
+                    log_size[0] += len(chunk)
+                    while log_size[0] > MAX_CAPTURE_BYTES and log_chunks:
+                        removed = log_chunks.popleft()
+                        log_size[0] -= len(removed)
+            log_reader = threading.Thread(target=drain_logcat, name="gplatform-adb-logcat", daemon=True)
+            log_reader.start()
         install_args = ["install"]
         if replace:
             install_args.append("-r")
@@ -363,17 +381,18 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         if log_process is not None:
             try:
                 log_process.terminate()
-                stdout, stderr = log_process.communicate(timeout=8)
-                data = (stdout or "").encode("utf-8", "replace")
-                truncated = len(data) > MAX_CAPTURE_BYTES
-                data = data[-MAX_CAPTURE_BYTES:]
+                log_process.wait(timeout=8)
+                if log_reader is not None:
+                    log_reader.join(timeout=3)
+                data = b"".join(log_chunks)
+                truncated = log_size[0] >= MAX_CAPTURE_BYTES
                 log_path = output.with_name(output.stem + "-logcat.txt")
                 log_path.parent.mkdir(parents=True, exist_ok=True)
                 log_path.write_bytes(data)
                 report["logs"] = {"status": "captured", "path": str(log_path),
                                   "sha256": hashlib.sha256(data).hexdigest(),
                                   "bytes": len(data), "truncated": truncated,
-                                  "stderrTail": (stderr or "")[-1000:]}
+                                  "captureStartedBeforeInstall": True}
             except (OSError, subprocess.TimeoutExpired) as exc:
                 try:
                     log_process.kill()
@@ -381,7 +400,7 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
                     pass
                 report["logs"] = {"status": "capture-failed", "error": str(exc)}
         report["finishedAtUtc"] = _utc()
-        report["durationSeconds"] = None
+        report["durationSeconds"] = round(time.monotonic() - started_monotonic, 3)
         _atomic_json(output, report)
     return report
 
