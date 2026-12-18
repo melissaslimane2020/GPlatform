@@ -231,6 +231,8 @@ class VulkanValidationSessionTests(unittest.TestCase):
             session_path.write_text(json.dumps({
                 "schema": validation.SESSION_SCHEMA,
                 "state": "active",
+                "targetPackage": "com.example.game",
+                "remoteTemporaryFile": "/data/local/tmp/gplatform-vulkan-validation-0123456789abcdef.so",
                 "serialRef": hashlib.sha256(b"serial-1").hexdigest()[:16],
             }), encoding="utf-8")
             with self.assertRaisesRegex(validation.ValidationError, "does not match"):
