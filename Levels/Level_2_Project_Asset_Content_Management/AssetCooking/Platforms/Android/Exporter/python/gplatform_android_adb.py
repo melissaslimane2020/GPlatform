@@ -499,7 +499,11 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         report["stages"]["artifactValidated"] = True
         report["status"] = "installing"
         if require_runtime_ready:
-            _adb(adb, serial, "shell", "am", "force-stop", package, timeout=20)
+            existing_package = _adb(adb, serial, "shell", "pm", "path", package,
+                                    timeout=15, check=False)
+            if existing_package.returncode == 0 and "package:" in existing_package.stdout:
+                _adb(adb, serial, "shell", "am", "force-stop", package, timeout=20)
+            # If not installed yet, there is no pre-existing process to contaminate the capture.
             report["stages"]["previousProcessStopped"] = True
         if log_capture:
             # Capture begins before installation/launch; no global log buffer is cleared.
