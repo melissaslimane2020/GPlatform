@@ -6,6 +6,7 @@ The host-side generator extends the existing AssetCooking owner. It is not a sec
 
 - python/compose_android_export_manifest.py: converts the existing Level 2 gplatform.export-manifest.v1 output plus a versioned Android profile into gplatform.android-export.v1. It preserves the Level 2 dependency closure, calculates its canonical digest, and fingerprints Project.gproj plus all packaged Scene/Timeline documents.
 - python/gplatform_android_exporter.py: validates the versioned export manifest, verifies SHA-256/byte sizes, rejects path traversal and ABI-map mismatches, stages a standalone Gradle application project atomically, copies only declared assets/native libraries/shaders, writes device-side runtime/shader manifests, reports toolchain readiness and optionally opens Android Studio.
+- native/AndroidAssetProvider.cpp: exposes a bounded C ABI over Android AAssetManager for streaming reads/seeks of packaged `gplatform/` content. It rejects absolute paths, traversal, empty path segments and invalid characters. The generated host opens the packaged runtime manifest; Level 6 still must load Project/Scene/Timeline documents and request assets through this provider.
 - schema/gplatform-android-export-manifest.v1.schema.json: JSON Schema 2020-12 for gplatform.android-export.v1.
 - schema/gplatform-android-profile.v1.schema.json: versioned Level 10/Android-profile input contract.
 - ../Tests/test_android_exporter.py: host-side contract/generator tests using Python 3.10+ standard library only.
