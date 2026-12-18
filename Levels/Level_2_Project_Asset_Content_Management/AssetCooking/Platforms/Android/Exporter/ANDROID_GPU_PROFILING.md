@@ -1,0 +1,108 @@
+# Android GPU profiling workflow (AGI)
+
+This is a host-side development workflow. Android GPU Inspector is not a game
+runtime dependency and must never be packaged in APK/AAB artifacts.
+
+## Prerequisites
+
+- A generated Android project whose SDK/ADB paths resolve through the reviewed
+  Android toolchain lock.
+- A dedicated **Profile** build installed on a physical Android 11+ device.
+- One explicitly selected, authorized ADB serial.
+- Android GPU Inspector installed on the developer workstation.
+- A known workload/scenario and matching Build ID, Export ID and Git revision.
+
+The resolver records the AGI executable path, host OS/architecture and SHA-256.
+It deliberately does not invoke undocumented `--version` flags. Supply
+`--agi-version` only when the installed package version has been independently
+verified. Otherwise the report says `VersionUnknown`.
+
+## Preflight
+
+From this directory, or by passing `--project-dir` for the generated Android
+project:
+
+```bash
+python gplatform_android_gpu_profiling.py --project-dir <generated-project> doctor \
+  --serial <adb-serial> --package com.example.game --agi <path-to-agi>
+```
+
+Preflight checks the locked ADB resolver, exact serial, authorization/online
+state, Android API level (30+), installed package, AGI executable integrity and
+available GPU/driver properties. It does **not** claim that the GPU driver is
+capture-compatible. AGI's own device/driver validation must pass in its UI
+before capture; the session records this as pending/not performed.
+
+## Create a session
+
+```bash
+python gplatform_android_gpu_profiling.py --project-dir <generated-project> begin \
+  --serial <adb-serial> --package com.example.game --agi <path-to-agi> \
+  --output <profiling-workspace> --build-id <build-id> --export-id <export-id> \
+  --git-revision <git-sha> --backend Vulkan --scenario-id scene_city_day \
+  --variant profile
+```
+
+The command writes `agi-session-<uuid>.json`. Keep the report and trace outside
+the Git working tree by default. The tool does not install or launch the game,
+start capture through UI automation, or guess at AGI CLI arguments. Open AGI
+with the recorded executable:
+
+```bash
+python gplatform_android_gpu_profiling.py open --session <session-json>
+```
+
+Complete AGI's documented device validation, select the exact package and
+graphics API, capture the known workload, and save the native trace into the
+profiling workspace. For GLES, record the capture path as OpenGL on ANGLE in
+the analysis notes; it is not the game's native backend.
+
+## Optional Vulkan validation settings
+
+Only when the current AGI/device instructions require them, add
+`--configure-validation-layer --agi-layer-abi arm64v8a` to `begin`.
+This journals the prior values of the four GPU debug global settings before
+changing them. Cleanup restores a setting only while its current value still
+matches the value written by this session; a value changed by another actor is
+left untouched and reported as a conflict.
+
+```bash
+python gplatform_android_gpu_profiling.py --project-dir <generated-project> cleanup \
+  --serial <adb-serial> --session <session-json>
+```
+
+Do not run cleanup against a different device. If the device is disconnected,
+reconnect the same serial and retry. Review conflicts rather than overwriting
+settings changed outside the session.
+
+## Finalize trace identity
+
+```bash
+python gplatform_android_gpu_profiling.py complete \
+  --session <session-json> --trace <saved-trace-file> --frame-index 1842
+```
+
+The sidecar stores the trace path, file name, byte size and SHA-256, plus
+Build/Export/Git identity, package, backend, scenario, device and tool
+fingerprints. Do not edit the original trace after hashing it. A redacted or
+compressed copy is a new artifact and needs a new identity/hash.
+
+## Important boundaries
+
+- Missing AGI never blocks APK/AAB export or normal game execution.
+- ADB visibility and Android API 30+ are necessary, not sufficient, for AGI
+  support. Driver validation remains an explicit AGI UI acceptance step.
+- AGI Frame Profiler is the graphics-frame path. Evaluate Android Performance
+  Analyzer separately for system profiling; do not label all system traces as
+  AGI traces.
+- Do not compare counters across GPU vendors without understanding their
+  semantics. Record thermal state, refresh rate, resolution and workload.
+- Never include AGI binaries, ADB keys, traces, debug layers or developer
+  settings in Release artifacts.
+- This host-side workflow currently records capture metadata and integrity;
+  it does not parse proprietary AGI traces or claim an automated performance
+  regression verdict. A real-device capture and reviewed baseline are required
+  evidence for production acceptance.
+
+See `AndroidStudio/DOC/20_Android_GPU_Inspector_Profiling_and_Production_Integration_Guide.md`
+for the architecture, analysis methodology and production acceptance matrix.
