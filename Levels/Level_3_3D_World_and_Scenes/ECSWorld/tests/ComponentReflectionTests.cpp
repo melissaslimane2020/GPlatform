@@ -64,6 +64,7 @@ int main()
     auto runtimeId = Property("runtime_id", "Runtime ID", ComponentPropertyKind::UnsignedInteger);
     runtimeId.editable = false;
     runtimeId.visible = false;
+    runtimeId.persistent = false;
     Require(reflection.RegisterProperty<HealthComponent>("game.health", runtimeId, &HealthComponent::runtimeId));
 
     auto damage = Property("damage", "Damage", ComponentPropertyKind::FloatingPoint);
@@ -73,6 +74,28 @@ int main()
 
     Require(!reflection.RegisterProperty<HealthComponent>("game.health", health, &HealthComponent::health));
     Require(!reflection.RegisterProperty<HealthComponent>("game.weapon", health, &HealthComponent::health));
+
+    Require(reflection.RegisterMigration("game.health", 1, 2,
+        [](ComponentPropertyMap& properties, std::string* error)
+        {
+            const auto oldHealth = properties.find("hp");
+            if (oldHealth == properties.end())
+            {
+                if (error) *error = "Legacy health field is missing";
+                return false;
+            }
+            properties["health"] = oldHealth->second;
+            properties.erase(oldHealth);
+            return true;
+        }));
+    Require(!reflection.RegisterMigration("game.health", 1, 2,
+        [](ComponentPropertyMap&, std::string*) { return true; }));
+    Require(reflection.CheckCompatibility("game.health", 2) == ComponentSchemaCompatibility::Exact);
+    Require(reflection.CheckCompatibility("game.health", 1) == ComponentSchemaCompatibility::MigrationAvailable);
+    Require(reflection.CheckCompatibility("game.health", 3) == ComponentSchemaCompatibility::NewerSchema);
+    Require(reflection.CheckCompatibility("game.health", 0) == ComponentSchemaCompatibility::InvalidVersion);
+    Require(reflection.CheckCompatibility("missing.component", 1) == ComponentSchemaCompatibility::UnknownComponent);
+    Require(reflection.CheckCompatibility("game.weapon", 0) == ComponentSchemaCompatibility::InvalidVersion);
 
     World world;
     const EntityId soldier = world.CreateEntity("Soldier");
@@ -106,6 +129,35 @@ int main()
     Require(error.empty());
     Require(world.GetComponent<HealthComponent>(soldier)->health == 275);
     Require(world.GetChangeCursor() > before);
+
+    const auto serialized = reflection.SerializeComponent(world, soldier, "game.health", &error);
+    Require(serialized.has_value());
+    Require(serialized->schemaVersion == 2);
+    Require(serialized->properties.size() == 3); // runtimeId is explicitly non-persistent.
+    Require(serialized->properties.find("runtime_id") == serialized->properties.end());
+    Require(reflection.SetProperty(world, soldier, "game.health", "health",
+        ComponentPropertyValue{std::int64_t{10}}, &error));
+    Require(reflection.DeserializeComponent(world, soldier, *serialized, &error));
+    Require(world.GetComponent<HealthComponent>(soldier)->health == 275);
+
+    SerializedComponent legacy;
+    legacy.typeId = "game.health";
+    legacy.schemaVersion = 1;
+    legacy.properties.emplace("hp", std::int64_t{42});
+    legacy.properties.emplace("faction", std::string("player"));
+    Require(reflection.DeserializeComponent(world, soldier, legacy, &error));
+    Require(world.GetComponent<HealthComponent>(soldier)->health == 42);
+    Require(world.GetComponent<HealthComponent>(soldier)->faction == "player");
+
+    SerializedComponent future = legacy;
+    future.schemaVersion = 3;
+    Require(!reflection.DeserializeComponent(world, soldier, future, &error));
+    Require(world.GetComponent<HealthComponent>(soldier)->health == 42);
+
+    SerializedComponent unknownField = *serialized;
+    unknownField.properties.emplace("unrecognized", std::int64_t{5});
+    Require(!reflection.DeserializeComponent(world, soldier, unknownField, &error));
+    Require(world.GetComponent<HealthComponent>(soldier)->health == 42);
 
     Require(!reflection.SetProperty(world, soldier, "game.health", "health",
         ComponentPropertyValue{std::int64_t{1001}}, &error));
