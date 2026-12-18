@@ -19,7 +19,7 @@ This directory is the only authoritative home of GPlatform's Differential Scene 
 ## Layout
 
 - `include/GPlatform/Scene/DifferentialSceneSnapshotSystem.hpp`: public API and snapshot-chain implementation.
-- `tests/DifferentialSceneSnapshotSystemTests.cpp`: baseline, differential capture, replay, deletion, retention, failure isolation, durable reopen/restore, payload corruption, missing intermediate-delta rejection, component schema-version incompatibility, and durable deletion tests.
+- `tests/DifferentialSceneSnapshotSystemTests.cpp`: baseline, differential capture, replay, deletion, retention, failure isolation, durable reopen/restore, payload and parent-link corruption, missing intermediate-delta rejection, component schema-version incompatibility and migration, and durable deletion tests.
 - `docs/DIFFERENTIAL_SCENE_SNAPSHOTS.md`: behavioral contract, codec requirements, limits, and example.
 - `docs/SNAPSHOT_FILE_FORMAT.md`: version-1 durable envelope, bounds, publication, and recovery contract.
 
