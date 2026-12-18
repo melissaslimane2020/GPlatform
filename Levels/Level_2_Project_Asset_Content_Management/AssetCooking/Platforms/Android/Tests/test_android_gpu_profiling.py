@@ -81,6 +81,9 @@ class ProfilingContracts(unittest.TestCase):
             self.assertEqual(result["capture"]["frameIndex"], 42)
             self.assertEqual(result["artifacts"]["trace"]["sha256"], agi.sha256_file(trace_path))
             self.assertEqual(agi.load_session(session_path)["status"], "trace-ready")
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi.complete_session(session_path, trace_path, 43)
+            self.assertEqual(error.exception.code, "InvalidSessionState")
 
 
     def test_complete_requires_recorded_driver_validation(self):
