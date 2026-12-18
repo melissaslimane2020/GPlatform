@@ -26,7 +26,7 @@ struct AndroidGraphicsBackend::Impl {
  VkSwapchainKHR swapchain{VK_NULL_HANDLE}; VkFormat format{VK_FORMAT_UNDEFINED};
  VkExtent2D extent{}; std::vector<VkImage> images; std::vector<VkImageLayout> layouts;
  VkCommandPool commandPool{VK_NULL_HANDLE}; VkCommandBuffer command{VK_NULL_HANDLE};
- VkSemaphore acquired{VK_NULL_HANDLE}, presented{VK_NULL_HANDLE}; VkFence fence{VK_NULL_HANDLE};
+ VkSemaphore acquired{VK_NULL_HANDLE}; std::vector<VkSemaphore> presented; VkFence fence{VK_NULL_HANDLE};
 
  void SetError(const char* stage, VkResult result) {
   std::ostringstream s; s<<stage<<" failed (VkResult "<<static_cast<int>(result)<<")"; error=s.str();
@@ -35,7 +35,7 @@ struct AndroidGraphicsBackend::Impl {
   if(device) vkDeviceWaitIdle(device);
   if(device && fence) vkDestroyFence(device,fence,nullptr);
   if(device && acquired) vkDestroySemaphore(device,acquired,nullptr);
-  if(device && presented) vkDestroySemaphore(device,presented,nullptr);
+  if(device) for(auto semaphore:presented) if(semaphore) vkDestroySemaphore(device,semaphore,nullptr);
   if(device && commandPool) vkDestroyCommandPool(device,commandPool,nullptr);
   if(device && swapchain) vkDestroySwapchainKHR(device,swapchain,nullptr);
   if(device) vkDestroyDevice(device,nullptr);
@@ -43,7 +43,7 @@ struct AndroidGraphicsBackend::Impl {
   if(instance) vkDestroyInstance(instance,nullptr);
   instance=VK_NULL_HANDLE;surface=VK_NULL_HANDLE;physical=VK_NULL_HANDLE;device=VK_NULL_HANDLE;
   queue=VK_NULL_HANDLE;swapchain=VK_NULL_HANDLE;commandPool=VK_NULL_HANDLE;command=VK_NULL_HANDLE;
-  acquired=VK_NULL_HANDLE;presented=VK_NULL_HANDLE;fence=VK_NULL_HANDLE;images.clear();layouts.clear();
+  acquired=VK_NULL_HANDLE;presented.clear();fence=VK_NULL_HANDLE;images.clear();layouts.clear();
  }
  bool CreateVulkan(ANativeWindow* native) noexcept {
   error.clear();
@@ -92,7 +92,10 @@ struct AndroidGraphicsBackend::Impl {
   vr=vkCreateCommandPool(device,&pci,nullptr,&commandPool);if(vr!=VK_SUCCESS){SetError("vkCreateCommandPool",vr);return false;}
   VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};cai.commandPool=commandPool;cai.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;cai.commandBufferCount=1;
   vr=vkAllocateCommandBuffers(device,&cai,&command);if(vr!=VK_SUCCESS){SetError("vkAllocateCommandBuffers",vr);return false;}
-  VkSemaphoreCreateInfo sem{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};if(vkCreateSemaphore(device,&sem,nullptr,&acquired)!=VK_SUCCESS||vkCreateSemaphore(device,&sem,nullptr,&presented)!=VK_SUCCESS){error="Could not create Vulkan presentation semaphores.";return false;}
+  VkSemaphoreCreateInfo sem{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+  if(vkCreateSemaphore(device,&sem,nullptr,&acquired)!=VK_SUCCESS){error="Could not create Vulkan acquire semaphore.";return false;}
+  presented.resize(images.size(),VK_NULL_HANDLE);
+  for(auto& semaphore:presented) if(vkCreateSemaphore(device,&sem,nullptr,&semaphore)!=VK_SUCCESS){error="Could not create per-image Vulkan present semaphore.";return false;}
   VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};fi.flags=VK_FENCE_CREATE_SIGNALED_BIT;vr=vkCreateFence(device,&fi,nullptr,&fence);if(vr!=VK_SUCCESS){SetError("vkCreateFence",vr);return false;}
   caps={GraphicsApi::Vulkan,1,0,true,true};return true;
  }
@@ -137,8 +140,8 @@ bool AndroidGraphicsBackend::PresentClear(float r,float g,float b,float a) noexc
  VkClearColorValue color{{r,g,b,a}};VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};vkCmdClearColorImage(x.command,x.images[index],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&color,1,&range);
  VkImageMemoryBarrier toPresent{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};toPresent.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;toPresent.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;toPresent.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;toPresent.dstAccessMask=0;toPresent.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toPresent.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toPresent.image=x.images[index];toPresent.subresourceRange=range;
  vkCmdPipelineBarrier(x.command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,0,nullptr,1,&toPresent);vr=vkEndCommandBuffer(x.command);if(vr!=VK_SUCCESS){x.SetError("vkEndCommandBuffer",vr);x.api=GraphicsApi::None;return false;}
- vkResetFences(x.device,1,&x.fence);const VkPipelineStageFlags waitStage=VK_PIPELINE_STAGE_TRANSFER_BIT;VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};si.waitSemaphoreCount=1;si.pWaitSemaphores=&x.acquired;si.pWaitDstStageMask=&waitStage;si.commandBufferCount=1;si.pCommandBuffers=&x.command;si.signalSemaphoreCount=1;si.pSignalSemaphores=&x.presented;vr=vkQueueSubmit(x.queue,1,&si,x.fence);if(vr!=VK_SUCCESS){x.SetError("vkQueueSubmit",vr);x.api=GraphicsApi::None;return false;}
- VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&x.presented;pi.swapchainCount=1;pi.pSwapchains=&x.swapchain;pi.pImageIndices=&index;vr=vkQueuePresentKHR(x.queue,&pi);x.layouts[index]=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkQueuePresentKHR",vr);x.api=GraphicsApi::None;return false;}return true;
+ vkResetFences(x.device,1,&x.fence);const VkPipelineStageFlags waitStage=VK_PIPELINE_STAGE_TRANSFER_BIT;VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};si.waitSemaphoreCount=1;si.pWaitSemaphores=&x.acquired;si.pWaitDstStageMask=&waitStage;si.commandBufferCount=1;si.pCommandBuffers=&x.command;si.signalSemaphoreCount=1;si.pSignalSemaphores=&x.presented[index];vr=vkQueueSubmit(x.queue,1,&si,x.fence);if(vr!=VK_SUCCESS){x.SetError("vkQueueSubmit",vr);x.api=GraphicsApi::None;return false;}
+ VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&x.presented[index];pi.swapchainCount=1;pi.pSwapchains=&x.swapchain;pi.pImageIndices=&index;vr=vkQueuePresentKHR(x.queue,&pi);x.layouts[index]=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkQueuePresentKHR",vr);x.api=GraphicsApi::None;return false;}return true;
 }
 void AndroidGraphicsBackend::Shutdown() noexcept {if(!m_impl)return;m_impl->DestroyVulkan();m_impl->DestroyGles();if(m_impl->window){ANativeWindow_release(m_impl->window);m_impl->window=nullptr;}m_impl->api=GraphicsApi::None;m_impl->caps={};}
 GraphicsApi AndroidGraphicsBackend::Api()const noexcept{return m_impl->api;}
