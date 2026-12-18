@@ -164,7 +164,6 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
 
         profile["shaderArtifacts"] = artifacts
         profile["shaderArtifactsRoot"] = os.path.relpath(shader_root, profile_path.parent).replace(chr(92), "/")
-        roots["shaderArtifacts"] = workspace_relative(workspace, shader_root, "shader build artifact root")
     native_libraries = profile["nativeLibraries"]
     native_build = profile.get("nativeBuild")
     if native_build is not None:
