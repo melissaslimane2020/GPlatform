@@ -9,12 +9,14 @@
 
 #include <Windows.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cmath>
 #include <cwchar>
 #include <cwctype>
 #include <initializer_list>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <limits>
@@ -28,13 +30,14 @@ namespace GPlatform::Scene
 {
     namespace
     {
-        // Scene/World mutations are owner-thread operations. Serialize every
-        // processor entry point so concurrent callers cannot interleave a
-        // preflight with another batch's mutations or transaction rollback.
-        std::recursive_mutex& CommandExecutionMutex()
+        // Scene/World mutations are owner-thread operations. A fixed stripe
+        // table serializes calls for the same Scene without a leaking pointer
+        // registry; rare hash collisions only serialize unrelated scenes.
+        std::recursive_mutex& CommandExecutionMutex(const Scene& scene)
         {
-            static std::recursive_mutex mutex;
-            return mutex;
+            static std::array<std::recursive_mutex, 67> mutexes;
+            const auto index = std::hash<const Scene*>{}(&scene) % mutexes.size();
+            return mutexes[index];
         }
 
         struct CommandCancelled final {};
@@ -438,7 +441,7 @@ namespace GPlatform::Scene
         const CommandPermissionContext& permission, Core::LinearArena* scratchMemory,
         const std::atomic_bool* cancellation)
     {
-        std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex());
+        std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex(scene));
         SceneCommandReport report{};
         report.selectedEntity = selectedEntity;
 
@@ -492,7 +495,7 @@ namespace GPlatform::Scene
         const std::wstring& instructions, Scene& scene, const EntityId selectedEntity,
         Core::LinearArena* scratchMemory, const std::atomic_bool* cancellation)
     {
-        std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex());
+        std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex(scene));
         std::unique_ptr<Core::LinearArena> ownedScratch;
         if (!scratchMemory) ownedScratch = std::make_unique<Core::LinearArena>(64 * 1024);
         Core::LinearArena& scratch = scratchMemory ? *scratchMemory : *ownedScratch;
@@ -677,7 +680,7 @@ namespace GPlatform::Scene
         const EntityTargetQuery& target, Core::LinearArena* scratchMemory,
         const std::atomic_bool* cancellation)
     {
-        std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex());
+        std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex(scene));
         const EntityTargetResult resolved = EntityTargetResolver::Resolve(scene.world, target);
         if (!resolved.Succeeded())
         {
