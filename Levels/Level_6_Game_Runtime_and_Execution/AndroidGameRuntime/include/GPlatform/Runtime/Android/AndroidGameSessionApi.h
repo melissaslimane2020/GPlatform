@@ -46,6 +46,7 @@ typedef struct GpAndroidInputPointerV1 {
     float axis_rz;
     float axis_vscroll;
     float axis_hscroll;
+    float axes[GPLATFORM_ANDROID_RUNTIME_AXIS_COUNT]; /* Full Android motion-axis set, indexed by AMOTION_EVENT_AXIS_*. */
 } GpAndroidInputPointerV1;
 
 typedef struct GpAndroidInputEventV1 {
@@ -58,6 +59,7 @@ typedef struct GpAndroidInputEventV1 {
     int32_t meta_state;
     int32_t repeat_count;
     int32_t flags;
+    int32_t edge_flags;
     int32_t modifiers;
     int32_t button_state;
     int32_t action_button;
