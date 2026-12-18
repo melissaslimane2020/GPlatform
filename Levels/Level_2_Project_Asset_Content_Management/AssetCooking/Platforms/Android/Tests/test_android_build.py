@@ -97,6 +97,11 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                         apk, Path("aapt2"), expected_package="com.example.game",
                         expected_permissions=[], cwd=Path(temporary), env={}, timeout=10)
 
+    def test_only_debug_and_profile_variants_require_debuggable_manifests(self):
+        self.assertTrue(build._variant_requires_debuggable("debug"))
+        self.assertTrue(build._variant_requires_debuggable("profile"))
+        self.assertFalse(build._variant_requires_debuggable("release"))
+
     def test_apk_manifest_policy_enforces_debuggable_flag_by_variant(self):
         with tempfile.TemporaryDirectory() as temporary:
             apk = Path(temporary) / "game.apk"
