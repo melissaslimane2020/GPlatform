@@ -57,6 +57,12 @@
     "artifact": "games-activity",
     "version": "4.4.2"
   },
+  "repositories": {
+    "pluginManagement": ["google"],
+    "dependencyResolutionManagement": ["google", "mavenCentral"],
+    "allowInsecureProtocol": false,
+    "allowMavenLocal": false
+  },
   "kotlinGradlePlugin": null,
   "supportedHostPlatforms": [
     "windows-x86_64",
