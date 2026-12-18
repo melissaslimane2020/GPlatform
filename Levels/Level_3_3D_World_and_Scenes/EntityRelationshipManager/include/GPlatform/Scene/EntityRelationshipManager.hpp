@@ -25,10 +25,6 @@ namespace GPlatform::Scene
         EntityId target = 0;
         EntityRelationshipKind kind = EntityRelationshipKind::Reference;
         std::string label;
-        // Capture endpoint generations so deleting and reusing an EntityId cannot
-        // silently resurrect an edge that belonged to the previous entity instance.
-        EntityHandle sourceHandle{};
-        EntityHandle targetHandle{};
         friend bool operator==(const EntityRelationship&, const EntityRelationship&) = default;
     };
 
@@ -66,7 +62,7 @@ namespace GPlatform::Scene
         {
             PruneStaleRelationships();
             const auto oldSize = m_relationships.size();
-            std::erase_if(m_relationships, [&](const EntityRelationship& r) {
+            EraseRelationshipsIf([&](const EntityRelationship& r, const auto&) {
                 return r.source == source && r.target == target && r.kind == kind;
             });
             return oldSize != m_relationships.size();
@@ -76,7 +72,7 @@ namespace GPlatform::Scene
         {
             PruneStaleRelationships();
             const auto oldSize = m_relationships.size();
-            std::erase_if(m_relationships, [&](const EntityRelationship& r) {
+            EraseRelationshipsIf([&](const EntityRelationship& r, const auto&) {
                 return r.source == entity || r.target == entity;
             });
             return oldSize - m_relationships.size();
@@ -187,15 +183,31 @@ namespace GPlatform::Scene
     private:
         World* m_world;
         mutable std::vector<EntityRelationship> m_relationships;
+        // Kept parallel to m_relationships so the public relationship value type
+        // remains source-compatible while endpoint identity remains generation-safe.
+        mutable std::vector<std::pair<EntityHandle, EntityHandle>> m_endpointHandles;
+
+        template<class Predicate>
+        void EraseRelationshipsIf(Predicate predicate) const noexcept
+        {
+            for (std::size_t index = 0; index < m_relationships.size();)
+            {
+                if (predicate(m_relationships[index], m_endpointHandles[index]))
+                {
+                    m_relationships.erase(m_relationships.begin() + static_cast<std::ptrdiff_t>(index));
+                    m_endpointHandles.erase(m_endpointHandles.begin() + static_cast<std::ptrdiff_t>(index));
+                }
+                else ++index;
+            }
+        }
 
         // Reconcile against generation-aware handles on every public graph access.
         // This also catches direct World::DestroyEntity calls that bypass the manager.
         void PruneStaleRelationships() const noexcept
         {
-            if (!m_world) { m_relationships.clear(); return; }
-            std::erase_if(m_relationships, [&](const EntityRelationship& relationship) {
-                return !m_world->IsAlive(relationship.sourceHandle) ||
-                    !m_world->IsAlive(relationship.targetHandle);
+            if (!m_world) { m_relationships.clear(); m_endpointHandles.clear(); return; }
+            EraseRelationshipsIf([&](const EntityRelationship&, const auto& handles) {
+                return !m_world->IsAlive(handles.first) || !m_world->IsAlive(handles.second);
             });
         }
 
@@ -209,9 +221,9 @@ namespace GPlatform::Scene
             PruneStaleRelationships();
             if (!ValidPair(relationship.source, relationship.target) ||
                 relationship.source == relationship.target) return false;
-            relationship.sourceHandle = m_world->GetHandle(relationship.source);
-            relationship.targetHandle = m_world->GetHandle(relationship.target);
-            if (!relationship.sourceHandle || !relationship.targetHandle) return false;
+            const EntityHandle sourceHandle = m_world->GetHandle(relationship.source);
+            const EntityHandle targetHandle = m_world->GetHandle(relationship.target);
+            if (!sourceHandle || !targetHandle) return false;
             if (relationship.kind != EntityRelationshipKind::Reference &&
                 WouldCreateCycle(relationship.source, relationship.target, relationship.kind)) return false;
             if (std::find(m_relationships.begin(), m_relationships.end(), relationship) != m_relationships.end())
@@ -219,12 +231,21 @@ namespace GPlatform::Scene
             if (relationship.kind == EntityRelationshipKind::Ownership &&
                 GetOwner(relationship.target) != 0) return false;
             m_relationships.push_back(std::move(relationship));
+            try
+            {
+                m_endpointHandles.emplace_back(sourceHandle, targetHandle);
+            }
+            catch (...)
+            {
+                m_relationships.pop_back();
+                throw;
+            }
             return true;
         }
 
         void RemoveIncoming(EntityId target, EntityRelationshipKind kind)
         {
-            std::erase_if(m_relationships, [&](const EntityRelationship& r) {
+            EraseRelationshipsIf([&](const EntityRelationship& r, const auto&) {
                 return r.target == target && r.kind == kind;
             });
         }
