@@ -57,7 +57,11 @@ namespace GPlatform::Renderer
         void SetEntityContextCallback(EntityContextCallback callback) { m_entityContextCallback = std::move(callback); }
         void Destroy() noexcept;
         [[nodiscard]] HWND GetWindow() const noexcept { return m_window; }
-        [[nodiscard]] bool IsReady() const noexcept { return m_core.IsReady(); }
+        [[nodiscard]] bool IsReady() const noexcept
+        {
+            return m_core.IsReady() && m_sceneRenderer.IsInitialized() &&
+                m_videoPresenter.IsInitialized() && m_editorOverlayConstantBuffer != nullptr;
+        }
 
     private:
         friend struct D3D11ViewportTestAccess;
