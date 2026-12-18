@@ -60,9 +60,10 @@ The window provides:
   capture an approved baseline PNG, capture a candidate PNG from the explicitly
   selected device, and generate a machine-readable pixel-difference report.
   Each capture has a sidecar binding its PNG hash/dimensions to the selected
-  device serial reference, manufacturer/model, Android release/API and ABI.
-  The Level 10 comparison requires both sidecars and rejects cross-device or
-  modified-image comparisons.
+  device serial reference, manufacturer/model, Android release/API, ABI,
+  workload scenario, display rotation, auto-rotation setting, size and density.
+  The Level 10 comparison requires both sidecars and rejects cross-device,
+  cross-scenario, changed-display-state or modified-image comparisons.
 
 The UI does not pass undocumented command-line arguments to APA. APA's
 System Profiler recording configuration and trace export remain explicit
