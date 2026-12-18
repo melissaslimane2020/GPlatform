@@ -188,6 +188,40 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             with self.assertRaises(build.BuildError):
                 build._discover_gradle_artifact(project, kind="aab", variant="release", abi=None)
 
+    def test_aab_requires_explicit_bundletool_configuration(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            bundle = project / "game.aab"
+            bundle.write_bytes(b"bundle")
+            with self.assertRaisesRegex(build.BuildError, "GPLATFORM_ANDROID_BUNDLETOOL"):
+                build._build_and_verify_aab_apk_set(
+                    bundle, project=project, manifest={}, tools={"java": "java"},
+                    env={}, timeout=10)
+
+    def test_bundletool_apk_set_is_created_and_universal_apk_verified(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            bundle = project / "game.aab"
+            bundle.write_bytes(b"bundle")
+            tool = project / "bundletool.jar"
+            tool.write_bytes(b"jar")
+            def run(command, *, cwd, env, timeout):
+                output = Path(next(item.split("=", 1)[1] for item in command if item.startswith("--output=")))
+                output.parent.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(output, "w") as archive:
+                    archive.writestr("universal.apk", b"apk-payload")
+                return subprocess.CompletedProcess(command, 0, "", "")
+            with mock.patch.object(build, "_run", side_effect=run), \\
+                 mock.patch.object(build, "inspect_artifact", return_value={"kind": "apk", "sha256": "a" * 64}) as inspect:
+                report = build._build_and_verify_aab_apk_set(
+                    bundle, project=project, manifest={"android": {}},
+                    tools={"java": "java"}, env={"GPLATFORM_ANDROID_BUNDLETOOL": str(tool)},
+                    timeout=10)
+            self.assertEqual(report["status"], "generated-and-verified")
+            self.assertTrue(Path(report["apkSet"]["path"]).is_file())
+            self.assertEqual(report["universalApk"]["kind"], "apk")
+            self.assertEqual(inspect.call_args.kwargs["kind"], "apk")
+
     def test_subprocess_is_invoked_without_shell(self):
         with tempfile.TemporaryDirectory() as temporary:
             completed = subprocess.CompletedProcess(["gradlew"], 0, "ok", "")
