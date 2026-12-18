@@ -113,6 +113,138 @@ namespace
         std::filesystem::remove_all(root, ignored);
     }
 
+
+    void SetModifiedTime(const std::filesystem::path& path, std::filesystem::file_time_type time)
+    {
+        std::error_code error;
+        std::filesystem::last_write_time(path, time, error);
+        Require(!error, "Could not set deterministic backup modification time.");
+    }
+
+    void WriteCorruptCheckpoint(const std::filesystem::path& path, const char* contents)
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        Require(static_cast<bool>(file), "Could not create corrupt backup fixture.");
+        file << contents;
+        Require(static_cast<bool>(file), "Could not write corrupt backup fixture.");
+    }
+
+    void TestNewestCorruptBackupFallsBackAcrossMultipleRecoveryPoints()
+    {
+        const auto root = std::filesystem::temp_directory_path() / "GPlatform.SceneRecovery.multiple-fallback";
+        const auto primary = root / "primary.gscene";
+        const auto backups = root / "backups";
+        std::error_code ignored;
+        std::filesystem::remove_all(root, ignored);
+        std::filesystem::create_directories(backups);
+        WriteCorruptCheckpoint(primary, "corrupt primary");
+
+        const auto oldest = backups / "01-oldest-valid.gscene";
+        const auto middle = backups / "02-middle-valid.gscene";
+        const auto newest = backups / "03-newest-corrupt.gscene";
+
+        World oldestWorld;
+        const auto oldestId = oldestWorld.CreateEntity("Oldest Valid Recovery", 911);
+        World middleWorld;
+        middleWorld.CreateEntity("Middle Valid Recovery", 912);
+
+        SceneRecoverySystem recovery;
+        Require(recovery.CreateCheckpoint(oldestWorld, "oldest", L"Oldest", oldest).success,
+            "Could not create oldest valid recovery point.");
+        Require(recovery.CreateCheckpoint(middleWorld, "middle", L"Middle", middle).success,
+            "Could not create middle valid recovery point.");
+        WriteCorruptCheckpoint(newest, "truncated newest backup");
+
+        const auto now = std::filesystem::file_time_type::clock::now();
+        SetModifiedTime(oldest, now - std::chrono::hours(3));
+        SetModifiedTime(middle, now - std::chrono::hours(2));
+        SetModifiedTime(newest, now - std::chrono::hours(1));
+
+        World destination;
+        destination.CreateEntity("Replace Only After Valid Candidate", 913);
+        const auto result = recovery.RecoverWithFallback(destination, primary, backups);
+        Require(result.success, "Recovery did not continue past the newest corrupt backup.");
+        Require(result.checkpoint == middle,
+            "Recovery did not select the newest valid backup after rejecting the corrupt newest point.");
+        Require(destination.EntityCount() == 1 && destination.FindEntity(912) &&
+            !destination.FindEntity(oldestId),
+            "Recovery restored the wrong recovery point.");
+        Require(result.attemptedCheckpoints.size() == 3 &&
+            result.attemptedCheckpoints[0] == primary &&
+            result.attemptedCheckpoints[1] == newest &&
+            result.attemptedCheckpoints[2] == middle,
+            "Recovery attempt history did not preserve the exact candidate order.");
+        std::filesystem::remove_all(root, ignored);
+    }
+
+    void TestAllCorruptBackupsPreserveDestinationAndReportEveryAttempt()
+    {
+        const auto root = std::filesystem::temp_directory_path() / "GPlatform.SceneRecovery.all-corrupt";
+        const auto primary = root / "primary.gscene";
+        const auto backups = root / "backups";
+        std::error_code ignored;
+        std::filesystem::remove_all(root, ignored);
+        std::filesystem::create_directories(backups);
+        WriteCorruptCheckpoint(primary, "corrupt primary");
+        const auto first = backups / "first.gscene";
+        const auto second = backups / "second.gscene";
+        WriteCorruptCheckpoint(first, "corrupt first backup");
+        WriteCorruptCheckpoint(second, "corrupt second backup");
+        const auto now = std::filesystem::file_time_type::clock::now();
+        SetModifiedTime(first, now - std::chrono::hours(2));
+        SetModifiedTime(second, now - std::chrono::hours(1));
+
+        World destination;
+        const auto keep = destination.CreateEntity("Must Survive Every Failed Candidate", 921);
+        SceneRecoverySystem recovery;
+        const auto result = recovery.RecoverWithFallback(destination, primary, backups);
+        Require(!result.success, "Recovery accepted a set containing only corrupt candidates.");
+        Require(destination.EntityCount() == 1 && destination.FindEntity(keep),
+            "Failed recovery mutated the live destination.");
+        Require(result.attemptedCheckpoints.size() == 3 &&
+            result.attemptedCheckpoints[0] == primary &&
+            result.attemptedCheckpoints[1] == second &&
+            result.attemptedCheckpoints[2] == first,
+            "Failed recovery did not report every attempted corrupt candidate in order.");
+        std::filesystem::remove_all(root, ignored);
+    }
+
+    void TestEqualTimestampBackupsUseDeterministicPathOrder()
+    {
+        const auto root = std::filesystem::temp_directory_path() / "GPlatform.SceneRecovery.equal-time";
+        const auto primary = root / "primary.gscene";
+        const auto backups = root / "backups";
+        std::error_code ignored;
+        std::filesystem::remove_all(root, ignored);
+        std::filesystem::create_directories(backups);
+        WriteCorruptCheckpoint(primary, "corrupt primary");
+
+        const auto alpha = backups / "alpha.gscene";
+        const auto beta = backups / "beta.gscene";
+        World alphaWorld;
+        alphaWorld.CreateEntity("Alpha Recovery", 931);
+        World betaWorld;
+        betaWorld.CreateEntity("Beta Recovery", 932);
+        SceneRecoverySystem recovery;
+        Require(recovery.CreateCheckpoint(alphaWorld, "alpha", L"Alpha", alpha).success,
+            "Could not create alpha recovery point.");
+        Require(recovery.CreateCheckpoint(betaWorld, "beta", L"Beta", beta).success,
+            "Could not create beta recovery point.");
+        const auto sameTime = std::filesystem::file_time_type::clock::now() - std::chrono::hours(1);
+        SetModifiedTime(alpha, sameTime);
+        SetModifiedTime(beta, sameTime);
+
+        World destination;
+        const auto result = recovery.RecoverWithFallback(destination, primary, backups);
+        Require(result.success && result.checkpoint == alpha,
+            "Equal-timestamp backups did not use deterministic lexical path order.");
+        Require(result.attemptedCheckpoints.size() == 2 &&
+            result.attemptedCheckpoints[0] == primary &&
+            result.attemptedCheckpoints[1] == alpha,
+            "Deterministic tie-break attempt order was not reported.");
+        std::filesystem::remove_all(root, ignored);
+    }
+
 }
 
 int main()
@@ -127,6 +259,12 @@ int main()
         std::cout << "PASS corrupt checkpoint rollback\n";
         TestCorruptPrimaryFallsBackToNewestValidBackup();
         std::cout << "PASS automatic backup fallback\n";
+        TestNewestCorruptBackupFallsBackAcrossMultipleRecoveryPoints();
+        std::cout << "PASS newest corrupt backup falls back to newest valid recovery point\n";
+        TestAllCorruptBackupsPreserveDestinationAndReportEveryAttempt();
+        std::cout << "PASS all corrupt backups preserve destination and report attempts\n";
+        TestEqualTimestampBackupsUseDeterministicPathOrder();
+        std::cout << "PASS deterministic ordering for equal backup timestamps\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)
