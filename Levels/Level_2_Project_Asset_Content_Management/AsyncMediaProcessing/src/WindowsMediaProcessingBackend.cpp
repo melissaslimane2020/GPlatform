@@ -339,7 +339,7 @@ namespace GPlatform::Project
                 const std::uint64_t rowBytes = static_cast<std::uint64_t>(width) * 4ULL;
                 const std::uint64_t frameBytes = rowBytes * height;
                 // Bound both the decoder sample and the BGRA conversion allocation.
-                constexpr std::uint64_t maximumDecodedFrameBytes = 16ULL * 1024ULL * 1024ULL;
+                constexpr std::uint64_t maximumDecodedFrameBytes = 40ULL * 1024ULL * 1024ULL;
                 if (frameBytes > maximumDecodedFrameBytes ||
                     rowBytes > static_cast<std::uint64_t>((std::numeric_limits<LONG>::max)())) return false;
 

@@ -63,6 +63,6 @@ The integration executable now includes deterministic priority ordering with an 
 
 - Admission is capped at 256 queued jobs and 1024 tracked jobs; a full queue rejects new work instead of growing without bound.
 - The worker pool is capped at two concurrent decoders. Source files larger than 512 MiB are rejected both at enqueue and immediately before processing, protecting against files that change while queued.
-- Video decoding rejects decoded frames larger than 16 MiB before allocating the BGRA conversion buffer. With two workers, service-owned video frame/conversion buffers are bounded to 64 MiB in aggregate; codec-internal allocations remain implementation-specific.
+- Video decoding rejects decoded frames larger than 40 MiB before allocating the BGRA conversion buffer. With two workers, service-owned video frame/conversion buffers are bounded to 160 MiB in aggregate; codec-internal allocations remain implementation-specific.
 - Cancelling a queued job removes it from the queue immediately and returns capacity. Running cancellation is checked again under the completion lock, closing the race that could previously publish Completed after Cancel.
 - Regression coverage now exercises running and queued cancellation, immediate queue-capacity recovery, rejection under sustained backpressure, and sparse oversized-source rejection.
