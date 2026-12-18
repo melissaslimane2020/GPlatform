@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <climits>
 #include <mutex>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
