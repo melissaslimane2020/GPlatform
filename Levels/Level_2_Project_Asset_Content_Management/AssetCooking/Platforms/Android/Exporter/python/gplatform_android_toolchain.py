@@ -733,12 +733,28 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
             f"Declare {dependency}:{game_activity['version']} in the generated app Gradle dependencies and verify resolution during Gradle sync/build."))
         records[-1]["verification"] = "Declared dependency only; successful Gradle sync/build must resolve the artifact."
     else:
-        records.append(_record("android-gradle-plugin", True, lock["agp"]["version"], None, None, "manifest-lock-only", False,
-            "Pass --project-dir to inspect the generated Gradle plugin declaration."))
-        records[-1]["verification"] = "Not inspected; Gradle sync/build is required for artifact resolution."
-        records.append(_record("android-game-activity", True, lock["gameActivity"]["version"], None, None, "manifest-lock-only", False,
-            "Pass --project-dir to inspect the generated GameActivity dependency declaration."))
-        records[-1]["verification"] = "Not inspected; Gradle sync/build is required for artifact resolution."
+        # These checks are properties of a generated Android application, not of the
+        # host SDK installation. A host-only CI probe must not fail strict toolchain
+        # readiness merely because no application export has been generated yet.
+        for name, expected, remediation in (
+            ("gradle-wrapper", lock["gradle"]["version"],
+             "Generate an Android export and validate its pinned Gradle Wrapper."),
+            ("android-gradle-plugin", lock["agp"]["version"],
+             "Generate an Android export and validate its pinned AGP and repository policy."),
+            ("android-gradle-repository-policy",
+             "pluginManagement=google; dependencyResolutionManagement=google,mavenCentral; insecureProtocol=false; mavenLocal=false",
+             "Generate an Android export and validate its Gradle repository policy."),
+            ("android-application-plugin-wiring",
+             "app module applies the root-pinned com.android.application plugin without a second version",
+             "Generate an Android export and validate the application module plugin wiring."),
+            ("android-game-activity", lock["gameActivity"]["version"],
+             "Generate an Android export and validate the locked GameActivity dependency."),
+        ):
+            item = _record(name, False, expected, None, None, "generated-project:not-supplied",
+                           False, remediation)
+            item["status"] = "not-inspected"
+            item["verification"] = "Not applicable to a host-only toolchain probe; validate after generating an Android application project."
+            records.append(item)
     emulator = sdk / "emulator" / ("emulator.exe" if host["os"] == "windows" else "emulator")
     emulator_version = _run_version([str(emulator), "-version"], [r"version\s+([0-9.]+)"]) if emulator.is_file() else None
     records.append(_record("android-emulator", False, "optional", emulator_version, emulator if emulator.is_file() else sdk / "emulator", sdk_source, bool(emulator_version),
