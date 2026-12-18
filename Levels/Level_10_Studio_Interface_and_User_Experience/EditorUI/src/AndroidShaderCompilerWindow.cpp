@@ -371,9 +371,18 @@ namespace
         if (!SetTimer(state.window, TimerId, 200, nullptr))
         {
             std::wstring cancelError;
-            (void)state.process.Cancel(&cancelError);
-            state.running = false;
-            SetStatus(state, L"Could not schedule shader process monitoring; the operation was cancelled.");
+            if (state.process.Cancel(&cancelError))
+            {
+                state.running = false;
+                SetStatus(state, L"Could not schedule shader process monitoring; the operation was cancelled.");
+            }
+            else
+            {
+                state.running = true;
+                SetStatus(state, cancelError.empty()
+                    ? L"Process monitoring could not start and cancellation failed. Use Cancel build or close this window to retry cancellation."
+                    : cancelError);
+            }
         }
         }
         catch (const std::exception& error)
