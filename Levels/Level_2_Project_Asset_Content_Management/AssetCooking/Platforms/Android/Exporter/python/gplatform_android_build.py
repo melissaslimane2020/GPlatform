@@ -12,7 +12,6 @@ import struct
 import subprocess
 import sys
 import time
-import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
