@@ -19,7 +19,8 @@
     "artifacts",
     "cleanup",
     "sessionFile",
-    "captureReady"
+    "captureReady",
+    "build"
   ],
   "properties": {
     "schema": {
@@ -269,6 +270,54 @@
     },
     "captureReady": {
       "type": "boolean"
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "buildId",
+        "exportId",
+        "sourceRevision",
+        "artifactSha256",
+        "artifactSizeBytes",
+        "minSdk",
+        "targetSdk",
+        "applicationId"
+      ],
+      "properties": {
+        "buildId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{24}$"
+        },
+        "exportId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceRevision": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "artifactSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "artifactSizeBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minSdk": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "targetSdk": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "applicationId": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     }
   }
 }
