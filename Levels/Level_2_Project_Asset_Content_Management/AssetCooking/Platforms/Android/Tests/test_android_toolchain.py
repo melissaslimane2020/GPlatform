@@ -461,7 +461,8 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(component["diagnosticCode"], "RevisionMismatch")
 
     def test_build_tools_resolver_reports_missing_executable(self):
-        (self.sdk / "build-tools/36.0.0/aapt2").unlink(missing_ok=True)
+        (self.sdk / "build-tools/36.0.0" /
+         ("aapt2.exe" if resolver._host()["os"] == "windows" else "aapt2")).unlink(missing_ok=True)
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
