@@ -685,6 +685,20 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.RuntimeFaultRecovery COMMAND GPlatformRuntimeFaultRecoveryTests)
 endif()
 
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformECSMutationDuringUpdateTests
+        Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/ECSMutationDuringUpdateTests.cpp
+    )
+    target_include_directories(GPlatformECSMutationDuringUpdateTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
+    )
+    target_compile_definitions(GPlatformECSMutationDuringUpdateTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformECSMutationDuringUpdateTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformECSMutationDuringUpdateTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.ECSMutationDuringUpdate COMMAND GPlatformECSMutationDuringUpdateTests)
+endif()
+
 if(GPLATFORM_BUILD_STRESS_TESTS)
     enable_testing()
 
