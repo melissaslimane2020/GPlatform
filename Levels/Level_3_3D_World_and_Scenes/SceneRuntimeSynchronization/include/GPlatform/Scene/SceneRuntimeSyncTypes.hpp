@@ -75,6 +75,11 @@ namespace GPlatform::Scene
         std::string sceneId;
         std::uint64_t sceneGeneration = 0;
         std::uint64_t frame = 0;
+        bool fullResynchronization = false;
+        WorldChangeBatch changes;
+        SceneRuntimeSyncRecoveryReason recoveryReason = SceneRuntimeSyncRecoveryReason::None;
+        std::shared_ptr<const SceneRuntimeSyncSnapshot> snapshot;
+        // Appended to preserve the order of the pre-existing aggregate fields.
         std::uint64_t batchId = 0;
         // Sequence values are comparable only within one journal epoch.
         std::uint64_t journalEpoch = 0;
@@ -83,10 +88,6 @@ namespace GPlatform::Scene
         std::uint64_t firstSequence = 0;
         std::uint64_t lastSequence = 0;
         bool hasSequenceRange = false;
-        bool fullResynchronization = false;
-        WorldChangeBatch changes;
-        SceneRuntimeSyncRecoveryReason recoveryReason = SceneRuntimeSyncRecoveryReason::None;
-        std::shared_ptr<const SceneRuntimeSyncSnapshot> snapshot;
     };
 
     struct SceneRuntimeSyncRetentionPolicy
