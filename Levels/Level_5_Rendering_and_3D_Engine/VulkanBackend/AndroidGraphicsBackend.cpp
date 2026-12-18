@@ -50,11 +50,14 @@ struct AndroidGraphicsBackend::Impl {
  }
  bool CreateVulkan(ANativeWindow* native) noexcept {
   error.clear();
+  bool debugUtilsAvailable=false;
+#if defined(GPLATFORM_GPU_PROFILING)
   std::uint32_t instanceExtensionCount=0;
   if(vkEnumerateInstanceExtensionProperties(nullptr,&instanceExtensionCount,nullptr)!=VK_SUCCESS){error="Could not enumerate Vulkan instance extensions.";return false;}
   std::vector<VkExtensionProperties> instanceExtensions(instanceExtensionCount);
   if(instanceExtensionCount&&vkEnumerateInstanceExtensionProperties(nullptr,&instanceExtensionCount,instanceExtensions.data())!=VK_SUCCESS){error="Could not read Vulkan instance extensions.";return false;}
-  const bool debugUtilsAvailable=std::any_of(instanceExtensions.begin(),instanceExtensions.end(),[](const auto& e){return std::strcmp(e.extensionName,VK_EXT_DEBUG_UTILS_EXTENSION_NAME)==0;});
+  debugUtilsAvailable=std::any_of(instanceExtensions.begin(),instanceExtensions.end(),[](const auto& e){return std::strcmp(e.extensionName,VK_EXT_DEBUG_UTILS_EXTENSION_NAME)==0;});
+#endif
   std::vector<const char*> extensions{VK_KHR_SURFACE_EXTENSION_NAME,VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
   if(debugUtilsAvailable)extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
   VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};app.pApplicationName="GPlatform";app.apiVersion=VK_API_VERSION_1_0;
@@ -80,7 +83,9 @@ struct AndroidGraphicsBackend::Impl {
   const float priority=1.0f;VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};qci.queueFamilyIndex=queueFamily;qci.queueCount=1;qci.pQueuePriorities=&priority;
   const char* deviceExt=VK_KHR_SWAPCHAIN_EXTENSION_NAME;VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};dci.queueCreateInfoCount=1;dci.pQueueCreateInfos=&qci;dci.enabledExtensionCount=1;dci.ppEnabledExtensionNames=&deviceExt;
   vr=vkCreateDevice(physical,&dci,nullptr,&device);if(vr!=VK_SUCCESS){SetError("vkCreateDevice",vr);return false;}vkGetDeviceQueue(device,queueFamily,0,&queue);
+#if defined(GPLATFORM_GPU_PROFILING)
   if(debugUtilsAvailable){beginDebugLabel=reinterpret_cast<PFN_vkCmdBeginDebugUtilsLabelEXT>(vkGetDeviceProcAddr(device,"vkCmdBeginDebugUtilsLabelEXT"));endDebugLabel=reinterpret_cast<PFN_vkCmdEndDebugUtilsLabelEXT>(vkGetDeviceProcAddr(device,"vkCmdEndDebugUtilsLabelEXT"));}
+#endif
   VkSurfaceCapabilitiesKHR sc{};vr=vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical,surface,&sc);if(vr!=VK_SUCCESS){SetError("surface capabilities",vr);return false;}
   if(!(sc.supportedUsageFlags&VK_IMAGE_USAGE_TRANSFER_DST_BIT)){error="Vulkan surface images do not support transfer-destination clear.";return false;}
   std::uint32_t fc=0;vkGetPhysicalDeviceSurfaceFormatsKHR(physical,surface,&fc,nullptr);if(!fc){error="No Vulkan surface formats.";return false;}
@@ -147,13 +152,20 @@ bool AndroidGraphicsBackend::PresentClear(float r,float g,float b,float a) noexc
  vr=vkResetCommandBuffer(x.command,0);if(vr!=VK_SUCCESS){x.SetError("vkResetCommandBuffer",vr);x.api=GraphicsApi::None;return false;}VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};bi.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;vr=vkBeginCommandBuffer(x.command,&bi);if(vr!=VK_SUCCESS){x.SetError("vkBeginCommandBuffer",vr);x.api=GraphicsApi::None;return false;}
  VkImageMemoryBarrier toDst{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};toDst.oldLayout=x.layouts[index];toDst.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;toDst.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toDst.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toDst.image=x.images[index];toDst.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};toDst.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
  vkCmdPipelineBarrier(x.command,x.layouts[index]==VK_IMAGE_LAYOUT_UNDEFINED?VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT:VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&toDst);
+#if defined(GPLATFORM_GPU_PROFILING)
  VkDebugUtilsLabelEXT frameLabel{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};frameLabel.pLabelName="Frame/Begin";if(x.beginDebugLabel&&x.endDebugLabel)x.beginDebugLabel(x.command,&frameLabel);
- VkDebugUtilsLabelEXT clearLabel{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};clearLabel.pLabelName="Present/Clear";if(x.beginDebugLabel)x.beginDebugLabel(x.command,&clearLabel);
+ VkDebugUtilsLabelEXT clearLabel{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};clearLabel.pLabelName="Present/Clear";if(x.beginDebugLabel&&x.endDebugLabel)x.beginDebugLabel(x.command,&clearLabel);
+#endif
  VkClearColorValue color{{r,g,b,a}};VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};vkCmdClearColorImage(x.command,x.images[index],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,&color,1,&range);
+#if defined(GPLATFORM_GPU_PROFILING)
  if(x.beginDebugLabel&&x.endDebugLabel)x.endDebugLabel(x.command);
- VkDebugUtilsLabelEXT presentLabel{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};presentLabel.pLabelName="Present";if(x.beginDebugLabel)x.beginDebugLabel(x.command,&presentLabel);
+ VkDebugUtilsLabelEXT presentLabel{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};presentLabel.pLabelName="Present";if(x.beginDebugLabel&&x.endDebugLabel)x.beginDebugLabel(x.command,&presentLabel);
+#endif
  VkImageMemoryBarrier toPresent{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};toPresent.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;toPresent.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;toPresent.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;toPresent.dstAccessMask=0;toPresent.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toPresent.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;toPresent.image=x.images[index];toPresent.subresourceRange=range;
- vkCmdPipelineBarrier(x.command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,0,nullptr,1,&toPresent);if(x.endDebugLabel){x.endDebugLabel(x.command);x.endDebugLabel(x.command);}vr=vkEndCommandBuffer(x.command);if(vr!=VK_SUCCESS){x.SetError("vkEndCommandBuffer",vr);x.api=GraphicsApi::None;return false;}
+#if defined(GPLATFORM_GPU_PROFILING)
+ if(x.beginDebugLabel&&x.endDebugLabel){x.endDebugLabel(x.command);x.endDebugLabel(x.command);}
+#endif
+ vkCmdPipelineBarrier(x.command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,0,nullptr,1,&toPresent);vr=vkEndCommandBuffer(x.command);if(vr!=VK_SUCCESS){x.SetError("vkEndCommandBuffer",vr);x.api=GraphicsApi::None;return false;}
  vr=vkResetFences(x.device,1,&x.fence);if(vr!=VK_SUCCESS){x.SetError("vkResetFences",vr);x.api=GraphicsApi::None;return false;}const VkPipelineStageFlags waitStage=VK_PIPELINE_STAGE_TRANSFER_BIT;VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};si.waitSemaphoreCount=1;si.pWaitSemaphores=&x.acquired;si.pWaitDstStageMask=&waitStage;si.commandBufferCount=1;si.pCommandBuffers=&x.command;si.signalSemaphoreCount=1;si.pSignalSemaphores=&x.presented[index];vr=vkQueueSubmit(x.queue,1,&si,x.fence);if(vr!=VK_SUCCESS){x.SetError("vkQueueSubmit",vr);x.api=GraphicsApi::None;return false;}
  VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&x.presented[index];pi.swapchainCount=1;pi.pSwapchains=&x.swapchain;pi.pImageIndices=&index;vr=vkQueuePresentKHR(x.queue,&pi);x.layouts[index]=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkQueuePresentKHR",vr);x.api=GraphicsApi::None;return false;}return true;
 }
