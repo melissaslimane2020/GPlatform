@@ -341,7 +341,13 @@ namespace
             ? L"Running Vulkan AOT compile, validation and reflection. Runtime GPU pipeline acceptance is not implied."
             : L"Preparing OpenGL ES 3.0 source artifacts. Driver compile/link is not performed by this host step.");
         SetWindowTextW(state.log, L"Shader build started. Diagnostics will appear here.");
-        SetTimer(state.window, TimerId, 200, nullptr);
+        if (!SetTimer(state.window, TimerId, 200, nullptr))
+        {
+            std::wstring cancelError;
+            (void)state.process.Cancel(&cancelError);
+            state.running = false;
+            SetStatus(state, L"Could not schedule shader process monitoring; the operation was cancelled.");
+        }
         }
         catch (const std::exception& error)
         {
@@ -518,8 +524,18 @@ void ShowAndroidShaderCompilerWindow(HWND owner, const std::filesystem::path& gp
         return;
     }
     g_state = std::make_unique<WindowState>();
-    g_state->root = gplatformRoot;
-    g_state->python = pythonExecutable;
+    try
+    {
+        g_state->root = std::filesystem::absolute(gplatformRoot).lexically_normal();
+        g_state->python = std::filesystem::absolute(pythonExecutable).lexically_normal();
+    }
+    catch (...)
+    {
+        g_state.reset();
+        MessageBoxW(owner, L"Could not normalize the GPlatform or Python path.",
+            L"GPlatform Android Shader Compiler", MB_OK | MB_ICONERROR);
+        return;
+    }
     const HWND window = CreateWindowExW(WS_EX_APPWINDOW, WindowClass,
         L"GPlatform Studio - Android Shader Compiler",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 980, 700,
