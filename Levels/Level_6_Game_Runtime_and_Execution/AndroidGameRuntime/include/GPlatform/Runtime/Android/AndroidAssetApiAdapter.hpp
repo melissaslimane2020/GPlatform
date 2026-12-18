@@ -2,6 +2,7 @@
 
 #include <GPlatform/Android/AndroidAssetProvider.h>
 #include <GPlatform/Runtime/Android/AndroidGameSessionApi.h>
+#include <cstdint>
 
 namespace GPlatform::Runtime::Android::AssetApiAdapter {
 
