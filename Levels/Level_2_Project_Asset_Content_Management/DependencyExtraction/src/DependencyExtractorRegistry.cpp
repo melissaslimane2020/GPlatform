@@ -662,8 +662,6 @@ namespace GPlatform::Project
             return false;
         }
 
-        bool NoDependencies(const std::filesystem::path&, const std::filesystem::path&, const DependencyExtractorRegistry::FileReadCallback&,std::stop_token,std::vector<AssetDependencyReference>&,std::string&)
-        { return true; }
     }
 
     DependencyExtractorRegistry::DependencyExtractorRegistry()
