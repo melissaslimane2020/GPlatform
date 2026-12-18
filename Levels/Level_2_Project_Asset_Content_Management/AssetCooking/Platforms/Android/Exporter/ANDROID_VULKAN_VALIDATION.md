@@ -60,7 +60,7 @@ Verification checks the whole archive hash, ZIP integrity, each locked ABI binar
 
 ## Begin and restore a per-app local-storage session
 
-The target app must already be installed and debuggable. Select one explicit,
+The target app must already be installed, debuggable, and stopped (not running). Select one explicit,
 authorized ADB serial. The tool rejects unsupported Android versions, devices
 without a matching locked ABI, non-debuggable targets, and a pre-existing
 `libVkLayer_khronos_validation.so` in the app's private directory (it will not
@@ -84,7 +84,7 @@ copy is removed after staging. The raw device serial is not stored; the sidecar
 contains a SHA-256 serial reference. Session files are rejected inside the
 generated project/source tree.
 
-End restores each previous value (or deletes keys that were previously unset),
+Close the target app before End. End restores each previous value (or deletes keys that were previously unset),
 verifies the read-back state, and removes only the private layer library copied
 by that session. If provisioning or restoration is interrupted, the session
 remains marked for cleanup; retry `end` with the same physical device serial.
