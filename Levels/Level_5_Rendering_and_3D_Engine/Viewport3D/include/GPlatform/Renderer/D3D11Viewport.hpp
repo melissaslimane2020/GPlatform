@@ -15,6 +15,7 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <memory>
+#include <cstdint>
 #include <mutex>
 #include <array>
 #include <functional>
@@ -59,12 +60,14 @@ namespace GPlatform::Renderer
         [[nodiscard]] bool IsReady() const noexcept { return m_core.IsReady(); }
 
     private:
+        friend struct D3D11ViewportTestAccess;
         static LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
         [[nodiscard]] bool CreateDeviceAndSwapChain() noexcept;
         HWND m_window = nullptr;
         D3D11RenderCore m_core;
         D3D11SceneRenderer m_sceneRenderer;
         D3D11VideoFramePresenter m_videoPresenter;
+        std::uint64_t m_deviceResourceCallbackId = 0;
         std::mutex m_videoFrameMutex;
         std::shared_ptr<const Media::DecodedSample> m_pendingVideoFrame;
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_editorOverlayConstantBuffer;
