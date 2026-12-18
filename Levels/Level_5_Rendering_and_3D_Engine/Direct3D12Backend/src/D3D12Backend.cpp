@@ -66,7 +66,7 @@ bool D3D12Backend::WaitForFence(std::uint64_t value,std::uint32_t timeout) noexc
   const auto now=std::chrono::steady_clock::now();
   if(now>=deadline) return false;
   const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-now).count();
-  const DWORD wait=static_cast<DWORD>((remaining>(std::numeric_limits<DWORD>::max)())?(std::numeric_limits<DWORD>::max)():remaining);
+  const DWORD wait=static_cast<DWORD>((remaining>static_cast<long long>((std::numeric_limits<DWORD>::max)()))?(std::numeric_limits<DWORD>::max)():remaining);
   if(WaitForSingleObject(m_fenceEvent,wait)!=WAIT_OBJECT_0) return false;
  }
  return true;
