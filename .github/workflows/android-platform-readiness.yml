@@ -98,15 +98,37 @@ jobs:
         shell: bash
         run: |
           set +e
-          VCPKG_ROOT="${VCPKG_INSTALLATION_ROOT:-/usr/local/share/vcpkg}"
-          VCPKG="$VCPKG_ROOT/vcpkg"
-          if [ ! -x "$VCPKG" ]; then
+          BASELINE="$(python -c 'import json; print(json.load(open("vcpkg-configuration.json", encoding="utf-8"))["default-registry"]["baseline"])')"
+          if ! [[ "$BASELINE" =~ ^[0-9a-fA-F]{40}$ ]]; then
             echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
-            echo "The GitHub runner does not provide an executable vcpkg at $VCPKG." > "$REPORT_DIR/miniaudio-dependency.log"
+            echo "vcpkg-configuration.json does not provide a pinned 40-character registry baseline." > "$REPORT_DIR/miniaudio-dependency.log"
             cat "$REPORT_DIR/miniaudio-dependency.log"
             exit 0
           fi
-          INSTALL_ROOT="$RUNNER_TEMP/gplatform-vcpkg"
+          VCPKG_ROOT="$RUNNER_TEMP/gplatform-vcpkg-$BASELINE"
+          rm -rf "$VCPKG_ROOT"
+          mkdir -p "$VCPKG_ROOT"
+          git init --object-format=sha1 "$VCPKG_ROOT" > "$REPORT_DIR/vcpkg-bootstrap.log" 2>&1
+          git -C "$VCPKG_ROOT" remote add origin https://github.com/microsoft/vcpkg >> "$REPORT_DIR/vcpkg-bootstrap.log" 2>&1
+          git -C "$VCPKG_ROOT" fetch --depth 1 origin "$BASELINE" >> "$REPORT_DIR/vcpkg-bootstrap.log" 2>&1
+          git -C "$VCPKG_ROOT" checkout --detach FETCH_HEAD >> "$REPORT_DIR/vcpkg-bootstrap.log" 2>&1
+          ACTUAL_BASELINE="$(git -C "$VCPKG_ROOT" rev-parse HEAD 2>/dev/null)"
+          if [ "$ACTUAL_BASELINE" != "$BASELINE" ] || ! git -C "$VCPKG_ROOT" cat-file -e "$BASELINE:versions/baseline.json"; then
+            echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
+            echo "Could not verify the exact vcpkg registry baseline $BASELINE." > "$REPORT_DIR/miniaudio-dependency.log"
+            cat "$REPORT_DIR/vcpkg-bootstrap.log" >> "$REPORT_DIR/miniaudio-dependency.log" || true
+            cat "$REPORT_DIR/miniaudio-dependency.log"
+            exit 0
+          fi
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics >> "$REPORT_DIR/vcpkg-bootstrap.log" 2>&1
+          VCPKG="$VCPKG_ROOT/vcpkg"
+          if [ ! -x "$VCPKG" ]; then
+            echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
+            echo "Pinned vcpkg bootstrap did not produce an executable." > "$REPORT_DIR/miniaudio-dependency.log"
+            cat "$REPORT_DIR/vcpkg-bootstrap.log" >> "$REPORT_DIR/miniaudio-dependency.log" || true
+            exit 0
+          fi
+          INSTALL_ROOT="$RUNNER_TEMP/gplatform-vcpkg-installed"
           "$VCPKG" install miniaudio --triplet x64-linux --classic --x-install-root="$INSTALL_ROOT" \
             > "$REPORT_DIR/miniaudio-vcpkg.log" 2>&1
           code=$?
@@ -125,7 +147,8 @@ jobs:
             echo "status=PASS" >> "$GITHUB_OUTPUT"
           }
           sha256sum "$HEADER" > "$REPORT_DIR/miniaudio-header.sha256"
-          "$VCPKG" list miniaudio --x-install-root="$INSTALL_ROOT" >> "$REPORT_DIR/miniaudio-vcpkg.log" 2>&1 || true
+          echo "Pinned vcpkg baseline: $BASELINE" >> "$REPORT_DIR/miniaudio-vcpkg.log"
+          "$VCPKG" list --x-install-root="$INSTALL_ROOT" >> "$REPORT_DIR/miniaudio-vcpkg.log" 2>&1 || true
           exit 0
 
       - name: Resolve Android toolchain and inspect project contract
