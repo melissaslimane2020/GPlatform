@@ -50,6 +50,8 @@ if(ENGINE_BUILD_TESTS AND TARGET Engine::Engine)
         if(test_case STREQUAL "LifecycleOrchestrationTests")
             add_test(NAME lifecycleorchestration_pending_shutdown
                 COMMAND lifecycleorchestration pending-shutdown)
+            add_test(NAME lifecycleorchestration_pending_init_failure
+                COMMAND lifecycleorchestration pending-init-failure)
         endif()
     endforeach()
     add_executable(core_engine_runtime_integration Tests/Integration/RuntimeIntegrationTests.cpp)
