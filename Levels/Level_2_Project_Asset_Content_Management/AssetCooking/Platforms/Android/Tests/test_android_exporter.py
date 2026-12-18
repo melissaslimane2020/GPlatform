@@ -442,6 +442,7 @@ class AndroidExporterTests(unittest.TestCase):
             "name": source.name,
             "path": "arm64-v8a/" + source.name,
             "sha256": hashlib.sha256(payload).hexdigest(),
+            "sizeBytes": len(payload),
             "role": "renderer",
             "ownerLevel": 5,
         })
