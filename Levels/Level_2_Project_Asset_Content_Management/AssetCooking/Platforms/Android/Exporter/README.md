@@ -269,6 +269,12 @@ does not claim that LLDB attach, source stepping, JNI lifecycle debugging or a
 physical-device session succeeded merely because the project was generated or
 the LLDB executable was found.
 
+The Android build report also exposes a `debugger` object for Level 10:
+host LLDB readiness, per-ABI `lldb-server` availability, ADB tool readiness,
+symbol-manifest status, and explicit `not-run` states for device attach and
+source-level breakpoints. A green host-tool check must never be displayed as a
+successful native debug session.
+
 For post-mortem triage, resolve the NDK path from the toolchain report and run
 that NDK's `ndk-stack` against a tombstone/logcat dump using the matching
 unstripped library directory. Preserve the original tombstone and record the
