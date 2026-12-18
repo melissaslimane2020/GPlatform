@@ -314,7 +314,7 @@ class ProfilingContracts(unittest.TestCase):
                     "surfaceFramePresented", "runtimeReady", "smokeTestPassed")},
                 "artifact": {
                     "variant": "profile", "sha256": build["artifactSha256"],
-                    "metadata": {"applicationId": "com.example.game"},
+                    "metadata": {"packageId": "com.example.game"},
                     "buildProvenance": {
                         "buildId": build["buildId"], "exportId": build["exportId"],
                         "variant": "profile", "artifactSha256": build["artifactSha256"],
