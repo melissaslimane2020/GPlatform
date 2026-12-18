@@ -230,6 +230,23 @@ int main()
         assert(dependencies.empty());
     }
 
+    // Type/extension mismatches are rejected for every registered format.
+    // In particular, Texture is not a blanket no-op for arbitrary file types.
+    for (const auto& [name, type] : std::vector<std::pair<std::string, AssetType>>{
+        { "wrong-model.txt", AssetType::Model },
+        { "wrong-material.png", AssetType::Material },
+        { "wrong-shader.mp4", AssetType::Shader },
+        { "wrong-texture.mtl", AssetType::Texture }
+    })
+    {
+        std::ofstream(root / name) << "not the declared asset format";
+        dependencies = { { "stale.bin", "stale" } };
+        error.clear();
+        assert(!registry.Extract(type, root, root / name, dependencies, error));
+        assert(error.find("Unsupported") != std::string::npos);
+        assert(dependencies.empty());
+    }
+
     // Every built-in asset category has an explicit registration policy:
     // Model, Material, Shader, Texture are supported; the remaining categories
     // fail closed rather than being silently treated as dependency-free.
