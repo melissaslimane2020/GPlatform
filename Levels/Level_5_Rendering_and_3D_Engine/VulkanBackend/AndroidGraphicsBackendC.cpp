@@ -22,7 +22,8 @@ int32_t gplatform_android_renderer_create_gles_program(GpAndroidRendererHandle h
     const char* expected_vertex_sha256, const char* expected_fragment_sha256, uint32_t* program, char* diagnostic, uint32_t diagnostic_capacity, uint32_t* required_bytes) {
     auto* backend = static_cast<AndroidGraphicsBackend*>(handle);
     return backend && backend->CompileOpenGLESProgram(vertex_source, vertex_bytes, fragment_source,
-        fragment_bytes, program, diagnostic, diagnostic_capacity, required_bytes) ? 1 : 0;
+        fragment_bytes, expected_vertex_sha256, expected_fragment_sha256, program,
+        diagnostic, diagnostic_capacity, required_bytes) ? 1 : 0;
 }
 void gplatform_android_renderer_destroy_gles_program(GpAndroidRendererHandle handle, uint32_t program) {
     if (auto* backend = static_cast<AndroidGraphicsBackend*>(handle)) backend->DestroyOpenGLESProgram(program);
