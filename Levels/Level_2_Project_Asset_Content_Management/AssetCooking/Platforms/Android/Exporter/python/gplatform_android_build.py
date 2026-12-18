@@ -12,10 +12,12 @@ import struct
 import subprocess
 import sys
 import time
+import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
 from gplatform_android_toolchain import ToolchainError, resolve_toolchain
+from gplatform_android_symbols import SymbolError, build_manifest as build_native_symbol_manifest
 
 class BuildError(RuntimeError):
     pass
@@ -63,6 +65,35 @@ def _sha256(path: Path) -> str:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+def _write_native_symbol_manifest(project: Path, report_dir: Path, artifact_report: dict,
+                                   manifest: dict, variant: str, symbol_archive: Path | None) -> dict:
+    source_revision = manifest.get("sourceRevision")
+    require(isinstance(source_revision, str) and re.fullmatch(
+        r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", source_revision) is not None,
+        "Native symbol manifest requires the exact sourceRevision used for this export")
+    libraries_root = project / "app/src/main/jniLibs"
+    symbols_root = symbol_archive if symbol_archive else libraries_root
+    require(libraries_root.is_dir(), "Staged ABI-scoped native libraries are missing; cannot create LLDB symbol manifest")
+    try:
+        symbol_manifest = build_native_symbol_manifest(
+            libraries_root, symbols_root, variant=variant,
+            source_revision=source_revision, export_id=manifest["exportId"],
+            artifact_sha256=artifact_report["sha256"])
+    except (SymbolError, OSError, ValueError, KeyError) as exc:
+        raise BuildError(f"Native symbol integrity gate failed: {exc}") from exc
+    destination = report_dir / f"native-symbol-manifest-{variant}.json"
+    temporary = destination.with_suffix(destination.suffix + ".tmp")
+    temporary.write_text(json.dumps(symbol_manifest, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    temporary.replace(destination)
+    return {
+        "status": "build-id-and-dwarf-verified",
+        "manifestPath": str(destination.resolve()),
+        "manifestSha256": _sha256(destination),
+        "artifactSha256": artifact_report["sha256"],
+        "nativeArtifactCount": len(symbol_manifest["nativeArtifacts"]),
+        "abiInventory": symbol_manifest["abiInventory"]
+    }
 
 def _elf_load_alignment(path: Path) -> list[int]:
     """Return PT_LOAD p_align values for little-endian ELF32/ELF64 shared objects."""
@@ -547,9 +578,15 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
                 f"Release native debug-symbol archive is not a valid ZIP: {symbol_archives[0]}")
         with zipfile.ZipFile(symbol_archives[0]) as symbols_zip:
             require(symbols_zip.testzip() is None, "Release native debug-symbol archive is corrupt")
+    require(variant != "release" or len(symbol_archives) == 1,
+            "Release symbol manifest requires exactly one AGP FULL native-symbol archive")
+    native_symbol_report = _write_native_symbol_manifest(
+        project, report_dir, artifact_report, manifest, variant,
+        symbol_archives[0] if variant == "release" else None)
     symbols_report = {
         "status": "archive-found" if symbol_archives else
-                  ("not-emitted-by-this-AGP-task" if variant == "debug" else "missing"),
+                  ("debug-symbols-from-staged-unstripped-libraries" if variant == "debug" else "missing"),
+        "symbolManifest": native_symbol_report,
         "archives": [{"path": str(item.resolve()), "sizeBytes": item.stat().st_size,
                       "sha256": _sha256(item)} for item in symbol_archives],
         "mustRemainPairedWithArtifactSha256": artifact_report["sha256"],
