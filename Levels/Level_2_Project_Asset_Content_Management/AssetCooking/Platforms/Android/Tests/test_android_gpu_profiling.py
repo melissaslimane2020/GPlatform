@@ -73,6 +73,7 @@ class ProfilingContracts(unittest.TestCase):
             trace_path.write_bytes(b"trace payload")
             agi.atomic_json(session_path, {
                 "schema": agi.SCHEMA, "sessionId": "s1", "status": "prepared",
+                "driverValidation": {"status": "passed"}, "captureReady": True,
                 "capture": {}, "artifacts": {},
             })
             result = agi.complete_session(session_path, trace_path, 42)
@@ -81,6 +82,35 @@ class ProfilingContracts(unittest.TestCase):
             self.assertEqual(result["artifacts"]["trace"]["sha256"], agi.sha256_file(trace_path))
             self.assertEqual(agi.load_session(session_path)["status"], "trace-ready")
 
+
+    def test_complete_requires_recorded_driver_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session_path = root / "session.json"
+            trace_path = root / "trace"
+            trace_path.write_bytes(b"x")
+            agi.atomic_json(session_path, {
+                "schema": agi.SCHEMA, "sessionId": "s1", "capture": {}, "artifacts": {},
+                "driverValidation": {"status": "not-performed"}, "captureReady": False,
+            })
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi.complete_session(session_path, trace_path)
+        self.assertEqual(error.exception.code, "DriverValidationRequired")
+
+    def test_record_driver_validation_requires_notes_and_updates_readiness(self):
+        with tempfile.TemporaryDirectory() as directory:
+            session_path = Path(directory) / "session.json"
+            agi.atomic_json(session_path, {
+                "schema": agi.SCHEMA, "sessionId": "s1", "status": "prepared",
+                "driverValidation": {"status": "not-performed"}, "captureReady": False,
+            })
+            with self.assertRaises(agi.ProfilingError):
+                agi.record_driver_validation(session_path, "passed", "")
+            result = agi.record_driver_validation(session_path, "passed", "AGI device validation passed on reference device.")
+        self.assertEqual(result["status"], "ready")
+        self.assertTrue(result["captureReady"])
+        self.assertEqual(result["driverValidation"]["method"], "operator-attested-in-AGI")
+
     def test_complete_rejects_empty_trace(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -88,7 +118,8 @@ class ProfilingContracts(unittest.TestCase):
             trace_path = root / "empty.trace"
             trace_path.touch()
             agi.atomic_json(session_path, {
-                "schema": agi.SCHEMA, "sessionId": "s1", "capture": {}, "artifacts": {},
+                "schema": agi.SCHEMA, "sessionId": "s1", "driverValidation": {"status": "passed"},
+                "captureReady": True, "capture": {}, "artifacts": {},
             })
             with self.assertRaises(agi.ProfilingError):
                 agi.complete_session(session_path, trace_path)
