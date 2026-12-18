@@ -151,13 +151,17 @@ namespace
 
         SystemScheduler scheduler;
         std::size_t visited = 0;
+        const auto updateCursor = world.GetChangeCursor();
         scheduler.RegisterSystem("structural-mutation", 0,
             [&](World& target, float)
             {
                 target.ForEach<TickComponent>([&](EntityId id, TickComponent& tick)
                 {
                     ++visited;
-                    ++tick.value;
+                    const bool updated = target.UpdateComponent<TickComponent>(id,
+                        [](TickComponent& component) { ++component.value; });
+                    Require(updated && tick.value == 1,
+                        "Managed component update during iteration was not applied.");
                     if (id == first)
                     {
                         target.AddComponent<AddedDuringUpdate>(first, AddedDuringUpdate{7});
@@ -183,6 +187,15 @@ namespace
         Require(world.EntityCount() == 3, "Entity creation/destruction during update was inconsistent.");
         Require(world.ComponentCount<TickComponent>() == 2,
             "Component pool count is inconsistent after structural update.");
+        const auto updateBatch = world.ReadChangesSince(updateCursor);
+        bool updateWasJournaled = false;
+        for (const auto& change : updateBatch.changes)
+            if (change.kind == WorldChangeKind::ComponentUpdated
+                && change.component == std::type_index(typeid(TickComponent))
+                && change.entity.id == first)
+                updateWasJournaled = true;
+        Require(updateBatch.complete && updateWasJournaled,
+            "Managed component update was not recorded in the world change journal.");
 
         World queried;
         const auto queryFirst = queried.CreateEntity("query-first");
