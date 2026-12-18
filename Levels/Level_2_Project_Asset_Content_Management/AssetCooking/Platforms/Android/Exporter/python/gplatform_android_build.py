@@ -245,6 +245,12 @@ def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str
                 shell_true = True
                 break
         profileable = shell_true
+        if expected_profileable:
+            require(len(profileable_nodes) == 1 and shell_true,
+                    "Profile APK must contain exactly one <profileable android:shell=\"true\" /> element in the merged manifest")
+        else:
+            require(not profileable_nodes,
+                    "Debug/Release APK must not contain a profileable element in the merged manifest")
         require(profileable is expected_profileable,
                 f"Packaged profileable manifest policy mismatch: expected shell profileable={expected_profileable}, got {profileable}")
     actual_permissions = sorted(set(re.findall(
