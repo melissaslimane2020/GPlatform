@@ -47,5 +47,5 @@ if(BUILD_TESTING)
     add_test(NAME GPlatform.AndroidVulkanValidationContract
         COMMAND GPlatformAndroidVulkanValidationContractTests)
     set_tests_properties(GPlatform.AndroidVulkanValidationContract PROPERTIES
-        LABELS "android;vulkan;validation;abi;contract" TIMEOUT 30)
+        LABELS "android;vulkan;opengles;shader;validation;abi;contract" TIMEOUT 30)
 endif()
