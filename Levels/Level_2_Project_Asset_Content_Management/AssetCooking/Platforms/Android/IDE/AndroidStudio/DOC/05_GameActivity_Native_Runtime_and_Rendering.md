@@ -15,10 +15,11 @@
 - يستخدم مولّد Level 2 اعتماد AndroidX GameActivity 4.4.2 وPrefab static library.
 - Java Activity تحمّل `gplatform_android_game`.
 - تم تصحيح Manifest generator لإضافة `android.app.lib_name=gplatform_android_game` داخل Activity، حتى يتطابق اسم native library الذي يتوقعه GameActivity مع اسم CMake.
-- GameActivity host المولّد ما زال lifecycle shell. لا يدّعي تشغيل لعبة قابلة للعب، ولا ينشئ حالياً GameSessionController أو renderer/audio/asset provider فعلياً.
+- GameActivity host المولّد يحمّل `libgplatform_renderer.so` و`libgplatform_audio.so` عبر C ABI versioned، ويربط نافذة GameActivity وvsync بعملية clear/present في Level 5، ويربط resume/pause/focus بمحرك Level 7.
+- المضيف لا ينشئ حالياً GameSessionController ولا يحمّل Project/Scene/Timeline/Asset Provider من Level 2. الإطار المعروض حالياً لون مسح فقط، وليس مشهداً ثلاثي الأبعاد أو لعبة قابلة للعب.
 - Level 6 أصبح يملك `AndroidHostCoordinator` كعقد composition قابل للاختبار، لكنه لم يُربط بعد بمصدر GameActivity المولّد.
-- Level 5 أضاف مسار Android native surface bring-up: Vulkan surface/swapchain transfer-clear/present مع fallback إلى EGL/OpenGL ES 3 عندما لا تتوفر قدرات Vulkan المطلوبة لهذا المسار. هذا ليس بعد scene renderer أو 3D pipeline.
-- Level 7 أضاف `AndroidAudioDevice` الذي يكيّف lifecycle interruptions إلى AudioEngine الحالي. لا يضيف mixer ثانياً ولا يختار Oboe بجانب miniaudio.
+- Level 5 أضاف مسار Android native surface bring-up: Vulkan surface/swapchain transfer-clear/present مع fallback إلى EGL/OpenGL ES 3 عندما لا تتوفر قدرات Vulkan المطلوبة لهذا المسار. يستهلكه GameActivity host فعلياً عبر C ABI، لكنه ليس بعد scene renderer أو 3D pipeline.
+- Level 7 أضاف `AndroidAudioDevice` و`libgplatform_audio.so` C ABI؛ GameActivity host يرسل إليه pause/resume/focus. لا يضيف mixer ثانياً ولا يختار Oboe بجانب miniaudio.
 - Level 2 يملك توليد Gradle project وmanifest/assets/native libraries، لكن يجب ألا يرفع `playableRuntimeReady` قبل تركيب العقود واختبارها فعلياً.
 
 ## 3. Level 6 Runtime وGameActivity Host
