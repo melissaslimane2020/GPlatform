@@ -1,21 +1,24 @@
 # Android Build System
 
-The build system turns an exported game package and selected native runtime artifacts into a standalone Android application project.
+The Level 2 generator creates a standalone Android application project from the versioned export manifest. Gradle/AGP own Android project configuration and packaging; NDK/CMake compile the per-ABI native host and selected runtime libraries.
 
-## Pipeline
-1. Validate export manifest and toolchain report.
-2. Stage the versioned application template.
-3. Place cooked game data under the app asset/package contract.
-4. Resolve native runtime libraries for every requested ABI.
-5. Configure CMake with the NDK-provided Android toolchain file.
-6. Invoke the Gradle Wrapper with explicit variant and output settings.
-7. Inspect APK/AAB contents, ABI coverage, manifest, and signing state.
-8. Write a machine-readable build report.
+## Generated project pipeline
 
-## Subdirectories
-- `AndroidProject/`: generated-project layout contract.
-- `GradleScripts/`: pinned Gradle/AGP configuration templates.
-- `CMake/`: Android native target configuration and ABI rules.
-- `Packaging/`: APK/AAB validation and signing boundaries.
+1. Validate gplatform.android-export.v1 and all project/runtime/renderer/toolchain fields.
+2. Verify asset dependency closure, native libraries and shader artifacts using SHA-256 and byte-size records.
+3. Reject path traversal, symlink escape, missing dependencies, renderer/shader mismatch and ABI-map mismatch.
+4. Stage the application project atomically from the versioned generator template.
+5. Copy cooked assets and shader artifacts to app/src/main/assets; copy native libraries to app/src/main/jniLibs/<abi>.
+6. Generate the GameActivity Java entry, Android Manifest, Gradle/AGP build scripts and NDK CMake imported-library map.
+7. Write a device-side runtime manifest and shader manifest for Level 6/5/7 consumers.
+8. Report toolchain readiness, Gradle Wrapper status, integration roles and generated-project status.
 
-Generated projects must build independently of the GPlatform editor checkout. Build scripts must not trigger GitHub Actions or other repository workflows.
+## Build and wrapper
+
+The generator bootstraps the pinned Gradle Wrapper by invoking a locally installed Gradle executable when available. If Gradle is absent, it records bootstrap-required rather than inventing a wrapper JAR. Android Studio remains optional; command-line builds use the generated Gradle Wrapper after bootstrap.
+
+CMake consumes the Android NDK toolchain selected by AGP. Runtime/renderer/audio libraries are mapped per ABI and are not copied across ABI boundaries. The generated project must not rely on the GPlatform editor checkout.
+
+## Packaging boundary
+
+APK/AAB inspection, signing, ELF page alignment, package identity and device deployment are later build/export stages. Project generation does not claim those stages passed. Build scripts must not trigger GitHub Actions or repository workflows.
