@@ -49,3 +49,9 @@ provisioning, and reversible session cleanup. They do not yet provide runtime
 profile selection or a live diagnostics stream; the Level 5/6 runtime status
 API is available, but connecting it to the editor report view remains an
 acceptance item.
+
+## Android Shader Compiler window
+
+The Android Devices & Performance Analysis window now opens a dedicated Shader Compiler window. It launches the Level 2 Vulkan AOT pipeline or the OpenGL ES 3.0 source-preparation pipeline asynchronously, with manifest/output/cache/NDK/toolchain-lock selection, cancellation and operation logs.
+
+The result view checks the report schema and status before presenting success. Vulkan status means host glslc compilation, SPIR-V validation and reflection completed; it does not claim target-device pipeline creation. GLES status means source-policy preparation only and explicitly states that the GLES driver compile/link step remains required. The view reports compiler/source-cooker version, target, artifact count, cache hits and total duration. It rejects missing, stale or malformed reports rather than inferring success from process exit alone.
