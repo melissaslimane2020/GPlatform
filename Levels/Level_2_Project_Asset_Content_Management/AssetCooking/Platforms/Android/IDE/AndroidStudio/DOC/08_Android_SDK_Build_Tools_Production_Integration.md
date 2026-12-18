@@ -86,6 +86,7 @@ Build Tools Resolver يفحص `source.properties` قبل اعتماد المجل
 AAB يوقع عبر مسار Gradle/AGP ويفحص عبر `jarsigner` و`keytool`. بعد التحقق من شهادة AAB، يتطلب مسار AAB في أداة Level 2 إعداد bundletool صريحاً:
 
 - متغير البيئة `GPLATFORM_ANDROID_BUNDLETOOL` يشير إلى bundletool JAR أو executable موثوق.
+- متغير `GPLATFORM_ANDROID_BUNDLETOOL_VERSION` يثبت رقم الإصدار المتوقع؛ يتحقق Level 2 من خرج `bundletool version` ويرفض أي اختلاف.
 - لا يثبت GPlatform bundletool ولا يخمن إصداره ولا ينزله تلقائياً.
 - تنفذ الأداة `bundletool build-apks --mode=universal` لإنتاج APK set.
 - يتحقق Level 2 من سلامة ملف `.apks`، ويستخرج `universal.apk`، ثم يعيد فحوص APK البنيوية والتوقيع والمحاذاة وDEX وABI وELF.
