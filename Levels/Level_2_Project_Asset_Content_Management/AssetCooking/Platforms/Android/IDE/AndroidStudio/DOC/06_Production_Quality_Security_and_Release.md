@@ -28,9 +28,10 @@
 
 - Release build يتطلب signingPolicy من نوع external. يرفض build gate سياسات debug وunsigned.
 - تمرر بيانات الاعتماد عبر بيئة البناء الآمنة/Secret Manager إلى Gradle. لا تكتب القيم السرية في Gradle scripts أو command lines أو logs.
-- يجب أن يحتوي build section في gplatform-export-manifest.json على:
+- يجب أن يحتوي Android profile وbuild section في gplatform-export-manifest.json على:
   - expectedSigningCertificateSha256: بصمة SHA-256 للشهادة المعتمدة، 64 خانة hex دون فواصل.
   - signingPolicy: external.
+  - sourceRevision: Git commit object ID ثابت بطول 40 أو 64 خانة hex، وليس اسم فرع متحركاً.
 - يجب أن تطابق شهادة APK المستخرجة من apksigner أو شهادة AAB المستخرجة من keytool البصمة المثبتة. صلاحية التوقيع وحدها لا تكفي إذا كانت الشهادة غير معتمدة.
 - احتفظ بمفتاح الرفع/التوقيع في بيئة محمية مع صلاحيات وصول محدودة، وطبق تدوير المفاتيح وإجراءات الاستعادة وفق سياسة المؤسسة.
 - قبل النشر، راجع applicationId وversionCode وversionName وبصمة الشهادة ومصدر البناء. أي اختلاف غير معتمد يمنع النشر.
