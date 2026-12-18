@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -19,6 +20,66 @@ namespace GPlatform::Scene
     class SceneRuntimeSynchronization final
     {
     public:
+        // Move-only ownership handle. Closing is safe from any thread and waits
+        // for an already-running callback to finish. The weak state prevents a
+        // handle from extending or dereferencing the dispatcher's lifetime.
+        class Subscription final
+        {
+        public:
+            Subscription() = default;
+            Subscription(const Subscription&) = delete;
+            Subscription& operator=(const Subscription&) = delete;
+
+            Subscription(Subscription&& other) noexcept
+                : m_state(std::move(other.m_state)), m_id(std::exchange(other.m_id, 0)) {}
+
+            Subscription& operator=(Subscription&& other) noexcept
+            {
+                if (this != &other)
+                {
+                    Close();
+                    m_state = std::move(other.m_state);
+                    m_id = std::exchange(other.m_id, 0);
+                }
+                return *this;
+            }
+
+            ~Subscription() { Close(); }
+
+            void Close() noexcept
+            {
+                if (auto state = m_state.lock())
+                {
+                    try
+                    {
+                        std::lock_guard<std::recursive_mutex> callbackLock(state->callbackMutex);
+                        state->active.store(false, std::memory_order_release);
+                    }
+                    catch (...) {}
+                }
+                m_state.reset();
+                m_id = 0;
+            }
+
+            [[nodiscard]] bool IsOpen() const noexcept
+            {
+                const auto state = m_state.lock();
+                return state && state->active.load(std::memory_order_acquire);
+            }
+
+            [[nodiscard]] std::uint64_t Id() const noexcept { return m_id; }
+            explicit operator bool() const noexcept { return IsOpen(); }
+
+        private:
+            friend class SceneRuntimeSynchronization;
+            Subscription(std::uint64_t id,
+                const std::shared_ptr<SceneRuntimeSyncDispatcher::SubscriptionState>& state) noexcept
+                : m_state(state), m_id(id) {}
+
+            std::weak_ptr<SceneRuntimeSyncDispatcher::SubscriptionState> m_state;
+            std::uint64_t m_id = 0;
+        };
+
         using Consumer = SceneRuntimeSyncDispatcher::Consumer;
         using SnapshotProvider = SceneRuntimeSyncDispatcher::SnapshotProvider;
         using RetentionPolicy = SceneRuntimeSyncRetentionPolicy;
@@ -38,6 +99,17 @@ namespace GPlatform::Scene
             const ConsumerOptions& options = {})
         {
             return m_dispatcher.RegisterConsumer(std::move(name), std::move(callback), options);
+        }
+
+        // Prefer Subscribe for scoped ownership. The legacy ID-based API
+        // remains available for callers that explicitly manage registration.
+        [[nodiscard]] Subscription Subscribe(std::string name, Consumer callback,
+            const ConsumerOptions& options = {})
+        {
+            std::shared_ptr<SceneRuntimeSyncDispatcher::SubscriptionState> state;
+            const auto id = m_dispatcher.RegisterConsumer(
+                std::move(name), std::move(callback), options, &state);
+            return Subscription(id, state);
         }
 
         [[nodiscard]] bool UnregisterConsumer(std::uint64_t id)
