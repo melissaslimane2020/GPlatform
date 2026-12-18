@@ -41,6 +41,7 @@ endif()
 
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_exporter.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compose_android_export_manifest.py"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/AndroidExporter")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-export-manifest.v1.schema.json"
