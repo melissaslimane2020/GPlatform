@@ -292,6 +292,49 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
         result["zipAlignment"] = "16KiB-verified"
     return result
 
+def _build_and_verify_aab_apk_set(bundle: Path, *, project: Path, manifest: dict,
+                                   tools: dict, env: dict, timeout: int) -> dict:
+    """Use an explicitly configured bundletool to materialize and inspect a universal APK set."""
+    bundletool = env.get("GPLATFORM_ANDROID_BUNDLETOOL")
+    require(bundletool, "AAB verification requires GPLATFORM_ANDROID_BUNDLETOOL pointing to the approved bundletool JAR or executable")
+    bundletool_path = Path(bundletool).expanduser().resolve()
+    require(bundletool_path.is_file(), f"Configured bundletool does not exist: {bundletool_path}")
+    java = tools.get("java")
+    require(java and Path(java).is_file(), "AAB APK-set generation requires the resolved JDK java executable")
+    command_prefix = ([str(java), "-jar", str(bundletool_path)]
+                      if bundletool_path.suffix.lower() == ".jar" else [str(bundletool_path)])
+    report_dir = project / "build-report" / "bundle-apks"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    apks_path = report_dir / (bundle.stem + ".apks")
+    command = command_prefix + ["build-apks", f"--bundle={bundle}", f"--output={apks_path}",
+                                "--mode=universal", "--overwrite"]
+    process = _run(command, cwd=project, env=env, timeout=timeout)
+    details = (process.stdout + process.stderr)[-8000:]
+    require(process.returncode == 0, "bundletool failed to generate APK set: " + details)
+    require(apks_path.is_file() and zipfile.is_zipfile(apks_path),
+            "bundletool did not produce a valid .apks archive")
+    with zipfile.ZipFile(apks_path) as archive:
+        bad = archive.testzip()
+        require(bad is None, f"Corrupt bundletool APK-set entry: {bad}")
+        universal = [name for name in archive.namelist()
+                     if name == "universal.apk" or name.endswith("/universal.apk")]
+        require(len(universal) == 1, f"Expected exactly one universal.apk in APK set; found {len(universal)}")
+        apk_bytes = archive.read(universal[0])
+    apk_path = report_dir / (bundle.stem + "-universal.apk")
+    apk_path.write_bytes(apk_bytes)
+    apk_report = inspect_artifact(apk_path, kind="apk", project=project, manifest=manifest,
+                                  tools=tools, env=env, timeout=timeout)
+    return {
+        "status": "generated-and-verified",
+        "bundletool": str(bundletool_path),
+        "apkSet": {"path": str(apks_path.resolve()), "sizeBytes": apks_path.stat().st_size,
+                   "sha256": _sha256(apks_path)},
+        "universalApk": apk_report,
+        "installation": "not-run",
+        "diagnostic": "The universal APK was structurally inspected, signature-verified and zipalign-checked; device installation and runtime smoke testing remain separate gates."
+    }
+
+
 def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
           timeout: int = 1800, abi: str | None = None) -> dict:
     project = project_dir.resolve(strict=True)
@@ -371,6 +414,7 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     require(all(tools.values()), "Resolved Android Build Tools executable paths are incomplete")
     tools["jarsigner"] = str(Path(jdk) / "bin" / ("jarsigner.exe" if os.name == "nt" else "jarsigner"))
     tools["keytool"] = str(Path(jdk) / "bin" / ("keytool.exe" if os.name == "nt" else "keytool"))
+    tools["java"] = str(Path(jdk) / "bin" / ("java.exe" if os.name == "nt" else "java"))
     artifact_report = inspect_artifact(artifact_path, kind=kind, project=project, manifest=manifest,
                                        tools=tools, env=env, timeout=timeout)
     if variant == "release":
@@ -379,6 +423,9 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
         require(actual == expected,
                 "Release signing certificate mismatch: artifact signer does not match the pinned expected SHA-256 certificate")
         artifact_report["signature"]["approvedCertificatePin"] = "matched"
+    if kind == "aab":
+        artifact_report["apkSet"] = _build_and_verify_aab_apk_set(
+            artifact_path, project=project, manifest=manifest, tools=tools, env=env, timeout=timeout)
     symbols_root = project / "app/build/outputs/native-debug-symbols" / variant
     symbol_archives = sorted(symbols_root.rglob("*.zip")) if symbols_root.is_dir() else []
     if variant == "release":
