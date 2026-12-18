@@ -76,7 +76,7 @@ jobs:
         run: |
           set +e
           python "$ANDROID_ROOT/Exporter/python/gplatform_android_toolchain.py" \
-            --project-dir "$ANDROID_ROOT/Templates/AndroidApplicationTemplate" \
+            --strict \
             --output "$REPORT_DIR/android-toolchain-report.json" \
             > "$REPORT_DIR/toolchain-resolver.stdout.json" \
             2> "$REPORT_DIR/toolchain-resolver.stderr.log"
