@@ -1,3 +1,13 @@
+add_executable(GPlatformAndroidRuntimeShaderManifestTests
+    AndroidRuntimeShaderManifestTests.cpp)
+target_link_libraries(GPlatformAndroidRuntimeShaderManifestTests
+    PRIVATE GPlatformAndroidHostCoordinator)
+target_compile_features(GPlatformAndroidRuntimeShaderManifestTests PRIVATE cxx_std_20)
+add_test(NAME GPlatformAndroidRuntimeShaderManifestTests
+    COMMAND GPlatformAndroidRuntimeShaderManifestTests)
+set_tests_properties(GPlatformAndroidRuntimeShaderManifestTests PROPERTIES
+    LABELS "android;vulkan;shader;level6;manifest;asset-loading;contract" TIMEOUT 30)
+
 add_executable(GPlatformAndroidShaderArtifactLoaderTests
     AndroidShaderArtifactLoaderTests.cpp)
 target_link_libraries(GPlatformAndroidShaderArtifactLoaderTests
