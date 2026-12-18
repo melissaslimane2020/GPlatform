@@ -182,7 +182,10 @@ def toolchain_report(m):
     else:
         sdk = Path.home() / "Android/Sdk"
     ndk = sdk / "ndk" / t["ndk"]; props = ndk / "source.properties"
-    ndk_text = props.read_text(errors="replace") if props.is_file() else ""
+    try:
+        ndk_text = props.read_text(errors="replace") if props.is_file() else ""
+    except OSError:
+        ndk_text = ""
     match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", ndk_text, re.M); revision = match.group(1).strip() if match else None
     java_home = Path(os.environ["JAVA_HOME"]).expanduser() if os.environ.get("JAVA_HOME") else None
     java_candidate = java_home / "bin" / ("java.exe" if os.name == "nt" else "java") if java_home else None
