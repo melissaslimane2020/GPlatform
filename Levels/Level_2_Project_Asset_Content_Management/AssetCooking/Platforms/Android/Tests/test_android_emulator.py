@@ -1,0 +1,115 @@
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+import sys
+
+ANDROID_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ANDROID_ROOT / "Exporter" / "python"))
+CATALOG = ANDROID_ROOT / "Exporter" / "profiles" / "android-emulator-profiles.v1.json"
+import gplatform_android_emulator as emu
+
+
+class EmulatorCatalogTests(unittest.TestCase):
+    def test_repository_profile_catalog_is_valid_and_profiles_are_distinct(self):
+        catalog = emu._profiles(CATALOG)
+        ids = [p["profileId"] for p in catalog["profiles"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertIn("ci-headless-api36-x86_64", ids)
+        self.assertTrue(all(p["systemImagePackage"].startswith("system-images;") for p in catalog["profiles"]))
+
+    def test_catalog_rejects_invalid_image_package_and_gpu_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "catalog.json"
+            path.write_text(json.dumps({"schema": "gplatform.android-emulator-profiles.v1", "profiles": [
+                {"profileId": "bad", "systemImagePackage": "../../escape", "graphics": {"gpu": "auto"}}
+            ]}), encoding="utf-8")
+            with self.assertRaises(emu.EmulatorError) as caught:
+                emu._profiles(path)
+            self.assertEqual(caught.exception.code, "ProfileCatalogInvalid")
+
+    def test_system_image_inventory_uses_installed_package_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk = Path(tmp)
+            package = sdk / "system-images/android-36/google_apis/x86_64"
+            package.mkdir(parents=True)
+            (package / "package.xml").write_text(
+                '<repository><localPackage path="system-images;android-36;google_apis;x86_64"><revision><major>5</major><minor>1</minor><micro>0</micro></revision></localPackage></repository>',
+                encoding="utf-8")
+            result = emu._image_inventory(sdk)
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0]["package"], "system-images;android-36;google_apis;x86_64")
+            self.assertEqual(result[0]["revision"], "5.1.0")
+
+    def test_missing_image_fails_closed_before_avd_mutation(self):
+        profile = {"profileId": "test", "avdName": "GPlatform_Test", "minimumApi": 29,
+                   "systemImagePackage": "system-images;android-36;google_apis;x86_64",
+                   "graphics": {"gpu": "auto"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(emu, "_list_avds", return_value=[]):
+                with self.assertRaises(emu.EmulatorError) as caught:
+                    emu._resolve_profile(Path(tmp), Path("emulator"), profile)
+            self.assertEqual(caught.exception.code, "SystemImageMissing")
+
+
+class EmulatorReadinessTests(unittest.TestCase):
+    def test_guest_readiness_requires_boot_api_and_primary_abi(self):
+        def adb(_path, _serial, *args, **kwargs):
+            key = args[-1]
+            values = {"get-state": "device", "sys.boot_completed": "1",
+                      "ro.build.version.sdk": "36", "ro.product.cpu.abi": "x86_64"}
+            return subprocess.CompletedProcess([], 0, values[key], "")
+        with mock.patch.object(emu, "_adb", side_effect=adb):
+            result = emu._wait_guest(Path("adb"), "emulator-5554", 36, "x86_64", None, 1)
+        self.assertTrue(result["bootCompleted"])
+        self.assertEqual(result["apiLevel"], 36)
+
+    def test_guest_api_mismatch_is_not_ready(self):
+        def adb(_path, _serial, *args, **kwargs):
+            key = args[-1]
+            values = {"get-state": "device", "sys.boot_completed": "1",
+                      "ro.build.version.sdk": "35", "ro.product.cpu.abi": "x86_64"}
+            return subprocess.CompletedProcess([], 0, values[key], "")
+        with mock.patch.object(emu, "_adb", side_effect=adb):
+            with self.assertRaises(emu.EmulatorError) as caught:
+                emu._wait_guest(Path("adb"), "emulator-5554", 36, "x86_64", None, 1)
+        self.assertEqual(caught.exception.code, "GuestApiMismatch")
+
+    def test_guest_abi_mismatch_is_not_ready(self):
+        def adb(_path, _serial, *args, **kwargs):
+            key = args[-1]
+            values = {"get-state": "device", "sys.boot_completed": "1",
+                      "ro.build.version.sdk": "36", "ro.product.cpu.abi": "arm64-v8a"}
+            return subprocess.CompletedProcess([], 0, values[key], "")
+        with mock.patch.object(emu, "_adb", side_effect=adb):
+            with self.assertRaises(emu.EmulatorError) as caught:
+                emu._wait_guest(Path("adb"), "emulator-5554", 36, "x86_64", None, 1)
+        self.assertEqual(caught.exception.code, "GuestAbiMismatch")
+
+    def test_port_must_be_even_and_in_supported_range(self):
+        with mock.patch.object(emu, "_port_available", return_value=True):
+            self.assertEqual(emu._choose_port(5556), 5556)
+        with mock.patch.object(emu, "_port_available", return_value=False):
+            with self.assertRaises(emu.EmulatorError) as caught:
+                emu._choose_port(5556)
+            self.assertEqual(caught.exception.code, "EmulatorPortInUse")
+        for port in (5555, 5552, 5684):
+            with self.subTest(port=port), self.assertRaises(emu.EmulatorError):
+                emu._choose_port(port)
+
+    def test_stop_refuses_unowned_or_mismatched_process(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.json"
+            path.write_text(json.dumps({"schema": emu.SCHEMA, "sessionId": "s",
+                "avdName": "GPlatform_Test", "process": {"pid": 123, "executable": "/sdk/emulator",
+                "port": 5554, "ownedBySession": True}}), encoding="utf-8")
+            with mock.patch.object(emu, "_process_matches", return_value=False):
+                with self.assertRaises(emu.EmulatorError) as caught:
+                    emu.stop_session(path)
+            self.assertEqual(caught.exception.code, "OwnedProcessNotFound")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
