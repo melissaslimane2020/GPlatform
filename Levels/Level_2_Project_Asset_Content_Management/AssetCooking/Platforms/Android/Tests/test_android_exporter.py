@@ -151,6 +151,8 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn('buildToolsVersion = "36.0.0"', gradle_app)
         self.assertIn('androidx.games:games-activity:4.4.2', gradle_app)
         self.assertTrue((output / "app/src/main/AndroidManifest.xml").is_file())
+        android_manifest = (output / "app/src/main/AndroidManifest.xml").read_text()
+        self.assertIn('android.app.lib_name" android:value="gplatform_android_game"', android_manifest)
         self.assertTrue((output / "app/src/main/cpp/CMakeLists.txt").is_file())
         host = (output / "app/src/main/cpp/GameActivityHost.cpp").read_text()
         self.assertIn("APP_CMD_INIT_WINDOW", host)
