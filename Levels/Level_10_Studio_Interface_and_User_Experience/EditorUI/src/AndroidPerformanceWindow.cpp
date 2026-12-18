@@ -161,7 +161,11 @@ namespace GPlatform::Editor
 
         std::filesystem::path Script(const WindowState& state, const wchar_t* name)
         {
-            return state.root / L"Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python" / name;
+            const auto source = state.root /
+                L"Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python" / name;
+            std::error_code error;
+            if (std::filesystem::is_regular_file(source, error) && !error) return source;
+            return state.root / L"GPlatform/AndroidExporter" / name;
         }
 
         bool Start(WindowState& state, Operation operation, const std::filesystem::path& script,
