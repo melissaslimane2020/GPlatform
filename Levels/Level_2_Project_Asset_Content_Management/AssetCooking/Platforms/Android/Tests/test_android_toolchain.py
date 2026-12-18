@@ -39,7 +39,13 @@ class AndroidToolchainTests(unittest.TestCase):
         ndk = self.sdk / "ndk/28.2.13676358"
         ndk.mkdir(parents=True)
         (ndk / "source.properties").write_text("Pkg.Revision = 28.2.13676358\n")
-        (ndk / "toolchains/llvm").mkdir(parents=True)
+        prebuilt = ndk / "toolchains/llvm/prebuilt" / resolver._ndk_host_tags(resolver._host())[0]
+        (prebuilt / "bin").mkdir(parents=True)
+        for tool in ("clang", "clang++", "ld.lld"):
+            (prebuilt / "bin" / (tool + (".exe" if resolver._host()["os"] == "windows" else ""))).write_text("test NDK tool")
+        (prebuilt / "sysroot/usr/include").mkdir(parents=True)
+        (ndk / "build/cmake").mkdir(parents=True)
+        (ndk / "build/cmake/android.toolchain.cmake").write_text("# NDK toolchain fixture\n")
         cmake = self.sdk / "cmake/3.31.6/bin"
         cmake.mkdir(parents=True)
         (cmake / "cmake").write_text("test executable")
@@ -129,7 +135,7 @@ class AndroidToolchainTests(unittest.TestCase):
         components = {item["name"]: item for item in report["components"]}
         for name in ("host-platform", "android-studio", "android-sdk-platform",
                      "android-sdk-build-tools", "android-platform-tools",
-                     "android-command-line-tools", "android-ndk", "cmake",
+                     "android-command-line-tools", "android-ndk", "android-ndk-toolchain", "cmake",
                      "gradle-jdk", "gradle-wrapper", "android-gradle-plugin",
                      "android-sdk-root", "android-game-activity"):
             self.assertEqual(components[name]["status"], "compatible", components[name])
@@ -205,6 +211,38 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(ndk["detectedVersion"], "27.0.0")
         self.assertIn("ANDROID_NDK_HOME", ndk["resolutionSource"])
         self.assertFalse(report["ready"])
+
+    def test_missing_ndk_compiler_is_incompatible_even_when_revision_matches(self):
+        prebuilt = self.sdk / "ndk/28.2.13676358/toolchains/llvm/prebuilt" / resolver._ndk_host_tags(resolver._host())[0]
+        compiler = prebuilt / "bin" / ("clang++" + (".exe" if resolver._host()["os"] == "windows" else ""))
+        compiler.unlink()
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version):
+            with mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+                report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        components = {item["name"]: item for item in report["components"]}
+        self.assertEqual(components["android-ndk"]["status"], "compatible")
+        self.assertEqual(components["android-ndk-toolchain"]["status"], "incompatible")
+        self.assertFalse(report["ready"])
+
+    def test_explicit_ndk_environment_override_is_selected_and_version_checked(self):
+        explicit = self.root / "explicit-ndk"
+        explicit.mkdir()
+        (explicit / "source.properties").write_text("Pkg.Revision = 28.2.13676358\n")
+        prebuilt = explicit / "toolchains/llvm/prebuilt" / resolver._ndk_host_tags(resolver._host())[0]
+        (prebuilt / "bin").mkdir(parents=True)
+        for tool in ("clang", "clang++", "ld.lld"):
+            (prebuilt / "bin" / (tool + (".exe" if resolver._host()["os"] == "windows" else ""))).write_text("test NDK tool")
+        (prebuilt / "sysroot/usr/include").mkdir(parents=True)
+        (explicit / "build/cmake").mkdir(parents=True)
+        (explicit / "build/cmake/android.toolchain.cmake").write_text("# NDK toolchain fixture\n")
+        env = dict(self.env, ANDROID_NDK_HOME=str(explicit))
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version):
+            with mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+                report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=env)
+        components = {item["name"]: item for item in report["components"]}
+        self.assertEqual(components["android-ndk"]["resolvedPath"], str(explicit.resolve()))
+        self.assertEqual(components["android-ndk"]["resolutionSource"], "environment:ANDROID_NDK_HOME")
+        self.assertEqual(components["android-ndk-toolchain"]["status"], "compatible")
 
     def test_android_studio_sdk_path_option_is_parsed(self):
         config = self.root / "other.xml"

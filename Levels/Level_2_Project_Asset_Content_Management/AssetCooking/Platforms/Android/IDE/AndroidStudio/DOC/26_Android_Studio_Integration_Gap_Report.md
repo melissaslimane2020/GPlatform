@@ -221,3 +221,18 @@
 **حالة Phase 1 بعد هذه المتابعة: PARTIAL.** أصبح عقد Wrapper في المصدر محدداً ومثبتاً، لكن لا يجوز قبول المرحلة كاملة قبل تشغيل Python test suites فعلياً، وتنفيذ `gradlew --version` وGradle Sync وبناء Debug/Release على بيئة Windows مدعومة، ثم التحقق من toolchain على بقية أنظمة الدعم. هذه الاختبارات ما زالت `NOT RUN` في هذه المتابعة.
 
 **حدود الإثبات:** وجود Wrapper JAR وبصمة صحيحة يثبت سلامة ملفات Wrapper فقط. لا يثبت توفر JDK أو Android SDK/NDK أو تنزيل AGP/المكتبات أو نجاح Gradle Sync أو APK/AAB build أو تشغيل لعبة على جهاز.
+
+## 11. متابعة تنفيذ تكامل Android NDK وبناء المكتبات الأصلية
+
+**تاريخ المتابعة:** 2026-12-18. **الفرع:** `main`.
+
+تمت إضافة وضع بناء native مستقل إلى جذر CMake عبر `GPLATFORM_ANDROID_NATIVE_BUILD=ON`. هذا الوضع يعزل مكتبات اللعبة عن تطبيق Studio/Player الذي ما زال Windows-only، ويستدعي ملفات CMake المملوكة فعلياً للمستويات بدلاً من إنشاء نسخ بديلة منها:
+
+- Level 5: `GPlatformAndroidGraphicsBackend` لإنتاج `libgplatform_renderer.so`.
+- Level 6: `GPlatformAndroidHostCoordinator` كعقد lifecycle/session/renderer/audio.
+- Level 7: `GPlatformAndroidAudio` لإنتاج `libgplatform_audio.so` من AudioEngine القائم.
+- Level 2: `GPlatformAndroidAssetProvider` من Android AssetManager provider القائم.
+
+يُنشأ هدف التجميع `GPlatformAndroidNativeArtifacts`. يقرأ تكوين CMake إصدار NDK وCMake من Toolchain Lock، ويتحقق من NDK toolchain file وClang والـ ABI المدعوم، ويثبت سياسة `c++_shared` قبل أول `project()`. كما تم إصلاح عيب جذري في Resolver: كان يستخدم `ndk_env_valid` دون تعريف، ما يسبب NameError عند الوصول إلى فحص NDK. أصبح اختيار NDK صريحاً ومتحققاً، مع رفض override غير صالح بدلاً من تجاهله، والتحقق من Clang/Clang++/LLD/sysroot وملف CMake الرسمي.
+
+**الحالة: SOURCE IMPLEMENTED / BUILD NOT RUN.** لا يعني وجود أهداف CMake أن مكتبات Android قد بُنيت. لم يتم في هذا التغيير تنفيذ NDK configure/build أو Gradle Sync أو APK/AAB أو اختبار جهاز؛ يجب إبقاء هذه الأدلة `NOT RUN` إلى حين تنفيذها على بيئة Android فعلية. كما أن Level 6 ما زال لا يقدم concrete adapter إلى GameSessionController، ولذلك لا يوجد ادعاء بوجود `libgplatform_runtime.so` أو لعبة قابلة للتشغيل بعد.

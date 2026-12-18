@@ -812,3 +812,14 @@ Android NDK هو المسار الذي يحول C/C++ الخاص بمحرك GPla
 Level 2 يملك اكتشاف NDK والتحقق منه وتنسيق البناء والتعبئة، لكن كل مستوى يظل مالكاً لكوده الأصلي. Level 5 يبني renderer، وLevel 6 يربط runtime وActivity، وLevel 7 يبني audio backend، وLevel 10 يعرض العملية والتشخيصات.
 
 **لا تعتبر NDK إنتاجياً لمجرد أن مكتبة `.so` خرجت من Clang.** الإنتاج يعني بناء كل ABI معلن، وفحص كل مكتبة واعتماد، والتحقق من 16KB alignment، وحفظ symbols، وتعبئة APK/AAB سليمة، ثم تثبيت اللعبة وتشغيلها واختبارها على أجهزة Android فعلية.
+
+
+---
+
+## 23. حالة تنفيذ NDK في مصدر GPlatform
+
+أضيف وضع بناء native فعلي في جذر CMake عبر `GPLATFORM_ANDROID_NATIVE_BUILD=ON`، مع عزل تطبيق Studio/Player الخاص بـ Windows. يستدعي الوضع أهداف Level 5 Vulkan/GLES، وLevel 6 AndroidHostCoordinator، وLevel 7 AudioEngine/AndroidAudioDevice، وLevel 2 AndroidAssetProvider من ملفات CMake والمصادر التي يملكها كل مستوى.
+
+يتحقق Level 2 Resolver الآن من NDK side-by-side أو المسار الصريح في `ndk.dir` و`ANDROID_NDK_HOME` و`ANDROID_NDK_ROOT`، ويرفض المسار الصريح الخاطئ. لا تكفي مطابقة `source.properties`: يجب أن توجد أدوات Clang وClang++ وLLD الخاصة بالـ host، وsysroot headers، وملف `build/cmake/android.toolchain.cmake` الرسمي.
+
+هذا يحقق عقد المصدر وبناء targets فقط. لا تزال نتيجة NDK configure/build وGradle Sync وAPK/AAB وdevice tests غير مثبتة حتى تنفذ على host يملك SDK/NDK والاعتماديات. كما لا يمثل هدف Level 6 الحالي مكتبة runtime كاملة أو adapter فعلياً إلى GameSessionController.

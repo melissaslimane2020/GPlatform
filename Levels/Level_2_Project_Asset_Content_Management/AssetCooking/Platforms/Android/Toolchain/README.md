@@ -1,4 +1,4 @@
-# Android Toolchain Discovery
+# Android Toolchain Discovery and NDK Validation
 
 The Level 2 Android exporter performs read-only host toolchain discovery and records an immutable readiness snapshot. It never installs tools, mutates environment variables or copies tool distributions into the repository.
 
@@ -7,15 +7,33 @@ The Level 2 Android exporter performs read-only host toolchain discovery and rec
 - JDK major version pinned by the export manifest.
 - Android SDK platform matching compileSdk and installed Android build-tools.
 - Exact Android NDK revision pinned by the manifest.
-- CMake version pinned by the manifest and supported by the selected NDK.
-- Gradle distribution pinned by the manifest; the generated project bootstraps its Wrapper when a local Gradle executable is available.
+- NDK host prebuilt containing Clang, Clang++, LLD, sysroot headers and the official CMake toolchain file.
+- CMake version pinned by the lock.
+- Gradle distribution pinned by the manifest; generated projects carry a verified Gradle Wrapper.
 - AGP version pinned in the generated plugins block and verified by Gradle during sync/build.
+
+## NDK resolution precedence
+
+1. `ndk.dir` in the generated project's `local.properties`, when explicitly set.
+2. `ANDROID_NDK_HOME`.
+3. `ANDROID_NDK_ROOT`.
+4. The exact side-by-side installation at `<SDK>/ndk/<locked-version>`.
+
+An explicit override is never silently ignored. If it points to a missing or wrong-version NDK, readiness fails rather than falling back to a different installation.
+
+The resolver verifies:
+
+- `source.properties` reports the exact locked NDK revision.
+- The host-specific directory exists under `toolchains/llvm/prebuilt`.
+- `clang`, `clang++` and `ld.lld` are present for that host.
+- `sysroot/usr/include` exists.
+- `build/cmake/android.toolchain.cmake` exists.
+
+This prevents a directory containing only `toolchains/llvm` from being incorrectly reported as a usable NDK.
 
 ## Discovery
 
-The current host resolver checks JAVA on PATH, ANDROID_SDK_ROOT/ANDROID_HOME, SDK platform/build-tools directories, NDK source.properties, CMake and Gradle versions. It reports each component independently. AGP remains pending until Gradle resolves the plugin, rather than being falsely reported as host-discovered.
-
-Android Studio is optional. ANDROID_STUDIO may identify its executable or installation directory; otherwise the launcher checks the studio command and conventional installation locations. A missing IDE does not invalidate CLI Gradle usage.
+The resolver checks SDK platform/build-tools, platform-tools, command-line tools, NDK, CMake and JDK independently. Android Studio is optional for CLI builds. Gradle Wrapper files, the pinned distribution checksum and AGP/GameActivity declarations are inspected when a generated project is supplied.
 
 ## Rules
 

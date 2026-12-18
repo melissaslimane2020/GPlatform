@@ -239,6 +239,44 @@ def _resolve_sdk(project_dir, env, host):
     return defaults[0], "platform-default (not present)"
 
 
+def _resolve_ndk(sdk, project_dir, env, expected_version):
+    """Resolve one explicit NDK installation without silently falling back from a bad override."""
+    if project_dir:
+        properties = _parse_local_properties(project_dir / "local.properties")
+        configured = properties.get("ndk.dir")
+        if configured:
+            candidate = Path(configured).expanduser()
+            if not candidate.is_absolute():
+                candidate = project_dir / candidate
+            return candidate.resolve() if candidate.is_dir() else candidate, f"local.properties:{project_dir / 'local.properties'}"
+    for key in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"):
+        configured = env.get(key)
+        if configured:
+            candidate = Path(configured).expanduser()
+            return candidate.resolve() if candidate.is_dir() else candidate, f"environment:{key}"
+    candidate = sdk / "ndk" / expected_version
+    return candidate.resolve() if candidate.is_dir() else candidate, "sdk-side-by-side"
+
+
+def _ndk_host_tags(host):
+    """Return NDK prebuilt host tags in deterministic preference order."""
+    os_name = host.get("os")
+    architecture = host.get("architecture")
+    if os_name == "windows":
+        # The NDK currently distributes the Windows host toolchain as x86_64.
+        return ("windows-x86_64",)
+    if os_name == "macos":
+        return ("darwin-arm64", "darwin-x86_64") if architecture == "aarch64" else ("darwin-x86_64", "darwin-arm64")
+    if os_name == "linux":
+        return ("linux-aarch64", "linux-x86_64") if architecture == "aarch64" else ("linux-x86_64", "linux-aarch64")
+    return ()
+
+
+def _ndk_prebuilt(ndk_root, host):
+    candidates = [ndk_root / "toolchains/llvm/prebuilt" / tag for tag in _ndk_host_tags(host)]
+    return next((candidate for candidate in candidates if candidate.is_dir()), candidates[0] if candidates else ndk_root / "toolchains/llvm/prebuilt/unsupported-host")
+
+
 def _java_version(java):
     return _run_version([str(java), "-version"], [r'version "([^"]+)"', r'openjdk version "([^"]+)"'])
 
@@ -398,7 +436,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
             pass
     records.append(_record("android-command-line-tools", lock["sdk"]["commandLineTools"]["required"], "latest-installed", cmd_revision, sdkmanager, sdk_source, bool(sdkmanager and cmd_revision),
         "Install Android SDK Command-line Tools (latest) and verify its source.properties revision."))
-    ndk_dir = sdk / "ndk" / lock["ndk"]["version"]
+    ndk_dir, ndk_source = _resolve_ndk(sdk, project_dir, env, lock["ndk"]["version"])
     ndk_props = ndk_dir / "source.properties"
     try:
         ndk_text = ndk_props.read_text(encoding="utf-8", errors="replace") if ndk_props.is_file() else ""
@@ -407,9 +445,27 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     ndk_match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", ndk_text, re.M)
     ndk_version = ndk_match.group(1).strip() if ndk_match else None
     ndk_llvm = ndk_dir / "toolchains/llvm"
-    ndk_ready = ndk_version == lock["ndk"]["version"] and ndk_llvm.is_dir()
-    records.append(_record("android-ndk", True, lock["ndk"]["version"], ndk_version, ndk_dir, "environment:ANDROID_NDK_HOME/ANDROID_NDK_ROOT" if ndk_env_valid else sdk_source, ndk_ready,
+    ndk_ready = ndk_dir.is_dir() and ndk_version == lock["ndk"]["version"] and ndk_llvm.is_dir()
+    records.append(_record("android-ndk", True, lock["ndk"]["version"], ndk_version, ndk_dir, ndk_source, ndk_ready,
         f"Install NDK (Side by side) {lock['ndk']['version']}; verify source.properties Pkg.Revision and toolchains/llvm."))
+
+    ndk_prebuilt = _ndk_prebuilt(ndk_dir, host)
+    ndk_bin = ndk_prebuilt / "bin"
+    executable_suffix = ".exe" if host["os"] == "windows" else ""
+    compiler_tools = ("clang", "clang++", "ld.lld")
+    compiler_tools_ready = all((ndk_bin / (name + executable_suffix)).is_file() for name in compiler_tools)
+    ndk_sysroot_ready = (ndk_prebuilt / "sysroot/usr/include").is_dir()
+    ndk_cmake_toolchain = ndk_dir / "build/cmake/android.toolchain.cmake"
+    ndk_toolchain_ready = ndk_ready and ndk_prebuilt.is_dir() and compiler_tools_ready and ndk_sysroot_ready and ndk_cmake_toolchain.is_file()
+    records.append(_record(
+        "android-ndk-toolchain", True,
+        "host Clang/Clang++/LLD, sysroot and build/cmake/android.toolchain.cmake",
+        ndk_prebuilt.name if ndk_prebuilt.is_dir() else None,
+        ndk_prebuilt if ndk_prebuilt.is_dir() else ndk_dir,
+        ndk_source,
+        ndk_toolchain_ready,
+        "Repair or reinstall the locked NDK; verify the host prebuilt compiler binaries, sysroot/usr/include and build/cmake/android.toolchain.cmake."
+    ))
     cmake_bin = sdk / "cmake" / lock["cmake"]["version"] / "bin" / ("cmake.exe" if host["os"] == "windows" else "cmake")
     cmake_path = cmake_bin if cmake_bin.is_file() else None
     cmake_version = _run_version([str(cmake_path), "--version"], [r"cmake version\s+([0-9.]+)"]) if cmake_path else None

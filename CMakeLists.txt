@@ -1,9 +1,31 @@
 cmake_minimum_required(VERSION 3.25)
 
+# Android native builds use one shared C++ runtime across the renderer/audio/host
+# shared-library boundary. This must be selected before project() loads the Android toolchain.
+option(GPLATFORM_ANDROID_NATIVE_BUILD
+    "Build GPlatform's Android native runtime dependencies with the official NDK toolchain"
+    OFF)
+if(GPLATFORM_ANDROID_NATIVE_BUILD)
+    set(CMAKE_ANDROID_STL_TYPE "c++_shared" CACHE STRING
+        "GPlatform Android native libraries share the NDK libc++ runtime" FORCE)
+endif()
+
 # Enable modern MSVC runtime selection before the first project() call.
 cmake_policy(SET CMP0091 NEW)
 
 project(GPlatform VERSION 0.1.0 LANGUAGES CXX)
+
+# Android builds compile only the native game-side modules. The Windows editor/player
+# remains a separate product and must never be pulled into the Android NDK build graph.
+if(GPLATFORM_ANDROID_NATIVE_BUILD)
+    if(NOT ANDROID)
+        message(FATAL_ERROR
+            "GPLATFORM_ANDROID_NATIVE_BUILD requires the official Android NDK CMake toolchain.")
+    endif()
+    add_subdirectory(
+        Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/BuildSystem/CMake/GPlatformAndroidNative)
+    return()
+endif()
 
 # CommandHistoryStore is owned exclusively by its Level 11 module.
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandHistoryStore/include")
