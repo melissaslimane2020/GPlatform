@@ -10,6 +10,16 @@ extern "C" {
 #define GPLATFORM_ANDROID_RUNTIME_ABI_V1 1u
 #define GPLATFORM_ANDROID_RUNTIME_MAX_POINTERS 16u
 
+typedef struct GpAndroidAssetApiV1 {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    void* (*open)(void* asset_store, const char* relative_path);
+    int64_t (*size)(void* asset);
+    int64_t (*read)(void* asset, void* destination, uint64_t bytes);
+    int64_t (*seek)(void* asset, int64_t offset, int32_t whence);
+    void (*close)(void* asset);
+} GpAndroidAssetApiV1;
+
 typedef struct GpAndroidRuntimeHostV1 {
     uint32_t struct_size;
     uint32_t abi_version;

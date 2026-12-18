@@ -20,7 +20,11 @@ constexpr char kTag[] = "GPlatformAndroidHost";
 constexpr char kRuntime[] = "libgplatform_runtime.so";
 constexpr char kRenderer[] = "libgplatform_renderer.so";
 constexpr char kAudio[] = "libgplatform_audio.so";
-constexpr char kManifest[] = "gplatform/gplatform-runtime-manifest.json";
+constexpr char kManifest[] = "gplatform-runtime-manifest.json";
+constexpr char kPackagedManifest[] = "gplatform/gplatform-runtime-manifest.json";
+const GpAndroidAssetApiV1 kAssetApi{sizeof(GpAndroidAssetApiV1), 1,
+    gplatform_android_asset_open, gplatform_android_asset_size,
+    gplatform_android_asset_read, gplatform_android_asset_seek, gplatform_android_asset_close};
 
 using Version = std::uint32_t (*)();
 using Create = void* (*)();
@@ -97,6 +101,7 @@ struct State {
     Destroy destroyRenderer{};
     Destroy destroyAudio{};
     GpAndroidAssetStore assets{};
+    bool manifestAvailable{};
     bool framePosted{};
     bool hasFrameTime{};
     bool surfaceFrameLogged{};
@@ -299,8 +304,12 @@ extern "C" void android_main(android_app* app) {
     s.assets = gplatform_android_asset_store_create(app->activity ? app->activity->assetManager : nullptr);
     if (s.assets) {
         auto manifest = gplatform_android_asset_open(s.assets, kManifest);
-        if (manifest) gplatform_android_asset_close(manifest);
-        else __android_log_print(ANDROID_LOG_ERROR, kTag, "Missing packaged runtime manifest: %s", kManifest);
+        if (manifest) {
+            s.manifestAvailable = gplatform_android_asset_size(manifest) > 0;
+            gplatform_android_asset_close(manifest);
+        }
+        if (!s.manifestAvailable) __android_log_print(ANDROID_LOG_ERROR, kTag,
+            "Missing or empty packaged runtime manifest: %s", kPackagedManifest);
     }
 
     s.rendererLibrary = dlopen(kRenderer, RTLD_NOW | RTLD_LOCAL);
@@ -329,7 +338,7 @@ extern "C" void android_main(android_app* app) {
         audioStart && audioPause && audioResume && audioStop && audioFocus) s.audio = createAudio();
 
     auto getApi = get<GpAndroidRuntimeGetApiFn>(s.runtimeLibrary, "gplatform_android_runtime_get_api");
-    if (getApi) {
+    if (getApi && s.assets && s.manifestAvailable) {
         const auto* api = getApi(GPLATFORM_ANDROID_RUNTIME_ABI_V1);
         if (api && api->abi_version == GPLATFORM_ANDROID_RUNTIME_ABI_V1 &&
             api->struct_size >= sizeof(GpAndroidRuntimeApiV1) && api->create && api->destroy &&
@@ -340,6 +349,8 @@ extern "C" void android_main(android_app* app) {
             hostInfo.abi_version = GPLATFORM_ANDROID_RUNTIME_ABI_V1;
             hostInfo.android_app = app;
             hostInfo.asset_manager = app->activity ? app->activity->assetManager : nullptr;
+            hostInfo.asset_store = s.assets;
+            hostInfo.asset_api = &kAssetApi;
             hostInfo.runtime_manifest_asset_path = kManifest;
             void* runtime = nullptr;
             if (api->create(&hostInfo, &runtime) != 0 && runtime) {
