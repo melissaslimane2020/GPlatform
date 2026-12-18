@@ -75,6 +75,10 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_gpu_profiling.py")
     set_tests_properties(GPlatform.AndroidGPUProfiling PROPERTIES
         LABELS "android;agi;gpu;profiling;device" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidGradleContract
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_gradle_contract.py")
+    set_tests_properties(GPlatform.AndroidGradleContract PROPERTIES
+        LABELS "android;gradle;profile;manifest;variant" TIMEOUT 60)
 endif()
 
 install(FILES
