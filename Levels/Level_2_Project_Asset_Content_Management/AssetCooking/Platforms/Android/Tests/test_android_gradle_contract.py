@@ -20,6 +20,15 @@ class AndroidGradleContractTests(unittest.TestCase):
         self.assertIn('path = file("src/main/cpp/CMakeLists.txt")', self.script)
         self.assertIn('implementation("androidx.games:games-activity:4.4.2")', self.script)
 
+    def test_profile_variant_is_release_optimized_but_debuggable(self):
+        self.assertIn('create("profile")', self.script)
+        self.assertIn('initWith(getByName("release"))', self.script)
+        self.assertIn('applicationIdSuffix = ".profile"', self.script)
+        self.assertIn("isDebuggable = true", self.script)
+        self.assertIn("isJniDebuggable = true", self.script)
+        self.assertIn('cppFlags += listOf("-O2", "-g")', self.script)
+        self.assertIn('matchingFallbacks += listOf("release")', self.script)
+
     def test_native_integrity_gate_is_a_prebuild_dependency(self):
         self.assertIn('tasks.register("verifyGPlatformNativeArtifacts")', self.script)
         self.assertIn('tasks.configureEach {', self.script)
