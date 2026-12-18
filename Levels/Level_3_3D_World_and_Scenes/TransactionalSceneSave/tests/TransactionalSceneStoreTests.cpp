@@ -253,6 +253,33 @@ namespace
         RemovePair(path);
     }
 
+    void TestRollbackRejectsWrongGenerationIdentity()
+    {
+        const auto path = NewPath("rollback-wrong-identity");
+        RemovePair(path);
+        Require(TransactionalSceneStore{}.Save(MakeScene("identity-baseline", L"Baseline"), path),
+            "Could not create wrong-identity rollback baseline.");
+        const auto corruptBackup = MakeScene("different-backup-generation", L"Wrong backup");
+        const auto fail = [&](TransactionalSceneSaveStage stage)
+        {
+            if (stage != TransactionalSceneSaveStage::CommittedReadBack)
+                return false;
+            Require(SceneSerializer::Save(corruptBackup, TransactionalSceneStore::BackupPath(path)),
+                "Could not corrupt rollback identity fixture.");
+            return true;
+        };
+        TransactionalSceneSaveReport report;
+        Require(!TransactionalSceneStore{}.Save(MakeScene("identity-new", L"New"), path, &report, fail),
+            "Injected post-write failure was ignored.");
+        Require(report.failureStage == TransactionalSceneSaveStage::CommittedReadBack &&
+            report.rollbackStage == TransactionalSceneSaveStage::RollbackVerification &&
+            !report.rolledBack,
+            "Rollback accepted a readable backup with the wrong scene identity.");
+        RequireScene(path, "different-backup-generation",
+            "Wrong-identity rollback fixture was not restored for verification.");
+        RemovePair(path);
+    }
+
 }
 
 int main()
@@ -279,6 +306,8 @@ int main()
         std::cout << "PASS first-save cleanup after read-back failure\n";
         TestFirstSaveCleanupFailureIsReported();
         std::cout << "PASS failed first-save cleanup reporting\n";
+        TestRollbackRejectsWrongGenerationIdentity();
+        std::cout << "PASS rollback rejects wrong generation identity\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)
