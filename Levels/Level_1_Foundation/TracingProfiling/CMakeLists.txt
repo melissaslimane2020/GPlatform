@@ -46,4 +46,24 @@ if(GPLATFORM_BUILD_TESTS)
         LABELS "foundation;diagnostics;tracing;profiling;concurrency;integration;job-system;event-bus;memory"
         TIMEOUT 60
     )
+
+    add_executable(GPlatformTracingProfilingLoadBenchmark
+        tests/TracingProfilingLoadBenchmark.cpp
+    )
+    target_link_libraries(GPlatformTracingProfilingLoadBenchmark
+        PRIVATE GPlatformLevel1TracingProfiling
+    )
+    target_compile_features(GPlatformTracingProfilingLoadBenchmark PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformTracingProfilingLoadBenchmark PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(GPlatformTracingProfilingLoadBenchmark PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.TracingProfiling.LoadBenchmark
+        COMMAND GPlatformTracingProfilingLoadBenchmark --iterations 5000 --max-threads 2
+    )
+    set_tests_properties(GPlatform.TracingProfiling.LoadBenchmark PROPERTIES
+        LABELS "performance;tracing;load;percentiles"
+        TIMEOUT 120
+    )
 endif()

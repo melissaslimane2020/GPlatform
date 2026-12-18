@@ -44,3 +44,10 @@ This document distinguishes code that exists from capabilities that remain unava
 5. Add Perfetto/metrics exporters and validate Chrome Trace output with an independent parser.
 6. Add versioned baseline storage, workload/build/hardware matching, and a confidence/noise policy.
 7. Run configured Windows builds, CTest, sanitizer/stress tests and overhead benchmarks; record exact commands and results.
+
+## Performance/load measurement added
+
+- A dedicated `GPlatformTracingProfilingLoadBenchmark` executable is registered with CTest. It warms both paths, compares the same deterministic CPU workload with tracing disabled/enabled, and runs at increasing worker counts.
+- Each run reports nearest-rank P50/P95/P99 and maximum operation latency, aggregate throughput, percentage latency overhead at P50/P95/P99, throughput loss, sample count, and bounded-recorder dropped-span count. Per-thread sample buffers keep result aggregation outside the timed operation.
+- The benchmark uses the canonical `GPlatform::Diagnostics::Tracer` with its bounded ring capacity; it does not export or format traces in the timed path. No machine-independent performance threshold is asserted.
+- The benchmark target and CTest registration are source-level additions only until compiled and executed in the configured Windows toolchain. No runtime numbers or pass result are claimed here.
