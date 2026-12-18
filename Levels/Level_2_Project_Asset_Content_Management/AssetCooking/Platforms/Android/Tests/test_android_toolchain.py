@@ -225,7 +225,7 @@ class AndroidToolchainTests(unittest.TestCase):
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(x for x in report["components"] if x["name"] == "java-compiler-and-jdk-tools")
-        self.assertEqual(component["status"], "incompatible")
+        self.assertEqual(component["status"], "missing")
         self.assertIn("javac", component["remediation"])
 
     def test_invalid_explicit_java_home_does_not_fall_back_to_path(self):
