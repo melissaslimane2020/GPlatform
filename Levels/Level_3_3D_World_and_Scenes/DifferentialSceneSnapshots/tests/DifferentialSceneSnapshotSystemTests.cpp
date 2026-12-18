@@ -318,11 +318,13 @@ namespace
             std::string error;
             Require(writer.OpenStorage(directory, &error), "Could not create missing-delta store.");
             Require(writer.Capture(source, "base").success, "Could not persist missing-delta baseline.");
-            (void)source.world.CreateEntity("Delta Entity", 9301);
-            Require(writer.Capture(source, "lost-delta").success, "Could not persist delta to remove.");
+            (void)source.world.CreateEntity("Intermediate Entity", 9301);
+            Require(writer.Capture(source, "missing-middle").success, "Could not persist intermediate delta.");
+            (void)source.world.CreateEntity("Leaf Entity", 9302);
+            Require(writer.Capture(source, "surviving-leaf").success, "Could not persist descendant delta.");
         }
 
-        const std::string lostSuffix = "." + Hex("lost-delta") + ".gssnap";
+        const std::string lostSuffix = "." + Hex("missing-middle") + ".gssnap";
         bool removed = false;
         for (const auto& entry : std::filesystem::directory_iterator(directory))
         {
@@ -335,19 +337,19 @@ namespace
                 break;
             }
         }
-        Require(removed, "Could not locate the durable delta selected for removal.");
+        Require(removed, "Could not locate the intermediate durable delta selected for removal.");
 
         DifferentialSceneSnapshotSystem recovered(serializer);
         std::string error;
         Require(!recovered.OpenStorage(directory, &error),
-            "Durable recovery accepted a chain with a missing delta.");
+            "Durable recovery accepted a descendant whose required intermediate delta is missing.");
         Require(!error.empty(), "Missing-delta recovery did not report a diagnostic.");
         Require(recovered.List(source.id).empty(),
             "Missing-delta recovery partially published the baseline.");
         std::filesystem::remove_all(directory, ignored);
     }
 
-    void TestSchemaVersionChangeRejectsRestoreAndRecovery()
+    void TestSchemaVersionChangeRejectsRecovery()
     {
         WorldSerializer oldSerializer = MakeSchemaSerializer(1);
         Scene source;
@@ -418,8 +420,8 @@ int main()
         std::cout << "PASS durable snapshot corruption recovery\\n";
         TestDurableStorageRejectsMissingDeltaInChain();
         std::cout << "PASS missing delta chain rejection\n";
-        TestSchemaVersionChangeRejectsRestoreAndRecovery();
-        std::cout << "PASS component schema version mismatch rejection\n";
+        TestSchemaVersionChangeRejectsRecovery();
+        std::cout << "PASS component schema version mismatch recovery rejection\n";
         TestOpeningStorageCannotDiscardTransientHistory();
         std::cout << "PASS transient history preservation\n";
         std::cout << "PASS unknown snapshot preserves destination\n";
