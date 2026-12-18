@@ -132,9 +132,10 @@ def _symbol_candidates(root: Path, abi: str, library: str) -> list[tuple[str, by
         abi_root = root / abi
         if abi_root.is_dir():
             for candidate in abi_root.rglob("*"):
-                if candidate.is_file() and candidate.name in {
+                if (candidate.is_file() and candidate.resolve().is_relative_to(root.resolve())
+                        and candidate.name in {
                     library, library + ".dbg", library + ".sym", library + ".debug"
-                }:
+                }):
                     matches.append((candidate.relative_to(root).as_posix(), candidate.read_bytes()))
     elif root.is_file() and zipfile.is_zipfile(root):
         with zipfile.ZipFile(root) as archive:
@@ -151,7 +152,8 @@ def _symbol_candidates(root: Path, abi: str, library: str) -> list[tuple[str, by
 
 def build_manifest(libraries_root: Path, symbols_root: Path, *, variant: str,
                    source_revision: str, export_id: str,
-                   artifact_sha256: str | None = None) -> dict:
+                   artifact_sha256: str | None = None,
+                   abis: list[str] | None = None) -> dict:
     libraries_root = libraries_root.resolve(strict=True)
     symbols_root = symbols_root.resolve(strict=True)
     require(variant in ("debug", "profile", "release"), "Unsupported Android build variant")
@@ -161,13 +163,18 @@ def build_manifest(libraries_root: Path, symbols_root: Path, *, variant: str,
     require(artifact_sha256 is None or re.fullmatch(r"[0-9a-f]{64}", artifact_sha256) is not None,
             "artifactSha256 must be a lowercase SHA-256 digest when supplied")
 
+    selected_abis = set(abis) if abis is not None else set(SUPPORTED_ABIS)
+    require(selected_abis and selected_abis <= SUPPORTED_ABIS,
+            "Requested ABI inventory is empty or contains an unsupported Android ABI")
     entries = []
     seen = set()
-    for abi in sorted(SUPPORTED_ABIS):
+    for abi in sorted(selected_abis):
         abi_root = libraries_root / abi
         if not abi_root.is_dir():
             continue
         for library_path in sorted(abi_root.rglob("*.so")):
+            require(library_path.resolve().is_relative_to(libraries_root),
+                    f"Native library symlink escapes the libraries root: {library_path}")
             relative = library_path.relative_to(libraries_root).as_posix()
             require(relative.startswith(abi + "/"), f"Library escapes ABI root: {relative}")
             library_data = library_path.read_bytes()
@@ -219,7 +226,8 @@ def verify_manifest(manifest: dict, libraries_root: Path, symbols_root: Path) ->
     rebuilt = build_manifest(
         libraries_root, symbols_root, variant=manifest["variant"],
         source_revision=manifest["sourceRevision"], export_id=manifest["exportId"],
-        artifact_sha256=manifest.get("artifactSha256"))
+        artifact_sha256=manifest.get("artifactSha256"),
+        abis=manifest["abiInventory"])
     require(rebuilt == manifest, "Native symbol manifest differs from the current binaries/symbols; refusing stale or cross-build symbols")
     return {"status": "verified", "nativeArtifactCount": len(rebuilt["nativeArtifacts"]),
             "abiInventory": rebuilt["abiInventory"], "sourceRevision": rebuilt["sourceRevision"],
@@ -235,6 +243,8 @@ def main(argv=None) -> int:
     parser.add_argument("--variant", choices=("debug", "profile", "release"), default="debug")
     parser.add_argument("--source-revision", required=True)
     parser.add_argument("--export-id", required=True)
+    parser.add_argument("--abi", action="append", dest="abis", choices=sorted(SUPPORTED_ABIS),
+                        help="ABI to include; repeat for a multi-ABI artifact. Defaults to all supported ABIs found.")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--verify", action="store_true",
                         help="Verify the existing output manifest instead of replacing it.")
@@ -246,7 +256,8 @@ def main(argv=None) -> int:
             print(json.dumps(result, indent=2))
         else:
             manifest = build_manifest(args.libraries_root, args.symbols_root, variant=args.variant,
-                                      source_revision=args.source_revision, export_id=args.export_id)
+                                      source_revision=args.source_revision, export_id=args.export_id,
+                                      abis=args.abis)
             args.output.parent.mkdir(parents=True, exist_ok=True)
             temporary = args.output.with_suffix(args.output.suffix + ".tmp")
             temporary.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
