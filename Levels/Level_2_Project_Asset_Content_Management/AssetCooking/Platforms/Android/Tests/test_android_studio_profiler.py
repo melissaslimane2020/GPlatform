@@ -66,6 +66,34 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
         path.write_text(json.dumps(report), encoding="utf-8")
         return path
 
+    @staticmethod
+    def prepared_session_fixture() -> dict:
+        return {
+            "schema": profiler.SCHEMA, "status": "prepared",
+            "build": {
+                "variant": "profile", "buildId": "build-fixture", "exportId": "export-fixture",
+                "sourceRevision": "b" * 40, "applicationId": "com.example.game.profile",
+                "apk": {"fileName": "game.apk", "sha256": "a" * 64, "sizeBytes": 128},
+                "manifestPolicy": {"debuggable": False, "profileable": True},
+                "nativeSymbols": {"manifestSha256": "c" * 64, "nativeArtifactCount": 1,
+                                  "abiInventory": ["arm64-v8a"]}
+            },
+            "device": {"serialSha256": "d" * 64, "state": "device", "manufacturer": "Example",
+                       "model": "Reference Device", "apiLevel": 35, "abis": ["arm64-v8a"]},
+            "scenario": {"id": "steady-gameplay", "warmupSeconds": 20, "captureSeconds": 120,
+                         "repeatCount": 3, "measurementFocus": ["CPU", "memory"],
+                         "steps": ["Repeat the same gameplay sequence."]},
+            "capabilities": {
+                "cpu": {"status": "not-verified"}, "memory": {"status": "not-verified"},
+                "systemTrace": {"status": "not-verified"},
+                "powerRails": {"status": "not-verified", "attribution": "unknown",
+                               "appExclusivePowerClaim": False}
+            },
+            "privacy": {"automaticUpload": False, "heapDumpExport": "not-included",
+                        "externalTraceSharingRequiresConsent": True, "sensitiveDevicePathsStored": False},
+            "artifacts": {"trace": None, "metrics": None}
+        }
+
     def test_prepare_binds_verified_profile_build_device_and_scenario(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -148,13 +176,7 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             session_path = root / "session.json"
-            profiler.atomic_json(session_path, {
-                "schema": profiler.SCHEMA, "status": "prepared",
-                "build": {}, "device": {}, "scenario": {},
-                "capabilities": {"powerRails": {"status": "not-verified",
-                    "attribution": "unknown", "appExclusivePowerClaim": False}},
-                "artifacts": {"trace": None, "metrics": None}
-            })
+            profiler.atomic_json(session_path, self.prepared_session_fixture())
             trace = root / "capture.pftrace"
             trace.write_bytes(b"perfetto-trace-fixture")
             result = profiler.complete_session(
