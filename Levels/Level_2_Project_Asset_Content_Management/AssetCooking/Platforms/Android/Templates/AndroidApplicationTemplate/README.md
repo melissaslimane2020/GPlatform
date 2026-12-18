@@ -2,6 +2,8 @@
 
 Template for the generated Android application shell. The launcher Activity subclasses AndroidX `GameActivity`; Gradle enables Prefab and pins `androidx.games:games-activity:4.4.2`; CMake links the AAR-provided `game-activity::game-activity_static` target.
 
-The native glue must come from the GameActivity AAR. Do not compile or link the NDK copy of `android_native_app_glue` into this application. The Java class, manifest native-library metadata, and CMake target must all use the same native library name: `gplatform_android_game`.
+The Java class, manifest native-library metadata, and CMake target use the same native library name: `gplatform_android_game`. The CMake target includes `GPlatformAndroidDiagnostics`, a bounded native log contract with severity, subsystem, thread hash and correlation ID. Host lifecycle transitions are logged on Android's log API from control-plane callbacks only. Do not call this mutex-backed logger from render hot paths, audio callbacks or signal handlers.
 
-The template contains no prebuilt SDK/NDK, signing secrets, local machine paths, or user game assets. Its current native entry point handles lifecycle delivery only and is not a playable game until the Level 6 session, Level 5 renderer, Level 7 audio, and Level 2 runtime asset provider are integrated.
+The Debug variant is debuggable and compiles native code with `-O0 -g3`; the Release variant emits a FULL native debug-symbol archive and compiles optimized code with `-O2 -g`. Preserve the symbols archive alongside the exact matching APK/AAB and its SHA-256/build identity. Never mix symbols from different builds.
+
+The native entry point currently handles lifecycle delivery and diagnostics only. It is not a playable game until the Level 6 session, Level 5 renderer, Level 7 audio, and Level 2 runtime asset provider are integrated. No SDK/NDK, signing secrets, local machine paths, or user game assets are stored in this template.

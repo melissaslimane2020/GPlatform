@@ -40,10 +40,25 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
+            externalNativeBuild {
+                cmake {
+                    cppFlags += listOf("-O0", "-g3")
+                }
+            }
         }
         release {
             isMinifyEnabled = false
             isDebuggable = false
+            ndk {
+                // Keep a FULL native symbol archive for post-mortem symbolication.
+                // The archive is versioned with this exact release output.
+                debugSymbolLevel = "FULL"
+            }
+            externalNativeBuild {
+                cmake {
+                    cppFlags += listOf("-O2", "-g")
+                }
+            }
         }
     }
 

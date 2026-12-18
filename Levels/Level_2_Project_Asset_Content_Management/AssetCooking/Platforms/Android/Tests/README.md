@@ -2,12 +2,6 @@
 
 Host-side tests are registered with CTest when Python 3.10 or newer is available. They use only the Python standard library and do not require Android Studio, SDK/NDK or a device.
 
-The current contract suite covers:
-- Composition from the existing Level 2 project export manifest and Android profile.
-- Gradle project layout and runtime/shader manifest generation.
-- SHA-256 validation and asset dependency closure.
-- Path traversal rejection and output non-overwrite behavior.
-- ABI map and renderer/shader compatibility.
-- Android Studio discovery and safe process-argument invocation.
+The contract suite covers export manifest composition, Gradle project generation, asset hashes/dependency closure, path safety, ABI/renderer compatibility, toolchain discovery, Wrapper invocation, artifact inspection primitives and Android diagnostics template invariants.
 
-Additional suites remain required for toolchain matrix coverage, Gradle sync/build, APK/AAB inspection, signing, ABI completeness, ELF page alignment and physical-device lifecycle/render/audio acceptance. Device tests must report not-run when no configured device exists; they must never pass silently by being skipped.
+Device tests remain separate and must explicitly report NOT RUN when no configured device exists. A static template contract test does not prove Android Gradle compilation, LLDB attach, native crash symbolication, renderer/audio telemetry or a real-device performance result.

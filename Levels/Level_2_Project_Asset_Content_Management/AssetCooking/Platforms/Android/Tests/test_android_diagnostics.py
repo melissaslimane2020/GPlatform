@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Static contract tests for the Android Studio native diagnostics template."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+TEMPLATE = ROOT / "Templates/AndroidApplicationTemplate"
+GRADLE = (TEMPLATE / "app/build.gradle.kts").read_text(encoding="utf-8")
+CMAKE = (TEMPLATE / "app/src/main/cpp/CMakeLists.txt").read_text(encoding="utf-8")
+HOST = (TEMPLATE / "app/src/main/cpp/GameActivityHost.cpp").read_text(encoding="utf-8")
+DIAGNOSTICS = (TEMPLATE / "app/src/main/cpp/GPlatformAndroidDiagnostics.cpp").read_text(encoding="utf-8")
+HEADER = (TEMPLATE / "app/src/main/cpp/GPlatformAndroidDiagnostics.hpp").read_text(encoding="utf-8")
+
+
+class AndroidDiagnosticsTemplateTests(unittest.TestCase):
+    def test_debug_variant_is_debuggable_and_has_full_symbols(self):
+        self.assertIn("isDebuggable = true", GRADLE)
+        debug_block = GRADLE.split("debug {", 1)[1].split("release {", 1)[0]
+        self.assertNotIn("debugSymbolLevel", debug_block)
+        self.assertIn('"-O0", "-g3"', debug_block)
+
+    def test_release_retains_symbol_archive_configuration(self):
+        release_block = GRADLE.split("release {", 1)[1].split("    }\n\n    packaging", 1)[0]
+        self.assertIn('debugSymbolLevel = "FULL"', release_block)
+        self.assertIn('"-O2", "-g"', release_block)
+
+    def test_diagnostics_source_is_compiled_into_game_library(self):
+        self.assertIn("GPlatformAndroidDiagnostics.cpp", CMAKE)
+        self.assertIn("GPlatformAndroidDiagnostics.hpp", HOST)
+
+    def test_log_contract_contains_severity_subsystem_and_correlation(self):
+        for token in ("severity=", "subsystem=", "correlation_id=", "thread=", "event="):
+            self.assertIn(token, DIAGNOSTICS)
+        for subsystem in ("AndroidHost", "Runtime", "Renderer", "Assets", "Audio", "Exporter"):
+            self.assertIn(subsystem, DIAGNOSTICS)
+
+    def test_host_records_lifecycle_transitions_without_frame_spam(self):
+        for event in ("activity_started", "activity_resumed", "activity_paused",
+                      "activity_stopped", "window_focus_gained", "window_focus_lost",
+                      "native_surface_created", "native_surface_destroyed"):
+            self.assertIn(event, HOST)
+        self.assertIn("ALooper_pollOnce", HOST)
+        self.assertNotIn("while (true)", HOST)
+
+    def test_diagnostics_explicitly_excludes_realtime_callbacks(self):
+        self.assertIn("audio/render real-time callbacks", DIAGNOSTICS)
+        self.assertIn("noexcept", HEADER)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

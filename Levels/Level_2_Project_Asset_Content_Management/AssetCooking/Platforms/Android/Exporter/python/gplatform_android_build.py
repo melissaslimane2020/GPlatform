@@ -203,11 +203,23 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
              for name in ("apksigner", "zipalign", "aapt2")}
     artifact_report = inspect_artifact(candidates[0], kind=kind, project=project, manifest=manifest,
                                        tools=tools, env=env, timeout=timeout)
+    symbols_root = project / "app/build/outputs/native-debug-symbols" / variant
+    symbol_archives = sorted(symbols_root.rglob("*.zip")) if symbols_root.is_dir() else []
+    symbols_report = {
+        "status": "archive-found" if symbol_archives else
+                  ("not-emitted-by-this-AGP-task" if variant == "debug" else "missing"),
+        "archives": [{"path": str(item.resolve()), "sizeBytes": item.stat().st_size,
+                      "sha256": _sha256(item)} for item in symbol_archives],
+        "mustRemainPairedWithArtifactSha256": artifact_report["sha256"],
+        "sourceRevision": manifest.get("sourceRevision"),
+        "exportId": manifest["exportId"]
+    }
     result = {"schema": "gplatform.android-build-report.v1", "status": "verified",
               "exportId": manifest["exportId"], "variant": variant, "artifactKind": kind,
               "gradleTask": task, "command": command, "durationSeconds": round(time.time() - started, 3),
               "gradleLog": str(log_path), "toolchainReport": resolver,
-              "artifact": artifact_report, "deviceRuntimeTested": False,
+              "artifact": artifact_report, "nativeSymbols": symbols_report,
+              "deviceRuntimeTested": False,
               "deviceRuntimeDiagnostic": "Artifact checks do not prove installation or a rendered gameplay frame on a device/emulator."}
     (report_dir / f"android-{variant}-{kind}-report.json").write_text(
         json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

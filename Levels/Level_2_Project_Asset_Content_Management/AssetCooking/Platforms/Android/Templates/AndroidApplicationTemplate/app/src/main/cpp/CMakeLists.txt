@@ -9,7 +9,9 @@ endif()
 # the AAR's Prefab package. Do not mix it with NDK native_app_glue sources.
 find_package(game-activity REQUIRED CONFIG)
 
-add_library(gplatform_android_game SHARED GameActivityHost.cpp)
+add_library(gplatform_android_game SHARED
+    GameActivityHost.cpp
+    GPlatformAndroidDiagnostics.cpp)
 target_compile_features(gplatform_android_game PRIVATE cxx_std_20)
 target_compile_options(gplatform_android_game PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(gplatform_android_game PRIVATE
