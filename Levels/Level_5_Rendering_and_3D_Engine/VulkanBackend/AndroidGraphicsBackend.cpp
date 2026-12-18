@@ -1,4 +1,5 @@
-#include "AndroidGraphicsBackend.hpp"
+#define VK_USE_PLATFORM_ANDROID_KHR
+#include <GPlatform/Renderer/Android/AndroidGraphicsBackend.hpp>
 #include <android/native_window.h>
 #include <algorithm>
 #include <array>
@@ -10,6 +11,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan_android.h>
 
 namespace GPlatform::Renderer::Android {
 struct AndroidGraphicsBackend::Impl {
