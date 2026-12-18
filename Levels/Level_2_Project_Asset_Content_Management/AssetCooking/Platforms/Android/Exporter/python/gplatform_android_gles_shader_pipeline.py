@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import tempfile
 from pathlib import Path, PurePosixPath
 
@@ -153,6 +154,7 @@ def expand_includes(source_path: Path, root: Path, include_dirs: list[Path]):
 
 
 def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | None = None):
+    pipeline_started = time.perf_counter()
     manifest_path = manifest_path.resolve(strict=True)
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -190,6 +192,7 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
     seen = set()
     artifacts = []
     for item in variants:
+        variant_started = time.perf_counter()
         if not isinstance(item, dict):
             raise GlesShaderPipelineError("Each GLES shader variant must be an object")
         shader_id = item.get("id")
@@ -281,12 +284,14 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
             "validationLevel": "source-policy-only", "runtimeCompilationRequired": True,
             "buildKey": build_key, "sha256": sha256_file(destination),
             "sizeBytes": destination.stat().st_size, "cacheHit": cache_hit,
+            "preparationDurationMs": round((time.perf_counter() - variant_started) * 1000.0, 3),
         })
     result = {
         "schema": OUTPUT_SCHEMA, "status": "source-prepared",
         "targetEnvironment": "opengles3.0", "language": "glsl-es",
         "validationLevel": "source-policy-only", "runtimeCompilationRequired": True,
         "artifacts": artifacts,
+        "totalDurationMs": round((time.perf_counter() - pipeline_started) * 1000.0, 3),
     }
     if revision is not None:
         result["sourceRevision"] = revision
