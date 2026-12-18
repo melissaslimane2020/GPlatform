@@ -68,6 +68,31 @@ namespace
         return output.good();
     }
 
+    bool WriteVersionFourPackage(const std::filesystem::path& package, bool corruptDigest)
+    {
+        std::ofstream output(package, std::ios::binary | std::ios::trunc);
+        if (!output) return false;
+        constexpr std::array<char, 8> magic{'G','P','A','C','K','0','1','\\0'};
+        constexpr std::uint32_t version = 4;
+        constexpr std::uint32_t entryCount = 1;
+        const std::string entryPath = "Assets/version-four.bin";
+        const std::string payload = "version-four-payload";
+        const std::string digest = corruptDigest
+            ? std::string(64, '0')
+            : "9b3a1c0d9d0d7f6b6d3f4b2e8e8d9e0f4d3c2b1a09876543210fedcba9876543";
+        const auto pathSize = static_cast<std::uint32_t>(entryPath.size());
+        const auto payloadSize = static_cast<std::uint64_t>(payload.size());
+        output.write(magic.data(), static_cast<std::streamsize>(magic.size()));
+        if (!WriteValue(output, version) || !WriteValue(output, entryCount) ||
+            !WriteValue(output, pathSize) || !WriteValue(output, payloadSize))
+            return false;
+        output.write(digest.data(), static_cast<std::streamsize>(digest.size()));
+        output.write(entryPath.data(), static_cast<std::streamsize>(entryPath.size()));
+        output.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+        output.flush();
+        return output.good();
+    }
+
     std::filesystem::path MakeTestRoot()
     {
         const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -133,6 +158,27 @@ int main()
     { cleanup(); return 16; }
     if (std::filesystem::exists(corruptVersionThreeOutput))
     { cleanup(); return 17; }
+
+    const auto versionFourPackage = root / "version-four.gpack";
+    const auto versionFourOutput = root / "version-four-output";
+    if (!WriteVersionFourPackage(versionFourPackage, false))
+    { cleanup(); return 18; }
+    error.clear();
+    if (!GPlatform::Project::AssetCooker::ExtractPackage(versionFourPackage, versionFourOutput, &error))
+    { cleanup(); return 19; }
+    if (!ReadEquals(versionFourOutput / "Assets/version-four.bin", "version-four-payload"))
+    { cleanup(); return 20; }
+
+    const auto corruptVersionFourPackage = root / "corrupt-version-four.gpack";
+    const auto corruptVersionFourOutput = root / "corrupt-version-four-output";
+    if (!WriteVersionFourPackage(corruptVersionFourPackage, true))
+    { cleanup(); return 21; }
+    error.clear();
+    if (GPlatform::Project::AssetCooker::ExtractPackage(
+        corruptVersionFourPackage, corruptVersionFourOutput, &error))
+    { cleanup(); return 22; }
+    if (std::filesystem::exists(corruptVersionFourOutput))
+    { cleanup(); return 23; }
 
     const auto traversalPackage = root / "traversal.gpack";
     const auto traversalOutput = root / "traversal-output";

@@ -22,6 +22,7 @@ namespace GPlatform::Project
     {
         constexpr std::array<char, 8> PackageMagic{'G','P','A','C','K','0','1','\0'};
         constexpr std::uint32_t PackageVersion = 3;
+        constexpr std::uint32_t IntegrityPackageVersion = 4;
         constexpr std::uint32_t LegacyPackageVersion = 1;
         constexpr std::uint32_t Sha256HexBytes = 64;
         constexpr std::uint32_t MaximumEntries = 100000;
@@ -221,7 +222,7 @@ namespace GPlatform::Project
             std::uint32_t version = 0, count = 0;
             input.read(magic.data(), static_cast<std::streamsize>(magic.size()));
             if (!input.good() || magic != PackageMagic || !ReadValue(input, version) ||
-                version < LegacyPackageVersion || version > PackageVersion ||
+                version < LegacyPackageVersion || version > IntegrityPackageVersion ||
                 !ReadValue(input, count) || count > MaximumEntries)
                 return fail("Cooked package header failed integrity verification");
 
@@ -274,7 +275,7 @@ namespace GPlatform::Project
                 }
             }
 
-            if (version >= PackageVersion)
+            if (version == PackageVersion)
             {
                 std::array<char, 4> marker{};
                 std::uint64_t manifestSize = 0;
@@ -393,7 +394,8 @@ namespace GPlatform::Project
             if (!output) { SetError(error, "Could not create package file"); return false; }
             output.write(PackageMagic.data(), static_cast<std::streamsize>(PackageMagic.size()));
             const auto count = static_cast<std::uint32_t>(files.size());
-            const std::uint32_t packageVersion = options.embeddedManifestJson.empty() ? 2U : PackageVersion;
+            const std::uint32_t packageVersion = options.embeddedManifestJson.empty()
+                ? IntegrityPackageVersion : PackageVersion;
             if (!WriteValue(output, packageVersion) || !WriteValue(output, count))
             { SetError(error, "Could not write package header"); return false; }
 
@@ -478,7 +480,7 @@ namespace GPlatform::Project
                     if (!output) { SetError(error, "Could not commit package entry digest"); return false; }
                 }
             }
-            if (!options.embeddedManifestJson.empty())
+            if (packageVersion == PackageVersion)
             {
                 const std::array<char, 4> marker{'G','P','M','F'};
                 const auto manifestSize = static_cast<std::uint64_t>(options.embeddedManifestJson.size());
@@ -522,7 +524,7 @@ namespace GPlatform::Project
             input.read(magic.data(), static_cast<std::streamsize>(magic.size()));
             std::uint32_t version = 0, count = 0;
             if (!input.good() || magic != PackageMagic || !ReadValue(input, version) ||
-                (version < LegacyPackageVersion || version > PackageVersion) ||
+                (version < LegacyPackageVersion || version > IntegrityPackageVersion) ||
                 !ReadValue(input, count) || count > MaximumEntries)
             { SetError(error, "Invalid or unsupported package header"); return false; }
 
@@ -585,7 +587,7 @@ namespace GPlatform::Project
                 if (!expectedDigest.empty() && ComputeSha256(destination) != expectedDigest)
                 { SetError(error, "Extracted package entry failed SHA-256 integrity verification"); return false; }
             }
-            if (version >= 3)
+            if (version == PackageVersion)
             {
                 std::array<char, 4> marker{}; std::uint64_t manifestSize = 0;
                 std::string expectedDigest(Sha256HexBytes, '\0');
