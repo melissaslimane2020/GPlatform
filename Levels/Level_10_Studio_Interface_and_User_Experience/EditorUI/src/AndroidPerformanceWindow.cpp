@@ -293,7 +293,7 @@ namespace GPlatform::Editor
             state.operation = Operation::None;
         }
 
-        void OpenAndroidStudio(WindowState& state)
+        void LaunchAndroidStudio(WindowState& state)
         {
             const auto project = ReadPath(state.window, ProjectEdit);
             if (project.empty())
@@ -626,7 +626,7 @@ namespace GPlatform::Editor
                     return 0;
                 }
                 case WorkspaceBrowse: BrowsePath(window, WorkspaceEdit, true, L"Select APA session and capture workspace"); return 0;
-                case OpenAndroidStudio: OpenAndroidStudio(*state); return 0;
+                case OpenAndroidStudio: LaunchAndroidStudio(*state); return 0;
                 case RefreshDevices: RefreshDevices(*state); return 0;
                 case InspectDevice: InspectDevice(*state); return 0;
                 case DeployProfile: DeployProfile(*state); return 0;
