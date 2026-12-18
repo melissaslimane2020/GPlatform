@@ -217,9 +217,9 @@ namespace
 
         assert(core.Initialize(window, 96, 64));
         assert(restoredCalls == 2 && resource != nullptr);
-        core.UnregisterDeviceResourceCallbacks(token);
         core.Shutdown();
         assert(lostCalls == 2 && resource == nullptr);
+        core.UnregisterDeviceResourceCallbacks(token);
         DestroyWindow(window);
         UnregisterClassW(className, GetModuleHandleW(nullptr));
     }
