@@ -396,6 +396,9 @@ namespace GPlatform::Editor
             }
             if (serial.empty() || destination.empty())
             { SetStatus(state, L"Select one authorized device and a PNG destination."); return; }
+            if (!baseline && !ReadPath(state.window, VisualBaselineEdit).empty()
+                && destination.lexically_normal() == ReadPath(state.window, VisualBaselineEdit).lexically_normal())
+            { SetStatus(state, L"Baseline and candidate screenshots must use different files."); return; }
             auto args = ProjectArgs(state);
             args.insert(args.end(), { L"screenshot", L"--serial", serial, L"--output", destination.wstring() });
             (void)Start(state, baseline ? Operation::CaptureBaseline : Operation::CaptureCandidate,
@@ -409,6 +412,8 @@ namespace GPlatform::Editor
             const auto workspace = ReadPath(state.window, WorkspaceEdit);
             if (baseline.empty() || candidate.empty() || workspace.empty())
             { SetStatus(state, L"Capture or select both baseline and candidate PNGs, and select a workspace."); return; }
+            if (baseline.lexically_normal() == candidate.lexically_normal())
+            { SetStatus(state, L"Baseline and candidate screenshots must be different files."); return; }
             const auto report = workspace / L"visual-comparison.json";
             (void)Start(state, Operation::CompareVisual, Script(state, L"compare_android_visual_baseline.py"),
                 { L"--baseline", baseline.wstring(), L"--candidate", candidate.wstring(),
