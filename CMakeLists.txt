@@ -6,6 +6,10 @@ option(GPLATFORM_ANDROID_NATIVE_BUILD
     "Build GPlatform's Android native runtime dependencies with the official NDK toolchain"
     OFF)
 if(GPLATFORM_ANDROID_NATIVE_BUILD)
+    # NDK r28's recommended legacy toolchain reads ANDROID_STL first and then
+    # exports it to CMAKE_ANDROID_STL_TYPE during toolchain initialization.
+    set(ANDROID_STL "c++_shared" CACHE STRING
+        "GPlatform Android native libraries share the NDK libc++ runtime" FORCE)
     set(CMAKE_ANDROID_STL_TYPE "c++_shared" CACHE STRING
         "GPlatform Android native libraries share the NDK libc++ runtime" FORCE)
 endif()

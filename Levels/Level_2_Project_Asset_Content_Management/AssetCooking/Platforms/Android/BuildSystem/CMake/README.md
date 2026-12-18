@@ -37,7 +37,7 @@ When using vcpkg for Android dependencies, configure vcpkg with the Android NDK 
 
 - The Android native mode must be enabled explicitly with `GPLATFORM_ANDROID_NATIVE_BUILD=ON`; it is not the default Windows editor build.
 - `CMAKE_ANDROID_NDK`, the official NDK toolchain file, locked NDK revision, locked CMake version, NDK Clang and a supported ABI are mandatory.
-- `c++_shared` is selected before the first `project()` call so all native shared libraries use one C++ runtime policy.
+- Both `ANDROID_STL` and `CMAKE_ANDROID_STL_TYPE` are set to `c++_shared` before the first `project()` call; this is required because the NDK r28 legacy toolchain reads `ANDROID_STL` and exports it to `CMAKE_ANDROID_STL_TYPE`.
 - Renderer, audio and AssetManager provider sources are compiled from their owning Level directories.
 - This build does not prove Gradle packaging, GameActivity installation, a playable 3D scene, runtime input mapping, audio-bank playback, 16 KB device operation or device smoke tests.
 - Do not claim Android native build success until configure and build have run with an installed SDK/NDK and dependency set for each ABI.
