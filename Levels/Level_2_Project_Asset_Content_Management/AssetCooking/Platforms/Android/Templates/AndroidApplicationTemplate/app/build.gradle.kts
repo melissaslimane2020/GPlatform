@@ -54,6 +54,20 @@ android {
                 }
             }
         }
+        release {
+            isMinifyEnabled = false
+            isDebuggable = false
+            ndk {
+                // Keep a FULL native symbol archive for post-mortem symbolication.
+                // The archive is versioned with this exact release output.
+                debugSymbolLevel = "FULL"
+            }
+            externalNativeBuild {
+                cmake {
+                    cppFlags += listOf("-O2", "-g")
+                }
+            }
+        }
         create("profile") {
             // Performance-oriented diagnostic build: Release-like optimization with
             // debuggability and JNI attach enabled only for this non-publishing variant.
@@ -63,20 +77,6 @@ android {
             isJniDebuggable = true
             matchingFallbacks += listOf("release")
             ndk {
-                debugSymbolLevel = "FULL"
-            }
-            externalNativeBuild {
-                cmake {
-                    cppFlags += listOf("-O2", "-g")
-                }
-            }
-        }
-        release {
-            isMinifyEnabled = false
-            isDebuggable = false
-            ndk {
-                // Keep a FULL native symbol archive for post-mortem symbolication.
-                // The archive is versioned with this exact release output.
                 debugSymbolLevel = "FULL"
             }
             externalNativeBuild {
