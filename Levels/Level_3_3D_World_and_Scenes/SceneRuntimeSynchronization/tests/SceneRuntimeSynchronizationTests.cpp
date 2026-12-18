@@ -500,7 +500,7 @@ int main()
     int selfCloseCalls = 0;
     SceneRuntimeSynchronization::Subscription selfCloseSubscription;
     selfCloseSubscription = selfCloseSync.Subscribe("self-close-consumer",
-        [&]
+        [&](const World&, const SceneRuntimeSyncContext&)
         {
             ++selfCloseCalls;
             selfCloseSubscription.Close();
