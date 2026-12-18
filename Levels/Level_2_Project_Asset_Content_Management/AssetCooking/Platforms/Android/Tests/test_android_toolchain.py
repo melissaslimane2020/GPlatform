@@ -162,6 +162,40 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertIn("ANDROID_NDK_HOME", ndk["resolutionSource"])
         self.assertFalse(report["ready"])
 
+    def test_android_studio_saved_sdk_location_is_used_after_project_and_environment(self):
+        (self.project / "local.properties").unlink()
+        env = {}
+        host = resolver._host()
+        with mock.patch.object(resolver, "_sdk_from_studio_config", return_value=(self.sdk, "android-studio-config:test")):
+            sdk, source = resolver._resolve_sdk(self.project, env, host)
+        self.assertEqual(sdk, self.sdk.resolve())
+        self.assertEqual(source, "android-studio-config:test")
+
+    def test_android_studio_gradle_jdk_selection_is_separate_from_ide_jbr(self):
+        studio_root = Path(self.env["ANDROID_STUDIO"])
+        jbr = studio_root / "jbr/bin"
+        jbr.mkdir(parents=True)
+        (jbr / "java").write_text("IDE JBR")
+        selected_jdk = self.root / "selected-jdk/bin"
+        selected_jdk.mkdir(parents=True)
+        (selected_jdk / "java").write_text("Gradle JDK")
+        (self.project / ".idea").mkdir()
+        (self.project / ".idea/gradle.xml").write_text(
+            '<project><component><option name="gradleJvm" value="#GRADLE_LOCAL_JAVA_HOME" /></component></project>'
+        )
+        (self.project / ".gradle").mkdir()
+        (self.project / ".gradle/config.properties").write_text("java.home=" + str(selected_jdk.parent) + "\\n")
+        def java_version(java):
+            return "21.0.1"
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", side_effect=java_version):
+            report = resolver.resolve_toolchain(project_dir=self.project, env=self.env)
+        components = {item["name"]: item for item in report["components"]}
+        self.assertEqual(components["gradle-jdk"]["resolvedPath"], str(selected_jdk.parent.resolve()))
+        self.assertIn(".gradle/config.properties", components["gradle-jdk"]["resolutionSource"])
+        self.assertEqual(components["gradle-jdk"]["status"], "incompatible")
+        self.assertEqual(components["android-studio-jbr"]["detectedVersion"], "21.0.1")
+
     def test_report_never_mutates_environment_or_downloads(self):
         before = dict(self.env)
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
