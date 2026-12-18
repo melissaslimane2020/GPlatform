@@ -23,6 +23,9 @@ int main()
     ID3D12Resource* nativeBuffer = backend.GetBuffer(buffer);
     assert(nativeBuffer != nullptr);
     assert(contract.NativeResource(buffer) == nativeBuffer);
+    const auto* mapped = static_cast<const std::uint32_t*>(backend.MappedData(buffer));
+    assert(mapped != nullptr);
+    assert(mapped[0] == payload[0] && mapped[3] == payload[3]);
     assert(nativeBuffer->GetDesc().Width == sizeof(payload));
 
     // A submitted fence protects resources until all commands before it complete.
