@@ -222,6 +222,8 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     if variant == "debug":
         require(manifest["build"]["signingPolicy"] == "debug", "Debug build requires debug signing policy")
     if variant == "release":
+        require(isinstance(manifest.get("sourceRevision"), str) and manifest["sourceRevision"].strip(),
+                "Release manifest must include the exact sourceRevision used to produce the artifact")
         require(manifest["build"]["signingPolicy"] == "external",
                 "Release publication requires an external release keystore; debug or unsigned signing is forbidden")
         expected_certificate = manifest["build"].get("expectedSigningCertificateSha256")
@@ -306,13 +308,19 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
         "sourceRevision": manifest.get("sourceRevision"),
         "exportId": manifest["exportId"]
     }
+    build_id = hashlib.sha256(
+        f"{manifest['exportId']}:{manifest.get('sourceRevision', 'unversioned')}:{artifact_report['sha256']}".encode("utf-8")
+    ).hexdigest()[:24]
     result = {"schema": "gplatform.android-build-report.v1", "status": "verified",
+              "buildId": build_id, "sourceRevision": manifest.get("sourceRevision"),
               "exportId": manifest["exportId"], "variant": variant, "artifactKind": kind,
               "gradleTask": task, "command": command, "durationSeconds": round(time.time() - started, 3),
               "gradleLog": str(log_path), "toolchainReport": resolver,
               "artifact": artifact_report, "nativeSymbols": symbols_report,
               "deviceRuntimeTested": False,
-              "deviceRuntimeDiagnostic": "Artifact checks do not prove installation or a rendered gameplay frame on a device/emulator."}
+              "releaseGate": {"artifactChecks": "passed", "deviceSmokeTest": "not-run",
+                              "publicationReady": False},
+              "deviceRuntimeDiagnostic": "Artifact checks do not prove installation or a rendered gameplay frame on a device/emulator; publication remains blocked until device smoke tests pass."}
     (report_dir / f"android-{variant}-{kind}-report.json").write_text(
         json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return result
