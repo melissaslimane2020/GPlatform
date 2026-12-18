@@ -224,6 +224,21 @@ int main()
             static_cast<float>(workerCount * commandsPerWorker)) < 0.0001f);
     }
 
+    // A failure after a successful creation must roll the whole batch back.
+    {
+        Scene scene;
+        const std::size_t initialCount = scene.world.EntityCount();
+        std::wstring invalidName = L"create entity name=First; create entity name=";
+        invalidName.push_back(static_cast<wchar_t>(0xD800)); // Unpaired UTF-16 high surrogate.
+        const auto report = SceneCommandProcessor::Apply(
+            invalidName, scene, EntityId{0});
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands > 0);
+        assert(scene.world.EntityCount() == initialCount);
+        assert(!scene.dirty);
+        assert(report.summary.find(L"rolled back") != std::wstring::npos);
+    }
+
     // A cancellation request is observed before the first mutation and rejected
     // through the same transaction boundary used for mid-batch cancellation.
     {
