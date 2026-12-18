@@ -225,16 +225,20 @@ namespace
             SetStatus(state, L"Select an output directory for shader artifacts and the report.");
             return;
         }
-        std::filesystem::create_directories(output, error);
-        if (error || !std::filesystem::is_directory(output))
+        const auto outputAbsolute = std::filesystem::absolute(output).lexically_normal();
+        const auto manifestAbsolute = std::filesystem::absolute(manifest).lexically_normal();
+        std::filesystem::create_directories(outputAbsolute, error);
+        if (error || !std::filesystem::is_directory(outputAbsolute, error) || error)
         {
             SetStatus(state, L"The shader output directory could not be created.");
             return;
         }
+        std::filesystem::path cacheAbsolute;
         if (!cache.empty())
         {
-            std::filesystem::create_directories(cache, error);
-            if (error || !std::filesystem::is_directory(cache))
+            cacheAbsolute = std::filesystem::absolute(cache).lexically_normal();
+            std::filesystem::create_directories(cacheAbsolute, error);
+            if (error || !std::filesystem::is_directory(cacheAbsolute, error) || error)
             {
                 SetStatus(state, L"The shader cache directory could not be created.");
                 return;
@@ -250,15 +254,21 @@ namespace
             SetStatus(state, L"The selected Level 2 shader pipeline script is missing.");
             return;
         }
-        std::vector<std::wstring> arguments{manifest.wstring(), L"--output-dir", output.wstring()};
-        if (!cache.empty()) arguments.insert(arguments.end(), { L"--cache-dir", cache.wstring() });
-        state.reportPath = output / L"shader-artifacts.json";
+        std::vector<std::wstring> arguments{manifestAbsolute.wstring(), L"--output-dir", outputAbsolute.wstring()};
+        if (!cacheAbsolute.empty()) arguments.insert(arguments.end(), { L"--cache-dir", cacheAbsolute.wstring() });
+        state.reportPath = outputAbsolute / L"shader-artifacts.json";
         arguments.insert(arguments.end(), { L"--output-manifest", state.reportPath.wstring() });
-        if (vulkan && !ndk.empty()) arguments.insert(arguments.end(), { L"--ndk-root", ndk.wstring() });
-        if (vulkan && !lock.empty()) arguments.insert(arguments.end(), { L"--lock", lock.wstring() });
-        state.logPath = output / L"shader-compiler.log";
+        if (vulkan && !ndk.empty()) arguments.insert(arguments.end(), { L"--ndk-root", std::filesystem::absolute(ndk).lexically_normal().wstring() });
+        if (vulkan && !lock.empty()) arguments.insert(arguments.end(), { L"--lock", std::filesystem::absolute(lock).lexically_normal().wstring() });
+        state.logPath = outputAbsolute / L"shader-compiler.log";
+        std::filesystem::remove(state.reportPath, error);
+        if (error)
+        {
+            SetStatus(state, L"The previous shader report could not be removed; refusing to accept stale output.");
+            return;
+        }
         std::wstring launchError;
-        if (!state.process.StartScriptCommand(state.python, script, arguments, output,
+        if (!state.process.StartScriptCommand(state.python, script, arguments, outputAbsolute,
                                                 state.logPath, &launchError))
         {
             SetStatus(state, launchError.empty() ? L"Could not start the shader build process." : launchError);
