@@ -59,6 +59,13 @@ int main()
     auto extruded=PrimitiveFactory::Cube();extruded.SelectFace(1);
     Require(MeshOperations::ExtrudeFaces(extruded,0.5f));
     Require(extruded.Validate()&&extruded.faces.size()==10&&ClosedManifold(extruded)&&FiniteMesh(extruded));
+    Require(extruded.selectedFaces.size()==5);
+    for(const auto faceIndex:extruded.selectedFaces)
+    {
+        bool generated=false;
+        for(const auto vertexIndex:extruded.faces[faceIndex].vertices)generated=generated||vertexIndex>=8;
+        Require(generated);
+    }
 
     auto inset=PrimitiveFactory::Cube();inset.SelectFace(1);
     Require(MeshOperations::InsetFaces(inset,0.2f));
@@ -96,6 +103,13 @@ int main()
     RequireAtomicFailure(multiCut,[&]{return MeshOperations::LoopCut(multiCut);});
     auto disconnectedExtrude=PrimitiveFactory::Cube();disconnectedExtrude.SelectFace(0);disconnectedExtrude.SelectFace(1,true);
     Require(MeshOperations::ExtrudeFaces(disconnectedExtrude,0.2f)&&ClosedManifold(disconnectedExtrude));
+    Require(disconnectedExtrude.selectedFaces.size()==10);
+    for(const auto faceIndex:disconnectedExtrude.selectedFaces)
+    {
+        bool generated=false;
+        for(const auto vertexIndex:disconnectedExtrude.faces[faceIndex].vertices)generated=generated||vertexIndex>=8;
+        Require(generated);
+    }
     auto adjacentExtrude=PrimitiveFactory::Cube();adjacentExtrude.SelectFace(0);adjacentExtrude.SelectFace(2,true);
     RequireAtomicFailure(adjacentExtrude,[&]{return MeshOperations::ExtrudeFaces(adjacentExtrude,0.2f);});
     auto adjacentInset=PrimitiveFactory::Cube();adjacentInset.SelectFace(0);adjacentInset.SelectFace(2,true);

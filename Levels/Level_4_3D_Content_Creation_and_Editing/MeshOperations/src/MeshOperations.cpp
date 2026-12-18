@@ -99,6 +99,7 @@ bool MeshOperations::ExtrudeFaces(Mesh& mesh,float distance)
        !ValidInput(mesh)||SelectedFacesShareEdges(mesh))return false;
     const Mesh before=mesh;
     std::vector<MeshFace> output;
+    std::vector<std::uint32_t> generatedFaces;
     std::vector<bool> selected(mesh.faces.size(),false);
     for(auto f:mesh.selectedFaces)selected[f]=true;
     for(std::size_t fi=0;fi<mesh.faces.size();++fi)
@@ -110,15 +111,17 @@ bool MeshOperations::ExtrudeFaces(Mesh& mesh,float distance)
         for(std::size_t i=0;i<face.vertices.size();++i)
         {
             const auto j=(i+1)%face.vertices.size();
+            generatedFaces.push_back(static_cast<std::uint32_t>(output.size()));
             output.push_back({{face.vertices[i],face.vertices[j],static_cast<std::uint32_t>(base+j),static_cast<std::uint32_t>(base+i)},{}});
         }
         MeshFace cap;
         for(std::size_t i=0;i<face.vertices.size();++i)cap.vertices.push_back(base+static_cast<std::uint32_t>(i));
+        generatedFaces.push_back(static_cast<std::uint32_t>(output.size()));
         output.push_back(std::move(cap));
     }
     mesh.faces=std::move(output);mesh.ClearSelection();mesh.RebuildTopology();
     if(!ValidResult(before,mesh)){mesh=before;return false;}
-    for(std::size_t i=before.faces.size();i<mesh.faces.size();++i)mesh.SelectFace(static_cast<std::uint32_t>(i),true);
+    for(const auto faceIndex:generatedFaces)mesh.SelectFace(faceIndex,true);
     return true;
 }
 
