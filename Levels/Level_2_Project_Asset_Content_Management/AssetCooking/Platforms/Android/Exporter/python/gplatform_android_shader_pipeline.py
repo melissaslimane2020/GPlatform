@@ -34,7 +34,7 @@ def tool_identity(path, timeout=12):
                                 text=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ShaderPipelineError(f"Cannot inspect shader tool version: {executable_path}: {error}") from error
-    output = (result.stdout + "\\n" + result.stderr).strip()
+    output = (result.stdout + "\n" + result.stderr).strip()
     if result.returncode != 0 or not output:
         raise ShaderPipelineError(f"Shader tool did not provide a successful --version response: {executable_path}")
     return {"path": str(executable_path), "version": output.splitlines()[0].strip(),
