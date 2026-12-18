@@ -596,7 +596,7 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
         [abi] if abi else list(manifest["android"]["abis"]))
     symbols_report = {
         "status": "archive-found" if symbol_archives else
-                  ("debug-symbols-from-staged-unstripped-libraries" if variant == "debug" else "missing"),
+                  ("symbols-from-staged-unstripped-libraries" if variant in ("debug", "profile") else "missing"),
         "symbolManifest": native_symbol_report,
         "archives": [{"path": str(item.resolve()), "sizeBytes": item.stat().st_size,
                       "sha256": _sha256(item)} for item in symbol_archives],
