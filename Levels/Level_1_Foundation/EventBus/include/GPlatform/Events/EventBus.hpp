@@ -47,8 +47,8 @@ class EventBus final {
             std::make_shared<std::atomic_bool>(true);
         // This mutex protects admission only. It is never held while invoking
         // user code, which prevents cross-subscription lock-order deadlocks.
-        std::shared_ptr<std::mutex> admissionGate =
-            std::make_shared<std::mutex>();
+        std::shared_ptr<std::recursive_mutex> admissionGate =
+            std::make_shared<std::recursive_mutex>();
         std::function<void(const void*)> callback;
         EventSubscriptionOptions options;
     };

@@ -15,7 +15,7 @@ public:
 
     EventSubscription(
         std::shared_ptr<std::atomic_bool> active,
-        std::shared_ptr<std::mutex> admissionGate)
+        std::shared_ptr<std::recursive_mutex> admissionGate)
         : active_(std::move(active)),
           admissionGate_(std::move(admissionGate)) {}
 
@@ -56,7 +56,7 @@ public:
 
 private:
     std::shared_ptr<std::atomic_bool> active_;
-    std::shared_ptr<std::mutex> admissionGate_;
+    std::shared_ptr<std::recursive_mutex> admissionGate_;
 };
 
 } // namespace GPlatform::Events

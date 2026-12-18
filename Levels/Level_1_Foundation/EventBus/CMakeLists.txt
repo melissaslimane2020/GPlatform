@@ -36,7 +36,7 @@ else()
     target_compile_options(GPlatformLevel1EventBus PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-option(GPLATFORM_EVENTS_BUILD_TESTS "Build GPlatform Events tests" OFF)
+option(GPLATFORM_EVENTS_BUILD_TESTS "Build GPlatform Events tests" ${GPLATFORM_BUILD_TESTS})
 option(GPLATFORM_EVENTS_BUILD_EXAMPLES "Build GPlatform Events examples" OFF)
 if(GPLATFORM_EVENTS_BUILD_TESTS)
     enable_testing()
