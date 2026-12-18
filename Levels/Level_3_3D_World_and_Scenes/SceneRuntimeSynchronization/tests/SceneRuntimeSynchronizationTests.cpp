@@ -145,7 +145,8 @@ int main()
     const auto stats = synchronization.Stats();
     if (stats.frames != 4 || stats.fullResynchronizations != 4 ||
         stats.consumerFailures != 1 || stats.consumerRetries != 1 ||
-        stats.snapshotFailures != 0 || stats.consumers != 2)
+        stats.snapshotFailures != 0 || stats.consumers != 2 ||
+        stats.retryableConsumerFailures != 1)
         return 8;
 
     const auto diagnostics = synchronization.Diagnostics();
@@ -154,6 +155,7 @@ int main()
         diagnostics.consumers[1].retryCount != 1 ||
         !diagnostics.consumers[1].healthy ||
         diagnostics.consumers[1].lastFailure.empty() ||
+        diagnostics.consumers[1].lastFailureKind != SceneRuntimeSynchronization::FailureKind::ConsumerException ||
         diagnostics.worldId != secondScene.world.GetWorldId())
         return 9;
 
