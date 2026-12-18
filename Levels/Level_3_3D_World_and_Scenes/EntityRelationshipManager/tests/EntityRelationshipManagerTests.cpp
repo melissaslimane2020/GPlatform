@@ -19,7 +19,13 @@ int main()
     Require(relationships.SetOwner(weapon, optic, "attachment"));
     Require(relationships.GetOwner(weapon) == root);
     Require(relationships.GetOwnedEntities(root).size() == 1);
-    Require(!relationships.SetOwner(optic, root)); // ownership cycle
+    // Rebinding an owned entity is supported and removes its former incoming edge.
+    Require(relationships.SetOwner(optic, root));
+    Require(relationships.GetOwner(optic) == root);
+    Require(relationships.GetOwnedEntities(weapon).empty());
+    // Reparenting an ancestor beneath its descendant would create a cycle.
+    Require(!relationships.SetOwner(root, optic));
+    Require(relationships.GetOwner(weapon) == root);
     Require(!relationships.SetOwner(mission, weapon)); // only one owner
 
     Require(relationships.AddDependency(mission, weapon, "loadout"));
@@ -39,9 +45,31 @@ int main()
     Require(relationships.Remove(root, target, EntityRelationshipKind::Reference));
     Require(!relationships.Remove(root, target, EntityRelationshipKind::Reference));
 
+    // Direct World deletion must not leave a visible dangling relationship. Reusing
+    // the same numeric ID must not revive the old edge (generation-aware endpoints).
+    const auto transient = world.CreateEntity("Transient");
+    Require(relationships.AddReference(mission, transient, "temporary"));
+    const auto transientHandle = world.GetHandle(transient);
+    Require(world.DestroyEntity(transientHandle));
+    Require(relationships.Outgoing(mission, EntityRelationshipKind::Reference).empty());
+    const auto replacement = world.CreateEntity("Replacement", transient);
+    Require(replacement == transient);
+    Require(relationships.Outgoing(mission, EntityRelationshipKind::Reference).empty());
+
+    // A failed rebind must preserve the previous valid owner relationship.
+    const auto branch = world.CreateEntity("Branch");
+    const auto leaf = world.CreateEntity("Leaf");
+    const auto alternateOwner = world.CreateEntity("AlternateOwner");
+    Require(relationships.SetOwner(branch, alternateOwner));
+    Require(relationships.SetOwner(leaf, branch));
+    Require(!relationships.SetOwner(branch, leaf));
+    Require(relationships.GetOwner(branch) == alternateOwner);
+    Require(relationships.GetOwner(leaf) == branch);
+
     Require(relationships.DestroyOwnedSubtree(root));
     Require(!world.FindEntity(root) && !world.FindEntity(weapon) && !world.FindEntity(optic));
     Require(world.FindEntity(mission) && world.FindEntity(target));
+    Require(!world.FindEntity(alternateOwner) && !world.FindEntity(branch) && !world.FindEntity(leaf));
     Require(relationships.Relationships().empty());
     return 0;
 }
