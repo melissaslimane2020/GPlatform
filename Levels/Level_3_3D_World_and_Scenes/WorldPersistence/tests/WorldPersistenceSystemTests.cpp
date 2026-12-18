@@ -1,5 +1,7 @@
 #include "GPlatform/Scene/WorldPersistenceSystem.hpp"
 #include "GPlatform/Scene/IncrementalWorldSerializer.hpp"
+#include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/SceneSerializer.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -127,6 +129,86 @@ namespace
         std::filesystem::remove(path, ignored);
     }
 
+
+    void TestLegacySceneVersionMigratesAudioRecords()
+    {
+        const auto path = std::filesystem::temp_directory_path() /
+            "GPlatform.WorldPersistence.legacy-v5.gscene";
+        {
+            std::ofstream file(path, std::ios::binary | std::ios::trunc);
+            file << R"(GPLATFORM_SCENE 5
+SCENE "legacy-world" "Legacy Scene"
+ENTITY 7 1 "Legacy audio entity"
+AUDIO_SOURCE 7 "engine" "asset-42" "Master" 0.8 1.0 1 0 1 1 2 3 0.5 25
+)";
+        }
+
+        Scene restored;
+        Require(SceneSerializer::Load(restored, path), "A supported v5 scene did not migrate to the current schema.");
+        Require(restored.id == "legacy-world" && restored.world.FindEntity(7),
+            "Legacy scene identity or entity was not restored.");
+        const auto* audio = restored.world.GetComponent<AudioSourceComponent>(7);
+        Require(audio && audio->sources.size() == 1, "Migrated legacy audio source was not restored.");
+        const auto& source = audio->sources.front();
+        Require(source.sourceId == "engine" && source.assetGuid == "asset-42" &&
+            source.displayName.empty() && source.dopplerFactor == 1.0f &&
+            source.priority == 1.0f && source.playOnAwake && source.spatialBlend == 1.0f,
+            "Legacy audio migration did not populate the documented v6-v9 defaults.");
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+
+    void TestMalformedKnownRecordIsRejectedWithoutMutatingScene()
+    {
+        const auto path = std::filesystem::temp_directory_path() /
+            "GPlatform.WorldPersistence.invalid-record.gscene";
+        {
+            std::ofstream file(path, std::ios::binary | std::ios::trunc);
+            file << R"(GPLATFORM_SCENE 8
+SCENE "invalid-world" "Invalid Scene"
+ENTITY 9 1 "Must not load" unexpected-field
+)";
+        }
+
+        Scene destination;
+        destination.id = "keep-scene";
+        destination.name = L"Keep Scene";
+        const EntityId keep = destination.world.CreateEntity("Keep destination", 91);
+        Require(!SceneSerializer::Load(destination, path),
+            "A known ENTITY record with trailing fields was accepted.");
+        Require(destination.id == "keep-scene" && destination.name == L"Keep Scene" &&
+            destination.world.EntityCount() == 1 && destination.world.FindEntity(keep),
+            "A malformed scene partially replaced the destination scene.");
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+
+    void TestForwardCompatiblePartialRestoreRetainsUnknownRecords()
+    {
+        const auto path = std::filesystem::temp_directory_path() /
+            "GPlatform.WorldPersistence.partial-forward-restore.gscene";
+        const std::string opaque = R"(FUTURE_COMPONENT 12 "opaque payload with spaces")";
+        {
+            std::ofstream file(path, std::ios::binary | std::ios::trunc);
+            file << "GPLATFORM_SCENE 8\n"
+                 << "SCENE \"forward-world\" \"Forward Compatible Scene\"\n"
+                 << "ENTITY 12 1 \"Known entity\"\n"
+                 << "TRANSFORM 12 1 2 3 0 0 0 1 1 1\n"
+                 << opaque << "\n";
+        }
+
+        Scene restored;
+        Require(SceneSerializer::Load(restored, path),
+            "A scene containing a valid known subset and an opaque future record did not restore.");
+        Require(restored.world.FindEntity(12) && restored.world.GetComponent<TransformComponent>(12),
+            "Known scene data was not restored alongside an unknown component record.");
+        Require(restored.unknownComponentRecords.size() == 1 &&
+            restored.unknownComponentRecords.front() == opaque,
+            "Unknown forward-compatible record was not retained verbatim.");
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+
     void TestIncrementalDeltaWritesOnlyChangedEntitiesAndAppliesDeletes()
     {
         World source;
@@ -204,6 +286,12 @@ int main()
         std::cout << "PASS failed load preserves live world\n";
         TestChecksumDetectsModifiedSceneAndPreservesDestination();
         std::cout << "PASS SHA-256 detects scene corruption\n";
+        TestLegacySceneVersionMigratesAudioRecords();
+        std::cout << "PASS legacy scene schema migration\n";
+        TestMalformedKnownRecordIsRejectedWithoutMutatingScene();
+        std::cout << "PASS malformed scene record rejection\n";
+        TestForwardCompatiblePartialRestoreRetainsUnknownRecords();
+        std::cout << "PASS partial forward-compatible scene restore\n";
         TestIncrementalDeltaWritesOnlyChangedEntitiesAndAppliesDeletes();
         std::cout << "PASS incremental entity delta and deletion\n";
         return EXIT_SUCCESS;
