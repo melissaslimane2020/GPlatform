@@ -1,0 +1,57 @@
+#include "GPlatform/Project/MetadataFieldParsers.hpp"
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+namespace GPlatform::Project::MetadataFields { namespace {
+std::string Lower(std::string_view s){std::string o(s);for(auto& c:o)if(c>='A'&&c<='Z')c=static_cast<char>(c+32);return o;}
+std::string Trim(std::string_view s){auto a=s.find_first_not_of(" \t\r\n");if(a==s.npos)return {};return std::string(s.substr(a,s.find_last_not_of(" \t\r\n")-a+1));}
+std::string Collapse(std::string_view s){std::string o;bool space=false;for(unsigned char c:s){if(c==' '||c=='\t'||c=='\r'||c=='\n'){space=!o.empty();continue;}if(space)o+=' ';o+=static_cast<char>(c);space=false;}return o;}
+bool Digits(std::string_view s){return !s.empty()&&std::all_of(s.begin(),s.end(),[](unsigned char c){return c>='0'&&c<='9';});}
+bool ValidDate(std::string_view s){
+ if(s.size()!=19||s[4]!='-'||s[7]!='-'||s[10]!='T'||s[13]!=':'||s[16]!=':')return false;
+ for(std::size_t i=0;i<s.size();++i)if(i!=4&&i!=7&&i!=10&&i!=13&&i!=16&&(s[i]<'0'||s[i]>'9'))return false;
+ auto n=[&](int p,int z){return std::stoi(std::string(s.substr(p,z)));};
+ int y=n(0,4),m=n(5,2),d=n(8,2),h=n(11,2),mi=n(14,2),se=n(17,2);
+ static constexpr int days[]={0,31,28,31,30,31,30,31,31,30,31,30,31};
+ bool leap=y%4==0&&(y%100!=0||y%400==0);
+ return y>0&&m>=1&&m<=12&&d>=1&&d<=days[m]+(m==2&&leap)&&h<=23&&mi<=59&&se<=60;
+}
+std::optional<std::string> Date(std::string v){
+ v=Trim(v);
+ if(v.size()==19&&v[4]==':'&&v[7]==':'&&v[10]==' '){v[4]='-';v[7]='-';v[10]='T';}
+ else if(v.size()==8&&Digits(v))v=v.substr(0,4)+"-"+v.substr(4,2)+"-"+v.substr(6,2)+"T00:00:00";
+ else if(v.size()==10&&v[4]=='-'&&v[7]=='-')v+="T00:00:00";
+ if(ValidDate(v))return v;return std::nullopt;
+}
+std::uint32_t U32(const std::vector<std::uint8_t>& b,std::size_t p){return (std::uint32_t(b[p])<<24)|(std::uint32_t(b[p+1])<<16)|(std::uint32_t(b[p+2])<<8)|b[p+3];}
+std::string Sig(const std::vector<std::uint8_t>& b,std::size_t p){return std::string(reinterpret_cast<const char*>(b.data()+p),4);}
+}
+std::optional<double> ParseRational(std::string_view raw){auto s=Trim(raw);auto p=s.find('/');if(p==s.npos)return {};try{std::size_t a=0,b=0;double n=std::stod(s.substr(0,p),&a),d=std::stod(s.substr(p+1),&b);if(a!=p||b!=s.size()-p-1||!std::isfinite(n)||!std::isfinite(d)||d==0)return {};double v=n/d;if(!std::isfinite(v))return {};return v;}catch(...){return {};}}
+std::optional<std::uint64_t> ParseBitrate(std::string_view raw){auto s=Trim(raw);std::uint64_t v=0;auto r=std::from_chars(s.data(),s.data()+s.size(),v);if(s.empty()||r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||!v)return {};return v;}
+std::optional<std::string> NormalizeTag(std::string_view ns0,std::string_view key0,std::string_view raw){
+ auto ns=Lower(ns0),k=Lower(key0),v=Trim(raw);if(v.empty())return {};
+ if(k.find("orientation")!=k.npos){unsigned n=0;auto r=std::from_chars(v.data(),v.data()+v.size(),n);static constexpr const char* names[]={"","Normal","MirrorHorizontal","Rotate180","MirrorVertical","Transpose","Rotate90CW","Transverse","Rotate270CW"};if(r.ec!=std::errc{}||r.ptr!=v.data()+v.size()||n<1||n>8)return {};return names[n];}
+ if(k.find("datetime")!=k.npos||k.find("datecreated")!=k.npos||k.find("datetaken")!=k.npos||k=="date"||k.find("createdate")!=k.npos)return Date(v);
+ if(k.find("exposuretime")!=k.npos||k.find("fnumber")!=k.npos||k.find("focallength")!=k.npos||k.find("gpslatitude")!=k.npos||k.find("gpslongitude")!=k.npos){auto r=ParseRational(v);if(!r)return {};std::ostringstream o;o<<std::setprecision(12)<<*r;return o.str();}
+ if(k.find("bitrate")!=k.npos){auto b=ParseBitrate(v);if(!b)return {};return std::to_string(*b);}
+ if(k.find("keywords")!=k.npos||k.find("subject")!=k.npos||k.find("description")!=k.npos||k.find("caption")!=k.npos||k.find("title")!=k.npos||k.find("headline")!=k.npos||k.find("creator")!=k.npos||k.find("artist")!=k.npos)return Collapse(v);
+ if(ns.find("exif")!=ns.npos||ns.find("iptc")!=ns.npos||ns.find("xmp")!=ns.npos)return v;
+ return {};
+}
+std::optional<IccHeader> ParseIccHeader(const std::vector<std::uint8_t>& b){
+ if(b.size()<128||Sig(b,36)!="acsp")return {};auto size=U32(b,0),intent=U32(b,64);if(size<128||size>b.size()||intent>3)return {};
+ static constexpr const char* names[]={"Perceptual","MediaRelativeColorimetric","Saturation","AbsoluteColorimetric"};
+ IccHeader h;h.declaredBytes=size;h.deviceClass=Sig(b,12);h.colorSpace=Sig(b,16);h.connectionSpace=Sig(b,20);h.version=std::to_string(b[8])+"."+std::to_string(b[9]>>4)+"."+std::to_string(b[9]&15);h.renderingIntent=names[intent];return h;
+}
+std::string DescribeHdrTransfer(std::uint32_t value,bool pq,bool hlg){if(pq)return "PQ";if(hlg)return "HLG";return value?"SDR":"";}
+std::string DescribeChannelLayout(std::uint32_t mask,std::uint32_t channels){
+ struct S{std::uint32_t bit;const char* name;};static constexpr S a[]={{1,"FL"},{2,"FR"},{4,"FC"},{8,"LFE"},{16,"BL"},{32,"BR"},{64,"FLC"},{128,"FRC"},{256,"BC"},{512,"SL"},{1024,"SR"},{2048,"TC"},{4096,"TFL"},{8192,"TFC"},{16384,"TFR"},{32768,"TBL"},{65536,"TBC"},{131072,"TBR"}};
+ if(!mask)return channels?"Unspecified ("+std::to_string(channels)+" channels)":"";std::string o;std::uint32_t known=0,count=0;
+ for(auto s:a)if(mask&s.bit){if(!o.empty())o+='+';o+=s.name;known|=s.bit;++count;}
+ auto unknown=mask&~known;if(unknown){std::ostringstream x;x<<"Unknown(0x"<<std::hex<<unknown<<")";if(!o.empty())o+='+';o+=x.str();}
+ if(channels&&count!=channels)o+=" [reported "+std::to_string(channels)+" channels]";return o;
+}
+std::string FormatBitrate(std::uint64_t v){return v?std::to_string(v)+" bit/s":"";}
+}

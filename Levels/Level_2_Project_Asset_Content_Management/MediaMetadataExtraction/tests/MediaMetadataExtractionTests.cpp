@@ -1,4 +1,6 @@
 #include "GPlatform/Project/MediaMetadataExtractor.hpp"
+#include "GPlatform/Project/MetadataFieldParsers.hpp"
+#include <cmath>
 
 #include <cstdlib>
 #include <filesystem>
@@ -178,8 +180,38 @@ namespace
 
 }
 
+void RunMetadataFieldParserTests()
+{
+ using namespace GPlatform::Project::MetadataFields;
+ for(unsigned i=1;i<=8;++i) if(!NormalizeTag("Exif","Orientation",std::to_string(i))) std::exit(EXIT_FAILURE);
+ Require(!NormalizeTag("Exif","Orientation","9"),"invalid orientation rejected");
+ Require(NormalizeTag("Exif","DateTimeOriginal","2024:02:29 23:59:58")==std::optional<std::string>("2024-02-29T23:59:58"),"EXIF datetime");
+ Require(!NormalizeTag("Exif","DateTimeOriginal","2023:02:29 23:59:58"),"invalid EXIF date");
+ Require(NormalizeTag("IPTC","DateCreated","20240229")==std::optional<std::string>("2024-02-29T00:00:00"),"IPTC date");
+ Require(NormalizeTag("IPTC","Caption-Abstract"," News   caption ")==std::optional<std::string>("News caption"),"IPTC caption");
+ Require(NormalizeTag("XMP-dc","title"," XMP   title ")==std::optional<std::string>("XMP title"),"XMP title");
+ Require(NormalizeTag("XMP-dc","subject"," one   two ")==std::optional<std::string>("one two"),"XMP subject");
+ auto rational=ParseRational("1/125");Require(rational&&std::abs(*rational-.008)<1e-12,"EXIF rational");
+ Require(!ParseRational("1/0"),"zero denominator rejected");
+ Require(ParseBitrate("320000")==std::optional<std::uint64_t>(320000),"bitrate parse");
+ Require(!ParseBitrate("0")&&!ParseBitrate("32kbps"),"invalid bitrate rejected");
+ std::vector<std::uint8_t> icc(128,0);icc[3]=128;icc[8]=4;icc[9]=0x30;
+ auto sig=[&](std::size_t p,const char* s){for(int i=0;i<4;++i)icc[p+i]=static_cast<std::uint8_t>(s[i]);};
+ sig(12,"mntr");sig(16,"RGB ");sig(20,"XYZ ");sig(36,"acsp");
+ auto profile=ParseIccHeader(icc);Require(profile&&profile->colorSpace=="RGB "&&profile->renderingIntent=="Perceptual","ICC header");
+ icc[36]='x';Require(!ParseIccHeader(icc),"ICC signature validation");
+ icc[36]='a';icc[3]=0;Require(!ParseIccHeader(icc),"ICC declared-size validation");
+ Require(DescribeHdrTransfer(14,true,false)=="PQ","PQ");Require(DescribeHdrTransfer(18,false,true)=="HLG","HLG");Require(DescribeHdrTransfer(1,false,false)=="SDR","SDR");
+ Require(DescribeChannelLayout(3,2)=="FL+FR","stereo layout");
+ Require(DescribeChannelLayout(63,6)=="FL+FR+FC+LFE+BL+BR","5.1 layout");
+ Require(DescribeChannelLayout(0,2)=="Unspecified (2 channels)","unspecified layout");
+ Require(DescribeChannelLayout(0x80000000,1).find("Unknown(0x80000000)")!=std::string::npos,"unknown speaker bits");
+ Require(FormatBitrate(128000)=="128000 bit/s"&&FormatBitrate(0).empty(),"bitrate format");
+}
+
 int main()
 {
+    RunMetadataFieldParserTests();
     using namespace GPlatform::Project;
 
     MetadataExtractionRequest empty{};

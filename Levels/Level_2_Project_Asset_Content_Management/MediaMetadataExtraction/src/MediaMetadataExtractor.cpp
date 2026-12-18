@@ -1,4 +1,5 @@
 #include "GPlatform/Project/MediaMetadataExtractor.hpp"
+#include "GPlatform/Project/MetadataFieldParsers.hpp"
 #include <Windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -207,50 +208,14 @@ namespace GPlatform::Project
         }
 
 
-        std::string NormalizeImageTag(const std::string& key, const std::string& raw)
-        {
-            const auto first = raw.find_first_not_of(" \t\r\n");
-            if (first == std::string::npos) return {};
-            std::string value = raw.substr(first, raw.find_last_not_of(" \t\r\n") - first + 1);
-            std::string k = key;
-            std::transform(k.begin(), k.end(), k.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (k.find("orientation") != std::string::npos) {
-                static constexpr const char* names[] = {"Unknown","Normal","MirrorHorizontal","Rotate180","MirrorVertical","Transpose","Rotate90CW","Transverse","Rotate270CW"};
-                try { auto n = std::stoul(value); if (n >= 1 && n <= 8) return names[n]; } catch (...) {}
-                return {};
-            }
-            if (k.find("datetime") != std::string::npos || k.find("datecreated") != std::string::npos || k.find("datetaken") != std::string::npos) {
-                if (value.size() == 19 && value[4] == ':' && value[7] == ':' && value[10] == ' ' && value[13] == ':' && value[16] == ':') {
-                    value[4] = '-'; value[7] = '-'; value[10] = 'T';
-                }
-                return value;
-            }
-            if (k.find("keywords") != std::string::npos || k.find("subject") != std::string::npos ||
-                k.find("description") != std::string::npos || k.find("caption") != std::string::npos || k.find("title") != std::string::npos) {
-                std::string out; bool space = false;
-                for (unsigned char c : value) { if (std::isspace(c)) { space = !out.empty(); continue; } if (space) out.push_back(' '); out.push_back(static_cast<char>(c)); space = false; }
-                return out;
-            }
-            return value;
-        }
-        void AppendNormalizedImageTag(AssetMetadata& m, const std::string& key, const std::string& raw)
-        {
-            const auto normalized = NormalizeImageTag(key, raw);
-            if (normalized.empty() || normalized == raw) return;
-            const auto [ns, name] = SplitMetadataQuery(key);
-            m.typedMetadataTags.push_back({ns, "normalized/" + name, "GPlatform.FieldNormalizer", normalized, raw});
-        }
-        bool ParseIccProfileHeader(const std::vector<BYTE>& b, IccProfileDescriptor& out)
-        {
-            if (b.size() < 128 || b[36] != 'a' || b[37] != 'c' || b[38] != 's' || b[39] != 'p') return false;
-            auto u32 = [&b](std::size_t p) { return (std::uint32_t(b[p])<<24)|(std::uint32_t(b[p+1])<<16)|(std::uint32_t(b[p+2])<<8)|b[p+3]; };
-            auto sig = [&b](std::size_t p) { return std::string(reinterpret_cast<const char*>(b.data()+p),4); };
-            out.declaredProfileBytes=u32(0); out.deviceClass=sig(12); out.colorSpace=sig(16); out.connectionSpace=sig(20);
-            out.profileVersion=std::to_string(b[8])+"."+std::to_string(b[9]>>4)+"."+std::to_string(b[9]&15);
-            switch(u32(64)) { case 0: out.renderingIntent="Perceptual"; break; case 1: out.renderingIntent="MediaRelativeColorimetric"; break; case 2: out.renderingIntent="Saturation"; break; case 3: out.renderingIntent="AbsoluteColorimetric"; break; default: out.renderingIntent="Unknown"; }
-            out.headerValid=out.declaredProfileBytes>=128 && out.declaredProfileBytes<=b.size(); return out.headerValid;
-        }
-
+        void AppendNormalizedImageTag(AssetMetadata& m,const std::string& key,const std::string& raw){
+ const auto [ns,name]=SplitMetadataQuery(key);const auto value=MetadataFields::NormalizeTag(ns,name,raw);
+ if(!value||*value==raw)return;m.typedMetadataTags.push_back({ns,"normalized/"+name,"GPlatform.FieldNormalizer",*value,raw});
+}
+bool ParseIccProfileHeader(const std::vector<BYTE>& b,IccProfileDescriptor& out){
+ const std::vector<std::uint8_t> bytes(b.begin(),b.end());const auto h=MetadataFields::ParseIccHeader(bytes);if(!h)return false;
+ out.declaredProfileBytes=h->declaredBytes;out.deviceClass=h->deviceClass;out.colorSpace=h->colorSpace;out.connectionSpace=h->connectionSpace;out.profileVersion=h->version;out.renderingIntent=h->renderingIntent;out.headerValid=true;return true;
+}
         MediaKind HintMediaKindFromExtension(const std::filesystem::path& path)
         {
             auto extension = path.extension().string();
@@ -510,10 +475,13 @@ namespace GPlatform::Project
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &value))) stream.channels = value;
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &value))) stream.bitsPerSample = value;
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AVG_BITRATE, &value))) stream.averageBitrate = value;
-                if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_CHANNEL_MASK, &value))) stream.channelMask = value;
+                if (SUCCEEDED(nativeType->GetUINT32(MF_MT_AUDIO_CHANNEL_MASK, &value))) {
+                    stream.channelMask = value;
+                    stream.channelLayout = MetadataFields::DescribeChannelLayout(value, stream.channels);
+                }
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_VIDEO_PRIMARIES, &value))) stream.colorPrimaries = std::to_string(value);
                 if (SUCCEEDED(nativeType->GetUINT32(MF_MT_TRANSFER_FUNCTION, &value))) {
-                    stream.transferFunction = std::to_string(value);
+                    stream.transferFunction = MetadataFields::DescribeHdrTransfer(value, value == MFVideoTransFunc_2084, value == MFVideoTransFunc_HLG);
                     stream.hdrTransfer = value == MFVideoTransFunc_2084 || value == MFVideoTransFunc_HLG;
                     metadata.hdrContent = metadata.hdrContent || stream.hdrTransfer;
                 }
@@ -522,6 +490,12 @@ namespace GPlatform::Project
 
                 metadata.averageBitrate = std::max(metadata.averageBitrate, stream.averageBitrate);
                 metadata.audioChannelMask |= stream.channelMask;
+                if (stream.majorType == "Audio" && !stream.channelLayout.empty()) metadata.audioChannelLayout = stream.channelLayout;
+                if (stream.averageBitrate) {
+                    const auto parsedBitrate = MetadataFields::ParseBitrate(std::to_string(stream.averageBitrate));
+                    if (parsedBitrate) metadata.typedMetadataTags.push_back({"MediaFoundation", "normalized/averageBitrate",
+                        "GPlatform.FieldNormalizer", MetadataFields::FormatBitrate(*parsedBitrate), std::to_string(*parsedBitrate)});
+                }
                 metadata.streams.push_back(std::move(stream));
             }
             if (!metadata.streams.empty()) metadata.mediaMetadataAvailable = true;
@@ -916,6 +890,10 @@ namespace GPlatform::Project
                 appendProvenance("stream.averageBitrate", ns, "MF_MT_AVG_BITRATE",
                     std::to_string(stream.averageBitrate), "bits/s",
                     stream.averageBitrate ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                appendProvenance("stream.channelLayout", ns, "MF_MT_AUDIO_CHANNEL_MASK", stream.channelLayout, "speaker-layout",
+                    stream.channelLayout.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
+                appendProvenance("stream.hdrTransfer", ns, "MF_MT_TRANSFER_FUNCTION", stream.transferFunction, "transfer-function",
+                    stream.transferFunction.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
                 appendProvenance("stream.channelMask", ns, "MF_MT_AUDIO_CHANNEL_MASK",
                     std::to_string(stream.channelMask), "speaker-mask",
                     stream.channelMask ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
