@@ -117,7 +117,8 @@ python gplatform_android_toolchain.py --project-dir <generated-project> --output
 
 - SDK: \`local.properties:sdk.dir\` أولاً، ثم \`ANDROID_SDK_ROOT\`، ثم \`ANDROID_HOME\`، ثم إعداد SDK المحفوظ في Android Studio، ثم المسار الافتراضي للنظام.
 - NDK: \`ANDROID_NDK_HOME\` أو \`ANDROID_NDK_ROOT\` إن كان المسار صالحاً، وإلا NDK side-by-side المحدد داخل SDK. تتم قراءة \`source.properties\` ومقارنة \`Pkg.Revision\` بالإصدار المقفول.
-- Gradle JDK: إعداد Gradle JDK للمشروع في \`.idea/gradle.xml\` و\`.gradle/config.properties\`، ثم \`org.gradle.java.home\`، ثم \`JAVA_HOME\`، ثم JBR المرفق مع Android Studio، وأخيراً Java الموجودة في PATH.
+- Java الخاصة ببناء CLI: \`org.gradle.java.home\`، ثم \`JAVA_HOME\`، ثم Java الموجودة في PATH.
+- Gradle JDK الخاص بـ Android Studio: إعداد المشروع في \`.idea/gradle.xml\` و\`.gradle/config.properties\`، وعند غياب override للمشروع يكون JBR المرفق مع IDE هو fallback. يسجل التقرير CLI JDK وIDE Gradle JDK وIDE JBR كعناصر منفصلة، ولا يفترض تطابقها.
 - Android Studio: \`ANDROID_STUDIO\`، ثم PATH، ثم مواقع التثبيت المعروفة. يقرأ Resolver بيانات \`product-info.json\` أو build metadata عند توفرها.
 - CMake وSDK Platform وBuild-Tools وPlatform-Tools وCommand-line Tools: تفحص في مواقع SDK المعتمدة وبحسب سياسة القفل.
 
