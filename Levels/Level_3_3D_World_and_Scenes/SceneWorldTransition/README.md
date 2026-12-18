@@ -23,13 +23,14 @@ The transition system is the only owner of the cross-scene/world transition work
 
 - Include the public headers through this module's include directory.
 - Keep the Scene Manager and JobSystem dependencies alive for the lifetime of active transition operations.
-- Call `SceneTransitionFramework::Tick` on the SceneManager owner thread.
+- Call `SceneTransitionFramework::Begin`, `Tick`, and `Cancel` on the same owner thread. Concurrent or cross-thread Begin calls are rejected without modifying an active request.
+- A completed worker result is pumped on the owner thread even when parsing failed; failed futures therefore reach a terminal transition outcome instead of remaining indefinitely in Loading.
 - Use `WorldTransitionSystem::TransitionToWorld` for resident multi-world activation and optional outgoing-world snapshots.
 - Use `WorldTransitionSystem::TransitionToScene` for synchronous scene handoff, or `SceneTransitionFramework` for asynchronous loading and visual phases.
 
 ## Verification
 
-The tests cover world lifecycle switching, preservation of resident ECS state, snapshot-before-switch, invalid-target rollback, asynchronous scene activation, failed-load preservation, and transition visibility restoration. Test execution is not claimed by this relocation.
+The tests cover world lifecycle switching, preservation of resident ECS state, snapshot-before-switch, invalid-target rollback, failed-load preservation and visibility restoration, cancellation before commit, recovery after failure/cancellation, competing request rejection, and target lifecycle recovery after injected initialization failure. Build/test execution must be reported separately from source review.
 
 ## GPlatform level architecture and canonical placement
 

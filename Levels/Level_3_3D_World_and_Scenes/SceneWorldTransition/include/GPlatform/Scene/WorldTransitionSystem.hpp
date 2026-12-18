@@ -2,9 +2,12 @@
 #include "GPlatform/Scene/MultiWorldManager.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Scene/WorldPersistenceSystem.hpp"
+#include <atomic>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <utility>
+
 namespace GPlatform::Scene {
 enum class WorldTransitionPhase : unsigned char { Preparing, SnapshotSaved, TargetActivated, Completed, Failed };
 struct WorldTransitionEvent { std::string fromWorld; std::string toWorld; WorldTransitionPhase phase=WorldTransitionPhase::Preparing; std::string reason; };
@@ -16,10 +19,16 @@ struct WorldTransitionResult {
 };
 // Coordinates the real lifecycle, multi-world activation, persistence and scene-loading APIs.
 // Outgoing worlds remain resident: transitions never destroy ECS state or scheduler registrations.
+// The coordinator serializes entry and is affine to the first caller thread, matching its owners.
 class WorldTransitionSystem final {
 public:
  explicit WorldTransitionSystem(MultiWorldManager& worlds, Core::EventBus* events=nullptr) noexcept : m_worlds(worlds),m_events(events) {}
+ WorldTransitionSystem(const WorldTransitionSystem&)=delete;
+ WorldTransitionSystem& operator=(const WorldTransitionSystem&)=delete;
+
  [[nodiscard]] WorldTransitionResult TransitionToWorld(const std::string& targetId,const WorldTransitionOptions& options={}) {
+  TransitionGuard guard(*this);
+  if(!guard) return {false,"A transition is already executing or the caller is not the coordinator owner thread.",{},targetId,0,{}};
   const std::string fromId=m_worlds.ActiveWorldId();
   Publish({fromId,targetId,WorldTransitionPhase::Preparing,{}});
   if(targetId.empty()||!m_worlds.ContainsWorld(targetId)) return Failure(fromId,targetId,"Target world does not exist.");
@@ -41,7 +50,8 @@ public:
   }
   std::string error; bool started=false,resumed=false;
   if(initial==WorldLifecycleState::Created) {
-   if(!targetLifecycle->Initialize(&error)) return Failure(fromId,targetId,"Target initialization failed: "+error);
+   if(!m_worlds.InitializeWorld(targetId,&error))
+    return Failure(fromId,targetId,"Target initialization failed: "+error+" Target lifecycle entered Failed; outgoing world remains active.");
    if(!targetLifecycle->Start()) return Failure(fromId,targetId,"Target start failed: "+targetLifecycle->LastError());
    started=true;
   } else if(initial==WorldLifecycleState::Ready) {
@@ -53,13 +63,19 @@ public:
   }
   bool outgoingPaused=false;
   if(options.pauseOutgoing&&outgoingLifecycle&&outgoingLifecycle->State()==WorldLifecycleState::Running) {
-   if(!outgoingLifecycle->Pause()) { RollbackTarget(*targetLifecycle,started,resumed); return Failure(fromId,targetId,"Outgoing world could not be paused: "+outgoingLifecycle->LastError()); }
+   if(!outgoingLifecycle->Pause()) {
+    const bool targetRestored=RollbackTarget(*targetLifecycle,started,resumed);
+    return Failure(fromId,targetId,"Outgoing world could not be paused: "+outgoingLifecycle->LastError()+
+     (targetRestored?"; target lifecycle was returned to a non-running state.":"; target lifecycle rollback failed."));
+   }
    outgoingPaused=true;
   }
   if(!m_worlds.SetActiveWorld(targetId,&error)) {
-   if(outgoingPaused) (void)outgoingLifecycle->Resume();
-   RollbackTarget(*targetLifecycle,started,resumed);
-   return Failure(fromId,targetId,"World activation failed: "+error);
+   const bool outgoingRestored=!outgoingPaused||outgoingLifecycle->Resume();
+   const bool targetRestored=RollbackTarget(*targetLifecycle,started,resumed);
+   return Failure(fromId,targetId,"World activation failed: "+error+
+    (outgoingRestored?"; outgoing lifecycle restored.":"; outgoing lifecycle rollback failed.")+
+    (targetRestored?"; target lifecycle restored.":"; target lifecycle rollback failed."));
   }
   Publish({fromId,targetId,WorldTransitionPhase::TargetActivated,{}});
   Publish({fromId,targetId,WorldTransitionPhase::Completed,{}});
@@ -68,6 +84,8 @@ public:
  // SceneManager loads a candidate and swaps only after deserialization succeeds.
  // Optional snapshot is committed before opening the destination scene.
  [[nodiscard]] bool TransitionToScene(SceneManager& scenes,const std::filesystem::path& targetPath,std::string* error=nullptr,const std::filesystem::path& outgoingSnapshot={}) {
+  TransitionGuard guard(*this);
+  if(!guard) return Fail(error,"A transition is already executing or the caller is not the coordinator owner thread.");
   if(targetPath.empty()) return Fail(error,"Target scene path cannot be empty.");
   const Scene* current=scenes.GetCurrentScene();
   if(current&&current->dirty) {
@@ -86,9 +104,31 @@ public:
   if(error) error->clear(); return true;
  }
 private:
+ class TransitionGuard final {
+ public:
+  explicit TransitionGuard(WorldTransitionSystem& owner) noexcept : m_owner(owner),m_acquired(owner.TryEnter()) {}
+  ~TransitionGuard(){ if(m_acquired) m_owner.m_transitionInProgress.clear(std::memory_order_release); }
+  explicit operator bool() const noexcept { return m_acquired; }
+  TransitionGuard(const TransitionGuard&)=delete;
+  TransitionGuard& operator=(const TransitionGuard&)=delete;
+ private:
+  WorldTransitionSystem& m_owner;
+  bool m_acquired=false;
+ };
+ [[nodiscard]] bool TryEnter() noexcept {
+  if(m_transitionInProgress.test_and_set(std::memory_order_acquire)) return false;
+  const auto caller=std::this_thread::get_id();
+  if(m_ownerThread==std::thread::id{}) m_ownerThread=caller;
+  if(m_ownerThread!=caller) { m_transitionInProgress.clear(std::memory_order_release); return false; }
+  return true;
+ }
  MultiWorldManager& m_worlds; Core::EventBus* m_events=nullptr; WorldPersistenceSystem m_persistence;
- static void RollbackTarget(WorldLifecycleManager& target,bool started,bool resumed) noexcept {
-  if((started||resumed)&&target.State()==WorldLifecycleState::Running) (void)target.Pause();
+ std::atomic_flag m_transitionInProgress=ATOMIC_FLAG_INIT;
+ std::thread::id m_ownerThread{};
+ static bool RollbackTarget(WorldLifecycleManager& target,bool started,bool resumed) noexcept {
+  if(!started&&!resumed) return true;
+  if(target.State()==WorldLifecycleState::Running) return target.Pause();
+  return target.State()==WorldLifecycleState::Paused;
  }
  void Publish(const WorldTransitionEvent& event) noexcept { if(m_events) try { m_events->Publish(event); } catch(...) {} }
  WorldTransitionResult Failure(const std::string& from,const std::string& to,std::string reason) {

@@ -4,6 +4,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <vector>
+#include <thread>
 namespace {
 using namespace GPlatform::Scene;
 struct Counter { int value=0; };
@@ -33,6 +34,46 @@ void TestInvalidTargetIsNonDestructive(){
  Require(worlds.GetLifecycle("main")->State()==WorldLifecycleState::Running,"invalid target changed outgoing lifecycle");
  Require(worlds.DestroyAll(),"cleanup failed");
 }
+void TestFailedTargetInitializationCanBeRecovered(){
+ MultiWorldManager worlds; Require(worlds.CreateWorld("source","Source")&&worlds.CreateWorld("target","Target"),"create failed");
+ Require(worlds.InitializeWorld("source")&&worlds.StartWorld("source"),"source setup failed");
+ int attempts=0; auto* lifecycle=worlds.GetLifecycle("target");
+ Require(lifecycle&&lifecycle->AddInitializer([&](World&,std::string& error){
+  if(attempts++==0){error="injected one-shot initialization failure";return false;} return true;
+ }),"could not install failure injector");
+ WorldTransitionSystem transition(worlds);
+ auto failed=transition.TransitionToWorld("target");
+ Require(!failed.success&&worlds.ActiveWorldId()=="source","failed initialization changed active world");
+ Require(worlds.GetLifecycle("source")->State()==WorldLifecycleState::Running,"failed target initialization disturbed outgoing lifecycle");
+ Require(worlds.GetLifecycle("target")->State()==WorldLifecycleState::Failed,"injected initialization failure was not observable");
+ std::string resetError;
+ Require(worlds.ResetWorld("target",&resetError),"target lifecycle could not be recovered after initialization failure");
+ Require(worlds.GetLifecycle("target")->State()==WorldLifecycleState::Ready,"recovered target is not Ready");
+ auto recovered=transition.TransitionToWorld("target");
+ Require(recovered.success&&worlds.ActiveWorldId()=="target","transition did not recover after target reset");
+ Require(worlds.GetLifecycle("source")->State()==WorldLifecycleState::Paused,"recovered transition did not pause outgoing world");
+ Require(worlds.DestroyAll(),"cleanup failed");
+}
+void TestConcurrentTransitionIsRejectedWithoutInterference(){
+ GPlatform::Core::EventBus events; MultiWorldManager worlds(&events);
+ Require(worlds.CreateWorld("source","Source")&&worlds.CreateWorld("target","Target"),"create failed");
+ Require(worlds.InitializeWorld("source")&&worlds.InitializeWorld("target")&&worlds.StartWorld("source"),"setup failed");
+ WorldTransitionSystem transition(worlds);
+ WorldTransitionResult competing; std::thread contender; bool attempted=false;
+ events.Subscribe<WorldTransitionEvent>([&](const auto& event){
+  if(event.phase==WorldTransitionPhase::Preparing&&!attempted){
+   attempted=true;
+   contender=std::thread([&]{competing=transition.TransitionToWorld("target");});
+   contender.join();
+  }
+ });
+ auto primary=transition.TransitionToWorld("target");
+ Require(primary.success&&worlds.ActiveWorldId()=="target","primary transition failed after competing request");
+ Require(attempted&&!competing.success&&competing.error.find("already executing")!=std::string::npos,
+  "concurrent transition was not deterministically rejected");
+ Require(worlds.GetLifecycle("source")->State()==WorldLifecycleState::Paused,"competing request disturbed outgoing lifecycle");
+ Require(worlds.DestroyAll(),"cleanup failed");
+}
 void TestSnapshotBeforeSwitch(){
  MultiWorldManager worlds; Require(worlds.CreateWorld("source","Source")&&worlds.CreateWorld("destination","Destination"),"create failed");
  Require(worlds.InitializeWorld("source")&&worlds.InitializeWorld("destination"),"initialize failed");
@@ -50,5 +91,7 @@ void TestSnapshotBeforeSwitch(){
 }
 int main(){try{TestResidentStateAndLifecycleTransition();std::cout<<"PASS resident ECS state and lifecycle transition\n";
 TestInvalidTargetIsNonDestructive();std::cout<<"PASS invalid target rollback\n";
+TestFailedTargetInitializationCanBeRecovered();std::cout<<"PASS failed target initialization recovery\n";
+TestConcurrentTransitionIsRejectedWithoutInterference();std::cout<<"PASS concurrent transition rejection\n";
 TestSnapshotBeforeSwitch();std::cout<<"PASS snapshot before activation\n";return EXIT_SUCCESS;}
 catch(const std::exception& e){std::cerr<<"FAIL world transition: "<<e.what()<<'\n';return EXIT_FAILURE;}}

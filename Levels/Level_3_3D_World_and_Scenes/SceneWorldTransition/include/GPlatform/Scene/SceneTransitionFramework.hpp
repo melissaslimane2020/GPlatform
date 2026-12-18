@@ -11,7 +11,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <exception>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 
 namespace GPlatform::Scene
@@ -60,6 +62,10 @@ namespace GPlatform::Scene
             const std::filesystem::path& targetPath,
             const SceneTransitionOptions& options = {})
         {
+            std::scoped_lock lock(m_stateMutex);
+            if (!CheckOwnerThread()) return false;
+            // Reject a competing request without changing the active request or its fade.
+            if (!IsTerminal(m_snapshot.phase)) return false;
             if (targetPath.empty()) return Fail("Transition target path is empty.");
             if (!std::isfinite(options.fadeOutSeconds) || !std::isfinite(options.fadeInSeconds) ||
                 options.fadeOutSeconds < 0.0f || options.fadeInSeconds < 0.0f)
@@ -118,6 +124,8 @@ namespace GPlatform::Scene
         // Returns true only on the frame that activates the target scene.
         [[nodiscard]] bool Tick(float deltaSeconds)
         {
+            std::scoped_lock lock(m_stateMutex);
+            if (!CheckOwnerThread()) return false;
             if (!std::isfinite(deltaSeconds) || deltaSeconds < 0.0f)
                 return Fail("Transition delta time must be finite and non-negative.");
             if (IsTerminal(m_snapshot.phase)) return false;
@@ -150,23 +158,34 @@ namespace GPlatform::Scene
 
                 m_snapshot.phase = SceneTransitionPhase::WaitingForLoad;
                 m_snapshot.overlayAlpha = 1.0f;
-                if (loadStatus.state == AsyncSceneLoadState::ReadyToCommit)
+                // Pump consumes completed worker failures as well as ready candidates.
+                // A failed parser may remain Loading until its future is consumed.
+                try
                 {
                     (void)m_loader.Pump(*m_scenes, 1);
-                    if (!m_loader.GetStatus(m_snapshot.requestId, loadStatus))
-                        return BeginFadeIn(SceneTransitionPhase::Failed,
-                            "Could not retrieve the scene activation result.");
-                    if (loadStatus.state == AsyncSceneLoadState::Active)
-                    {
-                        m_elapsed = 0.0f;
-                        m_snapshot.phase = SceneTransitionPhase::FadeIn;
-                        m_snapshot.progress = 0.5f;
-                        Publish();
-                        return true;
-                    }
-                    if (loadStatus.state == AsyncSceneLoadState::Failed)
-                        return BeginFadeIn(SceneTransitionPhase::Failed, loadStatus.error);
                 }
+                catch (const std::exception& exception)
+                {
+                    if (!m_loader.GetStatus(m_snapshot.requestId, loadStatus))
+                        return BeginFadeIn(SceneTransitionPhase::Failed, exception.what());
+                    if (loadStatus.state != AsyncSceneLoadState::Active)
+                        return BeginFadeIn(SceneTransitionPhase::Failed, exception.what());
+                }
+                if (!m_loader.GetStatus(m_snapshot.requestId, loadStatus))
+                    return BeginFadeIn(SceneTransitionPhase::Failed,
+                        "Could not retrieve the scene activation result.");
+                if (loadStatus.state == AsyncSceneLoadState::Active)
+                {
+                    m_elapsed = 0.0f;
+                    m_snapshot.phase = SceneTransitionPhase::FadeIn;
+                    m_snapshot.progress = 0.5f;
+                    Publish();
+                    return true;
+                }
+                if (loadStatus.state == AsyncSceneLoadState::Failed)
+                    return BeginFadeIn(SceneTransitionPhase::Failed, loadStatus.error);
+                if (loadStatus.state == AsyncSceneLoadState::Cancelled)
+                    return BeginFadeIn(SceneTransitionPhase::Cancelled, "Scene loading was cancelled before activation.");
                 Publish();
                 return false;
             }
@@ -191,6 +210,8 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool Cancel()
         {
+            std::scoped_lock lock(m_stateMutex);
+            if (!CheckOwnerThread()) return false;
             if (m_snapshot.phase != SceneTransitionPhase::FadeOut &&
                 m_snapshot.phase != SceneTransitionPhase::WaitingForLoad)
                 return false;
@@ -200,10 +221,18 @@ namespace GPlatform::Scene
 
         [[nodiscard]] const SceneTransitionSnapshot& GetSnapshot() const noexcept
         {
+            // Like SceneManager, this reference is an owner-thread view.
             return m_snapshot;
         }
 
     private:
+        bool CheckOwnerThread() noexcept
+        {
+            const auto caller = std::this_thread::get_id();
+            if (m_ownerThread == std::thread::id{}) m_ownerThread = caller;
+            return m_ownerThread == caller;
+        }
+
         static float Clamp01(float value) noexcept { return std::clamp(value, 0.0f, 1.0f); }
 
         static bool IsTerminal(SceneTransitionPhase phase) noexcept
@@ -252,5 +281,7 @@ namespace GPlatform::Scene
         SceneTransitionSnapshot m_snapshot;
         SceneTransitionPhase m_outcome = SceneTransitionPhase::Completed;
         float m_elapsed = 0.0f;
+        std::recursive_mutex m_stateMutex;
+        std::thread::id m_ownerThread{};
     };
 }
