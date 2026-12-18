@@ -235,45 +235,79 @@ namespace GPlatform::Scene
             const std::filesystem::path& primaryScene,
             const std::filesystem::path& backupDirectory) const
         {
-            std::vector<std::filesystem::path> candidates;
-            if (!primaryScene.empty()) candidates.push_back(primaryScene);
-            std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> backups;
+            struct BackupCandidate
+            {
+                std::filesystem::file_time_type modified;
+                std::filesystem::path path;
+            };
+
+            std::vector<BackupCandidate> backups;
             std::error_code ec;
             if (!backupDirectory.empty() && std::filesystem::is_directory(backupDirectory, ec) && !ec)
             {
-                for (std::filesystem::directory_iterator it(backupDirectory, ec), end; !ec && it != end; it.increment(ec))
+                std::filesystem::directory_iterator it(backupDirectory, ec), end;
+                while (!ec && it != end)
                 {
                     std::error_code fileError;
-                    if (it->is_regular_file(fileError) && !fileError && it->path().extension() == ".gscene")
+                    const auto status = it->symlink_status(fileError);
+                    if (!fileError && std::filesystem::is_regular_file(status) &&
+                        it->path().extension() == ".gscene")
                     {
                         const auto modified = it->last_write_time(fileError);
-                        if (!fileError) backups.emplace_back(modified, it->path());
+                        if (!fileError) backups.push_back({modified, it->path()});
                     }
+                    it.increment(ec);
                 }
             }
-            std::sort(backups.begin(), backups.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-            for (const auto& backup : backups) candidates.push_back(backup.second);
+
+            // Filesystem iteration order is unspecified. Resolve equal timestamps
+            // by normalized path so recovery always examines the same candidates.
+            std::sort(backups.begin(), backups.end(), [](const BackupCandidate& a, const BackupCandidate& b)
+            {
+                if (a.modified != b.modified) return a.modified > b.modified;
+                return a.path.generic_string() < b.path.generic_string();
+            });
 
             SceneRecoveryResult result;
             result.checkpoint = primaryScene;
-            for (const auto& candidate : candidates)
+            if (!primaryScene.empty())
             {
-                result.attemptedCheckpoints.push_back(candidate);
-                const auto attempt = Recover(destination, candidate);
+                result.attemptedCheckpoints.push_back(primaryScene);
+                const auto primaryAttempt = Recover(destination, primaryScene);
+                if (primaryAttempt.success)
+                {
+                    result = primaryAttempt;
+                    result.attemptedCheckpoints.push_back(primaryScene);
+                    return result;
+                }
+                result.error = primaryAttempt.error;
+            }
+
+            for (const auto& backup : backups)
+            {
+                result.attemptedCheckpoints.push_back(backup.path);
+                const auto attempt = Recover(destination, backup.path);
                 if (attempt.success)
                 {
                     result = attempt;
-                    for (const auto& tried : candidates)
+                    // Keep the exact attempted prefix, including rejected corrupt
+                    // candidates, rather than reconstructing it from the catalogue.
+                    for (const auto& tried : backups)
                     {
-                        result.attemptedCheckpoints.push_back(tried);
-                        if (tried == candidate) break;
+                        result.attemptedCheckpoints.push_back(tried.path);
+                        if (tried.path == backup.path) break;
                     }
+                    if (!primaryScene.empty())
+                        result.attemptedCheckpoints.insert(result.attemptedCheckpoints.begin(), primaryScene);
                     return result;
                 }
                 result.error = attempt.error;
             }
-            if (candidates.empty()) result.error = "No primary scene or recovery backups were available.";
-            else result.error = "No valid scene or recovery backup could be restored. Last error: " + result.error;
+
+            if (result.attemptedCheckpoints.empty())
+                result.error = "No primary scene or recovery backups were available.";
+            else
+                result.error = "No valid scene or recovery backup could be restored. Last error: " + result.error;
             return result;
         }
 
