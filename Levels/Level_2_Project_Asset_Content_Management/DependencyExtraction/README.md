@@ -26,12 +26,14 @@ The resolver uses iterative depth-first traversal. It validates every registered
 | Model / GLB 2.0 | Partial, bounded | Header/version/total-length checks, aligned chunk boundaries, JSON-first ordering, one optional BIN chunk, duplicate/out-of-order/unknown chunk rejection, shared glTF JSON validation. |
 | Model / OBJ | Partial | Discovers `mtllib` references with quoted names, multiple whitespace-separated names, and `#` comment handling. Full OBJ grammar, line continuation, and escaped-space behavior are not claimed. |
 | Material / MTL | Partial | Discovers common texture-map directives, handles common leading map options, quoted filenames, and `#` comments. Complete option arity and every MTL extension are not claimed. |
-| Model / Assimp-supported formats, including FBX | Partial | Uses Assimp with a project-root-pinned IO handler; collects external material texture references and validates embedded texture indices. Exact coverage depends on the linked Assimp version. |
+| Model / FBX | Partial | Uses Assimp with a project-root-pinned IO handler; collects external material texture references and validates embedded texture indices. The registry accepts `.fbx` through Assimp and handles `.obj`, `.gltf`, and `.glb` with dedicated extractors. |
 | Shader | Partial | Discovers quoted local `#include` references, ignores angle-bracket system includes, and strips trailing `//` comments. Macro-expanded includes and block-comment/preprocessor semantics remain unsupported; this is lexical discovery, not compiler-equivalent preprocessing. |
 | Texture | Intentionally reference-free | A standalone texture record has no nested project-file references in the current contract. |
 | Audio, Video, NativeMesh, Unknown | Unsupported | No extractor is registered. Analysis fails with `UnsupportedFormat`; these types are never reported as dependency-free by default. |
 
 No network resources are fetched. Data URIs are treated as embedded content and do not become project-file edges.
+
+The registry validates the filename extension against the declared `AssetType` before parsing or returning a dependency-free result. The supported extension sets match `AssetRegistry::DetectAssetType`: Model (`.obj`, `.gltf`, `.glb`, `.fbx`), Material (`.mtl`), Shader (`.hlsl`, `.hlsli`, `.fx`), and Texture (`.png`, `.jpg`, `.jpeg`, `.bmp`, `.tif`, `.tiff`, `.gif`, `.ico`, `.webp`). A mismatch fails closed. Audio, Video, NativeMesh, and Unknown have no built-in extractor and remain unsupported.
 Reference normalization rejects rooted/drive/UNC paths, parent traversal, raw alternate separators, malformed or encoded path separators, controls, and canonical targets outside the project root. Percent decoding is performed once and URI fragments are removed before local-file resolution.
 
 ## Public result contract
