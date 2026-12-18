@@ -105,6 +105,13 @@ class AndroidExporterTests(unittest.TestCase):
             "shaderArtifacts": self.manifest["shaderArtifacts"],
             "integration": self.manifest["integration"],
         }
+        (self.root / "assets/GPlatformExportManifest.json").write_text(json.dumps({
+            "schema": "gplatform.export-manifest.v1",
+            "projectId": "project-001",
+            "projectName": "Sample Game",
+            "package": "sample.gpack",
+            "dependencies": self.manifest["assets"]["dependencies"],
+        }), encoding="utf-8")
         profile_path = self.root / "android-profile.json"
         profile_path.write_text(json.dumps(profile), encoding="utf-8")
         android_manifest = self.root / "android-export.json"
