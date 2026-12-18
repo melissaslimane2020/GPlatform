@@ -38,7 +38,8 @@ class AdbContractTests(unittest.TestCase):
                 "variant": "profile", "artifactKind": "apk", "buildId": "a" * 24,
                 "exportId": "export-1",
                 "artifact": {"kind": "apk", "path": str(apk), "sha256": "b" * 64,
-                    "manifestPolicy": {"applicationId": PACKAGE, "minSdk": 26}},
+                    "manifestPolicy": {"applicationId": PACKAGE, "minSdk": 26,
+                        "debuggable": False, "profileable": True}},
             }
             report_path.write_text(json.dumps(report), encoding="utf-8")
             toolchain = {"components": [{"name": "android-sdk-build-tools",
