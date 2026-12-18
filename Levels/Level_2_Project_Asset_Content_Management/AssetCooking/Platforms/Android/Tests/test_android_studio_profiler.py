@@ -68,6 +68,13 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
             self.assertNotIn("serial", session["device"])
             self.assertFalse(session["capabilities"]["powerRails"]["appExclusivePowerClaim"])
 
+    def test_scenario_id_must_resolve_to_versioned_repeatable_definition(self):
+        scenario = profiler.load_scenario("steady-gameplay")
+        self.assertEqual(scenario["captureSeconds"], 120)
+        self.assertEqual(scenario["repeatCount"], 3)
+        with self.assertRaisesRegex(profiler.ProfilerError, "Unknown scenario ID"):
+            profiler.load_scenario("unregistered-scenario")
+
     def test_profile_build_must_be_non_debuggable_and_shell_profileable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
