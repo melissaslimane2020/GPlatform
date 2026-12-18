@@ -72,7 +72,7 @@ int main(int argc,char** argv){
   std::atomic_bool task_started{},release{},failure_entered{};
   assert(runtime.add_subsystem(std::make_unique<InitProbe>(&runtime,&order,&task_started,&release,&failure_entered,false)));
   assert(runtime.add_subsystem(std::make_unique<InitProbe>(&runtime,&order,&task_started,&release,&failure_entered,true),{"initialized"}));
-  std::thread releaser([&]{while(!failure_entered.load(std::memory_order_acquire))std::this_thread::yield();release.store(true,std::memory_order_release);});
+  std::thread releaser([&]{while(!failure_entered.load(std::memory_order_acquire))std::this_thread::yield();std::this_thread::sleep_for(std::chrono::milliseconds(10));release.store(true,std::memory_order_release);});
   auto result=runtime.initialize(1);releaser.join();
   assert(!result);assert(runtime.state()==Engine::EngineState::Failed);
   assert((order==std::vector<int>{1,3,2}));
