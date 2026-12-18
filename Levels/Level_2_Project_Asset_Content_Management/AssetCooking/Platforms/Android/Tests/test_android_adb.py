@@ -142,7 +142,7 @@ class AdbContractTests(unittest.TestCase):
                 "artifactKind": "apk",
                 "artifact": {
                     "path": str(apk.resolve()), "kind": "apk", "sha256": digest,
-                    "manifestPolicy": {"applicationId": PACKAGE, "versionCode": 100, "versionName": "1.0", "minSdk": 29, "targetSdk": 36, "debuggable": True},
+                    "manifestPolicy": {"applicationId": PACKAGE, "versionCode": 100, "versionName": "1.0", "minSdk": 29, "targetSdk": 36, "debuggable": True, "profileable": False},
                     "signature": {"certificateSha256": signer}
                 }
             }
@@ -165,7 +165,7 @@ class AdbContractTests(unittest.TestCase):
             self.assertEqual(error.exception.code, "BuildReportArtifactHashMismatch")
 
 
-    def test_build_report_enforces_debuggable_policy_for_profile_and_release(self):
+    def test_build_report_enforces_debuggable_and_profileable_policy_for_each_variant(self):
         with tempfile.TemporaryDirectory() as tmp:
             apk = self.make_apk(tmp)
             digest = hashlib.sha256(apk.read_bytes()).hexdigest()
@@ -178,7 +178,8 @@ class AdbContractTests(unittest.TestCase):
                 "artifact": {
                     "path": str(apk.resolve()), "kind": "apk", "sha256": digest,
                     "manifestPolicy": {"applicationId": PACKAGE, "versionCode": 100,
-                        "versionName": "1.0", "minSdk": 29, "targetSdk": 36, "debuggable": False},
+                        "versionName": "1.0", "minSdk": 29, "targetSdk": 36,
+                        "debuggable": False, "profileable": True},
                     "signature": {"certificateSha256": signer},
                 },
             }
@@ -192,6 +193,17 @@ class AdbContractTests(unittest.TestCase):
                 adb._validate_build_report(report_path, apk, variant="profile", **arguments)
             self.assertEqual(error.exception.code, "BuildReportDebuggableMismatch")
             report["artifact"]["manifestPolicy"]["debuggable"] = True
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaises(adb.AdbError) as error:
+                adb._validate_build_report(report_path, apk, variant="profile", **arguments)
+            self.assertEqual(error.exception.code, "BuildReportDebuggableMismatch")
+            report["artifact"]["manifestPolicy"]["debuggable"] = False
+            report["artifact"]["manifestPolicy"]["profileable"] = False
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaises(adb.AdbError) as error:
+                adb._validate_build_report(report_path, apk, variant="profile", **arguments)
+            self.assertEqual(error.exception.code, "BuildReportProfileableMismatch")
+            report["artifact"]["manifestPolicy"]["profileable"] = True
             report_path.write_text(json.dumps(report), encoding="utf-8")
             self.assertEqual(adb._validate_build_report(
                 report_path, apk, variant="profile", **arguments)["variant"], "profile")
