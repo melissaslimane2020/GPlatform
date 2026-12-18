@@ -4,6 +4,7 @@
 using GPlatform::Renderer::Android::AndroidGraphicsBackend;
 extern "C" {
 uint32_t gplatform_android_renderer_abi_version(void) { return 1; }
+uint32_t gplatform_android_renderer_shader_runtime_abi_version(void) { return GPLATFORM_ANDROID_SHADER_RUNTIME_ABI_V1; }
 GpAndroidRendererHandle gplatform_android_renderer_create(void) {
     return static_cast<GpAndroidRendererHandle>(new (std::nothrow) AndroidGraphicsBackend());
 }
