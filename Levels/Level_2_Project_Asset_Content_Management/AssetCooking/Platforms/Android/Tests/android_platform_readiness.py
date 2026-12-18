@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Evidence-based Android platform gap report. Static checks never imply device readiness."""
+import argparse
+import json
+import os
+from pathlib import Path
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--repo-root", type=Path, default=Path.cwd())
+    p.add_argument("--output-dir", type=Path, required=True)
+    p.add_argument("--tests-status", default="NOT RUN")
+    p.add_argument("--native-build-status", default="NOT RUN")
+    p.add_argument("--toolchain-report", type=Path)
+    a = p.parse_args()
+    root, out = a.repo_root.resolve(), a.output_dir.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    rows = []
+
+    def add(area, name, status, evidence, fix=""):
+        rows.append(dict(area=area, name=name, status=status.upper(), evidence=evidence, remediation=fix))
+
+    lock_path = "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/toolchain/android-toolchain.lock.json"
+    try:
+        lock = json.loads((root / lock_path).read_text(encoding="utf-8"))
+        add("Toolchain contract", "Version lock", "PASS",
+            f"JDK {lock['jdk']['version']}; Gradle {lock['gradle']['version']}; AGP {lock['agp']['version']}; NDK {lock['ndk']['version']}; CMake {lock['cmake']['version']}.")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        lock = {}
+        add("Toolchain contract", "Version lock", "FAIL", str(exc), "Repair the version lock and its schema.")
+
+    if a.toolchain_report and a.toolchain_report.is_file():
+        try:
+            report = json.loads(a.toolchain_report.read_text(encoding="utf-8"))
+            for c in report.get("components", []):
+                add("Installed toolchain", c.get("name", "unknown"), c.get("status", "NOT RUN"),
+                    f"Required={c.get('requiredVersion')}; detected={c.get('detectedVersion')}; path={c.get('resolvedPath') or 'unresolved'}.",
+                    c.get("remediation", ""))
+        except (OSError, ValueError) as exc:
+            add("Installed toolchain", "Resolver report", "FAIL", str(exc))
+    else:
+        add("Installed toolchain", "Resolver report", "NOT RUN", "No resolver JSON was supplied.")
+
+    add("Automated tests", "Android Python test suite", a.tests_status,
+        "Status captured from unittest discovery; test source files are not execution evidence.",
+        "Fix failing tests and rerun the manual workflow." if a.tests_status.upper() == "FAIL" else "")
+    add("Native build", "NDK native target build", a.native_build_status,
+        "Only currently declared native targets are tested; this does not establish a complete game runtime.",
+        "Supply the approved miniaudio.h dependency and resolve NDK/CMake errors." if a.native_build_status.upper() in ("FAIL", "BLOCKED") else "")
+
+    cmake_path = "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/BuildSystem/CMake/GPlatformAndroidNative/CMakeLists.txt"
+    cmake = (root / cmake_path).read_text(encoding="utf-8", errors="replace") if (root / cmake_path).is_file() else ""
+    add("Game runtime", "Concrete Level 6 game-session runtime",
+        "BLOCKED" if "GPlatformAndroidHostCoordinator INTERFACE" in cmake or "GPlatformAndroidHostCoordinator" in cmake and "INTERFACE" in cmake else "NOT RUN",
+        "Current Android native graph exposes HostCoordinator as an interface contract and does not declare libgplatform_runtime.so.",
+        "Implement a concrete Level 6 session adapter, scene startup path and runtime shared library.")
+
+    renderer_path = "Levels/Level_5_Rendering_and_3D_Engine/VulkanBackend/AndroidGraphicsBackend.cpp"
+    renderer = (root / renderer_path).read_text(encoding="utf-8", errors="replace") if (root / renderer_path).is_file() else ""
+    symbols = ("vkCreateGraphicsPipelines", "vkCmdDraw", "vkCreateRenderPass", "vkCmdBeginRendering", "vkCreateImageView")
+    missing = [s for s in symbols if s not in renderer]
+    add("Rendering", "Vulkan 3D draw pipeline", "BLOCKED" if missing else "NOT RUN",
+        "Missing implementation markers: " + ", ".join(missing) if missing else "Static markers exist; rendered output has not been verified.",
+        "Implement graphics pipelines, render targets, mesh/material/texture binding and draw submission; add device image tests." if missing else "Verify real scene rendering on emulator and physical devices.")
+
+    input_path = root / "include/GPlatform/Input/InputSystem.hpp"
+    input_text = input_path.read_text(encoding="utf-8", errors="replace") if input_path.is_file() else ""
+    input_hits = [s for s in ("Windows.h", "WM_KEYDOWN", "WM_MOUSE") if s in input_text]
+    add("Input", "Android input reaches game input system", "BLOCKED" if input_hits else "NOT RUN",
+        "Windows-only markers remain: " + ", ".join(input_hits) if input_hits else "No known Win32 marker found by limited scan.",
+        "Separate platform-neutral input events from Win32 adapters and route Android key/touch events into the game input system.")
+
+    scene_path = root / "Levels/Level_3_3D_World_and_Scenes/WorldPersistence/src/Scene/SceneSerializer.cpp"
+    scene_text = scene_path.read_text(encoding="utf-8", errors="replace") if scene_path.is_file() else ""
+    scene_hits = [s for s in ("Windows.h", "WideCharToMultiByte", "MultiByteToWideChar", "MoveFileExW") if s in scene_text]
+    add("Scene and assets", "Android-portable scene serializer", "BLOCKED" if scene_hits else "NOT RUN",
+        "Windows API dependencies remain: " + ", ".join(scene_hits) if scene_hits else "No known Windows API marker found by limited scan.",
+        "Move path, file and encoding operations behind portable interfaces; implement Android storage-backed scene loading.")
+
+    template = root / "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Templates/AndroidApplicationTemplate"
+    wrapper = template / "gradle/wrapper/gradle-wrapper.jar"
+    add("Gradle project", "Gradle Wrapper JAR in source template", "PASS" if wrapper.is_file() else "BLOCKED",
+        "Wrapper JAR is committed." if wrapper.is_file() else "Template does not commit the Wrapper JAR; exporter is expected to bootstrap and checksum it.",
+        "Generate a real export, verify the official Wrapper checksum, then run gradlew --version, sync and build." if not wrapper.is_file() else "")
+    add("Packaging", "Real exported runtime manifest and JNI libraries", "NOT RUN",
+        "The source template is not a real game export. No fake manifest, scene or native library is generated.",
+        "Create an actual export workspace and verify its manifest, assets, shaders and ABI libraries before Gradle packaging.")
+
+    studio = [
+        "Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/AndroidExportProcessBridge.cpp",
+        "Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/AndroidPerformanceWindow.cpp",
+        "Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/AndroidShaderCompilerWindow.cpp",
+    ]
+    missing_studio = [s for s in studio if not (root / s).is_file()]
+    add("Studio integration", "Level 10 Android integration sources", "FAIL" if missing_studio else "PASS",
+        "Missing: " + ", ".join(missing_studio) if missing_studio else "Expected editor integration source files exist; interactive end-to-end operation is not proven.",
+        "Restore missing sources and verify CMake registration and real editor actions.")
+
+    miniaudio = list(root.rglob("miniaudio.h"))
+    add("Native dependencies", "miniaudio.h", "PASS" if miniaudio else "BLOCKED",
+        f"Found {len(miniaudio)} candidate header(s)." if miniaudio else "No miniaudio.h exists in the checked-out repository.",
+        "Provide the approved, version-pinned dependency; do not fetch an unpinned copy during diagnostics." if not miniaudio else "")
+    add("Device validation", "Emulator or physical-device smoke test", "NOT RUN",
+        "No install, launch, lifecycle, touch, audio or rendered-frame evidence is produced by this CI lane.",
+        "Add a device lane only after a real APK and concrete runtime are available.")
+    add("Performance", "CPU/GPU/RAM/thermal profiling", "NOT RUN",
+        "No Android Studio Profiler or GPU profiling session was captured.",
+        "Capture repeatable profiler sessions on representative physical devices.")
+    add("Release", "APK/AAB publication readiness", "BLOCKED",
+        "A complete game runtime and device smoke test are not established.",
+        "Do not publish until runtime, rendering, input, assets, audio, signing, symbols and device acceptance pass.")
+
+    counts = {}
+    for row in rows:
+        counts[row["status"]] = counts.get(row["status"], 0) + 1
+    result = {
+        "schema": "gplatform.android-platform-readiness.v1",
+        "sourceRevision": os.environ.get("GITHUB_SHA", "local"),
+        "workflowRun": os.environ.get("GITHUB_RUN_ID"),
+        "summary": counts, "records": rows,
+        "policy": {"diagnosticOnly": True, "automaticTriggers": False,
+                   "deviceReadinessClaimed": False, "releaseReadinessClaimed": False}
+    }
+    (out / "android-platform-readiness.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    lines = ["# GPlatform Android Platform Readiness", "",
+             f"- Source revision: {result['sourceRevision']}",
+             "- Scope: diagnostic only; not a playable-game or release certification.",
+             "- Summary: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())), "",
+             "| Area | Check | Status | Evidence | Remediation |",
+             "|---|---|---|---|---|"]
+    for row in rows:
+        values = [str(row[k]).replace("|", "\\|").replace("\n", " ") for k in ("area", "name", "status", "evidence", "remediation")]
+        lines.append("| " + " | ".join(values) + " |")
+    lines += ["", "PASS applies only to the named check. BLOCKED means a known prerequisite or implementation gap prevents acceptance. NOT RUN is not a pass.",
+              "This workflow does not create placeholder runtimes, manifests, scenes or APKs to make checks appear green.", ""]
+    (out / "android-platform-readiness.md").write_text("\n".join(lines), encoding="utf-8")
+    print(json.dumps({"summary": counts, "report": str(out / "android-platform-readiness.md")}, indent=2))
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
