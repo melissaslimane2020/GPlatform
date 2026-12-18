@@ -235,6 +235,7 @@ dependencies {{ implementation("{locked_activity["group"]}:{locked_activity["art
 {feats}
  <application android:allowBackup="false" android:hasCode="true" android:label="{html.escape(m["project"]["name"], quote=True)}">
   <activity android:name=".GPlatformGameActivity" android:exported="true" android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|uiMode">
+   <meta-data android:name="android.app.lib_name" android:value="gplatform_android_game" />
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
  </application>
