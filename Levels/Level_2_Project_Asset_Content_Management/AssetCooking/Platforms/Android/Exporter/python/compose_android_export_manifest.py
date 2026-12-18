@@ -96,7 +96,6 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
         "renderer": profile["renderer"],
         "android": profile["android"],
         "build": profile["build"],
-        "sourceRevision": profile.get("sourceRevision"),
         "roots": roots,
         "assets": {"dependencyClosureSha256": closure_hash, "dependencies": dependencies},
         "contentDocuments": content_documents,
@@ -104,6 +103,8 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
         "shaderArtifacts": profile["shaderArtifacts"],
         "integration": profile["integration"],
     }
+    if profile.get("sourceRevision") is not None:
+        manifest["sourceRevision"] = profile["sourceRevision"]
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temp = output_path.with_suffix(output_path.suffix + ".tmp")
     temp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
