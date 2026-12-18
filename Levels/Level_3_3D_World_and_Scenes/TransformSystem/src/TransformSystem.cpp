@@ -150,19 +150,13 @@ namespace GPlatform::Transform
 
         SynchronizeCache();
 
-        // Stop at the nearest valid cached ancestor. Only the uncached suffix of
-        // the hierarchy is composed, so unchanged branches are not recomputed.
+        // Validate the complete ancestor chain before trusting a cached descendant.
+        // This catches legacy direct writes through World::GetComponent(), which do
+        // not publish change-journal records. Matrix composition still stops at the
+        // nearest valid cached ancestor after this inexpensive snapshot validation.
         std::vector<Scene::EntityId> chain;
         Scene::EntityId current = entity;
-        Matrix4 world{
-            1.0f, 0.0f, 0.0f, 0.0f,
-            0.0f, 1.0f, 0.0f, 0.0f,
-            0.0f, 0.0f, 1.0f, 0.0f,
-            0.0f, 0.0f, 0.0f, 1.0f
-        };
-        bool foundCachedAncestor = false;
         std::size_t traversed = 0;
-
         while (current != 0)
         {
             if (++traversed > m_world->EntityCount()) return false;
@@ -175,28 +169,37 @@ namespace GPlatform::Transform
             if (parent != 0 && !m_world->FindEntity(parent)) return false;
 
             const auto cached = m_worldCache.find(current);
-            if (cached != m_worldCache.end())
-            {
-                if (cached->second.parent == parent && SameLocal(cached->second.local, *local))
-                {
-                    world = ToMatrix(cached->second.worldMatrix);
-                    ++m_statistics.worldCacheHits;
-                    foundCachedAncestor = true;
-                    break;
-                }
-
-                // This also handles callers that mutate the public ECS component
-                // directly instead of using TransformSystem::SetLocal.
+            if (cached != m_worldCache.end()
+                && (cached->second.parent != parent || !SameLocal(cached->second.local, *local)))
                 InvalidateSubtree(current);
-            }
 
             chain.push_back(current);
             current = parent;
         }
 
-        for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+        Matrix4 world{
+            1.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 1.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 1.0f, 0.0f,
+            0.0f, 0.0f, 0.0f, 1.0f
+        };
+
+        // chain is requested-entity first and root last. Reuse the first valid
+        // cached entry, then compose only the descendants between it and the target.
+        std::size_t firstToEvaluate = chain.size();
+        for (std::size_t index = 0; index < chain.size(); ++index)
         {
-            const Scene::EntityId node = *it;
+            const auto cached = m_worldCache.find(chain[index]);
+            if (cached == m_worldCache.end()) continue;
+            world = ToMatrix(cached->second.worldMatrix);
+            ++m_statistics.worldCacheHits;
+            firstToEvaluate = index;
+            break;
+        }
+
+        for (std::size_t index = firstToEvaluate; index > 0; --index)
+        {
+            const Scene::EntityId node = chain[index - 1];
             const auto* local = m_world->GetComponent<TransformComponent>(node);
             if (!local) return false;
 
@@ -210,7 +213,6 @@ namespace GPlatform::Transform
             ++m_statistics.worldEvaluations;
         }
 
-        (void)foundCachedAncestor;
         std::copy(world.begin(), world.end(), result.matrix);
         return true;
     }
