@@ -36,6 +36,7 @@ class AndroidToolchainTests(unittest.TestCase):
         ndk = self.sdk / "ndk/28.2.13676358"
         ndk.mkdir(parents=True)
         (ndk / "source.properties").write_text("Pkg.Revision = 28.2.13676358\n")
+        (ndk / "toolchains/llvm").mkdir(parents=True)
         cmake = self.sdk / "cmake/3.31.6/bin"
         cmake.mkdir(parents=True)
         (cmake / "cmake").write_text("test executable")
@@ -149,6 +150,7 @@ class AndroidToolchainTests(unittest.TestCase):
         wrong = self.root / "wrong-ndk"
         wrong.mkdir()
         (wrong / "source.properties").write_text("Pkg.Revision = 27.0.0\n")
+        (wrong / "toolchains/llvm").mkdir(parents=True)
         env = dict(self.env, ANDROID_NDK_HOME=str(wrong))
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
