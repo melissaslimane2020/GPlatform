@@ -67,6 +67,7 @@ int main() {
     backend.Shutdown();
     if (!backend.ConfigureValidation(config)) return EXIT_FAILURE;
 
+    if (gplatform_android_renderer_shader_runtime_abi_version() != GPLATFORM_ANDROID_SHADER_RUNTIME_ABI_V1) return EXIT_FAILURE;
     GpAndroidRendererHandle handle = gplatform_android_renderer_create();
     if (!handle) return EXIT_FAILURE;
     GpAndroidVulkanValidationConfigV1 cConfig{};
