@@ -64,7 +64,8 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
             self.assertEqual(result["status"], "prepared")
             session = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(session["build"]["buildId"], "build-" + "a" * 24)
-            self.assertEqual(session["device"]["serial"], "device-123")
+            self.assertEqual(session["device"]["serialSha256"], hashlib.sha256(b"device-123").hexdigest())
+            self.assertNotIn("serial", session["device"])
             self.assertFalse(session["capabilities"]["powerRails"]["appExclusivePowerClaim"])
 
     def test_profile_build_must_be_non_debuggable_and_shell_profileable(self):
