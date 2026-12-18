@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-platform-readiness-\${{ github.ref }}
+  group: android-platform-readiness-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 90
     env:
       ANDROID_ROOT: Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android
-      REPORT_DIR: \${{ runner.temp }}/gplatform-android-readiness
+      REPORT_DIR: ${{ runner.temp }}/gplatform-android-readiness
     steps:
       - name: Checkout main source
         uses: actions/checkout@v4
@@ -94,7 +94,7 @@ jobs:
         id: python-tests
         shell: bash
         env:
-          PYTHONPATH: \${{ github.workspace }}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python
+          PYTHONPATH: ${{ github.workspace }}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python
         run: |
           set +e
           python -m unittest discover \
@@ -112,7 +112,7 @@ jobs:
 
       - name: Attempt real NDK native build
         id: native-build
-        if: \${{ inputs.run_native_build }}
+        if: ${{ inputs.run_native_build }}
         shell: bash
         run: |
           set +e
@@ -126,7 +126,7 @@ jobs:
           fi
           MINIAUDIO_DIR="$(dirname "$MINIAUDIO_HEADER")"
           ARGS=(--source-root "$GITHUB_WORKSPACE" --output "$REPORT_DIR/native-artifacts" --variant debug --miniaudio-include "$MINIAUDIO_DIR")
-          case "\${{ inputs.abi }}" in
+          case "${{ inputs.abi }}" in
             arm64-v8a) ARGS+=(--abi arm64-v8a) ;;
             x86_64) ARGS+=(--abi x86_64) ;;
             both) ARGS+=(--abi arm64-v8a --abi x86_64) ;;
@@ -144,15 +144,15 @@ jobs:
           exit 0
 
       - name: Record native build as not run when disabled
-        if: \${{ !inputs.run_native_build }}
+        if: ${{ !inputs.run_native_build }}
         run: echo "Native build was disabled by the manual workflow input."
 
       - name: Generate consolidated Android platform gap report
         if: always()
         shell: bash
         env:
-          TEST_STATUS: \${{ steps.python-tests.outputs.status || 'NOT RUN' }}
-          NATIVE_STATUS: \${{ steps.native-build.outputs.status || 'NOT RUN' }}
+          TEST_STATUS: ${{ steps.python-tests.outputs.status || 'NOT RUN' }}
+          NATIVE_STATUS: ${{ steps.native-build.outputs.status || 'NOT RUN' }}
         run: |
           mkdir -p "$REPORT_DIR"
           python "$ANDROID_ROOT/Tests/android_platform_readiness.py" \
@@ -170,7 +170,7 @@ jobs:
             cat "$REPORT_DIR/android-platform-readiness.md"
             echo
             echo "### Execution details"
-            echo "- Toolchain resolver: \${{ steps.toolchain.outputs.status || 'NOT RUN' }}"
+            echo "- Toolchain resolver: ${{ steps.toolchain.outputs.status || 'NOT RUN' }}"
             echo "- Python contract tests: $TEST_STATUS"
             echo "- NDK native build: $NATIVE_STATUS"
             echo "- Android Studio GUI / emulator / physical-device validation: NOT RUN"
@@ -180,7 +180,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gplatform-android-platform-readiness-\${{ github.run_number }}
-          path: \${{ runner.temp }}/gplatform-android-readiness/
+          name: gplatform-android-platform-readiness-${{ github.run_number }}
+          path: ${{ runner.temp }}/gplatform-android-readiness/
           if-no-files-found: error
           retention-days: 30
