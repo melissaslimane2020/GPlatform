@@ -511,7 +511,7 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
                 bundletool=Path(env["GPLATFORM_ANDROID_BUNDLETOOL"]).expanduser().resolve()
                     if env.get("GPLATFORM_ANDROID_BUNDLETOOL") else None,
                 java=Path(tools["java"]) if tools.get("java") else None,
-                cwd=project, env=env, timeout=timeout) if expected_debuggable is False else None)
+                cwd=project, env=env, timeout=timeout) if expected_debuggable is False and expected_profileable is not True else None)
         else:
             require("base/manifest/AndroidManifest.xml" in names, "AAB has no base module manifest")
             runtime_manifest = "base/assets/gplatform/gplatform-runtime-manifest.json"
@@ -542,7 +542,7 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
                 bundletool=Path(env["GPLATFORM_ANDROID_BUNDLETOOL"]).expanduser().resolve()
                     if env.get("GPLATFORM_ANDROID_BUNDLETOOL") else None,
                 java=Path(tools["java"]) if tools.get("java") else None,
-                cwd=project, env=env, timeout=timeout) if expected_debuggable is False else None)
+                cwd=project, env=env, timeout=timeout) if expected_debuggable is False and expected_profileable is not True else None)
     result = {"path": str(artifact.resolve()), "kind": kind, "sizeBytes": artifact.stat().st_size,
               "sha256": _sha256(artifact), "archiveIntegrity": "passed",
               "nativeLibraryCount": len(native_paths), "abis": sorted(required_abis),
