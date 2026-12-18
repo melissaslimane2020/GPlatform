@@ -167,6 +167,8 @@ def capture_screenshot(adb: Path, serial: str, output: Path) -> dict:
     width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
     if data[12:16] != b"IHDR" or not (1 <= width <= 16384 and 1 <= height <= 16384):
         raise AdbError("ScreenshotInvalidDimensions", "ADB screenshot PNG dimensions are invalid.", stage="ValidatingScreenshot")
+    if output.suffix.lower() != ".png":
+        raise AdbError("ScreenshotOutputExtensionInvalid", "Screenshot destination must use a .png extension.", stage="ValidatingScreenshot")
     destination = output.expanduser().resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(destination.name + ".capture.tmp")
