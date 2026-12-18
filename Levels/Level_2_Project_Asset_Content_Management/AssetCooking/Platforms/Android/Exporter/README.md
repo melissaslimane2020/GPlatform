@@ -96,7 +96,7 @@ Resolution order:
 
 - Android SDK: generated project's \`local.properties\` (\`sdk.dir\`), \`ANDROID_SDK_ROOT\`, \`ANDROID_HOME\`, Android Studio's saved SDK setting, then the conventional OS path.
 - NDK: \`ANDROID_NDK_HOME\` / \`ANDROID_NDK_ROOT\` when set and valid, otherwise the exact side-by-side NDK under the resolved SDK. The \`source.properties\` revision is checked; an environment variable is never trusted merely because it exists.
-- Gradle JDK: Android Studio's project Gradle JDK selection (\`.idea/gradle.xml\` and \`.gradle/config.properties\`), \`org.gradle.java.home\`, \`JAVA_HOME\`, Android Studio bundled JBR, then \`java\` on PATH. The IDE JBR and Gradle JDK are reported separately.
+- CLI Gradle JDK: \`org.gradle.java.home\`, \`JAVA_HOME\`, then \`java\` on PATH. Android Studio Gradle JDK is resolved separately from the project's \`.idea/gradle.xml\` selection and \`.gradle/config.properties\`; when no project override is present, the IDE bundled JBR is reported as its fallback. The CLI JDK, IDE Gradle JDK and IDE JBR are three distinct report components.
 - Android Studio: \`ANDROID_STUDIO\`, PATH, then standard installation locations. Its \`product-info.json\` / build metadata is inspected when available.
 - CMake, SDK Platform, Build-Tools, Platform-Tools and Command-line Tools are checked at the exact SDK-managed locations required by the lock.
 
