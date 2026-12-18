@@ -119,9 +119,9 @@ class AdbContractTests(unittest.TestCase):
 
     def test_runtime_readiness_markers_are_bound_to_logcat_process_pid(self):
         log_data = (
-            b"06-18 12:00:00.000  111  111 I GPlatformAndroid: GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED\\n"
-            b"06-18 12:00:00.001  222  222 I GPlatformAndroid: GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED\\n"
-            b"06-18 12:00:00.002  222  222 I GPlatformAndroid: GPLATFORM_ANDROID_RUNTIME_READY\\n"
+            b"06-18 12:00:00.000  111  111 I GPlatformAndroid: GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED\n"
+            b"06-18 12:00:00.001  222  222 I GPlatformAndroid: GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED\n"
+            b"06-18 12:00:00.002  222  222 I GPlatformAndroid: GPLATFORM_ANDROID_RUNTIME_READY\n"
         )
         markers = adb._runtime_readiness_marker_pids(log_data)
         self.assertEqual(markers["surfaceFramePresented"], {"111", "222"})
@@ -184,12 +184,12 @@ class AdbContractTests(unittest.TestCase):
 
 
     def test_logcat_filter_keeps_game_and_android_crash_evidence(self):
-        raw = (b"12-18 12:00:00.000 I OtherApp: unrelated\\n"
-               b"12-18 12:00:01.000 I com.example.gplatform: game boot\\n"
-               b"12-18 12:00:02.000 E AndroidRuntime: FATAL EXCEPTION\\n"
-               b"12-18 12:00:02.001 E AndroidRuntime: java.lang.RuntimeException: crash detail\\n"
-               b"12-18 12:00:02.002 E AndroidRuntime: at com.example.Game.run(Game.java:1)\\n"
-               b"12-18 12:00:03.000 I OtherApp: unrelated again\\n")
+        raw = (b"12-18 12:00:00.000 I OtherApp: unrelated\n"
+               b"12-18 12:00:01.000 I com.example.gplatform: game boot\n"
+               b"12-18 12:00:02.000 E AndroidRuntime: FATAL EXCEPTION\n"
+               b"12-18 12:00:02.001 E AndroidRuntime: java.lang.RuntimeException: crash detail\n"
+               b"12-18 12:00:02.002 E AndroidRuntime: at com.example.Game.run(Game.java:1)\n"
+               b"12-18 12:00:03.000 I OtherApp: unrelated again\n")
         filtered = adb._filter_logcat(raw, PACKAGE)
         self.assertNotIn(b"OtherApp", filtered)
         self.assertIn(b"game boot", filtered)
