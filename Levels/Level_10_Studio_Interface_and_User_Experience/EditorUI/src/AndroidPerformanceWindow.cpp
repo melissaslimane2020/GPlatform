@@ -384,7 +384,12 @@ namespace GPlatform::Editor
         void CaptureScreenshot(WindowState& state, bool baseline)
         {
             const auto serial = SelectedSerial(state);
-            const auto destination = ReadPath(state.window, baseline ? VisualBaselineEdit : VisualCandidateEdit);
+            auto destination = ReadPath(state.window, baseline ? VisualBaselineEdit : VisualCandidateEdit);
+            if (baseline && destination.empty())
+            {
+                destination = PickFile(state.window, L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png", true);
+                if (!destination.empty()) WriteText(state.window, VisualBaselineEdit, destination.wstring());
+            }
             if (serial.empty() || destination.empty())
             { SetStatus(state, L"Select one authorized device and a PNG destination."); return; }
             auto args = ProjectArgs(state);
@@ -549,11 +554,8 @@ namespace GPlatform::Editor
                     BrowsePath(window, CandidateMetricsEdit, false, L"Select candidate APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
                 case CompareMetrics: CompareMetrics(*state); return 0;
                 case VisualBaselineBrowse:
-                {
-                    const auto path = PickFile(window, L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png", true);
-                    if (!path.empty()) WriteText(window, VisualBaselineEdit, path.wstring());
-                    return 0;
-                }
+                    BrowsePath(window, VisualBaselineEdit, false, L"Select approved visual baseline PNG",
+                        L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png"); return 0;
                 case CaptureBaseline: CaptureScreenshot(*state, true); return 0;
                 case VisualCandidateBrowse:
                 {
