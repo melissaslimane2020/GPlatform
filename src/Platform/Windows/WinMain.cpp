@@ -317,14 +317,36 @@ namespace
         g_androidPackageExtractionError.clear();
         g_androidPackageExtractionSucceeded.store(false, std::memory_order_relaxed);
         g_androidPackageExtractionDone.store(false, std::memory_order_release);
-        g_androidPackageExtractionWorker = std::jthread([package, extractedRoot](std::stop_token)
+        try
         {
-            std::string error;
-            const bool succeeded = GPlatform::Project::AssetCooker::ExtractPackage(package, extractedRoot, &error);
-            g_androidPackageExtractionError = std::move(error);
-            g_androidPackageExtractionSucceeded.store(succeeded, std::memory_order_relaxed);
+            g_androidPackageExtractionWorker = std::jthread([package, extractedRoot, workspace](std::stop_token)
+            {
+                std::string error;
+                bool succeeded = GPlatform::Project::AssetCooker::ExtractPackage(package, extractedRoot, &error);
+                if (succeeded)
+                {
+                    std::error_code directoryError;
+                    std::filesystem::create_directories(workspace / L"native", directoryError);
+                    if (!directoryError) std::filesystem::create_directories(workspace / L"shaders", directoryError);
+                    if (directoryError)
+                    {
+                        succeeded = false;
+                        error = "Could not create native/shader artifact staging directories: " + directoryError.message();
+                    }
+                }
+                g_androidPackageExtractionError = std::move(error);
+                g_androidPackageExtractionSucceeded.store(succeeded, std::memory_order_relaxed);
+                g_androidPackageExtractionDone.store(true, std::memory_order_release);
+            });
+        }
+        catch (const std::exception& exception)
+        {
+            g_androidPackageExtractionError = exception.what();
+            g_androidPackageExtractionSucceeded.store(false, std::memory_order_relaxed);
             g_androidPackageExtractionDone.store(true, std::memory_order_release);
-        });
+            MessageBoxW(window, L"Could not start the Android package extraction worker.", L"GPlatform Android Export", MB_OK | MB_ICONERROR);
+            return;
+        }
         SetTimer(window, 4, 150, nullptr);
         MessageBoxW(window, L"Package extraction started in the background. The editor remains responsive.",
             L"GPlatform Android Export", MB_OK | MB_ICONINFORMATION);
