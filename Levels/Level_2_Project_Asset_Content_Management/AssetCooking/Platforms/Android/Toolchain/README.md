@@ -7,7 +7,7 @@ The Level 2 Android exporter performs read-only host toolchain discovery and rec
 - JDK major version pinned by the export manifest.
 - Android SDK platform matching compileSdk and installed Android build-tools.
 - Exact Android NDK revision pinned by the manifest.
-- NDK host prebuilt containing Clang, Clang++, LLD, sysroot headers and the official CMake toolchain file.
+- NDK host prebuilt containing Clang, Clang++, LLD, sysroot headers and the official CMake toolchain file. For the locked NDK r28c, supported hosts are Windows x86_64, macOS x86_64/Apple Silicon (universal `darwin-x86_64` prebuilt), and Linux x86_64.
 - CMake version pinned by the lock.
 - Gradle distribution pinned by the manifest; generated projects carry a verified Gradle Wrapper.
 - AGP version pinned in the generated plugins block and verified by Gradle during sync/build.

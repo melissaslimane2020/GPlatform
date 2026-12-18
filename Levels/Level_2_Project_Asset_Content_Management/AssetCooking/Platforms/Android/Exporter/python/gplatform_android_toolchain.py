@@ -259,16 +259,18 @@ def _resolve_ndk(sdk, project_dir, env, expected_version):
 
 
 def _ndk_host_tags(host):
-    """Return NDK prebuilt host tags in deterministic preference order."""
+    """Return host tags actually shipped by the locked NDK r28c package."""
     os_name = host.get("os")
     architecture = host.get("architecture")
-    if os_name == "windows":
-        # The NDK currently distributes the Windows host toolchain as x86_64.
+    if os_name == "windows" and architecture == "x86_64":
         return ("windows-x86_64",)
     if os_name == "macos":
-        return ("darwin-arm64", "darwin-x86_64") if architecture == "aarch64" else ("darwin-x86_64", "darwin-arm64")
-    if os_name == "linux":
-        return ("linux-aarch64", "linux-x86_64") if architecture == "aarch64" else ("linux-x86_64", "linux-aarch64")
+        # NDK r28c's darwin-x86_64 prebuilt is a universal binary with Apple Silicon support.
+        return ("darwin-x86_64",)
+    if os_name == "linux" and architecture == "x86_64":
+        return ("linux-x86_64",)
+    # linux-arm64 was added in NDK r31, not the repository's locked r28c.
+    # Windows ARM64 has no separately published NDK host package.
     return ()
 
 

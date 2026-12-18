@@ -60,11 +60,9 @@
   "kotlinGradlePlugin": null,
   "supportedHostPlatforms": [
     "windows-x86_64",
-    "windows-aarch64",
     "macos-x86_64",
     "macos-aarch64",
-    "linux-x86_64",
-    "linux-aarch64"
+    "linux-x86_64"
   ],
   "compatibilitySources": [
     "https://developer.android.com/build/releases/agp-9-4-0-release-notes",

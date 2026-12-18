@@ -823,3 +823,10 @@ Level 2 يملك اكتشاف NDK والتحقق منه وتنسيق البنا�
 يتحقق Level 2 Resolver الآن من NDK side-by-side أو المسار الصريح في `ndk.dir` و`ANDROID_NDK_HOME` و`ANDROID_NDK_ROOT`، ويرفض المسار الصريح الخاطئ. لا تكفي مطابقة `source.properties`: يجب أن توجد أدوات Clang وClang++ وLLD الخاصة بالـ host، وsysroot headers، وملف `build/cmake/android.toolchain.cmake` الرسمي.
 
 هذا يحقق عقد المصدر وبناء targets فقط. لا تزال نتيجة NDK configure/build وGradle Sync وAPK/AAB وdevice tests غير مثبتة حتى تنفذ على host يملك SDK/NDK والاعتماديات. كما لا يمثل هدف Level 6 الحالي مكتبة runtime كاملة أو adapter فعلياً إلى GameSessionController.
+
+
+### 23.1 Host platform compatibility of the locked NDK r28c
+
+The NDK host prebuilt tags are not inferred from the CPU architecture name alone. The official Android NDK documentation lists `darwin-x86_64` for both Intel and Apple Silicon macOS, `linux-x86_64` for Linux x86_64, and `windows-x86_64` for Windows x86_64. The Darwin prebuilt is a universal binary that includes M1 support. Linux ARM64 host support was added only in NDK r31, so it is not valid for this repository's locked NDK r28c. Windows ARM64 is not part of the supported host package matrix for this lock.
+
+The repository lock and resolver therefore advertise only the host platforms that can use the locked NDK package. Unsupported hosts must fail readiness instead of probing invented directory names such as `darwin-arm64` or `linux-aarch64`.

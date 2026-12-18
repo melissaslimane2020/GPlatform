@@ -119,6 +119,12 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(lock["androidStudio"]["maximumVersion"], "2026.2.3")
         self.assertEqual(lock["androidStudio"]["agpCompatibility"]["minimum"], "7.1.0")
         self.assertEqual(lock["androidStudio"]["agpCompatibility"]["maximum"], "9.4.x")
+        self.assertEqual(lock["supportedHostPlatforms"], [
+            "windows-x86_64", "macos-x86_64", "macos-aarch64", "linux-x86_64"
+        ])
+        self.assertEqual(resolver._ndk_host_tags({"os": "macos", "architecture": "aarch64"}), ("darwin-x86_64",))
+        self.assertEqual(resolver._ndk_host_tags({"os": "linux", "architecture": "aarch64"}), ())
+        self.assertEqual(resolver._ndk_host_tags({"os": "windows", "architecture": "aarch64"}), ())
         self.assertTrue(resolver._within_version_range("9.4.7", "9.4.0", "9.4.x"))
         self.assertFalse(resolver._within_version_range("9.5.0", "9.4.0", "9.4.x"))
         self.assertGreaterEqual(
