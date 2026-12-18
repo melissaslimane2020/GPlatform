@@ -1021,6 +1021,20 @@ void TestServiceLoadRejectsFutureAndStaleSnapshotsWithoutPublishing() {
     assert(!conflict && conflict.Error().code == ConfigurationErrorCode::Conflict);
     assert(staleService.Snapshot().revision == before.revision);
     assert(staleService.Snapshot().values == before.values);
+
+    ConfigurationSnapshot invalidSchemaSnapshot;
+    invalidSchemaSnapshot.revision = 6;
+    invalidSchemaSnapshot.values.emplace("schema.protected", ConfigurationValue(std::string("wrong")));
+    auto invalidSchemaStore = std::make_shared<ControlledConfigurationStore>(invalidSchemaSnapshot);
+    ConfigurationService invalidSchemaService(invalidSchemaStore);
+    ConfigurationRule protectedRule;
+    protectedRule.path = ConfigurationPath::Parse("schema.protected").Value();
+    protectedRule.expected_type = "boolean";
+    assert(invalidSchemaService.Define(protectedRule));
+    const auto invalidLoadedValues = invalidSchemaService.Load();
+    assert(!invalidLoadedValues && invalidLoadedValues.Error().code == ConfigurationErrorCode::TypeMismatch);
+    assert(invalidSchemaService.Snapshot().revision == 0);
+    assert(invalidSchemaService.Snapshot().values.empty());
 }
 
 void TestServiceMigrationFailuresAreTransactionalAndSuccessfulChainsPersist() {
