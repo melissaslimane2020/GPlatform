@@ -47,7 +47,7 @@ ANDROID_STUDIO may point to the executable or installation directory. Otherwise 
 
 - Level 2 ProjectExportService produces the generic project manifest and dependency closure. The Android manifest composer adds the explicit Android profile, ABI/runtime artifact map, renderer/shader metadata and cross-level identities. The generator then stages the Gradle project and reports build/toolchain status.
 - Level 5 contributes renderer backend/capabilities, native renderer libraries and backend-specific shader artifacts.
-- Level 6 contributes runtime API/host contract and native runtime libraries. The generated GameActivity host loads the Level 5 renderer and Level 7 audio C ABI artifacts when present; the host does not yet instantiate the canonical Level 6 game session. The generated GameActivity class remains application glue, not the runtime.
+- Level 6 contributes runtime API/host contract and native runtime libraries. The generated GameActivity host initializes the Level 2 AssetManager provider, loads the Level 5 renderer and Level 7 audio C ABI artifacts when present, and forwards their native-window/vsync and lifecycle calls. The host does not yet instantiate the canonical Level 6 game session or ask it to consume the asset provider. The generated GameActivity class remains application glue, not the runtime.
 - Level 7 contributes native audio backend artifacts.
 - Level 10 supplies integration.level10.requestId, invokes the Level 2 CLI asynchronously and presents the report. Its Open in Android Studio action invokes --open-existing only after user consent.
 
