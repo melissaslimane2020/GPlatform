@@ -53,3 +53,7 @@ endif()
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/../ShaderPipeline/Android/AndroidShaderVariantSelector.hpp"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Renderer/Shaders/Android")
+
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ShaderPipeline/schema/gplatform-shader-interface-contract.v1.schema.json"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/GPlatform/ShaderPipeline/schema")
