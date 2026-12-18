@@ -54,7 +54,7 @@ A failure during stages 1-8 leaves the original primary untouched. Failures duri
 
 ## Verification
 
-GPlatform.TransactionalSceneStore is registered by this module when GPLATFORM_BUILD_TESTS=ON. The dedicated test executable now exercises preflight failures, existing-primary read failure, backup copy/validation/promotion failures, scene write failure, committed read-back failure, committed identity-validation failure, rollback copy/promotion/verification failures, and failed first-save cleanup. It also verifies the primary and rollback file identities after each relevant failure. These tests require the project's Windows/MSVC build environment; a source update alone is not a claim that they have run.
+GPlatform.TransactionalSceneStore is registered by this module when GPLATFORM_BUILD_TESTS=ON. The dedicated test executable now exercises preflight failures, existing-primary read failure, backup copy/validation/promotion failures, scene write failure, committed read-back failure, committed identity-validation failure, rollback copy/promotion/verification failures, wrong-identity rollback rejection, and successful and failed first-save cleanup. It also verifies the primary and rollback file identities after each relevant failure. These tests require the project's Windows/MSVC build environment; a source update alone is not a claim that they have run.
 
 ## GPlatform level architecture and canonical placement
 
