@@ -277,6 +277,7 @@ using RendererCreate = void* (*)();
 using RendererDestroy = void (*)(void*);
 using RendererAttach = int32_t (*)(void*, ANativeWindow*, int32_t);
 using RendererDetach = void (*)(void*);
+using RendererResize = int32_t (*)(void*, ANativeWindow*);
 using RendererPresent = int32_t (*)(void*, float, float, float, float);
 using RendererError = const char* (*)(void*);
 struct HostState final {
@@ -295,6 +296,7 @@ struct HostState final {
  RendererDestroy destroyRenderer{};
  RendererAttach attachWindow{};
  RendererDetach detachWindow{};
+ RendererResize resizeRenderer{};
  RendererPresent presentClear{};
  RendererError lastError{};
  bool resumed{false};
@@ -312,6 +314,12 @@ void on_frame(long frameTimeNanos, void* context) {
      !state->surfaceAvailable || !state->renderer || !state->presentClear) return;
  if (!state->presentClear(state->renderer, 0.025f, 0.035f, 0.055f, 1.0f)) {
   const char* error = state->lastError ? state->lastError(state->renderer) : "renderer present failed";
+  if (state->resizeRenderer && state->app->window &&
+      state->resizeRenderer(state->renderer, state->app->window)) {
+   __android_log_print(ANDROID_LOG_WARN, kLogTag, "Renderer surface recreated after presentation failure: %s", error ? error : "unknown error");
+   post_frame(state);
+   return;
+  }
   __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Renderer presentation stopped: %s", error ? error : "unknown error");
   return;
  }
@@ -388,9 +396,10 @@ extern "C" void android_main(android_app* app) {
   state.destroyRenderer = reinterpret_cast<RendererDestroy>(dlsym(state.rendererLibrary, "gplatform_android_renderer_destroy"));
   state.attachWindow = reinterpret_cast<RendererAttach>(dlsym(state.rendererLibrary, "gplatform_android_renderer_attach_window"));
   state.detachWindow = reinterpret_cast<RendererDetach>(dlsym(state.rendererLibrary, "gplatform_android_renderer_detach_window"));
+  state.resizeRenderer = reinterpret_cast<RendererResize>(dlsym(state.rendererLibrary, "gplatform_android_renderer_resize"));
   state.presentClear = reinterpret_cast<RendererPresent>(dlsym(state.rendererLibrary, "gplatform_android_renderer_present_clear"));
   state.lastError = reinterpret_cast<RendererError>(dlsym(state.rendererLibrary, "gplatform_android_renderer_last_error"));
-  if (version && version() == 1 && create && state.destroyRenderer && state.attachWindow && state.detachWindow && state.presentClear)
+  if (version && version() == 1 && create && state.destroyRenderer && state.attachWindow && state.detachWindow && state.resizeRenderer && state.presentClear)
    state.renderer = create();
  }
  if (state.audioLibrary) {
