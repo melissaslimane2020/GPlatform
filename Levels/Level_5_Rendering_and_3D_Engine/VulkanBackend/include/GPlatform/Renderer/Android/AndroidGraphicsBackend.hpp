@@ -19,7 +19,7 @@ struct VulkanValidationConfig {
  std::uint32_t mode{VulkanValidationDisabled};
  bool requireLayer{false};
  bool requireRequestedFeatures{false};
- bool enableDebugUtils{true};
+ bool enableDebugUtils{false};
 };
 struct VulkanValidationStatus {
  std::uint32_t requestedMode{VulkanValidationDisabled};
@@ -28,7 +28,7 @@ struct VulkanValidationStatus {
  bool debugUtilsEnabled{false};
  bool validationFeaturesEnabled{false};
  bool gpuAssistedRequested{false};
- bool gpuAssistedEnabled{false};
+ bool gpuAssistedConfigured{false};
  std::uint64_t errorCount{0};
  std::uint64_t warningCount{0};
  std::uint64_t droppedMessageCount{0};
