@@ -1,241 +1,91 @@
 #include "GPlatform/Renderer/D3D12Backend.hpp"
-
 #include <dxgi1_6.h>
-
 #include <cstring>
-#include <utility>
-
-namespace GPlatform::Renderer
-{
-    bool D3D12Backend::Initialize() noexcept
-    {
-        if (m_initialized)
-            return CheckRenderThread();
-
-        Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
-        if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory))))
-            return false;
-
-        HRESULT deviceResult = E_FAIL;
-        if (!m_forceWarp)
-            deviceResult = D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0,
-                IID_PPV_ARGS(&m_device));
-
-        if (FAILED(deviceResult))
-        {
-            Microsoft::WRL::ComPtr<IDXGIAdapter> warpAdapter;
-            if (FAILED(factory->EnumWarpAdapter(IID_PPV_ARGS(&warpAdapter))) ||
-                FAILED(D3D12CreateDevice(warpAdapter.Get(), D3D_FEATURE_LEVEL_11_0,
-                    IID_PPV_ARGS(&m_device))))
-                return false;
-        }
-
-        D3D12_COMMAND_QUEUE_DESC queueDescription{};
-        queueDescription.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-        queueDescription.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
-        queueDescription.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
-        if (FAILED(m_device->CreateCommandQueue(&queueDescription, IID_PPV_ARGS(&m_queue))) ||
-            FAILED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence))))
-        {
-            Shutdown();
-            return false;
-        }
-
-        m_fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        if (m_fenceEvent == nullptr)
-        {
-            Shutdown();
-            return false;
-        }
-
-        m_renderThread = std::this_thread::get_id();
-        m_initialized = true;
-        ++m_generation;
-        return true;
-    }
-
-    bool D3D12Backend::CreateBuffer(const BackendBufferDesc& description,
-        const void* initialData, BackendResourceHandle* output) noexcept
-    {
-        if (!IsReady() || output == nullptr || description.size == 0 ||
-            description.size > static_cast<std::size_t>(UINT64_MAX))
-            return false;
-
-        D3D12_HEAP_PROPERTIES heapProperties{};
-        heapProperties.Type = D3D12_HEAP_TYPE_UPLOAD;
-        heapProperties.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
-        heapProperties.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
-        heapProperties.CreationNodeMask = 1;
-        heapProperties.VisibleNodeMask = 1;
-
-        D3D12_RESOURCE_DESC resourceDescription{};
-        resourceDescription.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        resourceDescription.Alignment = 0;
-        resourceDescription.Width = static_cast<UINT64>(description.size);
-        resourceDescription.Height = 1;
-        resourceDescription.DepthOrArraySize = 1;
-        resourceDescription.MipLevels = 1;
-        resourceDescription.Format = DXGI_FORMAT_UNKNOWN;
-        resourceDescription.SampleDesc.Count = 1;
-        resourceDescription.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        resourceDescription.Flags = D3D12_RESOURCE_FLAG_NONE;
-
-        BufferRecord record;
-        if (FAILED(m_device->CreateCommittedResource(&heapProperties, D3D12_HEAP_FLAG_NONE,
-            &resourceDescription, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-            IID_PPV_ARGS(&record.resource))))
-            return false;
-
-        D3D12_RANGE readRange{0, 0};
-        if (FAILED(record.resource->Map(0, &readRange, &record.mapped)))
-            return false;
-        if (initialData != nullptr)
-            std::memcpy(record.mapped, initialData, description.size);
-
-        const std::uint64_t id = m_nextResourceId++;
-        try
-        {
-            m_buffers.emplace(id, std::move(record));
-        }
-        catch (...)
-        {
-            ReleaseBuffer(record);
-            return false;
-        }
-        *output = BackendResourceHandle{id, m_generation};
-        return true;
-    }
-
-    bool D3D12Backend::RetireResource(BackendResourceHandle handle) noexcept
-    {
-        if (!IsReady() || !handle || handle.generation != m_generation)
-            return false;
-        const auto found = m_buffers.find(handle.id);
-        if (found == m_buffers.end())
-            return false;
-
-        BufferRecord record = std::move(found->second);
-        m_buffers.erase(found);
-        if (m_lastSignaledValue == 0 || m_fence->GetCompletedValue() >= m_lastSignaledValue)
-        {
-            ReleaseBuffer(record);
-            return true;
-        }
-        try
-        {
-            m_retired.push_back(RetiredBuffer{m_lastSignaledValue, std::move(record)});
-        }
-        catch (...)
-        {
-            // Keep the resource alive in the active map if retirement bookkeeping fails.
-            m_buffers.emplace(handle.id, std::move(record));
-            return false;
-        }
-        return true;
-    }
-
-    bool D3D12Backend::Submit() noexcept
-    {
-        if (!IsReady() || !SignalFence())
-            return false;
-        CollectRetired();
-        return true;
-    }
-
-    bool D3D12Backend::Execute(ID3D12CommandList* const* commandLists, UINT count) noexcept
-    {
-        if (!IsReady() || (count != 0 && commandLists == nullptr))
-            return false;
-        if (count != 0)
-            m_queue->ExecuteCommandLists(count, commandLists);
-        return Submit();
-    }
-
-    bool D3D12Backend::SignalFence() noexcept
-    {
-        const std::uint64_t value = m_nextFenceValue++;
-        if (FAILED(m_queue->Signal(m_fence.Get(), value)))
-            return false;
-        m_lastSignaledValue = value;
-        return true;
-    }
-
-    bool D3D12Backend::WaitForFence(std::uint64_t value, std::uint32_t timeoutMilliseconds) noexcept
-    {
-        if (m_fence->GetCompletedValue() >= value)
-            return true;
-        if (FAILED(m_fence->SetEventOnCompletion(value, m_fenceEvent)))
-            return false;
-        return WaitForSingleObject(m_fenceEvent, timeoutMilliseconds) == WAIT_OBJECT_0;
-    }
-
-    bool D3D12Backend::WaitIdle(std::uint32_t timeoutMilliseconds) noexcept
-    {
-        if (!IsReady() || !CheckRenderThread() || !SignalFence())
-            return false;
-        const bool completed = WaitForFence(m_lastSignaledValue, timeoutMilliseconds);
-        if (completed)
-            CollectRetired();
-        return completed;
-    }
-
-    void D3D12Backend::CollectRetired() noexcept
-    {
-        const std::uint64_t completedValue = m_fence ? m_fence->GetCompletedValue() : 0;
-        while (!m_retired.empty() && m_retired.front().fenceValue <= completedValue)
-        {
-            ReleaseBuffer(m_retired.front().buffer);
-            m_retired.pop_front();
-        }
-    }
-
-    void D3D12Backend::ReleaseBuffer(BufferRecord& buffer) noexcept
-    {
-        if (buffer.resource && buffer.mapped != nullptr)
-            buffer.resource->Unmap(0, nullptr);
-        buffer.mapped = nullptr;
-        buffer.resource.Reset();
-    }
-
-    void D3D12Backend::Shutdown() noexcept
-    {
-        if (m_initialized && CheckRenderThread())
-            (void)WaitIdle(5000);
-        for (auto& entry : m_buffers)
-            ReleaseBuffer(entry.second);
-        m_buffers.clear();
-        for (auto& entry : m_retired)
-            ReleaseBuffer(entry.buffer);
-        m_retired.clear();
-        m_queue.Reset();
-        m_fence.Reset();
-        m_device.Reset();
-        if (m_fenceEvent != nullptr)
-        {
-            CloseHandle(m_fenceEvent);
-            m_fenceEvent = nullptr;
-        }
-        m_initialized = false;
-        m_renderThread = {};
-        m_lastSignaledValue = 0;
-        m_nextFenceValue = 1;
-    }
-
-    bool D3D12Backend::CheckRenderThread() const noexcept
-    {
-        return m_renderThread == std::this_thread::get_id();
-    }
-
-    bool D3D12Backend::IsReady() const noexcept
-    {
-        return m_initialized && m_device && m_queue && m_fence && m_fenceEvent != nullptr;
-    }
-
-    ID3D12Resource* D3D12Backend::GetBuffer(BackendResourceHandle handle) const noexcept
-    {
-        if (!IsReady() || handle.generation != m_generation)
-            return nullptr;
-        const auto found = m_buffers.find(handle.id);
-        return found == m_buffers.end() ? nullptr : found->second.resource.Get();
-    }
+namespace GPlatform::Renderer {
+bool D3D12Backend::Initialize() noexcept {
+ if(m_initialized) return CheckRenderThread();
+ Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
+ if(FAILED(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)))) return false;
+ HRESULT result=E_FAIL;
+ if(!m_forceWarp) result=D3D12CreateDevice(nullptr,D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&m_device));
+ if(FAILED(result)) {
+  Microsoft::WRL::ComPtr<IDXGIAdapter> warp;
+  if(FAILED(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp))) ||
+     FAILED(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&m_device)))) return false;
+ }
+ D3D12_COMMAND_QUEUE_DESC q{}; q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT; q.Priority=D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
+ if(FAILED(m_device->CreateCommandQueue(&q,IID_PPV_ARGS(&m_queue))) ||
+    FAILED(m_device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&m_fence)))) { Shutdown(); return false; }
+ m_fenceEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+ if(!m_fenceEvent) { Shutdown(); return false; }
+ m_renderThread=std::this_thread::get_id(); m_initialized=true; ++m_generation; return true;
+}
+bool D3D12Backend::CreateBuffer(const BackendBufferDesc& d,const void* initialData,BackendResourceHandle* output) noexcept {
+ if(!IsReady() || !CheckRenderThread() || !output || d.size==0) return false;
+ D3D12_HEAP_PROPERTIES heap{}; heap.Type=D3D12_HEAP_TYPE_UPLOAD; heap.CreationNodeMask=1; heap.VisibleNodeMask=1;
+ D3D12_RESOURCE_DESC desc{}; desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER; desc.Width=static_cast<UINT64>(d.size);
+ desc.Height=1; desc.DepthOrArraySize=1; desc.MipLevels=1; desc.Format=DXGI_FORMAT_UNKNOWN;
+ desc.SampleDesc.Count=1; desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+ BufferRecord record;
+ if(FAILED(m_device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&record.resource)))) return false;
+ D3D12_RANGE readRange{0,0}; if(FAILED(record.resource->Map(0,&readRange,&record.mapped))) return false;
+ if(initialData) std::memcpy(record.mapped,initialData,d.size);
+ const auto id=m_nextResourceId++;
+ try { m_buffers.emplace(id,std::move(record)); } catch(...) { ReleaseBuffer(record); return false; }
+ *output={id,m_generation}; return true;
+}
+void* D3D12Backend::NativeResource(BackendResourceHandle h) const noexcept { return GetBuffer(h); }
+bool D3D12Backend::RetireResource(BackendResourceHandle h) noexcept {
+ if(!IsReady() || !CheckRenderThread() || !h || h.generation!=m_generation) return false;
+ auto it=m_buffers.find(h.id); if(it==m_buffers.end() || it->second.retired) return false;
+ auto& record=it->second; record.retireFenceValue=m_lastSignaledValue;
+ if(record.retireFenceValue==0 || m_fence->GetCompletedValue()>=record.retireFenceValue) { ReleaseBuffer(record); m_buffers.erase(it); return true; }
+ record.retired=true; return true;
+}
+bool D3D12Backend::Submit() noexcept {
+ if(!IsReady() || !CheckRenderThread() || !SignalFence()) return false;
+ CollectRetired(); return true;
+}
+bool D3D12Backend::Execute(ID3D12CommandList* const* lists,UINT count) noexcept {
+ if(!IsReady() || !CheckRenderThread() || (count && !lists)) return false;
+ if(count) m_queue->ExecuteCommandLists(count,lists);
+ return Submit();
+}
+bool D3D12Backend::SignalFence() noexcept {
+ const auto value=m_nextFenceValue++; if(FAILED(m_queue->Signal(m_fence.Get(),value))) return false;
+ m_lastSignaledValue=value; return true;
+}
+bool D3D12Backend::WaitForFence(std::uint64_t value,std::uint32_t timeout) noexcept {
+ if(m_fence->GetCompletedValue()>=value) return true;
+ if(FAILED(m_fence->SetEventOnCompletion(value,m_fenceEvent))) return false;
+ return WaitForSingleObject(m_fenceEvent,timeout)==WAIT_OBJECT_0;
+}
+bool D3D12Backend::WaitIdle(std::uint32_t timeout) noexcept {
+ if(!IsReady() || !CheckRenderThread() || !SignalFence()) return false;
+ const bool done=WaitForFence(m_lastSignaledValue,timeout); if(done) CollectRetired(); return done;
+}
+void D3D12Backend::CollectRetired() noexcept {
+ const auto completed=m_fence?m_fence->GetCompletedValue():0;
+ for(auto it=m_buffers.begin();it!=m_buffers.end();) {
+  auto& r=it->second;
+  if(r.retired && r.retireFenceValue<=completed) { ReleaseBuffer(r); it=m_buffers.erase(it); } else ++it;
+ }
+}
+void D3D12Backend::ReleaseBuffer(BufferRecord& b) noexcept {
+ if(b.resource && b.mapped) b.resource->Unmap(0,nullptr);
+ b.mapped=nullptr; b.resource.Reset();
+}
+void D3D12Backend::Shutdown() noexcept {
+ if(m_initialized && CheckRenderThread()) (void)WaitIdle(5000);
+ for(auto& e:m_buffers) ReleaseBuffer(e.second);
+ m_buffers.clear(); m_queue.Reset(); m_fence.Reset(); m_device.Reset();
+ if(m_fenceEvent) { CloseHandle(m_fenceEvent); m_fenceEvent=nullptr; }
+ m_initialized=false; m_renderThread={}; m_lastSignaledValue=0; m_nextFenceValue=1;
+}
+bool D3D12Backend::CheckRenderThread() const noexcept { return m_renderThread==std::this_thread::get_id(); }
+bool D3D12Backend::IsReady() const noexcept { return m_initialized && m_device && m_queue && m_fence && m_fenceEvent; }
+ID3D12Resource* D3D12Backend::GetBuffer(BackendResourceHandle h) const noexcept {
+ if(!IsReady() || !CheckRenderThread() || h.generation!=m_generation) return nullptr;
+ const auto it=m_buffers.find(h.id); return it==m_buffers.end() || it->second.retired?nullptr:it->second.resource.Get();
+}
 }
