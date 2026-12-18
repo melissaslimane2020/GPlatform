@@ -21,6 +21,7 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
                           debuggable: bool = False, profileable: bool = True) -> Path:
         apk = root / "game.apk"
         apk.write_bytes(b"verified-profile-apk")
+        application_id = "com.example.game.debug" if variant == "debug" else "com.example.game.profile"
         report = {
             "schema": "gplatform.android-build-report.v1",
             "status": "verified",
@@ -32,7 +33,7 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
             "artifact": {
                 "kind": "apk", "path": str(apk), "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
                 "manifestPolicy": {
-                    "applicationId": "com.example.game.profile",
+                    "applicationId": application_id,
                     "debuggable": debuggable, "profileable": profileable
                 },
                 "signature": {"certificateSha256": "c" * 64}
@@ -80,7 +81,7 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             report = self.make_build_report(root, variant="debug", debuggable=True, profileable=False)
-            self.assertEqual(profiler.verified_build(report, "com.example.game.profile")["variant"], "debug")
+            self.assertEqual(profiler.verified_build(report, "com.example.game.debug")["variant"], "debug")
             report = self.make_build_report(root, variant="debug", debuggable=False, profileable=False)
             with self.assertRaises(profiler.ProfilerError):
                 profiler.verified_build(report, "com.example.game.profile")
