@@ -480,7 +480,7 @@ def _launch_component(package: str, component: str) -> str:
         activity = right
     else:
         activity = component
-    if not re.fullmatch(r"(?:\\.[A-Za-z_][A-Za-z0-9_.$]*|[A-Za-z_][A-Za-z0-9_.$]*)", activity):
+    if not re.fullmatch(r"(?:\.[A-Za-z_][A-Za-z0-9_.$]*|[A-Za-z_][A-Za-z0-9_.$]*)", activity):
         raise AdbError("InvalidLaunchComponent", "Launch activity contains unsupported characters.", stage="ValidatingArtifact")
     return package + "/" + _qualified_activity(package, activity)
 
