@@ -516,6 +516,200 @@ int main()
     if (selfCloseCalls != 1 || selfCloseSubscription.IsOpen() ||
         selfCloseSync.Stats().consumers != 0) return 49;
 
+
+    // Deterministic property sweep: bounded reads must preserve contiguous,
+    // strictly increasing journal sequences and advance exactly to their tail.
+    World propertyWorld;
+    std::uint64_t propertyCursor = 0;
+    std::uint64_t propertyLastSequence = 0;
+    constexpr std::size_t propertyMutations = 257;
+    for (std::size_t i = 0; i < propertyMutations; ++i)
+        (void)propertyWorld.CreateEntity("property-" + std::to_string(i));
+    std::size_t propertyRecords = 0;
+    while (propertyCursor < propertyWorld.GetChangeCursor())
+    {
+        const auto batch = propertyWorld.ReadChangesSince(propertyCursor, 7);
+        if (!batch.complete || batch.changes.empty() || batch.changes.size() > 7)
+            return 51;
+        for (const auto& change : batch.changes)
+        {
+            if (change.sequence != propertyLastSequence + 1 ||
+                change.sequence <= propertyCursor)
+                return 52;
+            propertyLastSequence = change.sequence;
+            ++propertyRecords;
+        }
+        if (batch.nextCursor != propertyLastSequence ||
+            batch.nextCursor <= propertyCursor)
+            return 53;
+        propertyCursor = batch.nextCursor;
+    }
+    if (propertyRecords != propertyMutations ||
+        propertyCursor != propertyWorld.GetChangeCursor() ||
+        propertyWorld.ReadChangesSince(propertyCursor).changes.size() != 0)
+        return 54;
+
+    // Sustained fan-out stress: every consumer independently receives every
+    // committed mutation in frame order, without duplicate or regressing cursors.
+    SceneManager stressScenes;
+    Scene& stressScene = stressScenes.NewScene(L"Synchronization Stress Fan-out");
+    SystemScheduler stressScheduler;
+    SceneRuntimeSynchronization stressSync;
+    constexpr std::size_t stressConsumers = 8;
+    constexpr std::size_t stressMutations = 300;
+    std::vector<std::size_t> stressDeliveries(stressConsumers, 0);
+    std::vector<std::uint64_t> stressCursors(stressConsumers, 0);
+    std::vector<std::uint64_t> stressFrames(stressConsumers, 0);
+    bool stressOrderValid = true;
+    for (std::size_t i = 0; i < stressConsumers; ++i)
+    {
+        const auto name = "stress-consumer-" + std::to_string(i);
+        (void)stressSync.RegisterConsumer(name,
+            [&, i](const World&, const SceneRuntimeSyncContext& context)
+            {
+                if (context.frame <= stressFrames[i]) stressOrderValid = false;
+                stressFrames[i] = context.frame;
+                if (context.fullResynchronization)
+                {
+                    if (stressDeliveries[i] != 0) stressOrderValid = false;
+                }
+                else
+                {
+                    if (context.changes.changes.empty() ||
+                        context.changes.nextCursor <= stressCursors[i])
+                        stressOrderValid = false;
+                    for (const auto& change : context.changes.changes)
+                    {
+                        if (change.sequence <= stressCursors[i])
+                            stressOrderValid = false;
+                        stressCursors[i] = change.sequence;
+                    }
+                    if (stressCursors[i] != context.changes.nextCursor)
+                        stressOrderValid = false;
+                }
+                ++stressDeliveries[i];
+            });
+    }
+    (void)stressSync.RegisterWith(stressScheduler, stressScenes);
+    stressScheduler.Update(stressScene.world, 1.0f / 60.0f);
+    for (std::size_t i = 0; i < stressMutations; ++i)
+    {
+        (void)stressScene.world.CreateEntity("stress-" + std::to_string(i));
+        stressScheduler.Update(stressScene.world, 1.0f / 60.0f);
+    }
+    for (std::size_t i = 0; i < stressConsumers; ++i)
+        if (stressDeliveries[i] != stressMutations + 1 ||
+            stressCursors[i] != stressScene.world.GetChangeCursor())
+            stressOrderValid = false;
+    if (!stressOrderValid || stressSync.Stats().consumerFailures != 0 ||
+        stressSync.Stats().deliveredBatches != stressConsumers * (stressMutations + 1))
+        return 55;
+    if (!stressSync.UnregisterFrom(stressScheduler)) return 56;
+
+    // Backpressure isolation: a fast consumer continues to acknowledge each
+    // frame while a failing peer crosses its pending-work budget and is reset
+    // by a full synchronization at the current high-water mark.
+    SceneManager pressureScenes;
+    Scene& pressureScene = pressureScenes.NewScene(L"Independent Consumer Backpressure");
+    SystemScheduler pressureScheduler;
+    SceneRuntimeSynchronization pressureSync;
+    SceneRuntimeSynchronization::RetentionPolicy pressurePolicy;
+    pressurePolicy.maxBatchRecords = 2;
+    pressurePolicy.maxLagFrames = 1;
+    pressurePolicy.maxPendingChanges = 2;
+    pressureSync.SetRetentionPolicy(pressurePolicy);
+    std::size_t fastPressureDeliveries = 0;
+    std::size_t slowPressureFailures = 0;
+    std::size_t slowPressureRecoveries = 0;
+    std::uint64_t fastPressureCursor = 0;
+    (void)pressureSync.RegisterConsumer("pressure-fast",
+        [&](const World&, const SceneRuntimeSyncContext& context)
+        {
+            ++fastPressureDeliveries;
+            if (!context.fullResynchronization)
+                fastPressureCursor = context.changes.nextCursor;
+        });
+    (void)pressureSync.RegisterConsumer("pressure-slow",
+        [&](const World&, const SceneRuntimeSyncContext& context)
+        {
+            if (context.fullResynchronization)
+            {
+                if (context.recoveryReason == SceneRuntimeSyncRecoveryReason::ConsumerLagExceeded)
+                    ++slowPressureRecoveries;
+                return;
+            }
+            ++slowPressureFailures;
+            throw std::runtime_error("intentional pressure backpressure");
+        });
+    (void)pressureSync.RegisterWith(pressureScheduler, pressureScenes);
+    pressureScheduler.Update(pressureScene.world, 1.0f / 60.0f);
+    for (int i = 0; i < 8; ++i)
+    {
+        (void)pressureScene.world.CreateEntity("pressure-" + std::to_string(i));
+        pressureScheduler.Update(pressureScene.world, 1.0f / 60.0f);
+    }
+    const auto pressureDiagnostics = pressureSync.Diagnostics();
+    if (fastPressureDeliveries != 9 || slowPressureFailures == 0 ||
+        slowPressureRecoveries == 0 ||
+        fastPressureCursor != pressureScene.world.GetChangeCursor() ||
+        pressureDiagnostics.consumers.size() != 2 ||
+        pressureDiagnostics.consumers[0].cursor != pressureScene.world.GetChangeCursor() ||
+        pressureDiagnostics.consumers[1].pendingChanges > pressurePolicy.maxPendingChanges ||
+        pressureDiagnostics.journalRetainedRecords > World::MaxChangeJournalRecords)
+        return 57;
+    if (!pressureSync.UnregisterFrom(pressureScheduler)) return 58;
+
+    // Snapshot boundary adversary: mutate the World after constructing the
+    // first payload. The coordinator must reject that payload, leave the
+    // consumer uninitialized, and retry against a stable cursor next frame.
+    SceneManager boundaryScenes;
+    Scene& boundaryScene = boundaryScenes.NewScene(L"Snapshot Boundary Mutation");
+    SystemScheduler boundaryScheduler;
+    SceneRuntimeSynchronization boundarySync;
+    std::size_t boundaryProviderAttempts = 0;
+    std::size_t boundaryDeliveries = 0;
+    bool boundaryPayloadConsistent = false;
+    boundarySync.SetSnapshotProvider([&boundaryProviderAttempts](const World& world)
+        -> SceneRuntimeSyncSnapshot::Payload
+    {
+        auto captured = std::make_shared<const std::vector<Entity>>(world.GetEntities());
+        if (boundaryProviderAttempts++ == 0)
+            (void)const_cast<World&>(world).CreateEntity("snapshot-boundary-race");
+        return captured;
+    });
+    (void)boundarySync.RegisterConsumer("snapshot-boundary-consumer",
+        [&boundaryDeliveries, &boundaryPayloadConsistent](
+            const World& world, const SceneRuntimeSyncContext& context)
+        {
+            if (!context.fullResynchronization || !context.snapshot) return;
+            const auto payload = context.snapshot->PayloadAs<std::vector<Entity>>();
+            boundaryPayloadConsistent = payload &&
+                payload->size() == world.GetEntities().size() &&
+                context.snapshot->WorldId() == world.GetWorldId() &&
+                context.snapshot->JournalCursor() == context.changes.nextCursor &&
+                context.snapshot->JournalCursor() == world.GetChangeCursor();
+            ++boundaryDeliveries;
+        });
+    (void)boundarySync.RegisterWith(boundaryScheduler, boundaryScenes);
+    boundaryScheduler.Update(boundaryScene.world, 1.0f / 60.0f);
+    const auto rejectedBoundary = boundarySync.Diagnostics();
+    if (boundaryDeliveries != 0 || boundarySync.Stats().snapshotFailures != 1 ||
+        rejectedBoundary.consumers.size() != 1 ||
+        rejectedBoundary.consumers[0].initialized ||
+        rejectedBoundary.consumers[0].lastFailureKind !=
+            SceneRuntimeSynchronization::FailureKind::SnapshotFailure)
+        return 59;
+    boundaryScheduler.Update(boundaryScene.world, 1.0f / 60.0f);
+    const auto acceptedBoundary = boundarySync.Diagnostics();
+    if (boundaryDeliveries != 1 || !boundaryPayloadConsistent ||
+        boundaryProviderAttempts != 2 ||
+        acceptedBoundary.consumers.size() != 1 ||
+        !acceptedBoundary.consumers[0].initialized ||
+        acceptedBoundary.consumers[0].cursor != boundaryScene.world.GetChangeCursor() ||
+        boundarySync.Stats().snapshotFailures != 1)
+        return 60;
+    if (!boundarySync.UnregisterFrom(boundaryScheduler)) return 61;
+
     std::cout << "Scene runtime synchronization tests passed.\n";
     return 0;
 }
