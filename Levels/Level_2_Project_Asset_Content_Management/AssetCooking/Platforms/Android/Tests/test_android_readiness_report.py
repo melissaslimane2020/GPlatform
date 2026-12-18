@@ -65,7 +65,7 @@ class AndroidReadinessReportTests(unittest.TestCase):
         self.assertIn("gplatform-android-readiness", workflow)
         self.assertIn("--sdk-setup-status", workflow)
         self.assertIn("--sdk-packages-status", workflow)
-        self.assertIn("vcpkg install miniaudio", workflow)
+        self.assertIn("install miniaudio --triplet x64-linux", workflow)
         self.assertIn("./gradlew --no-daemon --stacktrace assembleDebug", workflow)
         self.assertIn("GPLATFORM_ANDROID_RUNTIME_READY", workflow)
         self.assertIn("GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED", workflow)
