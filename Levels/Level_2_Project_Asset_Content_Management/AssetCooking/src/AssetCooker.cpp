@@ -425,7 +425,7 @@ namespace GPlatform::Project
                 if (!WriteValue(output, pathSize) || !WriteValue(output, fileSize))
                 { SetError(error, "Could not write package entry header"); return false; }
 
-                // Version 3 stores a digest before the path. Reserve that field and
+                // Versions 3 and 4 store a digest before the path. Reserve that field and
                 // back-patch it after hashing the exact byte stream written below.
                 // Version 2 has no per-entry digest field in its reader contract.
                 const bool hasEntryDigest = packageVersion >= PackageVersion;
