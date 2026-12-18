@@ -269,8 +269,53 @@ def _load_profile_build_report(path: Path, package: str) -> dict[str, Any]:
     }
 
 
+def _load_deployment_report(path: Path, serial: str, package: str,
+                            build_identity: dict[str, Any]) -> dict[str, Any]:
+    report_path = path.expanduser().resolve()
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ProfilingError("DeploymentReportUnreadable", f"Cannot read Android deployment report: {exc}") from exc
+    if not isinstance(report, dict) or report.get("schemaVersion") != 1:
+        raise ProfilingError("DeploymentReportInvalid", "Unsupported Android deployment report schema.")
+    if report.get("status") != "runtime-ready":
+        raise ProfilingError("RuntimeNotReady", "Deployment report must prove the Profile app emitted first-frame and runtime-ready markers.")
+    expected_serial_ref = hashlib.sha256(serial.encode()).hexdigest()[:16]
+    if report.get("device", {}).get("serialRef") != expected_serial_ref:
+        raise ProfilingError("DeploymentDeviceMismatch", "Deployment report belongs to a different ADB serial.")
+    stages = report.get("stages", {})
+    required_stages = ("deviceAuthorized", "artifactValidated", "installSucceeded",
+                       "installVerified", "launchRequested", "processObserved",
+                       "surfaceFramePresented", "runtimeReady", "smokeTestPassed")
+    if any(stages.get(stage) is not True for stage in required_stages):
+        raise ProfilingError("DeploymentStagesIncomplete", "Deployment report is missing one or more successful install/first-frame/runtime-ready stages.")
+    artifact = report.get("artifact")
+    provenance = artifact.get("buildProvenance") if isinstance(artifact, dict) else None
+    if not isinstance(artifact, dict) or not isinstance(provenance, dict):
+        raise ProfilingError("DeploymentArtifactMissing", "Deployment report has no verified build provenance.")
+    if (report.get("buildId") != build_identity["buildId"]
+            or report.get("exportId") != build_identity["exportId"]
+            or provenance.get("buildId") != build_identity["buildId"]
+            or provenance.get("exportId") != build_identity["exportId"]
+            or provenance.get("variant") != "profile"
+            or artifact.get("variant") != "profile"
+            or artifact.get("sha256") != build_identity["artifactSha256"]
+            or provenance.get("artifactSha256") != build_identity["artifactSha256"]):
+        raise ProfilingError("DeploymentBuildMismatch", "Installed Profile APK does not match the verified Profile build report.")
+    metadata = artifact.get("metadata", {})
+    if metadata.get("applicationId") not in (None, package):
+        raise ProfilingError("DeploymentPackageMismatch", "Deployment report package ID differs from the requested application.")
+    return {
+        "deploymentSessionId": report.get("deploymentSessionId"),
+        "deploymentReportSha256": sha256_file(report_path),
+        "artifactSha256": build_identity["artifactSha256"],
+        "runtimeReady": True,
+        "deviceSerialRef": expected_serial_ref,
+    }
+
+
 def begin_session(*, project_dir: Path | None, serial: str, package: str,
-                  agi_path: Path | None, output: Path, build_report: Path,
+                  agi_path: Path | None, output: Path, build_report: Path, deployment_report: Path,
                   backend: str, scenario_id: str, variant: str,
                   agi_version: str | None = None,
                   configure_validation_layer: bool = False,
@@ -284,6 +329,7 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str,
     if not isinstance(scenario_id, str) or not scenario_id.strip() or len(scenario_id) > 160:
         raise ProfilingError("InvalidSessionIdentity", "scenarioId must be a non-empty identifier of at most 160 characters.")
     build_identity = _load_profile_build_report(build_report, package)
+    deployment_identity = _load_deployment_report(deployment_report, serial, package, build_identity)
     report = preflight(project_dir, serial, package, agi_path, agi_version, build_identity["minSdk"])
     adb, _ = _toolchain_adb(project_dir)
     session_id = str(uuid.uuid4())
@@ -296,6 +342,7 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str,
         "application": {"packageName": package, "buildId": build_identity["buildId"], "exportId": build_identity["exportId"],
                         "gitRevision": build_identity["sourceRevision"], "variant": variant},
         "build": build_identity,
+        "deployment": deployment_identity,
         "capture": {"graphicsApi": backend, "type": "frame", "scenarioId": scenario_id,
                     "frameIndex": None, "capturePath": "manual-in-AGI"},
         "device": report["device"],
@@ -422,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
     doctor.add_argument("--agi", type=Path)
     doctor.add_argument("--agi-version")
     begin = sub.add_parser("begin", help="Create a profile session; optional Vulkan validation-layer settings are journaled.")
-    for name in ("serial", "package", "output", "build-report", "backend", "scenario-id"):
+    for name in ("serial", "package", "output", "build-report", "deployment-report", "backend", "scenario-id"):
         begin.add_argument("--" + name, required=True)
     begin.add_argument("--agi", type=Path)
     begin.add_argument("--agi-version")
@@ -451,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
             result = begin_session(
                 project_dir=args.project_dir, serial=args.serial, package=args.package,
                 agi_path=args.agi, output=args.output, build_report=args.build_report,
-                backend=args.backend, scenario_id=args.scenario_id, variant=args.variant,
+                deployment_report=args.deployment_report, backend=args.backend, scenario_id=args.scenario_id, variant=args.variant,
                 agi_version=args.agi_version,
                 configure_validation_layer=args.configure_validation_layer,
                 agi_layer_abi=args.agi_layer_abi)
