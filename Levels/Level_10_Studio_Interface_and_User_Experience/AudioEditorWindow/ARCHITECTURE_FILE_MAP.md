@@ -3,7 +3,7 @@
 | Concern | Authoritative file |
 |---|---|
 | Public window API and lifecycle | `include/GPlatform/Editor/AudioEditorWindow.hpp` |
-| Editor preview voice/controller | `include/GPlatform/Editor/AudioPreviewController.hpp` |
+| Editor preview voice/controller contract | `Levels/Level_7_Audio_Engine_and_Audio_Workstation/Workstation/include/GPlatform/Audio/AudioPreviewController.hpp` |
 | Window UI and integration implementation | `src/AudioEditorWindow.cpp` |
 | Build target and dependencies | `CMakeLists.txt` |
 | Ownership and integration contract | `README.md` |

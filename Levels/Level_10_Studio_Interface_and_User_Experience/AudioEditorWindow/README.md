@@ -1,26 +1,26 @@
 # System 90 — Audio Editor Window
 
-**Sole authoritative module:** `Levels/Level_10_Studio_Interface_and_User_Experience/AudioEditorWindow/`
+**Sole authoritative UI module:** `Levels/Level_10_Studio_Interface_and_User_Experience/AudioEditorWindow/`
 
-This module owns the Audio Editor desktop window, its public window API, and the editor-only preview controller. No Audio Editor Window implementation or editor preview-controller source is owned elsewhere in the repository.
+This module owns the Audio Editor desktop window, its public window API, and its Win32/theme presentation. Audio preview-voice lifetime and per-source transport/control behavior are owned by Level 7's `Workstation/` module and consumed through `GPlatformAudioWorkstation`. The UI module does not duplicate audio-domain control logic.
 
 ## Files
 
 - `include/GPlatform/Editor/AudioEditorWindow.hpp` — public window lifecycle, selection, and preview API.
-- `include/GPlatform/Editor/AudioPreviewController.hpp` — editor preview voice and per-source transport/control facade.
+- `GPlatform/Audio/AudioPreviewController.hpp` in Level 7 — shared preview-voice and per-source transport/control contract, provided by `GPlatformAudioWorkstation`.
 - `src/AudioEditorWindow.cpp` — Win32 Audio Editor UI, asset selection, waveform editing, mixer/DSP controls, automation, and preview integration.
 - `CMakeLists.txt` — standalone `GPlatformAudioEditorWindow` target.
 - `README.md` — module ownership and integration contract.
 
 ## Integration
 
-The `GPlatformAudioEditorWindow` target links to `GPlatformRuntime` for the shared runtime/audio engine and `GPlatformEditorUI` for theme services. The main Windows editor links this target; it does not compile the window implementation directly.
+The `GPlatformAudioEditorWindow` target links to `GPlatformRuntime` for the shared runtime/audio engine, `GPlatformEditorUI` for theme services, and `GPlatformAudioWorkstation` for the Level 7 preview-control contract. The main Windows editor links this target; it does not compile the window implementation directly.
 
 Audio engine, DSP, waveform, automation, and undo/redo services remain owned by their respective audio-engine modules in Level 7. This module consumes those services; it does not duplicate or relocate engine subsystems.
 
 ## Ownership rule
 
-Any future Audio Editor Window implementation, editor preview controller, or window-specific tests belong here. The module is the sole source of truth for System 90.
+Future Audio Editor Window presentation code and window-specific tests belong here. Audio preview-control behavior must remain in Level 7 Workstation. This module is the sole source of truth for System 90's UI adapter.
 
 ## GPlatform level architecture and canonical placement
 

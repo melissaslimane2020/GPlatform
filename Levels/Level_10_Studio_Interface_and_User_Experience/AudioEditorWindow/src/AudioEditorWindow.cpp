@@ -1,7 +1,7 @@
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeChangeDispatcher.hpp"
-#include "GPlatform/Editor/AudioPreviewController.hpp"
+#include "GPlatform/Audio/AudioPreviewController.hpp"
 #include "GPlatform/Audio/AudioWaveform.hpp"
 #include "GPlatform/Audio/AudioWaveformEditor.hpp"
 #include "GPlatform/Audio/AudioAutomation.hpp"

@@ -143,23 +143,29 @@ exist:
 
 ## Canonical implementation layout
 
-All audio-owned implementation, public headers, workstation editor components,
-integration adapters, documentation, and audio-specific tests are maintained
-exclusively inside this Level 7 directory. This directory is the single source
-of truth for System 59.
+All audio-engine implementation, public audio APIs, workstation playback-control
+contracts, integration adapters, documentation, and audio-specific tests are
+maintained inside this Level 7 directory. This directory is the single source
+of truth for audio-domain behavior. The application-facing desktop editor window
+and its visual presentation remain in Level 10, which consumes Level 7 contracts.
 
 - `AudioDeviceRecovery/` — System 66 canonical owner of device-loss monitoring, retry policy, interruption state, public API, tests, and documentation.
 - `AudioQualityDiagnostics/` — System 67 canonical owner of DSP quality metrics, clipping/non-finite sample detection, click candidates, boundary discontinuities, peak/RMS analysis, and audio quality tests.
 - `Engine/` — audio engine, device/playback implementation, public audio API,
   DSP/mixing/voice systems, build target, and engine tests.
-- `Workstation/` — audio editor window, preview controller, and workstation UI
-  headers and sources.
+- `Workstation/` — audio workstation playback-control API and its build target.
+  It owns preview-voice lifetime and per-source transport/control operations.
+  The desktop Audio Editor window and its Win32/theme presentation adapter
+  remain in Level 10; they consume the public Workstation contract without
+  moving UI dependencies into the audio domain.
 - `Integrations/` — audio-facing adapters consumed by Foundation and Runtime.
 - `Documentation/` — audio engine and standalone build documentation.
 
-The implementation files were relocated here from their former top-level,
-Foundation, Runtime, `include/`, `src/`, `tests/`, and `docs/` locations.
-The root build delegates audio target ownership to this level.
+The audio-domain implementation files were relocated here from their former
+top-level, Foundation, Runtime, `include/`, `src/`, `tests/`, and `docs/`
+locations. The workstation playback-control contract is also owned here.
+Level 10 retains only the application-facing editor presentation. The root
+build delegates audio target ownership to this level.
 
 ## GPlatform level architecture and canonical placement
 
