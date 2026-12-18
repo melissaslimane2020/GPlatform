@@ -35,3 +35,14 @@ rejection. Toolchain tests verify the NDK LLDB host launcher, per-ABI lldb-serve
 They do not prove Android Studio attach, device-side lldb-server operation,
 source stepping in a live process, or symbolication of a production tombstone.
 Those remain explicit device/integration acceptance gates.
+
+
+## ADB orchestration contract tests
+
+Run the ADB host-side tests with:
+
+```sh
+python -m unittest discover -s Tests -p "test_android_adb.py" -v
+```
+
+The suite covers APK hash/ABI inventory, rejection of AAB input, package/component validation, API/ABI gates, explicit device-state handling, transfer path allowlists, port range restrictions and serial validation. These deterministic tests do not execute a real ADB server or prove USB authorization, package installation, Android Activity launch, Logcat behavior on a physical device, runtime readiness or gameplay.
