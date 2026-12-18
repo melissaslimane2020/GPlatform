@@ -46,6 +46,7 @@ struct AndroidGraphicsBackend::Impl {
   instance=VK_NULL_HANDLE;surface=VK_NULL_HANDLE;physical=VK_NULL_HANDLE;device=VK_NULL_HANDLE;
   queue=VK_NULL_HANDLE;swapchain=VK_NULL_HANDLE;commandPool=VK_NULL_HANDLE;command=VK_NULL_HANDLE;
   acquired=VK_NULL_HANDLE;presented.clear();fence=VK_NULL_HANDLE;images.clear();layouts.clear();
+  beginDebugLabel=nullptr;endDebugLabel=nullptr;
  }
  bool CreateVulkan(ANativeWindow* native) noexcept {
   error.clear();
