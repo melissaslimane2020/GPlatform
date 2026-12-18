@@ -6,6 +6,7 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <memory>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -16,10 +17,11 @@ namespace GPlatform::Renderer
  {
  public:
   explicit D3D11SceneRenderer(D3D11RenderCore& core) noexcept : m_core(core) {}
-  ~D3D11SceneRenderer() = default;
+  ~D3D11SceneRenderer();
   D3D11SceneRenderer(const D3D11SceneRenderer&) = delete;
   D3D11SceneRenderer& operator=(const D3D11SceneRenderer&) = delete;
   [[nodiscard]] bool Initialize() noexcept;
+  [[nodiscard]] bool IsInitialized() const noexcept { return m_initialized; }
   void RenderScene(const Scene::Scene*, const DirectX::XMMATRIX&, const DirectX::XMMATRIX&, bool editorModelingActive, float fallbackRotation) noexcept;
   void Shutdown() noexcept;
   [[nodiscard]] bool SetPreviewMesh(std::shared_ptr<const Project::MeshAsset>) noexcept;
@@ -39,8 +41,12 @@ namespace GPlatform::Renderer
    std::vector<Batch> batches;
   };
   [[nodiscard]] bool UploadPreviewMesh() noexcept;
+  void ReleaseDeviceResources() noexcept;
+  [[nodiscard]] bool RestoreDeviceResources() noexcept;
   [[nodiscard]] bool UploadModel(const Project::MeshAsset&, GPUModelResource&) noexcept;
   D3D11RenderCore& m_core;
+  std::uint64_t m_deviceCallbackToken = 0;
+  bool m_initialized = false;
   // Serializes immediate-context use with all GPU-resource map mutations and releases.
   // The owning scene itself must remain stable for the duration of RenderScene.
   mutable std::mutex m_resourceMutex;
@@ -54,6 +60,9 @@ namespace GPlatform::Renderer
   std::shared_ptr<const Project::MeshAsset> m_previewMesh;
   UINT m_previewIndexCount=0,m_gridVertexCount=0;
   std::unordered_map<std::string,GPUModelResource> m_gpuModels;
+  std::unordered_map<std::string,std::shared_ptr<const Project::MeshAsset>> m_modelAssets;
+  std::unordered_map<std::string,std::shared_ptr<const Project::MaterialDefinition>> m_materialAssets;
+  std::unordered_map<std::string,std::shared_ptr<const Project::TextureAsset>> m_textureAssets;
   std::unordered_map<std::string,GPUModelResource::Batch> m_gpuMaterials;
   std::unordered_map<std::string,std::string> m_materialTextureAssetIds;
   std::unordered_map<std::string,Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_gpuTextureAssets;
