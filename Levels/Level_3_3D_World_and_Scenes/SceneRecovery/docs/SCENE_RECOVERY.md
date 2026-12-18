@@ -12,10 +12,11 @@ Scene Recovery protects scenes against damaged or unreadable primary files by ma
 ## Restore behavior
 - `ValidateCheckpoint` parses and validates a candidate in an isolated staging World.
 - `Recover` loads and validates a specified checkpoint, then replaces the destination only after validation succeeds.
-- `RecoverWithFallback` tries the primary scene first, then regular `.gscene` files in the backup directory ordered newest-first.
+- `RecoverWithFallback` tries the primary scene first, then regular (non-symlink) `.gscene` files ordered by modification time newest-first. Equal timestamps are resolved by ascending generic path, so filesystem directory iteration order cannot change the selected candidate.
 - Each attempt is isolated. A corrupt candidate cannot partially modify the active World.
 - The destination EventBus is preserved when the staged World is committed.
-- If no candidate is valid, the active World remains unchanged and the result reports the failure and attempted paths.
+- Corrupt or invalid candidates are rejected and the next candidate is attempted; the result preserves the exact ordered list of attempted paths, including candidates rejected before a successful restore.
+- If no candidate is valid, the active World remains unchanged and the result reports the failure and every attempted path.
 
 ## Validation coverage
 Validation checks stable/non-zero unique entity IDs, non-empty entity names, finite transform values, non-zero finite scale, non-empty model/material/texture asset GUIDs, unique audio source IDs, valid audio parameters, supported actor kinds, and world hierarchy consistency.
@@ -35,7 +36,7 @@ if (!restored.success) { /* Keep the current world and report restored.error. */
 ## Guarantees
 - No recovery candidate is applied before parsing and validation complete.
 - A failed candidate leaves the destination unchanged.
-- The first valid candidate wins: primary first, then newest backup.
+- The first valid candidate wins: primary first, then newest backup; ties are resolved deterministically by path.
 - Recovery attempts and the selected checkpoint are returned to the caller.
 
 ## GPlatform level architecture and canonical placement
