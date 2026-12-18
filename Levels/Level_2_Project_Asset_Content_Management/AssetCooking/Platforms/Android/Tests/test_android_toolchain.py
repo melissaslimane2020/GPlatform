@@ -205,6 +205,27 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(component["status"], "incompatible")
         self.assertFalse(report["ready"])
 
+    def test_missing_javac_makes_runtime_jdk_incomplete(self):
+        suffix = ".exe" if resolver._host()["os"] == "windows" else ""
+        (self.root / "jdk/bin" / ("javac" + suffix)).unlink()
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(x for x in report["components"] if x["name"] == "java-compiler-and-jdk-tools")
+        self.assertEqual(component["status"], "incompatible")
+        self.assertIn("javac", component["remediation"])
+
+    def test_invalid_explicit_java_home_does_not_fall_back_to_path(self):
+        invalid = self.root / "missing-jdk"
+        env = dict(self.env, JAVA_HOME=str(invalid))
+        with mock.patch.object(resolver, "shutil") as shutil_mock:
+            shutil_mock.which.return_value = str(self.root / "jdk/bin/java")
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=env)
+        component = next(x for x in report["components"] if x["name"] == "gradle-jdk")
+        self.assertEqual(component["resolvedPath"], str(invalid))
+        self.assertEqual(component["resolutionSource"], "environment:JAVA_HOME")
+        self.assertEqual(component["status"], "missing")
+
     def test_wrong_gradle_daemon_jvm_criteria_is_rejected(self):
         criteria = self.project / "gradle/gradle-daemon-jvm.properties"
         criteria.write_text("toolchainVersion=21\n", encoding="utf-8")
