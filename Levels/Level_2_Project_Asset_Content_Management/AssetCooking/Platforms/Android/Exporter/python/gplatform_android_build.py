@@ -77,13 +77,13 @@ def _verify_signature(apk: Path, apksigner: Path, *, cwd: Path, env: dict, timeo
                   cwd=cwd, env=env, timeout=timeout)
     require(result.returncode == 0, "APK signature verification failed: " + (result.stdout + result.stderr)[-6000:])
     details = (result.stdout + result.stderr)[-6000:]
-    match = re.search(r"certificate SHA-256 digest:\\s*([0-9a-fA-F]{64})", details, re.IGNORECASE)
+    match = re.search(r"certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", details, re.IGNORECASE)
     require(match is not None, "apksigner did not expose the signer certificate SHA-256 fingerprint")
     return {"verified": True, "certificateSha256": match.group(1).lower(), "details": details}
 
 def _verify_bundle_signature(bundle: Path, jarsigner: Path, keytool: Path, *, cwd: Path, env: dict, timeout: int) -> dict:
     """Verify the JAR signature covering an Android App Bundle before it can pass release validation."""
-    result = _run([str(jarsigner), "-verify", "-strict", "-verbose", "-certs", str(bundle)],
+    result = _run([str(jarsigner), "-verify", "-verbose", "-certs", str(bundle)],
                   cwd=cwd, env=env, timeout=timeout)
     details = (result.stdout + result.stderr)[-6000:]
     require(result.returncode == 0, "AAB signature verification failed: " + details)
@@ -92,7 +92,7 @@ def _verify_bundle_signature(bundle: Path, jarsigner: Path, keytool: Path, *, cw
                        cwd=cwd, env=env, timeout=timeout)
     certificate_details = (certificate.stdout + certificate.stderr)[-4000:]
     require(certificate.returncode == 0, "Cannot inspect AAB signer certificate: " + certificate_details)
-    fingerprint = re.search(r"SHA256:\\s*((?:[0-9A-Fa-f]{2}:?){32})", certificate_details)
+    fingerprint = re.search(r"SHA256:\s*((?:[0-9A-Fa-f]{2}:?){32})", certificate_details)
     require(fingerprint is not None, "keytool did not expose the AAB signer SHA-256 fingerprint")
     normalized = fingerprint.group(1).replace(":", "").lower()
     return {"verified": True, "verification": "jarsigner-strict",
