@@ -193,6 +193,12 @@ struct AndroidGraphicsBackend::Impl {
     if(messengerResult!=VK_SUCCESS){SetError("vkCreateDebugUtilsMessengerEXT",messengerResult);return false;}
    }else{validationStatus.debugUtilsEnabled=false;destroyDebugMessenger=nullptr;}
   }
+  if(validationConfig.mode!=VulkanValidationDisabled&&!validationStatus.layerEnabled)
+   error="VK_LAYER_KHRONOS_validation was requested but not enumerated; Vulkan is running without validation.";
+  else if(requestedFeatures&&!validationStatus.validationFeaturesEnabled)
+   error="The optional Vulkan validation feature profile is unavailable; only the enumerated core layer can run.";
+  else if(validationConfig.enableDebugUtils&&!validationStatus.debugUtilsEnabled)
+   error="VK_EXT_debug_utils was requested but is unavailable; validation callback diagnostics are disabled.";
   VkAndroidSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};sci.window=native;
   vr=vkCreateAndroidSurfaceKHR(instance,&sci,nullptr,&surface);if(vr!=VK_SUCCESS){SetError("vkCreateAndroidSurfaceKHR",vr);return false;}
   std::uint32_t count=0;vr=vkEnumeratePhysicalDevices(instance,&count,nullptr);
