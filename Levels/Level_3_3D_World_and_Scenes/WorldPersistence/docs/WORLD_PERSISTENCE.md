@@ -57,7 +57,7 @@ if (!restored) {
 
 ## Verification
 
-`GPlatform.WorldPersistence` covers round-trip restoration of entity IDs, enabled state, transforms, model references, actor classification, and hierarchy; rejection of unregistered component types; and preservation of the destination when a corrupt file is loaded. It also exercises v5-to-v9 audio migration, rejection of known records with trailing fields without destination mutation, and partial forward-compatible restoration with verbatim retention of unknown component records.
+`GPlatform.WorldPersistence` covers round-trip restoration of entity IDs, enabled state, transforms, model references, actor classification, and hierarchy; rejection of unregistered component types; and preservation of the destination when a corrupt file is loaded. It also exercises v5-to-v9 audio migration, rollback after a failed legacy migration, rejection of known records with trailing fields without destination mutation, and partial forward-compatible restoration with verbatim retention of unknown component records.
 
 The test target is registered under `GPLATFORM_BUILD_TESTS`. It has not been run on the required Windows/MSVC toolchain unless a separate verified build report says otherwise.
 
