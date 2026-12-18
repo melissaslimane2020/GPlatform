@@ -442,7 +442,7 @@ def start_session(sdk: Path, emulator: Path, profile: dict, *, avd_name: str | N
             except (OSError, ProcessLookupError):
                 pass
         try:
-            _release_avd_lock(avd_lock, session_id)
+            _release_avd_lock(avd_lock, session_id, resolved["avdName"])
         except EmulatorError:
             pass
         raise
