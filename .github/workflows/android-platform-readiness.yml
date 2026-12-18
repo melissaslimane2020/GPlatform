@@ -14,6 +14,11 @@ name: Android Platform Readiness (Manual)
         required: true
         type: boolean
         default: true
+      android_project_dir:
+        description: Optional path inside this repository to a complete exported Android Gradle project for a real APK build and emulator smoke test
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -73,7 +78,9 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0" \
             "ndk;28.2.13676358" \
-            "cmake;3.31.6"
+            "cmake;3.31.6" \
+            "emulator" \
+            "system-images;android-35;google_apis;x86_64"
           LOCKED_NDK="$ANDROID_HOME/ndk/28.2.13676358"
           test -f "$LOCKED_NDK/source.properties"
           grep -Fq "Pkg.Revision = 28.2.13676358" "$LOCKED_NDK/source.properties"
@@ -202,6 +209,146 @@ jobs:
         if: ${{ !inputs.run_native_build }}
         run: echo "Native build was disabled by the manual workflow input."
 
+      - name: Build a real exported Android APK
+        id: android-build
+        if: always()
+        shell: bash
+        env:
+          ANDROID_PROJECT_DIR_INPUT: ${{ inputs.android_project_dir }}
+        run: |
+          set +e
+          if [ -z "$ANDROID_PROJECT_DIR_INPUT" ]; then
+            echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
+            echo "No android_project_dir was supplied; the repository contains no generated Android project to package." > "$REPORT_DIR/android-build-blocked.log"
+            cat "$REPORT_DIR/android-build-blocked.log"
+            exit 0
+          fi
+          PROJECT_DIR="$(realpath -e "$GITHUB_WORKSPACE/$ANDROID_PROJECT_DIR_INPUT" 2>/dev/null)"
+          case "$PROJECT_DIR" in
+            "$GITHUB_WORKSPACE"/*) ;;
+            *)
+              echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
+              echo "android_project_dir must resolve to a directory inside the checked-out repository." > "$REPORT_DIR/android-build-blocked.log"
+              cat "$REPORT_DIR/android-build-blocked.log"
+              exit 0
+              ;;
+          esac
+          if [ ! -x "$PROJECT_DIR/gradlew" ] || [ ! -f "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
+            echo "The selected export is missing its executable Gradle Wrapper or Wrapper JAR." > "$REPORT_DIR/android-build-blocked.log"
+            cat "$REPORT_DIR/android-build-blocked.log"
+            exit 0
+          fi
+          (
+            cd "$PROJECT_DIR"
+            ./gradlew --no-daemon --stacktrace assembleDebug
+          ) > "$REPORT_DIR/android-gradle-build.log" 2>&1
+          code=$?
+          if [ "$code" -ne 0 ]; then
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+            tail -n 120 "$REPORT_DIR/android-gradle-build.log"
+            exit 0
+          fi
+          APK="$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [ -z "$APK" ] || [ ! -s "$APK" ]; then
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+            echo "Gradle assembleDebug completed without producing a debug APK." >> "$REPORT_DIR/android-gradle-build.log"
+            exit 0
+          fi
+          echo "status=PASS" >> "$GITHUB_OUTPUT"
+          echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
+          sha256sum "$APK" > "$REPORT_DIR/android-apk.sha256"
+          exit 0
+
+      - name: Install, launch and verify the Android runtime on an emulator
+        id: device-smoke
+        if: always()
+        shell: bash
+        env:
+          BUILD_STATUS: ${{ steps.android-build.outputs.status || 'NOT RUN' }}
+          APK_PATH: ${{ steps.android-build.outputs.apk_path || '' }}
+        run: |
+          set +e
+          if [ "$BUILD_STATUS" != "PASS" ] || [ ! -s "$APK_PATH" ]; then
+            echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
+            echo "A verified APK build is required before Android emulator installation and launch." > "$REPORT_DIR/device-smoke-blocked.log"
+            cat "$REPORT_DIR/device-smoke-blocked.log"
+            exit 0
+          fi
+          if ! unzip -l "$APK_PATH" | grep -Eq 'lib/x86_64/libgplatform_runtime\\.so'; then
+            echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
+            echo "The APK does not contain the real x86_64 libgplatform_runtime.so required for runtime-ready proof." > "$REPORT_DIR/device-smoke-blocked.log"
+            cat "$REPORT_DIR/device-smoke-blocked.log"
+            exit 0
+          fi
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          BADGING="$("$AAPT" dump badging "$APK_PATH" 2> "$REPORT_DIR/aapt.stderr.log")"
+          PACKAGE="$(printf '%s\\n' "$BADGING" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+          ACTIVITY="$(printf '%s\\n' "$BADGING" | sed -n "s/^launchable-activity: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+          if [ -z "$PACKAGE" ] || [ -z "$ACTIVITY" ]; then
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+            echo "APK manifest has no valid package name or launchable activity." > "$REPORT_DIR/device-smoke.log"
+            exit 0
+          fi
+          AVD_NAME="gplatform-readiness-x86_64"
+          echo "no" | avdmanager create avd --force --name "$AVD_NAME" --package "system-images;android-35;google_apis;x86_64" --device "pixel_2" > "$REPORT_DIR/avd-create.log" 2>&1
+          if [ "$?" -ne 0 ]; then
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+            cat "$REPORT_DIR/avd-create.log"
+            exit 0
+          fi
+          emulator -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel off > "$REPORT_DIR/emulator.log" 2>&1 &
+          EMULATOR_PID=$!
+          adb -s emulator-5554 wait-for-device
+          BOOTED=0
+          for attempt in $(seq 1 120); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" = "1" ]; then
+              BOOTED=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$BOOTED" -ne 1 ]; then
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+            echo "Android emulator did not complete boot." > "$REPORT_DIR/device-smoke.log"
+            kill "$EMULATOR_PID" 2>/dev/null || true
+            exit 0
+          fi
+          adb -s emulator-5554 logcat -c
+          adb -s emulator-5554 install -r "$APK_PATH" > "$REPORT_DIR/adb-install.log" 2>&1
+          if [ "$?" -ne 0 ]; then
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+            cat "$REPORT_DIR/adb-install.log"
+            kill "$EMULATOR_PID" 2>/dev/null || true
+            exit 0
+          fi
+          adb -s emulator-5554 shell am force-stop "$PACKAGE"
+          adb -s emulator-5554 shell am start -W -n "$PACKAGE/$ACTIVITY" > "$REPORT_DIR/adb-launch.log" 2>&1
+          if [ "$?" -ne 0 ]; then
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+            cat "$REPORT_DIR/adb-launch.log"
+            kill "$EMULATOR_PID" 2>/dev/null || true
+            exit 0
+          fi
+          RUNTIME_READY=0
+          SURFACE_PRESENTED=0
+          for attempt in $(seq 1 90); do
+            adb -s emulator-5554 logcat -d -s GPlatformAndroidHost:I > "$REPORT_DIR/device-logcat.txt" 2>&1
+            grep -q "GPLATFORM_ANDROID_RUNTIME_READY" "$REPORT_DIR/device-logcat.txt" && RUNTIME_READY=1
+            grep -q "GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED" "$REPORT_DIR/device-logcat.txt" && SURFACE_PRESENTED=1
+            if [ "$RUNTIME_READY" -eq 1 ] && [ "$SURFACE_PRESENTED" -eq 1 ]; then break; fi
+            sleep 2
+          done
+          kill "$EMULATOR_PID" 2>/dev/null || true
+          if [ "$RUNTIME_READY" -eq 1 ] && [ "$SURFACE_PRESENTED" -eq 1 ]; then
+            echo "status=PASS" >> "$GITHUB_OUTPUT"
+            echo "Installed APK, launched $PACKAGE/$ACTIVITY, observed first surface frame and Level 6 runtime-ready marker." > "$REPORT_DIR/device-smoke.log"
+          else
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+            echo "APK launched but required runtime-ready/surface-frame evidence was not observed." > "$REPORT_DIR/device-smoke.log"
+          fi
+          exit 0
+
       - name: Generate consolidated Android platform gap report
         if: always()
         shell: bash
@@ -212,6 +359,8 @@ jobs:
           NATIVE_STATUS: ${{ steps.native-build.outputs.status || 'NOT RUN' }}
           MINIAUDIO_INCLUDE_DIR: ${{ env.GPLATFORM_MINIAUDIO_INCLUDE_DIR }}
           MINIAUDIO_STATUS: ${{ steps.miniaudio.outputs.status || 'NOT RUN' }}
+          ANDROID_BUILD_STATUS: ${{ steps.android-build.outputs.status || 'NOT RUN' }}
+          DEVICE_SMOKE_STATUS: ${{ steps.device-smoke.outputs.status || 'NOT RUN' }}
         run: |
           mkdir -p "$REPORT_DIR"
           python "$ANDROID_ROOT/Tests/android_platform_readiness.py" \
@@ -222,6 +371,8 @@ jobs:
             --tests-status "$TEST_STATUS" \
             --native-build-status "$NATIVE_STATUS" \
             --miniaudio-include "$MINIAUDIO_INCLUDE_DIR" \
+            --android-build-status "$ANDROID_BUILD_STATUS" \
+            --device-smoke-status "$DEVICE_SMOKE_STATUS" \
             --toolchain-report "$REPORT_DIR/android-toolchain-report.json"
 
           {
@@ -238,6 +389,8 @@ jobs:
             echo "- Python contract tests: $TEST_STATUS"
             echo "- miniaudio dependency: $MINIAUDIO_STATUS"
             echo "- NDK native build: $NATIVE_STATUS"
+            echo "- Android APK build: $ANDROID_BUILD_STATUS"
+            echo "- Android emulator smoke test: $DEVICE_SMOKE_STATUS"
             echo "- Android Studio GUI / emulator / physical-device validation: NOT RUN"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -251,9 +404,11 @@ jobs:
           MINIAUDIO_STATUS: ${{ steps.miniaudio.outputs.status || 'NOT RUN' }}
           TEST_STATUS: ${{ steps.python-tests.outputs.status || 'NOT RUN' }}
           NATIVE_STATUS: ${{ steps.native-build.outputs.status || 'NOT RUN' }}
+          ANDROID_BUILD_STATUS: ${{ steps.android-build.outputs.status || 'NOT RUN' }}
+          DEVICE_SMOKE_STATUS: ${{ steps.device-smoke.outputs.status || 'NOT RUN' }}
         run: |
           failures=()
-          for gate in SDK_SETUP_STATUS SDK_PACKAGES_STATUS TOOLCHAIN_STATUS MINIAUDIO_STATUS TEST_STATUS NATIVE_STATUS; do
+          for gate in SDK_SETUP_STATUS SDK_PACKAGES_STATUS TOOLCHAIN_STATUS MINIAUDIO_STATUS TEST_STATUS NATIVE_STATUS ANDROID_BUILD_STATUS DEVICE_SMOKE_STATUS; do
             value="${!gate}"
             if [ "$value" != "PASS" ]; then
               failures+=("$gate=$value")
