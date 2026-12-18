@@ -1,0 +1,186 @@
+name: Android Platform Readiness (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: Native ABI to inspect/build when prerequisites are available
+        required: true
+        type: choice
+        options: [both, arm64-v8a, x86_64]
+        default: both
+      run_native_build:
+        description: Attempt the real NDK native build when its approved dependencies are available
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-platform-readiness-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android-platform-readiness:
+    name: Android toolchain, tests and platform gap report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ANDROID_ROOT: Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android
+      REPORT_DIR: \${{ runner.temp }}/gplatform-android-readiness
+    steps:
+      - name: Checkout main source
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up locked JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install locked Android packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$REPORT_DIR"
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;28.2.13676358" \
+            "cmake;3.31.6"
+          {
+            echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
+            echo "ANDROID_HOME=$ANDROID_HOME"
+          } >> "$GITHUB_ENV"
+
+      - name: Resolve Android toolchain and inspect project contract
+        id: toolchain
+        shell: bash
+        run: |
+          set +e
+          python "$ANDROID_ROOT/Exporter/python/gplatform_android_toolchain.py" \
+            --project-dir "$ANDROID_ROOT/Templates/AndroidApplicationTemplate" \
+            --output "$REPORT_DIR/android-toolchain-report.json" \
+            > "$REPORT_DIR/toolchain-resolver.stdout.json" \
+            2> "$REPORT_DIR/toolchain-resolver.stderr.log"
+          code=$?
+          if [ "$code" -eq 0 ]; then
+            echo "status=PASS" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Toolchain resolver exit code: $code"
+          cat "$REPORT_DIR/toolchain-resolver.stderr.log" || true
+          exit 0
+
+      - name: Run Android platform Python contract tests
+        id: python-tests
+        shell: bash
+        env:
+          PYTHONPATH: \${{ github.workspace }}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python
+        run: |
+          set +e
+          python -m unittest discover \
+            -s "$ANDROID_ROOT/Tests" \
+            -p "test_*.py" -v \
+            > "$REPORT_DIR/android-python-tests.log" 2>&1
+          code=$?
+          if [ "$code" -eq 0 ]; then
+            echo "status=PASS" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+          fi
+          tail -n 100 "$REPORT_DIR/android-python-tests.log" || true
+          exit 0
+
+      - name: Attempt real NDK native build
+        id: native-build
+        if: \${{ inputs.run_native_build }}
+        shell: bash
+        run: |
+          set +e
+          MINIAUDIO_HEADER="$(find . -type f -name miniaudio.h -not -path './.git/*' -print -quit)"
+          if [ -z "$MINIAUDIO_HEADER" ]; then
+            echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
+            echo "No miniaudio.h dependency exists in this checkout; native build was not attempted." \
+              > "$REPORT_DIR/native-build-blocked.log"
+            cat "$REPORT_DIR/native-build-blocked.log"
+            exit 0
+          fi
+          MINIAUDIO_DIR="$(dirname "$MINIAUDIO_HEADER")"
+          ARGS=(--source-root "$GITHUB_WORKSPACE" --output "$REPORT_DIR/native-artifacts" --variant debug --miniaudio-include "$MINIAUDIO_DIR")
+          case "\${{ inputs.abi }}" in
+            arm64-v8a) ARGS+=(--abi arm64-v8a) ;;
+            x86_64) ARGS+=(--abi x86_64) ;;
+            both) ARGS+=(--abi arm64-v8a --abi x86_64) ;;
+          esac
+          python "$ANDROID_ROOT/Exporter/python/gplatform_android_native_build.py" "\${ARGS[@]}" \
+            > "$REPORT_DIR/native-build-report.json" \
+            2> "$REPORT_DIR/native-build.stderr.log"
+          code=$?
+          if [ "$code" -eq 0 ]; then
+            echo "status=PASS" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=FAIL" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$REPORT_DIR/native-build.stderr.log" || true
+          exit 0
+
+      - name: Record native build as not run when disabled
+        if: \${{ !inputs.run_native_build }}
+        run: echo "Native build was disabled by the manual workflow input."
+
+      - name: Generate consolidated Android platform gap report
+        if: always()
+        shell: bash
+        env:
+          TEST_STATUS: \${{ steps.python-tests.outputs.status || 'NOT RUN' }}
+          NATIVE_STATUS: \${{ steps.native-build.outputs.status || 'NOT RUN' }}
+        run: |
+          mkdir -p "$REPORT_DIR"
+          python "$ANDROID_ROOT/Tests/android_platform_readiness.py" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --output-dir "$REPORT_DIR" \
+            --tests-status "$TEST_STATUS" \
+            --native-build-status "$NATIVE_STATUS" \
+            --toolchain-report "$REPORT_DIR/android-toolchain-report.json"
+
+          {
+            echo "## Android Platform Readiness"
+            echo
+            echo "Diagnostic report only; not a game build or release certification."
+            echo
+            cat "$REPORT_DIR/android-platform-readiness.md"
+            echo
+            echo "### Execution details"
+            echo "- Toolchain resolver: \${{ steps.toolchain.outputs.status || 'NOT RUN' }}"
+            echo "- Python contract tests: $TEST_STATUS"
+            echo "- NDK native build: $NATIVE_STATUS"
+            echo "- Android Studio GUI / emulator / physical-device validation: NOT RUN"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Android diagnostics and build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gplatform-android-platform-readiness-\${{ github.run_number }}
+          path: \${{ runner.temp }}/gplatform-android-readiness/
+          if-no-files-found: error
+          retention-days: 30
