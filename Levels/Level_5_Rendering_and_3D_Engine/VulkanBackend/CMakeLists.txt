@@ -28,3 +28,17 @@ target_compile_definitions(GPlatformAndroidGraphicsBackend PRIVATE VK_USE_PLATFO
 target_compile_options(GPlatformAndroidGraphicsBackend PRIVATE -Wall -Wextra -Wpedantic)
 
 target_link_options(GPlatformAndroidGraphicsBackend PRIVATE "-Wl,-z,max-page-size=16384")
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(GPlatformAndroidVulkanValidationContractTests
+        Tests/VulkanValidationContractTests.cpp)
+    target_link_libraries(GPlatformAndroidVulkanValidationContractTests
+        PRIVATE GPlatformAndroidGraphicsBackend)
+    target_compile_features(GPlatformAndroidVulkanValidationContractTests PRIVATE cxx_std_20)
+    target_compile_options(GPlatformAndroidVulkanValidationContractTests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME GPlatform.AndroidVulkanValidationContract
+        COMMAND GPlatformAndroidVulkanValidationContractTests)
+    set_tests_properties(GPlatform.AndroidVulkanValidationContract PROPERTIES
+        LABELS "android;vulkan;validation;abi;contract" TIMEOUT 30)
+endif()
