@@ -46,9 +46,10 @@ if(NOT WIN32)
     message(FATAL_ERROR "The GPlatform editor/player application currently requires Windows 10/11 x64. Use -DGPLATFORM_AUDIO_ONLY_BUILD=ON to build the cross-platform audio library independently.")
 endif()
 
-# System 43 public Direct3D 11 headers live exclusively in the Level 5 module.
+# Level 5 publishes a shared backend contract plus API-specific D3D11 and D3D12 implementations.
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include")
+include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include")
 include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation/include")
@@ -113,6 +114,8 @@ add_subdirectory(Levels/Level_9_Screen_Recording_and_Content_Creation)
 # The platform D3D11 device target is independent of GameRuntime and must exist
 # before src creates the editor executable that consumes it.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore)
+# The common backend contract and D3D12 implementation consume the established D3D11 adapter.
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend)
 add_subdirectory(src)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformLevel1TracingProfiling)
 add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandPermissionSystem)
@@ -127,7 +130,7 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization)
 file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
-    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformMediaMetadataExtraction GPlatformMediaMetadataExtractionTests GPlatformRuntime GPlatformD3D11RenderCore GPlatformD3D11GpuLifetimeTests GPlatformD3D11SceneRendererAssetLifecycleTests GPlatformModelRendering GPlatformD3D11RuntimeRenderer GPlatformPlayerHost GPlatformSubsystemAdapters GPlatformSubsystemAdaptersTests GPlatformPlayerHostLifecycleTests GPlatform GPlatformPlayer GPlatformCooker)
+    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformMediaMetadataExtraction GPlatformMediaMetadataExtractionTests GPlatformRuntime GPlatformD3D11RenderCore GPlatformRenderingBackend GPlatformD3D12BackendTests GPlatformD3D11GpuLifetimeTests GPlatformD3D11SceneRendererAssetLifecycleTests GPlatformModelRendering GPlatformD3D11RuntimeRenderer GPlatformPlayerHost GPlatformSubsystemAdapters GPlatformSubsystemAdaptersTests GPlatformPlayerHostLifecycleTests GPlatform GPlatformPlayer GPlatformCooker)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             get_target_property(target_type ${target} TYPE)
