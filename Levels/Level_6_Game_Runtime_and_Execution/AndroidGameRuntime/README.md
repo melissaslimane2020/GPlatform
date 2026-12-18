@@ -27,7 +27,7 @@ AndroidGameRuntime is the Level 6 platform host boundary for running GPlatform g
 - Unsupported services are reported as unavailable, not simulated.
 
 ## Current limitations
-The generated GameActivity host is still a lifecycle shell and is not yet wired to `AndroidHostCoordinator`. The coordinator is a tested composition contract, not proof that the generated application currently constructs the canonical game session, selected graphics backend, Level 7 audio device, or Level 2 asset provider. The graphics module currently supplies only a native clear/present bring-up path, not the Level 5 scene renderer. It intentionally blocks on native events instead of running an empty 60 Hz loop. A launchable shell is not a playable game.
+The generated GameActivity host now loads the Level 5 renderer C ABI and Level 7 audio C ABI, forwarding native-window/vsync and pause/resume/focus events. It still does not instantiate `AndroidHostCoordinator` or the canonical GameSessionController, and it does not mount Level 2 project/scene/audio assets. Level 5 currently clears/presents a surface only, not a scene. It intentionally blocks on native events instead of running an empty 60 Hz loop. A launchable shell is not a playable game.
 
 ## Verification
 Build the platform-neutral lifecycle contract with:
