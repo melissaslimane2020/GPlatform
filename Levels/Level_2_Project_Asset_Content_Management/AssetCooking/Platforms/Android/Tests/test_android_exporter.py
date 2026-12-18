@@ -160,6 +160,7 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("AChoreographer_postFrameCallback", host)
         self.assertIn("gplatform_android_renderer_abi_version", host)
         self.assertIn("gplatform_android_renderer_present_clear", host)
+        self.assertIn("gplatform_android_renderer_resize", host)
         self.assertIn("gplatform_android_audio_abi_version", host)
         self.assertIn("gplatform_android_audio_pause", host)
         self.assertIn("gplatform_android_audio_set_focus", host)
