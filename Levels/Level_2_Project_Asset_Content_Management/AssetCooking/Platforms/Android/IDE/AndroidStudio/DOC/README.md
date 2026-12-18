@@ -22,9 +22,9 @@
 16. [15 - دليل LLDB: تصحيح أخطاء C/C++ الأصلي وإدارة الرموز والتكامل الإنتاجي مع GPlatform](15_LLDB_Native_Cpp_Debugging_Integration_and_Production_Guide.md)
 17. [16 - دليل ADB: تثبيت ألعاب Android وتشغيلها والتواصل مع الأجهزة والتكامل الإنتاجي](16_ADB_Android_Device_Deployment_Communication_and_Production_Integration_Guide.md)
 18. [17 - دليل Android Emulator: إنشاء الأجهزة الافتراضية وإدارة AVD والاختبار الإنتاجي والتكامل مع مستويات GPlatform](17_Android_Emulator_Integration_and_Production_Testing_Guide.md)
-
 19. [18 - دليل Android GameActivity: ربط دورة حياة Android بمحرك GPlatform الأصلي والتكامل الإنتاجي مع المستويات](18_Android_GameActivity_Native_Runtime_Integration_and_Production_Guide.md)
 20. [19 - دليل Vulkan SDK وأدوات Shader: بناء SPIR-V والتحقق والتكامل الإنتاجي مع Level 2 وLevel 5](19_Vulkan_SDK_and_Android_Shader_Toolchain_Production_Guide.md)
+21. [20 - دليل Android GPU Inspector: تحليل أداء GPU والإطارات واكتشاف اختناقات الرسوميات والتكامل الإنتاجي مع GPlatform](20_Android_GPU_Inspector_Profiling_and_Production_Integration_Guide.md)
 
 ## مبدأ أساسي
 
