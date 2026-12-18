@@ -490,6 +490,25 @@ int main()
     }
     if (!capturedLifetime.expired()) return 48;
 
+    // A callback may close its own handle. Dispatch keeps a local shared
+    // callback target so clearing the registered target cannot destroy the
+    // callable while its operator() is still executing.
+    SceneManager selfCloseScenes;
+    Scene& selfCloseScene = selfCloseScenes.NewScene(L"Self-closing Subscription");
+    SystemScheduler selfCloseScheduler;
+    SceneRuntimeSynchronization selfCloseSync;
+    int selfCloseCalls = 0;
+    SceneRuntimeSynchronization::Subscription selfCloseSubscription;
+    selfCloseSubscription = selfCloseSync.Subscribe("self-close-consumer",
+        [&]
+        {
+            ++selfCloseCalls;
+            selfCloseSubscription.Close();
+        });
+    selfCloseScheduler.Update(selfCloseScene.world, 1.0f / 60.0f);
+    if (selfCloseCalls != 1 || selfCloseSubscription.IsOpen() ||
+        selfCloseSync.Stats().consumers != 0) return 49;
+
     std::cout << "Scene runtime synchronization tests passed.\n";
     return 0;
 }
