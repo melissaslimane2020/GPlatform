@@ -2,6 +2,7 @@
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
 
 #include <charconv>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -312,6 +313,62 @@ ConfigurationResult<ConfigurationValue::Object> ParseLegacyV1(std::string_view d
     return values;
 }
 
+
+ConfigurationResult<ConfigurationValue::Object> ParseLegacyKeyValue(std::string_view data) {
+    constexpr std::size_t maximumBytes = 16u * 1024u * 1024u;
+    constexpr std::size_t maximumEntries = 100000u;
+    if (data.size() > maximumBytes)
+        return ConfigurationResult<ConfigurationValue::Object>::Failure(
+            ConfigurationErrorCode::Parse, "Legacy configuration document exceeds the 16 MiB limit");
+    const auto trim = [](std::string_view value) {
+        while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
+        while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.remove_suffix(1);
+        return value;
+    };
+    const auto sensitive = [](std::string_view key) {
+        std::string normalized;
+        normalized.reserve(key.size());
+        for (const unsigned char ch : key)
+            if (std::isalnum(ch)) normalized.push_back(static_cast<char>(std::tolower(ch)));
+        constexpr std::string_view markers[] = {
+            "password", "passwd", "secret", "token", "apikey", "credential",
+            "privatekey", "clientsecret", "authkey"
+        };
+        for (const auto marker : markers)
+            if (normalized.find(marker) != std::string::npos) return true;
+        return false;
+    };
+    ConfigurationValue::Object values;
+    std::size_t position = 0;
+    while (position < data.size()) {
+        const auto end = data.find('\n', position);
+        const auto lineEnd = end == std::string_view::npos ? data.size() : end;
+        const auto line = trim(data.substr(position, lineEnd - position));
+        position = end == std::string_view::npos ? data.size() : end + 1;
+        if (line.empty() || line.front() == '#' || line.front() == ';') continue;
+        const auto separator = line.find('=');
+        if (separator == std::string_view::npos)
+            return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                ConfigurationErrorCode::Parse, "Legacy configuration entry is missing '='");
+        const auto key = trim(line.substr(0, separator));
+        const auto value = trim(line.substr(separator + 1));
+        if (key.empty())
+            return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                ConfigurationErrorCode::Parse, "Legacy configuration contains an empty key");
+        if (sensitive(key) && value.substr(0, 9) != "dpapi:v1:")
+            return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                ConfigurationErrorCode::Security,
+                "Legacy configuration contains an unprotected secret; refusing to migrate it into the generic store");
+        if (!values.emplace(std::string(key), ConfigurationValue(std::string(value))).second)
+            return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                ConfigurationErrorCode::Parse, "Legacy configuration contains a duplicate key");
+        if (values.size() > maximumEntries)
+            return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                ConfigurationErrorCode::Parse, "Legacy configuration contains too many entries");
+    }
+    return values;
+}
+
 } // namespace
 
 ConfigurationResult<std::string> ConfigurationSerializer::Serialize(
@@ -331,6 +388,9 @@ ConfigurationResult<ConfigurationValue::Object> ConfigurationDeserializer::Deser
     constexpr std::string_view legacyHeader = "# GPlatform Configuration v1\n";
     if (data.substr(0, legacyHeader.size()) == legacyHeader)
         return ParseLegacyV1(data);
+    constexpr std::string_view currentHeader = "GPC2\n";
+    if (data.substr(0, currentHeader.size()) != currentHeader)
+        return ParseLegacyKeyValue(data);
     return Parser(data).ParseDocument();
 }
 } // namespace GPlatform::Configuration
