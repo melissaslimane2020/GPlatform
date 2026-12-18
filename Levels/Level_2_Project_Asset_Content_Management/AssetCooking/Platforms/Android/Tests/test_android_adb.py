@@ -82,7 +82,7 @@ class AdbContractTests(unittest.TestCase):
                  mock.patch.object(adb, "device_details", return_value={
                     "serial": "serial-123", "manufacturer": "Example", "model": "Phone",
                     "apiLevel": 35, "abis": ["arm64-v8a"], "hardware": "example"}):
-                result = adb.capture_screenshot(Path("adb"), "serial-123", output)
+                result = adb.capture_screenshot(Path("adb"), "serial-123", output, "main-menu")
             self.assertEqual(run.call_args.args[0], ["adb", "-s", "serial-123", "exec-out", "screencap", "-p"])
             self.assertFalse(run.call_args.kwargs["shell"])
             self.assertEqual(result["width"], 2)
@@ -93,7 +93,7 @@ class AdbContractTests(unittest.TestCase):
             metadata = json.loads(sidecar.read_text(encoding="utf-8"))
             self.assertEqual(metadata["schema"], "gplatform.android-screenshot.v1")
             self.assertEqual(metadata["serialRef"], result["serialRef"])
-            self.assertEqual(metadata["device"]["model"], "Phone")
+            self.assertEqual(metadata["device"]["model"], "Phone")\n            self.assertEqual(metadata["scenarioId"], "main-menu")\n            self.assertEqual(metadata["display"]["rotation"], 0)\n            self.assertEqual(metadata["display"]["wmSize"], "Physical size: 2x3")
             self.assertEqual(set(item.name for item in Path(directory).iterdir()),
                              {output.name, sidecar.name})
 
