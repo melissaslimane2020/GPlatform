@@ -284,7 +284,7 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
     require(run_as.returncode == 0,
             "Target app is not installed and debuggable; refusing local-storage Vulkan layer injection")
     package_dump = _adb(adb, serial, "shell", "dumpsys", "package", package, timeout=25)
-    abi_match = re.search(r"\\bprimaryCpuAbi=([A-Za-z0-9_-]+)", package_dump.stdout + package_dump.stderr)
+    abi_match = re.search(r"\bprimaryCpuAbi=([A-Za-z0-9_-]+)", package_dump.stdout + package_dump.stderr)
     require(abi_match is not None and abi_match.group(1) != "null",
             "Could not determine the installed app process ABI from PackageManager; refusing to guess from device ABIs")
     selected_abi = abi_match.group(1)
