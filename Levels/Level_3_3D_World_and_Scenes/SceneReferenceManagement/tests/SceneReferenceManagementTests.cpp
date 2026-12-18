@@ -105,6 +105,11 @@ int main()
     resolvedSource = &replacementSourceWorld;
     Require(!staleSourceReferences.Resolve(staleSourceReferences.All().front()));
     Require(!staleSourceReferences.ValidateAll().IsValid());
+    // A new entity with the same logical IDs is a distinct endpoint pair, not a
+    // duplicate of the stale link captured from the old World.
+    Require(staleSourceReferences.Add("source", reusedSourceId, "target", stableTargetId,
+        SceneReferenceStrength::Strong, "old-source", &error));
+    Require(staleSourceReferences.Remove(staleSourceReferences.All().back().id));
     Require(staleSourceReferences.CanDeleteTarget("target", stableTargetId));
     Require(staleSourceReferences.PruneUnresolved() == 1);
     Require(staleSourceReferences.Size() == 0);
@@ -131,6 +136,9 @@ int main()
         SceneReferenceStrength::Strong, "old-target", &error));
     resolvedTarget = &replacementTargetWorld;
     Require(!staleTargetReferences.Resolve(staleTargetReferences.All().front()));
+    Require(staleTargetReferences.Add("source", sourceId, "target", reusedTargetId,
+        SceneReferenceStrength::Strong, "old-target", &error));
+    Require(staleTargetReferences.Remove(staleTargetReferences.All().back().id));
     Require(staleTargetReferences.CanDeleteTarget("target", reusedTargetId));
     Require(staleTargetReferences.PruneUnresolved() == 1);
     Require(staleTargetReferences.Size() == 0);

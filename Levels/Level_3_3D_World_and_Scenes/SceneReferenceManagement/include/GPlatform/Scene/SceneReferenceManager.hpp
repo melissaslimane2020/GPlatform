@@ -74,7 +74,9 @@ namespace GPlatform::Scene
                         reference.sourceEntityId == sourceEntityId &&
                         reference.targetSceneId == targetSceneId &&
                         reference.targetEntityId == targetEntityId &&
-                        reference.purpose == purpose;
+                        reference.purpose == purpose &&
+                        reference.sourceHandle == sourceHandle &&
+                        reference.targetHandle == targetHandle;
                 });
             if (duplicate != m_references.end())
                 return Fail("An equivalent scene reference already exists.", error);
@@ -192,6 +194,8 @@ namespace GPlatform::Scene
             World* source = ResolveWorld(reference.sourceSceneId);
             World* target = ResolveWorld(reference.targetSceneId);
             return source && target &&
+                reference.sourceHandle.id == reference.sourceEntityId &&
+                reference.targetHandle.id == reference.targetEntityId &&
                 source->IsAlive(reference.sourceHandle) &&
                 target->IsAlive(reference.targetHandle);
         }
