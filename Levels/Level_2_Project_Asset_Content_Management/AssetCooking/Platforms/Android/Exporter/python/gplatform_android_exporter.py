@@ -3,6 +3,7 @@
 from __future__ import annotations
 import argparse, hashlib, html, json, os, platform, re, shutil, subprocess, sys, tempfile
 from pathlib import Path, PurePosixPath
+from gplatform_android_toolchain import load_lock, resolve_toolchain
 
 SCHEMA = "gplatform.android-export.v1"
 ABIS = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
@@ -61,6 +62,11 @@ def validate(m, path):
     require(sdk["minSdk"] <= sdk["targetSdk"] <= sdk["compileSdk"], "SDK policy order is invalid")
     tool = android.get("toolchain", {})
     require(all(isinstance(tool.get(k), str) and tool[k] for k in ("jdk", "gradle", "agp", "ndk", "cmake")), "toolchain lock is incomplete")
+    locked = load_lock()
+    for key, expected in (("jdk", locked["jdk"]["version"]), ("gradle", locked["gradle"]["version"]), ("agp", locked["agp"]["version"]), ("ndk", locked["ndk"]["version"]), ("cmake", locked["cmake"]["version"])):
+        require(tool[key] == expected, f"android.toolchain.{key} must match the repository toolchain lock ({expected})")
+    for key in ("minSdk", "targetSdk", "compileSdk"):
+        require(sdk[key] == locked["sdk"][key], f"android.sdkPolicy.{key} must match the repository toolchain lock ({locked['sdk'][key]})")
     require(m["build"].get("variant") in ("debug", "profile", "release"), "build.variant is invalid")
     require(m["build"].get("signingPolicy") in ("debug", "external", "unsigned"), "build.signingPolicy is invalid")
     if m["build"]["variant"] == "debug": require(m["build"]["signingPolicy"] == "debug", "debug variant must use debug signing policy")
@@ -176,40 +182,11 @@ def _version(command, pattern):
         return match.group(1) if match else None
     except (OSError, subprocess.TimeoutExpired): return None
 
-def toolchain_report(m):
-    t = m["android"]["toolchain"]
-    sdk_value = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
-    if sdk_value:
-        sdk = Path(sdk_value).expanduser()
-    elif platform.system() == "Windows":
-        sdk = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Android/Sdk"
-    elif platform.system() == "Darwin":
-        sdk = Path.home() / "Library/Android/sdk"
-    else:
-        sdk = Path.home() / "Android/Sdk"
-    ndk = sdk / "ndk" / t["ndk"]; props = ndk / "source.properties"
-    try:
-        ndk_text = props.read_text(errors="replace") if props.is_file() else ""
-    except OSError:
-        ndk_text = ""
-    match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", ndk_text, re.M); revision = match.group(1).strip() if match else None
-    java_home = Path(os.environ["JAVA_HOME"]).expanduser() if os.environ.get("JAVA_HOME") else None
-    java_candidate = java_home / "bin" / ("java.exe" if os.name == "nt" else "java") if java_home else None
-    java = str(java_candidate) if java_candidate and java_candidate.is_file() else shutil.which("java")
-    jdk = _version([java, "-version"], r'version "(\d+)') if java else None
-    gradle = shutil.which("gradle"); gradle_ok = bool(gradle and _version([gradle, "--version"], r"Gradle\s+([\d.]+)") == t["gradle"])
-    cmake_sdk = sdk / "cmake" / t["cmake"] / "bin" / ("cmake.exe" if os.name == "nt" else "cmake")
-    cmake = str(cmake_sdk) if cmake_sdk.is_file() else shutil.which("cmake")
-    cmake_ver = _version([cmake, "--version"], r"cmake version ([\d.]+)") if cmake else None
-    items = {
-        "jdk": {"expected": t["jdk"], "detectedMajor": jdk, "ready": jdk == t["jdk"]},
-        "sdk": {"root": str(sdk), "ready": (sdk / f"platforms/android-{m['android']['sdkPolicy']['compileSdk']}").is_dir() and (sdk / "build-tools").is_dir()},
-        "ndk": {"expected": t["ndk"], "detected": revision, "ready": bool(revision and revision.startswith(t["ndk"]))},
-        "cmake": {"expected": t["cmake"], "detected": cmake_ver, "ready": cmake_ver == t["cmake"]},
-        "gradle": {"expected": t["gradle"], "ready": gradle_ok},
-        "agp": {"expected": t["agp"], "ready": False, "status": "verified by Gradle during sync/build"}
-    }
-    return {"ready": all(items[k]["ready"] for k in ("jdk", "sdk", "ndk", "cmake", "gradle")), "components": items}
+def toolchain_report(m, project_dir=None):
+    report = resolve_toolchain(project_dir=project_dir)
+    report["manifestToolchain"] = m["android"]["toolchain"]
+    report["manifestSdkPolicy"] = m["android"]["sdkPolicy"]
+    return report
 
 def generate(manifest_path, output):
     manifest_path = Path(manifest_path).resolve(strict=True)
@@ -233,6 +210,7 @@ def generate(manifest_path, output):
             signing_block = '''\nsigningConfigs {\n create("gplatformExternal") {\n  storeFile = file(System.getenv("GPLATFORM_ANDROID_KEYSTORE") ?: "UNCONFIGURED_GPLATFORM_ANDROID_KEYSTORE")\n  storePassword = System.getenv("GPLATFORM_ANDROID_KEYSTORE_PASSWORD") ?: ""\n  keyAlias = System.getenv("GPLATFORM_ANDROID_KEY_ALIAS") ?: ""\n  keyPassword = System.getenv("GPLATFORM_ANDROID_KEY_PASSWORD") ?: ""\n }\n}\n'''
         release_signing = 'signingConfig = signingConfigs.getByName("gplatformExternal")' if m["build"]["signingPolicy"] == "external" else "signingConfig = null" if m["build"]["signingPolicy"] == "unsigned" else ""
         profile_signing = 'signingConfig = signingConfigs.getByName("debug")' if m["build"]["signingPolicy"] == "debug" else release_signing
+        locked_activity_version = load_lock()["gameActivity"]["version"]
         write(app / "build.gradle.kts", f'''plugins {{ id("com.android.application") }}
 android {{
  namespace = "{package}"
@@ -253,7 +231,7 @@ android {{
   create("profile") {{ initWith(getByName("release")); isDebuggable = true; matchingFallbacks += listOf("debug", "release"); {profile_signing} }}
  }}
 }}
-dependencies {{ implementation("androidx.games:games-activity:4.4.2") }}
+dependencies {{ implementation("androidx.games:games-activity:${locked_activity_version}") }}
 ''')
         perms = "\n".join(f' <uses-permission android:name="{html.escape(x, quote=True)}" />' for x in m["android"].get("permissions", []))
         feats = "\n".join(f' <uses-feature android:name="{html.escape(x["name"], quote=True)}" android:required="{str(x["required"]).lower()}" />' for x in m["android"].get("features", []))
@@ -368,7 +346,7 @@ extern "C" void android_main(android_app* app) {
         external_signing_ready = all(os.environ.get(key) for key in ("GPLATFORM_ANDROID_KEYSTORE", "GPLATFORM_ANDROID_KEYSTORE_PASSWORD", "GPLATFORM_ANDROID_KEY_ALIAS", "GPLATFORM_ANDROID_KEY_PASSWORD")) and Path(os.environ["GPLATFORM_ANDROID_KEYSTORE"]).is_file() if signing_policy == "external" else False
         signing_ready = signing_policy == "debug" or (signing_policy == "external" and external_signing_ready)
         signing_diagnostic = ("Gradle debug keystore is used; this is not a release signing identity." if signing_policy == "debug" else "External keystore and signing environment are configured." if external_signing_ready else "External keystore/password/alias environment variables and an existing keystore file are required." if signing_policy == "external" else "Unsigned policy intentionally leaves release outputs unsigned; signing must be completed separately.")
-        report = {"schema": "gplatform.android-project-generation-report.v1", "status": "generated", "exportId": m["exportId"], "projectId": m["project"]["id"], "output": str(output), "abis": m["android"]["abis"], "rendererBackend": m["renderer"]["backend"], "buildVariant": m["build"]["variant"], "gradleTask": "assemble" + m["build"]["variant"].capitalize(), "signingPolicy": m["build"]["signingPolicy"], "signingReady": signing_ready, "signingDiagnostic": signing_diagnostic, "assetCount": len(m["assets"]["dependencies"]), "shaderCount": len(shader_manifest), "gradleWrapperStatus": wrapper, "gradleWrapperDiagnostic": wrapper_message, "toolchain": toolchain_report(m), "integrationReady": not missing, "missingNativeIntegrationRoles": missing, "missingNativeIntegrationRolesByAbi": missing_by_abi, "playableRuntimeReady": False, "playableRuntimeDiagnostic": "Generation is not proof of Level 6 runtime composition with Level 5 rendering, Level 7 audio and the Level 2 asset provider."}
+        report = {"schema": "gplatform.android-project-generation-report.v1", "status": "generated", "exportId": m["exportId"], "projectId": m["project"]["id"], "output": str(output), "abis": m["android"]["abis"], "rendererBackend": m["renderer"]["backend"], "buildVariant": m["build"]["variant"], "gradleTask": "assemble" + m["build"]["variant"].capitalize(), "signingPolicy": m["build"]["signingPolicy"], "signingReady": signing_ready, "signingDiagnostic": signing_diagnostic, "assetCount": len(m["assets"]["dependencies"]), "shaderCount": len(shader_manifest), "gradleWrapperStatus": wrapper, "gradleWrapperDiagnostic": wrapper_message, "toolchain": toolchain_report(m, stage), "integrationReady": not missing, "missingNativeIntegrationRoles": missing, "missingNativeIntegrationRolesByAbi": missing_by_abi, "playableRuntimeReady": False, "playableRuntimeDiagnostic": "Generation is not proof of Level 6 runtime composition with Level 5 rendering, Level 7 audio and the Level 2 asset provider."}
         write(stage / "gplatform-generation-report.json", json.dumps(report, indent=2, ensure_ascii=False))
         write(stage / ".gitignore", ".gradle/\nbuild/\n**/build/\nlocal.properties\n*.jks\n*.keystore\n.idea/\n")
         write(stage / "README-GPlatform-Export.md", "# Generated GPlatform Android project\n\nGradle is the build authority. Android Studio is optional. SDK/NDK/JDK/CMake and signing credentials remain external. For external signing, set GPLATFORM_ANDROID_KEYSTORE, GPLATFORM_ANDROID_KEYSTORE_PASSWORD, GPLATFORM_ANDROID_KEY_ALIAS and GPLATFORM_ANDROID_KEY_PASSWORD in the build environment. Never put these secrets in the export manifest or source control. A generated project is not evidence of a playable game.\n")
