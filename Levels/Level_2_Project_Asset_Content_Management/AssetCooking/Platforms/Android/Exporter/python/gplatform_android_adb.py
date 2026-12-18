@@ -425,6 +425,7 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
     log_process = None
     log_chunks = deque()
     log_size = [0]
+    log_markers = {"surfaceFramePresented": False, "runtimeReady": False}
     log_reader = None
     started_monotonic = time.monotonic()
     try:
@@ -496,10 +497,17 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                            bufsize=0, shell=False)
             def drain_logcat():
+                marker_tail = b""
                 while True:
                     chunk = log_process.stdout.read(65536)
                     if not chunk:
                         break
+                    probe = marker_tail + chunk
+                    if b"GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED" in probe:
+                        log_markers["surfaceFramePresented"] = True
+                    if b"GPLATFORM_ANDROID_RUNTIME_READY" in probe:
+                        log_markers["runtimeReady"] = True
+                    marker_tail = probe[-96:]
                     log_chunks.append(chunk)
                     log_size[0] += len(chunk)
                     while log_size[0] > MAX_CAPTURE_BYTES and log_chunks:
@@ -550,7 +558,7 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         if require_runtime_ready:
             readiness_deadline = time.monotonic() + min(max(timeout, 10), 90)
             while time.monotonic() < readiness_deadline:
-                markers = _runtime_readiness_markers(b"".join(log_chunks))
+                markers = dict(log_markers)
                 surface_presented = markers["surfaceFramePresented"]
                 runtime_ready = markers["runtimeReady"]
                 report["stages"]["surfaceFramePresented"] = surface_presented
