@@ -239,6 +239,8 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             native_paths = sorted(name for name in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so", name))
             runtime_manifest = "assets/gplatform/gplatform-runtime-manifest.json"
             require(runtime_manifest in names, "APK is missing the GPlatform runtime manifest")
+            dex_paths = sorted(name for name in names if re.fullmatch(r"classes(?:[2-9][0-9]*)?\\.dex", name))
+            require("classes.dex" in dex_paths, "APK is missing the primary DEX file")
             runtime = json.loads(archive.read(runtime_manifest).decode("utf-8"))
             package = manifest["android"]["applicationId"]
             require(runtime.get("android", {}).get("applicationId") == package, "Packaged runtime applicationId mismatch")
@@ -256,6 +258,9 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             require("base/manifest/AndroidManifest.xml" in names, "AAB has no base module manifest")
             require(any(name.startswith("base/assets/gplatform/") and name.endswith("gplatform-runtime-manifest.json") for name in names),
                     "AAB is missing the GPlatform runtime manifest")
+            dex_paths = sorted(name for name in names
+                               if re.fullmatch(r"base/dex/classes(?:[2-9][0-9]*)?\\.dex", name))
+            require("base/dex/classes.dex" in dex_paths, "AAB is missing the primary base-module DEX file")
             native_paths = sorted(name for name in names if re.fullmatch(r"base/lib/[^/]+/[^/]+\.so", name))
             required_abis = set(manifest["android"]["abis"])
             actual_abis = {name.split("/")[2] for name in native_paths}
@@ -270,6 +275,7 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
     result = {"path": str(artifact.resolve()), "kind": kind, "sizeBytes": artifact.stat().st_size,
               "sha256": _sha256(artifact), "archiveIntegrity": "passed",
               "nativeLibraryCount": len(native_paths), "abis": sorted(required_abis),
+              "dexFiles": dex_paths,
               "nativePageSizeCompatibility": elf_report}
     if kind == "apk":
         result["manifestPolicy"] = apk_manifest_policy
