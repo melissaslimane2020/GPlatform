@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Host-side Android GPU profiling session orchestration for GPlatform.
+
+AGI remains an optional developer workstation tool. This module never embeds
+AGI in an APK, assumes undocumented AGI command-line flags, or treats ADB
+visibility as proof that a GPU driver is capture-compatible.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from gplatform_android_adb import (
+    AdbError, _adb, _toolchain_adb, device_details, list_devices, PACKAGE_RE,
+)
+
+SCHEMA = "gplatform.android-gpu-profile-session.v1"
+SETTING_KEYS = (
+    "enable_gpu_debug_layers",
+    "gpu_debug_app",
+    "gpu_debug_layer_app",
+    "gpu_debug_layers",
+)
+AGI_ABI_PACKAGE = "com.google.android.gapid"
+MAX_SETTINGS_VALUE = 512
+
+
+class ProfilingError(RuntimeError):
+    def __init__(self, code: str, message: str, stage: str = "profiling"):
+        super().__init__(message)
+        self.code, self.stage = code, stage
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def atomic_json(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex)
+    try:
+        with temporary.open("w", encoding="utf-8", newline="\n") as stream:
+            json.dump(value, stream, indent=2, ensure_ascii=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def load_session(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ProfilingError("SessionUnreadable", f"Cannot read profiling session: {exc}") from exc
+    if not isinstance(value, dict) or value.get("schema") != SCHEMA:
+        raise ProfilingError("SessionSchemaInvalid", "Unsupported GPU profiling session schema.")
+    return value
+
+
+def resolve_agi(explicit_path: Path | None, supplied_version: str | None = None) -> dict[str, Any]:
+    candidates: list[Path] = []
+    if explicit_path is not None:
+        candidates.append(explicit_path.expanduser())
+    else:
+        names = ("agi.exe", "agi", "gapid.exe", "gapid") if os.name == "nt" else ("agi", "gapid")
+        for name in names:
+            found = shutil.which(name)
+            if found:
+                candidates.append(Path(found))
+        if platform.system() == "Darwin":
+            candidates.extend((
+                Path("/Applications/AndroidGPUInspector.app/Contents/MacOS/agi"),
+                Path("/Applications/AndroidGPUInspector.app/Contents/MacOS/gapid"),
+            ))
+    executable = next((p.resolve() for p in candidates if p.is_file()), None)
+    if executable is None:
+        return {
+            "status": "ToolMissing", "path": None, "version": None,
+            "versionStatus": "unknown", "sha256": None,
+            "host": {"os": platform.system(), "architecture": platform.machine()},
+            "remediation": "Install Android GPU Inspector from the official Android developer site, then provide its executable path.",
+        }
+    if os.name != "nt" and not os.access(executable, os.X_OK):
+        return {
+            "status": "PermissionDenied", "path": str(executable), "version": None,
+            "versionStatus": "unknown", "sha256": None,
+            "host": {"os": platform.system(), "architecture": platform.machine()},
+            "remediation": "Grant execute permission to the AGI application without changing global PATH or system policy.",
+        }
+    if supplied_version and (len(supplied_version) > 80 or not re.fullmatch(r"[A-Za-z0-9._+ -]+", supplied_version)):
+        raise ProfilingError("InvalidAgVersion", "AGI version must be a short, printable package/build identifier.")
+    return {
+        "status": "Available", "path": str(executable),
+        "version": supplied_version, "versionStatus": "developer-supplied" if supplied_version else "VersionUnknown",
+        "sha256": sha256_file(executable),
+        "sizeBytes": executable.stat().st_size,
+        "host": {"os": platform.system(), "architecture": platform.machine()},
+        "provenance": "explicit-path" if explicit_path else "host-path-discovery",
+    }
+
+
+def _read_setting(adb: Path, serial: str, key: str) -> str | None:
+    result = _adb(adb, serial, "shell", "settings", "get", "global", key, timeout=12)
+    value = result.stdout.strip()
+    if value in ("", "null"):
+        return None
+    if len(value) > MAX_SETTINGS_VALUE:
+        raise ProfilingError("DeviceSettingTooLarge", f"Device setting {key} exceeds the safety limit.")
+    return value
+
+
+def _write_setting(adb: Path, serial: str, key: str, value: str | None) -> None:
+    if value is None:
+        _adb(adb, serial, "shell", "settings", "delete", "global", key, timeout=12)
+    else:
+        if len(value) > MAX_SETTINGS_VALUE or any(c in value for c in "\r\n\0"):
+            raise ProfilingError("InvalidDeviceSetting", f"Unsafe value for device setting {key}.")
+        _adb(adb, serial, "shell", "settings", "put", "global", key, value, timeout=12)
+
+
+def restore_owned_settings(adb: Path, serial: str, session: dict[str, Any]) -> dict[str, str]:
+    """Restore only values still equal to those written by this session."""
+    restored: dict[str, str] = {}
+    conflicts: dict[str, str] = {}
+    for key, record in session.get("deviceSettings", {}).items():
+        current = _read_setting(adb, serial, key)
+        if current != record.get("written"):
+            conflicts[key] = "changed-after-session; left untouched"
+            continue
+        _write_setting(adb, serial, key, record.get("previous"))
+        restored[key] = "restored"
+    session["cleanup"] = {
+        "finishedAtUtc": utc_now(), "restored": restored, "conflicts": conflicts,
+        "status": "complete" if not conflicts else "partial-conflict",
+    }
+    return {**restored, **conflicts}
+
+
+def _device_gpu_metadata(adb: Path, serial: str) -> dict[str, str | None]:
+    keys = (
+        "ro.hardware.vulkan", "ro.hardware.egl", "ro.gfx.driver.0",
+        "ro.product.board", "ro.board.platform", "ro.hardware",
+    )
+    values: dict[str, str | None] = {}
+    for key in keys:
+        value = _adb(adb, serial, "shell", "getprop", key, timeout=12).stdout.strip()
+        values[key] = value or None
+    return values
+
+
+def preflight(project_dir: Path | None, serial: str, package: str,
+              agi_path: Path | None, agi_version: str | None = None) -> dict[str, Any]:
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{1,160}", serial or ""):
+        raise ProfilingError("InvalidDeviceSerial", "A single explicit ADB serial is required.", "preflight")
+    if not PACKAGE_RE.fullmatch(package or ""):
+        raise ProfilingError("InvalidPackageId", "Android application ID is invalid.", "preflight")
+    adb, adb_component = _toolchain_adb(project_dir)
+    inventory = list_devices(adb)
+    matches = [item for item in inventory if item["serial"] == serial]
+    if len(matches) != 1:
+        raise ProfilingError("DeviceNotFound", "The explicitly selected serial is not present in adb devices -l.", "preflight")
+    if matches[0].get("state") != "device":
+        state = matches[0].get("state")
+        code = "DeviceUnauthorized" if state == "unauthorized" else "DeviceOffline"
+        raise ProfilingError(code, f"Selected device is not authorized and online (state={state}).", "preflight")
+    device = device_details(adb, serial)
+    if device["apiLevel"] < 30:
+        raise ProfilingError("DeviceApiUnsupported", "AGI profiling requires Android 11 / API 30 or newer.", "preflight")
+    package_path = _adb(adb, serial, "shell", "pm", "path", package, timeout=15, check=False)
+    if package_path.returncode != 0 or "package:" not in package_path.stdout:
+        raise ProfilingError("ApplicationNotInstalled", f"Package {package} is not installed on the selected device.", "preflight")
+    agi = resolve_agi(agi_path, agi_version)
+    if agi["status"] != "Available":
+        raise ProfilingError(agi["status"], agi["remediation"], "resolving-agi")
+    gpu = _device_gpu_metadata(adb, serial)
+    return {
+        "status": "PreflightPassedDriverValidationPending",
+        "adb": {"path": str(adb), "version": adb_component.get("detectedVersion") if adb_component else None},
+        "device": {**device, "gpu": gpu, "serialRef": hashlib.sha256(serial.encode()).hexdigest()[:16]},
+        "application": {"packageName": package, "installed": True},
+        "agi": agi,
+        "driverValidation": {
+            "status": "not-performed",
+            "reason": "AGI's device/driver compatibility validation must be completed in the AGI UI; ADB metadata is not proof of capture support.",
+        },
+        "captureReady": False,
+    }
+
+
+def begin_session(*, project_dir: Path | None, serial: str, package: str,
+                  agi_path: Path | None, output: Path, build_id: str,
+                  export_id: str, git_revision: str, backend: str,
+                  scenario_id: str, variant: str, agi_version: str | None = None,
+                  configure_validation_layer: bool = False,
+                  agi_layer_abi: str = "arm64v8a") -> dict[str, Any]:
+    if variant != "profile":
+        raise ProfilingError("ProfileVariantRequired", "GPU profiling sessions must use the dedicated profile variant.")
+    for label, value in (("buildId", build_id), ("exportId", export_id), ("gitRevision", git_revision), ("scenarioId", scenario_id)):
+        if not isinstance(value, str) or not value.strip() or len(value) > 160:
+            raise ProfilingError("InvalidSessionIdentity", f"{label} must be a non-empty identifier of at most 160 characters.")
+    if backend not in ("Vulkan", "OpenGLES"):
+        raise ProfilingError("UnsupportedGraphicsBackend", "Backend must be Vulkan or OpenGLES.")
+    if agi_layer_abi not in ("arm64v8a", "armeabi-v7a", "x86", "x86_64"):
+        raise ProfilingError("InvalidAgLayerAbi", "Unsupported AGI layer ABI.")
+    report = preflight(project_dir, serial, package, agi_path, agi_version)
+    adb, _ = _toolchain_adb(project_dir)
+    session_id = str(uuid.uuid4())
+    output = output.expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    session_path = output / f"agi-session-{session_id}.json"
+    session: dict[str, Any] = {
+        "schema": SCHEMA, "sessionId": session_id, "status": "prepared",
+        "createdAtUtc": utc_now(), "finishedAtUtc": None,
+        "application": {"packageName": package, "buildId": build_id, "exportId": export_id,
+                        "gitRevision": git_revision, "variant": variant},
+        "capture": {"graphicsApi": backend, "type": "frame", "scenarioId": scenario_id,
+                    "frameIndex": None, "capturePath": "manual-in-AGI"},
+        "device": report["device"], "tool": report["agi"],
+        "adb": report["adb"], "driverValidation": report["driverValidation"],
+        "deviceSettings": {}, "artifacts": {}, "cleanup": {"status": "not-required"},
+        "sessionFile": str(session_path),
+    }
+    atomic_json(session_path, session)
+    if configure_validation_layer:
+        desired = {
+            "enable_gpu_debug_layers": "1",
+            "gpu_debug_app": package,
+            "gpu_debug_layer_app": f"{AGI_ABI_PACKAGE}.{agi_layer_abi}",
+            "gpu_debug_layers": "VK_LAYER_KHRONOS_validation",
+        }
+        try:
+            previous = {key: _read_setting(adb, serial, key) for key in SETTING_KEYS}
+            session["deviceSettings"] = {
+                key: {"previous": previous[key], "written": value}
+                for key, value in desired.items()
+            }
+            session["cleanup"] = {"status": "required"}
+            atomic_json(session_path, session)
+            for key, value in desired.items():
+                _write_setting(adb, serial, key, value)
+            session["deviceSettingsAppliedAtUtc"] = utc_now()
+        except Exception:
+            # Restore only settings whose current value still matches our write.
+            restore_owned_settings(adb, serial, session)
+            atomic_json(session_path, session)
+            raise
+    atomic_json(session_path, session)
+    return session
+
+
+def complete_session(session_path: Path, trace_path: Path, frame_index: int | None = None) -> dict[str, Any]:
+    session = load_session(session_path)
+    trace = trace_path.expanduser().resolve()
+    if not trace.is_file() or trace.stat().st_size <= 0:
+        raise ProfilingError("TraceMissing", "A non-empty AGI trace file is required to complete the session.")
+    if frame_index is not None and frame_index < 0:
+        raise ProfilingError("InvalidFrameIndex", "Frame index cannot be negative.")
+    session["capture"]["frameIndex"] = frame_index
+    session["capture"]["completedAtUtc"] = utc_now()
+    session["artifacts"]["trace"] = {
+        "path": str(trace), "fileName": trace.name,
+        "sizeBytes": trace.stat().st_size, "sha256": sha256_file(trace),
+    }
+    session["status"] = "trace-ready"
+    session["finishedAtUtc"] = utc_now()
+    atomic_json(session_path, session)
+    return session
+
+
+def open_agi(session_path: Path) -> dict[str, Any]:
+    session = load_session(session_path)
+    executable = Path(session["tool"]["path"])
+    if not executable.is_file():
+        raise ProfilingError("AgExecutableMissing", "The AGI executable recorded by this session is no longer present.")
+    try:
+        process = subprocess.Popen([str(executable)], cwd=str(executable.parent),
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, shell=False)
+    except OSError as exc:
+        raise ProfilingError("AgLaunchFailed", f"Could not launch AGI: {exc}") from exc
+    session["agiLaunch"] = {"startedAtUtc": utc_now(), "pid": process.pid,
+                            "mode": "GUI-only; no undocumented command-line arguments"}
+    atomic_json(session_path, session)
+    return session
+
+
+def cleanup_session(project_dir: Path | None, serial: str, session_path: Path) -> dict[str, Any]:
+    session = load_session(session_path)
+    if session.get("application", {}).get("packageName") is None:
+        raise ProfilingError("SessionApplicationMissing", "Session has no application identity.")
+    adb, _ = _toolchain_adb(project_dir)
+    result = restore_owned_settings(adb, serial, session)
+    atomic_json(session_path, session)
+    return {"sessionId": session["sessionId"], "cleanup": session["cleanup"], "settings": result}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="GPlatform host-side Android GPU profiling session manager.")
+    parser.add_argument("--project-dir", type=Path, help="Generated Android project used for locked SDK/ADB discovery.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    doctor = sub.add_parser("doctor", help="Validate AGI, one explicit ADB device, package installation and GPU metadata.")
+    doctor.add_argument("--serial", required=True)
+    doctor.add_argument("--package", required=True)
+    doctor.add_argument("--agi", type=Path)
+    doctor.add_argument("--agi-version")
+    begin = sub.add_parser("begin", help="Create a profile session; optional Vulkan validation-layer settings are journaled.")
+    for name in ("serial", "package", "output", "build-id", "export-id", "git-revision", "backend", "scenario-id"):
+        begin.add_argument("--" + name, required=True)
+    begin.add_argument("--agi", type=Path)
+    begin.add_argument("--agi-version")
+    begin.add_argument("--variant", choices=("debug", "profile", "release"), default="profile")
+    begin.add_argument("--configure-validation-layer", action="store_true")
+    begin.add_argument("--agi-layer-abi", default="arm64v8a")
+    complete = sub.add_parser("complete", help="Hash and bind an AGI trace to its profiling session.")
+    complete.add_argument("--session", type=Path, required=True)
+    complete.add_argument("--trace", type=Path, required=True)
+    complete.add_argument("--frame-index", type=int)
+    launch = sub.add_parser("open", help="Launch AGI GUI without undocumented command-line flags.")
+    launch.add_argument("--session", type=Path, required=True)
+    cleanup = sub.add_parser("cleanup", help="Restore only device settings still owned by this session.")
+    cleanup.add_argument("--serial", required=True)
+    cleanup.add_argument("--session", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "doctor":
+            result = preflight(args.project_dir, args.serial, args.package, args.agi, args.agi_version)
+        elif args.command == "begin":
+            result = begin_session(
+                project_dir=args.project_dir, serial=args.serial, package=args.package,
+                agi_path=args.agi, output=args.output, build_id=args.build_id,
+                export_id=args.export_id, git_revision=args.git_revision,
+                backend=args.backend, scenario_id=args.scenario_id, variant=args.variant,
+                agi_version=args.agi_version,
+                configure_validation_layer=args.configure_validation_layer,
+                agi_layer_abi=args.agi_layer_abi)
+        elif args.command == "complete":
+            result = complete_session(args.session, args.trace, args.frame_index)
+        elif args.command == "open":
+            result = open_agi(args.session)
+        else:
+            result = cleanup_session(args.project_dir, args.serial, args.session)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0
+    except (AdbError, ProfilingError, OSError, ValueError, KeyError, TypeError) as exc:
+        code = getattr(exc, "code", "ProfilingFailed")
+        stage = getattr(exc, "stage", "profiling")
+        print(json.dumps({"error": {"code": code, "stage": stage, "message": str(exc)}}, ensure_ascii=False), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
