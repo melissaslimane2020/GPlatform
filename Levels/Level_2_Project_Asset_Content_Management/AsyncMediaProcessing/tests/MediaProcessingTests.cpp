@@ -402,6 +402,23 @@ int main()
     Require(!snapshot.thumbnailPath.empty() && fs::is_regular_file(snapshot.thumbnailPath));
     Require(IsDecodablePng(snapshot.thumbnailPath));
 
+    // Exercise Media Foundation teardown after a late failure (the decoded sample
+    // has been locked and converted, but WIC cannot create the destination stream).
+    // A successful retry on the same backend proves startup/shutdown is balanced.
+    auto nativeBackend = GPlatform::Project::CreateDefaultMediaProcessingBackend();
+    std::atomic_bool notCancelled{false};
+    const auto missingOutput = root / L"missing-output-directory" / L"failed.png";
+    for (unsigned attempt = 0; attempt < 3; ++attempt)
+        Require(!nativeBackend->WriteVideoThumbnail(avi, missingOutput, notCancelled));
+    const auto recoveredThumbnail = root / L"Assets" / L"recovered-thumbnail.png";
+    for (unsigned attempt = 0; attempt < 3; ++attempt)
+    {
+        Require(nativeBackend->WriteVideoThumbnail(avi, recoveredThumbnail, notCancelled));
+        Require(IsDecodablePng(recoveredThumbnail));
+        fs::remove(recoveredThumbnail, error);
+        Require(!error);
+    }
+
     // Deterministic scheduler test: hold the first worker, enqueue three priorities,
     // then verify that ready jobs are dispatched Critical > High > Low.
     const auto schedulerRoot = root / L"Scheduler";
