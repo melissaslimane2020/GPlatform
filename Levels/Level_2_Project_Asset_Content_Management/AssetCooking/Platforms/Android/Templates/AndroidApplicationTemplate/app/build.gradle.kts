@@ -135,13 +135,23 @@ val verifyGPlatformNativeArtifacts = tasks.register("verifyGPlatformNativeArtifa
                 if (!library.toPath().startsWith(jniRoot.toPath()) || !library.isFile) {
                     throw GradleException("Declared native library is missing or escapes jniLibs: $abi/$name.")
                 }
-                val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(library.readBytes())
+                val messageDigest = java.security.MessageDigest.getInstance("SHA-256")
+                library.inputStream().buffered().use { stream ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        messageDigest.update(buffer, 0, count)
+                    }
+                }
+                val actualDigest = messageDigest.digest()
                     .joinToString("") { "%02x".format(it) }
+                if (!expectedFiles.add("$abi/$name")) {
+                    throw GradleException("Duplicate native library declaration: $abi/$name.")
+                }
                 if (actualDigest != digest) {
                     throw GradleException("Native library SHA-256 mismatch: $abi/$name.")
                 }
-                expectedFiles += "$abi/$name"
             }
         }
 
