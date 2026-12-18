@@ -77,6 +77,7 @@ class AndroidExporterTests(unittest.TestCase):
         ).hexdigest()
         self.manifest_path = self.root / "export.json"
         self.save()
+        self.real_install_gradle_wrapper = exporter._install_gradle_wrapper
         self.wrapper_patch = mock.patch.object(exporter, "_install_gradle_wrapper", side_effect=self.fake_install_wrapper)
         self.wrapper_patch.start()
 
@@ -482,7 +483,7 @@ class AndroidExporterTests(unittest.TestCase):
         cache = self.root / "cache/gradle-wrapper.jar"
         with mock.patch.object(exporter, "_wrapper_cache_path", return_value=cache), \
              mock.patch.object(exporter.urllib.request, "urlopen", return_value=io.BytesIO(payload)) as download:
-            info = exporter._install_gradle_wrapper(stage, SOURCE.parents[2] / "Templates/AndroidApplicationTemplate", lock)
+            info = self.real_install_gradle_wrapper(stage, SOURCE.parents[2] / "Templates/AndroidApplicationTemplate", lock)
         download.assert_called_once()
         self.assertEqual(info["jarSha256"], hashlib.sha256(payload).hexdigest())
         self.assertEqual((stage / "gradle/wrapper/gradle-wrapper.jar").read_bytes(), payload)
@@ -502,7 +503,7 @@ class AndroidExporterTests(unittest.TestCase):
         stage = self.root / "cached-wrapper-stage"
         with mock.patch.object(exporter, "_wrapper_cache_path", return_value=cache), \
              mock.patch.object(exporter.urllib.request, "urlopen", side_effect=AssertionError("verified cache must be reused")):
-            exporter._install_gradle_wrapper(stage, SOURCE.parents[2] / "Templates/AndroidApplicationTemplate", lock)
+            self.real_install_gradle_wrapper(stage, SOURCE.parents[2] / "Templates/AndroidApplicationTemplate", lock)
         self.assertEqual((stage / "gradle/wrapper/gradle-wrapper.jar").read_bytes(), payload)
 
     def test_wrapper_download_rejects_checksum_mismatch(self):
@@ -512,7 +513,7 @@ class AndroidExporterTests(unittest.TestCase):
         with mock.patch.object(exporter, "_wrapper_cache_path", return_value=self.root / "cache/gradle-wrapper.jar"), \
              mock.patch.object(exporter.urllib.request, "urlopen", return_value=io.BytesIO(payload)):
             with self.assertRaisesRegex(exporter.ExportError, "SHA-256 mismatch"):
-                exporter._install_gradle_wrapper(stage, SOURCE.parents[2] / "Templates/AndroidApplicationTemplate", lock)
+                self.real_install_gradle_wrapper(stage, SOURCE.parents[2] / "Templates/AndroidApplicationTemplate", lock)
 
     def test_rejects_traversal(self):
         self.manifest["assets"]["dependencies"][0]["path"] = "../outside.bin"
