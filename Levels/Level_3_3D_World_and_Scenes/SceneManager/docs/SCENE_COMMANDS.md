@@ -72,3 +72,10 @@ Only axes explicitly supplied are changed. Rotation values are in radians. Scale
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+
+## Command execution ordering, concurrency and cancellation
+
+Command batches are preflighted as a whole, then executed in the stable topological order produced by the command dependency graph. Source order is retained for conflicting writes to the same transform channel and around entity creation/reset operations. Independent scene objects can proceed concurrently; calls targeting the same `Scene` are serialized through a bounded lock-stripe table so preflight, mutation, and rollback cannot interleave between processor calls.
+
+The `Apply` overloads accept an optional pointer to an atomic cancellation flag. A caller may set the flag from another thread. The processor checks it between commands and immediately before commit. If observed, the active transaction rolls back created entities, the initial target state, and the original dirty flag. Cancellation after the final check is treated as arriving after the batch's commit point. This synchronization covers command-processor callers; direct concurrent mutation of the same `World` through unrelated APIs remains outside this contract.
