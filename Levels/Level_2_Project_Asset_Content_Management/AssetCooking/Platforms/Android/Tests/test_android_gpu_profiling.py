@@ -267,6 +267,7 @@ class ProfilingContracts(unittest.TestCase):
             self.assertEqual(result["buildId"], "a" * 24)
             self.assertEqual(result["sourceRevision"], "b" * 40)
             self.assertEqual(result["artifactSha256"], digest)
+            self.assertEqual(result["buildReportSha256"], agi.sha256_file(report_path))
             report["variant"] = "debug"
             report_path.write_text(json.dumps(report), encoding="utf-8")
             with self.assertRaises(agi.ProfilingError) as error:
