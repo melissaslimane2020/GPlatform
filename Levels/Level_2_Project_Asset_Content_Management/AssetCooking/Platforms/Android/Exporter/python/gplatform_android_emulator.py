@@ -51,8 +51,11 @@ def _atomic_json(path: Path, value: dict) -> None:
 
 
 def _run(args: list[str], timeout: int = 30, check: bool = True) -> subprocess.CompletedProcess:
+    command = args
+    if os.name == "nt" and Path(args[0]).suffix.lower() in (".bat", ".cmd"):
+        command = ["cmd.exe", "/d", "/c", subprocess.list2cmdline(args)]
     try:
-        result = subprocess.run(args, capture_output=True, text=True, errors="replace",
+        result = subprocess.run(command, capture_output=True, text=True, errors="replace",
                                 timeout=timeout, shell=False, check=False)
     except subprocess.TimeoutExpired as exc:
         raise EmulatorError("CommandTimeout", f"{Path(args[0]).name} timed out after {timeout}s", "Process") from exc
@@ -182,7 +185,7 @@ def _resolve_profile(sdk: Path, emulator: Path, profile: dict, avd_name: str | N
     config = _avd_config(selected) if selected in avds else None
     if config is not None:
         configured_abi = config.get("abi.type")
-        configured_image = config.get("image.sysdir.1", "").strip("/")
+        configured_image = config.get("image.sysdir.1", "").replace("\\", "/").strip("/")
         expected_dir = Path(image["path"]).relative_to(sdk).as_posix()
         if configured_abi and configured_abi != image["abi"]:
             raise EmulatorError("AvdAbiMismatch", f"AVD {selected} ABI {configured_abi} differs from profile {image['abi']}.", "Profile")
@@ -251,6 +254,37 @@ def _port_available(port: int) -> bool:
             sock.close()
 
 
+def _acquire_avd_lock(avd_name: str, session_id: str) -> Path:
+    root = _avd_home()
+    root.mkdir(parents=True, exist_ok=True)
+    lock_path = root / f".gplatform-{avd_name}.session-lock.json"
+    payload = json.dumps({"schema": "gplatform.android-avd-lock.v1",
+                          "avdName": avd_name, "sessionId": session_id,
+                          "pid": os.getpid(), "createdAtUtc": _utc()}) + "\n"
+    try:
+        descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError as exc:
+        raise EmulatorError("AvdSessionBusy", f"AVD {avd_name} is locked by another GPlatform session; inspect {lock_path} before manual stale-lock recovery.", "Ownership") from exc
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(payload)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return lock_path
+
+
+def _release_avd_lock(lock_path: Path, session_id: str) -> str:
+    if not lock_path.exists():
+        return "missing"
+    try:
+        record = json.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise EmulatorError("AvdLockUnreadable", f"Cannot verify AVD lock ownership: {exc}", "Cleanup") from exc
+    if not isinstance(record, dict) or record.get("schema") != "gplatform.android-avd-lock.v1" or record.get("sessionId") != session_id:
+        raise EmulatorError("AvdLockOwnershipMismatch", "AVD lock belongs to a different or unverifiable session; refusing to remove it.", "Cleanup")
+    lock_path.unlink()
+    return "released"
+
+
 def _choose_port(requested: int | None) -> int:
     candidates = [requested] if requested is not None else range(5554, 5683, 2)
     for port in candidates:
@@ -272,7 +306,7 @@ def _process_matches(pid: int, executable: str, avd: str, port: int) -> bool:
         elif os.name == "nt":
             query = "(Get-CimInstance Win32_Process -Filter 'ProcessId = %d').CommandLine" % pid
             result = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", query], timeout=10, check=False)
-            actual = shlex.split(result.stdout.strip(), posix=False) if result.stdout.strip() else []
+            actual = [item.strip('"') for item in shlex.split(result.stdout.strip(), posix=False)] if result.stdout.strip() else []
         else:
             result = _run(["ps", "-ww", "-p", str(pid), "-o", "command="], timeout=10, check=False)
             actual = shlex.split(result.stdout.strip()) if result.stdout.strip() else []
@@ -334,6 +368,7 @@ def start_session(sdk: Path, emulator: Path, profile: dict, *, avd_name: str | N
         command.append("-no-window")
     started = time.monotonic()
     session_id = str(uuid.uuid4())
+    avd_lock = _acquire_avd_lock(resolved["avdName"], session_id)
     log_path = session_file.with_suffix(session_file.suffix + ".emulator.log") if session_file else None
     log_stream = None
     try:
@@ -349,6 +384,7 @@ def start_session(sdk: Path, emulator: Path, profile: dict, *, avd_name: str | N
     except OSError as exc:
         if log_stream:
             log_stream.close()
+        _release_avd_lock(avd_lock, session_id)
         raise EmulatorError("EmulatorStartFailed", f"Cannot start Emulator: {exc}", "Starting") from exc
     finally:
         if log_stream:
@@ -357,6 +393,7 @@ def start_session(sdk: Path, emulator: Path, profile: dict, *, avd_name: str | N
               "profileId": resolved["profileId"], "avdName": resolved["avdName"],
               "process": {"pid": process.pid, "executable": str(emulator), "port": selected_port,
                           "command": command, "ownedBySession": True},
+              "avdLock": {"path": str(avd_lock), "sessionId": session_id},
               "device": {"serial": serial, "serialRef": hashlib.sha256(serial.encode()).hexdigest()[:16]},
               "emulator": {"version": None, "host": platform.platform()},
               "systemImage": resolved["systemImage"], "graphics": {
@@ -397,6 +434,10 @@ def start_session(sdk: Path, emulator: Path, profile: dict, *, avd_name: str | N
                 process.wait(timeout=5)
             except (OSError, ProcessLookupError):
                 pass
+        try:
+            _release_avd_lock(avd_lock, session_id)
+        except EmulatorError:
+            pass
         raise
 
 
@@ -428,12 +469,24 @@ def stop_session(session_file: Path, *, timeout: int = 20) -> dict:
                 os.killpg(pid, signal.SIGKILL)
     except (OSError, ProcessLookupError) as exc:
         raise EmulatorError("EmulatorStopFailed", f"Unable to stop owned Emulator process: {exc}", "Cleanup") from exc
+    lock = record.get("avdLock", {})
+    lock_status = "not-recorded"
+    if isinstance(lock, dict) and isinstance(lock.get("path"), str) and lock.get("sessionId") == record.get("sessionId"):
+        try:
+            lock_status = _release_avd_lock(Path(lock["path"]), record["sessionId"])
+        except EmulatorError as exc:
+            record["status"] = "stopped-cleanup-incomplete"
+            record.setdefault("cleanup", {}).update({"process": "stopped-owned-process", "avdLock": "ownership-conflict", "error": str(exc)})
+            record["finishedAtUtc"] = _utc()
+            _atomic_json(session_file, record)
+            raise
     record["status"] = "stopped"
-    record.setdefault("cleanup", {})["process"] = "stopped-owned-process"
+    record.setdefault("cleanup", {}).update({"process": "stopped-owned-process", "avdLock": lock_status})
     record["finishedAtUtc"] = _utc()
     _atomic_json(session_file, record)
     return {"sessionId": record["sessionId"], "avdName": avd, "pid": pid,
-            "status": "stopped", "userdataDeleted": False, "adbServerStopped": False}
+            "status": "stopped", "avdLock": lock_status,
+            "userdataDeleted": False, "adbServerStopped": False}
 
 
 def inspect(project_dir: Path | None, catalog: Path) -> dict:
