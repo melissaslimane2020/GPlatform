@@ -29,13 +29,18 @@ jobs:
     timeout-minutes: 90
     env:
       ANDROID_ROOT: Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android
-      REPORT_DIR: ${{ github.workspace }}/.gplatform-android-readiness
+      REPORT_DIR: ${{ github.workspace }}/gplatform-android-readiness
     steps:
       - name: Checkout main source
         uses: actions/checkout@v4
         with:
           ref: main
           persist-credentials: false
+
+      - name: Prepare diagnostics output directory
+        if: always()
+        shell: bash
+        run: mkdir -p "$REPORT_DIR"
 
       - name: Set up locked JDK
         uses: actions/setup-java@v4
@@ -49,9 +54,13 @@ jobs:
           python-version: '3.11'
 
       - name: Set up Android SDK command-line tools
-        uses: android-actions/setup-android@v3
+        id: android-sdk
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Install locked Android packages
+        id: sdk-packages
         shell: bash
         run: |
           set -euo pipefail
@@ -151,6 +160,8 @@ jobs:
         if: always()
         shell: bash
         env:
+          SDK_SETUP_STATUS: ${{ steps.android-sdk.outcome || 'NOT RUN' }}
+          SDK_PACKAGES_STATUS: ${{ steps.sdk-packages.outcome || 'NOT RUN' }}
           TEST_STATUS: ${{ steps.python-tests.outputs.status || 'NOT RUN' }}
           NATIVE_STATUS: ${{ steps.native-build.outputs.status || 'NOT RUN' }}
         run: |
@@ -158,6 +169,8 @@ jobs:
           python "$ANDROID_ROOT/Tests/android_platform_readiness.py" \
             --repo-root "$GITHUB_WORKSPACE" \
             --output-dir "$REPORT_DIR" \
+            --sdk-setup-status "$SDK_SETUP_STATUS" \
+            --sdk-packages-status "$SDK_PACKAGES_STATUS" \
             --tests-status "$TEST_STATUS" \
             --native-build-status "$NATIVE_STATUS" \
             --toolchain-report "$REPORT_DIR/android-toolchain-report.json"
@@ -170,6 +183,8 @@ jobs:
             cat "$REPORT_DIR/android-platform-readiness.md"
             echo
             echo "### Execution details"
+            echo "- Android SDK setup: $SDK_SETUP_STATUS"
+            echo "- Android SDK packages: $SDK_PACKAGES_STATUS"
             echo "- Toolchain resolver: ${{ steps.toolchain.outputs.status || 'NOT RUN' }}"
             echo "- Python contract tests: $TEST_STATUS"
             echo "- NDK native build: $NATIVE_STATUS"
@@ -181,6 +196,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gplatform-android-platform-readiness-${{ github.run_number }}
-          path: ${{ github.workspace }}/.gplatform-android-readiness/
-          if-no-files-found: error
+          path: ${{ github.workspace }}/gplatform-android-readiness/
+          if-no-files-found: warn
           retention-days: 30
