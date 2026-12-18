@@ -67,7 +67,7 @@ def _sha256(path: Path) -> str:
 
 def _write_native_symbol_manifest(project: Path, report_dir: Path, artifact_report: dict,
                                    manifest: dict, variant: str, symbol_archive: Path | None,
-                                   selected_abis: list[str]) -> dict:
+                                   selected_abis: list[str], toolchain_metadata: dict) -> dict:
     source_revision = manifest.get("sourceRevision")
     require(isinstance(source_revision, str) and re.fullmatch(
         r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", source_revision) is not None,
@@ -79,7 +79,8 @@ def _write_native_symbol_manifest(project: Path, report_dir: Path, artifact_repo
         symbol_manifest = build_native_symbol_manifest(
             libraries_root, symbols_root, variant=variant,
             source_revision=source_revision, export_id=manifest["exportId"],
-            artifact_sha256=artifact_report["sha256"], abis=selected_abis)
+            artifact_sha256=artifact_report["sha256"], abis=selected_abis,
+            toolchain=toolchain_metadata)
     except (SymbolError, OSError, ValueError, KeyError) as exc:
         raise BuildError(f"Native symbol integrity gate failed: {exc}") from exc
     destination = report_dir / f"native-symbol-manifest-{variant}.json"
@@ -593,7 +594,9 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     native_symbol_report = _write_native_symbol_manifest(
         project, report_dir, artifact_report, manifest, variant,
         symbol_archives[0] if variant == "release" else None,
-        [abi] if abi else list(manifest["android"]["abis"]))
+        [abi] if abi else list(manifest["android"]["abis"]),
+        {name: resolver["buildPolicy"][name]["version"]
+         for name in ("agp", "gradle", "jdk", "ndk", "cmake")})
     symbols_report = {
         "status": "archive-found" if symbol_archives else
                   ("symbols-from-staged-unstripped-libraries" if variant in ("debug", "profile") else "missing"),
