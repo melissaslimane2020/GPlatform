@@ -1,5 +1,6 @@
 #include "GPlatform/Scene/SceneRecoverySystem.hpp"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
