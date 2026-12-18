@@ -137,13 +137,13 @@ namespace
     }
     std::string JsonString(const std::string& json, const char* key)
     {
-        const std::regex expression(std::string("\"") + key + R"("\s*:\s*"([^"]*)")");
+        const std::regex expression(std::string("\"") + key + R"rx("\s*:\s*"([^"]*)")rx");
         std::smatch match;
         return std::regex_search(json, match, expression) ? match[1].str() : std::string{};
     }
     bool JsonTrue(const std::string& json, const char* key)
     {
-        const std::regex expression(std::string("\"") + key + R"("\s*:\s*true\b)");
+        const std::regex expression(std::string("\"") + key + R"rx("\s*:\s*true\b)rx");
         return std::regex_search(json, expression);
     }
     std::size_t ArtifactCount(const std::string& json)
