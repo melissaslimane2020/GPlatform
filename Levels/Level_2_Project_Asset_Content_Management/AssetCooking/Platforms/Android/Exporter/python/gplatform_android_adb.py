@@ -400,7 +400,8 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
            min_sdk: int | None = None, export_id: str | None = None,
            build_id: str | None = None, variant: str,
            expected_cert_sha256: str | None = None, replace: bool = True,
-           log_capture: bool = True, timeout: int = 180) -> dict:
+           log_capture: bool = True, require_runtime_ready: bool = False,
+           timeout: int = 180) -> dict:
     session = str(uuid.uuid4())
     started = _utc()
     report: dict[str, Any] = {
@@ -410,7 +411,7 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         "stages": {"deviceAuthorized": False, "artifactValidated": False, "installSucceeded": False,
                    "installVerified": False, "launchRequested": False, "processObserved": False,
                    "activityResumed": "not-checked", "nativeRuntimeInitialized": "not-verified",
-                   "runtimeReady": False, "smokeTestPassed": False},
+                   "surfaceFramePresented": False, "runtimeReady": False, "smokeTestPassed": False},
         "logs": {"status": "not-started"}, "cleanup": {"status": "not-required"},
         "status": "created", "error": None
     }
@@ -419,6 +420,8 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
     log_size = [0]
     log_reader = None
     started_monotonic = time.monotonic()
+    if require_runtime_ready and not log_capture:
+        raise AdbError("RuntimeReadinessRequiresLogcat", "Runtime-ready deployment requires package-scoped Logcat capture.", stage="ValidatingDevice")
     try:
         adb, adb_record = _toolchain_adb(project_dir)
         version = _run([str(adb), "version"], timeout=12)
@@ -537,7 +540,27 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         report["stages"]["nativeRuntimeInitialized"] = "not-verified"
         report["stages"]["runtimeReady"] = False
         report["stages"]["smokeTestPassed"] = False
-        report["status"] = "process_started_runtime_unverified"
+        if require_runtime_ready:
+            readiness_deadline = time.monotonic() + min(max(timeout, 10), 90)
+            while time.monotonic() < readiness_deadline:
+                captured = b"".join(log_chunks)
+                surface_presented = b"GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED" in captured
+                runtime_ready = b"GPLATFORM_ANDROID_RUNTIME_READY" in captured
+                report["stages"]["surfaceFramePresented"] = surface_presented
+                report["stages"]["runtimeReady"] = runtime_ready
+                if surface_presented and runtime_ready:
+                    report["stages"]["nativeRuntimeInitialized"] = "ready-marker-observed"
+                    report["stages"]["activityResumed"] = "inferred-from-first-frame"
+                    report["stages"]["smokeTestPassed"] = True
+                    report["status"] = "runtime-ready"
+                    break
+                time.sleep(0.25)
+            if not report["stages"]["smokeTestPassed"]:
+                raise AdbError("RuntimeReadyTimeout",
+                    "Process started, but the host did not emit both first-surface-frame and runtime-ready markers.",
+                    stage="WaitingForRuntimeReady")
+        else:
+            report["status"] = "process_started_runtime_unverified"
     except AdbError as exc:
         report["status"] = "failed"
         report["error"] = {"code": exc.code, "stage": exc.stage, "message": str(exc)}
@@ -647,6 +670,7 @@ def main(argv=None) -> int:
     deploy_p.add_argument("--report", type=Path, required=True)
     deploy_p.add_argument("--no-replace", action="store_true")
     deploy_p.add_argument("--no-logcat", action="store_true")
+    deploy_p.add_argument("--require-runtime-ready", action="store_true", help="Wait for the GPlatform first-frame and runtime-ready Logcat markers.")
     deploy_p.add_argument("--timeout", type=int, default=180)
     stop_p = sub.add_parser("stop", help="Force-stop a named package on one explicit device.")
     stop_p.add_argument("--serial", required=True)
@@ -681,9 +705,9 @@ def main(argv=None) -> int:
                             min_sdk=args.min_sdk, export_id=args.export_id, build_id=args.build_id,
                             variant=args.variant, expected_cert_sha256=args.expected_cert_sha256,
                             replace=not args.no_replace, log_capture=not args.no_logcat,
-                            timeout=args.timeout)
+                            require_runtime_ready=args.require_runtime_ready, timeout=args.timeout)
             print(json.dumps(result, indent=2, ensure_ascii=False))
-            return 0 if result["status"] == "process_started_runtime_unverified" else 2
+            return 0 if result["status"] in ("process_started_runtime_unverified", "runtime-ready") else 2
         elif args.command == "stop":
             result = stop_application(adb, args.serial, args.package)
         elif args.command == "logs":
