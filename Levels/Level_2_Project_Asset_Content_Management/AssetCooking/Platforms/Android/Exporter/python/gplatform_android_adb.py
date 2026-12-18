@@ -244,6 +244,8 @@ def verify_apk_metadata(apk: Path, aapt2: Path, expected_package: str,
         raise AdbError("ApkMetadataUnreadable", "aapt2 could not read APK package metadata.", stage="ValidatingArtifact")
     if package.group(1) != expected_package:
         raise AdbError("PackageIdMismatch", f"APK package {package.group(1)} differs from expected {expected_package}.", stage="ValidatingArtifact")
+    if not package.group(2).isdigit() or int(package.group(2)) <= 0 or not package.group(3):
+        raise AdbError("ApkVersionInvalid", "APK versionCode must be positive and versionName must be non-empty.", stage="ValidatingArtifact")
     if not sdk:
         raise AdbError("ApkMinSdkUnavailable", "aapt2 did not report the APK minSdk.", stage="ValidatingArtifact")
     min_sdk = int(sdk.group(1))
@@ -325,7 +327,7 @@ def _pid(adb: Path, serial: str, package: str) -> str | None:
 def deploy(apk: Path, *, serial: str, package: str, component: str,
            expected_sha256: str, output: Path, project_dir: Path | None = None,
            min_sdk: int | None = None, export_id: str | None = None,
-           build_id: str | None = None, variant: str | None = None,
+           build_id: str | None = None, variant: str = "debug",
            expected_cert_sha256: str | None = None, replace: bool = True,
            log_capture: bool = True, timeout: int = 180) -> dict:
     session = str(uuid.uuid4())
@@ -389,7 +391,7 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         if requested_component != manifest_component:
             raise AdbError("LaunchComponentMismatch", f"Requested Activity {requested_component} differs from manifest launcher {manifest_component}.", stage="ValidatingArtifact")
         signature = verify_signature(apk, apksigner, java)
-        if variant not in (None, "debug", "profile", "release"):
+        if variant not in ("debug", "profile", "release"):
             raise AdbError("InvalidBuildVariant", "Build variant must be debug, profile or release.", stage="ValidatingArtifact")
         if variant == "release" and not expected_cert_sha256:
             raise AdbError("SigningCertificatePinRequired", "Release deployment requires the expected signing certificate SHA-256 from the export/build manifest.", stage="ValidatingArtifact")
@@ -569,7 +571,7 @@ def main(argv=None) -> int:
     deploy_p.add_argument("--min-sdk", type=int)
     deploy_p.add_argument("--export-id")
     deploy_p.add_argument("--build-id")
-    deploy_p.add_argument("--variant", choices=("debug", "profile", "release"))
+    deploy_p.add_argument("--variant", choices=("debug", "profile", "release"), required=True)
     deploy_p.add_argument("--expected-cert-sha256")
     deploy_p.add_argument("--report", type=Path, required=True)
     deploy_p.add_argument("--no-replace", action="store_true")
