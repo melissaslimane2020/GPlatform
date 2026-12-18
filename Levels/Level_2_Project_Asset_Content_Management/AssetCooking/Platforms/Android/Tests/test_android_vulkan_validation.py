@@ -154,6 +154,8 @@ class VulkanValidationSessionTests(unittest.TestCase):
                     return subprocess.CompletedProcess(["adb"], 0, "", "")
             if args[:2] == ("shell", "rm"):
                 return subprocess.CompletedProcess(["adb"], 0, "", "")
+            if args[:2] == ("shell", "pidof"):
+                return subprocess.CompletedProcess(["adb"], 1, "", "")
             if args[:2] == ("shell", "settings"):
                 operation, key = args[2], args[4]
                 if operation == "get":
