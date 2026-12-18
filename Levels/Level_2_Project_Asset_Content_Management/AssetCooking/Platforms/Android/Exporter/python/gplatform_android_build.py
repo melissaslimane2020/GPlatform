@@ -177,6 +177,49 @@ def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str
     return {"applicationId": package_match.group(1), "permissions": actual_permissions,
             "leastPrivilegePolicy": "exact-match"}
 
+def _discover_gradle_artifact(project: Path, *, kind: str, variant: str, abi: str | None) -> Path:
+    """Resolve the artifact through AGP's public output-metadata.json, never a guessed filename."""
+    output_root = project / "app/build/outputs" / ("bundle" if kind == "aab" else "apk") / variant
+    metadata_path = output_root / "output-metadata.json"
+    require(metadata_path.is_file(), f"AGP output metadata is missing: {metadata_path}")
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise BuildError(f"Cannot parse AGP output metadata {metadata_path}: {exc}") from exc
+    expected_type = "AAB" if kind == "aab" else "APK"
+    artifact_type = metadata.get("artifactType", {})
+    require(artifact_type.get("type") == expected_type,
+            f"AGP metadata artifact type mismatch: expected {expected_type}, got {artifact_type.get('type')!r}")
+    require(metadata.get("variantName") == variant,
+            f"AGP metadata variant mismatch: expected {variant}, got {metadata.get('variantName')!r}")
+    elements = metadata.get("elements")
+    require(isinstance(elements, list) and elements, "AGP output metadata has no artifact elements")
+    matches = []
+    for element in elements:
+        if not isinstance(element, dict):
+            continue
+        filters = element.get("filters", [])
+        abi_filters = [item.get("value") for item in filters
+                       if isinstance(item, dict) and item.get("filterType") == "ABI"]
+        if abi and abi_filters and abi not in abi_filters:
+            continue
+        if abi and abi_filters and len(abi_filters) != 1:
+            continue
+        output_file = element.get("outputFile")
+        if not isinstance(output_file, str) or not output_file or Path(output_file).name != output_file:
+            continue
+        candidate = (output_root / output_file).resolve()
+        if output_root.resolve() not in candidate.parents or not candidate.is_file():
+            continue
+        if candidate.suffix.lower() != (".aab" if kind == "aab" else ".apk"):
+            continue
+        matches.append(candidate)
+    require(len(matches) == 1,
+            f"AGP metadata resolved {len(matches)} {kind.upper()} outputs for variant={variant}, abi={abi!r}; "
+            "select one explicit ABI/output instead of guessing.")
+    return matches[0]
+
+
 def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict,
                      tools: dict, env: dict, timeout: int) -> dict:
     require(artifact.is_file() and artifact.stat().st_size > 0, f"Expected {kind.upper()} artifact is missing or empty: {artifact}")
@@ -319,21 +362,16 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
                         "\n[stderr]\n" + process.stderr, encoding="utf-8")
     require(process.returncode == 0, f"Gradle task failed ({process.returncode}); full output: {log_path}\n" +
             (process.stderr or process.stdout)[-8000:])
-    output_root = project / "app/build/outputs" / ("bundle" if kind == "aab" else "apk") / variant
-    extension = ".aab" if kind == "aab" else ".apk"
-    candidates = sorted(p for p in output_root.rglob("*" + extension) if p.is_file()) if output_root.is_dir() else []
-    if abi:
-        filtered = [p for p in candidates if abi in p.name]
-        if filtered:
-            candidates = filtered
-    require(len(candidates) == 1, f"Expected exactly one {kind.upper()} artifact under {output_root}; found {len(candidates)}")
-    build_tools = components.get("android-sdk-build-tools", {}).get("resolvedPath")
+    artifact_path = _discover_gradle_artifact(project, kind=kind, variant=variant, abi=abi)
+    build_tools_component = components.get("android-sdk-build-tools", {})
+    build_tools = build_tools_component.get("resolvedPath")
     require(build_tools, "Resolved Android Build Tools path is missing")
-    tools = {name: str(Path(build_tools) / (name + (".exe" if os.name == "nt" else "")))
-             for name in ("apksigner", "zipalign", "aapt2")}
+    executable_paths = build_tools_component.get("executablePaths", {})
+    tools = {name: executable_paths.get(name) for name in ("apksigner", "zipalign", "aapt2")}
+    require(all(tools.values()), "Resolved Android Build Tools executable paths are incomplete")
     tools["jarsigner"] = str(Path(jdk) / "bin" / ("jarsigner.exe" if os.name == "nt" else "jarsigner"))
     tools["keytool"] = str(Path(jdk) / "bin" / ("keytool.exe" if os.name == "nt" else "keytool"))
-    artifact_report = inspect_artifact(candidates[0], kind=kind, project=project, manifest=manifest,
+    artifact_report = inspect_artifact(artifact_path, kind=kind, project=project, manifest=manifest,
                                        tools=tools, env=env, timeout=timeout)
     if variant == "release":
         expected = manifest["build"]["expectedSigningCertificateSha256"].lower()
