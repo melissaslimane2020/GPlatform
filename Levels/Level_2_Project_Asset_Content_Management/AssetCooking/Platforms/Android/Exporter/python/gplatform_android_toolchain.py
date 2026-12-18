@@ -529,7 +529,9 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         records.append(_record("android-gradle-plugin", True, lock["agp"]["version"], agp_version, build_script if build_text else None, "generated-project:build.gradle.kts", agp_ok,
             f"Use AGP {lock['agp']['version']} with Gradle {lock['gradle']['version']} and JDK {lock['jdk']['version']}; review the official compatibility matrix before changing any member."))
         records[-1]["verification"] = "Pinned AGP declaration and Gradle minimum checked; plugin/dependency repository blocks must exactly match the lock; successful Gradle sync/build is still required to resolve artifacts."
-        records.append(_record("android-gradle-repository-policy", True, lock["repositories"], repository_names if repository_blocks else None, settings_file if settings_text else None, "generated-project:settings.gradle.kts", repository_policy_ok,
+        repository_policy_expected = "pluginManagement=google; dependencyResolutionManagement=google,mavenCentral; insecureProtocol=false; mavenLocal=false"
+        repository_policy_detected = ";".join(",".join(names) for names in repository_names) if repository_blocks else None
+        records.append(_record("android-gradle-repository-policy", True, repository_policy_expected, repository_policy_detected, settings_file if settings_text else None, "generated-project:settings.gradle.kts", repository_policy_ok,
             "Regenerate the project from the locked template; use Google Maven only for plugins and Google Maven plus Maven Central for dependencies, with FAIL_ON_PROJECT_REPOS."))
         records[-1]["verification"] = "Repository blocks compared in order with the repository lock; this does not prove remote artifact availability."
         app_build = project_dir / "app/build.gradle.kts"
