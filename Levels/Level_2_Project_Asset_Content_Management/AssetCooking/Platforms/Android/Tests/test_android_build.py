@@ -89,7 +89,7 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                         apk, Path("aapt2"), expected_package="com.example.game",
                         expected_permissions=[], cwd=Path(temporary), env={}, timeout=10)
 
-    def test_aab_signature_verification_requires_strict_jarsigner_success(self):
+    def test_aab_signature_verification_extracts_certificate_fingerprint(self):
         with tempfile.TemporaryDirectory() as temporary:
             bundle = Path(temporary) / "game.aab"
             bundle.write_bytes(b"bundle")
