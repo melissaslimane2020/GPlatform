@@ -438,7 +438,7 @@ namespace GPlatform::Editor
             auto session = ReadPath(state.window, ValidationSessionEdit);
             if (session.empty())
             {
-                session = PickFile(state.window, L"JSON files (*.json)\\0*.json\\0All files (*.*)\\0*.*\\0\\0", L"json", true);
+                session = PickFile(state.window, L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json", true);
                 if (!session.empty()) WriteText(state.window, ValidationSessionEdit, session.wstring());
             }
             if (serial.empty() || package.empty() || lock.empty() || apk.empty() || session.empty())
@@ -635,13 +635,13 @@ namespace GPlatform::Editor
                 case CompareVisual: CompareVisual(*state); return 0;
                 case ValidationLockBrowse:
                     BrowsePath(window, ValidationLockEdit, false, L"Select reviewed Vulkan validation lock JSON",
-                        L"JSON files (*.json)\\0*.json\\0All files (*.*)\\0*.*\\0\\0", L"json"); return 0;
+                        L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
                 case ValidationApkBrowse:
                     BrowsePath(window, ValidationApkEdit, false, L"Select verified Khronos validation layer APK",
-                        L"Android packages (*.apk)\\0*.apk\\0All files (*.*)\\0*.*\\0\\0", L"apk"); return 0;
+                        L"Android packages (*.apk)\0*.apk\0All files (*.*)\0*.*\0\0", L"apk"); return 0;
                 case ValidationSessionBrowse:
                 {
-                    const auto path = PickFile(window, L"JSON files (*.json)\\0*.json\\0All files (*.*)\\0*.*\\0\\0", L"json", true);
+                    const auto path = PickFile(window, L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json", true);
                     if (!path.empty()) WriteText(window, ValidationSessionEdit, path.wstring());
                     return 0;
                 }
@@ -732,7 +732,7 @@ namespace GPlatform::Editor
         g_state->python = pythonExecutable;
         HWND window = CreateWindowExW(WS_EX_APPWINDOW, WindowClass,
             L"GPlatform Studio - Android Devices & Performance Analysis",
-            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1020, 850,
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 960,
             owner, nullptr, GetModuleHandleW(nullptr), g_state.get());
         if (!window)
         {
