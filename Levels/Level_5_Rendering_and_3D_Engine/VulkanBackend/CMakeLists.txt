@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(GPlatformAndroidGraphicsBackend LANGUAGES CXX)
+include(GNUInstallDirs)
 
 if(NOT ANDROID)
     message(FATAL_ERROR "VulkanBackend Android target requires the Android NDK toolchain.")
