@@ -55,6 +55,35 @@ or launch success proves driver validation or successful trace capture. APA's
 version remains unknown unless APA itself reports it through a documented
 interface.
 
+## Device screenshot and visual baseline workflow
+
+Level 2's `gplatform_android_adb.py screenshot` command captures the display
+from one explicit authorized ADB serial using `exec-out screencap -p`. It
+validates the PNG signature and dimensions, bounds the transfer, atomically
+writes the image, and reports its SHA-256 and dimensions. It does not clear
+Logcat or change device settings.
+
+```powershell
+python gplatform_android_adb.py --project-dir <generated-android-project> screenshot --serial <adb-serial> --output <workspace>/baseline.png
+python gplatform_android_adb.py --project-dir <generated-android-project> screenshot --serial <adb-serial> --output <workspace>/candidate.png
+python compare_android_visual_baseline.py --baseline <workspace>/baseline.png --candidate <workspace>/candidate.png --output <workspace>/visual-comparison.json --channel-threshold 8 --max-changed-percent 0.5
+```
+
+The comparator is dependency-free and validates PNG chunk CRCs, decoded-size
+limits and image dimensions. It supports non-interlaced 8-bit grayscale,
+grayscale-alpha, indexed, RGB and RGBA images. A different image size or
+malformed/truncated PNG is a hard error. The report binds both image hashes
+and includes changed-pixel percentage, mean absolute RGB error and p95
+maximum-channel delta. Exit code 0 means the configured pixel budget passed;
+exit code 3 means a visual regression; exit code 2 means comparison failed.
+
+For meaningful golden-image acceptance, hold device model, OS build, display
+density/resolution, orientation, scene, camera, animation state, UI state,
+lighting and capture timing constant. The initial threshold is a strict pixel
+budget, not perceptual similarity: it does not align images, mask dynamic
+regions or compute SSIM. Review diffs and approve the baseline explicitly.
+A visual pass does not imply performance or thermal stability.
+
 ## Prerequisites
 
 - A generated Android project whose SDK/ADB paths resolve through the reviewed
