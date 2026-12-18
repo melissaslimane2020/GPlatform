@@ -14,6 +14,7 @@ SPEC = importlib.util.spec_from_file_location("gplatform_android_gpu_profiling",
 agi = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
 import sys
+sys.path.insert(0, str(MODULE.parent))
 sys.modules[SPEC.name] = agi
 SPEC.loader.exec_module(agi)
 
