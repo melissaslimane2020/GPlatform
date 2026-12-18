@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from gplatform_android_toolchain import resolve_toolchain
-from gplatform_android_adb import _toolchain_adb, _adb, AdbError
+from gplatform_android_adb import _toolchain_adb, _adb, deploy as deploy_apk, AdbError
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 IMAGE_RE = re.compile(r"^system-images;android-(\d+);([A-Za-z0-9_.-]+);(arm64-v8a|x86_64|x86)$")
@@ -441,6 +441,70 @@ def start_session(sdk: Path, emulator: Path, profile: dict, *, avd_name: str | N
         raise
 
 
+def deploy_session(session_file: Path, *, apk: Path, expected_sha256: str,
+                   build_report: Path, package: str, activity: str,
+                   variant: str, report_path: Path, project_dir: Path | None = None,
+                   min_sdk: int | None = None, export_id: str | None = None,
+                   build_id: str | None = None, expected_cert_sha256: str | None = None,
+                   replace: bool = True, log_capture: bool = True,
+                   timeout: int = 180) -> dict:
+    try:
+        record = json.loads(session_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise EmulatorError("SessionRecordUnreadable", f"Cannot read Emulator session: {exc}", "Deployment") from exc
+    if not isinstance(record, dict) or record.get("schema") != SCHEMA:
+        raise EmulatorError("SessionRecordInvalid", "Session record schema is invalid.", "Deployment")
+    process = record.get("process", {})
+    device = record.get("device", {})
+    lock = record.get("avdLock", {})
+    if not isinstance(process, dict) or not isinstance(device, dict) or not isinstance(lock, dict):
+        raise EmulatorError("SessionOwnershipMissing", "Session is missing process, device or AVD-lock ownership metadata.", "Deployment")
+    pid, executable, avd, port = process.get("pid"), process.get("executable"), record.get("avdName"), process.get("port")
+    serial = device.get("serial")
+    if (process.get("ownedBySession") is not True or not isinstance(pid, int)
+            or not isinstance(executable, str) or not isinstance(avd, str)
+            or not isinstance(port, int) or not isinstance(serial, str)):
+        raise EmulatorError("SessionOwnershipMissing", "Session does not contain complete owned-device evidence.", "Deployment")
+    if not _process_matches(pid, executable, avd, port):
+        raise EmulatorError("OwnedEmulatorNotRunning", "The exact Emulator process recorded by this session is not running.", "Deployment")
+    if lock.get("sessionId") != record.get("sessionId") or not isinstance(lock.get("path"), str):
+        raise EmulatorError("AvdLockOwnershipMismatch", "Session does not own the AVD userdata lock.", "Deployment")
+    try:
+        lock_record = json.loads(Path(lock["path"]).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise EmulatorError("AvdLockUnreadable", f"Cannot verify AVD session lock: {exc}", "Deployment") from exc
+    if not isinstance(lock_record, dict) or lock_record.get("sessionId") != record.get("sessionId"):
+        raise EmulatorError("AvdLockOwnershipMismatch", "AVD userdata is not exclusively owned by this session.", "Deployment")
+    adb, _ = _toolchain_adb(project_dir)
+    state = _adb(adb, serial, "get-state", timeout=12).stdout.strip()
+    if state != "device":
+        raise EmulatorError("EmulatorDeviceOffline", f"Owned Emulator serial {serial} is not online in ADB.", "Deployment")
+    deployment = deploy_apk(apk, serial=serial, package=package, component=activity,
+                             expected_sha256=expected_sha256, output=report_path,
+                             build_report=build_report, project_dir=project_dir,
+                             min_sdk=min_sdk, export_id=export_id, build_id=build_id,
+                             variant=variant, expected_cert_sha256=expected_cert_sha256,
+                             replace=replace, log_capture=log_capture, timeout=timeout)
+    stages = deployment.get("stages", {})
+    record.setdefault("stages", {}).update({
+        "artifactInstalled": bool(stages.get("installSucceeded")),
+        "installVerified": bool(stages.get("installVerified")),
+        "activityLaunched": bool(stages.get("launchRequested")),
+        "runtimeReady": "NOT_RUN",
+        "testSuite": "NOT_RUN"})
+    record["deployment"] = {"status": deployment.get("status"),
+                             "reportPath": str(report_path),
+                             "deploymentSessionId": deployment.get("deploymentSessionId")}
+    record["status"] = ("deployed-process-unverified"
+                         if deployment.get("status") == "process_started_runtime_unverified"
+                         else "deployment-failed")
+    _atomic_json(session_file, record)
+    return {"sessionId": record.get("sessionId"), "serial": serial,
+            "deploymentStatus": deployment.get("status"),
+            "runtimeReady": "NOT_RUN", "testSuite": "NOT_RUN",
+            "reportPath": str(report_path)}
+
+
 def stop_session(session_file: Path, *, timeout: int = 20) -> dict:
     try:
         record = json.loads(session_file.read_text(encoding="utf-8"))
@@ -520,6 +584,22 @@ def main(argv=None) -> int:
     start.add_argument("--headless", action="store_true", default=None)
     start.add_argument("--timeout", type=int, default=240)
     start.add_argument("--session-file", type=Path, required=True)
+    deploy = sub.add_parser("deploy", help="Install and launch a verified APK on the Emulator owned by a session.")
+    deploy.add_argument("--session-file", type=Path, required=True)
+    deploy.add_argument("--apk", type=Path, required=True)
+    deploy.add_argument("--sha256", required=True)
+    deploy.add_argument("--build-report", type=Path, required=True)
+    deploy.add_argument("--package", required=True)
+    deploy.add_argument("--activity", required=True)
+    deploy.add_argument("--variant", choices=("debug", "profile", "release"), required=True)
+    deploy.add_argument("--report", type=Path, required=True)
+    deploy.add_argument("--min-sdk", type=int)
+    deploy.add_argument("--export-id")
+    deploy.add_argument("--build-id")
+    deploy.add_argument("--expected-cert-sha256")
+    deploy.add_argument("--no-replace", action="store_true")
+    deploy.add_argument("--no-logcat", action="store_true")
+    deploy.add_argument("--timeout", type=int, default=180)
     stop = sub.add_parser("stop", help="Stop only the Emulator process proven to belong to a saved session.")
     stop.add_argument("--session-file", type=Path, required=True)
     stop.add_argument("--timeout", type=int, default=20)
@@ -527,6 +607,15 @@ def main(argv=None) -> int:
     try:
         if args.command == "stop":
             result = stop_session(args.session_file, timeout=args.timeout)
+        elif args.command == "deploy":
+            result = deploy_session(args.session_file, apk=args.apk,
+                                    expected_sha256=args.sha256, build_report=args.build_report,
+                                    package=args.package, activity=args.activity, variant=args.variant,
+                                    report_path=args.report, project_dir=args.project_dir,
+                                    min_sdk=args.min_sdk, export_id=args.export_id, build_id=args.build_id,
+                                    expected_cert_sha256=args.expected_cert_sha256,
+                                    replace=not args.no_replace, log_capture=not args.no_logcat,
+                                    timeout=args.timeout)
         else:
             sdk, emulator, _ = _resolve(args.project_dir)
             catalog = _profiles(args.catalog)
