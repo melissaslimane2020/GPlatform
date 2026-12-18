@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <variant>
 #include <vector>
+#include <thread>
+#include <atomic>
 #include <string>
 
 namespace
@@ -336,6 +338,121 @@ int main()
     const auto* restored = registry.FindByPath(L"Assets/nested/asset.bin");
     Require(restored && restored->id == stableId,
         "Restoring an asset at its original path did not preserve its GUID.");
+
+    // Snapshot indexes must remain coherent across repeated reindexing and
+    // path lookups must follow Windows' case-insensitive asset-path semantics.
+    const auto initialSnapshot = registry.CaptureSnapshot();
+    Require(initialSnapshot && initialSnapshot->assets.size() == initialSnapshot->byId.size() &&
+        initialSnapshot->assets.size() == initialSnapshot->byPath.size(),
+        "Registry snapshot indexes do not cover every discovered asset exactly once.");
+    const auto* caseInsensitiveLookup = registry.FindByPath(L"assets/NESTED/ASSET.BIN");
+    Require(caseInsensitiveLookup && caseInsensitiveLookup->id == stableId,
+        "Asset path reindexing did not normalize path identity consistently.");
+    const auto duplicateAssetPath = root / L"Assets" / L"nested" / L"asset-copy.bin";
+    WriteFile(duplicateAssetPath, "stable asset bytes");
+    Require(registry.Scan(root, L"Assets"),
+        "Registry failed to reindex a second asset with identical content.");
+    const auto duplicates = registry.FindDuplicatesBySha256(stableId);
+    Require(duplicates.size() == 1 &&
+        duplicates.front().relativePath.filename() == L"asset-copy.bin",
+        "SHA-256 duplicate lookup did not use the rebuilt snapshot index.");
+    const auto reindexedSnapshot = registry.CaptureSnapshot();
+    Require(reindexedSnapshot && reindexedSnapshot->assets.size() == reindexedSnapshot->byId.size() &&
+        reindexedSnapshot->assets.size() == reindexedSnapshot->byPath.size() &&
+        reindexedSnapshot->FindById(stableId) &&
+        reindexedSnapshot->FindByPath(L"Assets/nested/asset.bin"),
+        "A repeated scan published inconsistent ID/path indexes.");
+
+    // Concurrent scans from both the same registry and independent registry
+    // instances must serialize their durable index updates. Readers only use
+    // immutable snapshots while the writer generations are being replaced.
+    AssetRegistry concurrentRegistry;
+    std::atomic<bool> concurrentFailure{ false };
+    std::vector<std::thread> workers;
+    for (int worker = 0; worker < 4; ++worker)
+    {
+        workers.emplace_back([&, worker]
+        {
+            try
+            {
+                for (int iteration = 0; iteration < 4; ++iteration)
+                {
+                    AssetRegistry& target = (worker % 2 == 0) ? registry : concurrentRegistry;
+                    if (!target.Scan(root, L"Assets"))
+                    {
+                        concurrentFailure.store(true);
+                        return;
+                    }
+                    const auto view = target.CaptureSnapshot();
+                    if (!view || view->assets.size() != view->byId.size() ||
+                        view->assets.size() != view->byPath.size() ||
+                        !view->FindById(stableId) ||
+                        target.QueryAssets({}).empty())
+                    {
+                        concurrentFailure.store(true);
+                        return;
+                    }
+                    const auto* legacyLookup = target.FindById(stableId);
+                    if (!legacyLookup || legacyLookup->id != stableId)
+                    {
+                        concurrentFailure.store(true);
+                        return;
+                    }
+                }
+            }
+            catch (...) { concurrentFailure.store(true); }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    Require(!concurrentFailure.load(),
+        "Concurrent registry scans/readers observed a torn generation or lost identity.");
+
+    // Duplicate persisted GUIDs are an identity collision, not a recoverable
+    // overwrite. Reject the complete index and retain the last published view.
+    std::string validIndex;
+    {
+        std::ifstream input(root / L".gplatform-assets", std::ios::binary);
+        validIndex.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        Require(!validIndex.empty(), "Could not capture a valid index for collision recovery.");
+    }
+    const auto beforeCollision = registry.CaptureSnapshot();
+    const std::string collidingId = stableId;
+    {
+        std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
+        index << "# GPLATFORM_ASSET_INDEX 7\\n"
+            << std::quoted(beforeCollision->registryNamespace.projectId.value) << '\\n';
+        const auto writeRecord = [&](const char* pathValue)
+        {
+            index << std::quoted(std::string(pathValue)) << ' ' << std::quoted(collidingId)
+                << " 0 1 1 0 0 0 0 0 0 0 0 \"\" \"\" 0 0 \"\" 0 0 0 0\\n";
+        };
+        writeRecord("Assets/collision-a.bin");
+        writeRecord("Assets/collision-b.bin");
+        Require(static_cast<bool>(index), "Could not write duplicate-identity fixture.");
+    }
+    Require(!registry.Scan(root, L"Assets"),
+        "AssetRegistry silently accepted two paths claiming the same persistent GUID.");
+    const auto afterCollision = registry.CaptureSnapshot();
+    Require(afterCollision->generation == beforeCollision->generation &&
+        afterCollision->assets.size() == beforeCollision->assets.size() &&
+        afterCollision->FindById(stableId),
+        "A rejected identity collision replaced the last known-good in-memory generation.");
+    {
+        std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
+        index.write(validIndex.data(), static_cast<std::streamsize>(validIndex.size()));
+        Require(static_cast<bool>(index), "Could not restore the last known-good index fixture.");
+    }
+    const auto staleTemporary = root / L".gplatform-assets.interrupted.tmp";
+    WriteFile(staleTemporary, "partial transaction that must never be loaded");
+    Require(registry.Scan(root, L"Assets") &&
+        registry.FindById(stableId) != nullptr,
+        "Registry did not recover from an interrupted temporary index write.");
+    {
+        std::ifstream index(root / L".gplatform-assets", std::ios::binary);
+        std::string header;
+        Require(std::getline(index, header) && header == "# GPLATFORM_ASSET_INDEX 7",
+            "Recovery did not retain the last valid atomic index image.");
+    }
 
     // A persisted relative path is untrusted input. A traversal record must
     // invalidate the index rather than being accepted as a tombstone.
