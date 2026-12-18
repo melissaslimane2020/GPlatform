@@ -266,4 +266,4 @@ Level 10 therefore contains implemented and build-integrated Windows UI modules,
 
 ## Android game export workflow
 
-[AndroidGameExportUI](AndroidGameExportUI/README.md) is the Level 10 presentation/process boundary for Android export. It invokes the implemented Level 2 manifest-driven Gradle project generator, presents its machine-readable readiness report, and opens Android Studio only after explicit user action. The process contract is integrated; a native editor panel and end-to-end interactive workflow remain unimplemented and are not claimed as complete.
+[AndroidGameExportUI](AndroidGameExportUI/README.md) is the Level 10 presentation/process boundary for Android export. It invokes the implemented Level 2 manifest-driven Gradle project generator, presents its machine-readable readiness report, and opens Android Studio only after explicit user action. The menu-driven process workflow is integrated: package extraction, Android manifest composition, Gradle project generation and explicit Android Studio opening are available as separate actions.
