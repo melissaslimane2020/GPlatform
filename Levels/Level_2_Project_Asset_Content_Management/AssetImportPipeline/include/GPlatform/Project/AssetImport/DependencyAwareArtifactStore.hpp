@@ -10,6 +10,7 @@
 #include <stop_token>
 #include <vector>
 #include <unordered_map>
+#include <optional>
 
 namespace GPlatform::Project::AssetImport
 {
@@ -82,7 +83,7 @@ namespace GPlatform::Project::AssetImport
             std::uint32_t importerVersion,const ImportLimits& limits={}) const;
         [[nodiscard]] std::vector<std::string> FindInvalidatedDependents(
             const std::filesystem::path& changedRelativePath,
-            const std::unordered_map<std::string,std::uint32_t>& currentImporterVersions={},
+            const std::optional<std::unordered_map<std::string,std::uint32_t>>& currentImporterVersions=std::nullopt,
             const ImportLimits& limits={}) const;
         [[nodiscard]] ImportResult<std::vector<std::byte>> ReadArtifact(
             const std::string& assetId,const std::string& logicalName,
