@@ -34,10 +34,10 @@
         "memoryPssKb": {"type": "number", "exclusiveMinimum": 0},
         "thermalMaxC": {"type": "number", "minimum": -20, "maximum": 150},
         "batteryTempC": {"type": "number", "minimum": -20, "maximum": 150},
-        "gpuFrameTimeP95Ms": {"type": "number", "minimum": 0},
+        "gpuFrameTimeP95Ms": {"type": "number", "exclusiveMinimum": 0},
         "gpuBusyPercent": {"type": "number", "minimum": 0, "maximum": 100},
         "cpuBusyPercent": {"type": "number", "minimum": 0, "maximum": 100},
-        "batteryPowerMw": {"type": "number", "minimum": 0}
+        "batteryPowerMw": {"type": "number", "exclusiveMinimum": 0}
       }
     }
   }
