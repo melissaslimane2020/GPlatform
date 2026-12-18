@@ -247,6 +247,8 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User
 # Level 5's renderer and player targets are defined only after Runtime exists.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering
     ${CMAKE_CURRENT_BINARY_DIR}/ModelRendering)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Viewport3D
+    ${CMAKE_CURRENT_BINARY_DIR}/Viewport3D)
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer
     ${CMAKE_CURRENT_BINARY_DIR}/RuntimeRenderer)
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/DependencyGraph/Subsystems/integrations
@@ -269,7 +271,6 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User
 add_executable(GPlatform WIN32
     Scene/SceneCommandProcessor.cpp
     ../Levels/Level_1_Foundation/LoggingDiagnostics/integrations/editor/LogViewerWindow.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11Viewport.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackRuntime.cpp
     Platform/Windows/WinMain.cpp
 )
@@ -285,7 +286,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(GPlatform PRIVATE
-    GPlatformRuntime GPlatformEditorUI GPlatformWorldEditorWindow GPlatformAudioEditorWindow GPlatformScreenRecorder GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
+    GPlatformRuntime GPlatformEditorUI GPlatformWorldEditorWindow GPlatformAudioEditorWindow GPlatformScreenRecorder GPlatformViewport3D GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
     d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid ole32 uuid propsys
 )
 
