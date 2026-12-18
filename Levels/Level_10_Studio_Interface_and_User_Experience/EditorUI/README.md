@@ -43,3 +43,9 @@ The UI does not label the layer as active after provisioning. It explicitly
 states that runtime activation must be confirmed by querying the Level 5
 renderer validation status after Vulkan instance creation. The session JSON
 must be stored outside the generated project/source tree.
+
+The current editor controls cover archive verification, app-private layer
+provisioning, and reversible session cleanup. They do not yet provide runtime
+profile selection or a live diagnostics stream; the Level 5/6 runtime status
+API is available, but connecting it to the editor report view remains an
+acceptance item.
