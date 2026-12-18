@@ -386,6 +386,42 @@ int main()
         return 36;
     if (!typedFailureSync.UnregisterFrom(typedFailureScheduler)) return 37;
 
+    // Scoped subscriptions unregister on destruction and can be closed from
+    // a non-owner thread without touching dispatcher-owned containers.
+    SceneManager scopedScenes;
+    Scene& scopedScene = scopedScenes.NewScene(L"Scoped Subscription");
+    SystemScheduler scopedScheduler;
+    SceneRuntimeSynchronization scopedSync;
+    int scopedCalls = 0;
+    {
+        auto subscription = scopedSync.Subscribe("scoped-consumer",
+            [&scopedCalls](const World&, const SceneRuntimeSyncContext&) { ++scopedCalls; });
+        if (!subscription.IsOpen() || subscription.Id() == 0) return 39;
+        scopedScheduler.Update(scopedScene.world, 1.0f / 60.0f);
+        if (scopedCalls != 1 || scopedSync.Stats().consumers != 1) return 40;
+        std::thread closer([&subscription] { subscription.Close(); });
+        closer.join();
+        if (subscription.IsOpen()) return 41;
+    }
+    scopedScheduler.Update(scopedScene.world, 1.0f / 60.0f);
+    if (scopedCalls != 1 || scopedSync.Stats().consumers != 0 ||
+        !scopedSync.Diagnostics().consumers.empty()) return 42;
+
+    // Destruction is an idempotent close, and a closed registration releases
+    // its capacity before a replacement subscription is created.
+    {
+        auto temporary = scopedSync.Subscribe("temporary-consumer",
+            [](const World&, const SceneRuntimeSyncContext&) {});
+        if (!temporary) return 43;
+    }
+    if (scopedSync.Stats().consumers != 0) return 44;
+    auto replacement = scopedSync.Subscribe("replacement-consumer",
+        [](const World&, const SceneRuntimeSyncContext&) {});
+    if (!replacement || scopedSync.Stats().consumers != 1) return 45;
+    replacement.Close();
+    replacement.Close();
+    if (scopedSync.Stats().consumers != 0) return 46;
+
     std::cout << "Scene runtime synchronization tests passed.\n";
     return 0;
 }
