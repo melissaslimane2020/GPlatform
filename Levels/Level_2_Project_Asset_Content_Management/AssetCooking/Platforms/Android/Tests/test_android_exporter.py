@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-SOURCE = Path(__file__).parents[1] / "python" / "gplatform_android_exporter.py"
+SOURCE = Path(__file__).parents[1] / "Exporter" / "python" / "gplatform_android_exporter.py"
 spec = importlib.util.spec_from_file_location("android_exporter", SOURCE)
 exporter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(exporter)
