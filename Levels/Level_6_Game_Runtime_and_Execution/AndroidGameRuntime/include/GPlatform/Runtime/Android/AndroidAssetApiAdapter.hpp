@@ -29,9 +29,11 @@ inline void Close(void* asset) {
 // The returned table is value-only; it does not own the Level 2 asset store.
 // Destroy the store only after the runtime has released every open asset.
 [[nodiscard]] inline GpAndroidAssetApiV1 CreateAndroidAssetApiV1() noexcept {
+    const auto providerVersion = gplatform_android_assets_abi_version();
     return {
         static_cast<std::uint32_t>(sizeof(GpAndroidAssetApiV1)),
-        GPLATFORM_ANDROID_ASSET_API_V1,
+        providerVersion == GPLATFORM_ANDROID_ASSET_PROVIDER_ABI_V1
+            ? GPLATFORM_ANDROID_ASSET_API_V1 : 0u,
         &Open,
         &Size,
         &Read,
