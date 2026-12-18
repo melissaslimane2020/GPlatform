@@ -33,7 +33,7 @@ Scene Manager may consume this module's public API, but it must not contain a se
 ## Deletion contract
 
 - Use DestroyEntity(sceneId, entityId) for managed entity deletion. It rejects deletion while a live source holds a strong reference to that exact target instance, then removes every inbound and outbound reference after successful destruction.
-- Use RemoveAllForScene(sceneId) before permanently unregistering or destroying a scene. It removes references in both directions without taking ownership of the scene.
+- SceneManager automatically removes references in both directions when its active scene is replaced, reloaded, closed, or an owned scene instance is destroyed. External scene owners must call RemoveAllForScene(sceneId) before permanently unregistering or destroying a scene.
 - Direct calls to World::DestroyEntity and scene destruction that bypass these managed cleanup methods can leave records stale. ValidateAll() detects them and PruneUnresolved() removes them; lifecycle owners remain responsible for invoking cleanup or validation at their lifecycle boundary.
 
 ## GPlatform level architecture and canonical placement

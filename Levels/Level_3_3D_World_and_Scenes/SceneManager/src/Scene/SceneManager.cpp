@@ -82,8 +82,9 @@ namespace GPlatform::Scene
         m_editorSandboxBaseSceneId.clear();
         m_editorSandboxBaseGeneration = 0;
         m_editorSandboxBaseChangeCursor = 0;
+        (void)m_references.RemoveAllForScene(instanceId);
         (void)m_instancing.DestroyInstance(instanceId);
-        if (!ReplaceCurrentScene(std::move(candidate)))
+        if (!ReplaceCurrentScene(std::move(candidate))
         {
             if (error) *error = "The isolated scene could not be committed.";
             return false;
@@ -102,7 +103,10 @@ namespace GPlatform::Scene
     void SceneManager::ClearEditorSandbox() noexcept
     {
         if (!m_editorSandboxId.empty())
+        {
+            (void)m_references.RemoveAllForScene(m_editorSandboxId);
             (void)m_instancing.DestroyInstance(m_editorSandboxId);
+        }
         m_editorSandboxId.clear();
         m_editorSandboxBaseSceneId.clear();
         m_editorSandboxBaseGeneration = 0;
@@ -173,6 +177,7 @@ namespace GPlatform::Scene
             PublishClosed();
         }
         ClearEditorSandbox();
+        if (m_current) (void)m_references.RemoveAllForScene(m_current->id);
         m_current = std::move(next);
         m_currentPath.clear();
         ++m_generation;
@@ -208,6 +213,7 @@ namespace GPlatform::Scene
                 PublishClosed();
             }
             ClearEditorSandbox();
+            if (m_current) (void)m_references.RemoveAllForScene(m_current->id);
             m_current = std::move(candidate);
             m_currentPath = path;
             ++m_generation;
@@ -242,6 +248,7 @@ namespace GPlatform::Scene
         ClearEditorSandbox();
         Transition(SceneLifecycleState::Closing, "scene close started");
         PublishClosed();
+        (void)m_references.RemoveAllForScene(m_current->id);
         m_current.reset();
         m_currentPath.clear();
         ++m_generation;
@@ -312,6 +319,7 @@ namespace GPlatform::Scene
             ClearEditorSandbox();
             Transition(SceneLifecycleState::Closing, "current scene deactivation before reload");
             PublishClosed();
+            (void)m_references.RemoveAllForScene(m_current->id);
             m_current = std::move(candidate);
             ++m_generation;
             m_lastError.clear();
@@ -356,6 +364,7 @@ namespace GPlatform::Scene
         ClearEditorSandbox();
         Transition(SceneLifecycleState::Closing, "current scene deactivation before replacement");
         PublishClosed();
+        (void)m_references.RemoveAllForScene(m_current->id);
         candidate.dirty = true;
         *m_current = std::move(candidate);
         ++m_generation;
@@ -395,6 +404,7 @@ namespace GPlatform::Scene
                     "validated asynchronous scene is ready for activation");
             }
 
+            if (m_current) (void)m_references.RemoveAllForScene(m_current->id);
             m_current = std::move(next);
             m_currentPath = std::move(nextPath);
             ++m_generation;

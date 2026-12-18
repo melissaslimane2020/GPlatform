@@ -930,7 +930,7 @@ if(GPLATFORM_BUILD_TESTS)
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
     )
     target_compile_options(GPlatformSceneReferenceManagementTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformSceneReferenceManagementTests PRIVATE ole32)
+    target_link_libraries(GPlatformSceneReferenceManagementTests PRIVATE GPlatformRuntime ole32)
     add_test(NAME GPlatform.SceneReferenceManagement COMMAND GPlatformSceneReferenceManagementTests)
 endif()
 

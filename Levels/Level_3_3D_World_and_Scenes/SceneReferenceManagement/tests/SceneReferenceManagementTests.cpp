@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneReferenceManager.hpp"
+#include "GPlatform/Scene/SceneManager.hpp"
 
 #include <cstdlib>
 #include <string>
@@ -151,5 +152,53 @@ int main()
     Require(!staleSourceReferences.ValidateAll().IsValid());
     Require(staleSourceReferences.PruneUnresolved() == 1);
     Require(staleSourceReferences.Size() == 0);
+
+    // SceneManager owns the reference service and cleans references as part of
+    // its real scene-instance and active-scene destruction/replacement paths.
+    SceneManager sceneManager;
+    Scene& activeScene = sceneManager.NewScene();
+    const std::string activeSceneId = activeScene.id;
+    const EntityId activeEntity = activeScene.world.CreateEntity("Active Source");
+    std::string managedInstanceId;
+    Require(sceneManager.InstantiateSceneCopy(activeScene, managedInstanceId, &error));
+    Scene* managedInstance = sceneManager.GetSceneInstance(managedInstanceId);
+    Require(managedInstance != nullptr && !managedInstance->world.GetEntities().empty());
+    const EntityId managedTarget = managedInstance->world.GetEntities().front().id;
+    auto& managedReferences = sceneManager.GetSceneReferenceManager();
+    Require(managedReferences.Add(activeSceneId, activeEntity, managedInstanceId,
+        managedTarget, SceneReferenceStrength::Strong, "instance-target", &error));
+    Require(sceneManager.DestroySceneInstance(managedInstanceId));
+    Require(managedReferences.Size() == 0);
+
+    // Replacing the active scene invalidates every link into or out of its old World.
+    Scene& replacementSource = *sceneManager.GetCurrentScene();
+    const std::string replacedSceneId = replacementSource.id;
+    const EntityId replacedEntity = replacementSource.world.CreateEntity("Replaced Source");
+    std::string secondInstanceId;
+    Require(sceneManager.InstantiateSceneCopy(replacementSource, secondInstanceId, &error));
+    Scene* secondInstance = sceneManager.GetSceneInstance(secondInstanceId);
+    Require(secondInstance != nullptr && !secondInstance->world.GetEntities().empty());
+    Require(managedReferences.Add(replacedSceneId, replacedEntity, secondInstanceId,
+        secondInstance->world.GetEntities().front().id,
+        SceneReferenceStrength::Weak, "replacement-cleanup", &error));
+    (void)sceneManager.NewScene();
+    Require(managedReferences.Size() == 0);
+    Require(sceneManager.DestroySceneInstance(secondInstanceId));
+
+    // Closing the active scene also clears links before its World is released.
+    Scene* finalActive = sceneManager.GetCurrentScene();
+    Require(finalActive != nullptr);
+    const std::string finalSceneId = finalActive->id;
+    const EntityId finalEntity = finalActive->world.CreateEntity("Final Source");
+    std::string finalInstanceId;
+    Require(sceneManager.InstantiateSceneCopy(*finalActive, finalInstanceId, &error));
+    Scene* finalInstance = sceneManager.GetSceneInstance(finalInstanceId);
+    Require(finalInstance != nullptr && !finalInstance->world.GetEntities().empty());
+    Require(managedReferences.Add(finalSceneId, finalEntity, finalInstanceId,
+        finalInstance->world.GetEntities().front().id,
+        SceneReferenceStrength::Weak, "close-cleanup", &error));
+    sceneManager.Close();
+    Require(managedReferences.Size() == 0);
+    Require(sceneManager.DestroySceneInstance(finalInstanceId));
     return 0;
 }

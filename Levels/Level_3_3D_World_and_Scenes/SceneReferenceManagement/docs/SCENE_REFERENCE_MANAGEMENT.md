@@ -10,7 +10,7 @@ The public SceneReferenceManager API provides stable cross-scene entity referenc
 - Incoming/outgoing queries, lookup by reference ID, full validation, and stale-reference pruning are available.
 - A live strong source blocks deletion of the exact target instance through CanDeleteTarget; weak references never block. A stale source does not protect a target, and a stale target from a replaced World is not treated as the replacement entity.
 - DestroyEntity validates and destroys using the captured live entity handle, then removes all inbound and outbound links touching the deleted entity. A failed or blocked deletion leaves the entity and references unchanged.
-- RemoveAllForScene removes both inbound and outbound links for a scene. The scene owner must call it before permanently unregistering or destroying that scene.
+- SceneManager exposes the service through GetSceneReferenceManager and automatically removes both inbound and outbound links when an owned scene instance is destroyed or its active scene is replaced, reloaded, or closed. External scene owners must call RemoveAllForScene before permanently unregistering or destroying a scene.
 - Direct World::DestroyEntity calls and scene destruction that bypass these managed cleanup methods can leave stale records. ValidateAll detects them and PruneUnresolved removes them.
 - The manager stores no World or Entity pointers. Resolution always consults the injected resolver and validates the captured handles.
 

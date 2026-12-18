@@ -822,7 +822,7 @@ The implementation following the historical review baseline adds generation- and
 - Each reference captures source and target EntityHandle values at insertion. Resolution checks those handles with World::IsAlive, so replacing a scene World or reusing a numeric EntityId cannot make an old link resolve to a different entity.
 - Strong deletion protection is scoped to the exact target handle and requires a live source handle. A stale source no longer blocks deletion of an otherwise live target; a stale target cannot protect a replacement entity.
 - The managed entity-destruction path destroys through the live entity handle and removes all inbound and outbound links only after successful destruction.
-- RemoveAllForScene provides explicit inbound/outbound cleanup for permanent scene removal. The scene owner must invoke it before unregistering or destroying the scene.
+- SceneManager exposes the reference service and invokes RemoveAllForScene for its active-scene replacement/reload/close paths and owned scene-instance destruction. External scene owners must invoke the same cleanup before unregistering or destroying scenes.
 - Focused tests cover Strong versus Weak deletion behavior, entity cleanup, scene cleanup, and stale source/target references after World replacement while numeric entity IDs are reused.
 
 These changes do not add persistence, automatic lifecycle subscriptions, thread safety, or global interception of direct World::DestroyEntity calls. Those remain separate integration and architecture work. The root CMake test target was already registered and remains unchanged.

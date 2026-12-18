@@ -2,6 +2,7 @@
 #include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/SceneReferenceManager.hpp"
 #include "GPlatform/Scene/SceneDependencyGraph.hpp"
 #include "GPlatform/Scene/SceneInstancingSystem.hpp"
 #include "GPlatform/Scene/SceneProfiler.hpp"
@@ -88,6 +89,11 @@ namespace GPlatform::Scene
         [[nodiscard]] const SceneDependencyGraph& GetDependencyGraph() const noexcept
         { return m_dependencyGraph; }
 
+        [[nodiscard]] SceneReferenceManager& GetSceneReferenceManager() noexcept
+        { return m_references; }
+        [[nodiscard]] const SceneReferenceManager& GetSceneReferenceManager() const noexcept
+        { return m_references; }
+
         // Scene templates and instances are managed independently from the single
         // active editing scene, so multiple instances can coexist without scene swaps.
         [[nodiscard]] bool RegisterSceneTemplate(const std::string& templateId,
@@ -111,6 +117,7 @@ namespace GPlatform::Scene
         [[nodiscard]] bool DestroySceneInstance(const std::string& instanceId)
         {
             if (!m_instancing.DestroyInstance(instanceId)) return false;
+            (void)m_references.RemoveAllForScene(instanceId);
             m_profiler->ForgetScene(instanceId);
             return true;
         }
@@ -163,6 +170,7 @@ namespace GPlatform::Scene
         ScenePtr m_current{nullptr, SceneDeleter{&m_scenePool}};
         SceneDependencyGraph m_dependencyGraph;
         SceneInstancingSystem m_instancing;
+        SceneReferenceManager m_references;
         std::shared_ptr<SceneProfiler> m_profiler = std::make_shared<SceneProfiler>();
         std::string m_editorSandboxId;
         std::string m_editorSandboxBaseSceneId;

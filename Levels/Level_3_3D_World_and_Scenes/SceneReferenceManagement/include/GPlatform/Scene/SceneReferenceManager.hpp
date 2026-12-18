@@ -98,9 +98,13 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool Remove(const std::string& referenceId) noexcept
         {
+            // The caller may pass an ID obtained from All()/Find(); copy it before
+            // erase_if compacts the vector so the comparison never aliases storage
+            // that the erase operation is mutating.
+            const std::string stableId = referenceId;
             const auto oldSize = m_references.size();
             std::erase_if(m_references, [&](const SceneEntityReference& reference) {
-                return reference.id == referenceId;
+                return reference.id == stableId;
             });
             return oldSize != m_references.size();
         }
