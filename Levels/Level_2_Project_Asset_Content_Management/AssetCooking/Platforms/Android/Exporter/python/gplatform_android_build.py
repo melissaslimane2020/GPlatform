@@ -163,22 +163,41 @@ def _required_native_names(manifest: dict, abi: str) -> list[str]:
     return names
 
 def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str,
-                                expected_permissions: list[str], cwd: Path, env: dict, timeout: int) -> dict:
+                                expected_permissions: list[str], cwd: Path, env: dict, timeout: int,
+                                expected_min_sdk: int | None = None,
+                                expected_target_sdk: int | None = None) -> dict:
     result = _run([str(aapt2), "dump", "badging", str(apk)], cwd=cwd, env=env, timeout=timeout)
     output = result.stdout + result.stderr
     require(result.returncode == 0, "aapt2 could not inspect packaged APK manifest: " + output[-4000:])
-    package_match = re.search(r"^package: name='([^']+)'", output, re.MULTILINE)
-    require(package_match is not None, "aapt2 did not report the APK applicationId")
+    package_match = re.search(
+        r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']*)'", output, re.MULTILINE)
+    require(package_match is not None,
+            "aapt2 did not report applicationId, versionCode and versionName")
     require(package_match.group(1) == expected_package,
             f"Packaged applicationId mismatch: expected {expected_package}, got {package_match.group(1)}")
+    version_code = int(package_match.group(2))
+    version_name = package_match.group(3)
+    require(version_code > 0 and bool(version_name), "APK versionCode/versionName is invalid")
+    min_sdk_match = re.search(r"^sdkVersion:'([0-9]+)'", output, re.MULTILINE)
+    target_sdk_match = re.search(r"^targetSdkVersion:'([0-9]+)'", output, re.MULTILINE)
+    require(min_sdk_match is not None and target_sdk_match is not None,
+            "aapt2 did not report minSdk and targetSdk from the packaged manifest")
+    min_sdk, target_sdk = int(min_sdk_match.group(1)), int(target_sdk_match.group(1))
+    if expected_min_sdk is not None:
+        require(min_sdk == expected_min_sdk,
+                f"Packaged minSdk mismatch: expected {expected_min_sdk}, got {min_sdk}")
+    if expected_target_sdk is not None:
+        require(target_sdk == expected_target_sdk,
+                f"Packaged targetSdk mismatch: expected {expected_target_sdk}, got {target_sdk}")
     actual_permissions = sorted(set(re.findall(
         r"^uses-permission(?:-[^:]+)?: name='([^']+)'", output, re.MULTILINE)))
     expected = sorted(set(expected_permissions))
     require(actual_permissions == expected,
             f"APK permission policy mismatch: unexpected={sorted(set(actual_permissions) - set(expected))}, "
             f"missing={sorted(set(expected) - set(actual_permissions))}")
-    return {"applicationId": package_match.group(1), "permissions": actual_permissions,
-            "leastPrivilegePolicy": "exact-match"}
+    return {"applicationId": package_match.group(1), "versionCode": version_code,
+            "versionName": version_name, "minSdk": min_sdk, "targetSdk": target_sdk,
+            "permissions": actual_permissions, "leastPrivilegePolicy": "exact-match"}
 
 def _discover_gradle_artifact(project: Path, *, kind: str, variant: str, abi: str | None) -> Path:
     """Resolve the artifact through AGP's public output-metadata.json, never a guessed filename."""
@@ -297,6 +316,8 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             apk_manifest_policy = _verify_apk_manifest_policy(
                 artifact, Path(aapt2), expected_package=manifest["android"]["applicationId"],
                 expected_permissions=manifest["android"].get("permissions", []),
+                expected_min_sdk=manifest["android"].get("sdkPolicy", {}).get("minSdk"),
+                expected_target_sdk=manifest["android"].get("sdkPolicy", {}).get("targetSdk"),
                 cwd=project, env=env, timeout=timeout)
             native_paths = sorted(name for name in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so", name))
             runtime_manifest = "assets/gplatform/gplatform-runtime-manifest.json"
