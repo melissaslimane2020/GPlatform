@@ -42,9 +42,9 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
         require(isinstance(project.get(key), str) and project[key], f"Level 2 manifest {key} is missing")
     for key in ("exportId", "projectVersion", "entrySceneId", "runtime", "renderer", "android", "build", "nativeLibraries", "shaderArtifacts", "integration", "nativeArtifactsRoot", "shaderArtifactsRoot"):
         require(key in profile, f"Android profile field {key} is required")
-    if profile["build"].get("variant") == "release":
+    if profile["build"].get("variant") in ("profile", "release"):
         require(isinstance(profile.get("sourceRevision"), str) and re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", profile["sourceRevision"]),
-                "Release Android profile must include sourceRevision")
+                "Profile and Release Android exports must include the exact sourceRevision")
         require(isinstance(profile["build"].get("expectedSigningCertificateSha256"), str) and
                 re.fullmatch(r"[0-9a-fA-F]{64}", profile["build"]["expectedSigningCertificateSha256"]),
                 "Release Android profile must pin expectedSigningCertificateSha256")
