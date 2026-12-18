@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host-side, reproducible Vulkan GLSL -> SPIR-V cooking for GPlatform Android."""
 from __future__ import annotations
-import argparse, hashlib, json, os, platform, re, subprocess, sys, tempfile
+import argparse, hashlib, json, os, platform, re, subprocess, sys, tempfile, time
 from pathlib import Path, PurePosixPath
 
 HERE = Path(__file__).resolve().parent
@@ -136,6 +136,7 @@ def validate_spirv(validator, path, target, timeout):
     run([str(validator), "--target-env", target, str(path)], timeout, "spirv-val")
 
 def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root=None, cache_dir=None, optimize=False, timeout=None):
+    pipeline_started = time.perf_counter()
     lock = load_lock(lock_path)
     manifest_path = Path(manifest_path).resolve(strict=True)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -175,6 +176,8 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
     if cache_dir: cache_dir.mkdir(parents=True, exist_ok=True)
     seen, artifacts = set(), []
     for item in variants:
+        variant_started = time.perf_counter()
+        compile_duration = validation_duration = reflection_duration = optimization_duration = 0.0
         if not isinstance(item, dict): raise ShaderPipelineError("Shader variants must be objects")
         sid, stage = item.get("id"), item.get("stage")
         if not isinstance(sid, str) or not ID.fullmatch(sid) or sid in (".", "..") or sid.casefold() in seen:
@@ -218,20 +221,31 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
             except (OSError, ValueError): hit = False
         if hit:
             temp = cached
-            try: validate_spirv(validator, temp, lock["targetEnvironment"], timeout)
+            try:
+                validation_started = time.perf_counter()
+                validate_spirv(validator, temp, lock["targetEnvironment"], timeout)
+                validation_duration += (time.perf_counter() - validation_started) * 1000.0
             except ShaderPipelineError:
                 cached.unlink(missing_ok=True); meta.unlink(missing_ok=True); hit = False
         if not hit:
             fd, tmp = tempfile.mkstemp(prefix="." + sid + ".", suffix=".spv.tmp", dir=output_dir); os.close(fd)
             temp = Path(tmp)
             try:
+                compile_started = time.perf_counter()
                 run(args + ["-o", str(temp), str(source)], timeout, "glslc " + sid)
+                compile_duration += (time.perf_counter() - compile_started) * 1000.0
+                validation_started = time.perf_counter()
                 validate_spirv(validator, temp, lock["targetEnvironment"], timeout)
+                validation_duration += (time.perf_counter() - validation_started) * 1000.0
                 if optimize:
                     optimized = temp.with_suffix(".optimized.spv")
                     try:
+                        optimization_started = time.perf_counter()
                         run([str(optimizer), "-O", str(temp), "-o", str(optimized)], timeout, "spirv-opt " + sid)
+                        optimization_duration += (time.perf_counter() - optimization_started) * 1000.0
+                        validation_started = time.perf_counter()
                         validate_spirv(validator, optimized, lock["targetEnvironment"], timeout)
+                        validation_duration += (time.perf_counter() - validation_started) * 1000.0
                         os.replace(optimized, temp)
                     finally: optimized.unlink(missing_ok=True)
                 if cached and meta:
@@ -240,7 +254,9 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
             except Exception:
                 temp.unlink(missing_ok=True); raise
         try:
+            reflection_started = time.perf_counter()
             reflection_text = run([str(reflector), str(temp), "--reflect"], timeout, "spirv-cross " + sid)
+            reflection_duration += (time.perf_counter() - reflection_started) * 1000.0
             reflection = json.loads(reflection_text)
             if not isinstance(reflection, dict): raise ShaderPipelineError("SPIRV-Cross reflection must be a JSON object")
             atomic_write(dest, temp.read_bytes())
@@ -259,6 +275,11 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
             "dependencyHashes": {p.relative_to(root).as_posix(): digest(p) for p in deps},
             "reflection": reflection, "interfaceHash": reflection_hash, "path": dest.name, "sha256": digest(dest),
             "sizeBytes": dest.stat().st_size, "buildKey": key, "cacheHit": hit,
+             "compileDurationMs": round(compile_duration, 3),
+             "validationDurationMs": round(validation_duration, 3),
+             "reflectionDurationMs": round(reflection_duration, 3),
+             "optimizationDurationMs": round(optimization_duration, 3),
+             "durationMs": round((time.perf_counter() - variant_started) * 1000.0, 3),
             "optimization": "spirv-opt -O" if optimize else "none"}
         if optimize:
             artifact_record.update({"optimizer": "SPIRV-Tools spirv-opt",
@@ -268,7 +289,8 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
     result = {"schema": OUTPUT_SCHEMA, "buildManifest": str(manifest_path), "toolchainLock": str(Path(lock_path).resolve()),
               "ndkRevision": lock["ndkRevision"], "targetEnvironment": lock["targetEnvironment"],
               "spirvVersion": lock["spirvVersion"], "tools": tools, "artifactRoot": str(output_dir),
-              "artifacts": artifacts, "status": "validated"}
+              "artifacts": artifacts, "status": "validated",
+              "totalDurationMs": round((time.perf_counter() - pipeline_started) * 1000.0, 3)}
     if source_revision is not None:
         result["sourceRevision"] = source_revision
     return result
