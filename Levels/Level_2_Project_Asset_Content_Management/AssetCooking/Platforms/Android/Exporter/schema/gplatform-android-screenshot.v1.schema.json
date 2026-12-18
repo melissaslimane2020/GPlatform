@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/gplatform-android-screenshot.v1.schema.json",
+  "title": "Device-bound Android screenshot provenance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "image", "device", "serialRef", "capturedAtUtc"],
+  "properties": {
+    "schema": {"const": "gplatform.android-screenshot.v1"},
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "sizeBytes", "width", "height"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "sizeBytes": {"type": "integer", "minimum": 33},
+        "width": {"type": "integer", "minimum": 1, "maximum": 16384},
+        "height": {"type": "integer", "minimum": 1, "maximum": 16384}
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["manufacturer", "model", "androidRelease", "apiLevel", "abis", "hardware"],
+      "properties": {
+        "manufacturer": {"type": "string"},
+        "model": {"type": "string"},
+        "androidRelease": {"type": "string"},
+        "apiLevel": {"type": "integer", "minimum": 1},
+        "abis": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "hardware": {"type": "string"}
+      }
+    },
+    "serialRef": {"type": "string", "pattern": "^[a-f0-9]{16}$"},
+    "capturedAtUtc": {"type": "string", "format": "date-time"}
+  }
+}
