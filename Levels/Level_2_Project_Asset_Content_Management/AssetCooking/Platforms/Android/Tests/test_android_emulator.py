@@ -88,6 +88,12 @@ class EmulatorReadinessTests(unittest.TestCase):
                 emu._wait_guest(Path("adb"), "emulator-5554", 36, "x86_64", None, 1)
         self.assertEqual(caught.exception.code, "GuestAbiMismatch")
 
+    def test_acceleration_check_uses_hypervisor_text_not_numeric_accel_field(self):
+        result = subprocess.CompletedProcess([], 0, "accel:\n0\nKVM (version 12) is installed and usable.\naccel\n", "")
+        with mock.patch.object(emu, "_run", return_value=result):
+            report = emu._acceleration(Path("emulator"))
+        self.assertEqual(report["status"], "available")
+
     def test_port_must_be_even_and_in_supported_range(self):
         with mock.patch.object(emu, "_port_available", return_value=True):
             self.assertEqual(emu._choose_port(5556), 5556)
