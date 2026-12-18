@@ -102,6 +102,14 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
         self.assertTrue(build._variant_requires_debuggable("profile"))
         self.assertFalse(build._variant_requires_debuggable("release"))
 
+    def test_android_variant_application_ids_are_isolated(self):
+        self.assertEqual(build._variant_application_id("com.example.game", "debug"),
+                         "com.example.game.debug")
+        self.assertEqual(build._variant_application_id("com.example.game", "profile"),
+                         "com.example.game.profile")
+        self.assertEqual(build._variant_application_id("com.example.game", "release"),
+                         "com.example.game")
+
     def test_apk_manifest_policy_enforces_debuggable_flag_by_variant(self):
         with tempfile.TemporaryDirectory() as temporary:
             apk = Path(temporary) / "game.apk"
