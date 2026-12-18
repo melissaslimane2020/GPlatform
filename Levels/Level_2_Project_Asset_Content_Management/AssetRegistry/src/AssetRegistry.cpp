@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cwctype>
 #include <fstream>
 #include <iomanip>
 #include <iterator>
@@ -64,6 +65,53 @@ namespace GPlatform::Project
             const std::u8string encoded = value.generic_u8string();
             return std::string(reinterpret_cast<const char*>(encoded.data()), encoded.size());
         }
+
+        std::wstring PathKey(const std::filesystem::path& path)
+        {
+            auto key = path.lexically_normal().generic_wstring();
+            std::transform(key.begin(), key.end(), key.begin(),
+                [](wchar_t value) { return static_cast<wchar_t>(std::towlower(value)); });
+            return key;
+        }
+
+        bool IsValidAssetId(const std::string& value)
+        {
+            if (value.size() != 36) return false;
+            for (std::size_t i = 0; i < value.size(); ++i)
+            {
+                if (i == 8 || i == 13 || i == 18 || i == 23)
+                {
+                    if (value[i] != '-') return false;
+                }
+                else
+                {
+                    const auto ch = static_cast<unsigned char>(value[i]);
+                    if (!std::isxdigit(ch)) return false;
+                }
+            }
+            return true;
+        }
+
+        std::shared_ptr<std::mutex> ProjectScanMutex(const std::filesystem::path& canonicalRoot)
+        {
+            static std::mutex registryMutex;
+            static std::unordered_map<std::wstring, std::weak_ptr<std::mutex>> mutexes;
+            const auto key = PathKey(canonicalRoot);
+            std::lock_guard lock(registryMutex);
+            auto& weak = mutexes[key];
+            auto shared = weak.lock();
+            if (!shared)
+            {
+                shared = std::make_shared<std::mutex>();
+                weak = shared;
+            }
+            return shared;
+        }
+
+        // Legacy pointer-returning lookups retain an immutable generation per
+        // calling thread, preventing concurrent scans from invalidating results.
+        thread_local std::unordered_map<const AssetRegistry*,
+            std::shared_ptr<const AssetRegistrySnapshot>> legacyLookupSnapshots;
 
         bool IsSafeRelativePath(const std::filesystem::path& path)
         {
@@ -387,7 +435,7 @@ namespace GPlatform::Project
     {
         try
         {
-            const auto found = byPath.find(path.lexically_normal().generic_wstring());
+            const auto found = byPath.find(PathKey(path));
             return found == byPath.end() || found->second >= assets.size() ? nullptr : &assets[found->second];
         }
         catch (...) { return nullptr; }
@@ -401,6 +449,7 @@ namespace GPlatform::Project
 
     void AssetRegistry::Clear()
     {
+        std::lock_guard scanLock(m_scanMutex);
         std::unique_lock lock(m_mutex);
         m_assets.clear();
         ++m_generation;
@@ -423,7 +472,7 @@ namespace GPlatform::Project
         {
             const auto& asset = snapshot->assets[i];
             snapshot->byId.emplace(asset.id, i);
-            snapshot->byPath.emplace(asset.relativePath.lexically_normal().generic_wstring(), i);
+            snapshot->byPath.emplace(PathKey(asset.relativePath), i);
 
             if (asset.metadata.sha256.size() == 64)
             {
@@ -443,12 +492,15 @@ namespace GPlatform::Project
 
     bool AssetRegistry::Scan(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory)
     {
+        std::lock_guard scanLock(m_scanMutex);
         try
         {
             if (projectRoot.empty() || !IsSafeRelativePath(assetDirectory)) return false;
             std::error_code rootError;
             const auto canonicalProjectRoot = std::filesystem::canonical(projectRoot, rootError);
             if (rootError || !std::filesystem::is_directory(canonicalProjectRoot)) return false;
+            const auto projectMutex = ProjectScanMutex(canonicalProjectRoot);
+            std::lock_guard projectLock(*projectMutex);
             const auto normalizedAssetDirectory = assetDirectory.lexically_normal();
             const auto requestedAssetRoot = canonicalProjectRoot / normalizedAssetDirectory;
             std::filesystem::create_directories(requestedAssetRoot, rootError);
@@ -457,6 +509,7 @@ namespace GPlatform::Project
             if (rootError || !IsWithinDirectory(canonicalProjectRoot, root)) return false;
             const auto database = canonicalProjectRoot / L".gplatform-assets";
             std::unordered_map<std::wstring, KnownAsset> known;
+            std::unordered_map<std::string, bool> knownIds;
             RegistryNamespace registryNamespace{};
             std::error_code databaseError;
             const bool databaseExists = std::filesystem::exists(database, databaseError);
@@ -494,7 +547,8 @@ namespace GPlatform::Project
                     std::string path, id;
                     if (!(record >> std::quoted(path) >> std::quoted(id))) return false;
                     const auto storedPath = PathFromUtf8(path);
-                    if (!IsAssetRelativePath(normalizedAssetDirectory, storedPath)) return false;
+                    if (!IsAssetRelativePath(normalizedAssetDirectory, storedPath) ||
+                        !IsValidAssetId(id)) return false;
                     KnownAsset metadata{};
                     metadata.id = id;
                     unsigned storedType = 0;
@@ -503,7 +557,9 @@ namespace GPlatform::Project
                             ? static_cast<AssetType>(storedType) : AssetType::Unknown;
                         ReadMetadataTail(record, metadata.metadata, extendedMetadata, streamExtended);
                     }
-                    known.insert_or_assign(storedPath.lexically_normal().generic_wstring(), std::move(metadata));
+                    const auto key = PathKey(storedPath);
+                    if (!known.emplace(key, std::move(metadata)).second ||
+                        !knownIds.emplace(id, true).second) return false;
                 }
             }
 
@@ -514,6 +570,13 @@ namespace GPlatform::Project
             if (!registryNamespace.IsValid()) return false;
 
             std::vector<AssetRecord> discovered;
+            std::unordered_map<std::string, bool> assignedIds;
+            assignedIds.reserve(knownIds.size());
+            for (const auto& [id, unused] : knownIds)
+            {
+                (void)unused;
+                assignedIds.emplace(id, true);
+            }
             for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
             {
                 std::error_code entryError;
@@ -527,7 +590,7 @@ namespace GPlatform::Project
                 if (entryError || !IsWithinDirectory(root, canonicalEntry)) return false;
                 const auto relative = std::filesystem::relative(canonicalEntry, canonicalProjectRoot, entryError);
                 if (entryError || !IsAssetRelativePath(normalizedAssetDirectory, relative)) return false;
-                const auto key = relative.generic_wstring();
+                const auto key = PathKey(relative);
                 const auto it = known.find(key);
                 std::error_code metadataError;
                 const auto size = entry.file_size(metadataError);
@@ -562,8 +625,17 @@ namespace GPlatform::Project
                 // AssetRegistry is the sole content-identity owner and hashes current bytes.
                 assetMetadata.sha256 = ComputeSha256(entry.path());
 
-                discovered.push_back({it == known.end() ? Core::NewGuid() : it->second.id,
-                    relative, assetType, safeSize, timestamp, std::move(assetMetadata)});
+                std::string assetId;
+                if (it != known.end())
+                    assetId = it->second.id;
+                else
+                {
+                    do { assetId = Core::NewGuid(); }
+                    while (!IsValidAssetId(assetId) || assignedIds.find(assetId) != assignedIds.end());
+                    assignedIds.emplace(assetId, true);
+                }
+                discovered.push_back({std::move(assetId), relative, assetType, safeSize,
+                    timestamp, std::move(assetMetadata)});
             }
 
             // Canonical ordering makes the persistent index byte-stable across
@@ -641,16 +713,26 @@ namespace GPlatform::Project
 
     const AssetRecord* AssetRegistry::FindById(const std::string& id) const noexcept
     {
-        for (const auto& asset : m_assets) if (asset.id == id) return &asset;
-        return nullptr;
+        try
+        {
+            auto snapshot = CaptureSnapshot();
+            const auto* result = snapshot->FindById(id);
+            legacyLookupSnapshots[this] = std::move(snapshot);
+            return result;
+        }
+        catch (...) { return nullptr; }
     }
 
     const AssetRecord* AssetRegistry::FindByPath(const std::filesystem::path& path) const
     {
-        const auto normalized = path.lexically_normal();
-        for (const auto& asset : m_assets)
-            if (asset.relativePath.lexically_normal() == normalized) return &asset;
-        return nullptr;
+        try
+        {
+            auto snapshot = CaptureSnapshot();
+            const auto* result = snapshot->FindByPath(path);
+            legacyLookupSnapshots[this] = std::move(snapshot);
+            return result;
+        }
+        catch (...) { return nullptr; }
     }
 
     std::vector<AssetRecord> AssetRegistry::QueryAssets(const AssetQuery& query) const
@@ -663,8 +745,9 @@ namespace GPlatform::Project
         };
         const std::string needle = fold(query.searchText);
         std::vector<AssetRecord> result;
-        result.reserve(m_assets.size());
-        for (const auto& asset : m_assets)
+        const auto snapshot = CaptureSnapshot();
+        result.reserve(snapshot->assets.size());
+        for (const auto& asset : snapshot->assets)
         {
             if (query.type != AssetType::Unknown && asset.type != query.type) continue;
             if (!needle.empty())
@@ -717,12 +800,22 @@ namespace GPlatform::Project
 
     std::vector<AssetRecord> AssetRegistry::FindDuplicatesBySha256(const std::string& assetId) const
     {
-        const auto* selected = FindById(assetId);
+        const auto snapshot = CaptureSnapshot();
+        const auto* selected = snapshot->FindById(assetId);
         if (!selected || selected->metadata.sha256.size() != 64) return {};
+        std::string digest = selected->metadata.sha256;
+        for (auto& ch : digest)
+        {
+            const auto value = static_cast<unsigned char>(ch);
+            if (!std::isxdigit(value)) return {};
+            ch = static_cast<char>(std::tolower(value));
+        }
+        const auto* matches = snapshot->FindBySha256(digest);
+        if (!matches) return {};
         std::vector<AssetRecord> duplicates;
-        for (const auto& asset : m_assets)
-            if (asset.id != assetId && asset.metadata.sha256 == selected->metadata.sha256)
-                duplicates.push_back(asset);
+        for (const auto index : *matches)
+            if (index < snapshot->assets.size() && snapshot->assets[index].id != assetId)
+                duplicates.push_back(snapshot->assets[index]);
         return duplicates;
     }
 
@@ -730,7 +823,8 @@ namespace GPlatform::Project
         const std::string& id, const std::filesystem::path& projectRoot,
         Core::ResourceManager& resources) const
     {
-        const auto* asset = FindById(id);
+        const auto snapshot = CaptureSnapshot();
+        const auto* asset = snapshot->FindById(id);
         if (!asset || projectRoot.empty() || !IsSafeRelativePath(asset->relativePath)) return {};
         std::error_code pathError;
         const auto canonicalRoot = std::filesystem::canonical(projectRoot, pathError);
