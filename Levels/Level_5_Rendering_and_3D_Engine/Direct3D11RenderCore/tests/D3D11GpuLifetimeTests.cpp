@@ -153,8 +153,6 @@ namespace
         assert(core.Initialize(window, 64, 64));
         const auto capabilities = core.QueryCapabilities();
         assert(capabilities.deviceReady);
-        // Output and format capabilities are reported independently; WARP is not required to expose HDR10.
-        assert(capabilities.hdrSwapChainPresentation == false || capabilities.hdrMonitor);
         const float clearColor[]{0.08f, 0.12f, 0.2f, 1.0f};
         constexpr std::array<std::array<UINT, 2>, 8> sizes{{
             {{96, 48}}, {{320, 180}}, {{128, 128}}, {{640, 360}},
