@@ -26,7 +26,7 @@ class AndroidGradleContractTests(unittest.TestCase):
         self.assertNotIn('applicationIdSuffix = ".profile"', self.script)
         self.assertIn("isDebuggable = true", self.script)
         self.assertIn("isJniDebuggable = true", self.script)
-        self.assertIn('cppFlags += listOf("-O2", "-g")', self.script)
+        self.assertIn('cppFlags += listOf("-O2", "-g", "-DGPLATFORM_GPU_PROFILING=1")', self.script)
         self.assertIn('matchingFallbacks += listOf("release")', self.script)
 
     def test_native_integrity_gate_is_a_prebuild_dependency(self):
