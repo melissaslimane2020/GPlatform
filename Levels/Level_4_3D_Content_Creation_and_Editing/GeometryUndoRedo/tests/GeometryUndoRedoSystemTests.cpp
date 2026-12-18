@@ -12,6 +12,8 @@ namespace
 
 void* operator new(std::size_t size)
 {
+    if (size == 0)
+        size = 1;
     if (g_failNextAllocation)
     {
         g_failNextAllocation = false;
@@ -104,6 +106,26 @@ int main()
     Require(history.Size() == 1 && !history.CanRedo());
     Require(history.Undo(current) && Same(current, before));
     Require(history.Redo(current) && Same(current, branch));
+
+    // Failure while reserving the command vector must leave an empty
+    // history unchanged as well.
+    UndoRedoStack reserveFailure;
+    Mesh emptyBefore;
+    Mesh emptyAfter;
+    allocationFailed = false;
+    FailNextAllocation();
+    try
+    {
+        reserveFailure.Commit(emptyBefore, emptyAfter);
+    }
+    catch (const std::bad_alloc&)
+    {
+        allocationFailed = true;
+    }
+    Require(allocationFailed);
+    Require(reserveFailure.Size() == 0 && !reserveFailure.CanUndo() && !reserveFailure.CanRedo());
+    reserveFailure.Commit(emptyBefore, emptyAfter);
+    Require(reserveFailure.Size() == 1 && reserveFailure.CanUndo());
 
     UndoRedoStack commitFailure;
     Mesh state1 = before;
