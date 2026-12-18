@@ -291,22 +291,32 @@ def _java_version(java):
 
 
 def _cli_gradle_java_home(project_dir, env):
-    if project_dir:
-        for file in (project_dir / "gradle.properties", Path.home() / ".gradle/gradle.properties"):
-            props = _parse_local_properties(file)
-            value = props.get("org.gradle.java.home")
-            if value:
-                candidate = Path(value).expanduser()
-                if candidate.is_dir():
-                    return candidate.resolve(), f"gradle.properties:{file}"
+    """Resolve the Gradle client/launcher JVM, not the daemon JVM.
+
+    Gradle Daemon JVM criteria take precedence for the daemon. org.gradle.java.home
+    configures the daemon and must not be misreported as the JVM that launches Wrapper.
+    """
     if env.get("JAVA_HOME"):
         candidate = Path(env["JAVA_HOME"]).expanduser()
-        if candidate.is_dir():
-            return candidate.resolve(), "environment:JAVA_HOME"
+        # Preserve an invalid explicit override so readiness fails closed instead of
+        # silently selecting a different java executable from PATH.
+        return (candidate.resolve() if candidate.is_dir() else candidate), "environment:JAVA_HOME"
     java = shutil.which("java")
     if java:
         return Path(java).resolve().parent.parent, "PATH:java"
     return None, None
+
+
+def _gradle_daemon_jvm_criteria(project_dir, expected_version):
+    """Read the checked-in Gradle Daemon JVM criteria without executing Gradle."""
+    path = project_dir / "gradle/gradle-daemon-jvm.properties"
+    if not path.is_file():
+        return path, None, False
+    values = _parse_local_properties(path)
+    version = values.get("toolchainVersion")
+    # This lock deliberately has no toolchainUrl: no implicit JDK download is allowed.
+    has_download_url = any(key.startswith("toolchainUrl.") for key in values)
+    return path, version, version == str(expected_version) and not has_download_url
 
 
 def _android_studio_gradle_java_home(project_dir, env, studio):
@@ -487,7 +497,35 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     java_major = int(java_major_match.group(1)) if java_major_match else None
     jdk_ok = java_major == lock["jdk"]["runtimeMajor"]
     records.append(_record("gradle-jdk", True, lock["jdk"]["version"], java_version, java, java_source, jdk_ok,
-        f"Set JDK {lock['jdk']['version']} using org.gradle.java.home or JAVA_HOME for CLI builds."))
+        f"Set the locked JDK {lock['jdk']['version']} in JAVA_HOME for the Gradle client/Wrapper launcher."))
+    if java_home:
+        suffix = ".exe" if host["os"] == "windows" else ""
+        required_jdk_tools = ("javac", "jar", "javadoc", "jarsigner", "keytool")
+        missing_jdk_tools = [name for name in required_jdk_tools if not (java_home / "bin" / (name + suffix)).is_file()]
+        compiler_path = java_home / "bin" / ("javac" + suffix)
+        compiler_version = _run_version([str(compiler_path), "-version"],
+                                        [r"javac\\s+([0-9][^\\s]*)", r"([0-9][^\\s]*)"]) if compiler_path.is_file() else None
+        compiler_match = re.match(r"(\\d+)", compiler_version or "")
+        compiler_major = int(compiler_match.group(1)) if compiler_match else None
+        compiler_ok = not missing_jdk_tools and compiler_major == lock["jdk"]["runtimeMajor"]
+        records.append(_record("java-compiler-and-jdk-tools", True, lock["jdk"]["version"],
+            compiler_version, compiler_path if compiler_path.is_file() else java_home / "bin",
+            java_source, compiler_ok,
+            "Install a complete JDK (not a JRE); java, javac, jar, javadoc, jarsigner and keytool must exist, and javac must match the locked runtime major."))
+        records[-1]["verification"] = "JDK utility presence and javac feature version checked; vendor provenance and installer checksum are not inferred from an installed directory."
+        if missing_jdk_tools:
+            records[-1]["remediation"] += " Missing tools: " + ", ".join(missing_jdk_tools) + "."
+    else:
+        records.append(_record("java-compiler-and-jdk-tools", True, lock["jdk"]["version"], None, None,
+            java_source, False, "Install a complete JDK containing javac, jar, javadoc, jarsigner and keytool."))
+    if project_dir:
+        criteria_path, criteria_version, criteria_ok = _gradle_daemon_jvm_criteria(
+            project_dir, lock["jdk"]["runtimeMajor"])
+        records.append(_record("gradle-daemon-jvm-criteria", True,
+            str(lock["jdk"]["runtimeMajor"]), criteria_version, criteria_path,
+            "generated-project:gradle/gradle-daemon-jvm.properties", criteria_ok,
+            "Generate gradle/gradle-daemon-jvm.properties with toolchainVersion=17; omit toolchainUrl entries so the resolver never downloads a JDK implicitly."))
+        records[-1]["verification"] = "Gradle's native Daemon JVM criteria file is inspected; actual selected Daemon JVM is reported by the Wrapper at execution time."
     ide_java_home, ide_java_source = _android_studio_gradle_java_home(project_dir, env, studio)
     ide_java = ide_java_home / "bin" / ("java.exe" if host["os"] == "windows" else "java") if ide_java_home else None
     ide_java_version = _java_version(ide_java) if ide_java and ide_java.is_file() else None
