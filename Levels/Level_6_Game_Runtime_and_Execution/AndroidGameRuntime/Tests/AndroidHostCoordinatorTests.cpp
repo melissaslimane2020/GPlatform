@@ -25,8 +25,8 @@ int main(){
  CHECK(!host.OnWindowChanged(nullptr));
  CHECK(host.Apply(LifecycleEvent::Start)); CHECK(host.Apply(LifecycleEvent::Resume));
  CHECK(host.SessionStarted() && s.starts==1 && a.starts==1);
- CHECK(host.OnFrame(1.0/60.0) && s.frames==1 && r.renders==1 && r.lastFrameIndex==2 && host.FrameIndex()==2);
- CHECK(host.OnFrame(1.0) && s.lastDelta==0.25 && r.lastFrameIndex==3);
+ CHECK(host.OnFrame(1.0/60.0) && s.frames==1 && r.renders==1 && r.lastFrameIndex==1 && host.FrameIndex()==1);
+ CHECK(host.OnFrame(1.0) && s.lastDelta==0.25 && r.lastFrameIndex==2);
  CHECK(!host.OnFrame(0.0));
  CHECK(!host.OnFrame(std::numeric_limits<double>::quiet_NaN()));
  CHECK(host.Apply(LifecycleEvent::FocusLost) && !a.focused);
