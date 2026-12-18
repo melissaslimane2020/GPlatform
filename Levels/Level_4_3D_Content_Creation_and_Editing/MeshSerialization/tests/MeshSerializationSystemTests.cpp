@@ -96,6 +96,7 @@ int main()
     const auto meshPath=dir/"mesh.gpmesh",badPath=dir/"bad.gpmesh",legacyPath=dir/"legacy.gpmesh",migratedPath=dir/"migrated.gpmesh";
     std::string error;
     Mesh source=PrimitiveFactory::Cube(2.0f);source.name="System 41 compatibility and corruption";
+    source.vertices.front().normal={0.25f,0.5f,0.75f};
     Require(source.Validate());Require(MeshSerializer::Save(source,meshPath,&error));Require(error.empty());
 
     const auto bytes=ReadFile(meshPath);
@@ -125,6 +126,7 @@ int main()
         Require(std::equal(magic.begin(),magic.end(),newBytes.begin()));
         Mesh reload;Require(MeshSerializer::Load(reload,migratedPath,&error));
         Require(reload.name==source.name&&reload.faces.size()==source.faces.size()&&reload.Validate());
+        Require(ReadFile(legacyPath)==old); // Load/Save migration never rewrites the legacy source.
         auto truncated=old;truncated.resize(10);WriteFile(badPath,truncated);RequireFailurePreserves(badPath);
     }
 
@@ -136,6 +138,12 @@ int main()
     const auto vertexOffset=static_cast<std::size_t>(24+nameSize);
     WriteU32(hostile,vertexOffset,std::numeric_limits<std::uint32_t>::max());
     RefreshChecksum(hostile);WriteFile(badPath,hostile);RequireFailurePreserves(badPath);
+
+    // Non-finite geometry is rejected even when the attacker recomputes the checksum.
+    auto nonFinite=bytes;
+    const auto vertexDataOffset=vertexOffset+8;
+    WriteU32(nonFinite,vertexDataOffset,0x7fc00000u); // quiet NaN, IEEE-754 binary32
+    RefreshChecksum(nonFinite);WriteFile(badPath,nonFinite);RequireFailurePreserves(badPath);
 
     auto badIndex=bytes;
     const auto vertexCount=ReadU32(badIndex,vertexOffset);
