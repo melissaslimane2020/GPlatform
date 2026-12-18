@@ -388,6 +388,13 @@ def _launch_component(package: str, component: str) -> str:
     return package + "/" + _qualified_activity(package, activity)
 
 
+def _runtime_readiness_markers(log_data: bytes) -> dict[str, bool]:
+    return {
+        "surfaceFramePresented": b"GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED" in log_data,
+        "runtimeReady": b"GPLATFORM_ANDROID_RUNTIME_READY" in log_data,
+    }
+
+
 def _pid(adb: Path, serial: str, package: str) -> str | None:
     result = _adb(adb, serial, "shell", "pidof", package, timeout=8, check=False)
     value = result.stdout.strip()
@@ -543,9 +550,9 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         if require_runtime_ready:
             readiness_deadline = time.monotonic() + min(max(timeout, 10), 90)
             while time.monotonic() < readiness_deadline:
-                captured = b"".join(log_chunks)
-                surface_presented = b"GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED" in captured
-                runtime_ready = b"GPLATFORM_ANDROID_RUNTIME_READY" in captured
+                markers = _runtime_readiness_markers(b"".join(log_chunks))
+                surface_presented = markers["surfaceFramePresented"]
+                runtime_ready = markers["runtimeReady"]
                 report["stages"]["surfaceFramePresented"] = surface_presented
                 report["stages"]["runtimeReady"] = runtime_ready
                 if surface_presented and runtime_ready:
