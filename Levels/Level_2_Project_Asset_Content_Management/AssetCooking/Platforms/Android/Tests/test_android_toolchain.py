@@ -126,6 +126,12 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(components["gradle-jdk"]["resolutionSource"], "environment:JAVA_HOME")
         self.assertEqual(components["gradle-wrapper"]["detectedVersion"], "9.6.0")
         self.assertEqual(components["android-gradle-plugin"]["detectedVersion"], "9.4.0")
+        report_schema_path = EXPORTER.parent / "schema/gplatform-android-toolchain-report.v1.schema.json"
+        report_schema = json.loads(report_schema_path.read_text(encoding="utf-8"))
+        self.assertEqual(report_schema["properties"]["schema"]["const"], report["schema"])
+        self.assertTrue(set(report_schema["required"]).issubset(report))
+        component_required = set(report_schema["properties"]["components"]["items"]["required"])
+        self.assertTrue(all(component_required.issubset(item) for item in report["components"]))
         self.assertEqual(components["android-game-activity"]["detectedVersion"], "4.4.2")
         self.assertEqual(components["android-sdk-root"]["status"], "compatible")
         self.assertEqual(components["gradle-wrapper"]["hostOS"], resolver._host()["os"])
