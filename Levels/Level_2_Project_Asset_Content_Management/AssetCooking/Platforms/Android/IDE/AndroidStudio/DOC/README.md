@@ -26,6 +26,7 @@
 20. [19 - دليل Vulkan SDK وأدوات Shader: بناء SPIR-V والتحقق والتكامل الإنتاجي مع Level 2 وLevel 5](19_Vulkan_SDK_and_Android_Shader_Toolchain_Production_Guide.md)
 21. [20 - دليل Android GPU Inspector: تحليل أداء GPU والإطارات واكتشاف اختناقات الرسوميات والتكامل الإنتاجي مع GPlatform](20_Android_GPU_Inspector_Profiling_and_Production_Integration_Guide.md)
 21. [21 - دليل Vulkan Validation Layers: اكتشاف أخطاء Vulkan والتحقق من التزامن والموارد والتكامل الإنتاجي مع Android وGPlatform](21_Vulkan_Validation_Layers_Android_Production_Integration_Guide.md)
+22. [22 - دليل Android Studio Profiler: تحليل CPU والذاكرة والطاقة وربط القياسات بأداء ألعاب GPlatform](22_Android_Studio_Profiler_CPU_Memory_Power_Production_Guide.md)
 
 ## مبدأ أساسي
 
