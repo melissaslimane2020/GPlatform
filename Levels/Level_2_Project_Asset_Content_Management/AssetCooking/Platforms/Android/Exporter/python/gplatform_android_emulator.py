@@ -238,3 +238,123 @@ def _acceleration(emulator: Path) -> dict:
 def _port_available(port: int) -> bool:
     sockets = []
     try:
+        for candidate in (port, port + 1):
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sockets.append(sock)
+            sock.bind(("127.0.0.1", candidate))
+        return True
+    except OSError:
+        return False
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
+def _choose_port(requested: int | None) -> int:
+    candidates = [requested] if requested is not None else range(5554, 5683, 2)
+    for port in candidates:
+        if port < 5554 or port > 5682 or port % 2:
+            raise EmulatorError("InvalidEmulatorPort", "Emulator console port must be an even value from 5554 through 5682.", "Starting")
+        if _port_available(port):
+            return port
+        if requested is not None:
+            raise EmulatorError("EmulatorPortInUse", f"Emulator console/ADB port pair {port}/{port + 1} is already in use.", "Starting")
+    raise EmulatorError("NoEmulatorPortAvailable", "No free Emulator console/ADB port pair exists in 5554..5683.", "Starting")
+
+
+def _process_matches(pid: int, executable: str, avd: str, port: int) -> bool:
+    expected = [str(Path(executable).resolve()), "-avd", avd, "-port", str(port)]
+    try:
+        if sys.platform.startswith("linux"):
+            raw = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            actual = [x.decode("utf-8", "replace") for x in raw if x]
+        elif os.name == "nt":
+            query = "(Get-CimInstance Win32_Process -Filter 'ProcessId = %d').CommandLine" % pid
+            result = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", query], timeout=10, check=False)
+            actual = shlex.split(result.stdout.strip(), posix=False) if result.stdout.strip() else []
+        else:
+            result = _run(["ps", "-ww", "-p", str(pid), "-o", "command="], timeout=10, check=False)
+            actual = shlex.split(result.stdout.strip()) if result.stdout.strip() else []
+        return bool(actual and Path(actual[0]).resolve() == Path(expected[0]).resolve()
+                    and all(expected[i] in actual for i in (1, 2, 3, 4)))
+    except (OSError, ValueError, EmulatorError):
+        return False
+
+
+def _wait_guest(adb: Path, serial: str, expected_api: int, expected_abi: str,
+                process: subprocess.Popen | None, timeout: int) -> dict:
+    deadline = time.monotonic() + timeout
+    last = "ADB device not online"
+    while time.monotonic() < deadline:
+        if process is not None and process.poll() is not None:
+            raise EmulatorError("EmulatorExitedDuringBoot", f"Emulator process exited with code {process.returncode}: {last}", "Boot")
+        try:
+            state = _adb(adb, serial, "get-state", timeout=5, check=False).stdout.strip()
+            if state == "device":
+                boot = _adb(adb, serial, "shell", "getprop", "sys.boot_completed", timeout=5, check=False).stdout.strip()
+                api_text = _adb(adb, serial, "shell", "getprop", "ro.build.version.sdk", timeout=5, check=False).stdout.strip()
+                abi_text = _adb(adb, serial, "shell", "getprop", "ro.product.cpu.abi", timeout=5, check=False).stdout.strip()
+                if boot == "1":
+                    if not api_text.isdigit() or int(api_text) != expected_api:
+                        raise EmulatorError("GuestApiMismatch", f"Booted guest API {api_text!r} differs from required API {expected_api}.", "GuestValidation")
+                    if abi_text != expected_abi:
+                        raise EmulatorError("GuestAbiMismatch", f"Booted guest ABI {abi_text!r} differs from required ABI {expected_abi}.", "GuestValidation")
+                    return {"state": "device", "bootCompleted": True,
+                            "apiLevel": int(api_text), "primaryAbi": abi_text,
+                            "serial": serial}
+                last = f"ADB online; sys.boot_completed={boot!r}"
+            else:
+                last = f"ADB state={state!r}"
+        except AdbError as exc:
+            last = str(exc)
+        time.sleep(1)
+    raise EmulatorError("EmulatorBootTimeout", f"Guest did not become ready within {timeout}s: {last}", "Boot")
+
+
+def start_session(sdk: Path, emulator: Path, profile: dict, *, avd_name: str | None = None,
+                  port: int | None = None, headless: bool | None = None,
+                  timeout: int = 240, project_dir: Path | None = None,
+                  session_file: Path | None = None) -> dict:
+    resolved = _resolve_profile(sdk, emulator, profile, avd_name)
+    if session_file is not None and session_file.exists():
+        raise EmulatorError("SessionFileAlreadyExists", "Refusing to overwrite an existing Emulator ownership record.", "Ownership")
+    if not resolved["avdExists"]:
+        raise EmulatorError("AvdNotProvisioned", f"AVD {resolved['avdName']} does not exist. Run provision explicitly first.", "Profile")
+    selected_port = _choose_port(port)
+    serial = f"emulator-{selected_port}"
+    adb, adb_component = _toolchain_adb(project_dir)
+    devices = _adb(adb, None, "devices", "-l", timeout=15).stdout
+    if re.search(rf"^{re.escape(serial)}\s+device\b", devices, re.M):
+        raise EmulatorError("EmulatorSerialAlreadyOnline", f"Serial {serial} is already online; refusing to claim or stop a pre-existing device.", "Ownership")
+    command = [str(emulator), "-avd", resolved["avdName"], "-port", str(selected_port),
+               "-gpu", resolved["graphics"]["gpu"], "-no-snapshot-load", "-no-snapshot-save"]
+    is_headless = resolved["executionMode"] == "headless" if headless is None else bool(headless)
+    if is_headless:
+        command.append("-no-window")
+    started = time.monotonic()
+    session_id = str(uuid.uuid4())
+    log_path = session_file.with_suffix(session_file.suffix + ".emulator.log") if session_file else None
+    log_stream = None
+    try:
+        if log_path:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            log_stream = log_path.open("ab")
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
+                                   stdout=log_stream if log_stream else subprocess.DEVNULL,
+                                   stderr=subprocess.STDOUT if log_stream else subprocess.DEVNULL,
+                                   shell=False,
+                                   creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+                                   start_new_session=(os.name != "nt"))
+    except OSError as exc:
+        if log_stream:
+            log_stream.close()
+        raise EmulatorError("EmulatorStartFailed", f"Cannot start Emulator: {exc}", "Starting") from exc
+    finally:
+        if log_stream:
+            log_stream.close()
+    record = {"schema": SCHEMA, "sessionId": session_id, "createdAtUtc": _utc(),
+              "profileId": resolved["profileId"], "avdName": resolved["avdName"],
+              "process": {"pid": process.pid, "executable": str(emulator), "port": selected_port,
+                          "command": command, "ownedBySession": True},
+              "device": {"serial": serial, "serialRef": hashlib.sha256(serial.encode()).hexdigest()[:16]},
+              "emulator": {"version": None, "host": platform.platform()},
