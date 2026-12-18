@@ -202,7 +202,6 @@ bool MeshSerializer::Save(const Mesh& mesh,const std::filesystem::path& path,std
     if(path.empty()){SetError(error,"Mesh destination path is empty");return false;}
     try
     {
-        if(!mesh.Validate()){SetError(error,"Mesh geometry or topology is invalid");return false;}
         if(mesh.name.size()>MaxNameBytes||mesh.vertices.size()>MaxElements||mesh.faces.size()>MaxElements)
         {SetError(error,"Mesh exceeds GPMESH format limits");return false;}
         std::uint64_t polygonIndices=0,triangleIndices=0;
@@ -214,6 +213,8 @@ bool MeshSerializer::Save(const Mesh& mesh,const std::filesystem::path& path,std
             {SetError(error,"Mesh face data exceeds GPMESH format limits");return false;}
         if(!EstimateBudget(mesh.vertices.size(),mesh.faces.size(),polygonIndices,triangleIndices))
         {SetError(error,"Mesh exceeds the decoded memory budget");return false;}
+        // Bound the validation work before Mesh::Validate allocates its topology-checking sets and maps.
+        if(!mesh.Validate()){SetError(error,"Mesh geometry or topology is invalid");return false;}
 
         const std::uint64_t payloadSize=12ull+mesh.name.size()+
             static_cast<std::uint64_t>(mesh.vertices.size())*24ull+
