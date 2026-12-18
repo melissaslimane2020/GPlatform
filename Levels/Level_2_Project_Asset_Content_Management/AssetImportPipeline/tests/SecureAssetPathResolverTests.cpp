@@ -18,7 +18,7 @@
 #include <fstream>
 #include <string>
 #include <span>
-#include <thread>
+#include <thread>\n#include <unordered_map>
 namespace {
 class TemporaryDirectory final {
 public:
@@ -155,8 +155,19 @@ int main(){
  assert(dependencyStore.IsFresh("asset-model-001"));
  assert(dependencyStore.IsFresh("asset-model-001","gplatform.assimp.cir",1));
  assert(!dependencyStore.IsFresh("asset-model-001","gplatform.assimp.cir",2));
+ const std::unordered_map<std::string,std::uint32_t> upgradedImporter{{"gplatform.assimp.cir",2}};
+ const auto toolInvalidated=dependencyStore.FindInvalidatedDependents({},upgradedImporter);
+ assert(toolInvalidated.size()==1 && toolInvalidated.front()=="asset-model-001");
  const auto cachedScene=dependencyStore.ReadArtifact("asset-model-001","scene.cir");
  assert(cachedScene && cachedScene.value->size()==artifactA.size());
+ // A newly introduced transitive edge must invalidate even when the event
+ // names the new file, which is absent from the previous manifest's reverse graph.
+ WriteFile(root/"Assets"/"Textures"/"albedo-new.png","texture-new");
+ WriteFile(root/"Assets"/"Models"/"materials.mtl",
+  "newmtl surface\nmap_Kd ../Textures/albedo.png\nmap_Kd ../Textures/albedo-new.png\n");
+ const auto graphInvalidated=dependencyStore.FindInvalidatedDependents("Assets/Textures/albedo-new.png");
+ assert(graphInvalidated.size()==1 && graphInvalidated.front()=="asset-model-001");
+ assert(!dependencyStore.IsFresh("asset-model-001"));
  WriteFile(root/"Assets"/"Textures"/"albedo.png","texture-v2");
  const auto invalidated=dependencyStore.FindInvalidatedDependents("Assets/Textures/albedo.png");
  assert(invalidated.size()==1 && invalidated.front()=="asset-model-001");
