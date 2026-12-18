@@ -147,10 +147,27 @@ def _adb(adb: Path, serial: str | None, *args: str, timeout: int = 30,
     return _run(command, timeout=timeout, max_output=max_output, check=check)
 
 
-def capture_screenshot(adb: Path, serial: str, output: Path) -> dict:
+def capture_screenshot(adb: Path, serial: str, output: Path, scenario_id: str) -> dict:
     if not SERIAL_RE.fullmatch(serial or ""):
         raise AdbError("InvalidDeviceSerial", "Select one explicit ADB serial.", stage="ValidatingDevice")
+    if (not isinstance(scenario_id, str) or not scenario_id.strip() or len(scenario_id) > 160
+            or any(ord(character) < 32 for character in scenario_id)):
+        raise AdbError("InvalidScenario", "Screenshot scenario ID must contain 1..160 printable characters.", stage="ValidatingScreenshot")
     device = device_details(adb, serial)
+    display_dump = _adb(adb, serial, "shell", "dumpsys", "display", timeout=20, check=False).stdout
+    rotation_match = re.search(r"\\bmCurrentOrientation=(\\d+)", display_dump)
+    if not rotation_match:
+        rotation_result = _adb(adb, serial, "shell", "settings", "get", "system", "user_rotation", timeout=12, check=False)
+        rotation_match = re.fullmatch(r"\\s*([0-3])\\s*", rotation_result.stdout)
+    auto_rotation = _adb(adb, serial, "shell", "settings", "get", "system", "accelerometer_rotation",
+                          timeout=12, check=False).stdout.strip()
+    wm_size = _adb(adb, serial, "shell", "wm", "size", timeout=12, check=False).stdout.strip()
+    wm_density = _adb(adb, serial, "shell", "wm", "density", timeout=12, check=False).stdout.strip()
+    display = {
+        "rotation": int(rotation_match.group(1)) if rotation_match else None,
+        "accelerometerRotation": auto_rotation if auto_rotation in ("0", "1") else "unknown",
+        "wmSize": wm_size, "wmDensity": wm_density,
+    }
     command = [str(adb), "-s", serial, "exec-out", "screencap", "-p"]
     try:
         result = subprocess.run(command, capture_output=True, timeout=35, shell=False)
@@ -191,7 +208,7 @@ def capture_screenshot(adb: Path, serial: str, output: Path) -> dict:
         "image": {"path": destination.name, "sha256": image_hash, "sizeBytes": len(data),
                   "width": width, "height": height},
         "device": {key: value for key, value in device.items() if key != "serial"},
-        "serialRef": serial_ref, "capturedAtUtc": captured_at,
+        "serialRef": serial_ref, "scenarioId": scenario_id.strip(),\n        "display": display, "capturedAtUtc": captured_at,
     }
     sidecar_path = destination.with_name(destination.name + ".capture.json")
     sidecar_temporary = sidecar_path.with_name(sidecar_path.name + ".tmp")
@@ -801,6 +818,7 @@ def main(argv=None) -> int:
     screenshot_p = sub.add_parser("screenshot", help="Capture one explicit device's current display as a verified PNG.")
     screenshot_p.add_argument("--serial", required=True)
     screenshot_p.add_argument("--output", type=Path, required=True)
+    screenshot_p.add_argument("--scenario-id", required=True)
     details = sub.add_parser("device", help="Inspect one explicitly selected device.")
     details.add_argument("--serial", required=True)
     profile_deploy = sub.add_parser("deploy-profile", help="Deploy the exact APK from a verified Profile build report and require runtime-ready proof.")
@@ -850,7 +868,7 @@ def main(argv=None) -> int:
         if args.command == "devices":
             result = {"adbPath": str(adb), "devices": list_devices(adb)}
         elif args.command == "screenshot":
-            result = capture_screenshot(adb, args.serial, args.output)
+            result = capture_screenshot(adb, args.serial, args.output, args.scenario_id)
         elif args.command == "device":
             result = device_details(adb, args.serial)
         elif args.command == "deploy-profile":
