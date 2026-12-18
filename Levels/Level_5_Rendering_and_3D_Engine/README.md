@@ -408,3 +408,7 @@ corresponding modules already exist:
 ## Render-quality reference subsystem
 
 The sibling [RenderQuality module](./RenderQuality/README.md) supplies deterministic CPU reference calculations for linear HDR lighting, PCF shadow visibility, exposure, bloom, tone mapping, display encoding, and image-quality metrics. It is a numerical regression oracle, not a GPU render-pass implementation. The current D3D11 swap chain remains SDR; HDR output negotiation and GPU integration of lighting, shadows, and post-processing are not claimed until independently implemented and verified.
+
+## Cross-platform backend expansion
+
+The Android rendering ownership boundaries are documented in [VulkanBackend](VulkanBackend/README.md), [OpenGLESBackend](OpenGLESBackend/README.md), and [ShaderPipeline/Android](ShaderPipeline/Android/README.md). Vulkan is the preferred Android backend where device capabilities permit; OpenGL ES is a capability-checked fallback. These directories currently contain architecture contracts only. They are not registered build targets and do not claim working Android rendering.
