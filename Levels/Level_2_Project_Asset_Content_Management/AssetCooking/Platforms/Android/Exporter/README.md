@@ -36,7 +36,7 @@ ANDROID_STUDIO may point to the executable or installation directory. Otherwise 
 - roots.* are relative to the manifest directory; every artifact path is relative to its declared root.
 - Symlink resolution must remain within the declared root.
 - nativeLibraries ABI keys must exactly equal android.abis; every ABI must contain at least one native library.
-- Each native library declares role and ownerLevel: runtime/6, renderer/5, audio/7, platform/2.
+- Each native library declares a stable artifactId (identical across ABIs), its ABI-specific .so name/path, role and ownerLevel: runtime/6, renderer/5, audio/7, platform/2. Level 5 rendererArtifactIds, Level 6 runtimeArtifactIds and Level 7 audioArtifactIds must exactly match the role-specific artifactId set for every ABI.
 - Shader backend must equal the selected renderer backend.
 - Every asset/native/shader/project-content artifact has a SHA-256 digest; asset and project-content records also carry byte size. Asset records preserve dependency IDs; contentDocuments include Project.gproj, all scene documents and all timeline documents.
 - dependencyClosureSha256 is SHA-256 of UTF-8 bytes for newline-joined lexicographically sorted records. Each record is NUL-joined assetId, path, decimal sizeBytes, sha256, and comma-joined sorted dependency IDs.
