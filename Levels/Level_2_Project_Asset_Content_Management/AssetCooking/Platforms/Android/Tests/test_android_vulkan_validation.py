@@ -144,7 +144,8 @@ class VulkanValidationSessionTests(unittest.TestCase):
                     return subprocess.CompletedProcess(["adb"], 0 if run_as_ok else 1, "/data/user/0\n", "")
                 if tail[:1] == ("ls",):
                     return subprocess.CompletedProcess(["adb"], 0 if state["app_layer_exists"] else 1,
-                                                       validation.LAYER_LIBRARY if state["app_layer_exists"] else "", "")
+                        validation.LAYER_LIBRARY if state["app_layer_exists"] else "",
+                        "" if state["app_layer_exists"] else "ls: No such file or directory")
                 if tail[:1] == ("cp",):
                     state["app_layer_exists"] = True
                     return subprocess.CompletedProcess(["adb"], 0, "", "")
