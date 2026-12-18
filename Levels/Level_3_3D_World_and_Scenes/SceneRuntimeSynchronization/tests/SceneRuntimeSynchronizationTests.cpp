@@ -302,6 +302,87 @@ int main()
         return 27;
     if (!logSync.UnregisterFrom(logScheduler)) return 28;
 
+    // Cancellation is checked before invoking a callback and leaves its
+    // acknowledgement cursor untouched for a later retry or unregister.
+    SceneManager cancelledScenes;
+    Scene& cancelledScene = cancelledScenes.NewScene(L"Cancelled Consumer");
+    SystemScheduler cancelledScheduler;
+    SceneRuntimeSynchronization cancelledSync;
+    SceneRuntimeSynchronization::CancellationSource cancellationSource;
+    SceneRuntimeSynchronization::ConsumerOptions cancelledOptions;
+    cancelledOptions.cancellation = cancellationSource.Token();
+    cancellationSource.Cancel();
+    int cancelledCalls = 0;
+    (void)cancelledSync.RegisterConsumer("cancelled-consumer",
+        [&cancelledCalls](const World&, const SceneRuntimeSyncContext&)
+        {
+            ++cancelledCalls;
+        }, cancelledOptions);
+    (void)cancelledSync.RegisterWith(cancelledScheduler, cancelledScenes);
+    cancelledScheduler.Update(cancelledScene.world, 1.0f / 60.0f);
+    const auto cancelledDiagnostics = cancelledSync.Diagnostics();
+    if (cancelledCalls != 0 || cancelledSync.Stats().cancelledDeliveries != 1 ||
+        cancelledDiagnostics.consumers.size() != 1 ||
+        cancelledDiagnostics.consumers[0].lastFailureKind !=
+            SceneRuntimeSynchronization::FailureKind::Cancelled ||
+        cancelledDiagnostics.consumers[0].initialized)
+        return 32;
+    if (!cancelledSync.UnregisterFrom(cancelledScheduler)) return 33;
+
+    // Deadlines are cooperative for synchronous callbacks: a callback can
+    // inspect its deadline, and a callback that returns late is not acknowledged.
+    SceneManager deadlineScenes;
+    Scene& deadlineScene = deadlineScenes.NewScene(L"Deadline Consumer");
+    SystemScheduler deadlineScheduler;
+    SceneRuntimeSynchronization deadlineSync;
+    SceneRuntimeSynchronization::ConsumerOptions deadlineOptions;
+    deadlineOptions.timeout = std::chrono::milliseconds(1);
+    int deadlineCalls = 0;
+    bool deadlineWasVisible = false;
+    (void)deadlineSync.RegisterConsumer("deadline-consumer",
+        [&deadlineCalls, &deadlineWasVisible](const World&, const SceneRuntimeSyncContext& context)
+        {
+            ++deadlineCalls;
+            deadlineWasVisible = context.deadline.IsSet() &&
+                context.deadline.Remaining() > SceneRuntimeSyncDeadline::Clock::duration::zero();
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        }, deadlineOptions);
+    (void)deadlineSync.RegisterWith(deadlineScheduler, deadlineScenes);
+    deadlineScheduler.Update(deadlineScene.world, 1.0f / 60.0f);
+    const auto deadlineDiagnostics = deadlineSync.Diagnostics();
+    if (deadlineCalls != 1 || !deadlineWasVisible ||
+        deadlineSync.Stats().deadlineExceededDeliveries != 1 ||
+        deadlineDiagnostics.consumers.size() != 1 ||
+        deadlineDiagnostics.consumers[0].lastFailureKind !=
+            SceneRuntimeSynchronization::FailureKind::DeadlineExceeded ||
+        deadlineDiagnostics.consumers[0].initialized)
+        return 34;
+    if (!deadlineSync.UnregisterFrom(deadlineScheduler)) return 35;
+
+    // Typed failures preserve retryable/permanent classification independently
+    // of exception text and retain the unacknowledged delivery.
+    SceneManager typedFailureScenes;
+    Scene& typedFailureScene = typedFailureScenes.NewScene(L"Typed Consumer Failure");
+    SystemScheduler typedFailureScheduler;
+    SceneRuntimeSynchronization typedFailureSync;
+    (void)typedFailureSync.RegisterConsumer("permanent-failure-consumer",
+        [](const World&, const SceneRuntimeSyncContext&)
+        {
+            throw SceneRuntimeSyncConsumerFailure(
+                SceneRuntimeSynchronization::FailureKind::PermanentFailure,
+                "consumer rejected an unsupported payload");
+        });
+    (void)typedFailureSync.RegisterWith(typedFailureScheduler, typedFailureScenes);
+    typedFailureScheduler.Update(typedFailureScene.world, 1.0f / 60.0f);
+    const auto typedFailureDiagnostics = typedFailureSync.Diagnostics();
+    if (typedFailureSync.Stats().permanentConsumerFailures != 1 ||
+        typedFailureDiagnostics.consumers.size() != 1 ||
+        typedFailureDiagnostics.consumers[0].lastFailureKind !=
+            SceneRuntimeSynchronization::FailureKind::PermanentFailure ||
+        typedFailureDiagnostics.consumers[0].healthy)
+        return 36;
+    if (!typedFailureSync.UnregisterFrom(typedFailureScheduler)) return 37;
+
     std::cout << "Scene runtime synchronization tests passed.\n";
     return 0;
 }
