@@ -528,7 +528,6 @@ namespace GPlatform::Scene
             case SceneRuntimeSyncFailureKind::RetryableFailure:
             case SceneRuntimeSyncFailureKind::ConsumerException:
             case SceneRuntimeSyncFailureKind::NonStandardException:
-            case SceneRuntimeSyncFailureKind::SnapshotFailure:
                 Increment(m_stats.retryableConsumerFailures);
                 break;
             default:
