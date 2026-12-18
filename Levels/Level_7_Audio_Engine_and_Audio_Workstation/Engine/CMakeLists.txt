@@ -82,6 +82,7 @@ if(ANDROID)
     target_compile_features(GPlatformAndroidAudio PRIVATE cxx_std_20)
     target_link_libraries(GPlatformAndroidAudio PRIVATE GPlatformAudio)
     target_compile_options(GPlatformAndroidAudio PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_options(GPlatformAndroidAudio PRIVATE "-Wl,-z,max-page-size=16384")
 endif()
 
 if(MSVC)
