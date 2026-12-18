@@ -22,6 +22,18 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
         apk = root / "game.apk"
         apk.write_bytes(b"verified-profile-apk")
         application_id = "com.example.game.debug" if variant == "debug" else "com.example.game.profile"
+        artifact_hash = hashlib.sha256(apk.read_bytes()).hexdigest()
+        symbol_manifest = {
+            "schema": "gplatform.android-native-symbol-manifest.v1",
+            "variant": variant, "sourceRevision": "b" * 40,
+            "exportId": "export-profiler-test", "artifactSha256": artifact_hash,
+            "integrity": "sha256-and-elf-build-id-matched",
+            "abiInventory": ["arm64-v8a"],
+            "nativeArtifacts": [{"abi": "arm64-v8a", "buildId": "d" * 32}]
+        }
+        symbol_path = root / "native-symbol-manifest.json"
+        symbol_path.write_text(json.dumps(symbol_manifest), encoding="utf-8")
+        symbol_hash = hashlib.sha256(symbol_path.read_bytes()).hexdigest()
         report = {
             "schema": "gplatform.android-build-report.v1",
             "status": "verified",
@@ -31,12 +43,23 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
             "exportId": "export-profiler-test",
             "sourceRevision": "b" * 40,
             "artifact": {
-                "kind": "apk", "path": str(apk), "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
+                "kind": "apk", "path": str(apk), "sha256": artifact_hash,
                 "manifestPolicy": {
                     "applicationId": application_id,
                     "debuggable": debuggable, "profileable": profileable
                 },
                 "signature": {"certificateSha256": "c" * 64}
+            }
+        }
+        report["nativeSymbols"] = {
+            "status": "symbols-from-staged-unstripped-libraries",
+            "symbolManifest": {
+                "status": "build-id-and-dwarf-verified",
+                "manifestPath": str(symbol_path),
+                "manifestSha256": symbol_hash,
+                "artifactSha256": artifact_hash,
+                "nativeArtifactCount": 1,
+                "abiInventory": ["arm64-v8a"]
             }
         }
         path = root / "android-build-report.json"
