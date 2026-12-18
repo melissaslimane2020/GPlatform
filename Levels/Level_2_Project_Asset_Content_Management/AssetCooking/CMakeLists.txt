@@ -31,7 +31,7 @@ add_subdirectory(tests)
 
 # Android export is a host-side Python tool. Keep it optional for native builds,
 # but register deterministic contract tests whenever Python 3 is available.
-find_package(Python3 COMPONENTS Interpreter QUIET)
+find_package(Python3 3.10 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME GPlatform.AndroidExporterContract
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_exporter.py")
