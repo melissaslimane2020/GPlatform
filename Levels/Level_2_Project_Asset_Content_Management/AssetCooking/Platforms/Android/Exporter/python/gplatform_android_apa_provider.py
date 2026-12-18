@@ -81,6 +81,13 @@ def resolve_apa(explicit_path: Path) -> dict[str, Any]:
     if platform.system() not in ("Windows", "Darwin", "Linux"):
         raise ApaError("UnsupportedHost", "Android Performance Analyzer supports Windows, macOS and Linux hosts.")
     executable = explicit_path.expanduser().resolve()
+    if executable.is_dir() and platform.system() == "Darwin" and executable.suffix.lower() == ".app":
+        macos_directory = executable / "Contents" / "MacOS"
+        candidates = sorted(path for path in macos_directory.iterdir()
+                            if path.is_file() and os.access(path, os.X_OK)) if macos_directory.is_dir() else []
+        if len(candidates) != 1:
+            raise ApaError("ApaBundleAmbiguous", "Select the APA executable inside the .app bundle; the bundle must contain exactly one executable.")
+        executable = candidates[0].resolve()
     if not executable.is_file():
         raise ApaError("ApaMissing", "Select the installed Android Performance Analyzer executable.")
     if os.name != "nt" and not os.access(executable, os.X_OK):
@@ -415,13 +422,18 @@ def compare_metrics(baseline_path: Path, candidate_path: Path,
         reasons.append("GPU frame time regressed beyond threshold")
     if optional_changes.get("batteryPowerMwRatio", 0.0) > power_regression:
         reasons.append("battery power regressed beyond threshold")
+    optional_uncompared = [metric for metric in OPTIONAL_METRIC_FIELDS
+                           if (metric in b) != (metric in c)]
     return {
         "schema": "gplatform.android-apa-comparison.v1",
         "status": "regression" if reasons else "no-regression-detected",
         "baselineSamples": baseline["sampleCount"], "candidateSamples": candidate["sampleCount"],
+        "baselineMetricsSha256": sha256_file(baseline_path.expanduser().resolve()),
+        "candidateMetricsSha256": sha256_file(candidate_path.expanduser().resolve()),
         "environment": {key: baseline_environment[key] for key in comparable_fields},
         "baselineBuildId": baseline_environment["buildId"], "candidateBuildId": candidate_environment["buildId"],
-        "changes": changes, "optionalChanges": optional_changes, "reasons": reasons,
+        "changes": changes, "optionalChanges": optional_changes,
+        "optionalMetricsNotComparable": optional_uncompared, "reasons": reasons,
         "thresholds": {"frameRegressionRatio": frame_regression, "memoryRegressionRatio": memory_regression,
                        "thermalDeltaC": thermal_delta_c, "powerRegressionRatio": power_regression},
         "limitations": ["No-regression applies only to supplied normalized APA metrics; visual correctness requires a separate image/golden comparison.",
