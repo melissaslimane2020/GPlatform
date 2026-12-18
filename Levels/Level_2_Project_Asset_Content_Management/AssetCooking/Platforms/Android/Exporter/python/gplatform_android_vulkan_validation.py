@@ -283,14 +283,20 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
     run_as = _adb(adb, serial, "shell", "run-as", package, "pwd", timeout=12, check=False)
     require(run_as.returncode == 0,
             "Target app is not installed and debuggable; refusing local-storage Vulkan layer injection")
-    device_abis = device["abis"]
-    selected_abi = next((abi for abi in device_abis if abi in lock["artifacts"]), None)
-    require(selected_abi is not None,
-            "No locked Khronos validation layer binary matches the selected device's supported ABIs")
+    package_dump = _adb(adb, serial, "shell", "dumpsys", "package", package, timeout=25)
+    abi_match = re.search(r"\\bprimaryCpuAbi=([A-Za-z0-9_-]+)", package_dump.stdout + package_dump.stderr)
+    require(abi_match is not None and abi_match.group(1) != "null",
+            "Could not determine the installed app process ABI from PackageManager; refusing to guess from device ABIs")
+    selected_abi = abi_match.group(1)
+    require(selected_abi in device["abis"] and selected_abi in lock["artifacts"],
+            f"No pinned Khronos layer binary matches the target app process ABI {selected_abi!r}")
     existing = _adb(adb, serial, "shell", "run-as", package, "ls", "-ld", LAYER_LIBRARY,
                     timeout=12, check=False)
-    require(existing.returncode != 0,
-            "A layer binary already exists in the target app's private storage; refusing to overwrite user data")
+    if existing.returncode == 0:
+        raise ValidationError("A layer binary already exists in the target app's private storage; refusing to overwrite user data")
+    missing_output = (existing.stdout + existing.stderr).lower()
+    require("no such file" in missing_output or "cannot access" in missing_output,
+            "Could not prove the target app-private layer path is absent; refusing to overwrite app data")
     running = _adb(adb, serial, "shell", "pidof", package, timeout=12, check=False)
     require("not found" not in (running.stdout + running.stderr).lower()
             and not running.stdout.strip(),
@@ -336,7 +342,8 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
         session["localLayerFileInstalled"] = True
         _atomic_json(session_path, session)
         _adb(adb, serial, "shell", "run-as", package, "cp", remote_temp, LAYER_LIBRARY, timeout=30)
-        verify_file = _adb(adb, serial, "shell", "run-as", package, "ls", LAYER_LIBRARY,
+        _adb(adb, serial, "shell", "run-as", package, "chmod", "755", LAYER_LIBRARY, timeout=15)
+        verify_file = _adb(adb, serial, "shell", "run-as", package, "ls", "-l", LAYER_LIBRARY,
                            timeout=15, check=False)
         require(verify_file.returncode == 0,
                 "The validation layer binary was not readable from the target app's private storage")
