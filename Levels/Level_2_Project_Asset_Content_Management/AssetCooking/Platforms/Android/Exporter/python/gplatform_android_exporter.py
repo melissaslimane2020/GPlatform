@@ -234,6 +234,99 @@ def validate(m, path):
             require(actual_ids == expected_ids, f"{abi} {role} artifact IDs do not match the Level {ROLES[role]} integration contract")
     return assets, native, shaders
 
+def validate_runtime_manifest(manifest):
+    require(isinstance(manifest, dict) and manifest.get("schema") == "gplatform.android-runtime-manifest.v1",
+            "runtime manifest schema must be gplatform.android-runtime-manifest.v1")
+    required = ("exportId", "project", "entrySceneId", "runtimeApiVersion", "renderer",
+                "android", "androidHost", "nativeLibraries", "assets", "contentDocuments",
+                "shaderArtifacts", "integration")
+    for key in required:
+        require(key in manifest, f"runtime manifest is missing {key}")
+    require(isinstance(manifest["exportId"], str) and manifest["exportId"], "runtime exportId is invalid")
+    require(isinstance(manifest["project"], dict) and
+            all(isinstance(manifest["project"].get(key), str) and manifest["project"][key]
+                for key in ("id", "name", "version")), "runtime project identity is incomplete")
+    require(isinstance(manifest["entrySceneId"], str) and manifest["entrySceneId"],
+            "runtime entrySceneId is missing")
+    require(isinstance(manifest["runtimeApiVersion"], str) and manifest["runtimeApiVersion"],
+            "runtimeApiVersion is missing")
+    renderer = manifest["renderer"]
+    require(isinstance(renderer, dict) and renderer.get("backend") in ("vulkan", "opengles"),
+            "runtime renderer backend is invalid")
+    require(isinstance(renderer.get("requiredCapabilities"), list) and
+            all(isinstance(value, str) and value for value in renderer["requiredCapabilities"]),
+            "runtime renderer requiredCapabilities is invalid")
+    host = manifest["androidHost"]
+    require(isinstance(host, dict) and host.get("abiVersion") == 1 and
+            host.get("assetProviderApiVersion") == 1 and
+            host.get("runtimeLibrary") == "libgplatform_runtime.so" and
+            isinstance(host.get("gameActivityVersion"), str) and host["gameActivityVersion"] and
+            host.get("runtimeManifestProviderPath") == "gplatform-runtime-manifest.json",
+            "runtime Android host contract is incomplete or unsupported")
+    require(isinstance(manifest["android"], dict) and
+            isinstance(manifest["nativeLibraries"], dict) and
+            isinstance(manifest["assets"], dict) and
+            isinstance(manifest["contentDocuments"], list) and
+            isinstance(manifest["shaderArtifacts"], list) and
+            isinstance(manifest["integration"], dict),
+            "runtime manifest section types are invalid")
+
+    shader_ids = set()
+    for index, shader in enumerate(manifest["shaderArtifacts"]):
+        require(isinstance(shader, dict), f"runtime shader artifact {index} must be an object")
+        shader_id = shader.get("id")
+        require(isinstance(shader_id, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", shader_id) and
+                shader_id not in (".", "..") and shader_id.casefold() not in shader_ids,
+                f"runtime shader artifact {index} has an unsafe or duplicate ID")
+        shader_ids.add(shader_id.casefold())
+        backend = shader.get("backend")
+        require(backend == renderer["backend"], f"runtime shader {shader_id} backend differs from renderer")
+        for key in ("target", "targetEnvironment", "compiler", "compilerVersion", "path"):
+            require(isinstance(shader.get(key), str) and shader[key],
+                    f"runtime shader {shader_id} is missing {key}")
+        require(shader["target"] == shader["targetEnvironment"],
+                f"runtime shader {shader_id} target and targetEnvironment disagree")
+        for key in ("sourceHash", "sha256"):
+            require(isinstance(shader.get(key), str) and DIGEST.fullmatch(shader[key]),
+                    f"runtime shader {shader_id} has an invalid {key}")
+        require(type(shader.get("sizeBytes")) is int and 1 <= shader["sizeBytes"] <= 16 * 1024 * 1024,
+                f"runtime shader {shader_id} has an invalid sizeBytes")
+        require(isinstance(shader.get("requiredCapabilities"), list) and
+                all(isinstance(value, str) and value for value in shader["requiredCapabilities"]) and
+                len(shader["requiredCapabilities"]) == len(set(shader["requiredCapabilities"])),
+                f"runtime shader {shader_id} has invalid requiredCapabilities")
+        suffix = ".spv" if backend == "vulkan" else ".glsl"
+        expected_path = f"shaders/{shader_id}{suffix}"
+        require(shader.get("path") == expected_path,
+                f"runtime shader {shader_id} path must be exactly {expected_path}")
+        if backend == "vulkan":
+            require(shader["target"] in ("vulkan1.0", "vulkan1.1", "vulkan1.2", "vulkan1.3") and
+                    shader.get("spirvVersion") in ("spv1.0", "spv1.3", "spv1.4", "spv1.5", "spv1.6") and
+                    shader.get("stage") in ("vert", "frag", "comp", "geom", "tesc", "tese", "mesh", "task") and
+                    isinstance(shader.get("entryPoint"), str) and
+                    re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", shader["entryPoint"]) and
+                    shader.get("interfaceContractSchema") == "gplatform.shader-interface-contract.v1" and
+                    isinstance(shader.get("engineShaderAbiVersion"), str) and
+                    1 <= len(shader["engineShaderAbiVersion"]) <= 64 and
+                    isinstance(shader.get("reflection"), dict) and shader["sizeBytes"] >= 20 and
+                    shader["sizeBytes"] % 4 == 0,
+                    f"runtime Vulkan shader {shader_id} is missing valid SPIR-V/Level 5 ABI metadata")
+            for key in ("interfaceHash", "interfaceContractSha256", "compilerBinarySha256",
+                        "validatorBinarySha256", "reflectorBinarySha256"):
+                require(isinstance(shader.get(key), str) and DIGEST.fullmatch(shader[key]),
+                        f"runtime Vulkan shader {shader_id} has an invalid {key}")
+        else:
+            require(shader["target"] == "opengles3.0" and
+                    shader.get("language") == "glsl-es" and
+                    shader.get("languageVersion") == "300 es" and
+                    shader.get("stage") in ("vert", "frag") and
+                    shader.get("entryPoint") == "main" and
+                    shader.get("validationLevel") == "source-policy-only" and
+                    shader.get("runtimeCompilationRequired") is True,
+                    f"runtime GLES shader {shader_id} violates the source-only/runtime-compile contract")
+    return True
+
+
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
@@ -454,6 +547,7 @@ public final class GPlatformGameActivity extends GameActivity {{
         runtime_documents = [dict(item, packagedPath="project/" + item["path"]) for item in m["contentDocuments"]]
         runtime_native = {abi: [dict(lib, packagedPath="jniLibs/" + abi + "/" + lib["name"]) for lib in libs] for abi, libs in m["nativeLibraries"].items()}
         runtime_manifest = {"schema": "gplatform.android-runtime-manifest.v1", "exportId": m["exportId"], "project": m["project"], "entrySceneId": m["game"]["entrySceneId"], "runtimeApiVersion": m["runtime"]["apiVersion"], "renderer": m["renderer"], "android": {"applicationId": package, "abis": m["android"]["abis"]}, "androidHost": {"abiVersion": 1, "assetProviderApiVersion": 1, "runtimeLibrary": "libgplatform_runtime.so", "gameActivityVersion": locked_activity["version"], "runtimeManifestProviderPath": "gplatform-runtime-manifest.json"}, "nativeLibraries": runtime_native, "assets": {"dependencyClosureSha256": m["assets"]["dependencyClosureSha256"], "dependencies": runtime_assets}, "contentDocuments": runtime_documents, "shaderArtifacts": shader_manifest, "integration": m["integration"]}
+        validate_runtime_manifest(runtime_manifest)
         write(asset_dir / "gplatform-runtime-manifest.json", json.dumps(runtime_manifest, indent=2, ensure_ascii=False))
         write(asset_dir / "gplatform-shader-manifest.json", json.dumps(shader_manifest, indent=2, ensure_ascii=False))
         write(stage / "gplatform-export-manifest.json", json.dumps(m, indent=2, ensure_ascii=False))
