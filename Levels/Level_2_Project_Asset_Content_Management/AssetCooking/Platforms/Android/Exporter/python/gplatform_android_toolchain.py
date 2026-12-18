@@ -299,11 +299,17 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     records.append(_record("android-sdk-root", True, "configured Android SDK directory", "directory" if sdk.is_dir() else None, sdk if sdk.is_dir() else None, sdk_source, sdk.is_dir(), "Set sdk.dir in local.properties or ANDROID_SDK_ROOT / ANDROID_HOME to an installed Android SDK directory."))
     compile_sdk = lock["sdk"]["compileSdk"]
     platform_path = sdk / f"platforms/android-{compile_sdk}"
-    records.append(_record("android-sdk-platform", True, f"android-{compile_sdk}", str(compile_sdk) if platform_path.is_dir() else None, platform_path if platform_path.is_dir() else sdk, sdk_source, platform_path.is_dir(),
-        f"Install Android SDK Platform {compile_sdk} using Android Studio SDK Manager or sdkmanager."))
+    android_jar = platform_path / "android.jar"
+    platform_ready = platform_path.is_dir() and android_jar.is_file()
+    records.append(_record("android-sdk-platform", True, f"android-{compile_sdk}", str(compile_sdk) if platform_ready else None, platform_path if platform_path.is_dir() else sdk, sdk_source, platform_ready,
+        f"Install Android SDK Platform {compile_sdk}; verify platforms/android-{compile_sdk}/android.jar exists."))
     build_tools = sdk / "build-tools" / lock["sdk"]["buildTools"]
-    records.append(_record("android-sdk-build-tools", True, lock["sdk"]["buildTools"], lock["sdk"]["buildTools"] if build_tools.is_dir() else None, build_tools, sdk_source, build_tools.is_dir(),
-        f"Install Android SDK Build-Tools {lock['sdk']['buildTools']}."))
+    tool_names = ("aapt2", "zipalign", "apksigner")
+    tool_extensions = (".exe", ".bat", "")
+    installed_tools = [name for name in tool_names if any((build_tools / (name + suffix)).is_file() for suffix in tool_extensions)]
+    build_tools_ready = build_tools.is_dir() and len(installed_tools) == len(tool_names)
+    records.append(_record("android-sdk-build-tools", True, lock["sdk"]["buildTools"], lock["sdk"]["buildTools"] if build_tools_ready else ",".join(installed_tools) or None, build_tools, sdk_source, build_tools_ready,
+        f"Install Android SDK Build-Tools {lock['sdk']['buildTools']} and verify aapt2, zipalign and apksigner are present."))
     platform_tools = sdk / "platform-tools"
     adb = platform_tools / ("adb.exe" if host["os"] == "windows" else "adb")
     adb_version = _run_version([str(adb), "version"], [r"Version\s+([0-9.]+)"]) if adb.is_file() else None
@@ -323,8 +329,10 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         ndk_text = ""
     ndk_match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", ndk_text, re.M)
     ndk_version = ndk_match.group(1).strip() if ndk_match else None
-    records.append(_record("android-ndk", True, lock["ndk"]["version"], ndk_version, ndk_dir, "environment:ANDROID_NDK_HOME/ANDROID_NDK_ROOT" if ndk_env_valid else sdk_source, ndk_version == lock["ndk"]["version"],
-        f"Install NDK (Side by side) {lock['ndk']['version']}; verify source.properties Pkg.Revision."))
+    ndk_llvm = ndk_dir / "toolchains/llvm"
+    ndk_ready = ndk_version == lock["ndk"]["version"] and ndk_llvm.is_dir()
+    records.append(_record("android-ndk", True, lock["ndk"]["version"], ndk_version, ndk_dir, "environment:ANDROID_NDK_HOME/ANDROID_NDK_ROOT" if ndk_env_valid else sdk_source, ndk_ready,
+        f"Install NDK (Side by side) {lock['ndk']['version']}; verify source.properties Pkg.Revision and toolchains/llvm."))
     cmake_bin = sdk / "cmake" / lock["cmake"]["version"] / "bin" / ("cmake.exe" if host["os"] == "windows" else "cmake")
     cmake_path = cmake_bin if cmake_bin.is_file() else None
     cmake_version = _run_version([str(cmake_path), "--version"], [r"cmake version\s+([0-9.]+)"]) if cmake_path else None
