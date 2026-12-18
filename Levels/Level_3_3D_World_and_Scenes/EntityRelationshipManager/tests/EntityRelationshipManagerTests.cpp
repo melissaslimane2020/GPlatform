@@ -26,7 +26,9 @@ int main()
     // Reparenting an ancestor beneath its descendant would create a cycle.
     Require(!relationships.SetOwner(root, optic));
     Require(relationships.GetOwner(weapon) == root);
-    Require(!relationships.SetOwner(weapon, mission)); // an entity cannot have two owners
+    Require(relationships.SetOwner(weapon, mission)); // rebind removes the previous owner edge
+    Require(relationships.GetOwner(weapon) == mission);
+    Require(relationships.GetOwnedEntities(root).empty());
 
     Require(relationships.AddDependency(mission, weapon, "loadout"));
     Require(relationships.AddDependency(mission, target, "objective"));
@@ -68,8 +70,11 @@ int main()
     Require(relationships.DestroyOwnedSubtree(alternateOwner));
 
     Require(relationships.DestroyOwnedSubtree(root));
-    Require(!world.FindEntity(root) && !world.FindEntity(weapon) && !world.FindEntity(optic));
-    Require(world.FindEntity(mission) && world.FindEntity(target));
+    Require(!world.FindEntity(root) && !world.FindEntity(optic));
+    Require(world.FindEntity(mission) && world.FindEntity(weapon) && world.FindEntity(target));
+    Require(relationships.DestroyOwnedSubtree(mission));
+    Require(!world.FindEntity(mission) && !world.FindEntity(weapon));
+    Require(world.FindEntity(target));
     Require(!world.FindEntity(alternateOwner) && !world.FindEntity(branch) && !world.FindEntity(leaf));
     Require(relationships.Relationships().empty());
     return 0;
