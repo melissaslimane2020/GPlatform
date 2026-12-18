@@ -37,11 +37,17 @@ int main(int argc,char** argv){
   Trace t;Engine::EngineRuntime e;
   assert(e.add_subsystem(std::make_unique<LifecycleProbe>("first",&t)));
   assert(e.add_subsystem(std::make_unique<LifecycleProbe>("second",&t),{"first"}));
-  assert(e.initialize(1));assert(e.start());assert(e.tick());
-  assert(e.stop());assert(e.state()==Engine::EngineState::Paused);
-  assert(!e.tick());assert(e.start());assert(e.tick());assert(e.stop());
+  assert(e.initialize(1));
+  for(int cycle=0;cycle<3;++cycle){
+   assert(e.start());assert(e.tick());assert(e.stop());
+   assert(e.state()==Engine::EngineState::Paused);assert(!e.tick());
+  }
   e.shutdown();assert(e.state()==Engine::EngineState::Stopped);e.shutdown();
-  const std::vector<std::string> expected={"init:first","init:second","start:first","start:second","update:first","update:second","pause:second","pause:first","start:first","start:second","update:first","update:second","pause:second","pause:first","shutdown:second","shutdown:first"};
+  const std::vector<std::string> expected={"init:first","init:second",
+   "start:first","start:second","update:first","update:second","pause:second","pause:first",
+   "start:first","start:second","update:first","update:second","pause:second","pause:first",
+   "start:first","start:second","update:first","update:second","pause:second","pause:first",
+   "shutdown:second","shutdown:first"};
   assert(t.values==expected);
   Trace rollback;Engine::EngineRuntime failed;
   assert(failed.add_subsystem(std::make_unique<LifecycleProbe>("good",&rollback)));
