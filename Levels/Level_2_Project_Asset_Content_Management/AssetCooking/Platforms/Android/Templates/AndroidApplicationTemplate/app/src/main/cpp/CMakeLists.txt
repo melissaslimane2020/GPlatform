@@ -6,7 +6,7 @@ if(NOT ANDROID)
 endif()
 
 set(ANDROID_NATIVE_APP_GLUE
-    "${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c")
+    "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c")
 
 if(NOT EXISTS "${ANDROID_NATIVE_APP_GLUE}")
     message(FATAL_ERROR "Android NDK native_app_glue was not found: ${ANDROID_NATIVE_APP_GLUE}")
@@ -14,7 +14,7 @@ endif()
 
 add_library(android_native_app_glue STATIC "${ANDROID_NATIVE_APP_GLUE}")
 target_include_directories(android_native_app_glue PUBLIC
-    "${ANDROID_NDK}/sources/android/native_app_glue")
+    "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue")
 
 add_library(gplatform_android_game SHARED NativeActivity.cpp)
 target_compile_features(gplatform_android_game PRIVATE cxx_std_20)
