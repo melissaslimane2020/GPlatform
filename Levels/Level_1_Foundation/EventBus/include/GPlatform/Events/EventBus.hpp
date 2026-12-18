@@ -38,6 +38,7 @@ enum class EventBusState {
 struct EventBusSnapshot {
     EventBusState state = EventBusState::Created;
     EventMetricsSnapshot metrics{};
+    EventQueueMetricsSnapshot queueMetrics{};
     std::size_t subscriptions = 0;
     std::size_t queued = 0;
 };
@@ -204,6 +205,7 @@ public:
         EventBusSnapshot snapshot;
         snapshot.state = state_->lifecycle.load(std::memory_order_acquire);
         snapshot.metrics = Metrics();
+        snapshot.queueMetrics = state_->queue.Metrics();
 
         {
             std::scoped_lock lock(state_->mutex);
