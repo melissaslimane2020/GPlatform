@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <fstream>
 #include <mutex>
 #include <system_error>
 #include <unordered_set>
@@ -26,6 +27,18 @@ namespace
     std::filesystem::path WithBackupSuffix(const std::filesystem::path& path)
     {
         return std::filesystem::path(path.native() + L".bak");
+    }
+
+    bool ReadManifestSchemaVersion(const std::filesystem::path& path, unsigned& version)
+    {
+        std::ifstream input(path, std::ios::binary);
+        std::string signature;
+        unsigned parsedVersion = 0;
+        if (!(input >> signature >> parsedVersion) || signature != "GPLATFORM_PROJECT" ||
+            parsedVersion == 0 || parsedVersion > ProjectManifest::CurrentVersion)
+            return false;
+        version = parsedVersion;
+        return true;
     }
 
     std::recursive_mutex& ProjectDocumentMutex()
@@ -206,6 +219,11 @@ namespace GPlatform::Project
             // Resolve an interrupted multi-file save before reading any of its members.
             if (!ProjectFileTransactionStore::Recover(root)) return false;
 
+            // Preserve the on-disk schema version before ProjectManifest::Load
+            // normalizes legacy documents to the current in-memory representation.
+            unsigned sourceManifestVersion = 0;
+            if (!ReadManifestSchemaVersion(manifestPath, sourceManifestVersion)) return false;
+
             ProjectManager candidateProject;
             if (!candidateProject.Open(manifestPath)) return false;
             const auto* manifest = candidateProject.GetManifest();
@@ -224,7 +242,30 @@ namespace GPlatform::Project
             AssetRegistry candidateAssets;
             if (!candidateAssets.Scan(root, manifest->assetDirectory)) return false;
 
-            // Publish only after manifest, Timeline and asset index all validate.
+            // A legacy manifest is not considered migrated merely because its
+            // defaults were synthesized in memory. Persist the normalized schema
+            // under the same durable transaction protocol before publishing it.
+            if (sourceManifestVersion < ProjectManifest::CurrentVersion)
+            {
+                std::error_code manifestError;
+                const auto canonicalManifest = std::filesystem::canonical(
+                    candidateProject.GetManifestPath(), manifestError);
+                if (manifestError || !IsWithinProject(root, canonicalManifest)) return false;
+                const auto relativeManifest = canonicalManifest.lexically_relative(root);
+                const std::vector<std::filesystem::path> migrationFiles{
+                    relativeManifest, WithBackupSuffix(relativeManifest)
+                };
+                if (!ProjectFileTransactionStore::Begin(root, migrationFiles))
+                    return false;
+                if (!candidateProject.Save() || !ProjectFileTransactionStore::Commit(root))
+                {
+                    (void)ProjectFileTransactionStore::Recover(root);
+                    return false;
+                }
+            }
+
+            // Publish only after manifest, Timeline and asset index all validate
+            // and any required schema migration is durably committed.
             auto candidateState = candidateTimeline.Snapshot();
             if (!timeline.ReplaceState(std::move(candidateState))) return false;
             project = std::move(candidateProject);
