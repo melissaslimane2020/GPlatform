@@ -11,7 +11,8 @@ int main()
     D3D12Backend backend(true); // WARP keeps this lifecycle test independent of a discrete GPU.
     assert(backend.Initialize());
     assert(backend.IsReady());
-    assert(backend.Api() == RenderBackendApi::Direct3D12);
+    IRenderBackend& contract = backend;
+    assert(contract.Api() == RenderBackendApi::Direct3D12);
     assert(backend.Device() != nullptr);
     assert(backend.Queue() != nullptr);
 
@@ -21,20 +22,21 @@ int main()
     assert(buffer);
     ID3D12Resource* nativeBuffer = backend.GetBuffer(buffer);
     assert(nativeBuffer != nullptr);
+    assert(contract.NativeResource(buffer) == nativeBuffer);
     assert(nativeBuffer->GetDesc().Width == sizeof(payload));
 
     // A submitted fence protects resources until all commands before it complete.
-    assert(backend.Submit());
+    assert(contract.Submit());
     const std::uint64_t submittedValue = backend.LastSubmittedFenceValue();
     assert(submittedValue != 0);
-    assert(backend.RetireResource(buffer));
+    assert(contract.RetireResource(buffer));
     assert(backend.GetBuffer(buffer) == nullptr);
-    assert(backend.WaitIdle(5000));
+    assert(contract.WaitIdle(5000));
     assert(backend.LastSubmittedFenceValue() > submittedValue);
 
     // Stale and duplicate handles must not retire a different allocation.
-    assert(!backend.RetireResource(buffer));
+    assert(!contract.RetireResource(buffer));
     backend.Shutdown();
-    assert(!backend.IsReady());
+    assert(!contract.IsReady());
     return 0;
 }
