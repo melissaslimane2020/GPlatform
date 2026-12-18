@@ -78,6 +78,32 @@ def _verify_signature(apk: Path, apksigner: Path, *, cwd: Path, env: dict, timeo
     require(result.returncode == 0, "APK signature verification failed: " + (result.stdout + result.stderr)[-6000:])
     return {"verified": True, "details": (result.stdout + result.stderr)[-6000:]}
 
+def _verify_bundle_signature(bundle: Path, jarsigner: Path, *, cwd: Path, env: dict, timeout: int) -> dict:
+    """Verify the JAR signature covering an Android App Bundle before it can pass release validation."""
+    result = _run([str(jarsigner), "-verify", "-strict", "-verbose", "-certs", str(bundle)],
+                  cwd=cwd, env=env, timeout=timeout)
+    details = (result.stdout + result.stderr)[-6000:]
+    require(result.returncode == 0, "AAB signature verification failed: " + details)
+    require("jar verified" in details.lower(), "jarsigner did not report a verified AAB signature: " + details)
+    return {"verified": True, "verification": "jarsigner-strict", "details": details}
+
+def _verify_native_archive_entries(archive: zipfile.ZipFile, names: list[str], *, project: Path) -> dict:
+    """Check every packaged native object, including third-party libraries, for 16 KiB PT_LOAD alignment."""
+    checked = []
+    for index, name in enumerate(names):
+        temp_path = project / f".gplatform-elf-inspection-{index}.tmp"
+        try:
+            with archive.open(name) as stream:
+                temp_path.write_bytes(stream.read())
+            alignments = _elf_load_alignment(temp_path)
+        finally:
+            temp_path.unlink(missing_ok=True)
+        require(all(value >= 16384 for value in alignments),
+                f"{name} has a PT_LOAD segment below 16 KiB alignment: {alignments}")
+        checked.append({"path": name, "loadSegmentAlignments": alignments})
+    require(checked, "Artifact contains no native libraries to validate")
+    return {"status": "passed", "pageSizeBytes": 16384, "libraries": checked}
+
 def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict,
                      tools: dict, env: dict, timeout: int) -> dict:
     require(artifact.is_file() and artifact.stat().st_size > 0, f"Expected {kind.upper()} artifact is missing or empty: {artifact}")
@@ -100,16 +126,7 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             for abi in required_abis:
                 require(f"lib/{abi}/libgplatform_android_game.so" in names,
                         f"APK is missing GameActivity host library for {abi}")
-            for name in native_paths:
-                with archive.open(name) as stream:
-                    temp_path = project / ".gplatform-elf-inspection.tmp"
-                    temp_path.write_bytes(stream.read())
-                try:
-                    alignments = _elf_load_alignment(temp_path)
-                finally:
-                    temp_path.unlink(missing_ok=True)
-                require(all(value >= 16384 for value in alignments),
-                        f"{name} has a PT_LOAD segment below 16 KiB alignment: {alignments}")
+            elf_report = _verify_native_archive_entries(archive, native_paths, project=project)
         else:
             require("base/manifest/AndroidManifest.xml" in names, "AAB has no base module manifest")
             require(any(name.startswith("base/assets/gplatform/") and name.endswith("gplatform-runtime-manifest.json") for name in names),
@@ -121,9 +138,15 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             for abi in required_abis:
                 require(f"base/lib/{abi}/libgplatform_android_game.so" in names,
                         f"AAB is missing GameActivity host library for {abi}")
+            elf_report = _verify_native_archive_entries(archive, native_paths, project=project)
     result = {"path": str(artifact.resolve()), "kind": kind, "sizeBytes": artifact.stat().st_size,
               "sha256": _sha256(artifact), "archiveIntegrity": "passed",
-              "nativeLibraryCount": len(native_paths), "abis": sorted(required_abis)}
+              "nativeLibraryCount": len(native_paths), "abis": sorted(required_abis),
+              "nativePageSizeCompatibility": elf_report}
+    if kind == "aab":
+        jarsigner = tools.get("jarsigner")
+        require(jarsigner and Path(jarsigner).is_file(), "JDK jarsigner is required to verify AAB signatures")
+        result["signature"] = _verify_bundle_signature(artifact, Path(jarsigner), cwd=project, env=env, timeout=timeout)
     if kind == "apk":
         apksigner = tools.get("apksigner")
         require(apksigner and Path(apksigner).is_file(), "Build Tools apksigner is required to verify APK signatures")
@@ -201,6 +224,7 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     require(build_tools, "Resolved Android Build Tools path is missing")
     tools = {name: str(Path(build_tools) / (name + (".exe" if os.name == "nt" else "")))
              for name in ("apksigner", "zipalign", "aapt2")}
+    tools["jarsigner"] = str(Path(jdk) / "bin" / ("jarsigner.exe" if os.name == "nt" else "jarsigner"))
     artifact_report = inspect_artifact(candidates[0], kind=kind, project=project, manifest=manifest,
                                        tools=tools, env=env, timeout=timeout)
     symbols_root = project / "app/build/outputs/native-debug-symbols" / variant
