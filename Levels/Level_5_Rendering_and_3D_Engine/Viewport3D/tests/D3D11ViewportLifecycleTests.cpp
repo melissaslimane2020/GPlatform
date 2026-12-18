@@ -1,6 +1,7 @@
 #include "GPlatform/Renderer/D3D11Viewport.hpp"
 
 #include <Windows.h>
+#include <memory>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
