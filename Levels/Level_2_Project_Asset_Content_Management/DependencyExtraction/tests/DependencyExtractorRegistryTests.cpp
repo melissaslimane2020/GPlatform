@@ -230,6 +230,13 @@ int main()
         assert(dependencies.empty());
     }
 
+    // A classified image texture is intentionally dependency-free.
+    dependencies = { { "stale.bin", "stale" } };
+    error.clear();
+    assert(registry.Extract(AssetType::Texture, root, root / "textures/albedo.png", dependencies, error));
+    assert(error.empty());
+    assert(dependencies.empty());
+
     // Type/extension mismatches are rejected for every registered format.
     // In particular, Texture is not a blanket no-op for arbitrary file types.
     for (const auto& [name, type] : std::vector<std::pair<std::string, AssetType>>{
