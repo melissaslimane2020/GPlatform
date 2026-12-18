@@ -33,4 +33,42 @@ const char* gplatform_android_renderer_last_error(GpAndroidRendererHandle handle
     auto* backend = static_cast<AndroidGraphicsBackend*>(handle);
     return backend ? backend->LastError().c_str() : "invalid renderer handle";
 }
+int32_t gplatform_android_renderer_configure_validation(
+    GpAndroidRendererHandle handle, const GpAndroidVulkanValidationConfigV1* config) {
+    auto* backend = static_cast<AndroidGraphicsBackend*>(handle);
+    if (!backend || !config ||
+        config->struct_size < sizeof(GpAndroidVulkanValidationConfigV1) ||
+        config->abi_version != GPLATFORM_ANDROID_VULKAN_VALIDATION_ABI_V1 ||
+        config->require_layer > 1 || config->require_requested_features > 1 ||
+        config->enable_debug_utils > 1) return 0;
+    GPlatform::Renderer::Android::VulkanValidationConfig native{};
+    native.mode = config->mode;
+    native.requireLayer = config->require_layer != 0;
+    native.requireRequestedFeatures = config->require_requested_features != 0;
+    native.enableDebugUtils = config->enable_debug_utils != 0;
+    return backend->ConfigureValidation(native) ? 1 : 0;
+}
+int32_t gplatform_android_renderer_get_validation_status(
+    GpAndroidRendererHandle handle, GpAndroidVulkanValidationStatusV1* status) {
+    auto* backend = static_cast<AndroidGraphicsBackend*>(handle);
+    if (!backend || !status || status->struct_size < sizeof(GpAndroidVulkanValidationStatusV1) ||
+        status->abi_version != GPLATFORM_ANDROID_VULKAN_VALIDATION_ABI_V1) return 0;
+    const auto native = backend->ValidationStatus();
+    status->requested_mode = native.requestedMode;
+    status->flags = 0;
+    if (native.layerEnumerated) status->flags |= GPLATFORM_ANDROID_VULKAN_VALIDATION_LAYER_ENUMERATED;
+    if (native.layerEnabled) status->flags |= GPLATFORM_ANDROID_VULKAN_VALIDATION_LAYER_ENABLED;
+    if (native.debugUtilsEnabled) status->flags |= GPLATFORM_ANDROID_VULKAN_DEBUG_UTILS_ENABLED;
+    if (native.validationFeaturesEnabled) status->flags |= GPLATFORM_ANDROID_VULKAN_FEATURES_CONFIGURED;
+    if (native.gpuAssistedConfigured) status->flags |= GPLATFORM_ANDROID_VULKAN_GPU_ASSISTED_CONFIGURED;
+    status->error_count = native.errorCount;
+    status->warning_count = native.warningCount;
+    status->dropped_message_count = native.droppedMessageCount;
+    return 1;
+}
+int32_t gplatform_android_renderer_pop_validation_message(
+    GpAndroidRendererHandle handle, char* destination, uint32_t capacity, uint32_t* required_bytes) {
+    auto* backend = static_cast<AndroidGraphicsBackend*>(handle);
+    return backend && backend->TryPopValidationMessage(destination, capacity, required_bytes) ? 1 : 0;
+}
 }
