@@ -511,7 +511,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
                             "aarch64": "aarch64", "arm64": "aarch64"}.get((java_architecture or "").lower())
     approved_vendor = lock["jdk"]["runtime"]["vendorPolicy"]
     vendor_ok = (approved_vendor == "ADOPTIUM" and bool(java_vendor)
-                 and ("adoptium" in java_vendor.lower() or "temurin" in java_vendor.lower()))
+                 and any(token in java_vendor.lower() for token in ("adoptium", "temurin", "eclipse foundation")))
     jdk_ok = (java_major == lock["jdk"]["runtimeMajor"] and vendor_ok
               and normalized_java_arch == host["architecture"])
     records.append(_record("gradle-jdk", True, lock["jdk"]["version"], java_version, java, java_source, jdk_ok,
