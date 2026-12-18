@@ -67,7 +67,6 @@ namespace GPlatform::Project
         std::uint32_t channels = 0;
         std::uint32_t bitsPerSample = 0;
         std::uint32_t averageBitrate = 0, channelMask = 0;
-        std::string channelLayout;
         std::uint64_t duration100ns = 0;
         std::string colorPrimaries, transferFunction, yuvMatrix, nominalRange;
         bool hdrTransfer = false;
@@ -95,7 +94,6 @@ namespace GPlatform::Project
         IccProfileDescriptor iccProfile;
         std::string imageColorSpace, imageColorContextType;
         std::uint32_t averageBitrate = 0, audioChannelMask = 0;
-        std::string audioChannelLayout;
         bool hdrContent = false;
         bool imageMetadataAvailable = false;
         bool mediaMetadataAvailable = false;
