@@ -20,6 +20,11 @@ This module is the Level 2 entry point for preparing GPlatform projects and asse
 Level 2 must not depend on Level 5, Level 6, Level 7, or Level 10 implementation details. Exported projects consume their public runtime contracts and prebuilt runtime artifacts through an explicit versioned export manifest.
 
 ## Directory map
+
+
+## Android Studio IDE integration
+
+The Android Studio IDE integration and its production engineering documentation are maintained under [IDE/AndroidStudio/DOC](IDE/AndroidStudio/DOC/README.md). Android Studio is an optional developer IDE; Gradle/AGP remain the authoritative build system, and SDK/NDK/CMake installations remain external to the repository. The IDE opens generated Android projects and provides debugging/profiling; it does not own game runtime, rendering, asset cooking, or export logic.
 - `Toolchain/`: discovery and validation only. SDK/NDK/JDK/Gradle installations are external and must never be vendored here.
 - `BuildSystem/`: Gradle/CMake project generation, build invocation contracts, and packaging policy.
 - `Exporter/`: project and asset export orchestration.
