@@ -137,7 +137,8 @@ class AndroidToolchainTests(unittest.TestCase):
 
     def test_android_studio_and_emulator_are_optional_for_cli(self):
         env = {"JAVA_HOME": str(self.root / "jdk"), "ANDROID_SDK_ROOT": str(self.sdk)}
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
+        with mock.patch.object(resolver, "_studio_candidates", return_value=[]), \
+             mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(project_dir=self.project, env=env)
         components = {item["name"]: item for item in report["components"]}
