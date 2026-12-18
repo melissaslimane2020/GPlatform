@@ -544,6 +544,19 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     records.append(_record("android-studio-gradle-jdk", False, lock["jdk"]["version"], ide_java_version, ide_java_home, ide_java_source, ide_java_major == lock["jdk"]["runtimeMajor"],
         f"Select JDK {lock['jdk']['version']} in Android Studio Settings > Build Tools > Gradle, or configure the project's .idea/gradle.xml and .gradle/config.properties."))
 
+    jbr_home = None
+    if studio:
+        studio_root = _studio_root(studio)
+        jbr_home = next((candidate for candidate in (
+            studio_root / "jbr", studio_root / "jre",
+            studio_root / "Contents/jbr/Contents/Home"
+        ) if candidate.is_dir()), None)
+    jbr_java = jbr_home / "bin" / ("java.exe" if host["os"] == "windows" else "java") if jbr_home else None
+    jbr_version = _java_version(jbr_java) if jbr_java and jbr_java.is_file() else None
+    records.append(_record("android-studio-jbr", False, "Android Studio bundled runtime",
+        jbr_version, jbr_home, "android-studio-bundled-JBR" if jbr_home else None,
+        bool(jbr_version), "Use the JetBrains Runtime bundled with Android Studio to launch the IDE; do not force STUDIO_JDK without a documented need."))
+
     if project_dir:
         gradle_version, wrapper_path, wrapper_ok, wrapper_diag = _gradle_wrapper(project_dir, lock["gradle"]["version"], lock["gradle"]["distribution"], host["os"], lock["gradle"]["wrapperJarSha256"], lock["gradle"]["distributionSha256Sum"])
         records.append(_record("gradle-wrapper", True, lock["gradle"]["version"], gradle_version, wrapper_path, "generated-project:gradle/wrapper", wrapper_ok is True, wrapper_diag))
