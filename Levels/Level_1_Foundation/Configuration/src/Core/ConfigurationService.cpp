@@ -217,6 +217,10 @@ ConfigurationResult<void> ConfigurationService::Load() {
 
     ConfigurationSnapshot candidate = std::move(loaded.Value());
     const unsigned loadedFormatVersion = candidate.format_version;
+    // Version zero is reserved for pre-service configuration files. The store
+    // has already decoded their legacy representation into typed values; start
+    // the registered migration chain at the first supported snapshot version.
+    if (candidate.format_version == 0) candidate.format_version = 1;
     unsigned targetVersion{};
     ConfigurationMigration migrations;
     {
