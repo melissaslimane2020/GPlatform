@@ -9,7 +9,7 @@ Level 2 is the Android export owner under AssetCooking. It consumes validated pr
 - ABI-specific native libraries, cooked asset dependency closure and backend-specific shader artifacts are verified by digest before staging.
 - The generated project contains Gradle/AGP configuration, AndroidX GameActivity application glue, NDK CMake target configuration, cooked assets, Project.gproj/Scenes/Timelines, per-ABI jniLibs and runtime/shader manifests with explicit packaged paths.
 - Toolchain readiness and Gradle Wrapper bootstrap status are written to gplatform-generation-report.json.
-- Android Studio is optional. The IDE is launched only when the explicit --open-android-studio option is passed.
+- Android Studio is optional. The IDE is launched only through the explicit --open-existing action or the combined --open-android-studio generation action after user consent.
 
 See Exporter/README.md for the manifest contract, invocation and ownership details.
 
