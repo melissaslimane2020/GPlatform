@@ -246,13 +246,15 @@ def verify_apk_metadata(apk: Path, aapt2: Path, expected_package: str,
         raise AdbError("PackageIdMismatch", f"APK package {package.group(1)} differs from expected {expected_package}.", stage="ValidatingArtifact")
     if not package.group(2).isdigit() or int(package.group(2)) <= 0 or not package.group(3):
         raise AdbError("ApkVersionInvalid", "APK versionCode must be positive and versionName must be non-empty.", stage="ValidatingArtifact")
-    if not sdk:
-        raise AdbError("ApkMinSdkUnavailable", "aapt2 did not report the APK minSdk.", stage="ValidatingArtifact")
+    if not sdk or not target_sdk:
+        raise AdbError("ApkSdkMetadataUnavailable", "aapt2 did not report both APK minSdk and targetSdk.", stage="ValidatingArtifact")
     min_sdk = int(sdk.group(1))
+    target_sdk_value = int(target_sdk.group(1))
     if expected_min_sdk is not None and min_sdk != expected_min_sdk:
         raise AdbError("MinSdkMismatch", f"APK minSdk {min_sdk} differs from export manifest {expected_min_sdk}.", stage="ValidatingArtifact")
     return {"packageId": package.group(1), "versionCode": package.group(2),
             "versionName": package.group(3), "minSdk": min_sdk,
+            "targetSdk": target_sdk_value,
             "launchableActivity": launchable.group(1) if launchable else None}
 
 
@@ -297,6 +299,8 @@ def _validate_build_report(report_path: Path, apk: Path, *, expected_sha256: str
         raise AdbError("BuildReportPackageMismatch", "APK package/version metadata differs from the verified build report.", stage="ValidatingArtifact")
     if policy.get("minSdk") != metadata["minSdk"]:
         raise AdbError("BuildReportMinSdkMismatch", "APK minSdk differs from the verified build report.", stage="ValidatingArtifact")
+    if policy.get("targetSdk") != metadata["targetSdk"]:
+        raise AdbError("BuildReportTargetSdkMismatch", "APK targetSdk differs from the verified build report.", stage="ValidatingArtifact")
     if report.get("exportId") != export_id and export_id is not None:
         raise AdbError("BuildReportExportMismatch", "Supplied exportId differs from the build report.", stage="ValidatingArtifact")
     if report.get("buildId") != build_id and build_id is not None:
