@@ -1,0 +1,6 @@
+add_executable(GPlatformAndroidLifecycleStateTests
+    AndroidLifecycleStateTests.cpp)
+target_link_libraries(GPlatformAndroidLifecycleStateTests
+    PRIVATE GPlatformAndroidLifecycle)
+add_test(NAME GPlatformAndroidLifecycleStateTests
+    COMMAND GPlatformAndroidLifecycleStateTests)
