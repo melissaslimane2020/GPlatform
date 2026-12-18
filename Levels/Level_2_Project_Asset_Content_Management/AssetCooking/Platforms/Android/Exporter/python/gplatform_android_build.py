@@ -101,8 +101,11 @@ def _elf_load_alignment(path: Path) -> list[int]:
     require(alignments, f"No PT_LOAD segments found in {path.name}")
     return alignments
 
-def _verify_signature(apk: Path, apksigner: Path, *, cwd: Path, env: dict, timeout: int) -> dict:
-    result = _run([str(apksigner), "verify", "--verbose", "--print-certs", str(apk)],
+def _verify_signature(apk: Path, apksigner: Path, *, cwd: Path, env: dict, timeout: int,
+                      java: Path | None = None) -> dict:
+    command = ([str(java), "-jar", str(apksigner)] if apksigner.suffix.lower() == ".jar"
+               else [str(apksigner)])
+    result = _run(command + ["verify", "--verbose", "--print-certs", str(apk)],
                   cwd=cwd, env=env, timeout=timeout)
     require(result.returncode == 0, "APK signature verification failed: " + (result.stdout + result.stderr)[-6000:])
     details = (result.stdout + result.stderr)[-6000:]
@@ -289,7 +292,7 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
     if kind == "apk":
         apksigner = tools.get("apksigner")
         require(apksigner and Path(apksigner).is_file(), "Build Tools apksigner is required to verify APK signatures")
-        result["signature"] = _verify_signature(artifact, Path(apksigner), cwd=project, env=env, timeout=timeout)
+        result["signature"] = _verify_signature(artifact, Path(apksigner), cwd=project, env=env, timeout=timeout, java=Path(tools["java"]) if tools.get("java") else None)
         zipalign = tools.get("zipalign")
         require(zipalign and Path(zipalign).is_file(), "Build Tools zipalign is required to verify APK alignment")
         aligned = _run([str(zipalign), "-c", "-P", "16", "-v", "4", str(artifact)],
