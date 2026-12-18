@@ -25,6 +25,8 @@ def main():
     p.add_argument("--sdk-packages-status", default="NOT RUN")
     p.add_argument("--tests-status", default="NOT RUN")
     p.add_argument("--native-build-status", default="NOT RUN")
+    p.add_argument("--android-build-status", default="NOT RUN")
+    p.add_argument("--device-smoke-status", default="NOT RUN")
     p.add_argument("--miniaudio-include", type=Path, help="Verified include directory supplied by the dependency manager.")
     p.add_argument("--toolchain-report", type=Path)
     a = p.parse_args()
@@ -106,9 +108,10 @@ def main():
     add("Gradle project", "Gradle Wrapper JAR in source template", "PASS" if wrapper.is_file() else "NOT RUN",
         "Wrapper JAR is committed." if wrapper.is_file() else "Template intentionally omits the binary JAR; exporter bootstraps it from the official pinned URL or verified cache.",
         "Generate a real export and verify the bootstrapped Wrapper with gradlew --version, Gradle sync and build." if not wrapper.is_file() else "")
-    add("Packaging", "Real exported runtime manifest and JNI libraries", "NOT RUN",
-        "The source template is not a real game export. No fake manifest, scene or native library is generated.",
-        "Create an actual export workspace and verify its manifest, assets, shaders and ABI libraries before Gradle packaging.")
+    add("Packaging", "Generated Android APK build", a.android_build_status,
+        "Status captured from the real Gradle assembleDebug task in the explicitly selected exported Android project.",
+        "Provide a complete generated Android project and resolve Gradle, manifest, native-library and packaging errors."
+        if a.android_build_status.upper() != "PASS" else "")
 
     studio = [
         "Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/AndroidExportProcessBridge.cpp",
@@ -134,9 +137,10 @@ def main():
     add("Native dependencies", "miniaudio.h", miniaudio_status, miniaudio_evidence,
         "Install the repository-declared miniaudio dependency and pass its verified include directory; do not download an unpinned single-header copy."
         if miniaudio_status == "BLOCKED" else "")
-    add("Device validation", "Emulator or physical-device smoke test", "NOT RUN",
-        "No install, launch, lifecycle, touch, audio or rendered-frame evidence is produced by this CI lane.",
-        "Add a device lane only after a real APK and concrete runtime are available.")
+    add("Device validation", "Android emulator install/launch/runtime smoke test", a.device_smoke_status,
+        "Status captured only after installing the real APK on an Android emulator and observing both the first presented surface frame and the Level 6 runtime-ready marker.",
+        "A real exported APK containing libgplatform_runtime.so is required; then resolve install, launch, lifecycle, rendering and runtime initialization failures."
+        if a.device_smoke_status.upper() != "PASS" else "")
     add("Performance", "CPU/GPU/RAM/thermal profiling", "NOT RUN",
         "No Android Studio Profiler or GPU profiling session was captured.",
         "Capture repeatable profiler sessions on representative physical devices.")
