@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -90,6 +91,17 @@ int main() {
         Require(!rejectedSecret, "legacy plaintext secret was imported into the generic store");
         Require(rejectedSecret.Error().code == GPlatform::Configuration::ConfigurationErrorCode::Security,
                 "legacy plaintext secret did not fail with a security error");
+
+        const auto typedSecretPath = root / "typed-unprotected-secret.cfg";
+        Write(typedSecretPath,
+            "# GPlatform Configuration v1\n"
+            "auth.password=s:plaintext\n");
+        GPlatform::Configuration::ConfigurationService typedSecretService(
+            GPlatform::Configuration::CreateFileConfigurationStore(typedSecretPath.string()));
+        const auto rejectedTypedSecret = typedSecretService.Load();
+        Require(!rejectedTypedSecret, "typed legacy plaintext secret was imported");
+        Require(rejectedTypedSecret.Error().code == GPlatform::Configuration::ConfigurationErrorCode::Security,
+                "typed legacy plaintext secret did not fail with a security error");
 
         const auto corruptPath = root / "corrupt-atomic.cfg";
         Write(corruptPath, "# GPLATFORM_ATOMIC_V1 checksum=0000000000000000\n" + atomicPayload);
