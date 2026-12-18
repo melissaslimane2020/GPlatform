@@ -37,8 +37,11 @@ def load_lock(path=LOCK_PATH):
         sdk = data["sdk"]
         if not sdk["minSdk"] <= sdk["targetSdk"] <= sdk["compileSdk"]:
             raise ToolchainError("Locked Android SDK policy must satisfy minSdk <= targetSdk <= compileSdk")
-        if _version_tuple(data["androidStudio"]["recommendedVersion"]) < _version_tuple(data["androidStudio"]["minimumVersion"]):
-            raise ToolchainError("Recommended Android Studio version is below the minimum supported version")
+        studio_min = _version_tuple(data["androidStudio"]["minimumVersion"])
+        studio_max = _version_tuple(data["androidStudio"]["maximumVersion"])
+        studio_recommended = _version_tuple(data["androidStudio"]["recommendedVersion"])
+        if not studio_min <= studio_recommended <= studio_max:
+            raise ToolchainError("Recommended Android Studio version is outside the reviewed support range")
     except (KeyError, TypeError) as exc:
         raise ToolchainError(f"Malformed Android toolchain lock: {exc}") from exc
     return data
@@ -308,8 +311,9 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     agp_min = _version_tuple(lock["androidStudio"]["agpCompatibility"]["minimum"])
     agp_max = _version_tuple(lock["androidStudio"]["agpCompatibility"]["maximum"].replace("x", "0"))
     agp_studio_ok = bool(agp_for_studio and agp_min and agp_max and agp_min <= agp_for_studio <= agp_max)
-    studio_ok = bool(studio and studio_version and _version_tuple(studio_version) >= _version_tuple(lock["androidStudio"]["minimumVersion"]) and agp_studio_ok)
-    records.append(_record("android-studio", False, f'>={lock["androidStudio"]["minimumVersion"]} with AGP {lock["agp"]["version"]}', studio_version, studio, "ANDROID_STUDIO/PATH/standard-install-location", studio_ok,
+    studio_version_tuple = _version_tuple(studio_version)
+    studio_ok = bool(studio and studio_version and _version_tuple(lock["androidStudio"]["minimumVersion"]) <= studio_version_tuple <= _version_tuple(lock["androidStudio"]["maximumVersion"]) and agp_studio_ok)
+    records.append(_record("android-studio", False, f'{lock["androidStudio"]["minimumVersion"]}..{lock["androidStudio"]["maximumVersion"]} with AGP {lock["agp"]["version"]}', studio_version, studio, "ANDROID_STUDIO/PATH/standard-install-location", studio_ok,
         "Install a stable Android Studio version meeting the lock's minimum and AGP compatibility range, or set ANDROID_STUDIO. Android Studio is optional for CLI builds."))
     if studio_build:
         records[-1]["buildNumber"] = studio_build
