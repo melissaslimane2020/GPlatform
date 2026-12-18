@@ -63,6 +63,10 @@ struct AndroidGraphicsBackend::Impl {
  std::array<DiagnosticMessage,64> diagnosticQueue{};
  std::size_t diagnosticHead{0}, diagnosticTail{0}, diagnosticCount{0};
  std::mutex diagnosticMutex;
+ std::mutex shaderMutex;
+ std::vector<std::pair<std::uint64_t,VkShaderModule>> shaderModules;
+ std::vector<GLuint> glesPrograms;
+ std::uint64_t nextShaderModuleHandle{1};
  std::atomic<std::uint64_t> validationErrors{0}, validationWarnings{0}, droppedDiagnostics{0};
 
  static VKAPI_ATTR VkBool32 VKAPI_CALL OnValidationMessage(
@@ -351,6 +355,182 @@ bool AndroidGraphicsBackend::PresentClear(float r,float g,float b,float a) noexc
  { ScopedAndroidTraceSection presentTrace("GPlatform.Renderer.Vulkan.QueuePresent");
   vr=vkQueuePresentKHR(x.queue,&pi); }
  x.layouts[index]=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkQueuePresentKHR",vr);x.api=GraphicsApi::None;return false;}return true;
+}
+
+namespace {
+bool CopyShaderDiagnostic(const std::string& message, char* destination,
+                          std::uint32_t capacity, std::uint32_t* requiredBytes) noexcept {
+ if(requiredBytes)*requiredBytes=static_cast<std::uint32_t>(message.size()+1);
+ if(!destination||capacity<message.size()+1)return false;
+ std::memcpy(destination,message.c_str(),message.size()+1);
+ return true;
+}
+std::string ReadShaderLog(GLuint object, bool program) {
+ GLint length=0;
+ if(program)glGetProgramiv(object,GL_INFO_LOG_LENGTH,&length);
+ else glGetShaderiv(object,GL_INFO_LOG_LENGTH,&length);
+ if(length<=1)return {};
+ const auto bounded=std::min<GLint>(length,16384);
+ std::vector<char> buffer(static_cast<std::size_t>(bounded),'\0');
+ GLsizei written=0;
+ if(program)glGetProgramInfoLog(object,bounded,&written,buffer.data());
+ else glGetShaderInfoLog(object,bounded,&written,buffer.data());
+ return std::string(buffer.data(),static_cast<std::size_t>(std::max<GLsizei>(0,written)));
+}
+bool CompileGlesStage(GLenum type,const char* source,std::size_t bytes,GLuint& shader,std::string& error) {
+ shader=glCreateShader(type);
+ if(!shader){error="glCreateShader returned zero.";return false;}
+ const auto* text=reinterpret_cast<const GLchar*>(source);
+ const GLint length=static_cast<GLint>(bytes);
+ glShaderSource(shader,1,&text,&length);
+ glCompileShader(shader);
+ GLint compiled=GL_FALSE;glGetShaderiv(shader,GL_COMPILE_STATUS,&compiled);
+ if(compiled==GL_TRUE)return true;
+ error=ReadShaderLog(shader,false);
+ if(error.empty())error="OpenGL ES shader compilation failed without an info log.";
+ glDeleteShader(shader);shader=0;return false;
+}
+}
+bool AndroidGraphicsBackend::CompileOpenGLESProgram(const char* vertexSource,std::size_t vertexBytes,
+ const char* fragmentSource,std::size_t fragmentBytes,std::uint32_t* program,
+ char* diagnostic,std::uint32_t diagnosticCapacity,std::uint32_t* requiredBytes) noexcept {
+ if(program)*program=0;
+ if(requiredBytes)*requiredBytes=0;
+ if(!m_impl||!program||!vertexSource||!fragmentSource||vertexBytes==0||fragmentBytes==0||
+    vertexBytes>4u*1024u*1024u||fragmentBytes>4u*1024u*1024u||
+    vertexBytes>static_cast<std::size_t>(INT32_MAX)||fragmentBytes>static_cast<std::size_t>(INT32_MAX)||
+    std::memchr(vertexSource,'\0',vertexBytes)||std::memchr(fragmentSource,'\0',fragmentBytes)) {
+  CopyShaderDiagnostic("Invalid GLES shader source arguments or source size.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ if(m_impl->api!=GraphicsApi::OpenGLES||m_impl->eglContext==EGL_NO_CONTEXT||
+    m_impl->eglSurface==EGL_NO_SURFACE||m_impl->display==EGL_NO_DISPLAY) {
+  CopyShaderDiagnostic("GLES program compilation requires an initialized OpenGL ES backend.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ std::lock_guard<std::mutex> shaderLock(m_impl->shaderMutex);
+ if(eglGetCurrentContext()!=m_impl->eglContext&&
+    !eglMakeCurrent(m_impl->display,m_impl->eglSurface,m_impl->eglSurface,m_impl->eglContext)) {
+  CopyShaderDiagnostic("Unable to make the renderer GLES context current on this thread; compile on the serialized render/context thread.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ GLuint vertex=0,fragment=0;
+ std::string error;
+ if(!CompileGlesStage(GL_VERTEX_SHADER,vertexSource,vertexBytes,vertex,error)) {
+  CopyShaderDiagnostic("Vertex shader compile failed: "+error,diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ if(!CompileGlesStage(GL_FRAGMENT_SHADER,fragmentSource,fragmentBytes,fragment,error)) {
+  glDeleteShader(vertex);
+  CopyShaderDiagnostic("Fragment shader compile failed: "+error,diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ const GLuint linked=glCreateProgram();
+ if(!linked) {
+  glDeleteShader(vertex);glDeleteShader(fragment);
+  CopyShaderDiagnostic("glCreateProgram returned zero.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ glAttachShader(linked,vertex);glAttachShader(linked,fragment);glLinkProgram(linked);
+ glDeleteShader(vertex);glDeleteShader(fragment);
+ GLint status=GL_FALSE;glGetProgramiv(linked,GL_LINK_STATUS,&status);
+ if(status!=GL_TRUE) {
+  error=ReadShaderLog(linked,true);glDeleteProgram(linked);
+  if(error.empty())error="OpenGL ES program link failed without an info log.";
+  CopyShaderDiagnostic("GLES program link failed: "+error,diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ try { m_impl->glesPrograms.push_back(linked); }
+ catch(...) {
+  glDeleteProgram(linked);
+  CopyShaderDiagnostic("Unable to retain GLES program ownership.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ *program=linked;
+ CopyShaderDiagnostic("",diagnostic,diagnosticCapacity,requiredBytes);
+ return true;
+}
+void AndroidGraphicsBackend::DestroyOpenGLESProgram(std::uint32_t program) noexcept {
+ if(!m_impl||program==0)return;
+ std::lock_guard<std::mutex> shaderLock(m_impl->shaderMutex);
+ const auto found=std::find(m_impl->glesPrograms.begin(),m_impl->glesPrograms.end(),static_cast<GLuint>(program));
+ if(found==m_impl->glesPrograms.end())return;
+ if(m_impl->api==GraphicsApi::OpenGLES&&m_impl->display!=EGL_NO_DISPLAY&&m_impl->eglContext!=EGL_NO_CONTEXT) {
+  if(eglGetCurrentContext()==m_impl->eglContext||
+     eglMakeCurrent(m_impl->display,m_impl->eglSurface,m_impl->eglSurface,m_impl->eglContext))
+   glDeleteProgram(static_cast<GLuint>(program));
+ }
+ m_impl->glesPrograms.erase(found);
+}
+bool AndroidGraphicsBackend::CreateVulkanShaderModule(const void* spirvBytes,std::size_t byteCount,
+ const char* targetEnvironment,std::uint64_t* moduleHandle,char* diagnostic,
+ std::uint32_t diagnosticCapacity,std::uint32_t* requiredBytes) noexcept {
+ if(moduleHandle)*moduleHandle=0;
+ if(requiredBytes)*requiredBytes=0;
+ if(!m_impl||!moduleHandle||!spirvBytes||!targetEnvironment||byteCount<20||
+    byteCount>16u*1024u*1024u||byteCount%4u!=0) {
+  CopyShaderDiagnostic("Invalid SPIR-V shader module arguments or byte count.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ if(m_impl->api!=GraphicsApi::Vulkan||m_impl->device==VK_NULL_HANDLE||m_impl->physical==VK_NULL_HANDLE) {
+  CopyShaderDiagnostic("SPIR-V module creation requires an initialized Vulkan backend.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ std::uint32_t requestedMajor=0,requestedMinor=0,maxSpirvMinor=0;
+ if(std::strcmp(targetEnvironment,"vulkan1.0")==0){requestedMajor=1;requestedMinor=0;maxSpirvMinor=0;}
+ else if(std::strcmp(targetEnvironment,"vulkan1.1")==0){requestedMajor=1;requestedMinor=1;maxSpirvMinor=3;}
+ else if(std::strcmp(targetEnvironment,"vulkan1.2")==0){requestedMajor=1;requestedMinor=2;maxSpirvMinor=5;}
+ else if(std::strcmp(targetEnvironment,"vulkan1.3")==0){requestedMajor=1;requestedMinor=3;maxSpirvMinor=6;}
+ else {
+  CopyShaderDiagnostic("Unsupported Vulkan target environment.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ std::uint32_t header[5]{};
+ std::memcpy(header,spirvBytes,sizeof(header));
+ if(header[0]!=0x07230203u||((header[1]>>16u)&0xffu)!=1u||((header[1]>>8u)&0xffu)>maxSpirvMinor||
+    header[3]==0u||header[4]!=0u) {
+  CopyShaderDiagnostic("SPIR-V header is invalid or exceeds the declared Vulkan target's SPIR-V version.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ VkPhysicalDeviceProperties properties{};vkGetPhysicalDeviceProperties(m_impl->physical,&properties);
+ const auto deviceMajor=VK_API_VERSION_MAJOR(properties.apiVersion);
+ const auto deviceMinor=VK_API_VERSION_MINOR(properties.apiVersion);
+ if(deviceMajor<requestedMajor||(deviceMajor==requestedMajor&&deviceMinor<requestedMinor)) {
+  CopyShaderDiagnostic("The selected Vulkan device API version is below the shader target environment.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ std::lock_guard<std::mutex> shaderLock(m_impl->shaderMutex);
+ try {
+  std::vector<std::uint32_t> words(byteCount/sizeof(std::uint32_t));
+  std::memcpy(words.data(),spirvBytes,byteCount);
+  VkShaderModuleCreateInfo createInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+  createInfo.codeSize=byteCount;createInfo.pCode=words.data();
+  VkShaderModule module=VK_NULL_HANDLE;
+  const VkResult result=vkCreateShaderModule(m_impl->device,&createInfo,nullptr,&module);
+  if(result!=VK_SUCCESS) {
+   std::ostringstream message;message<<"vkCreateShaderModule failed (VkResult "<<static_cast<int>(result)<<").";
+   CopyShaderDiagnostic(message.str(),diagnostic,diagnosticCapacity,requiredBytes);
+   return false;
+  }
+  std::uint64_t handle=m_impl->nextShaderModuleHandle++;
+  if(handle==0)handle=m_impl->nextShaderModuleHandle++;
+  m_impl->shaderModules.emplace_back(handle,module);
+  *moduleHandle=handle;
+ } catch(...) {
+  CopyShaderDiagnostic("Unable to allocate or retain Vulkan shader module state.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ CopyShaderDiagnostic("",diagnostic,diagnosticCapacity,requiredBytes);
+ return true;
+}
+void AndroidGraphicsBackend::DestroyVulkanShaderModule(std::uint64_t moduleHandle) noexcept {
+ if(!m_impl||moduleHandle==0)return;
+ std::lock_guard<std::mutex> shaderLock(m_impl->shaderMutex);
+ const auto found=std::find_if(m_impl->shaderModules.begin(),m_impl->shaderModules.end(),
+  [&](const auto& item){return item.first==moduleHandle;});
+ if(found==m_impl->shaderModules.end())return;
+ if(m_impl->device!=VK_NULL_HANDLE)vkDestroyShaderModule(m_impl->device,found->second,nullptr);
+ m_impl->shaderModules.erase(found);
 }
 void AndroidGraphicsBackend::Shutdown() noexcept {if(!m_impl)return;m_impl->DestroyVulkan();m_impl->DestroyGles();if(m_impl->window){ANativeWindow_release(m_impl->window);m_impl->window=nullptr;}m_impl->api=GraphicsApi::None;m_impl->caps={};}
 GraphicsApi AndroidGraphicsBackend::Api()const noexcept{return m_impl->api;}
