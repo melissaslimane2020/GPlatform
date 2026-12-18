@@ -90,9 +90,10 @@ namespace GPlatform::Scene
             m_state->store(true, std::memory_order_release);
         }
 
-        void Reset()
+        // Re-arm the same shared token so already-registered consumers observe it.
+        void Reset() noexcept
         {
-            m_state = std::make_shared<std::atomic_bool>(false);
+            m_state->store(false, std::memory_order_release);
         }
 
     private:
