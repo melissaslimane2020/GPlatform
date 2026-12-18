@@ -6,7 +6,7 @@ The host-side generator extends the existing AssetCooking owner. It is not a sec
 
 - python/gplatform_android_exporter.py: validates the versioned export manifest, verifies SHA-256/byte sizes, rejects path traversal and ABI-map mismatches, stages a standalone Gradle application project atomically, copies only declared assets/native libraries/shaders, writes device-side runtime/shader manifests, reports toolchain readiness and optionally opens Android Studio.
 - schema/gplatform-android-export-manifest.v1.schema.json: JSON Schema 2020-12 for gplatform.android-export.v1.
-- ../Tests/test_android_exporter.py: host-side contract/generator tests using Python standard library only.
+- ../Tests/test_android_exporter.py: host-side contract/generator tests using Python 3.10+ standard library only.
 
 ## Invocation
 
