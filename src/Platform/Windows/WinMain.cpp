@@ -228,7 +228,8 @@ namespace
         if (configuredLength != 0 && configuredLength < configuredRoot.size())
         {
             const std::filesystem::path configured(configuredRoot.data());
-            if (std::filesystem::is_directory(configured)) return configured;
+            std::error_code configuredError;
+            if (std::filesystem::is_directory(configured, configuredError) && !configuredError) return configured;
         }
         std::array<wchar_t, 32768> executable{};
         const DWORD length = GetModuleFileNameW(nullptr, executable.data(),
@@ -461,6 +462,11 @@ namespace
 
     void CancelAndroidExportStep(HWND window)
     {
+        if (!g_androidPackageExtractionDone.load(std::memory_order_acquire))
+        {
+            MessageBoxW(window, L"Package extraction is still running. The current AssetCooker extraction API has no cancellation token; it will finish in the background.", L"GPlatform Android Export", MB_OK | MB_ICONINFORMATION);
+            return;
+        }
         std::wstring error;
         if (!g_androidExportProcess.Cancel(&error) && !error.empty())
             MessageBoxW(window, error.c_str(), L"GPlatform Android Export", MB_OK | MB_ICONERROR);
@@ -2746,7 +2752,7 @@ namespace
         AppendMenuW(file, MF_STRING, CommandComposeAndroidManifest, L"Compose Android Export Manifest...");
         AppendMenuW(file, MF_STRING, CommandGenerateAndroidProject, L"Generate Android Gradle Project...");
         AppendMenuW(file, MF_STRING, CommandOpenAndroidProject, L"Open Android Project in Android Studio...");
-        AppendMenuW(file, MF_STRING, CommandCancelAndroidProcess, L"Cancel Android Export Step");
+        AppendMenuW(file, MF_STRING, CommandCancelAndroidProcess, L"Cancel Android Export Process");
         AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(file, MF_STRING, CommandNewScene, L"New Scene");
         AppendMenuW(file, MF_STRING, CommandOpenScene, L"Open Scene...");
