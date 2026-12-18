@@ -419,12 +419,12 @@ int main()
     const std::string collidingId = stableId;
     {
         std::ofstream index(root / L".gplatform-assets", std::ios::binary | std::ios::trunc);
-        index << "# GPLATFORM_ASSET_INDEX 7\\n"
-            << std::quoted(beforeCollision->registryNamespace.projectId.value) << '\\n';
+        index << "# GPLATFORM_ASSET_INDEX 7\n"
+            << std::quoted(beforeCollision->registryNamespace.projectId.value) << '\n';
         const auto writeRecord = [&](const char* pathValue)
         {
             index << std::quoted(std::string(pathValue)) << ' ' << std::quoted(collidingId)
-                << " 0 1 1 0 0 0 0 0 0 0 0 \"\" \"\" 0 0 \"\" 0 0 0 0\\n";
+                << " 0 1 1 0 0 0 0 0 0 0 0 \"\" \"\" 0 0 \"\" 0 0 0 0\n";
         };
         writeRecord("Assets/collision-a.bin");
         writeRecord("Assets/collision-b.bin");
