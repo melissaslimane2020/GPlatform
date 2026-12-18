@@ -18,6 +18,7 @@
 12. [11 - دليل Gradle: إدارة مشروع Android واعتمادياته وبنائه والتكامل الإنتاجي مع مستويات GPlatform](11_Gradle_Android_Project_Build_and_Production_Integration_Guide.md)
 13. [12 - دليل Android Gradle Plugin: ربط Gradle بأدوات Android والتكامل الإنتاجي مع مستويات GPlatform](12_Android_Gradle_Plugin_Integration_and_Production_Guide.md)
 14. [13 - دليل JDK: تشغيل Gradle وAGP وأدوات Java والتكامل الإنتاجي مع مستويات GPlatform](13_JDK_Android_Build_Runtime_and_Production_Integration_Guide.md)
+15. [14 - دليل Android SDK Build Tools: معالجة الموارد والتعبئة والمحاذاة والتوقيع والتحقق الإنتاجي](14_Android_SDK_Build_Tools_Packaging_Signing_and_Validation_Production_Guide.md)
 
 ## مبدأ أساسي
 
