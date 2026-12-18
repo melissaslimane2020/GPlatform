@@ -50,11 +50,12 @@ public:
  [[nodiscard]] bool Resize(ANativeWindow* window) noexcept;
  [[nodiscard]] bool PresentClear(float red, float green, float blue, float alpha = 1.0f) noexcept;
  [[nodiscard]] bool CompileOpenGLESProgram(const char* vertexSource, std::size_t vertexBytes,
-     const char* fragmentSource, std::size_t fragmentBytes, std::uint32_t* program,
+     const char* fragmentSource, std::size_t fragmentBytes, const char* expectedVertexSha256,
+     const char* expectedFragmentSha256, std::uint32_t* program,
      char* diagnostic, std::uint32_t diagnosticCapacity, std::uint32_t* requiredBytes) noexcept;
  void DestroyOpenGLESProgram(std::uint32_t program) noexcept;
  [[nodiscard]] bool CreateVulkanShaderModule(const void* spirvBytes, std::size_t byteCount,
-     const char* targetEnvironment, std::uint64_t* moduleHandle, char* diagnostic,
+     const char* targetEnvironment, const char* expectedSha256, std::uint64_t* moduleHandle, char* diagnostic,
      std::uint32_t diagnosticCapacity, std::uint32_t* requiredBytes) noexcept;
  void DestroyVulkanShaderModule(std::uint64_t moduleHandle) noexcept;
  void Shutdown() noexcept;
