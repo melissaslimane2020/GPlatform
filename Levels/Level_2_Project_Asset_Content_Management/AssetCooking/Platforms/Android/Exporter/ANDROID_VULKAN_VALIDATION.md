@@ -34,48 +34,41 @@ messenger is destroyed before the Vulkan instance. The renderer must be
 configured before attaching a window. Surface fallback to GLES does not count
 as a Vulkan validation session.
 
-## Pin and verify the external layer APK
+## Pin and verify the Khronos Android binary archive
 
 Do not use an unpinned `latest` asset or copy a host desktop layer into an
 Android ABI directory. Obtain a Khronos Android layer APK from a reviewed
 release, independently verify the upstream release asset and license, then
-create a project-local lock file using
+create a reviewed lock file using
 schema/`gplatform-android-vulkan-validation-lock.v1.schema.json`.
 
 The lock pins:
 
-- Immutable Khronos release tag and official release asset URL.
-- External layer APK package name, versionCode, whole-APK SHA-256, and signer
-  certificate SHA-256.
+- Immutable Khronos release tag, official Android binary ZIP URL, and whole-archive SHA-256.
+- Per-ABI shared-library paths, SHA-256 digests, and ELF machine values.
 - Apache-2.0 license notice path inside the APK.
-- Per-ABI library path, SHA-256, and ELF machine (arm64-v8a = 183,
-  x86_64 = 62).
+- A separately retained official LICENSE.txt URL, SHA-256, and SPDX identifier.
 
-No release tag, binary hash, APK package identity, or signer fingerprint is
-invented or committed by GPlatform. The verifier rejects a lock with an
-unresolved/latest release, wrong upstream, unsafe paths, missing ABI records,
-or malformed digests.
+No release tag, archive hash, per-ABI binary hash, or license digest is invented or committed by GPlatform. The verifier rejects a lock with an unresolved/latest release, wrong upstream, unsafe paths, missing ABI records, or malformed digests.
 
 Run from the installed/source Android Exporter Python directory:
 
 ```powershell
-python gplatform_android_vulkan_validation.py --project-dir <generated-android-project> verify --lock <reviewed-validation-lock.json> --layer-apk <official-validation-layer.apk>
+python gplatform_android_vulkan_validation.py --project-dir <generated-android-project> verify --lock <reviewed-validation-lock.json> --layer-archive <android-binaries.zip> --license-file <LICENSE.txt>
 ```
 
-Verification checks the whole APK hash and signature, exact package/version,
-ZIP integrity, Khronos layer manifest identity/library path, license notice,
-per-ABI binary hashes, ELF type, and ELF machine. It does not download the
-layer or treat a filename as provenance.
+Verification checks the whole archive hash, ZIP integrity, each locked ABI binary hash, ELF type and machine, and the separately retained license hash/text. Android does not use the desktop JSON layer manifest for this loading path. The verifier does not download the layer or treat a filename as provenance.
 
-## Begin and restore a per-app device session
+## Begin and restore a per-app local-storage session
 
 The target app must already be installed and debuggable. Select one explicit,
 authorized ADB serial. The tool rejects unsupported Android versions, devices
-without a matching locked ABI, non-debuggable targets, and an already-installed
-layer package (it will not overwrite a pre-existing package).
+without a matching locked ABI, non-debuggable targets, and a pre-existing
+`libVkLayer_khronos_validation.so` in the app's private directory (it will not
+overwrite app data).
 
 ```powershell
-python gplatform_android_vulkan_validation.py --project-dir <generated-android-project> begin --serial <adb-serial> --package com.example.game.debug --lock <reviewed-validation-lock.json> --layer-apk <official-validation-layer.apk> --session <outside-project>/vulkan-validation-session.json
+python gplatform_android_vulkan_validation.py --project-dir <generated-android-project> begin --serial <adb-serial> --package com.example.game.debug --lock <reviewed-validation-lock.json> --layer-archive <android-binaries.zip> --license-file <LICENSE.txt> --session <outside-project>/vulkan-validation-session.json
 
 # Run the deterministic renderer test workload and collect the Level 5
 # validation status/callback messages before ending the session.
@@ -84,15 +77,17 @@ python gplatform_android_vulkan_validation.py --project-dir <generated-android-p
 ```
 
 Before changing settings, begin snapshots all four existing GPU debug global
-settings. It installs the verified layer APK only when absent, enables the
-Khronos layer for the exact target package, reads settings back, and records a
-device-bound session sidecar. The raw device serial is not stored; the sidecar
+settings. It extracts only the locked ABI library, pushes it to a temporary
+ADB location, copies it into the debuggable target app's private storage using
+`run-as`, verifies the file, enables the Khronos layer for that exact app, reads
+settings back, and records a device-bound session sidecar. The temporary ADB
+copy is removed after staging. The raw device serial is not stored; the sidecar
 contains a SHA-256 serial reference. Session files are rejected inside the
 generated project/source tree.
 
 End restores each previous value (or deletes keys that were previously unset),
-verifies the read-back state, and removes only the layer package installed by
-that session. If provisioning or restoration is interrupted, the session
+verifies the read-back state, and removes only the private layer library copied
+by that session. If provisioning or restoration is interrupted, the session
 remains marked for cleanup; retry `end` with the same physical device serial.
 Do not manually delete an incomplete session record before device state has
 been restored.
