@@ -15,9 +15,21 @@ public:
  virtual void Stop() noexcept = 0;
  [[nodiscard]] virtual bool AdvanceFrame(double deltaSeconds) noexcept = 0;
 };
+struct AndroidVulkanValidationProfile {
+ std::uint32_t mode{0}; // Core=1, BestPractices=2, Synchronization=4, GPU-Assisted=8.
+ bool requireLayer{false};
+ bool requireRequestedFeatures{false};
+ bool enableDebugUtils{false};
+};
 class IAndroidRendererHost {
 public:
  virtual ~IAndroidRendererHost() = default;
+ // Existing renderers accept the disabled default only. A Vulkan adapter must
+ // override this and forward the profile to the Level 5 C ABI before attach.
+ [[nodiscard]] virtual bool ConfigureVulkanValidation(
+     const AndroidVulkanValidationProfile& profile) noexcept {
+  return profile.mode==0&&!profile.requireLayer&&!profile.requireRequestedFeatures&&!profile.enableDebugUtils;
+ }
  [[nodiscard]] virtual bool AttachWindow(void* nativeWindow, std::uint64_t surfaceGeneration) noexcept = 0;
  virtual void DetachWindow(std::uint64_t surfaceGeneration) noexcept = 0;
  [[nodiscard]] virtual bool ResizeWindow(void* nativeWindow) noexcept = 0;
@@ -66,6 +78,9 @@ public:
    break;
   case LifecycleEvent::SurfaceCreated:
    if (previous.surfaceAvailable) break; // Duplicate INIT_WINDOW must not attach twice.
+   if (!m_renderer.ConfigureVulkanValidation(m_validationProfile)) {
+    m_state = previous; return false;
+   }
    if (!nativeWindow || !m_renderer.AttachWindow(nativeWindow, m_state.surfaceGeneration)) {
     m_state = previous; return false;
    }
@@ -88,6 +103,17 @@ public:
   case LifecycleEvent::Start:
    break;
   }
+  return true;
+ }
+
+ // Select the validation policy before surface attachment. An adapter that does
+ // not implement validation refuses non-disabled profiles instead of pretending.
+ [[nodiscard]] bool SetVulkanValidationProfile(
+     const AndroidVulkanValidationProfile& profile) noexcept {
+  constexpr std::uint32_t knownModes=0x0fu;
+  if(m_state.destroyed||m_rendererAttached||(profile.mode&~knownModes)||
+     (profile.requireLayer&&profile.mode==0))return false;
+  m_validationProfile=profile;
   return true;
  }
 
@@ -120,6 +146,7 @@ private:
  bool m_sessionStarted{false};
  bool m_audioStarted{false};
  bool m_rendererAttached{false};
+ AndroidVulkanValidationProfile m_validationProfile{};
  std::uint64_t m_frameIndex{0};
 };
 } // namespace GPlatform::Runtime::Android
