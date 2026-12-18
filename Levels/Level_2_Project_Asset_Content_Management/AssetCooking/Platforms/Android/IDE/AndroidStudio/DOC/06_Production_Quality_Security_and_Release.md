@@ -82,6 +82,7 @@ Build verifier يفحص كل ملف .so داخل APK وAAB ويشترط أن ت�
 - تحقق من سلامة ZIP وجميع entries وعدم وجود ملفات تالفة.
 - تحقق من وجود AndroidManifest.xml أو base manifest وGPlatform runtime manifest.
 - تحقق من applicationId في runtime manifest ومن ABI payloads وGameActivity host library لكل ABI معلن.
+- APK: استخدم aapt2 لفحص applicationId النهائي وقارن قائمة permissions المدمجة في Manifest بقائمة Android permissions المصرح بها في export manifest، مع رفض أي صلاحية إضافية أو مفقودة.
 - افحص كل native library داخل الأرشيف لفحوص ELF و16 KB.
 - APK: تحقق من التوقيع عبر apksigner ومن zip alignment عبر zipalign.
 - AAB: تحقق من توقيع JAR عبر jarsigner، واستخرج شهادة التوقيع عبر keytool.
@@ -107,6 +108,7 @@ Build verifier يفحص كل ملف .so داخل APK وAAB ويشترط أن ت�
 
 في Exporter/python/gplatform_android_build.py، ينفذ المسار الحالي:
 - تحقق APK signature بواسطة apksigner واستخراج بصمة شهادة SHA-256.
+- تحقق APK Manifest النهائي بواسطة aapt2 من applicationId وقائمة permissions المطابقة تماماً لسياسة least privilege.
 - تحقق AAB signature بواسطة jarsigner واستخراج بصمة الشهادة بواسطة keytool.
 - اشتراط external signing وcertificate pin في Release.
 - فحص كل مكتبات ELF داخل APK وAAB على مستوى PT_LOAD alignment 16 KB.
