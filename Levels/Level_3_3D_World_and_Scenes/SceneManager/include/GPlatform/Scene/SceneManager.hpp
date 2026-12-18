@@ -116,8 +116,9 @@ namespace GPlatform::Scene
         { return m_instancing.GetInstance(instanceId); }
         [[nodiscard]] bool DestroySceneInstance(const std::string& instanceId)
         {
-            if (!m_instancing.DestroyInstance(instanceId)) return false;
+            if (!m_instancing.GetInstance(instanceId)) return false;
             (void)m_references.RemoveAllForScene(instanceId);
+            if (!m_instancing.DestroyInstance(instanceId)) return false;
             m_profiler->ForgetScene(instanceId);
             return true;
         }
