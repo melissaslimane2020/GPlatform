@@ -71,6 +71,10 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_emulator.py")
     set_tests_properties(GPlatform.AndroidEmulatorOrchestrator PROPERTIES
         LABELS "android;emulator;avd;boot;device" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidGPUProfiling
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_gpu_profiling.py")
+    set_tests_properties(GPlatform.AndroidGPUProfiling PROPERTIES
+        LABELS "android;agi;gpu;profiling;device" TIMEOUT 60)
 endif()
 
 install(FILES
@@ -82,6 +86,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_symbols.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_adb.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_emulator.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_gpu_profiling.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compose_android_export_manifest.py"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/AndroidExporter")
 install(FILES
