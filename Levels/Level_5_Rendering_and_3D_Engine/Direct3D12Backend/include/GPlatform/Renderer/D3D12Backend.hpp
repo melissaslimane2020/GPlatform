@@ -24,6 +24,7 @@ public:
  [[nodiscard]] ID3D12Device* Device() const noexcept { return m_device.Get(); }
  [[nodiscard]] ID3D12CommandQueue* Queue() const noexcept { return m_queue.Get(); }
  [[nodiscard]] ID3D12Resource* GetBuffer(BackendResourceHandle) const noexcept;
+ [[nodiscard]] void* MappedData(BackendResourceHandle) const noexcept;
  [[nodiscard]] std::uint64_t LastSubmittedFenceValue() const noexcept { return m_lastSignaledValue; }
 private:
  struct BufferRecord { Microsoft::WRL::ComPtr<ID3D12Resource> resource; void* mapped=nullptr; std::uint64_t retireFenceValue=0; bool retired=false; };
