@@ -59,8 +59,6 @@ namespace GPlatform::Scene
                     }
                     catch (...) {}
                 }
-                m_state.reset();
-                m_id = 0;
             }
 
             [[nodiscard]] bool IsOpen() const noexcept
