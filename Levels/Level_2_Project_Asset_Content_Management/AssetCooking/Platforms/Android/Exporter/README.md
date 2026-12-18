@@ -151,3 +151,29 @@ The verifier checks:
 The build report deliberately sets releaseGate.publicationReady=false and deviceSmokeTest=not-run. Artifact verification is not a device test. Publication remains blocked until a separate device validation records successful install, launch, first rendered gameplay frame, lifecycle/surface recreation, input and audio smoke tests, including a 16 KB page-size environment where applicable. Do not reinterpret status=verified as Play-ready.
 
 See the complete policy and acceptance matrix in ../IDE/AndroidStudio/DOC/06_Production_Quality_Security_and_Release.md.
+## Building native Level artifacts with CMake
+
+Before composing the Android manifest, build the owned Level 5 renderer and Level 7 audio libraries for every ABI in the profile. Level 2 provides python/gplatform_android_native_build.py, which uses the locked Toolchain Resolver and root CMake Android target graph. It requires a clean source worktree and a miniaudio include directory (for example, the include directory from the Android vcpkg triplet):
+
+~~~sh
+python python/gplatform_android_native_build.py \
+  --output <workspace>/native \
+  --abi arm64-v8a --abi x86_64 \
+  --variant debug \
+  --miniaudio-include <vcpkg-installed-android-triplet>/include
+~~~
+
+The native build runs one official NDK CMake configure/build per ABI in isolated directories, validates the ELF machine type and 16 KiB PT_LOAD alignment, and writes native/gplatform-native-build-manifest.json with artifact hashes and full logs. Do not reuse one CMake cache across ABIs. The output root must be absent or empty.
+
+Set the Android profile's nativeBuild property to:
+
+~~~json
+{
+  "enabled": true,
+  "manifest": "gplatform-native-build-manifest.json"
+}
+~~~
+
+Keep nativeArtifactsRoot pointed at native. During manifest composition, Level 2 verifies the native build report, source revision (when pinned by the profile), ABI/variant/minSdk/toolchain agreement, artifact containment and SHA-256/size. It replaces stale profile renderer/audio entries with the freshly built Level 5/7 artifacts and derives their integration artifact IDs. Existing Level 6 runtime artifacts, if supplied by a separately implemented runtime build, are preserved.
+
+Then run the ordinary manifest composition and project generation commands described above. The generated app's AGP CMake target imports the verified .so files from jniLibs, links them to the GameActivity host, and lets AGP package them for each ABI. The application shell still does not constitute a complete game runtime: the current CMake graph does not produce a Level 6 game-session shared library, so playableRuntimeReady remains false until that implementation exists and is device-verified.

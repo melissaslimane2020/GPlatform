@@ -49,11 +49,82 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
                 re.fullmatch(r"[0-9a-fA-F]{64}", profile["build"]["expectedSigningCertificateSha256"]),
                 "Release Android profile must pin expectedSigningCertificateSha256")
     workspace = output_path.parent.resolve(strict=True)
+    native_root = (profile_path.parent / profile["nativeArtifactsRoot"]).resolve(strict=True)
     roots = {
         "assets": workspace_relative(workspace, asset_root, "asset root"),
-        "nativeArtifacts": workspace_relative(workspace, profile_path.parent / profile["nativeArtifactsRoot"], "native artifacts root"),
+        "nativeArtifacts": workspace_relative(workspace, native_root, "native artifacts root"),
         "shaderArtifacts": workspace_relative(workspace, profile_path.parent / profile["shaderArtifactsRoot"], "shader artifacts root"),
     }
+    native_libraries = profile["nativeLibraries"]
+    native_build = profile.get("nativeBuild")
+    if native_build is not None:
+        require(isinstance(native_build, dict) and native_build.get("enabled") is True,
+                "nativeBuild must be an explicit enabled object when supplied")
+        manifest_name = native_build.get("manifest", "gplatform-native-build-manifest.json")
+        require(isinstance(manifest_name, str) and manifest_name and
+                not PurePosixPath(manifest_name.replace("\\", "/")).is_absolute() and
+                all(part not in ("", ".", "..") for part in PurePosixPath(manifest_name.replace("\\", "/")).parts),
+                "nativeBuild.manifest must be a safe relative path inside nativeArtifactsRoot")
+        native_build_path = (native_root / Path(*PurePosixPath(manifest_name.replace("\\", "/")).parts)).resolve(strict=True)
+        require(native_root in native_build_path.parents and native_build_path.is_file(),
+                "CMake native build manifest must remain inside nativeArtifactsRoot")
+        native_build_report = json.loads(native_build_path.read_text(encoding="utf-8"))
+        require(native_build_report.get("schema") == "gplatform.android-native-build.v1" and
+                native_build_report.get("status") == "built",
+                "CMake native build manifest has an unsupported schema or failed status")
+        require(isinstance(native_build_report.get("sourceRevision"), str) and
+                re.fullmatch(r"[0-9a-f]{40}", native_build_report["sourceRevision"]) is not None,
+                "CMake native build manifest must pin a full lowercase Git source revision")
+        require(native_build_report.get("abis") == profile["android"].get("abis"),
+                "CMake native build ABI list must exactly match the Android export profile")
+        require(native_build_report.get("variant") == profile["build"].get("variant"),
+                "CMake native build variant differs from the Android export profile")
+        require(native_build_report.get("minSdk") == profile["android"].get("sdkPolicy", {}).get("minSdk"),
+                "CMake native build minSdk differs from the Android export profile")
+        toolchain = profile["android"].get("toolchain", {})
+        require(native_build_report.get("toolchain", {}).get("ndk") == toolchain.get("ndk") and
+                native_build_report.get("toolchain", {}).get("cmake") == toolchain.get("cmake"),
+                "CMake native build toolchain differs from the Android export profile")
+        if profile.get("sourceRevision"):
+            require(native_build_report.get("sourceRevision") == profile["sourceRevision"],
+                    "CMake native build sourceRevision differs from the release/export profile")
+        require(isinstance(native_libraries, dict), "nativeLibraries must be an ABI-keyed object")
+        merged_libraries = {}
+        generated_ids = {"renderer": set(), "audio": set()}
+        for abi in profile["android"]["abis"]:
+            require(isinstance(native_libraries.get(abi), list), f"nativeLibraries.{abi} must be an array")
+            generated = native_build_report.get("nativeLibraries", {}).get(abi)
+            require(isinstance(generated, list), f"CMake build manifest has no native artifacts for {abi}")
+            roles = {item.get("role") for item in generated if isinstance(item, dict)}
+            require(roles == {"renderer", "audio"} and len(generated) == 2,
+                    f"CMake must provide exactly one renderer and one audio library for {abi}")
+            verified = []
+            for item in generated:
+                require(isinstance(item, dict) and item.get("ownerLevel") == {"renderer": 5, "audio": 7}.get(item.get("role")) and
+                        isinstance(item.get("artifactId"), str) and
+                        re.fullmatch(r"[A-Za-z0-9_.-]+", item["artifactId"]) is not None and
+                        isinstance(item.get("name"), str) and re.fullmatch(r"lib[A-Za-z0-9_.+-]+\.so", item["name"]) is not None,
+                        f"Invalid CMake artifact identity/ownership for {abi}")
+                relative_path = item.get("path")
+                require(isinstance(relative_path, str) and relative_path and
+                        not PurePosixPath(relative_path.replace("\\", "/")).is_absolute() and
+                        all(part not in ("", ".", "..") for part in PurePosixPath(relative_path.replace("\\", "/")).parts),
+                        f"Unsafe CMake artifact path for {abi}")
+                artifact_path = (native_root / Path(*PurePosixPath(relative_path.replace("\\", "/")).parts)).resolve(strict=True)
+                require(native_root in artifact_path.parents and artifact_path.is_file(),
+                        f"CMake artifact escapes nativeArtifactsRoot for {abi}")
+                digest = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+                require(digest == item.get("sha256") and artifact_path.stat().st_size == item.get("sizeBytes"),
+                        f"CMake artifact hash/size mismatch for {abi}: {relative_path}")
+                verified.append(item)
+                generated_ids[item["role"]].add(item["artifactId"])
+            retained = [item for item in native_libraries[abi] if item.get("role") not in ("renderer", "audio")]
+            merged_libraries[abi] = retained + verified
+        require(len(generated_ids["renderer"]) == 1 and len(generated_ids["audio"]) == 1,
+                "CMake renderer/audio artifact IDs must be stable across all ABIs")
+        native_libraries = merged_libraries
+        profile["integration"]["level5"]["rendererArtifactIds"] = sorted(generated_ids["renderer"])
+        profile["integration"]["level7"]["audioArtifactIds"] = sorted(generated_ids["audio"])
     asset_root = asset_root.resolve(strict=True)
     project_file = asset_root / "Project.gproj"
     require(project_file.is_file(), "extracted Level 2 package is missing Project.gproj")
@@ -99,7 +170,7 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
         "roots": roots,
         "assets": {"dependencyClosureSha256": closure_hash, "dependencies": dependencies},
         "contentDocuments": content_documents,
-        "nativeLibraries": profile["nativeLibraries"],
+        "nativeLibraries": native_libraries,
         "shaderArtifacts": profile["shaderArtifacts"],
         "integration": profile["integration"],
     }

@@ -86,6 +86,22 @@
     "nativeLibraries": {
       "$ref": "gplatform-android-export-manifest.v1.schema.json#/properties/nativeLibraries"
     },
+    "nativeBuild": {
+      "type": "object",
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "const": true
+        },
+        "manifest": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
     "shaderArtifacts": {
       "$ref": "gplatform-android-export-manifest.v1.schema.json#/properties/shaderArtifacts"
     },
