@@ -253,8 +253,10 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str,
                         "gitRevision": git_revision, "variant": variant},
         "capture": {"graphicsApi": backend, "type": "frame", "scenarioId": scenario_id,
                     "frameIndex": None, "capturePath": "manual-in-AGI"},
-        "device": report["device"], "tool": report["agi"],
-        "adb": report["adb"], "driverValidation": report["driverValidation"],
+        "device": report["device"],
+        "tool": {key: value for key, value in report["agi"].items() if key != "path"} | {"executableName": Path(report["agi"]["path"]).name},
+        "adb": {"executableName": Path(report["adb"]["path"]).name, "version": report["adb"]["version"]},
+        "driverValidation": report["driverValidation"],
         "deviceSettings": {}, "artifacts": {}, "cleanup": {"status": "not-required"},
         "captureReady": False,
         "sessionFile": session_path.name,
@@ -331,11 +333,14 @@ def complete_session(session_path: Path, trace_path: Path, frame_index: int | No
     return session
 
 
-def open_agi(session_path: Path) -> dict[str, Any]:
+def open_agi(session_path: Path, agi_path: Path) -> dict[str, Any]:
     session = load_session(session_path)
-    executable = Path(session["tool"]["path"])
-    if not executable.is_file():
-        raise ProfilingError("AgExecutableMissing", "The AGI executable recorded by this session is no longer present.")
+    resolved = resolve_agi(agi_path)
+    if resolved.get("status") != "Available":
+        raise ProfilingError("AgExecutableMissing", "The supplied AGI executable is unavailable or not executable.")
+    if resolved.get("sha256") != session.get("tool", {}).get("sha256"):
+        raise ProfilingError("AgExecutableChanged", "AGI executable SHA-256 differs from the executable recorded at preflight.")
+    executable = Path(resolved["path"])
     try:
         process = subprocess.Popen([str(executable)], cwd=str(executable.parent),
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -389,6 +394,7 @@ def main(argv: list[str] | None = None) -> int:
     complete.add_argument("--frame-index", type=int)
     launch = sub.add_parser("open", help="Launch AGI GUI without undocumented command-line flags.")
     launch.add_argument("--session", type=Path, required=True)
+    launch.add_argument("--agi", type=Path, required=True)
     cleanup = sub.add_parser("cleanup", help="Restore only device settings still owned by this session.")
     cleanup.add_argument("--serial", required=True)
     cleanup.add_argument("--session", type=Path, required=True)
@@ -410,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "complete":
             result = complete_session(args.session, args.trace, args.frame_index)
         elif args.command == "open":
-            result = open_agi(args.session)
+            result = open_agi(args.session, args.agi)
         else:
             result = cleanup_session(args.project_dir, args.serial, args.session)
         print(json.dumps(result, indent=2, ensure_ascii=False))
