@@ -66,8 +66,9 @@ struct AndroidGraphicsBackend::Impl {
  std::mutex diagnosticMutex;
  std::mutex shaderMutex;
  std::vector<std::pair<std::uint64_t,VkShaderModule>> shaderModules;
- std::vector<GLuint> glesPrograms;
+ std::vector<std::pair<std::uint64_t,GLuint>> glesPrograms;
  std::uint64_t nextShaderModuleHandle{1};
+ std::uint64_t nextGlesProgramHandle{1};
  std::atomic<std::uint64_t> validationErrors{0}, validationWarnings{0}, droppedDiagnostics{0};
 
  static VKAPI_ATTR VkBool32 VKAPI_CALL OnValidationMessage(
@@ -296,7 +297,7 @@ struct AndroidGraphicsBackend::Impl {
   std::lock_guard<std::mutex> shaderLock(shaderMutex);
   if(display!=EGL_NO_DISPLAY){
    if(eglContext!=EGL_NO_CONTEXT&&eglSurface!=EGL_NO_SURFACE&&eglMakeCurrent(display,eglSurface,eglSurface,eglContext))
-    for(const auto program:glesPrograms) if(program) glDeleteProgram(program);
+    for(const auto& program:glesPrograms) if(program.second) glDeleteProgram(program.second);
    glesPrograms.clear();
    eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
    if(eglSurface!=EGL_NO_SURFACE)eglDestroySurface(display,eglSurface);
@@ -479,12 +480,12 @@ bool CompileGlesStage(GLenum type,const char* source,std::size_t bytes,GLuint& s
 }
 bool AndroidGraphicsBackend::CompileOpenGLESProgram(const char* vertexSource,std::size_t vertexBytes,
  const char* fragmentSource,std::size_t fragmentBytes,const char* expectedVertexSha256,
- const char* expectedFragmentSha256,std::uint32_t* program,
+ const char* expectedFragmentSha256,std::uint64_t* programHandle,
  char* diagnostic,std::uint32_t diagnosticCapacity,std::uint32_t* requiredBytes) noexcept {
  try {
- if(program)*program=0;
+ if(programHandle)*programHandle=0;
  if(requiredBytes)*requiredBytes=0;
- if(!m_impl||!program||!vertexSource||!fragmentSource||!expectedVertexSha256||!expectedFragmentSha256||vertexBytes==0||fragmentBytes==0||
+ if(!m_impl||!programHandle||!vertexSource||!fragmentSource||!expectedVertexSha256||!expectedFragmentSha256||vertexBytes==0||fragmentBytes==0||
     vertexBytes>4u*1024u*1024u||fragmentBytes>4u*1024u*1024u||
     vertexBytes>static_cast<std::size_t>(std::numeric_limits<GLint>::max())||fragmentBytes>static_cast<std::size_t>(std::numeric_limits<GLint>::max())||
     std::memchr(vertexSource,'\0',vertexBytes)||std::memchr(fragmentSource,'\0',fragmentBytes)) {
@@ -533,32 +534,46 @@ bool AndroidGraphicsBackend::CompileOpenGLESProgram(const char* vertexSource,std
   CopyShaderDiagnostic("GLES program link failed: "+error,diagnostic,diagnosticCapacity,requiredBytes);
   return false;
  }
- try { m_impl->glesPrograms.push_back(linked); }
+ std::uint64_t handle=0;
+ for(std::size_t attempt=0;attempt<=m_impl->glesPrograms.size();++attempt) {
+  const auto candidate=m_impl->nextGlesProgramHandle++;
+  if(candidate==0)continue;
+  const bool alreadyUsed=std::any_of(m_impl->glesPrograms.begin(),m_impl->glesPrograms.end(),
+   [candidate](const auto& item){return item.first==candidate;});
+  if(!alreadyUsed){handle=candidate;break;}
+ }
+ if(handle==0) {
+  glDeleteProgram(linked);
+  CopyShaderDiagnostic("No unique GLES program handle is available.",diagnostic,diagnosticCapacity,requiredBytes);
+  return false;
+ }
+ try { m_impl->glesPrograms.emplace_back(handle,linked); }
  catch(...) {
   glDeleteProgram(linked);
   CopyShaderDiagnostic("Unable to retain GLES program ownership.",diagnostic,diagnosticCapacity,requiredBytes);
   return false;
  }
- *program=linked;
+ *programHandle=handle;
  CopyShaderDiagnostic("",diagnostic,diagnosticCapacity,requiredBytes);
  return true;
  } catch(...) {
-  if(program)*program=0;
+  if(programHandle)*programHandle=0;
   CopyShaderDiagnostic("Unexpected failure while compiling or linking the GLES program.",diagnostic,diagnosticCapacity,requiredBytes);
   return false;
  }
 }
-void AndroidGraphicsBackend::DestroyOpenGLESProgram(std::uint32_t program) noexcept {
- if(!m_impl||program==0)return;
+void AndroidGraphicsBackend::DestroyOpenGLESProgram(std::uint64_t programHandle) noexcept {
+ if(!m_impl||programHandle==0)return;
  std::lock_guard<std::mutex> shaderLock(m_impl->shaderMutex);
- const auto found=std::find(m_impl->glesPrograms.begin(),m_impl->glesPrograms.end(),static_cast<GLuint>(program));
+ const auto found=std::find_if(m_impl->glesPrograms.begin(),m_impl->glesPrograms.end(),
+  [programHandle](const auto& item){return item.first==programHandle;});
  if(found==m_impl->glesPrograms.end())return;
  bool deleted=false;
  if(m_impl->api==GraphicsApi::OpenGLES&&m_impl->display!=EGL_NO_DISPLAY&&
     m_impl->eglContext!=EGL_NO_CONTEXT&&m_impl->eglSurface!=EGL_NO_SURFACE) {
   if(eglGetCurrentContext()==m_impl->eglContext||
      eglMakeCurrent(m_impl->display,m_impl->eglSurface,m_impl->eglSurface,m_impl->eglContext)) {
-   glDeleteProgram(static_cast<GLuint>(program));
+   glDeleteProgram(found->second);
    deleted=true;
   }
  }
